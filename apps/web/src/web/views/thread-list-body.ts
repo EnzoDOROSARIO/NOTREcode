@@ -256,7 +256,17 @@ const ageBase = {
 } as const
 
 const styles = {
-  list: css.class({ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflowY: 'auto', paddingTop: 0, paddingInline: 1, paddingBottom: 1 }),
+  list: css.class({
+    position: 'relative',
+    display: 'flex',
+    flexDirection: 'column',
+    flex: 1,
+    minHeight: 0,
+    overflowY: 'auto',
+    paddingTop: 0,
+    paddingInline: 1,
+    paddingBottom: 1,
+  }),
   searchBox: css.class({ position: 'sticky', top: 0, zIndex: 2, flex: 'none', marginBottom: 1, color: 'fg-subtle' }),
   searchIcon: css.class({ position: 'absolute', top: 0, bottom: 0, left: '10px', display: 'flex', alignItems: 'center', pointerEvents: 'none' }),
   search: css.class({
@@ -392,15 +402,18 @@ const styles = {
     lineHeight: 'tight',
     textAlign: 'center',
   }),
+  // In the thread list's flow, under the rows: the list is positioned, so the toast stays inside it and above the
+  // sidebar's footer, where plugins keep their status items. Fixed to the window corner, it covered that footer's
+  // controls at 1280, and the list's `paddingInline` left it half over the sidebar's edge at 390.
   toast: css.class({
-    position: 'fixed',
-    right: '16px',
-    bottom: '16px',
+    position: 'absolute',
+    right: '4px',
+    bottom: '4px',
     zIndex: 40,
     display: 'flex',
     alignItems: 'center',
     gap: 2,
-    maxWidth: 'min(360px, calc(100% - 2rem))',
+    maxWidth: 'calc(100% - 8px)',
     paddingBlock: 1.5,
     paddingInline: 2,
     borderWidth: '1px',
@@ -411,7 +424,10 @@ const styles = {
     boxShadow: 'popover',
     color: 'fg',
     fontSize: 'sm',
-    phone: { left: '16px', right: '16px', bottom: '16px', maxWidth: 'none' },
+    // A slide with a short fade in, for the motion a toast has everywhere; `base.css` drops the slide when the
+    // person asked for reduced motion.
+    animation: 'rise 160ms var(--mao-ease-out) both',
+    phone: { left: '4px', right: '4px', bottom: '4px', maxWidth: 'none' },
   }),
   toastMessage: css.class({ flex: 1, minWidth: 0 }),
 }
@@ -631,34 +647,37 @@ const listView = (model: Model, inputs: Inputs, h: HtmlBuilder<Message>): Html =
   )
 }
 
+/** No toast, nothing drawn: an empty `#toast` box would still take a corner over the list. */
 const toastView = (model: Model, h: HtmlBuilder<Message>): ReadonlyArray<Html> => {
   const toast = model.toast
-  const content: ReadonlyArray<Html> =
-    toast === null
-      ? []
-      : [
-          h.span([h.Class(styles.toastMessage)], [toast.message]),
-          toast.unarchive === undefined
-            ? Button.view(
-                {
-                  label: 'Dismiss',
-                  style: ToastActionStyle,
-                  onClick: Message.DismissedToast(),
-                  attributes: { button: [h.Id('toast-dismiss'), h.Class(pressable)] },
-                },
-                h,
-              )
-            : Button.view(
-                {
-                  label: 'Undo',
-                  style: ToastActionStyle,
-                  onClick: Message.UndoArchive({ threadId: toast.unarchive }),
-                  attributes: { button: [h.Id('toast-undo'), h.Class(pressable)] },
-                },
-                h,
-              ),
-        ]
-  return [h.div([h.Id('toast'), h.Class(styles.toast), h.Role('status'), h.AriaLive('polite'), h.AriaAtomic(true)], content)]
+  if (toast === null) return []
+  return [
+    h.div(
+      [h.Id('toast'), h.Class(styles.toast), h.Role('status'), h.AriaLive('polite'), h.AriaAtomic(true)],
+      [
+        h.span([h.Class(styles.toastMessage)], [toast.message]),
+        toast.unarchive === undefined
+          ? Button.view(
+              {
+                label: 'Dismiss',
+                style: ToastActionStyle,
+                onClick: Message.DismissedToast(),
+                attributes: { button: [h.Id('toast-dismiss'), h.Class(pressable)] },
+              },
+              h,
+            )
+          : Button.view(
+              {
+                label: 'Undo',
+                style: ToastActionStyle,
+                onClick: Message.UndoArchive({ threadId: toast.unarchive }),
+                attributes: { button: [h.Id('toast-undo'), h.Class(pressable)] },
+              },
+              h,
+            ),
+      ],
+    ),
+  ]
 }
 
 const view = defineView<Model, Message, Inputs>((model, inputs, h) => {

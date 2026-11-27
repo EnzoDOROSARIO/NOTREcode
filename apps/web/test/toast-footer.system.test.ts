@@ -1,0 +1,92 @@
+import { assert, describe, it } from '@effect/vitest'
+import { expect, type Page } from '@playwright/test'
+import { Effect } from 'effect'
+import { openSession, openThreads, platform, seeAttached, seeText, type Viewport } from './dev-session.ts'
+
+/**
+ * A toast never sits over a control, and leaves no box behind when there is none. Fixed to the window's corner, the
+ * archive toast covered the sidebar footer, where a plugin keeps its status items, and the thread list's own padding
+ * left it half over the sidebar's edge on a phone (workbench.system.test.ts could not click `[data-scratchpad-status]`).
+ * The plugins are the guide's scratchpad example: apps/web has no code for them.
+ */
+const turns = [{ text: ['First answer.'] }]
+
+const viewports: ReadonlyArray<Viewport> = [
+  { name: 'desktop', width: 1280, height: 800 },
+  { name: 'phone', width: 390, height: 844, touch: true },
+]
+
+const plugin = new URL('../../../docs/guide/hello-panel/src/plugin.ts', import.meta.url).pathname
+const statusItem = '[data-wb-slot-item="scratchpad.status"] [data-scratchpad-status]'
+
+/** A toast with any of this area is over the other box: a share, in px2. */
+const overlap = (a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }) =>
+  Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y))
+
+const box = (page: Page, selector: string) =>
+  Effect.promise(async () => {
+    const found = await page.locator(selector).first().boundingBox()
+    if (found === null) throw new Error(`${selector} is not drawn`)
+    return found
+  })
+
+/** Archives the one thread from its row menu, which raises the toast with Undo. */
+const archive = (page: Page) =>
+  Effect.gen(function* () {
+    yield* Effect.promise(() => page.locator('#threads [data-thread] [data-row-actions]').first().click())
+    yield* Effect.promise(() => page.getByRole('menuitem', { name: 'Archive', exact: true }).click())
+    yield* seeText(page, '#toast', 'Archived')
+    yield* seeAttached(page, '#toast-undo')
+  })
+
+describe('the archive toast keeps clear of the sidebar footer', () => {
+  it.layer(platform, { excludeTestServices: true })(it => {
+    it.effect(
+      'sits inside the list, over no control, and leaves nothing behind once dismissed',
+      () =>
+        Effect.gen(function* () {
+          // The scripted model answers each page's own turn, one turn per page opened in the loop.
+          const pages = JSON.stringify(viewports.flatMap(() => turns))
+          const { open, pageErrors } = yield* openSession(pages, {
+            env: { MAOCODE_WEB_PLUGINS: plugin, MAOCODE_WEB_ENABLE: 'members' },
+          })
+          for (const viewport of viewports) {
+            const page = yield* open(viewport)
+            yield* Effect.promise(() => page.locator('#thread-view [data-wb-root]:not([data-wb-loading])').waitFor({ timeout: 0 }))
+            yield* Effect.promise(() => page.fill('#message-draft', `Toast ${viewport.name}`))
+            yield* Effect.promise(() => page.press('#message-draft', 'Enter'))
+            yield* seeText(page, '#messages', 'First answer.')
+            yield* openThreads(page, viewport)
+            yield* Effect.promise(() => page.locator('#threads [data-thread]').first().waitFor({ timeout: 0 }))
+
+            // Nothing archived: no toast in the DOM, so no invisible box takes the list's bottom corner.
+
+            // Nothing archived: no toast in the DOM, so no invisible box takes the list's bottom corner.
+            yield* Effect.promise(() => expect(page.locator('#toast')).toHaveCount(0))
+
+            // The footer holds its status item at the list's last pixel, the toast's corner once there is one.
+            yield* seeAttached(page, statusItem)
+            yield* archive(page)
+            const footer = yield* box(page, statusItem)
+            const toast = yield* box(page, '#toast')
+            assert.strictEqual(overlap(toast, footer), 0, `the toast is clear of the footer item at ${JSON.stringify(footer)}`)
+            assert.strictEqual(toast.y + toast.height <= footer.y, true, `the toast ends at ${toast.y + toast.height}, above the footer item at ${footer.y}`)
+            assert.ok(toast.x >= 0, `the toast starts at ${toast.x}, inside the viewport`)
+            assert.ok(toast.x + toast.width <= viewport.width, `the toast ends at ${toast.x + toast.width}, inside ${viewport.width}px`)
+            assert.ok(toast.y >= 0, 'the toast starts inside the viewport')
+            assert.ok(toast.y + toast.height <= viewport.height, `the toast ends at ${toast.y + toast.height}, inside ${viewport.height}px`)
+
+            // The footer's control answers a click while the toast shows, and the toast's own Undo too.
+            yield* Effect.promise(() => page.locator(statusItem).click({ timeout: 5_000 }))
+            yield* seeAttached(page, '[data-scratchpad-status="pinned"]')
+            yield* Effect.promise(() => page.locator('#toast-undo').click())
+            yield* seeText(page, '#threads', `Toast ${viewport.name}`)
+            yield* Effect.promise(() => page.close())
+          }
+          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+        }),
+      // Justified: one dev process and Chromium, two pages, scripted turns and a few clicks.
+      120_000,
+    )
+  })
+})

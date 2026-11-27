@@ -247,6 +247,8 @@ export const maocodePreset = define.preset(
       /** Overlays enter with a short fade and a few pixels of rise; never from scale(0). */
       enter: { from: { opacity: 0, transform: 'translateY(4px) scale(0.98)' } },
       fade: { from: { opacity: 0 } },
+      /** A toast rising from the list's bottom edge: it moves sideways, so it cannot land on a control above it. */
+      rise: { from: { opacity: 0, transform: 'translateX(8px)' } },
     },
   },
 )
