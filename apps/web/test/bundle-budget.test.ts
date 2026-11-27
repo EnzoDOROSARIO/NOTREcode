@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
+import { buildWeb } from '../src/build.ts'
 import { measureWeb, webBudgets } from '../src/bundle-size.ts'
 
 /** The settings panels whose update and view load with their own chunk (`Bundle.lazy`), not with the page. */
@@ -89,6 +90,20 @@ describe('web bundle budget', () => {
         const sizes = `entry ${measured.entryGzipBytes} B gz, initial ${measured.initialGzipBytes} B gz (run \`node apps/web/src/bundle-size.ts\` for the largest modules)`
         assert.isAtMost(measured.entryGzipBytes, webBudgets.entryGzipBytes, `entry chunk over its budget: ${sizes}`)
         assert.isAtMost(measured.initialGzipBytes, webBudgets.initialGzipBytes, `initial chunks over their budget: ${sizes}`)
+      }),
+    // A real Vite production build of the whole UI; ~3 s on an M-series laptop, so the 2 s default is too tight.
+    30_000,
+  )
+  it.effect(
+    'the built page imports no node: module, statically or in a dynamic import()',
+    () =>
+      Effect.gen(function* () {
+        const files = yield* buildWeb({ write: false })
+        const chunks = files.filter(file => file.kind === 'chunk')
+        // A `node:` specifier is how a server graph would reach the page, statically or behind a dynamic import.
+        const specifier = /(?:from\s*|import\s*\(\s*|require\s*\(\s*)["'](node:[^"']+)["']/gu
+        const found = chunks.flatMap(chunk => [...chunk.text.matchAll(specifier)].map(match => `${chunk.fileName}: ${match[1]}`))
+        assert.deepStrictEqual(found, [], 'the page loads a node: module: keep the server graph out of every chunk')
       }),
     // A real Vite production build of the whole UI; ~3 s on an M-series laptop, so the 2 s default is too tight.
     30_000,

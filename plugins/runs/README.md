@@ -147,6 +147,8 @@ program.pipe(Effect.provide(layer([runsPlugin(), deployPlugin]).pipe(Layer.provi
     engine's control flow is never retried; journaling an attempt is a defect, not a retryable failure.
 15. **Timeline (D20, data side).** `runs.timeline` is computed from the journal alone (`run_events`, `run_waits`,
     `run_signals`, child rows) in `src/timeline.ts`. Its render spec lives in `plugins/mcp/src/harness-exposures.ts`.
+    A 500-activity run journals and reads back every activity in order (`test/timeline.system.test.ts`, plans/17 PS3):
+    the inspector stays complete for a long turn, far under the 10 000-event read cap.
 16. **Run timeouts.** `runs.start { timeoutMillis }` (or the kind's `timeout`) stores an absolute `deadline_at =
     created_at + timeout_millis`. Two enforcers: the drive races its body against `sleep(deadline - now)` and interrupts
     it (a hung activity with no timeout of its own still ends), and the timer fiber cancels parked runs
