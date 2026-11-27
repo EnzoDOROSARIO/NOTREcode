@@ -24,7 +24,6 @@
     "tooling/lint-ratchet",
     "tooling/agents-md",
     "tooling/agent-workspace",
-    "tooling/land",
     "tooling/test-leaks",
     "vitest.config.ts"
   ]
