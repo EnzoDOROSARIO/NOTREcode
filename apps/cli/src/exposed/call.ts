@@ -204,7 +204,7 @@ const locally = <A>(options: {
   Effect.gen(function* () {
     const wanted = options.command.exposed.cli?.capabilities
     const selected = wanted === undefined ? undefined : capabilities.filter(known => wanted.includes(known))
-    const runtimeOptions = selected === undefined ? {} : { capabilities: selected }
+    const runtimeOptions = selected === undefined ? {} : { capabilities: selected, readOnly: options.command.exposed.kind === 'query' }
     const only = narrowedBuiltins({ exposed: options.command.exposed, bundled: globalThis.MAO_BUILD_ID !== undefined })
     if (Option.isSome(only)) return yield* withNarrowedRuntime({ only: only.value, runtime: runtimeOptions, use: options.use })
     const runtime = yield* Effect.promise(() => import('../runtime.ts'))

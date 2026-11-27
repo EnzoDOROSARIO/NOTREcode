@@ -59,6 +59,7 @@ export interface CliRuntimeOptions {
   readonly builtins?: ReadonlyArray<string>
   /** Boot only these of the enabled entries and what they require; the list keeps every entry for config and settings. */
   readonly onlyBuiltins?: ReadonlyArray<string>
+  readonly recoverRuns?: boolean
   /** Extra plugins the runtime loads for every command (the ops registry, tests). */
   readonly plugins?: ReadonlyArray<Plugin<RuntimeServices>>
   /** Hot plugin loading. One-shot commands pass `off` so the plugin host is never imported; `config` keeps `plugins.load`. */
@@ -94,6 +95,7 @@ export const cliRuntimeLayer = (options: CliRuntimeOptions) =>
       project: options.project,
       builtins,
       ...narrowed,
+      recoverRuns: options.recoverRuns ?? true,
       ...(options.pluginLoad === 'config' ? {} : { pluginLoad: options.pluginLoad ?? 'off' }),
       ...(options.plugins === undefined ? {} : { plugins: options.plugins }),
       ...(options.server === undefined ? {} : { server: options.server }),

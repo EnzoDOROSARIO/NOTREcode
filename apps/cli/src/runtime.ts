@@ -175,6 +175,8 @@ export interface CliRuntimeOptions {
    * plugin files load: a plugin file may extend any operation, so that command boots everything.
    */
   readonly onlyBuiltins?: ReadonlyArray<string>
+  /** A generated query that limits capabilities must not recover a run pinned to a full generation. */
+  readonly readOnly?: boolean
   /** `config`: the installation's `plugins.load` (default `watch`), for long-running commands. Omitted: one-shot loading. */
   readonly pluginLoad?: 'watch' | 'once' | 'off' | 'config'
   readonly plugins?: ReadonlyArray<Plugin<RuntimeServices>>
@@ -237,8 +239,10 @@ export const withCliRuntime = <A, E>(
     const pinned: Pick<CliRuntimeOptions, 'builtins'> = only === undefined ? {} : { builtins: only }
     const narrowed: Pick<CliRuntimeOptions, 'onlyBuiltins'> =
       options.onlyBuiltins === undefined || pluginLoad !== 'off' ? {} : { onlyBuiltins: options.onlyBuiltins }
+    const scopedRead = pluginLoad === 'off' && (options.onlyBuiltins !== undefined || (options.readOnly === true && options.capabilities !== undefined))
     const layer: ProfileLayer = yield* cliRuntimeLayer({
       project,
+      recoverRuns: !scopedRead,
       scriptedTurns,
       ...pinned,
       ...narrowed,

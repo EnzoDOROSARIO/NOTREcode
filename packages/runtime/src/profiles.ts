@@ -190,6 +190,8 @@ export interface ProfileOptions {
    * operation's plan needs. Omitted: every enabled built-in.
    */
   readonly onlyBuiltins?: ReadonlyArray<string>
+  /** A capability-scoped one-shot query leaves stranded runs for a complete generation. Defaults to true. */
+  readonly recoverRuns?: boolean
   /** Overrides `plugins.load`: a one-shot CLI command passes `off`, so the plugin host is never imported. */
   readonly pluginLoad?: PluginLoad
   /** Overrides `server.host` / `server.port` for this process (the server profile and `mao serve --port` use it). */
@@ -226,7 +228,7 @@ export interface RuntimeShape {
   /** The configuration at boot. `LiveConfig.current` is the one the current generation runs with. */
   readonly config: MaocodeConfig
   readonly info: Effect.Effect<RuntimeInfo>
-  /** The boot recovery (`runs.recover`, forked at boot): waits for it. `None` when the runs plugin is off or in a worker. */
+  /** Waits for boot recovery, when enabled and the runs plugin is present. Workers never recover. */
   readonly recovery: Effect.Effect<Option.Option<RecoveryReport>, unknown>
   /** The address at boot (server profile). `address` follows a rebind after `server.host` / `server.port` change. */
   readonly server: Option.Option<RunningServer>
@@ -733,7 +735,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
 
         // After the first plugin load: runs pinned on hot plugins resume on the same plan identity.
         const operations = yield* shape.operations
-        const recover = profile !== 'worker' && operations.some(operation => operation.id === runsRecover.id)
+        const recover = options.recoverRuns !== false && profile !== 'worker' && operations.some(operation => operation.id === runsRecover.id)
         const recovery = recover
           ? yield* Effect.forkScoped(
               shape

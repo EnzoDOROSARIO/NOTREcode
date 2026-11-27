@@ -2,10 +2,13 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { contribute, defineOperation, definePlugin, Kernel, type KernelShape } from '@maocode/kernel'
 import { decisionsRecent } from '@maocode/observability/contracts'
+import { runKind, runsGet, runsStart } from '@maocode/runs'
 import { type Runtime, runtimeInfo, type Secrets } from '@maocode/runtime'
 import { threadsList } from '@maocode/threads/contracts'
-import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Ref, type Scope, Stdio, Stream, Terminal } from 'effect'
+import { ConfigProvider, Deferred, Effect, Fiber, FileSystem, Layer, Logger, Option, Path, Ref, Schema, type Scope, Stdio, Stream, Terminal } from 'effect'
+import { callGenerated } from '../src/exposed/call.ts'
 import { exposedManifest } from '../src/exposed/manifest.ts'
+import { exposedPlan } from '../src/exposed/plan.ts'
 import { narrowedBuiltins, withNarrowedRuntime } from '../src/exposed/narrow.ts'
 import { stdioOutput } from '../src/output.ts'
 import { type CliRequirements, SharedRuntime, withCliRuntime } from '../src/runtime.ts'
@@ -125,6 +128,68 @@ describe('narrowed one-shot query boot', () => {
       assert.isFalse(yield* narrowsAt('leftovers.list', true), 'its fan-out reports a contributor left out as unavailable')
       assert.isFalse(yield* narrowsAt('plugins.list', true), 'it answers what is loaded')
       assert.isFalse(yield* narrowsAt('runtime.info', true), 'it answers what is loaded')
+    }),
+  )
+
+  live('a capability-scoped accounts read leaves a stranded run for the next recovery-enabled boot', () =>
+    Effect.gen(function* () {
+      const reached = yield* Deferred.make<void>()
+      const fixture = (park: boolean) =>
+        definePlugin({
+          id: 'fixture-strand',
+          version: '1.0.0',
+          setup: Effect.succeed(
+            runKind({
+              kind: 'fixture.strand',
+              description: 'A real run that can strand before it returns.',
+              input: Schema.Struct({}),
+              output: Schema.String,
+              run: () => (park ? Deferred.succeed(reached, undefined).pipe(Effect.andThen(Effect.never)) : Effect.succeed('recovered')),
+            }),
+          ),
+        })
+      const options = { capabilities: ['ai-accounts'], pluginLoad: 'off' } as const
+      const runId = 'scoped-read-recovery'
+      const state = (kernel: KernelShape) => Effect.map(kernel.invoke(runsGet, { runId }), run => run.state)
+      yield* writeManifest
+      const accounts = (yield* listed('fresh')).find(operation => operation.operation === 'accounts.list')
+      assert.isDefined(accounts)
+      const command = exposedPlan.commands({ operations: accounts === undefined ? [] : [accounts] })[0]
+      assert.isDefined(command)
+      if (command === undefined) return
+      yield* withCliRuntime(
+        ({ kernel }) =>
+          Effect.gen(function* () {
+            const driving = yield* Effect.forkChild(kernel.invoke(runsStart, { runId, kind: 'fixture.strand', input: {} }))
+            yield* Deferred.await(reached)
+            yield* Fiber.interrupt(driving)
+            assert.strictEqual(yield* state(kernel), 'running')
+          }),
+        { ...options, plugins: [fixture(true)] },
+      )
+      const warnings: Array<string> = []
+      const logger = Logger.make<unknown, void>(({ logLevel, message }) => {
+        if (logLevel === 'Warn' || logLevel === 'Error' || logLevel === 'Fatal') warnings.push(String(message))
+      })
+      yield* callGenerated({ command, values: command.fields.map(() => undefined), positionals: [], input: undefined, yes: false }).pipe(
+        Effect.provide(Logger.layer([logger])),
+      )
+      assert.deepStrictEqual(warnings, [], 'the read emits no recovery warning')
+      yield* withCliRuntime(
+        ({ kernel, runtime }) =>
+          Effect.gen(function* () {
+            assert.strictEqual(yield* state(kernel), 'running')
+            assert.isTrue(Option.isNone(yield* runtime.recovery), 'the read did not attempt recovery')
+          }),
+        { ...options, plugins: [fixture(false)], readOnly: true },
+      )
+      yield* withCliRuntime(
+        ({ kernel }) =>
+          Effect.gen(function* () {
+            assert.strictEqual(yield* state(kernel), 'completed', 'the next full boot recovered the run')
+          }),
+        { ...options, plugins: [fixture(false)] },
+      )
     }),
   )
 
