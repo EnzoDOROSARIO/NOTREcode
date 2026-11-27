@@ -4,10 +4,11 @@ import { Bundle } from 'foldkit-bundle'
 import { placeable } from './lazy-bundle.ts'
 
 /**
- * The shell's side of Settings › Plugins: one flag and one message, because the view is an Effect UI island that reads its
- * own data (`plugin-manager-component.ts`). The flag is the request the Plugins panel's empty list makes — "open the
- * install form" — which only the shell can carry across two panels; the island reads it at mount. Its update and view
- * still load with the settings chunk (`plugin-manager-body.ts`).
+ * The shell's side of Settings › Plugins: one flag, because the view is an Effect UI island that reads its own data
+ * (`plugin-manager-component.ts`). The flag is the request the Plugins panel's empty list makes — "open the install
+ * form" — which only the shell can carry across two panels; the island reads it at mount and says when the form closed
+ * (`InstallClosed`), so a later mount does not open it again. Its update and view still load with the settings chunk
+ * (`plugin-manager-body.ts`).
  */
 export const Model = Schema.Struct({
   /** The Plugins panel's empty list asked for the install form: the island opens it when it mounts with this set. */
@@ -15,7 +16,7 @@ export const Model = Schema.Struct({
 })
 export type Model = typeof Model.Type
 
-export const Message = defineMessageUnion({ Load: {} })
+export const Message = defineMessageUnion({ Load: {}, InstallClosed: {} })
 export type Message = typeof Message.Type
 
 /**

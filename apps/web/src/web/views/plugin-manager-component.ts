@@ -33,8 +33,9 @@ import { type Shape, SettingShape } from './setting-shape.ts'
 /**
  * Settings › Plugins as an Effect UI island (`effect-ui/island.ts`): every plugin with its switch, a search, an info
  * sheet with the config form its Schema generates, install from a directory, git URL or npm package, and packs. Every
- * change is a plugin-manager operation, read and written through the page's connection; the shell hands it no props and
- * it tells the page nothing — the shell reloads plugin UI on the new generation itself (`plans/30-effect-ui.md`, phase 1).
+ * change is a plugin-manager operation, read and written through the page's connection; the shell hands it only the
+ * Plugins panel's install request, and the island tells the page when that install form closed (the shell reloads plugin
+ * UI on the new generation itself) (`plans/30-effect-ui.md`, phase 1).
  */
 export const PluginManagerMessage = UiSchema.TaggedEnum({
   Loaded: { plugins: Schema.Array(PluginSummary), packs: Schema.Array(PackSummary) },
@@ -76,6 +77,10 @@ export const PluginManagerMessage = UiSchema.TaggedEnum({
   Failed: { message: Schema.String },
 })
 export type PluginManagerMessage = typeof PluginManagerMessage.Type
+
+/** What the island tells the page: the install form closed (cancelled, or finished by an install), so its request can go. */
+export const PluginManagerEvents = UiSchema.TaggedEnum({ InstallClosed: {} })
+export type PluginManagerEvents = typeof PluginManagerEvents.Type
 
 type PackTarget = { readonly name: string; readonly source: string; readonly update: boolean }
 
@@ -339,10 +344,10 @@ interface ManagerStep {
 
 /** What an update handler changes: the step a decision becomes, with its Commands when the decision writes. */
 interface ManagerSetter {
-  set(model: PluginManagerModel): Component.Step<PluginManagerModel, PluginManagerMessage, never, any, any>
+  set(model: PluginManagerModel): Component.Step<PluginManagerModel, PluginManagerMessage, PluginManagerEvents, any, any>
 }
 
-const step = (apply: ManagerSetter, next: ManagerStep): Component.Step<PluginManagerModel, PluginManagerMessage, never, any, any> =>
+const step = (apply: ManagerSetter, next: ManagerStep): Component.Step<PluginManagerModel, PluginManagerMessage, PluginManagerEvents, any, any> =>
   apply.set(next.model).run(...next.commands)
 
 /** A plugin's config as the shared controls read it, cached per info sheet: the Schema does not change while it is open. */
@@ -578,7 +583,13 @@ const pluginFieldId = (path: ReadonlyArray<string>) => `plugin-config-${path.joi
 const PluginManagerProps = Schema.Struct({ openInstall: Schema.optionalKey(Schema.Boolean) })
 type PluginManagerProps = typeof PluginManagerProps.Type
 
-const PluginManagerDef = Html.component({ name: 'PluginManager', props: PluginManagerProps, model: PluginManagerModel, message: PluginManagerMessage })
+const PluginManagerDef = Html.component({
+  name: 'PluginManager',
+  props: PluginManagerProps,
+  model: PluginManagerModel,
+  message: PluginManagerMessage,
+  events: PluginManagerEvents,
+})
 
 const switchView = PluginManagerDef.fragment((h, model: PluginManagerModel, plugin: PluginSummary) =>
   h.input
@@ -678,6 +689,7 @@ const installView = PluginManagerDef.fragment((h, model: PluginManagerModel) =>
                   .class(buttonClasses.primarySm)
                   .children(model.busy ? 'Installing…' : 'Grant and install'),
             Button(h, { props: { type: 'button' }, onPress: PluginManagerMessage.ClosedInstall() })
+              .attr('id', 'plugin-install-cancel')
               .class(buttonClasses.secondarySm)
               .children('Cancel'),
           ),
@@ -1065,7 +1077,7 @@ export const PluginManagerNoDeps = PluginManagerDef.make({
         : $.evolve({ busy: true, pending: null, drafts: {}, fieldErrors: {} }).run(ConfigurePlugin.make({ id: $.model.detail.id, config: null })),
     Refused: ($, { fieldErrors, message }) => $.evolve({ busy: false, fieldErrors, error: message }),
     OpenedInstall: $ => $.evolve({ installOpen: true, error: '' }),
-    ClosedInstall: $ => $.evolve({ installOpen: false, installGrant: [] }),
+    ClosedInstall: $ => $.evolve({ installOpen: false, installGrant: [] }).emit(PluginManagerEvents.InstallClosed()),
     SourceTyped: ($, { value }) => $.evolve({ installSource: value, installGrant: [] }),
     PathTyped: ($, { value }) => $.evolve({ installPath: value, installGrant: [] }),
     Install: $ =>
@@ -1096,7 +1108,7 @@ export const PluginManagerNoDeps = PluginManagerDef.make({
     Changed: ($, { notice, open }) => {
       // An open sheet stays open on its plugin; an install opens the new plugin's sheet (its setup steps); a list toggle stays on the list.
       const sheet = open !== '' && ($.model.selected !== '' || $.model.installOpen) ? open : ''
-      return step($, {
+      const next = step($, {
         model: {
           ...$.model,
           notice,
@@ -1115,6 +1127,8 @@ export const PluginManagerNoDeps = PluginManagerDef.make({
         },
         commands: [LoadPlugins.make(), ...(sheet === '' ? [] : [LoadPluginDetail.make({ id: sheet })])],
       })
+      // An install the request opened finishes here: the page drops the request rather than opening the form again.
+      return $.model.installOpen ? next.emit(PluginManagerEvents.InstallClosed()) : next
     },
     Reload: $ => $.run(LoadPlugins.make()),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),

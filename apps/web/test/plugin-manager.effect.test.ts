@@ -9,6 +9,7 @@ import {
   InstallPlugin,
   LoadPluginDetail,
   LoadPlugins,
+  PluginManagerEvents,
   PluginManagerMessage,
   PluginManagerNoDeps,
   RemovePlugin,
@@ -110,6 +111,36 @@ describe('Settings › Plugins on Effect UI', () => {
         .click(Locator.attr('id', 'plugin-install-grant'))
         .expectExact(InstallPlugin.make({ source: '/tmp/vault', path: '', grant: ['secret:TOKEN'] }))
         .resolve(InstallPlugin, PluginManagerMessage.Failed({ message: 'scene' }))
+    }),
+  )
+
+  it.effect('scene: cancelling the install form tells the page the form closed', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(PluginManagerNoDeps, {})
+      s.resolve(LoadPlugins, loaded([]))
+        .click(Locator.attr('id', 'plugin-install-open'))
+        .expect(Locator.attr('id', 'plugin-install-source'))
+        .toExist()
+        .click(Locator.attr('id', 'plugin-install-cancel'))
+        .emitted(PluginManagerEvents.InstallClosed())
+        .expect(Locator.attr('id', 'plugin-install-source'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: an install that finishes tells the page the form closed', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(PluginManagerNoDeps, {})
+      s.resolve(LoadPlugins, loaded([]))
+        .click(Locator.attr('id', 'plugin-install-open'))
+        .type(Locator.attr('id', 'plugin-install-source'), '/tmp/vault')
+        .click(Locator.attr('id', 'plugin-install-submit'))
+        .expectExact(InstallPlugin.make({ source: '/tmp/vault', path: '', grant: [] }))
+        .resolve(InstallPlugin, PluginManagerMessage.Changed({ notice: 'Installed vault 1.0.0', open: '' }))
+        .emitted(PluginManagerEvents.InstallClosed())
+        .resolve(LoadPlugins, loaded([]))
+        .expect(Locator.attr('id', 'plugin-install-source'))
+        .toBeAbsent()
     }),
   )
 
