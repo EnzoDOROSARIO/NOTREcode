@@ -1,0 +1,155 @@
+{
+  "plugin": "secret-stores",
+  "features": [
+    {
+      "id": "backends",
+      "title": "Where a key can live, and the one command when a store is locked",
+      "summary": "`secrets.backends` lists every store this machine has with its state (ready, locked, missing, unsupported), where it keeps values and the one command that fixes it: the macOS login keychain, the Linux Secret Service, the Windows Credential Manager row, and the plain file every platform has. A scratch or second installation reads its own service name, never this person's items.",
+      "surfaces": ["agent", "server"],
+      "operations": ["secrets.backends", "secrets.backend.names", "secrets.backend.get"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/secret-stores/test/backends.test.ts",
+          "test": "macOS has the keychain then the plain file, both writable"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/secret-stores/test/backends.test.ts",
+          "test": "Linux has the Secret Service then the plain file"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/secret-stores/test/backends.test.ts",
+          "test": "Windows gets the Credential Manager row, read-only, and the plain file it can still fall back to"
+        }
+      ]
+    },
+    {
+      "id": "chain",
+      "title": "The environment wins, then the stores in order",
+      "summary": "A `secret:ALIAS` reference resolves from `MAOCODE_SECRET_<ALIAS>` (or the variable the `secrets` mapping names) first, then from the stores in their declared order; a value never crosses a transport, and a missing key answers with the command to run instead of a value.",
+      "surfaces": ["agent", "server"],
+      "operations": ["secrets.lookup", "secrets.list", "secrets.references"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/secret-stores/test/chain.test.ts",
+          "test": "the environment wins over a key the file store holds"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/secret-stores/test/chain.test.ts",
+          "test": "a stored key resolves when the environment does not have it, and says which store"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/secret-stores/test/chain.test.ts",
+          "test": "nothing has the key: the error names the command to run, never a value"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/secret-stores/test/chain.test.ts",
+          "test": "with the plugin off, the environment is the whole chain: same result, same message"
+        }
+      ]
+    },
+    {
+      "id": "set",
+      "title": "Store a pasted key and get the reference to configure",
+      "summary": "`mao secrets set --for anthropic` takes the value from a masked prompt or stdin, never a flag, writes it to the store the config names, and answers the `secret:` reference to paste into a model; the value appears in no operation output and a value with a line break is refused.",
+      "surfaces": ["agent", "server"],
+      "operations": ["secrets.set", "secrets.backend.set"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/secret-stores/test/chain.test.ts",
+          "test": "stores the value, answers the reference, and the value appears in no op output"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/secret-stores/test/chain.test.ts",
+          "test": "an existing alias needs replace, and replace overwrites the stored value"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/secret-stores/test/file.test.ts",
+          "test": "refuses a value with a line break instead of writing a multi-line document"
+        }
+      ]
+    },
+    {
+      "id": "remove",
+      "title": "Remove a stored key, failing closed when a store cannot be read",
+      "summary": "`mao secrets remove` asks first, then deletes from the store that holds the key; it reads every readable store first, so an unreadable one aborts the removal with the reason instead of reporting the key as not stored, and the other keys stay.",
+      "surfaces": ["agent", "server"],
+      "operations": ["secrets.remove", "secrets.backend.remove"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/secret-stores/test/chain.test.ts",
+          "test": "requires confirm, then deletes from the store that holds it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/secret-stores/test/chain.test.ts",
+          "test": "a store that cannot be read aborts the removal instead of reporting nothing stored"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/secret-stores/test/file.test.ts",
+          "test": "keeps the other keys when one is replaced or removed"
+        }
+      ]
+    },
+    {
+      "id": "file-store",
+      "title": "The plain file store every platform has",
+      "summary": "`<home>/secrets/store.json` is written mode 0600 inside a 0700 directory by a temporary file and a rename; a missing file reads as empty so the first key can be stored, and a file anyone else can read is refused with the `chmod 600` that fixes it.",
+      "surfaces": ["server"],
+      "operations": ["secrets.set", "secrets.backend.get"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/secret-stores/test/file.test.ts",
+          "test": "writes store.json 0600 inside a 0700 directory, and reads it back"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/secret-stores/test/file.test.ts",
+          "test": "a missing store is empty, never an error, so the first key can be stored"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/secret-stores/test/file.test.ts",
+          "test": "refuses to read a file looser than 0600, and says how to fix it"
+        }
+      ]
+    },
+    {
+      "id": "custom",
+      "title": "A plugin can add its own store, in a declared order",
+      "summary": "A plugin registers a store and joins the resolution chain by its declared number; `secret-stores.writeTo` sends a new key to the backend the config names, and `secrets.set` reports the target it used. An unreadable added store still makes a removal fail closed.",
+      "surfaces": ["server"],
+      "operations": ["secrets.set", "secrets.remove", "secrets.backend.set", "secrets.backend.remove"],
+      "settings": ["secret-stores.writeTo"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/secret-stores/test/chain.test.ts",
+          "test": "joins the chain in the declared order, and secrets.set reports it as the writable target"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/secret-stores/test/chain.test.ts",
+          "test": "writeTo sends a new key to the backend the config names"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/secret-stores/test/chain.test.ts",
+          "test": "an unreadable one makes secrets.remove fail closed instead of reporting nothing stored"
+        }
+      ]
+    }
+  ]
+}

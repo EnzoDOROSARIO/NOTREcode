@@ -1,0 +1,139 @@
+{
+  "plugin": "drop",
+  "features": [
+    {
+      "id": "send",
+      "title": "Send one text to one person",
+      "summary": "One text (at most 64 KiB) goes to one target: the owner's own device, a participant of the thread or another installation. The list carries the metadata, the text itself comes back only from open, and the send announces a notification whose body is the sender's note or a short preview, never the payload. The plugin ships off by default until its two-installation proof lands; its tests drive the real contracts today.",
+      "surfaces": ["agent", "mcp", "server"],
+      "operations": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/drop/test/drop.test.ts",
+          "test": "a text drop reaches the participant, with its metadata in the list and the text only in open"
+        }
+      ]
+    },
+    {
+      "id": "targets",
+      "title": "See who can take what",
+      "summary": "Targets lists the people of a thread and says which of them can take a sealed secret, so a sender knows before writing whether a target is reachable and whether it can decrypt.",
+      "surfaces": ["agent", "mcp", "server"],
+      "operations": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/drop/test/drop.test.ts",
+          "test": "targets lists the people of the thread and says who can take a secret"
+        }
+      ]
+    },
+    {
+      "id": "secret",
+      "title": "A sealed secret the server cannot read",
+      "summary": "A secret is sealed with X25519 + HKDF-SHA-256 + AES-256-GCM against the recipient's registered public key, with the drop id, recipient, kind and expiry bound into the header; opening returns the envelope once (view once by default) and accepting decrypts it on the installation, writes the value through the secret store and answers only the reference.",
+      "surfaces": ["agent", "mcp", "server"],
+      "operations": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/drop/test/seal.test.ts",
+          "test": "a secret sealed to the recipient’s key opens only with that private key"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/drop/test/seal.test.ts",
+          "test": "a tampered ciphertext or header fails authentication, and the header binds the drop it was sealed for"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/drop/test/drop.test.ts",
+          "test": "a secret sealed to the recipient opens only for them, once, and never lands in an output or a row"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/drop/test/drop.test.ts",
+          "test": "accepting a secret decrypts it with the installation key and stores it, returning only the reference"
+        }
+      ]
+    },
+    {
+      "id": "files",
+      "title": "A file arrives with a safe name and a risk flag",
+      "summary": "A file drop stores the bytes through the artifact store and keeps one sanitized path segment: no traversal, no control or bidirectional characters, no leading dot, Windows device names escaped, 255 UTF-8 bytes at most; a type that must never open by itself is flagged, and an oversize file is refused before anything is stored.",
+      "surfaces": ["agent", "mcp", "server"],
+      "operations": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/drop/test/file-name.test.ts",
+          "test": "keeps one path segment: a traversal cannot escape the drop directory"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/drop/test/file-name.test.ts",
+          "test": "flags types that must never open by themselves"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/drop/test/drop.test.ts",
+          "test": "a file drop stores a sanitized artifact and flags a risky type"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/drop/test/drop.test.ts",
+          "test": "an oversize file is refused with a hint, before an artifact or a row is written"
+        }
+      ]
+    },
+    {
+      "id": "authz",
+      "title": "Who may drop, open, accept, decline or revoke",
+      "summary": "Every target kind is authorized by an existing policy: a participant is checked twice, as the caller and as the recipient; an agent is refused on a secret with `agent-refused` unless the plugin opts in, and cannot send a stored secret without approval; a device target needs the pairing; only the installation owner reads the audit trail, and the recipient always comes from the current invocation, never from input.",
+      "surfaces": ["server"],
+      "operations": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/drop/test/authz.test.ts",
+          "test": "a member with only the read right cannot drop into the thread"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/drop/test/authz.test.ts",
+          "test": "a non-recipient cannot open a drop, and the sender cannot accept it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/drop/test/authz.test.ts",
+          "test": "an agent is refused on a secret, with agent-refused, while a text drop stays open to it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/drop/test/authz.test.ts",
+          "test": "only the installation owner may read the audit trail, and it never names the payload"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/drop/test/authz.test.ts",
+          "test": "the recipient can decline and the sender can revoke, and neither leaves a readable payload"
+        }
+      ]
+    },
+    {
+      "id": "lifecycle",
+      "title": "Expiry and a watch over what arrived",
+      "summary": "A drop expires at its expiry time; an expired one is refused and swept before its payload is readable, so a stopped installation never leaves a readable drop behind. Watching reports arrivals as they land, and a client-chosen id and expiry are honoured so a locally sealed secret's header covers the row it lands in.",
+      "surfaces": ["agent", "server"],
+      "operations": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/drop/test/drop.test.ts",
+          "test": "an expired drop is refused and swept before its payload is readable"
+        }
+      ]
+    }
+  ]
+}
