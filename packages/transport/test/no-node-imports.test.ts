@@ -39,6 +39,9 @@ const processReaders = [
   'plugins/dsh-compat/src/runner.ts',
   // Astro loads its config itself, outside any Effect runtime: the site URL and output directory come from the build's environment.
   'docs/site/astro.config.mjs',
+  // The test config hands the acceptance run's bundle stamp to its `globalSetup`, which runs in the config's own process
+  // (a worker's `env` never reaches it); no Effect runtime exists when the config is evaluated.
+  'vitest.config.ts',
   // The memory-growth bench reads its own heap after a forced GC: the runtime under test lives in this process.
   'bench/memory/growth.ts',
   // Hand-run bench scripts spawn the dev server with the interpreter that runs them; no Effect runtime owns that path.

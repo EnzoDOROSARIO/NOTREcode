@@ -22,6 +22,14 @@ const shared = {
   maxWorkers: 6,
 }
 
+/**
+ * This run's one stamp for the `mao` bundle the acceptance project builds: `test.env` reaches the workers, while the
+ * project's `globalSetup` (the file that builds and later removes that bundle) runs in this, the main, process. Both read
+ * `MAOCODE_ACCEPTANCE_RUN`, so it is set here as well as forwarded.
+ */
+const acceptanceRun = `${Date.now()}-${Math.random().toString(36).slice(2)}`
+process.env['MAOCODE_ACCEPTANCE_RUN'] = acceptanceRun
+
 export default defineConfig({
   test: {
     projects: [
@@ -72,7 +80,7 @@ export default defineConfig({
           include: ['acceptance/test/**/*.test.ts'],
           // One `mao` bundle for the whole run, keyed by this variable: twelve files used to build their own copy, each
           // queued on the web UI's build lock.
-          env: { MAOCODE_ACCEPTANCE_RUN: `${Date.now()}-${Math.random().toString(36).slice(2)}` },
+          env: { MAOCODE_ACCEPTANCE_RUN: acceptanceRun },
           globalSetup: ['./acceptance/support/bundle-teardown.ts'],
         },
       },
