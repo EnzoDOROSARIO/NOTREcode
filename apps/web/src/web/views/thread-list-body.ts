@@ -13,10 +13,11 @@ import { Format } from '../format.ts'
 import { icon } from '../icons.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { ButtonStyles, pressable } from '../ui/button.ts'
+import { PageUrl } from '../ui/url.ts'
 import { viewer } from '../viewer.ts'
 import type { Inputs, Model, ThreadListOut } from './thread-list.ts'
 import { ArchivedThread, applyInbox, LoadThreadsPage, Message, ReadClock, SelectedThread, StartedThread } from './thread-list.ts'
-import { ThreadRow } from './thread-list-helpers.ts'
+import { ThreadRow, type ThreadProjectGroup } from './thread-list-helpers.ts'
 
 /**
  * The thread list's body: rows with a `⋯` menu (Rename inline, Fork, Archive, Open to the side), project groups,
@@ -119,6 +120,7 @@ const update = (model: Model, message: Message) =>
   Message.match<Update.ReturnWithOutMessage<Model, Message, ThreadListOut, KernelClient>>(message, {
     Selected: ({ threadId, title, newTab }) => {
       const ids = model.unread.filter(row => row.thread === threadId).map(row => row.id)
+      PageUrl.writeParams({ q: null })
       return {
         model: { ...model, query: '', hits: [], searching: false, opened: threadId, menu: '', renaming: null },
         outMessage: SelectedThread.make({ threadId, title, newTab: newTab === true }),
@@ -126,6 +128,7 @@ const update = (model: Model, message: Message) =>
       }
     },
     StartedNew: () => {
+      PageUrl.writeParams({ q: null })
       return { model: { ...model, query: '', hits: [], opened: '', menu: '', renaming: null }, outMessage: StartedThread.make({}) }
     },
     ReceivedInbox: ({ event }) => {
@@ -164,8 +167,14 @@ const update = (model: Model, message: Message) =>
       },
       commands: [ReadClock()],
     }),
-    TypedQuery: ({ value }) => ({ model: { ...model, query: value, hits: [], searching: value.trim() !== '', error: '' } }),
-    ClearedQuery: () => ({ model: { ...model, query: '', hits: [], searching: false, error: '' } }),
+    TypedQuery: ({ value }) => {
+      PageUrl.writeParams({ q: value.trim() === '' ? null : value })
+      return { model: { ...model, query: value, hits: [], searching: value.trim() !== '', error: '' } }
+    },
+    ClearedQuery: () => {
+      PageUrl.writeParams({ q: null })
+      return { model: { ...model, query: '', hits: [], searching: false, error: '' } }
+    },
     FoundHits: ({ hits }) => ({ model: { ...model, hits, searching: false, error: '' } }),
     SearchFailed: ({ message: error }) => ({ model: { ...model, searching: false, error } }),
     ReachedEnd: () =>
@@ -203,6 +212,12 @@ const update = (model: Model, message: Message) =>
     Toasted: ({ message }) => startToast(model, { message }),
     ToastExpired: ({ id }) => ({ model: model.toast?.id === id ? { ...model, toast: null } : model }),
     DismissedToast: () => ({ model: { ...model, toast: null } }),
+    ToggledProject: ({ project }) => ({
+      model: {
+        ...model,
+        collapsed: model.collapsed.includes(project) ? model.collapsed.filter(key => key !== project) : [...model.collapsed, project],
+      },
+    }),
   })
 
 const mergePage = (current: ReadonlyArray<Thread>, page: ReadonlyArray<Thread>): ReadonlyArray<Thread> => {
@@ -289,7 +304,7 @@ const styles = {
     phone: { minHeight: '44px' },
   }),
   groupChevron: css.class({ flex: 'none', transitionProperty: 'transform', transitionDuration: 'fast', transitionTimingFunction: 'out' }),
-  groupChevronClosed: css.class({ transform: 'rotate(-90deg)' }),
+  groupChevronOpen: css.class({ transform: 'rotate(90deg)' }),
   groupLabel: css.class({ flex: 1, minWidth: 0 }),
   groupCount: css.class({ flex: 'none', fontVariantNumeric: 'tabular-nums' }),
   threads: css.class({ display: 'flex', flexDirection: 'column', gap: 'px', margin: 0, padding: 0, listStyle: 'none' }),
@@ -537,6 +552,39 @@ const hitRow = (model: Model, hit: ThreadSearchHit, inputs: Inputs, h: HtmlBuild
     ],
   )
 
+const projectSection = (model: Model, group: ThreadProjectGroup, inputs: Inputs, h: HtmlBuilder<Message>) => {
+  const key = group.key === '' ? 'none' : group.key
+  return h.keyed('li')(
+    `project:${group.key}`,
+    [h.Class(styles.group), h.DataAttribute('project', key)],
+    [
+      h.button(
+        [
+          h.Type('button'),
+          h.Id(`project-${key}`),
+          h.Class(styles.groupHeader),
+          h.AriaExpanded(!group.collapsed),
+          h.AriaControls(`project-rows-${key}`),
+          h.OnClick(Message.ToggledProject({ project: group.key })),
+        ],
+        [
+          h.span([h.Class(classes(styles.groupChevron, group.collapsed ? false : styles.groupChevronOpen))], [icon('chevron', h, '2xs')]),
+          h.span([h.Class(classes(styles.groupLabel, truncate)), ...(group.key === '' ? [] : [h.Title(group.key)])], [group.label]),
+          h.span([h.Class(styles.groupCount)], [String(group.threads.length)]),
+        ],
+      ),
+      ...(group.collapsed
+        ? []
+        : [
+            h.ul(
+              [h.Id(`project-rows-${key}`), h.Class(styles.threads)],
+              group.threads.map(thread => row(model, thread, inputs, h)),
+            ),
+          ]),
+    ],
+  )
+}
+
 const listView = (model: Model, inputs: Inputs, h: HtmlBuilder<Message>): Html => {
   const searchActive = model.query.trim() !== ''
   if (searchActive)
@@ -565,11 +613,12 @@ const listView = (model: Model, inputs: Inputs, h: HtmlBuilder<Message>): Html =
           [h.Id('threads'), h.Class(styles.groups), h.AriaLabel('Search results')],
           model.hits.map(hit => hitRow(model, hit, inputs, h)),
         )
-  const threads = [...model.threads].filter(thread => thread.archivedAt === null).sort((left, right) => right.updatedAt - left.updatedAt)
+  const threads = [...model.threads].filter(thread => thread.archivedAt === null)
+  const groups = ThreadRow.projectGroups(threads, model.collapsed)
   return h.ul(
-    [h.Id('threads'), h.Class(styles.threads), h.AriaLabel('Threads')],
+    [h.Id('threads'), h.Class(styles.groups), h.AriaLabel('Threads')],
     [
-      ...threads.map(thread => row(model, thread, inputs, h)),
+      ...groups.map(group => projectSection(model, group, inputs, h)),
       ...(model.next === null
         ? []
         : [

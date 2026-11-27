@@ -30,6 +30,47 @@ const creator = (thread: Pick<Thread, 'createdBy'>, viewer: Option.Option<string
       ? Option.none()
       : Option.some(thread.createdBy.id)
 
+/** A project group's key: the project path, or `''` for threads that carry none. */
+const projectKey = (thread: Pick<Thread, 'project'>): string => thread.project ?? ''
+
+/** The folder name a project group is headed with; the path stays in the button's title. */
+const projectLabel = (project: string | null): string => {
+  if (project === null) return 'No project'
+  const segments = project.split('/').filter(segment => segment !== '')
+  return segments.at(-1) ?? project
+}
+
+/** One project's threads, newest first: what a collapsible header in the list draws. */
+export interface ThreadProjectGroup {
+  readonly key: string
+  readonly label: string
+  readonly threads: ReadonlyArray<Thread>
+  readonly collapsed: boolean
+}
+
+/**
+ * Threads by project, named projects in name order and the projectless group last (QA C: web threads carry
+ * `project: null`, so one group holds them until the create path records a project). A collapsed key hides only its
+ * own rows; threads stay newest first inside a group.
+ */
+const projectGroups = (threads: ReadonlyArray<Thread>, collapsed: ReadonlyArray<string>): ReadonlyArray<ThreadProjectGroup> => {
+  const byKey = new Map<string, Array<Thread>>()
+  for (const thread of threads) {
+    const key = projectKey(thread)
+    const group = byKey.get(key)
+    if (group === undefined) byKey.set(key, [thread])
+    else group.push(thread)
+  }
+  return [...byKey.entries()]
+    .map(([key, items]) => ({
+      key,
+      label: projectLabel(key === '' ? null : key),
+      threads: [...items].sort((left, right) => right.updatedAt - left.updatedAt),
+      collapsed: collapsed.includes(key),
+    }))
+    .sort((left, right) => (left.key === '' ? 1 : right.key === '' ? -1 : left.key.localeCompare(right.key)))
+}
+
 /** The toast an archive shows: one line, the thread's own title, and Undo is the toast's action. */
 const archiveToast = (title: string): string => `Archived “${title}”`
 
@@ -44,6 +85,8 @@ export class ThreadRow {
   static readonly refreshesOn = refreshesOn
   static readonly unreadCount = unreadCount
   static readonly creator = creator
+  static readonly projectGroups = projectGroups
+  static readonly projectLabel = projectLabel
   static readonly archiveToast = archiveToast
   static readonly renameTitle = renameTitle
 }

@@ -142,3 +142,65 @@ describe('thread row actions and the archive toast', () => {
     )
   })
 })
+
+describe('thread list project groups and search', () => {
+  it.layer(platform, { excludeTestServices: true })(it => {
+    it.effect(
+      'groups threads under a collapsible project header and keeps the search in the URL',
+      () =>
+        Effect.gen(function* () {
+          const { paths, open, pageErrors } = yield* openSession(JSON.stringify(turns))
+          const desktop = viewports[0]
+          if (desktop === undefined) return
+          const page = yield* open(desktop)
+          yield* Effect.promise(() => page.locator('#thread-view [data-wb-root]:not([data-wb-loading])').waitFor({ timeout: 0 }))
+          yield* send(page, 'Grouped alpha')
+          yield* seeText(page, '#messages', 'First answer.')
+
+          // QA C: a web thread carries `project: null`, so one "No project" group heads it; the plan reports that
+          // rather than fixing the create path here.
+          yield* seeText(page, '#project-none', 'No project')
+          const rows = page.locator('#project-rows-none [data-thread]')
+          const before = yield* Effect.promise(() => rows.count())
+          assert.isAtLeast(before, 1)
+
+          // Folding the header hides its rows and flips aria-expanded, without touching any other group.
+          const header = page.locator('#project-none')
+          yield* Effect.promise(() => header.click())
+          yield* Effect.promise(() => rows.first().waitFor({ state: 'detached', timeout: 0 }))
+          assert.strictEqual(yield* Effect.promise(() => header.getAttribute('aria-expanded')), 'false')
+          assert.strictEqual(yield* Effect.promise(() => rows.count()), 0, 'a folded group draws no row')
+          yield* paths.shoot(page, 'thread-groups-desktop-01-folded.png')
+          yield* Effect.promise(() => header.click())
+          yield* seeAttached(page, '#project-rows-none [data-thread]')
+
+          // The search box calls threads.search and writes `q`, so a reload keeps the filter.
+          yield* Effect.promise(() => page.locator('#thread-search').fill('Grouped'))
+          yield* Effect.promise(() => page.locator('#thread-search').waitFor({ timeout: 0 }))
+          yield* Effect.promise(() =>
+            page.waitForFunction(() => document.querySelector<HTMLInputElement>('#thread-search')?.value === 'Grouped', undefined, {
+              timeout: 0,
+            }),
+          )
+          yield* Effect.promise(() =>
+            page.waitForFunction(() => new URLSearchParams(globalThis.location.search).get('q') === 'Grouped', undefined, { timeout: 0 }),
+          )
+          yield* Effect.promise(() => page.reload())
+          yield* Effect.promise(() => page.locator('#connection[data-status="connected"]').waitFor({ state: 'attached', timeout: 0 }))
+          yield* Effect.promise(() =>
+            page.waitForFunction(() => document.querySelector<HTMLInputElement>('#thread-search')?.value === 'Grouped', undefined, {
+              timeout: 0,
+            }),
+          )
+          assert.strictEqual(yield* Effect.promise(() => page.locator('#thread-search').inputValue()), 'Grouped', 'the search survives a reload')
+          yield* Effect.promise(() => page.locator('#thread-search').fill(''))
+          yield* Effect.promise(() => page.waitForFunction(() => new URLSearchParams(globalThis.location.search).get('q') === null, undefined, { timeout: 0 }))
+          yield* paths.shoot(page, 'thread-groups-desktop-02-list.png')
+          yield* Effect.promise(() => page.close())
+          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+        }),
+      // Justified: one dev process and Chromium, scripted turns and a reload.
+      120_000,
+    )
+  })
+})

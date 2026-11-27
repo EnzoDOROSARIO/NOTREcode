@@ -9,6 +9,7 @@ import { Bundle } from 'foldkit-bundle'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { toasts } from '../ui/toast.ts'
+import { PageUrl } from '../ui/url.ts'
 import { placeable } from './lazy-bundle.ts'
 import { ThreadRow } from './thread-list-helpers.ts'
 
@@ -39,6 +40,8 @@ export const Model = Schema.Struct({
   toast: Schema.NullOr(Schema.Struct({ id: Schema.Int, message: Schema.String, unarchive: Schema.optionalKey(Schema.String) })),
   /** The id the next toast takes, so an old timer never dismisses a newer toast. */
   toastSeq: Schema.Int,
+  /** Project groups the user folded shut, by the group's key (its project path, `''` for none); their rows hide. */
+  collapsed: Schema.Array(Schema.String),
 })
 export type Model = typeof Model.Type
 
@@ -73,6 +76,7 @@ export const Message = defineMessageUnion({
   Toasted: { message: Schema.String },
   ToastExpired: { id: Schema.Int },
   DismissedToast: {},
+  ToggledProject: { project: Schema.String },
 })
 export type Message = typeof Message.Type
 
@@ -226,9 +230,9 @@ const threadList = Bundle.lazy(
       model: {
         threads: [],
         next: null,
-        query: '',
+        query: PageUrl.readParam('q'),
         hits: [],
-        searching: false,
+        searching: PageUrl.readParam('q') !== '',
         loadingMore: false,
         now: 0,
         error: '',
@@ -238,6 +242,7 @@ const threadList = Bundle.lazy(
         renaming: null,
         toast: null,
         toastSeq: 0,
+        collapsed: [],
       },
       commands: [LoadThreadsPage({ append: false }), ReadClock()],
     }),
