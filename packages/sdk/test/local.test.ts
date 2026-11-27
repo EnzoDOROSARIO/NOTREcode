@@ -75,6 +75,7 @@ describe('connectLocal', () => {
     it.effect('rejects with the typed error and a recovery hint', () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
+        yield* dirs.writeInstallation({ plugins: { builtin: { 'agent-loop': { enabled: false } } } })
         const client = yield* scoped(() => connectLocal({ home: dirs.home, project: null, capabilities: [] }))
 
         const missing = yield* Effect.flip(attempt(() => client.call(threadsGet, { thread: 'nope' })))
