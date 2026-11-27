@@ -1,7 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, Option, Redacted, Ref, type Scope } from 'effect'
+import { Effect, Option, Redacted, Ref, Schedule, type Scope } from 'effect'
 import { secretServiceBackend } from '../src/secret-service.ts'
+import type { SecretBackend } from '@maocode/runtime-contracts/secret-backends'
 
 /**
  * The Linux Secret Service through the real `secret-tool`: opt-in (`MAOCODE_TEST_SECRET_TOOL=1`) and only with an
@@ -28,7 +29,9 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
  */
 const session = Effect.gen(function* () {
   const namespace = `maocode-test-${globalThis.crypto.randomUUID().replaceAll('-', '').slice(0, 12)}`
-  const backend = yield* secretServiceBackend({ namespace })
+  // The bus address comes from the environment the installation runs with (`Host.env` in production, read once when the
+  // backend is created): without it the probe cannot see the session bus and reports `unsupported` on a working keyring.
+  const backend = yield* secretServiceBackend({ namespace, environment: globalThis.process.env })
   const written = yield* Ref.make<ReadonlyArray<string>>([])
   const remove = backend.remove
   const store = (alias: string, secret: string) =>
@@ -45,6 +48,17 @@ const session = Effect.gen(function* () {
   return { namespace, backend, store, cleanup }
 })
 
+/**
+ * `names` after a write or a clear: the daemon commits the item asynchronously, so the listing can lag the write it just
+ * acknowledged (measured on gnome-keyring 50: the item shows up in under a second). Two seconds of 100 ms retries bound
+ * that without hiding a listing that never sees it — the assertion still fails, with what the listing last held.
+ */
+const listed = (backend: SecretBackend, holds: (names: ReadonlyArray<string>) => boolean) =>
+  backend.names.pipe(
+    Effect.repeat({ until: holds, schedule: Schedule.spaced('100 millis'), times: 20 }),
+    Effect.orElseSucceed((): ReadonlyArray<string> => []),
+  )
+
 describe.skipIf(absent)('the Linux Secret Service backend', () => {
   live('reports a usable keyring, then stores, lists, reads and clears a value under a test-only service', () =>
     Effect.gen(function* () {
@@ -58,13 +72,13 @@ describe.skipIf(absent)('the Linux Secret Service backend', () => {
         const read = yield* backend.get('MAOCODE_TEST_ALIAS')
         assert.isTrue(Option.isSome(read))
         assert.strictEqual(Option.isSome(read) ? Redacted.value(read.value) : '', value)
-        assert.include(yield* backend.names, 'MAOCODE_TEST_ALIAS')
+        assert.include(yield* listed(backend, names => names.includes('MAOCODE_TEST_ALIAS')), 'MAOCODE_TEST_ALIAS')
 
         const remove = backend.remove
         if (remove === undefined) return yield* Effect.die('the Secret Service backend is writable')
         assert.isTrue(yield* remove('MAOCODE_TEST_ALIAS'))
         assert.isTrue(Option.isNone(yield* backend.get('MAOCODE_TEST_ALIAS')))
-        assert.notInclude(yield* backend.names, 'MAOCODE_TEST_ALIAS')
+        assert.notInclude(yield* listed(backend, names => !names.includes('MAOCODE_TEST_ALIAS')), 'MAOCODE_TEST_ALIAS')
         // Clearing an absent item is not an error: it says it removed nothing.
         assert.isFalse(yield* remove('MAOCODE_TEST_ALIAS'))
       }).pipe(Effect.ensuring(cleanup))
