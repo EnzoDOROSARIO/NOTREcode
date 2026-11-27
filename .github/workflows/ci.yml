@@ -8,6 +8,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: '37 2 * * *'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -25,6 +28,10 @@ jobs:
     timeout-minutes: 5
     outputs:
       docs-only: ${{ steps.paths.outputs.docs-only }}
+      full-ci: ${{ steps.paths.outputs.full-ci }}
+      system: ${{ steps.paths.outputs.system }}
+      acceptance: ${{ steps.paths.outputs.acceptance }}
+      secret-service: ${{ steps.paths.outputs.secret-service }}
     steps:
       - name: Check out the commit and its history
         uses: actions/checkout@v5
@@ -37,6 +44,7 @@ jobs:
         shell: bash
         env:
           BEFORE: ${{ github.event.before }}
+          FULL_CI: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[full-ci]')) }}
         run: |
           base=
           case "$GITHUB_EVENT_NAME" in
@@ -46,9 +54,15 @@ jobs:
 
           # A new ref or a rewritten history may not have a usable previous commit. In doubt, skip no tests.
           docs_only=false
+          system=true
+          acceptance=true
+          secret_service=true
           if [[ -n "$base" ]] && git cat-file -e "$base^{commit}" 2>/dev/null; then
             changed="$RUNNER_TEMP/ci-changed-paths"
             git diff --no-renames --name-only -z "$base" "$GITHUB_SHA" -- > "$changed"
+            system=false
+            acceptance=false
+            secret_service=false
             if [[ -s "$changed" ]]; then
               docs_only=true
             fi
@@ -57,9 +71,24 @@ jobs:
                 docs/*|plans/*|*.md|.agents/*) ;;
                 *) docs_only=false ;;
               esac
+              case "$path" in
+                *.system.test.ts|*/test/system/*|*/test/fixtures/*|poc/interop/test/*) system=true ;;
+              esac
+              case "$path" in
+                acceptance/*) acceptance=true ;;
+              esac
+              case "$path" in
+                plugins/secret-stores/*) secret_service=true ;;
+              esac
             done < "$changed"
           fi
-          echo "docs-only=$docs_only" >> "$GITHUB_OUTPUT"
+          {
+            echo "docs-only=$docs_only"
+            echo "full-ci=$FULL_CI"
+            echo "system=$system"
+            echo "acceptance=$acceptance"
+            echo "secret-service=$secret_service"
+          } >> "$GITHUB_OUTPUT"
 
   checks:
     name: checks
@@ -107,7 +136,7 @@ jobs:
   unit:
     name: unit
     needs: changes
-    if: needs.changes.outputs.docs-only != 'true'
+    if: needs.changes.outputs.full-ci == 'true' || needs.changes.outputs.docs-only != 'true'
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 20
     steps:
@@ -164,7 +193,7 @@ jobs:
   secret-service:
     name: secret-service
     needs: changes
-    if: needs.changes.outputs.docs-only != 'true'
+    if: needs.changes.outputs.full-ci == 'true' || (needs.changes.outputs.docs-only != 'true' && needs.changes.outputs.secret-service == 'true')
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
@@ -198,7 +227,7 @@ jobs:
   system:
     name: system
     needs: changes
-    if: needs.changes.outputs.docs-only != 'true'
+    if: needs.changes.outputs.full-ci == 'true' || (needs.changes.outputs.docs-only != 'true' && needs.changes.outputs.system == 'true')
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 45
     steps:
@@ -268,7 +297,7 @@ jobs:
   acceptance:
     name: acceptance
     needs: changes
-    if: needs.changes.outputs.docs-only != 'true'
+    if: needs.changes.outputs.full-ci == 'true' || (needs.changes.outputs.docs-only != 'true' && needs.changes.outputs.acceptance == 'true')
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 45
     steps:
