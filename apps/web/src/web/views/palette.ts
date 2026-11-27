@@ -214,6 +214,8 @@ export class Palette {
 export interface PaletteViewOptions<Message> {
   readonly model: PaletteState
   readonly context: PaletteContext
+  /** The shell actions (`shell-actions.ts`), once their chunk is here; the page passes them from its own load. */
+  readonly actions?: ReadonlyArray<ShellAction>
   readonly onQuery: (query: string) => Message
   readonly onMove: (key: string) => Message
   readonly onRun: (action: PaletteAction) => Message
@@ -310,7 +312,7 @@ const rowView = <Message>(row: PaletteRow, active: string, onRun: (action: Palet
 export const paletteView = <Message>(options: PaletteViewOptions<Message>, h: HtmlBuilder<Message>): Html => {
   const model = options.model
   if (!model.open) return h.div([h.Hidden(true)], [])
-  const rows = Palette.rows({ query: model.query, hits: model.hits, context: options.context, tools: model.tools, actions: loadedShellActions() ?? [] })
+  const rows = Palette.rows({ query: model.query, hits: model.hits, context: options.context, tools: model.tools, actions: options.actions ?? [] })
   const active = rows.some(row => row.key === model.active) ? model.active : (rows[0]?.key ?? '')
   const move = (delta: number) => {
     const key = Palette.nextKey(rows, active, delta)

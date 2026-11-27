@@ -19,7 +19,7 @@ import { icon } from './icons.ts'
 import { KernelClient } from './kernel-client.ts'
 import { IslandHost } from './views/island-host.ts'
 import { loadSettingsSectionsAtBoot, SettingsSections } from './views/settings-sections.ts'
-import { loadShellActions, PaletteAction, paletteInitial, PaletteState, paletteView } from './views/palette.ts'
+import { loadShellActions, loadedShellActions, PaletteAction, paletteInitial, PaletteState, paletteView } from './views/palette.ts'
 import { loadedPaletteTools, loadPaletteTools, PaletteTool, toolFormFor, ToolResult } from './views/palette-tools.ts'
 import { Picker, pickerInitial, PickerState, pickerView } from './views/picker.ts'
 import { ConfigView, Message as ConfigMessage } from './views/config.ts'
@@ -1412,6 +1412,7 @@ const view = (model: Model, h: HtmlBuilder<Message>): Document => {
           {
             model: model.palette,
             context: paletteContext,
+            actions: loadedShellActions() ?? [],
             onQuery: value => Shell.Message.PaletteTyped({ value }),
             onMove: key => Shell.Message.PaletteMoved({ key }),
             onRun: action => Shell.Message.PaletteRan({ action }),
