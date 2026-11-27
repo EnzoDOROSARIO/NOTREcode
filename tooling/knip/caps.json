@@ -11,7 +11,7 @@
   "deploy dependencies": 3,
   "deploy exports": 10,
   "deploy types": 1,
-  "docs exports": 12,
+  "docs exports": 11,
   "evals exports": 9,
   "evals types": 3,
   "packages/conformance devDependencies": 1,

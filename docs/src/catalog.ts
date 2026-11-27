@@ -5,14 +5,14 @@ import type { CatalogRegistry, Command, Registry, Setting } from './collect.ts'
  * How the profile builder edits a setting: a switch, a choice, a bounded number, free text, or raw JSON for
  * structured values (lists of accounts, rules) it does not try to model.
  */
-export const SettingControl = Schema.Union([
+const SettingControl = Schema.Union([
   Schema.TaggedStruct('Boolean', {}),
   Schema.TaggedStruct('Choice', { choices: Schema.Array(Schema.String) }),
   Schema.TaggedStruct('Number', { integer: Schema.Boolean, minimum: Schema.NullOr(Schema.Number), maximum: Schema.NullOr(Schema.Number) }),
   Schema.TaggedStruct('Text', {}),
   Schema.TaggedStruct('Json', {}),
 ])
-export type SettingControl = typeof SettingControl.Type
+type SettingControl = typeof SettingControl.Type
 
 export const CatalogSetting = Schema.Struct({
   key: Schema.String,
@@ -50,13 +50,13 @@ export const CatalogPlugin = Schema.Struct({
 export type CatalogPlugin = typeof CatalogPlugin.Type
 
 /** A built-in user profile the builder starts from: the switches it flips against the defaults. */
-export const CatalogPreset = Schema.Struct({
+const CatalogPreset = Schema.Struct({
   name: Schema.String,
   description: Schema.String,
   enables: Schema.Array(Schema.String),
   disables: Schema.Array(Schema.String),
 })
-export type CatalogPreset = typeof CatalogPreset.Type
+type CatalogPreset = typeof CatalogPreset.Type
 
 /** `catalog.json` (built into `docs/site/src/generated/`): every built-in as the real `mao` serves it. The catalog pages and the builder read it. */
 export const CatalogData = Schema.Struct({ plugins: Schema.Array(CatalogPlugin), presets: Schema.Array(CatalogPreset) })

@@ -14,6 +14,7 @@
     "@astrojs/starlight": "0.42.0",
     "@effect/platform-node": "catalog:",
     "@maocode/conformance": "workspace:*",
+    "@maocode/discover-ui": "workspace:*",
     "@maocode/docklayout": "workspace:*",
     "@maocode/host": "workspace:*",
     "@maocode/kernel": "workspace:*",
