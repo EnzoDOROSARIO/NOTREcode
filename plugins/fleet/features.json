@@ -1,0 +1,132 @@
+{
+  "plugin": "fleet",
+  "features": [
+    {
+      "id": "workers",
+      "title": "Workers dial out, enroll with a short-lived token and say what they can do",
+      "summary": "fleet.enroll issues a short-lived enrollment token and the coordinator URL; a worker dials out, enrolls and advertises its cpus, slots, tools and platform, so no port forwarding or VPN is needed. fleet.workers lists the connected workers, their capabilities and how many blobs each has cached, and a bad or expired token is denied.",
+      "surfaces": ["agent"],
+      "operations": ["fleet.enroll", "fleet.workers"],
+      "settings": ["fleet.enabled", "fleet.leaseTtlMs"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/fleet/test/fleet.test.ts",
+          "test": "workers join with an enrollment token and advertise capabilities; a bad token is denied"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/fleet/test/fleet.test.ts",
+          "test": "the runtime-hosted plugin owns its coordinator, and a joined worker reports readiness and every frame it handles"
+        }
+      ]
+    },
+    {
+      "id": "placement",
+      "title": "Remote only when the estimate says it is faster, and the estimate explains itself",
+      "summary": "tests.plan checks a remote floor first, so a tiny job stays local without hashing the workspace; otherwise it hashes the workspace, estimates the transfer per worker and compares. The answer names the winner and says why: forced local, no eligible worker, below the floor, or remote beats local.",
+      "surfaces": ["agent"],
+      "operations": ["tests.plan"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/fleet/test/planner.test.ts",
+          "test": "a tiny job: local estimate is at or below the remote floor, so the workspace need not be hashed"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/fleet/test/planner.test.ts",
+          "test": "a big job: LPT packs 12 files into 3 balanced shards and remote beats local"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/fleet/test/planner.test.ts",
+          "test": "the compared decision names the winner and says why"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/fleet/test/fleet.test.ts",
+          "test": "a tiny job stays local without hashing the workspace, and matches a forced remote run"
+        }
+      ]
+    },
+    {
+      "id": "sharding-and-recovery",
+      "title": "A big test run shards across workers, and a lost worker's shard comes back",
+      "summary": "tests.run runs each test file as its own process, here or sharded across workers, whichever tests.plan estimated faster, and reuses the snapshot it hashed. A second run transfers only the changed and new files. If a worker is killed mid-shard its lease expires, the shard returns to the pull queue and the results stay correct; a coordinator restart resumes the run without repeating a finished shard.",
+      "surfaces": ["agent"],
+      "operations": ["tests.run"],
+      "settings": ["fleet.leaseTtlMs", "fleet.heartbeatMs"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/fleet/test/fleet.test.ts",
+          "test": "a big job (by history) shards across 3 workers and gives the same results as local"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/fleet/test/fleet.test.ts",
+          "test": "a second run transfers only the changed and new files"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/fleet/test/durable.test.ts",
+          "test": "survives a coordinator restart: runs.recover resumes it, a finished shard is not run again and an unfinished one moves to a connected worker (L10)"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/fleet/test/worker-loss.system.test.ts",
+          "test": "kill -9 of a worker process mid-shard: its lease expires, the shard is rescheduled, the result is still correct"
+        }
+      ]
+    },
+    {
+      "id": "run-a-command",
+      "title": "Run one command on a chosen, auto-picked or local worker",
+      "summary": "fleet.run runs a shell command on a named worker, on the auto-picked one (fewest outstanding requests, then most slots, then lowest id), or here with `placement: local`. `auto` falls back here when no worker advertises the required tool, while `labels` never falls back. It reports status, exit code, stdout/stderr tails and the worker it ran on; an unknown worker, a cwd escape and a timeout are refused with the reason.",
+      "surfaces": ["agent"],
+      "operations": ["fleet.run"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/fleet/test/fleet.test.ts",
+          "test": "fleet.run runs on a chosen worker, auto-picks one, and runs in a subdirectory of the snapshot"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/fleet/test/fleet.test.ts",
+          "test": "fleet.run runs here when asked, refuses an unknown worker and a cwd escape, and times out"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/fleet/test/fleet.test.ts",
+          "test": "labels place fleet.run on a matching worker and never fall back here; a worker-bound token works once; a drained worker leaves"
+        }
+      ]
+    },
+    {
+      "id": "snapshot-privacy",
+      "title": "The snapshot leaves your secrets and your home behind",
+      "summary": "A snapshot is a sha256 manifest of the workspace on disk, uncommitted and untracked files included. It skips node_modules, VCS internals, SQLite databases, `.env*` and key/credential files, and refuses a root that is, sits inside or contains the maocode home. A blob that changed after the snapshot is refused rather than shipped, and a command with no workspace ships no snapshot at all.",
+      "surfaces": ["agent"],
+      "operations": ["tests.run", "fleet.run"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/fleet/test/snapshot.test.ts",
+          "test": "a snapshot skips databases, .env files, credentials and VCS internals"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/fleet/test/snapshot.test.ts",
+          "test": "a snapshot refuses a root that is, is inside, or contains the maocode home"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/fleet/test/fleet.test.ts",
+          "test": "a run with no workspace ships no snapshot: a cwd holding a database and .env never reaches the worker"
+        }
+      ]
+    }
+  ]
+}

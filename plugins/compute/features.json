@@ -1,0 +1,146 @@
+{
+  "plugin": "compute",
+  "features": [
+    {
+      "id": "providers-and-machines",
+      "title": "See the providers, then the machines with their state and cost",
+      "summary": "compute.providers lists the loaded adapters with whether their configuration is usable (or the setting that fixes it), their cost per hour and the spec fields they honour. compute.list lists machines newest first, filterable by state and provider, and compute.get reads one machine's state, worker, provisioning run, reason and accrued cost. `mao compute providers|list|show` print the same lines.",
+      "surfaces": ["cli", "agent"],
+      "operations": ["compute.providers", "compute.list", "compute.get"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/compute/test/render.test.ts",
+          "test": "providers, provision, list, show and release print readable lines on every channel"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/compute-session.txt" }
+      ]
+    },
+    {
+      "id": "provision",
+      "title": "Provision a machine, enroll its worker and wait until it joined",
+      "summary": "compute.provision creates a machine, starts its fleet worker with a one-time token and waits until it joined. It is idempotent on the machine id, spends money and runs only when the user asked. A crash mid-provision resumes from the journal without creating the machine twice; a worker that cannot start fails with a hint and the machine it created is destroyed; an unknown provider fails naming the known ones.",
+      "surfaces": ["cli", "agent"],
+      "operations": ["compute.provision"],
+      "settings": ["compute.enrollTimeoutMs"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/compute/test/compute.test.ts",
+          "test": "local provider end to end: provision → enroll → fleet.run on it by label → release, cost recorded"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/compute/test/compute.test.ts",
+          "test": "a crash mid-provision resumes from the journal: the machine is not created twice and joins on recovery"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/compute/test/compute.test.ts",
+          "test": "an unknown provider fails with the known ones and a hint"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/compute/test/compute.test.ts",
+          "test": "a provisioning whose worker cannot start fails with a hint, and the created machine is destroyed"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/compute-session.txt" }
+      ]
+    },
+    {
+      "id": "release-and-idle-ttl",
+      "title": "Release a machine, or let the idle TTL release it, and record its cost",
+      "summary": "compute.release drains the worker, destroys the machine and records its cost; a machine still provisioning has its run cancelled and is cleaned up, and `confirm: true` is required because there is no default. A reaper checks every `compute.idleCheckMs` and releases a ready machine with no outstanding work idle for `compute.idleTtlMs`, and a crash-left `draining` release is finished on boot.",
+      "surfaces": ["agent"],
+      "operations": ["compute.release"],
+      "settings": ["compute.idleTtlMs", "compute.idleCheckMs"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/compute/test/compute.test.ts",
+          "test": "a ready machine with no work is released after its idle TTL (TestClock), and its cost is the time it lived"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/compute/test/compute.test.ts",
+          "test": "after a crash mid-provision, releasing the stranded machine cancels its run and cleans it up instead of resuming"
+        }
+      ]
+    },
+    {
+      "id": "fork",
+      "title": "Copy a ready machine instead of provisioning from scratch",
+      "summary": "compute.fork copies a ready machine `count` times, prepared tools, caches and checkouts included: each copy is a new machine with its own worker, token and enrollment run. Only providers with the `fork` capability appear in compute.providers as able to fork.",
+      "surfaces": ["cli", "agent"],
+      "operations": ["compute.fork"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/compute/test/microvm.system.test.ts",
+          "test": "smolvm: a libkrun microVM gets its token through --secret-env, and compute.fork copies it into two machines that each enroll on their own"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/compute/test/microvm.system.test.ts",
+          "test": "Firecracker fork: one snapshot of the paused source, two restored copies each on its own tap with a fresh MMDS token and address, the source keeps running"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/compute-microvm-fork.txt" }
+      ]
+    },
+    {
+      "id": "on-demand",
+      "title": "A labeled run can provision the worker it needs",
+      "summary": "With `compute.onDemand` enabled, a `fleet.run { labels }` that finds no matching worker provisions one with the spec's labels plus the requested ones and runs there, reusing it next time; off (the default) the run fails naming the switch instead of spending money silently.",
+      "surfaces": ["agent"],
+      "operations": ["compute.provision", "fleet.run"],
+      "settings": ["compute.onDemand"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/compute/test/compute.test.ts",
+          "test": "fleet.run --labels provisions a matching worker on demand when the policy allows it, and refuses when it is off"
+        }
+      ]
+    },
+    {
+      "id": "microvm-hosts",
+      "title": "Probe a microVM host and build its rootfs image",
+      "summary": "compute.microvm.probe asks each configured host over ssh what it can run (`linux-64`, KVM, smolvm, microsandbox) without changing anything, and reports the isolation a provision would choose there. compute.microvm.image.build builds a Firecracker rootfs with the worker, the guest init and the recipe files on the host that will boot it, and finds it again by content hash.",
+      "surfaces": ["cli", "agent"],
+      "operations": ["compute.microvm.probe", "compute.microvm.image.build"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/compute/test/microvm-real.system.test.ts",
+          "test": "probes each host read-only and reports the isolation provisioning would choose there"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/compute-microvm/test/image.system.test.ts",
+          "test": "builds a rootfs with the worker, the guest init and the recipe files, finds it again by content hash, and rebuilds it byte for byte"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/compute-microvm-session.txt" },
+        { "kind": "cli", "recording": "apps/cli/artifacts/compute-microvm-image.txt" }
+      ]
+    },
+    {
+      "id": "enrollment-token",
+      "title": "The enrollment token is one-time, bound to its machine and never stored",
+      "summary": "Each machine enrolls with a token bound to its machine id and spent by its first join. The token travels as a redacted value handed over out of band (an environment variable, ssh's stdin, docker's environment) and is never written to the machine record or the journal, so a database read cannot mint a worker.",
+      "surfaces": ["agent", "server"],
+      "operations": ["compute.provision"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/compute/test/compute.test.ts",
+          "test": "the enrollment token is one-time, bound to the machine id, and never stored"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/compute/test/adapters.system.test.ts",
+          "test": "compute-ssh: a fake ssh runs the remote script here; the token travels on stdin and never on any command line"
+        }
+      ]
+    }
+  ]
+}

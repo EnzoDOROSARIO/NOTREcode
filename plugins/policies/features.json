@@ -1,0 +1,66 @@
+{
+  "plugin": "policies",
+  "features": [
+    {
+      "id": "deny-rules",
+      "title": "A denied call never runs, whatever the approval mode says",
+      "summary": "A call matching a rule is refused before it runs, by operation id or agent tool name and by a regular expression over the call's input as JSON, and the refusal carries the rule's reason so the agent can choose another approach. `policies.exempt` names the participant kinds the rules do not bind (a person is exempt by default). policies.list shows every rule with its source, and policies.check dry-runs one call and names the rule that would deny it.",
+      "surfaces": ["cli", "agent"],
+      "operations": ["policies.list", "policies.check"],
+      "settings": ["policies.rules", "policies.exempt"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/policies/test/policies.test.ts",
+          "test": "denies a matching agent call whatever the approval says, by operation id or tool name, and leaves the rest"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/policies-check.txt" },
+        { "kind": "cli", "recording": "apps/cli/artifacts/policies-list.txt" }
+      ]
+    },
+    {
+      "id": "fail-closed",
+      "title": "A rule that does not compile denies everything on its tool",
+      "summary": "A configured pattern that does not compile fails closed: every call of its tool is denied rather than silently allowed, so a typo in a rule never weakens it.",
+      "surfaces": ["agent"],
+      "operations": ["policies.check"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/policies/test/policies.test.ts",
+          "test": "fails closed: a configured pattern that does not compile denies every call of its tool"
+        }
+      ]
+    },
+    {
+      "id": "person-only",
+      "title": "Only a person saves or removes a rule",
+      "summary": "policies.rules is read-only through the operations, so an agent cannot rewrite the rules that bind it: policies.save and policies.remove fail for an agent with `PolicyChangeDenied`, and policies.remove needs `confirm`. A saved rule persists and reaches another connection on the same installation.",
+      "surfaces": ["cli", "agent"],
+      "operations": ["policies.save", "policies.remove"],
+      "settings": ["policies.rules"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/policies/test/policies.test.ts",
+          "test": "only a person saves or removes rules; saved rules persist and reach another connection on the same file"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/policies-save.txt" }
+      ]
+    },
+    {
+      "id": "every-channel",
+      "title": "Rules are tools, MCP tools, commands and palette actions",
+      "summary": "Each policy operation keeps its input JSON-Schema encodable, so one declaration serves it as an agent tool, an MCP tool, a generated `mao policies …` command and a web palette action.",
+      "surfaces": ["agent"],
+      "operations": ["policies.list", "policies.check", "policies.save", "policies.remove"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/policies/test/policies.test.ts",
+          "test": "keeps every input JSON-Schema encodable, so agents and MCP get the operations as tools"
+        }
+      ]
+    }
+  ]
+}

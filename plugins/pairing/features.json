@@ -1,0 +1,115 @@
+{
+  "plugin": "pairing",
+  "features": [
+    {
+      "id": "methods",
+      "title": "Ask which ways this installation can pair",
+      "summary": "pairing.methods lists the methods other plugins contribute (a one-time link with its QR, a reusable code door, a helper's invite) with what each presents and whether it needs the owner's decision. Empty means this installation cannot pair at all, and an unknown method is refused with a typed failure naming the installed ones.",
+      "surfaces": ["agent"],
+      "operations": ["pairing.methods"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/pairing/test/contracts.test.ts",
+          "test": "lists no method until a plugin registers one, then its row"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/pairing/test/contracts.test.ts",
+          "test": "refuses an unknown method with a typed failure naming the installed ones, and the fallback stays out of the way"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/relay/test/pairing-methods.test.ts",
+          "test": "lists both methods, and offers a link whose QR is only a rendering of it"
+        }
+      ]
+    },
+    {
+      "id": "offer-and-join",
+      "title": "Mint an offer, join it, and keep the credential as a reference",
+      "summary": "pairing.offer mints an offer with one method: its presentable value (a link, a code), its expiry and the carriers a joiner may race. pairing.accept joins an offer minted elsewhere and answers the installation, device id, SAS, path and a `secret:` reference for the credential, never the credential itself. A method-scoped operation routes to the impl named for its method.",
+      "surfaces": ["agent"],
+      "operations": ["pairing.offer", "pairing.accept"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/pairing/test/contracts.test.ts",
+          "test": "routes a method-scoped operation to the impl matched on its method"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/relay/test/pairing-methods.test.ts",
+          "test": "pairs a link through pairing.accept, follows it with pairing.watch and lists the device it became"
+        }
+      ]
+    },
+    {
+      "id": "owner-decision",
+      "title": "The owner compares the code and decides who gets in",
+      "summary": "pairing.requests lists the joiners waiting for the owner, oldest first, each with the code both screens show. pairing.decide answers one with `confirm: true`, because the person who compared the code is the one who decides; a refused request pairs nothing and burns the door after five tries, and the joiner that disconnects before the answer leaves no device token at rest.",
+      "surfaces": ["agent"],
+      "operations": ["pairing.requests", "pairing.decide"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/relay/test/pairing-code.test.ts",
+          "test": "an unapproved code admits nothing: the joiner shows a code, no device exists, and the approval pairs it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/relay/test/pairing-code.test.ts",
+          "test": "a door that was refused five times is burned: the sixth request is refused before a device or a request exists"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/relay/test/pairing-methods.test.ts",
+          "test": "a link offer with grant.confirm holds the device until the owner confirms the code both screens show"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/relay/test/pairing-methods.test.ts",
+          "test": "a joiner that disconnects before the owner approves leaves no device token at rest"
+        }
+      ]
+    },
+    {
+      "id": "no-escalation",
+      "title": "A paired device cannot use pairing to let someone else in",
+      "summary": "Letting a device in is an owner decision: a device granted `pairing.decide` and `devices.confirm` without the approval capability is refused both, and a paired device cannot use the pairing family to widen its own access.",
+      "surfaces": ["agent", "server"],
+      "operations": ["pairing.decide", "pairing.offer"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/relay/test/pairing-methods.test.ts",
+          "test": "letting a device in is an owner decision: a device granted pairing.decide and devices.confirm without the approval capability is refused both"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/relay/test/pairing-methods.test.ts",
+          "test": "a paired device cannot use the pairing family to let someone else in"
+        }
+      ]
+    },
+    {
+      "id": "channels",
+      "title": "Every pairing operation is a tool, a command and a palette action",
+      "summary": "One exposure declaration turns each unary operation into an agent tool, an MCP tool, a generated `mao pairing …` command and a web palette action; `pairing.watch` stays internal to the clients that follow an offer, while pairing.requests is the exposed read. Each render turns a real answer into lines.",
+      "surfaces": ["agent"],
+      "operations": ["pairing.methods", "pairing.offer", "pairing.accept", "pairing.requests", "pairing.decide", "pairing.watch"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/pairing/test/contracts.test.ts",
+          "test": "keeps every input and output JSON-Schema encodable, so agents, MCP and the CLI keep the operations"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/pairing/test/contracts.test.ts",
+          "test": "declares only valid exposures, and each render turns a real answer into lines"
+        }
+      ]
+    }
+  ]
+}
