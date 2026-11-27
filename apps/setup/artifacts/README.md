@@ -1,0 +1,19 @@
+# Setup app evidence
+
+Every file here comes from the real app: `node apps/setup/src/build.ts`, then `mao setup --web --port 0` on a scratch
+`MAOCODE_HOME` with the plain-file secret store and `MAOCODE_OPEN=0`, driven in Chromium with Playwright.
+
+- `setup-desktop-*.png`: 1280×900, one session that turns `advisor` on.
+- `setup-phone-*.png`: 390×844, a second session on the same installation that turns `activity` off, so the picker
+  opens from the switches the first pass wrote.
+
+The flow each pass proves: welcome → filter the picker → open one plugin's detail → key step → review the exact
+`mao config set` line → apply → finish (the bridge stops). The key pasted is a sentinel; it is stored (answered by
+`secret:anthropic`) and appears in no screenshot, in no answer and in no server output. The viewport never scrolls
+sideways at either width.
+
+`08-finished` is the page after the session ends: the bridge stops, so the tab says so instead of pretending to be
+connected.
+
+These are viewport captures, not full pages: the picker lists 79 built-ins, and a full-page shot of it would be tens of
+thousands of pixels tall and unreadable. The filter screenshot is what a reader uses there.

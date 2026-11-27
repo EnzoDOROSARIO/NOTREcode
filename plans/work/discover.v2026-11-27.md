@@ -96,3 +96,24 @@ Each chunk is one logical revision; paths below are ownership boundaries, includ
 4. Should What's new be per local OS user, per maocode profile, or per signed-in participant? How long should authored change history be retained?
 5. What explicit serve handoff is available after `.tmp/plans/serve-web.md` lands, and may the setup process start `mao serve`, or only provide its command/link? Avoid conflicting listener and token lifetimes.
 6. Is portable config undo supplied by an existing history operation or must B add a guarded inverse contract with a distinct owner? Decide after inspecting config transaction/locking before implementation; do not conflate it with plugin version revert.
+
+## Progress — D and E landed (2026-11-28)
+
+| Chunk | State | Evidence |
+| --- | --- | --- |
+| D — shared presentation + builder | done | `packages/discover-ui` (`builder.ts`, `catalog.ts`, `view.ts`, `adapters.ts`), docs keep `docs/src/profile-builder.ts` as a re-export, `docs/test/catalog.test.ts`, `docs/test/profile-builder.test.ts`, `packages/discover-ui/test/*` |
+| E — local Vite setup app | done | `apps/setup` (wizard, bridge client, painter, build), its unit tests, `apps/setup/artifacts/setup-{desktop,phone}-*.png`, real `mao setup --web` run at 1280 and 390 |
+
+Resume here: F (in-app Discover and first-run handoff) is next; it wraps `@maocode/discover-ui/view` in an Effect UI island and reads the same projection.
+
+### Decisions recorded while landing D and E
+
+1. **D: a DOM-free view tree, not `@effect/ui` components.** `packages/discover-ui/src/view.ts` returns plain elements a host paints (`apps/setup/src/paint.ts`), so the package carries no runtime and the docs site keeps importing the builder model without a DOM renderer. F's island can map the same tree onto Effect UI where a component is needed; no markup entry point exists, so catalog prose is always text.
+2. **E: no local detection, adoption or account presets inside the setup app.** The loopback bridge on `main` exposes `session`, `state`, `review`, `apply` and `secrets` only; a page that guessed logins from directories (or invented preset data the projection does not carry) would be the trap chunk E names. The app shows what the installation sets today, seeds the picker from those switches, and offers the key step; presets and adopt-by-consent stay with B (`profiles`/presets) and F.
+3. **E: the alias names a pasted key.** `secrets.set` refuses a value with neither alias nor provider, so the key step asks for the alias first and says what it is for; the value is cleared from the document before the call and never rendered.
+4. **E: evidence.** Screenshots come from one real `mao setup --web` session per viewport (1280×900 and 390×844), with the plain-file secret store, a scratch `MAOCODE_HOME`, and a sentinel key the page never prints; the flow filters the picker, opens a detail page, stores the key, reviews `mao config set` lines, applies, and finishes (the bridge then stops).
+5. **C's system test follows the build.** Once `apps/setup` exists, a checkout with `apps/setup/dist` answers `GET /` with the app (200) and one without still redirects to `/builder/` (302); the test asserts whichever this checkout has instead of pinning the fallback.
+
+### User decision (from the lead, 2026-11-27)
+
+- Bootstrap: both. The release binary serves the setup app (`mao setup --web`, no Node needed), and `npx @maocode/setup` downloads the same bundle for people who have Node; both share one build. Starter packs stay minimal as planned. The setup app may accept secrets: loopback only, stored straight into the secret store, never echoed back.

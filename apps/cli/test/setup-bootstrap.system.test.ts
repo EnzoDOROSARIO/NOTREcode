@@ -96,10 +96,17 @@ describe('mao setup --web is a loopback bridge with a session', () => {
         const address = base.replace(/\/$/u, '')
         assert.match(bootstrap, /^[0-9a-f]{48}$/u)
 
-        // A browser opening the printed link: the app shell redirects to the docs builder when this checkout has no setup
-        // app, and every answer carries the same origin policy.
+        // A browser opening the printed link: the setup app when this checkout built it (apps/setup/dist), the docs
+        // builder it always served when it did not, and every answer carries the same origin policy.
+        const builtSetupApp = yield* fs.exists(path.join(globalThis.process.cwd(), 'apps', 'setup', 'dist', 'index.html'))
         const shell = yield* request({ method: 'GET', url: address + '/' })
-        assert.strictEqual(shell.status, 302)
+        if (builtSetupApp) {
+          assert.strictEqual(shell.status, 200)
+          assert.include(shell.text, '<div id="setup">')
+        } else {
+          assert.strictEqual(shell.status, 302)
+          assert.strictEqual(shell.headers['location'], '/builder/')
+        }
         assert.include(shell.headers['content-security-policy'] ?? '', "frame-ancestors 'none'")
         assert.strictEqual(shell.headers['cache-control'], 'no-store')
         assert.strictEqual(shell.headers['referrer-policy'], 'no-referrer')

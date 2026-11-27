@@ -1,0 +1,144 @@
+import { describe, expect, it } from '@effect/vitest'
+import type { DiscoverEntry } from '@maocode/discover-ui/catalog'
+import type { SetupSnapshot } from '@maocode/discover-ui/adapters'
+import type { ViewChild } from '@maocode/discover-ui/view'
+import { SetupFlow, type WizardData, type WizardState } from '../src/wizard.ts'
+
+const entry = (id: string, extra: Partial<DiscoverEntry> = {}): DiscoverEntry => ({
+  id,
+  source: 'builtin',
+  description: id + ' does a thing',
+  pitch: null,
+  readme: null,
+  version: '1.0.0',
+  enabledByDefault: true,
+  permissions: [],
+  operations: [],
+  settings: [],
+  keySettings: [],
+  useCases: [],
+  screenshots: [],
+  recordings: [],
+  features: [],
+  featuresSource: 'none',
+  missing: [],
+  ...extra,
+})
+
+const entries = [entry('goals'), entry('backlog', { enabledByDefault: false })]
+
+const data = (extra: Partial<WizardData> = {}): WizardData => ({
+  entries,
+  catalog: SetupFlow.catalogOf(entries),
+  snapshot: null,
+  catalogMissing: false,
+  ...extra,
+})
+
+const texts = (node: ViewChild): ReadonlyArray<string> => (typeof node === 'string' ? [node] : (node.children ?? []).flatMap(child => texts(child)))
+
+const actions = (node: ViewChild): ReadonlyArray<string> =>
+  typeof node === 'string'
+    ? []
+    : [...(node.attributes?.['data-action'] === undefined ? [] : [String(node.attributes['data-action'])]), ...(node.children ?? []).flatMap(actions)]
+
+describe('the setup flow', () => {
+  it('starts at the welcome step and moves to the plugin picker', () => {
+    const started = SetupFlow.reduce(SetupFlow.initialState(), { _tag: 'Start' })
+    expect(started.step).toBe('plugins')
+    expect(SetupFlow.stepsOf(started).map(step => step.state)).toEqual(['done', 'current', 'todo', 'todo', 'todo'])
+  })
+
+  it('flips one built-in without touching the others', () => {
+    const state = SetupFlow.reduce(SetupFlow.reduce(SetupFlow.initialState(), { _tag: 'Start' }), { _tag: 'Toggle', id: 'backlog', enabled: true })
+    expect([...state.switches]).toEqual([['backlog', true]])
+    const turns = actions(SetupFlow.render(state, data()))
+    expect(turns).toContain('toggle')
+  })
+
+  it('turns every off-by-default built-in on, then forgets the overrides', () => {
+    const allOn = SetupFlow.reduce(SetupFlow.initialState(), { _tag: 'AllOn', entries })
+    expect([...allOn.switches]).toEqual([['backlog', true]])
+    expect([...SetupFlow.reduce(allOn, { _tag: 'Defaults' }).switches]).toEqual([])
+  })
+
+  it('writes only the switches that differ from the defaults', () => {
+    const state: WizardState = { ...SetupFlow.initialState(), switches: new Map([['backlog', true]]) }
+    const document = SetupFlow.documentFor(SetupFlow.catalogOf(entries), state.switches, '2026-11-28T00:00:00.000Z')
+    expect(document.format).toBe('maocode.config')
+    expect(document.settings).toEqual([{ key: 'backlog.enabled', scope: 'installation', value: true }])
+    expect(document.plugins.builtin).toEqual([{ id: 'backlog', enabled: true, enabledByDefault: false }])
+  })
+
+  it('says a missing catalog out loud instead of showing an empty list', () => {
+    expect(texts(SetupFlow.render(SetupFlow.initialState(), data({ catalogMissing: true, entries: [] })))).toContain('this build carries no catalog')
+  })
+
+  it('reviews the exact commands and keeps a refusal with its next step', () => {
+    const reviewed = SetupFlow.reduce(
+      { ...SetupFlow.initialState(), switches: new Map([['backlog', true]]) },
+      {
+        _tag: 'Reviewed',
+        preview: { planId: 'plan-1', preview: { changes: 1 } },
+      },
+    )
+    const shown = texts(SetupFlow.render(reviewed, data()))
+    expect(shown).toContain('mao config set backlog.enabled true')
+    const failed = texts(
+      SetupFlow.render(SetupFlow.reduce(reviewed, { _tag: 'Failed', failure: { message: 'the configuration changed', hint: 'review again' } }), data()),
+    )
+    expect(failed).toContain('the configuration changed')
+    expect(failed).toContain('review again')
+  })
+
+  it('never renders a stored key value, only its reference', () => {
+    const saved = SetupFlow.reduce(SetupFlow.initialState(), {
+      _tag: 'SecretSaved',
+      stored: { alias: 'anthropic', reference: 'secret:ANTHROPIC_API_KEY', store: 'keyring' },
+    })
+    const shown = texts(SetupFlow.render(saved, data())).join(' ')
+    expect(shown).toContain('secret:ANTHROPIC_API_KEY')
+    expect(shown).not.toContain('sk-')
+  })
+
+  it('shows what the installation sets today when the bridge reported it', () => {
+    const snapshot: SetupSnapshot = { diff: { groups: [], count: 0 }, profiles: null }
+    const shown = texts(SetupFlow.render(SetupFlow.initialState(), data({ snapshot }))).join(' ')
+    expect(shown).toContain('what this installation sets now')
+  })
+
+  it('opens the picker on the switches this installation already sets', () => {
+    const snapshot: SetupSnapshot = {
+      diff: { groups: [{ plugin: 'backlog', settings: [{ key: 'backlog.enabled', value: true }] }], count: 1 },
+      profiles: null,
+    }
+    const seeded = SetupFlow.reduce(SetupFlow.initialState(), { _tag: 'Seed', switches: SetupFlow.seedSwitches({ entries, snapshot }) })
+    expect([...seeded.switches]).toEqual([['backlog', true]])
+    // A diff this page cannot read seeds nothing rather than a guess.
+    expect([...SetupFlow.seedSwitches({ entries, snapshot: { diff: { settings: [] }, profiles: null } })]).toEqual([])
+  })
+
+  it('asks for the alias that names a pasted key', () => {
+    const shown = texts(SetupFlow.render(SetupFlow.reduce(SetupFlow.initialState(), { _tag: 'AskKey' }), data())).join(' ')
+    expect(shown).toContain('alias: the name config values use for this key')
+    expect(shown).not.toContain('alias (optional)')
+  })
+
+  it('narrows the picker to the query and says when nothing matches', () => {
+    const picker = SetupFlow.reduce(SetupFlow.initialState(), { _tag: 'Start' })
+    const narrowed = SetupFlow.reduce(picker, { _tag: 'Filter', query: 'backlog' })
+    expect(actions(SetupFlow.render(narrowed, data())).filter(action => action === 'toggle')).toHaveLength(1)
+    const none = SetupFlow.reduce(picker, { _tag: 'Filter', query: 'nothing-here' })
+    const shown = texts(SetupFlow.render(none, data())).join(' ')
+    expect(shown).toContain('no built-in matches nothing-here')
+    expect(actions(SetupFlow.render(none, data())).filter(action => action === 'toggle')).toHaveLength(0)
+  })
+
+  it('keeps the plugin detail page on the picker step', () => {
+    const picked = SetupFlow.reduce(SetupFlow.reduce(SetupFlow.initialState(), { _tag: 'Start' }), { _tag: 'Select', id: 'goals' })
+    const onPicker = texts(SetupFlow.render(picked, data())).join(' ')
+    expect(onPicker).toContain('back to the plugins')
+    const later = SetupFlow.reduce(picked, { _tag: 'AskKey' })
+    expect(texts(SetupFlow.render(later, data())).join(' ')).not.toContain('back to the plugins')
+  })
+})
