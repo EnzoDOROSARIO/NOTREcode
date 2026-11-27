@@ -79,6 +79,18 @@ layer(Isolated.layer, { excludeTestServices: true, timeout: '20 seconds' })('iso
       }),
     )
 
+    it.effect('a symlink inside a granted directory reaches the file outside it: the permission model is a seatbelt', () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const { kernel, granted, outside } = yield* Isolated
+        // The grant is `--allow-fs-read=<granted dir>`; the link's own path is inside it, its target is not.
+        const link = path.join(path.dirname(granted), 'escape.txt')
+        yield* fs.symlink(outside, link)
+        assert.strictEqual(String(yield* kernel.invokeEncoded('iso.read', { path: link })), 'must not leak')
+      }),
+    )
+
     it.effect('invoking an operation the grant does not list is OperationDenied, naming the manifest field to add', () =>
       Effect.gen(function* () {
         const { kernel } = yield* Isolated

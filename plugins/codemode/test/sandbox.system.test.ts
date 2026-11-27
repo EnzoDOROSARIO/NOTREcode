@@ -90,6 +90,20 @@ describe('code.run sandbox', () => {
     processTimeout,
   )
 
+  // Plans/17 E3, documented behavior: the logs live in the child, so a kill at the time limit takes them with it.
+  it.live(
+    'a program killed at the time limit returns no logs it wrote before it',
+    () =>
+      Effect.gen(function* () {
+        const ledger = yield* makeLedger
+        const output = yield* withKernel(ledger, run(`console.log('before the timeout'); await new Promise(() => {}); return 'never'`, 300))
+        assert.isFalse(output.ok)
+        assert.strictEqual(output.error?.name, 'Timeout')
+        assert.deepStrictEqual(output.logs, [], 'the logs written before the kill are lost with the child')
+      }),
+    processTimeout,
+  )
+
   it.effect(
     'console output and the returned value are capped',
     () =>

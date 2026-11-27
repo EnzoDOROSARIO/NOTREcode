@@ -112,9 +112,9 @@ Does not hold (be honest):
 
 1. **Default agent**: agent-loop's default allowlist gains `code.run` when this plugin is loaded; the tool mode (`tools` by default) still decides whether the model sees it.
 2. **A cleaner seam**: an agent's program API now comes from `agent.tools` (always-loaded tools plus the deferred tools a search in the thread found), so a program can call what `tools.search` found. Tool modes still rewrite `models.invoke` requests, so `agent.context` shows the un-rewritten prompt.
-3. **One approval per program run in agent-loop**: agent-loop asks once per tool call and reports "still not allowed after approval" if the re-run asks again. A program with two approval-needing calls gets the first approved, then the model sees that error and can run the program again (the journal replays both completed calls). A loop that re-asks within one tool call would need an agent-loop change.
+3. **One approval per program run in agent-loop**: agent-loop asks once per tool call and reports "still not allowed after approval" if the re-run asks again. A program with two approval-needing calls gets the first approved, then the model sees that error and can run the program again (the journal replays both completed calls). A loop that re-asks within one tool call would need an agent-loop change. Proven by `test/agent-loop.system.test.ts` (plans/17 E4).
 4. **Process per program** (~100–150 ms spawn on an M-series laptop). A warm pool would cut latency; it is not done because reusing a process weakens isolation between programs.
 5. **Network isolation** needs an OS sandbox on Node 24 (see the threat model); on Node 25+ the runner should add `--permission` network denial when available.
-6. **Logs on timeout** are lost (they live in the killed child); streaming them as they are written would keep them.
+6. **Logs on timeout** are lost (they live in the killed child); streaming them as they are written would keep them. Proven by `test/sandbox.system.test.ts` (plans/17 E3).
 7. **Progressive disclosure**: the whole API goes into the prompt. For large registries a `search`/`describe` pair (Cloudflare) or per-namespace loading (Anthropic) would keep the prompt small.
 8. **Code mode as MCP/CLI channel**: `code.run` is an ordinary operation, so whichever channel exposes operations exposes it; no per-channel work was done here.

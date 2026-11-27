@@ -23,6 +23,56 @@ return { lines: a.totalLines + b.totalLines }
 
 describe('agent loop in codemode', () => {
   it.live(
+    'one approval covers one program run: a second approval-needing call in the same program reports it is still not allowed',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const requests: Array<ModelRequest> = []
+        // Two writes in one program: the first parks the run, the run is approved, then the program asks again for the second.
+        const program = `
+await api.fs.write({ path: 'one.txt', content: 'one\\n' })
+await api.fs.write({ path: 'two.txt', content: 'two\\n' })
+return 'done'
+`
+        yield* session(
+          {
+            home: dirs.home,
+            workspace: dirs.workspace,
+            approvals: { defaultMode: 'ask' },
+            agentLoop: { agents: [{ id: 'coder', model, tools: ['fs.write', 'code.run'] }] },
+            codemode: { agents: { coder: 'codemode' } },
+            turns: [
+              request => {
+                requests.push(request)
+                return { toolCalls: [{ name: 'code_run', params: { code: program } }] }
+              },
+              request => {
+                requests.push(request)
+                return { text: ['Wrote one file.'] }
+              },
+            ],
+          },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'two writes' })
+            yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Write one.txt and two.txt' }] })
+            const parked = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'coder', wait: true })
+            assert.strictEqual(parked.state, 'waitingApproval', 'the first fs.write asks, so the program parks')
+
+            const approved = yield* kernel.invoke(runsApprove, { runId: parked.runId })
+            assert.strictEqual(approved.run.state, 'completed')
+            assert.strictEqual(requests.length, 2, 'the model got the refusal as a tool result and answered')
+            assert.include(JSON.stringify(requests[1]?.messages.at(-1)), 'still not allowed after approval')
+            assert.strictEqual(yield* dirs.read('one.txt'), 'one\n', 'the approved call ran')
+            const second = yield* Effect.exit(dirs.read('two.txt'))
+            assert.strictEqual(second._tag, 'Failure', 'the second call was never granted')
+          }),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    turnTimeout,
+  )
+
+  it.live(
     'a turn offers only code_run with the typed api, the program parks on approval, resumes, and the model gets its value',
     () =>
       Effect.gen(function* () {
