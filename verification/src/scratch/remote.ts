@@ -126,6 +126,15 @@ export class Remote {
   static readonly httpProbe = httpProbe
 
   /**
+   * Where a capture's local copy of the app caches its pre-bundled dependencies. Vite keys that cache on a hash that
+   * includes its plugin names, and deletes the directory it resolves whenever a server with another hash starts from the
+   * same root: the repo's `node_modules/.vite` is shared by the dev entry and by test servers, so a capture there loses
+   * its bundle to a 504 the moment another server starts, and the page never boots. A fresh directory per capture, under
+   * the system temp dir and removed with the capture, keeps the sweep to itself; re-pre-bundling costs one cold start.
+   */
+  static readonly captureCacheDir = (options: { readonly directory: string; readonly tag: string }) => `${options.directory}/maocode-verify-vite-${options.tag}`
+
+  /**
    * A `mao serve` answer is not a page (404 JSON, or the transport's own body); a web app's is. A page that carries its
    * own `maocode-ws`/`maocode-token` connects by itself; one that does not gets them injected from `--token`.
    */
@@ -216,7 +225,13 @@ export class Remote {
    * The repo's web app on a loopback port, wired to the remote transport through the meta tags the page reads. One server
    * per capture; closing it stops Vite. Used when `--url` is a transport (a `mao serve` address), which serves no page.
    */
-  static readonly serveWebApp = (options: { readonly target: RemoteTarget; readonly token: Redacted.Redacted<string>; readonly webRoot: string }) =>
+  static readonly serveWebApp = (options: {
+    readonly target: RemoteTarget
+    readonly token: Redacted.Redacted<string>
+    readonly webRoot: string
+    /** This capture's own Vite cache: its pre-bundled dependencies, never one the app's own servers sweep. */
+    readonly cacheDir: string
+  }) =>
     Effect.acquireRelease(
       Effect.tryPromise({
         try: async () => {
@@ -234,6 +249,7 @@ export class Remote {
                 ],
               },
             ],
+            cacheDir: options.cacheDir,
             server: { ...base.server, host: '127.0.0.1', port: 0, strictPort: false },
           })
           await server.listen()

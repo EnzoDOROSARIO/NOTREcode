@@ -328,6 +328,29 @@ export const copyProofs = Effect.fn('scratch feature update')(function* (options
 const remotePage = (options: { readonly target: RemoteTarget; readonly token: Redacted.Redacted<string> }): PageConnection | undefined =>
   options.target.pageConnected ? undefined : { wsUrl: options.target.wsUrl, token: Redacted.value(options.token), serverUrl: options.target.url }
 
+/**
+ * The repo's app served locally against that remote transport, in its own Vite cache directory, which the capture scope
+ * removes: a cache under `node_modules/.vite` is the one the dev entry and the test servers sweep (see
+ * `Remote.captureCacheDir`), and one under the app's own `package.json` root would be swept by whoever shares it.
+ */
+const serveRemoteApp = Effect.fn('scratch serve remote app')(function* (options: {
+  readonly target: RemoteTarget
+  readonly token: Redacted.Redacted<string>
+  readonly webRoot: string
+  readonly evidence: string
+}) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const directory = yield* fs.makeTempDirectory({ prefix: 'maocode-verify-vite-' })
+  yield* Effect.addFinalizer(() => fs.remove(directory, { recursive: true }).pipe(Effect.ignore))
+  return yield* Remote.serveWebApp({
+    target: options.target,
+    token: options.token,
+    webRoot: options.webRoot,
+    cacheDir: Remote.captureCacheDir({ directory, tag: path.basename(options.evidence) }),
+  })
+})
+
 const remoteOf = (parsed: Parsed) =>
   Effect.gen(function* () {
     const url = parsed.flags.get('--url')
@@ -410,7 +433,7 @@ const remoteShot = (parsed: Parsed) =>
       })
     return yield* Effect.scoped(
       Effect.gen(function* () {
-        const url = yield* Remote.serveWebApp({ target, token: token.value, webRoot: layout.webDirectory })
+        const url = yield* serveRemoteApp({ target, token: token.value, webRoot: layout.webDirectory, evidence })
         return yield* capture(parsed, { url, evidence, log: undefined })
       }),
     )
@@ -471,7 +494,7 @@ const remoteSmoke = (parsed: Parsed) => {
         ? yield* shootHere(target.webUrl, remotePage({ target, token: token.value }))
         : yield* Effect.scoped(
             Effect.gen(function* () {
-              const url = yield* Remote.serveWebApp({ target, token: token.value, webRoot: layout.webDirectory })
+              const url = yield* serveRemoteApp({ target, token: token.value, webRoot: layout.webDirectory, evidence: evidenceDirectory })
               return yield* shootHere(url, undefined)
             }),
           )

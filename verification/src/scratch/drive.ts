@@ -69,6 +69,81 @@ export const viewports = {
 export type ViewportName = keyof typeof viewports
 
 /**
+ * The shell's connection dot, which the app renders only once its transport authenticated the page. Its `status` data
+ * attribute is the stable part (the class is an atomic stylesheet hash); a page that serves itself instead lands on its
+ * login screen, with no dot at all.
+ */
+export const connectedSelector = '#connection[data-status="connected"]'
+
+/**
+ * What the page shows while it is not the connected app, read in the same pass as the failed wait.
+ */
+const pageState = async (page: Page) => {
+  const status = await page
+    .locator('#connection')
+    .getAttribute('data-status', { timeout: 1_000 })
+    .catch(() => undefined)
+  if (status !== undefined) return `the page showed its connection ${status}`
+  const mounted = await page.evaluate(() => (document.querySelector('#app')?.childElementCount ?? 0) > 0).catch(() => true)
+  if (!mounted) return 'the page never rendered the app: #app is empty, so its entry module did not run'
+  return `the page showed ${
+    (
+      await page
+        .getByRole('heading')
+        .first()
+        .innerText()
+        .catch(() => '')
+    ).slice(0, 120) || 'no connection dot'
+  }`
+}
+
+/**
+ * What the dev server refused while the page loaded. A page carries Vite's injected client module in `<head>`, ahead of
+ * the entry, so a `504 Outdated Optimize Dep` on a pre-bundled dependency stops the entry from ever importing: an empty
+ * `#app`, no page error, and a capture that used to sit out its whole timeout with nothing to read.
+ */
+const servedInvalided = (refused: ReadonlyArray<string> | undefined) =>
+  refused === undefined || refused.length === 0
+    ? ''
+    : `; the dev server answered ${[...new Set(refused)].slice(0, 4).join(', ')}, so its dependency pre-bundle was invalidated`
+
+/**
+ * Waits for the app's connection dot on a page that loaded, and names both sides when it never appears: what was waited
+ * for, what the page showed instead, and where to look (the page Chromium kept, or the server's own log).
+ */
+export const waitConnected = (options: {
+  readonly page: Page
+  readonly file: string
+  readonly log: string | undefined
+  /** Test seam: how long a disconnected page keeps a capture waiting. */
+  readonly timeoutMs?: number | undefined
+  /** What the dev server answered meanwhile; a `504 Outdated Optimize Dep` is why no page boots. */
+  readonly refused?: ReadonlyArray<string> | undefined
+}) =>
+  Effect.mapError(
+    Effect.tryPromise({
+      try: async () => {
+        const timeout = options.timeoutMs ?? 60_000
+        try {
+          // The dot mounts on the update after the transport connected; a minute covers a cold Vite transform of the shell.
+          await options.page.locator(connectedSelector).waitFor({ state: 'attached', timeout })
+        } catch {
+          throw new Error(`waited ${timeout} ms for ${connectedSelector}; ${await pageState(options.page)}${servedInvalided(options.refused)}`)
+        }
+      },
+      catch: error => error,
+    }),
+    error =>
+      new ScratchFailure({
+        message: `${options.page.url()} never showed the connected app: ${error instanceof Error ? error.message : String(error)}`,
+        hint:
+          options.log === undefined
+            ? `Look at ${options.file}: the page serves itself and did not reach its server, or sits on its login screen.`
+            : `Look at ${options.file}; read ${options.log} for server errors.`,
+      }),
+  )
+
+/**
  * One interaction before a capture, in the order the flags gave it: visible text (`--click`), a CSS selector
  * (`--select`), or an ARIA role and exact accessible name (`--role tab:Usage`). Selector and role steps refuse anything
  * but exactly one visible match, searched in the topmost open dialog first.
@@ -195,6 +270,10 @@ export const shoot = Effect.fn('scratch shot')(function* (
           hasTouch: viewport.touch,
           isMobile: viewport.touch,
         })
+        const refused: Array<string> = []
+        page.on('response', response => {
+          if (response.status() >= 500) refused.push(`http ${response.status()} to ${new URL(response.url()).pathname.slice(-50)}`)
+        })
         try {
           const connection = options.connection
           if (connection !== undefined)
@@ -206,7 +285,8 @@ export const shoot = Effect.fn('scratch shot')(function* (
               return route.fulfill({ response, body: type.includes('text/html') ? PageMeta.injectConnectionMeta(body, connection) : body })
             })
           await page.goto(`${options.url}${options.at}`)
-          await page.locator('#connection[data-status="connected"]').waitFor({ state: 'attached', timeout: 60_000 })
+          const unconnected = await Effect.runPromise(Effect.result(waitConnected({ page, file, log: options.log, refused })))
+          if (unconnected._tag === 'Failure') throw unconnected.failure
           if (options.phoneTap !== undefined && viewport.touch) await page.getByText(options.phoneTap, { exact: true }).first().click()
           await runSteps(page, options.steps)
           if (options.expect !== undefined) await page.getByText(options.expect).first().waitFor({ state: 'visible', timeout: 30_000 })
@@ -220,13 +300,15 @@ export const shoot = Effect.fn('scratch shot')(function* (
         }
       },
       catch: error =>
-        new ScratchFailure({
-          message: `${name} screenshot of ${options.at} failed: ${error instanceof Error ? error.message.split('\n')[0] : String(error)}`,
-          hint:
-            options.log === undefined
-              ? `Look at ${file.replace(/\.png$/u, '-failed.png')}; the remote server’s log is not on this machine.`
-              : `Look at ${file.replace(/\.png$/u, '-failed.png')}; read ${options.log} for server errors.`,
-        }),
+        error instanceof ScratchFailure
+          ? error
+          : new ScratchFailure({
+              message: `${name} screenshot of ${options.at} failed: ${error instanceof Error ? error.message.split('\n')[0] : String(error)}`,
+              hint:
+                options.log === undefined
+                  ? `Look at ${file.replace(/\.png$/u, '-failed.png')}; the remote server’s log is not on this machine.`
+                  : `Look at ${file.replace(/\.png$/u, '-failed.png')}; read ${options.log} for server errors.`,
+            }),
     })
     yield* writeScreenshotReported({ file, bytes })
     files.push(file)
