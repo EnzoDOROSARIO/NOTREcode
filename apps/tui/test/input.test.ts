@@ -278,6 +278,7 @@ describe('mouse (SGR 1006 reports)', () => {
     const other = tui.find('Port the inbox')
     tui.mouse(0, other.x, other.y)
     assert.strictEqual(tui.model.selected, 't2')
+    assert.strictEqual(tui.model.focus, 'sidebar', 'the clicked panel takes focus')
   })
 
   it('a click on a palette row runs it; the wheel moves the selection; a click outside closes it', () => {

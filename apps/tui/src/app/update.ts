@@ -92,7 +92,7 @@ const applyAgentEvent = (model: Model, event: AgentEvent): Model => {
 }
 
 /** Opens a thread: its messages, events and run arrive through the subscriptions and `FindRun`. */
-const openThread = (model: Model, id: string | null): Next => {
+const openThread = (model: Model, id: string | null, focus: Focus = 'composer'): Next => {
   const base: Model = {
     ...model,
     selected: id,
@@ -106,7 +106,7 @@ const openThread = (model: Model, id: string | null): Next => {
     review: null,
     timeline: { scroll: 0, selected: null, follow: false, expanded: [] },
     overlay: { _tag: 'None' },
-    focus: 'composer',
+    focus,
     budget: null,
     goal: null,
     context: null,
@@ -750,7 +750,7 @@ const updatePointer = (model: Model, action: Extract<Msg, { _tag: 'Pointer' }>['
   if (action !== 'press' || target === null) return stay(model)
   switch (target._tag) {
     case 'Thread':
-      return openThread({ ...model, focus: 'sidebar' }, target.id)
+      return openThread(model, target.id, 'sidebar')
     case 'Item': {
       const focused: Model = { ...model, focus: 'timeline' }
       // A press on the selected tool row folds or unfolds it, as enter does.
