@@ -1,0 +1,112 @@
+{
+  "plugin": "compositions",
+  "features": [
+    {
+      "id": "arrange",
+      "title": "Rearrange how operations compose, as data",
+      "summary": "operations.configure enables, disables, reorders or replaces one contribution of an operation and stores the result as a version; compositions.blocks lists what an operation is made of, operations.explain shows who arranged what, and `dryRun` changes nothing. A disabled behavior stops at once without forking its plugin.",
+      "surfaces": ["web", "cli", "agent"],
+      "operations": ["operations.configure", "operations.options", "compositions.blocks"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/compositions/test/compositions.test.ts",
+          "test": "reorders and disables contributions as data; explain shows who arranged what; dryRun changes nothing"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/compositions-configure.txt" },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/compositions-desktop-01-operations.png",
+          "phone": "apps/web/artifacts/compositions-phone-01-operations.png"
+        }
+      ]
+    },
+    {
+      "id": "history-and-rollback",
+      "title": "Every arrangement keeps its history and can be rolled back",
+      "summary": "Each change is a version: compositions.history lists them, compositions.diff shows what one changed and compositions.rollback restores an earlier behavior as a new version, so nothing in the past is rewritten. compositions.get reads one version.",
+      "surfaces": ["cli", "agent"],
+      "operations": ["compositions.history", "compositions.diff", "compositions.rollback", "compositions.get"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/compositions/test/compositions.test.ts",
+          "test": "history, diff and rollback: a rollback is a new version that restores the old behavior"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/compositions-history.txt" },
+        { "kind": "cli", "recording": "apps/cli/artifacts/compositions-diff.txt" },
+        { "kind": "cli", "recording": "apps/cli/artifacts/compositions-rollback.txt" }
+      ]
+    },
+    {
+      "id": "proposals",
+      "title": "An agent proposes an arrangement, a person approves it",
+      "summary": "compositions.propose records a change with its before/after preview; an agent may propose but cannot configure or approve. compositions.proposals lists the open ones, and compositions.approve, compositions.reject and compositions.resolve are the person's decision, applied like a review.",
+      "surfaces": ["cli", "agent"],
+      "operations": ["compositions.propose", "compositions.proposals", "compositions.approve", "compositions.reject", "compositions.resolve"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/compositions/test/compositions.test.ts",
+          "test": "an agent proposes with a before/after preview; it cannot configure or approve; a person approves and it applies"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/compositions-proposals.txt" },
+        { "kind": "cli", "recording": "apps/cli/artifacts/compositions-approve.txt" },
+        { "kind": "cli", "recording": "apps/cli/artifacts/compositions-resolve.txt" }
+      ]
+    },
+    {
+      "id": "validation",
+      "title": "A rejected arrangement stores nothing and keeps serving the old one",
+      "summary": "Every plan is validated against the live registry before it is stored: an unknown operation, slot or override is refused with the reason, nothing is written, and the running generation keeps serving. `mao compositions configure` on a broken plan shows the refusal.",
+      "surfaces": ["cli", "agent"],
+      "operations": ["compositions.propose", "compositions.resolve"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/compositions/test/compositions.test.ts",
+          "test": "changes are validated against the live registry; a rejected plan stores nothing and keeps serving"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/compositions-configure-invalid.txt" }
+      ]
+    },
+    {
+      "id": "sources",
+      "title": "Arrangements can come from files, with provenance per value",
+      "summary": "An arrangement can also be written as installation YAML, a trust-gated project file or a building block; each value keeps its provenance, and a broken file is skipped with the reason instead of failing the whole generation.",
+      "surfaces": ["agent"],
+      "operations": ["operations.configure"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/compositions/test/compositions.test.ts",
+          "test": "installation YAML, a trust-gated project file and building blocks, with provenance per value"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/compositions/test/compositions.test.ts",
+          "test": "a broken file is skipped with the reason instead of failing the generation"
+        }
+      ]
+    },
+    {
+      "id": "operations-panel",
+      "title": "The operations panel draws the arrangement of an operation",
+      "summary": "The compositions plugin contributes a layout panel: `ui.module` serves its frame, so a person can open Operations in the app and read the arrangement of an operation, its contributions and its versions.",
+      "surfaces": ["web"],
+      "operations": ["compositions.blocks"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/compositions/test/compositions.test.ts",
+          "test": "the panel is a layout contribution and its frame is served by ui.module"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/compositions-desktop-01-operations.png",
+          "phone": "apps/web/artifacts/compositions-phone-01-operations.png"
+        }
+      ]
+    }
+  ]
+}

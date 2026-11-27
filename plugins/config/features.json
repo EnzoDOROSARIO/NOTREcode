@@ -1,0 +1,128 @@
+{
+  "plugin": "config",
+  "features": [
+    {
+      "id": "settings-browser",
+      "title": "Every setting, with its Schema, default and scopes",
+      "summary": "config.schema returns each setting's type, default, description, scopes and deprecation, config.get reads a value for an installation, project, profile or thread, config.location says which file and layer answered, and config.search finds a setting by name or description. Settings › General draws the same list as a vertical section list on the desktop and on a phone.",
+      "surfaces": ["web", "agent"],
+      "operations": ["config.schema", "config.get", "config.location", "config.search"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/config/test/config.test.ts",
+          "test": "registers the runtime settings, every built-in switch and its config fields, with defaults and scopes"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/config.system.test.ts",
+          "test": "lists every Settings section in a vertical list, whole inside the dialog, at 1280 and 390 px"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/config-desktop-01-general.png",
+          "phone": "apps/web/artifacts/config-phone-01-general.png"
+        }
+      ]
+    },
+    {
+      "id": "diff-from-defaults",
+      "title": "See what you changed, and reset it",
+      "summary": "config.diff lists every value that differs from its default with the layer it comes from, config.changes lists the changes a value went through, and a reset writes the default back. The Settings dialog filters to non-defaults so a person sees only their own edits.",
+      "surfaces": ["web", "agent"],
+      "operations": ["config.diff", "config.changes"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "apps/web/test/config.system.test.ts",
+          "test": "edits a setting from its Schema form, filters non-defaults, resets it, and round-trips an export through import"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/config-desktop-02-modified.png",
+          "phone": "apps/web/artifacts/config-phone-02-modified.png"
+        }
+      ]
+    },
+    {
+      "id": "share-and-import",
+      "title": "Export a setup, preview an import, keep the secrets out",
+      "summary": "config.export writes the whole configuration, one plugin's or one feature's, validated and versioned; `--share` adds a `mao1.` string when it stays under `config.shareMaxBytes`. config.import previews the diff first and applies only on the second step. A value that looks like a credential is replaced by a `secret:` reference and reported, so an export never carries a token.",
+      "surfaces": ["web", "cli", "agent"],
+      "operations": ["config.export", "config.import"],
+      "settings": ["config.shareMaxBytes"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/config/test/config.test.ts",
+          "test": "a value that looks like a credential is replaced by a reference and reported, references and variable names are kept"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/config.system.test.ts",
+          "test": "edits a setting from its Schema form, filters non-defaults, resets it, and round-trips an export through import"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/config-session.txt" },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/config-desktop-03-import-preview.png",
+          "phone": "apps/web/artifacts/config-phone-03-import-preview.png"
+        }
+      ]
+    },
+    {
+      "id": "live-writes",
+      "title": "A write applies to the running server, or says it needs a restart",
+      "summary": "config.set, config.unset and config.write validate against the Schema and apply the change to the running generation without a restart: built-ins rebuild and setups see the new config. A setting that can only apply at boot says so and waits for the restart, and a rejected configuration keeps the previous generation serving.",
+      "surfaces": ["cli", "agent"],
+      "operations": ["config.set", "config.unset", "config.write", "config.resolve"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "packages/runtime/test/live-config.test.ts",
+          "test": "config.set-style writes apply without a restart: built-ins rebuilt, setups see the new config, restart keys held"
+        },
+        {
+          "kind": "system",
+          "file": "packages/runtime/test/live-config.test.ts",
+          "test": "a rejected configuration keeps the previous generation serving"
+        },
+        {
+          "kind": "system",
+          "file": "packages/runtime/test/live-config.test.ts",
+          "test": "config.resolve: a thread value overrides the project and installation for that thread only"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/config-live.txt" }
+      ]
+    },
+    {
+      "id": "profiles",
+      "title": "Named profiles, chosen per process, exported and shared",
+      "summary": "A profile is a named overlay of settings: profiles.list and profiles.get read them, profiles.use picks the active one, profiles.create, profiles.remove, profiles.diff, profiles.export and profiles.import manage them, and the selection order is `--profile` / `MAOCODE_PROFILE`, then the installation for this project, its default, then the project suggestion.",
+      "surfaces": ["cli", "agent"],
+      "operations": [
+        "profiles.create",
+        "profiles.get",
+        "profiles.list",
+        "profiles.remove",
+        "profiles.use",
+        "profiles.diff",
+        "profiles.export",
+        "profiles.import"
+      ],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/config/test/profiles.test.ts",
+          "test": "selection: --profile / MAOCODE_PROFILE, then the installation for this project, its default, then the project suggestion"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/config/test/profiles.test.ts",
+          "test": "full leaves out the plugins that act on remote services on their own"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/profiles-session.txt" }
+      ]
+    }
+  ]
+}

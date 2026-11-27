@@ -1,0 +1,149 @@
+{
+  "plugin": "code-intel",
+  "features": [
+    {
+      "id": "format-on-write",
+      "title": "A written file comes back formatted, or says why not",
+      "summary": "Every file-mutation tool result carries what the formatter did: `formatted: true` when the write was reformatted, `formatError` when the formatter failed or ran past `code-intel.formatting.timeoutMs` while the edit itself still lands. A project formatter detected from package.json and node_modules/.bin is used when `code-intel.formatting.detect` allows it, configured ones win for their extension, and `code-intel.fileMutations: false` turns the whole decoration off.",
+      "surfaces": ["agent"],
+      "operations": ["fs.write", "fs.edit", "fs.applyPatch"],
+      "settings": ["code-intel.fileMutations", "code-intel.formatting"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/code-intel/test/format.test.ts",
+          "test": "formats the file fs.write created and reports formatted: true"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/code-intel/test/format.test.ts",
+          "test": "keeps the edit when the formatter fails and reports the failure in formatError"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/code-intel/test/format.test.ts",
+          "test": "bounds a slow formatter, keeps the edit and names the timeout"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/code-intel/test/format.test.ts",
+          "test": "formats files fs.applyPatch added, moved and updated, and skips deleted ones"
+        }
+      ]
+    },
+    {
+      "id": "diagnostics",
+      "title": "The edit result carries the type errors it introduced",
+      "summary": "A write, an edit or a patch also appends the language server's diagnostics for the files it touched, errors first and 1-based, capped at `code-intel.diagnostics.limit` with `truncated` when it cut. A silent server is reported as unchecked with the bounded wait it blew, a file no server covers does not fail the write, and code.diagnostics answers on demand for a list of paths.",
+      "surfaces": ["agent"],
+      "operations": ["code.diagnostics"],
+      "settings": ["code-intel.diagnostics"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/code-intel/test/diagnostics.system.test.ts",
+          "test": "appends the diagnostics for the file just written, errors first, 1-based and relative"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/code-intel/test/diagnostics.system.test.ts",
+          "test": "adds diagnostics for files a patch changed"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/code-intel/test/diagnostics.system.test.ts",
+          "test": "code.diagnostics caps the list at the configured limit and says it truncated"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/code-intel/test/diagnostics.system.test.ts",
+          "test": "code.diagnostics reports a silent server as unchecked, naming the bounded wait"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/code-intel/test/tsrs.system.test.ts",
+          "test": "reports the type error the edit introduced"
+        }
+      ]
+    },
+    {
+      "id": "symbols",
+      "title": "List a workspace's symbols for navigation",
+      "summary": "code.symbols asks the symbol language's server (`code-intel.symbolsLanguage`, typescript by default) for the workspace symbols inside the root, with 1-based positions and the configured caps, and explains an empty answer when no server serves the language instead of returning nothing.",
+      "surfaces": ["agent"],
+      "operations": ["code.symbols"],
+      "settings": ["code-intel.symbolsLanguage"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/code-intel/test/diagnostics.system.test.ts",
+          "test": "code.symbols returns workspace symbols inside the root, with 1-based positions and the caps applied"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/code-intel/test/diagnostics.system.test.ts",
+          "test": "code.symbols explains an empty answer when no server serves the language"
+        }
+      ]
+    },
+    {
+      "id": "preview-then-apply",
+      "title": "Rename or fix: preview the per-file diff, then apply it under the same approvals",
+      "summary": "code.renamePreview returns a per-file diff with the hash of the plan, touching no disk; code.rename applies that hash through fs.applyPatch and records a read receipt. code.actions lists the code actions with their previews and refuses the rest with a reason; code.applyAction applies one, and a deletion needs `allowDelete`. A stale hash, a stale document version, a CRLF file or a path outside the workspace is refused rather than normalized, and in ask mode the person approves the outer rename once.",
+      "surfaces": ["agent"],
+      "operations": ["code.renamePreview", "code.rename", "code.actions", "code.applyAction"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/code-intel/test/refactor.system.test.ts",
+          "test": "renamePreview returns a per-file diff and a hash without touching the disk"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/code-intel/test/refactor.system.test.ts",
+          "test": "a stale hash is refused and the file keeps the newer content"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/code-intel/test/refactor.system.test.ts",
+          "test": "code.actions lists applicable actions with previews and refuses the rest with a reason"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/code-intel/test/refactor.system.test.ts",
+          "test": "ask mode asks for the outer rename, and only the same call re-runs under the grant"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/code-intel/test/tsrs-refactor.system.test.ts",
+          "test": "renames a symbol across three files, previewing each one and syncing the files the server never saw open"
+        }
+      ]
+    },
+    {
+      "id": "language-servers",
+      "title": "Pick the language servers: detected, configured or disabled",
+      "summary": "A local tsrs runs in LSP mode over stdio, tsgo is preferred over tsrs when both are installed, and the standard binary on PATH is the fallback. A configured entry replaces the default for its language, a disabled language is gone, and a configured language without a command or extensions is reported instead of being silently dropped.",
+      "surfaces": ["agent"],
+      "operations": ["code.diagnostics"],
+      "settings": ["code-intel.servers"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/code-intel/test/servers.test.ts",
+          "test": "prefers tsgo over tsrs when both are installed, in the documented candidate order"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/code-intel/test/servers.test.ts",
+          "test": "a configured entry replaces the default for its language, and a disabled language is gone"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/code-intel/test/servers.test.ts",
+          "test": "a configured language without a command or extensions is reported, never silently dropped"
+        }
+      ]
+    }
+  ]
+}
