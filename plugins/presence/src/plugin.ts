@@ -298,18 +298,22 @@ const makePresence = (options: {
       return { thread, left }
     })
 
-  /** Subscribe first, then the snapshot: a change committed in between is in the snapshot or triggers a re-read. */
+  /**
+   * Subscribe first, then the snapshot: a change committed in between is in the snapshot or triggers a re-read. The
+   * snapshot is produced when its element is pulled, not when the stream is unwrapped: the caller's first pull is what
+   * opened the subscription, so a join right after it is still seen.
+   */
   const changed = (thread: string) =>
     Stream.unwrap(
       Effect.gen(function* () {
         yield* guard(thread)
         const notices = yield* bus.subscribe(presenceTopic)
-        const first = yield* list(thread)
+        const first = Stream.fromEffect(list(thread))
         const updates = notices.pipe(
           Stream.filter(delivery => delivery._tag === 'Lagged' || delivery.value.thread === thread),
           Stream.mapEffect(() => list(thread)),
         )
-        return Stream.concat(Stream.succeed(first), updates)
+        return Stream.concat(first, updates)
       }),
     )
 
