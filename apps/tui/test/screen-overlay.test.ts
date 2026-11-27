@@ -1,15 +1,18 @@
 import { describe, expect, it } from '@effect/vitest'
+import { Schema } from 'effect'
+import scenes from '../../../plugins/observability/ui/scenes.ts'
 import type { Model, Msg } from '../src/app/model.ts'
 import { TuiModel } from '../src/app/model.ts'
-import { darkTheme } from '../src/app/theme.ts'
 import { Update } from '../src/app/update.ts'
-import { view } from '../src/app/view.ts'
-import { Canvas } from '../src/render/screen.ts'
 
 /**
  * Screen overlays (`screens/spec.ts`): one declarative screen names the operation it loads (`health.list` as the
  * example), decodes its rows with Effect Schema, and maps a key to a row action the update runs. The test drives the
  * pure transition with `Update.apply`, so it never needs a runtime.
+ *
+ * The values are the Health plugin's `health-populated` scene (`plugins/observability/ui/scenes.ts`): the same fixtures the
+ * fake kernel answers the `/health` screen with in the viewer and in `screen-health.test.ts`, so a row here is a row the
+ * real runtime draws there.
  */
 
 const ready = (change: Partial<Model> = {}): Model => ({
@@ -28,22 +31,11 @@ const type = (model: Model, text: string): Model => {
   return next
 }
 
-const healthEntry = (change: { readonly key: string; readonly source: string; readonly problem: string; readonly state: 'failing' | 'recovered' }) => ({
-  ...change,
-  hint: 'Retry in a moment.',
-  count: 1,
-  firstAt: 0,
-  lastAt: 1,
-  lastError: null,
-  notifiedAt: null,
-})
-
-const healthOutput = {
-  entries: [
-    healthEntry({ key: 'usage.record|locked', source: 'usage.record', problem: 'database is locked', state: 'failing' }),
-    healthEntry({ key: 'inbox.observer|slow', source: 'inbox.observer', problem: 'the observer took 4 s', state: 'recovered' }),
-  ],
-}
+/** The `health.list` answer of the populated scene: what the screen decodes, exactly as the fake kernel sends it. */
+const populated = scenes.scenes.find(scene => scene.id === 'health-populated')
+const listFixture = populated?.fixtures.find(fixture => fixture.operation === 'health.list')
+if (listFixture === undefined || !listFixture.reply.ok) throw new Error('scene health-populated answers health.list')
+const healthOutput = Schema.decodeUnknownSync(Schema.Json)(listFixture.reply.output)
 
 const openHealth = (): Model => {
   const typed = type({ ...ready(), focus: 'composer' }, '/health')
@@ -71,7 +63,7 @@ describe('screen overlays', () => {
     const opened = openHealth()
     const overlay = opened.overlay
     if (overlay._tag !== 'Screen') return expect.fail('the screen overlay is open')
-    expect(overlay.rows.map(row => row.label)).toEqual(['✗ usage.record', '✓ inbox.observer'])
+    expect(overlay.rows.map(row => row.label)).toEqual(['✗ usage.record · 3×', '✓ inbox.observer'])
     expect(overlay.rows.map(row => row.section)).toEqual(['failing', 'recovered'])
 
     const typed = type({ ...ready(), focus: 'composer' }, '/health')
@@ -103,7 +95,9 @@ describe('screen overlays', () => {
     expect(asked.model.overlay.confirming).toBe('d')
 
     const ran = Update.apply(asked.model, char('d'))
-    expect(ran.commands).toEqual([{ _tag: 'ScreenAction', id: 'health', operation: 'health.dismiss', input: { key: 'usage.record|locked' }, after: 'reload' }])
+    expect(ran.commands).toEqual([
+      { _tag: 'ScreenAction', id: 'health', operation: 'health.dismiss', input: { key: 'usage.record|the usage write failed' }, after: 'reload' },
+    ])
     if (ran.model.overlay._tag !== 'Screen') return expect.fail('the screen overlay stays open')
     expect(ran.model.overlay.confirming).toBeNull()
 
@@ -136,10 +130,5 @@ describe('screen overlays', () => {
   it('esc closes the screen', () => {
     const closed = Update.apply(openHealth(), key('escape')).model
     expect(closed.overlay).toEqual({ _tag: 'None' })
-  })
-
-  it('draws the screen list, sections in the title and the action keys', async () => {
-    const opened = openHealth()
-    await expect(Canvas.toPlainText(view(opened, darkTheme).screen)).toMatchFileSnapshot('./__screens__/screen-health-80x24.txt')
   })
 })

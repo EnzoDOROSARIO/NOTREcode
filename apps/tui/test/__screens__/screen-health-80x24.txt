@@ -4,8 +4,8 @@
 │                      ││                                                      │
 │                      ││                                                      │
 │ ┌─ Health · failing · 2 ───────────────────────────────────────────────────┐ │
-│ │ › ✗ usage.record   database is locked — Retry in a moment.               │ │
-│ │   ✓ inbox.observer the observer took 4 s — Retry in a moment.            │ │
+│ │ › ✗ usage.record · 3× the usage write failed — Check that the SQLite da… │ │
+│ │   ✓ inbox.observer    the observer threw — Run `mao doctor` for the che… │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │ [d] Dismiss twice  [esc] close                                           │ │
