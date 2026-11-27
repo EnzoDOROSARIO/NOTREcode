@@ -131,7 +131,7 @@ const openThread = (page: Page, viewport: Viewport) =>
     yield* openThreads(page, viewport)
     // The row's own title, not the project group holding it: their texts both contain it.
     yield* Effect.promise(() => page.locator('#threads li[data-thread]', { hasText: title }).first().waitFor({ timeout: 0 }))
-    yield* Effect.promise(() => page.locator('#threads li button', { hasText: title }).first().click())
+    yield* Effect.promise(() => page.locator('#threads li[data-thread] button', { hasText: title }).first().click())
     yield* seeText(page, '#thread-title', title)
   })
 
