@@ -10,7 +10,6 @@
     "./config": "./src/config.ts"
   },
   "dependencies": {
-    "@maocode/docklayout": "workspace:*",
     "@maocode/events-bus": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",

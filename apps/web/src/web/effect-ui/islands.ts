@@ -89,6 +89,13 @@ export const islands: ReadonlyArray<IslandEntry> = [
     load: () => import('../views/islands/checkpoints-component.ts').then(module => ({ component: module.Checkpoints, events: module.CheckpointsEvents })),
   },
   {
+    id: 'members',
+    label: 'Members',
+    icon: h => icon('users', h, 'sm'),
+    place: 'settings',
+    load: () => import('../views/islands/members-component.ts').then(module => ({ component: module.Members, events: module.MembersEvents })),
+  },
+  {
     id: 'team',
     label: 'Team',
     icon: h => icon('users', h, 'sm'),

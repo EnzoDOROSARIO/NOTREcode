@@ -1,0 +1,429 @@
+import { Command, Component, UiSchema } from '@effect/ui'
+import { Html } from '@effect/ui/html'
+import { Button } from '@effect/ui-kit'
+import { Membership, membersAdd, membersInvite, membersRemove, membersUpdate, Org, orgsCreate, orgsGet, orgsList, Role } from '@maocode/members/contracts'
+import { Effect, Schema } from 'effect'
+import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '../../design/common.ts'
+import { css } from '../../design/css.ts'
+import { describeError } from '../../errors.ts'
+import { IslandEvents } from '../../effect-ui/island.ts'
+import { KernelClient } from '../../kernel-client.ts'
+import { buttonClasses } from '../../ui/button-classes.ts'
+
+/**
+ * Settings › Members: who belongs to this installation's organizations, their role and where the member came from, the
+ * one-time invitation code, and the empty state that turns membership on by creating the first organization. An Effect
+ * UI island (`effect-ui/island.ts`) reading and writing `orgs.*` / `members.*` on the page's connection, with the app's
+ * shared buttons; it replaces the sandboxed frame that rendered raw controls and never left "Loading…" under the served
+ * page's CSP.
+ */
+
+const MembersMessage = UiSchema.TaggedEnum({
+  Loaded: {
+    enforced: Schema.Boolean,
+    orgs: Schema.Array(Org),
+    org: Schema.String,
+    members: Schema.Array(Membership),
+    roles: Schema.Array(Role),
+  },
+  SelectedOrg: { org: Schema.String },
+  TypedParticipant: { value: Schema.String },
+  TypedNewOrg: { value: Schema.String },
+  TypedRole: { value: Schema.String },
+  TypedInviteRole: { value: Schema.String },
+  ClickedAdd: {},
+  ClickedCreate: {},
+  ClickedInvite: {},
+  ClickedRemove: { participant: Schema.String },
+  UpdateRole: { org: Schema.String, participant: Schema.String, role: Schema.String },
+  Invited: { code: Schema.String },
+  Changed: {},
+  Failed: { message: Schema.String },
+})
+
+type MembersMessage = typeof MembersMessage.Type
+
+const loaded = (input: {
+  readonly enforced: boolean
+  readonly orgs: ReadonlyArray<Org>
+  readonly org: string
+  readonly members: ReadonlyArray<Membership>
+  readonly roles: ReadonlyArray<Role>
+}) => MembersMessage.Loaded({ ...input, orgs: [...input.orgs], members: [...input.members], roles: [...input.roles] })
+
+/** `orgs.list`, then `orgs.get` for the selected organization (the first one when none is named). */
+class LoadMembers extends Command.Service<LoadMembers>()('members-island/LoadMembers', {
+  args: { org: Schema.String },
+  success: MembersMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ org }: { readonly org: string }) =>
+        client.invoke(orgsList, {}).pipe(
+          Effect.flatMap(listed => {
+            const selected = org !== '' ? org : (listed.orgs[0]?.id ?? '')
+            if (selected === '') return Effect.succeed(loaded({ enforced: listed.enforced, orgs: listed.orgs, org: '', members: [], roles: [] }))
+            return client
+              .invoke(orgsGet, { org: selected })
+              .pipe(Effect.map(detail => loaded({ enforced: listed.enforced, orgs: listed.orgs, org: selected, members: detail.members, roles: detail.roles })))
+          }),
+          Effect.match({ onSuccess: message => message, onFailure: error => MembersMessage.Failed({ message: describeError(error) }) }),
+        )
+    }),
+  )
+}
+
+/** `orgs.create`: the first one turns membership on and makes the caller its owner. */
+class CreateOrg extends Command.Service<CreateOrg>()('members-island/CreateOrg', {
+  args: { id: Schema.String },
+  success: MembersMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ id }: { readonly id: string }) =>
+        client
+          .invoke(orgsCreate, { id })
+          .pipe(Effect.match({ onSuccess: () => MembersMessage.Changed(), onFailure: error => MembersMessage.Failed({ message: describeError(error) }) }))
+    }),
+  )
+}
+
+/** `members.add`: an installation participant joins the selected organization with one role. */
+class AddMember extends Command.Service<AddMember>()('members-island/AddMember', {
+  args: { org: Schema.String, participant: Schema.String, role: Schema.String },
+  success: MembersMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ org, participant, role }: { readonly org: string; readonly participant: string; readonly role: string }) =>
+        client
+          .invoke(membersAdd, { org, participant, role })
+          .pipe(Effect.match({ onSuccess: () => MembersMessage.Changed(), onFailure: error => MembersMessage.Failed({ message: describeError(error) }) }))
+    }),
+  )
+}
+
+/** `members.update`: the role a member holds in the selected organization. */
+class SetMemberRole extends Command.Service<SetMemberRole>()('members-island/SetMemberRole', {
+  args: { org: Schema.String, participant: Schema.String, role: Schema.String },
+  success: MembersMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ org, participant, role }: { readonly org: string; readonly participant: string; readonly role: string }) =>
+        client
+          .invoke(membersUpdate, { org, participant, role })
+          .pipe(Effect.match({ onSuccess: () => MembersMessage.Changed(), onFailure: error => MembersMessage.Failed({ message: describeError(error) }) }))
+    }),
+  )
+}
+
+/** `members.remove`: the user confirmed by clicking Remove; the member's live subscriptions end at once. */
+class RemoveMember extends Command.Service<RemoveMember>()('members-island/RemoveMember', {
+  args: { org: Schema.String, participant: Schema.String },
+  success: MembersMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ org, participant }: { readonly org: string; readonly participant: string }) =>
+        client
+          .invoke(membersRemove, { org, participant, confirm: true })
+          .pipe(Effect.match({ onSuccess: () => MembersMessage.Changed(), onFailure: error => MembersMessage.Failed({ message: describeError(error) }) }))
+    }),
+  )
+}
+
+/** `members.invite`: a single-use code, shown once, stored hashed on the server. */
+class InviteMember extends Command.Service<InviteMember>()('members-island/InviteMember', {
+  args: { org: Schema.String, role: Schema.String },
+  success: MembersMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ org, role }: { readonly org: string; readonly role: string }) =>
+        client.invoke(membersInvite, { org, role }).pipe(
+          Effect.match({
+            onSuccess: invited => MembersMessage.Invited({ code: invited.code }),
+            onFailure: error => MembersMessage.Failed({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
+const styles = {
+  section: css.class({ display: 'flex', flexDirection: 'column', gap: 2 }),
+  field: css.class({
+    fontFamily: 'sans',
+    fontSize: 'md',
+    minHeight: '36px',
+    minWidth: 0,
+    paddingInline: 1,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border-strong',
+    borderRadius: 'md',
+    backgroundColor: 'bg-raised',
+    color: 'fg',
+  }),
+  table: css.class({ width: '100%', borderCollapse: 'collapse', fontSize: 'sm' }),
+  th: css.class({ color: 'fg-subtle', fontWeight: 'medium', textAlign: 'left', padding: 1 }),
+  td: css.class({
+    textAlign: 'left',
+    padding: 1,
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+    overflowWrap: 'anywhere',
+  }),
+  form: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }),
+  code: css.class({
+    fontFamily: 'mono',
+    fontSize: 'sm',
+    paddingInline: 1,
+    paddingBlock: 0.5,
+    backgroundColor: 'bg-muted',
+    borderRadius: 'sm',
+    overflowWrap: 'anywhere',
+  }),
+} as const
+
+const MembersModel = Schema.Struct({
+  enforced: Schema.Boolean,
+  orgs: Schema.Array(Org),
+  org: Schema.String,
+  members: Schema.Array(Membership),
+  roles: Schema.Array(Role),
+  participant: Schema.String,
+  role: Schema.String,
+  inviteRole: Schema.String,
+  newOrg: Schema.String,
+  code: Schema.String,
+  notice: Schema.String,
+  error: Schema.String,
+  busy: Schema.Boolean,
+})
+
+type MembersModel = typeof MembersModel.Type
+
+const MembersDef = Html.component({ name: 'Members', model: MembersModel, message: MembersMessage, events: IslandEvents })
+
+const roleNames = (roles: ReadonlyArray<Role>): ReadonlyArray<string> => roles.map(role => role.name)
+
+/** The role a form picks when the model's own choice is no longer offered. */
+const chosenRole = (roles: ReadonlyArray<Role>, wanted: string): string =>
+  roleNames(roles).includes(wanted) ? wanted : roles.some(role => role.name === 'member') ? 'member' : (roles[0]?.name ?? 'member')
+
+/** The empty state: membership is off until the first organization exists, so the one action names that. */
+const emptyView = MembersDef.fragment((h, model: MembersModel) =>
+  h.div
+    .attr('data-members-empty', '')
+    .class(styles.section)
+    .children(
+      h.p.class(settingsNote).children('No organization yet: membership is off, so everyone may do everything.'),
+      h.p.class(settingsNote).children('Create one to share threads with people, devices and peers, and to give each a role.'),
+      h.div.class(styles.form).children(
+        h.input
+          .attr('type', 'text')
+          .attr('aria-label', 'New organization id')
+          .attr('placeholder', 'New organization id')
+          .value(model.newOrg)
+          .on('input', ({ value }) => MembersMessage.TypedNewOrg({ value }))
+          .class(styles.field),
+        Button(h, { props: { type: 'button', disabled: model.busy || model.newOrg.trim() === '' }, onPress: MembersMessage.ClickedCreate() })
+          .attr('data-members-action', 'create-organization')
+          .class(buttonClasses.primarySm)
+          .children('Create organization'),
+      ),
+    ),
+)
+
+/** One member: their name and id, their role as a select, where they came from, and Remove (already confirmed). */
+const memberRow = MembersDef.fragment((h, model: MembersModel, member: Membership) =>
+  h.tr
+    .key(member.participant)
+    .attr('data-member', member.participant)
+    .children(
+      h.td.class(styles.td).children(member.name === null ? member.participant : `${member.name} (${member.participant})`),
+      h.td.class(styles.td).children(
+        h.select
+          .attr('aria-label', `Role of ${member.participant}`)
+          .attr('value', member.role)
+          .on('change', ({ value }) => MembersMessage.UpdateRole({ org: model.org, participant: member.participant, role: value }))
+          .class(styles.field)
+          .children(
+            roleNames(model.roles).map(name =>
+              h.option
+                .attr('value', name)
+                .selected(name === member.role)
+                .children(name),
+            ),
+          ),
+      ),
+      h.td.class(styles.td).children(member.source),
+      h.td.class(styles.td).children(
+        Button(h, { props: { type: 'button', disabled: model.busy }, onPress: MembersMessage.ClickedRemove({ participant: member.participant }) })
+          .attr('data-members-action', 'remove')
+          .attr('aria-label', `Remove ${member.participant}`)
+          .class(buttonClasses.danger)
+          .children('Remove'),
+      ),
+    ),
+)
+
+/** An organization exists: pick one, add a participant, invite, and manage the roster. */
+const orgView = MembersDef.fragment((h, model: MembersModel) =>
+  h.div
+    .attr('data-members-org', model.org)
+    .class(styles.section)
+    .children(
+      h.label.class(styles.form).children(
+        h.span.class(settingsNote).children('Organization'),
+        h.select
+          .attr('aria-label', 'Organization')
+          .attr('value', model.org)
+          .on('change', ({ value }) => MembersMessage.SelectedOrg({ org: value }))
+          .class(styles.field)
+          .children(
+            model.orgs.map(org =>
+              h.option
+                .attr('value', org.id)
+                .selected(org.id === model.org)
+                .children(org.id),
+            ),
+          ),
+      ),
+      h.table
+        .class(styles.table)
+        .children(
+          h.thead.children(
+            h.tr.children(
+              h.th.class(styles.th).children('Participant'),
+              h.th.class(styles.th).children('Role'),
+              h.th.class(styles.th).children('Source'),
+              h.th.children(),
+            ),
+          ),
+          h.tbody.children(...model.members.map(member => memberRow(h, model, member))),
+        ),
+      h.div.class(styles.form).children(
+        h.input
+          .attr('type', 'text')
+          .attr('aria-label', 'Participant id')
+          .attr('placeholder', 'Participant id')
+          .value(model.participant)
+          .on('input', ({ value }) => MembersMessage.TypedParticipant({ value }))
+          .class(styles.field),
+        h.select
+          .attr('aria-label', 'Role')
+          .attr('value', chosenRole(model.roles, model.role))
+          .on('change', ({ value }) => MembersMessage.TypedRole({ value }))
+          .class(styles.field)
+          .children(
+            roleNames(model.roles).map(name =>
+              h.option
+                .attr('value', name)
+                .selected(name === chosenRole(model.roles, model.role))
+                .children(name),
+            ),
+          ),
+        Button(h, { props: { type: 'button', disabled: model.busy || model.participant.trim() === '' }, onPress: MembersMessage.ClickedAdd() })
+          .attr('data-members-action', 'add')
+          .class(buttonClasses.primarySm)
+          .children('Add'),
+      ),
+      h.div.class(styles.form).children(
+        h.select
+          .attr('aria-label', 'Invited role')
+          .attr('value', chosenRole(model.roles, model.inviteRole))
+          .on('change', ({ value }) => MembersMessage.TypedInviteRole({ value }))
+          .class(styles.field)
+          .children(
+            roleNames(model.roles).map(name =>
+              h.option
+                .attr('value', name)
+                .selected(name === chosenRole(model.roles, model.inviteRole))
+                .children(name),
+            ),
+          ),
+        Button(h, { props: { type: 'button', disabled: model.busy }, onPress: MembersMessage.ClickedInvite() })
+          .attr('data-members-action', 'invite')
+          .class(buttonClasses.secondarySm)
+          .children('Create invitation'),
+      ),
+      model.code === '' ? [] : h.p.attr('data-members-code', model.code).class(styles.code).children(`Shown once: ${model.code}`),
+    ),
+)
+
+export const Members = MembersDef.make({
+  init: $ =>
+    $.set({
+      enforced: false,
+      orgs: [],
+      org: '',
+      members: [],
+      roles: [],
+      participant: '',
+      role: '',
+      inviteRole: '',
+      newOrg: '',
+      code: '',
+      notice: '',
+      error: '',
+      busy: true,
+    }).run(LoadMembers.make({ org: '' })),
+  update: {
+    Loaded: ($, { enforced, orgs, org, members, roles }) =>
+      $.evolve({
+        enforced,
+        orgs,
+        org,
+        members,
+        roles,
+        role: chosenRole(roles, $.model.role),
+        inviteRole: chosenRole(roles, $.model.inviteRole),
+        busy: false,
+        error: '',
+      }),
+    SelectedOrg: ($, { org }) => $.evolve({ org, members: [], busy: true, code: '', error: '' }).run(LoadMembers.make({ org })),
+    TypedParticipant: ($, { value }) => $.evolve({ participant: value }),
+    TypedNewOrg: ($, { value }) => $.evolve({ newOrg: value }),
+    TypedRole: ($, { value }) => $.evolve({ role: value }),
+    TypedInviteRole: ($, { value }) => $.evolve({ inviteRole: value }),
+    ClickedAdd: $ =>
+      $.evolve({ busy: true, notice: '', error: '' }).run(
+        AddMember.make({ org: $.model.org, participant: $.model.participant, role: chosenRole($.model.roles, $.model.role) }),
+      ),
+    ClickedCreate: $ => $.evolve({ busy: true, notice: '', error: '' }).run(CreateOrg.make({ id: $.model.newOrg.trim() })),
+    ClickedInvite: $ =>
+      $.evolve({ busy: true, notice: '', error: '', code: '' }).run(
+        InviteMember.make({ org: $.model.org, role: chosenRole($.model.roles, $.model.inviteRole) }),
+      ),
+    UpdateRole: ($, { org, participant, role }) => $.evolve({ busy: true, notice: '', error: '' }).run(SetMemberRole.make({ org, participant, role })),
+    ClickedRemove: ($, { participant }) => $.evolve({ busy: true, notice: '', error: '' }).run(RemoveMember.make({ org: $.model.org, participant })),
+    Invited: ($, { code }) => $.evolve({ busy: false, code, notice: 'Invitation created: share the code once.', error: '' }),
+    Changed: $ => $.evolve({ busy: true, notice: '', error: '', code: '', participant: '' }).run(LoadMembers.make({ org: $.model.org })),
+    Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
+  },
+  view: (h, model) =>
+    h.section
+      .attr('id', 'members-panel')
+      .attr('aria-busy', String(model.busy))
+      .class(classes(settingsPanel, phoneTargets))
+      .children(
+        model.error === '' ? h.p.attr('id', 'members-error') : h.p.attr('id', 'members-error').attr('role', 'alert').class(inlineError).children(model.error),
+        model.notice === '' ? [] : h.p.attr('id', 'members-notice').attr('role', 'status').class(settingsNote).children(model.notice),
+        model.busy && model.orgs.length === 0 ? h.p.class(settingsNote).children('Loading…') : [],
+        model.orgs.length === 0 ? (model.busy ? [] : emptyView(h, model)) : orgView(h, model),
+      ),
+}).pipe(Component.provide([LoadMembers.layer, CreateOrg.layer, AddMember.layer, SetMemberRole.layer, RemoveMember.layer, InviteMember.layer]))
+
+/** What the section tells the shell: the one upward event an island has. */
+export const MembersEvents = IslandEvents

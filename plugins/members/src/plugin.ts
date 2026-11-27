@@ -1,6 +1,5 @@
 import { contribute, CurrentInvocation, definePlugin, Kernel, type Participant, whenLoaded } from '@maocode/kernel'
 import { EventBuses } from '@maocode/events-bus'
-import { contributeUi } from '@maocode/docklayout/contracts'
 import { Clock, Effect, Ref, Schema, Semaphore } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { type AccessState, type CachedSnapshot, makeAccess } from './access.ts'
@@ -713,20 +712,6 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
         }),
 
         whenLoaded(exposures),
-        contributeUi({
-          plugin: 'members',
-          entries: [
-            {
-              _tag: 'SlotItem',
-              plugin: 'members',
-              slot: 'settings.sections',
-              id: 'members.settings',
-              title: 'Members',
-              icon: 'users',
-              source: { _tag: 'Frame', path: 'ui/settings.html' },
-            },
-          ],
-        }),
       ]
     }),
   })

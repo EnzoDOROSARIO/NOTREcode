@@ -739,6 +739,9 @@ importers:
       '@maocode/mcp':
         specifier: workspace:*
         version: link:../../plugins/mcp
+      '@maocode/members':
+        specifier: workspace:*
+        version: link:../../plugins/members
       '@maocode/memory':
         specifier: workspace:*
         version: link:../../plugins/memory
@@ -3088,9 +3091,6 @@ importers:
 
   plugins/members:
     dependencies:
-      '@maocode/docklayout':
-        specifier: workspace:*
-        version: link:../../packages/docklayout
       '@maocode/events-bus':
         specifier: workspace:*
         version: link:../events-bus

@@ -30,7 +30,7 @@ Changes publish `members.changes` on the event bus: every process sharing the bu
 
 One `exposeTools` declaration gives every operation as an agent tool, an MCP tool, a generated `mao` command and a palette action: `mao orgs create|list|get|remove`, `mao orgs projects add|remove`, `mao orgs roles list|set|remove`, `mao members list|add|update|remove|invite|invitations|uninvite|accept|me|candidates`, `mao threads access|share|unshare`. Recorded session: [apps/cli/artifacts/members-session.txt](../../apps/cli/artifacts/members-session.txt). Remote clients get the reads and member writes in `@default` (refused by role in the plugin) and `orgs.create`/`orgs.remove` in `@admin`.
 
-The web settings section is a `settings.sections` slot item contributed with `contributeUi` from `@maocode/docklayout/contracts`: a sandboxed frame (`ui/settings.html`) that calls the kernel through the page bridge (`mao.invoke`). See Open items for what the shell still lacks.
+The web settings section is a Settings island in `apps/web` (`views/islands/members-component.ts`, registered in `effect-ui/islands.ts`): it reads and writes `orgs.*` / `members.*` on the page's connection with the app's shared buttons, and shows the empty state that creates the first organization.
 
 ## Config (`plugins.builtin.members.config`)
 

@@ -21,8 +21,8 @@ import {
 /**
  * The workbench in the real app: thread tabs per thread with live titles, a plugin's panel kind opened twice with
  * independent state, drag to split, keyboard maximize and float, a plugin slot item in the sidebar footer, a
- * built-in plugin's sandboxed settings section (members), and the phone's one-panel switcher. The plugins are the
- * guide's scratchpad example (docs/guide/hello-panel) and the members built-in: apps/web has no code for either.
+ * built-in plugin's settings section (members, now a shared island), and the phone's one-panel switcher. The plugins are
+ * the guide's scratchpad example (docs/guide/hello-panel) and the members built-in: apps/web has no code for either.
  * `MAOCODE_SCREENSHOTS=1` writes `artifacts/workbench/<viewport>-NN-<step>.png`.
  */
 const turns = [{ text: ['Noted.'] }]
@@ -171,29 +171,12 @@ describe('workbench: panels, plugin UI and slots in the real app', () => {
               yield* shoot('01-phone-thread')
             }
 
-            // A built-in plugin's settings section (members ships a sandboxed page): its own tab in Settings.
+            // Settings › Members is a shared island now: the empty state, in the app's own styles, never a blank frame.
             yield* openSettings(page, viewport)
             yield* seeAttached(page, '#config')
             yield* settingsTab(page, 'Members')
-            yield* seeAttached(page, '[data-settings-section="members.settings"] iframe[data-wb-frame]')
-            yield* Effect.promise(() =>
-              page.frameLocator('[data-settings-section="members.settings"] iframe').locator('body *').first().waitFor({ state: 'attached' }),
-            )
-            // The sandboxed page received the app's tokens with mao.init, in this scheme, and draws with them.
-            const token = (name: string) => `getComputedStyle(document.documentElement).getPropertyValue('${name}').trim()`
-            const pageFg = yield* Effect.promise(() => page.evaluate(token('--mao-color-fg')))
-            const frameRoot = page.frameLocator('[data-settings-section="members.settings"] iframe').locator('html')
-            yield* Effect.promise(() =>
-              frameRoot
-                .and(page.frameLocator('[data-settings-section="members.settings"] iframe').locator('html[style*="--mao-color-fg"]'))
-                .waitFor({ state: 'attached' }),
-            )
-            const frameFg = yield* Effect.promise(() => frameRoot.evaluate(root => getComputedStyle(root).getPropertyValue('--mao-color-fg').trim()))
-            assert.notStrictEqual(pageFg, '', 'the page declares --mao-color-fg')
-            assert.strictEqual(frameFg, pageFg, `the frame's --mao-color-fg follows the page (${viewport.name})`)
-            const frameText = yield* Effect.promise(() => frameRoot.evaluate(root => getComputedStyle(root).color))
-            const pageText = yield* Effect.promise(() => page.evaluate(() => getComputedStyle(document.body).color))
-            assert.strictEqual(frameText, pageText, 'the frame draws its text in the app color')
+            yield* seeAttached(page, '#members-panel')
+            yield* seeText(page, '#members-panel', 'No organization yet')
             yield* shoot('05-members-settings')
             yield* pressKey(page, 'Escape')
             yield* Effect.promise(() => page.close())

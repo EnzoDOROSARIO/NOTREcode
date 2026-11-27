@@ -136,6 +136,7 @@ describe('command palette rows', () => {
         'action:settings.tab',
         'action:island.health',
         'action:island.backup',
+        'action:island.members',
         'action:island.skills',
         'action:island.memory',
         'action:island.instructions',

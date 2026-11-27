@@ -121,26 +121,30 @@ describe('built-in plugins', () => {
     }).pipe(Effect.provide(platform)),
   )
 
-  it.live("serves a built-in plugin's ui/ folder through ui.module (members' sandboxed settings page)", () =>
-    Effect.gen(function* () {
-      const dirs = yield* scratch
-      yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin: { members: { enabled: true } } } })
-      yield* session({
-        home: dirs.home,
-        profile: { project: dirs.project, pluginLoad: 'off' },
-        use: Effect.gen(function* () {
-          const kernel = yield* Kernel
-          const served = yield* kernel.invoke(uiModule, { plugin: 'members', path: 'ui/settings.html' })
-          assert.strictEqual(served.contentType, 'text/html')
-          assert.include(served.source, '<')
-          const entries = yield* kernel.invoke(uiContributions, { slot: 'settings.sections' })
-          assert.include(
-            entries.map(entry => entry.id),
-            'members.settings',
-          )
-        }),
-      })
-    }).pipe(Effect.provide(platform)),
+  it.live(
+    "serves a built-in plugin's ui/ folder through ui.module (leftovers' settings module)",
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin: { leftovers: { enabled: true } } } })
+        yield* session({
+          home: dirs.home,
+          profile: { project: dirs.project, pluginLoad: 'off' },
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const served = yield* kernel.invoke(uiModule, { plugin: 'leftovers', path: 'ui/leftovers.js' })
+            assert.strictEqual(served.contentType, 'text/javascript')
+            assert.include(served.source, 'leftovers.remove')
+            const entries = yield* kernel.invoke(uiContributions, { slot: 'settings.sections' })
+            assert.include(
+              entries.map(entry => entry.id),
+              'leftovers.settings',
+            )
+          }),
+        })
+      }).pipe(Effect.provide(platform)),
+    // Boots the local runtime with the leftovers built-in: its chunk load and SQLite migrations take longer than 2 s on a loaded machine.
+    15_000,
   )
 
   it.live('enabling a built-in enables the built-ins its manifest requires, so the generation it asks for exists', () =>

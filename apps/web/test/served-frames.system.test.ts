@@ -1,0 +1,220 @@
+import { assert, describe, it } from '@effect/vitest'
+import { chromium, type Browser, type Page } from '@playwright/test'
+import { pageTools } from '@maocode/webmcp/driver'
+import { Effect, FileSystem, Option, Path, Stream } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { platform } from './dev-session.ts'
+
+/**
+ * Every plugin frame on the real `mao serve`, from the built bundle in a directory that holds no checkout. The page's
+ * CSP applies to `srcdoc` frames, so a frame drawn that way runs no script and renders blank; this test opens each of the
+ * five views (Tasks, Operations, Ready work, Agent messages and Settings › Members) at 1280 and 390 px, waits for the
+ * content its script draws, and requires zero console CSP refusals on the way.
+ * `MAOCODE_SCREENSHOTS=1` writes `apps/web/artifacts/served-frames-<viewport>-<view>.png`.
+ */
+
+const viewports = [
+  { name: 'desktop', width: 1280, height: 800, touch: false },
+  { name: 'phone', width: 390, height: 844, touch: true },
+] as const
+
+const cliBuild = `${import.meta.dirname}/../../cli/build.ts`
+const spawn = (options: { readonly args: ReadonlyArray<string>; readonly cwd: string; readonly env: Readonly<Record<string, string>> }) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    return yield* spawner.spawn(
+      ChildProcess.make(globalThis.process.execPath, options.args, {
+        cwd: options.cwd,
+        env: { ...options.env },
+        extendEnv: false,
+        stdin: 'ignore',
+        stdout: 'pipe',
+        stderr: 'pipe',
+      }),
+    )
+  })
+
+/** The bundle the proof serves: `--no-web` would drop the UI, so a passing serve proves the assets rode along. */
+const buildBundle = (outDir: string, cwd: string) =>
+  Effect.gen(function* () {
+    const child = yield* spawn({ args: [cliBuild, '--no-binaries', '--out-dir', outDir], cwd, env: { HOME: cwd, MAOCODE_HOME: cwd, MAOCODE_OPEN: '0' } })
+    yield* child.stdout.pipe(Stream.decodeText, Stream.runDrain, Effect.forkScoped)
+    const stderr = yield* child.stderr.pipe(Stream.decodeText, Stream.mkString)
+    const code = Number(yield* child.exitCode)
+    if (code !== 0) return yield* Effect.die(new Error(`the CLI bundle build exited ${code}: ${stderr}`))
+  })
+
+/** `mao serve` prints its address on stdout once bound; stderr is drained so the server never blocks on a pipe. */
+const startServe = (options: { readonly bundle: string; readonly home: string; readonly cwd: string; readonly env: Readonly<Record<string, string>> }) =>
+  Effect.gen(function* () {
+    const child = yield* spawn({
+      args: [options.bundle, 'serve', '--port', '0'],
+      cwd: options.cwd,
+      env: { ...options.env, HOME: options.home, MAOCODE_HOME: options.home, MAOCODE_OPEN: '0' },
+    })
+    yield* child.stderr.pipe(Stream.decodeText, Stream.runDrain, Effect.forkScoped)
+    const line = yield* child.stdout.pipe(
+      Stream.decodeText,
+      Stream.splitLines,
+      Stream.filter(candidate => candidate.startsWith('http://')),
+      Stream.runHead,
+    )
+    if (Option.isNone(line)) return yield* Effect.die(new Error(`mao serve exited ${yield* child.exitCode} before printing its address`))
+    return { child, url: line.value }
+  })
+
+/** A one-use link for this server, minted by its owner token: what `mao web login` prints, over the served origin. */
+const mintLink = (options: { readonly url: string; readonly token: string }) =>
+  Effect.gen(function* () {
+    const response = yield* Effect.tryPromise(() =>
+      fetch(`${options.url}/invoke/web.login`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${options.token}`, 'content-type': 'application/json' },
+        body: '{}',
+      }),
+    )
+    const body = yield* Effect.tryPromise(() => response.text())
+    if (response.status !== 200) return yield* Effect.die(new Error(`web.login answered ${response.status}: ${body}`))
+    const decoded: unknown = JSON.parse(body)
+    if (typeof decoded !== 'object' || decoded === null || !('link' in decoded) || typeof decoded.link !== 'string')
+      return yield* Effect.die(new Error(`web.login answered no link: ${body}`))
+    return decoded.link
+  })
+
+const open = (browser: Browser, viewport: (typeof viewports)[number]) =>
+  Effect.promise(async () =>
+    browser.newPage({
+      viewport: { width: viewport.width, height: viewport.height },
+      reducedMotion: 'reduce',
+      hasTouch: viewport.touch,
+      isMobile: viewport.touch,
+    }),
+  )
+
+const screenshots = globalThis.process?.env.MAOCODE_SCREENSHOTS === '1'
+
+const shoot = (page: Page, name: string) =>
+  Effect.gen(function* () {
+    if (!screenshots) return
+    const path = yield* Path.Path
+    const fs = yield* FileSystem.FileSystem
+    const directory = path.resolve(import.meta.dirname, '..', 'artifacts')
+    yield* fs.makeDirectory(directory, { recursive: true })
+    yield* Effect.promise(() =>
+      page.screenshot({ path: path.join(directory, name), fullPage: true, animations: 'disabled', style: '#foldkit-devtools { display: none }' }),
+    )
+  })
+
+/** The views whose body is drawn by a plugin frame's own script. */
+const frames = [
+  { kind: 'task-collab.tasks', title: 'Tasks', text: 'No tasks published.' },
+  { kind: 'compositions.operations', title: 'Operations', text: 'operations' },
+  { kind: 'backlog.ready', title: 'Ready work', text: 'Nothing ready.' },
+  { kind: 'agent-mail.messages', title: 'Agent messages', text: 'No messages.' },
+] as const
+
+/** Opens a panel through the page's `page.layout.open` tool, as an agent would, and returns its frame's body. */
+const openFrame = (page: Page, frame: (typeof frames)[number]) =>
+  Effect.promise(async () => {
+    const tools = pageTools(page)
+    await tools.ready(['page.layout.open'])
+    await tools.call('page.layout.open', { kind: frame.kind })
+    await page.frameLocator(`iframe[data-wb-frame="${frame.title}"]`).locator('body', { hasText: frame.text }).waitFor({ timeout: 20_000 })
+  })
+
+const openSettings = (page: Page, viewport: (typeof viewports)[number]) =>
+  Effect.promise(async () => {
+    if (viewport.touch) await page.getByRole('button', { name: 'Menu', exact: true }).click()
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    await page.getByRole('dialog').waitFor()
+  })
+
+describe('web: plugin frames on the served UI', () => {
+  it.layer(platform, { excludeTestServices: true })(it => {
+    it.effect(
+      'frames draw their content with no CSP refusal at 1280 and 390 px',
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-frames-' })
+          const home = path.join(scratch, 'home')
+          // The served process runs from an empty directory: `GET /` can only answer from the assets the bundle carries.
+          const outside = path.join(scratch, 'outside')
+          const bundle = path.join(scratch, 'bundle')
+          for (const directory of [home, outside]) yield* fs.makeDirectory(directory, { recursive: true })
+          const ownerToken = `owner-${crypto.randomUUID()}`
+          yield* fs.writeFileString(
+            path.join(home, 'config.json'),
+            `${JSON.stringify(
+              {
+                participant: { id: 'owner', kind: 'human' },
+                // Off by default, and their panels are the frames this test opens.
+                plugins: { builtin: { backlog: { enabled: true }, 'task-collab': { enabled: true } } },
+                server: {
+                  host: '127.0.0.1',
+                  port: 0,
+                  tokens: [{ token: 'secret:OWNER', participant: { id: 'owner', kind: 'human' } }],
+                  expose: ['@default', '@ui', '@admin', '@tools'],
+                },
+              },
+              null,
+              2,
+            )}\n`,
+          )
+
+          yield* buildBundle(bundle, outside)
+          const serve = yield* Effect.acquireRelease(
+            startServe({
+              bundle: path.join(bundle, 'mao.mjs'),
+              home,
+              cwd: outside,
+              env: { MAOCODE_SECRET_OWNER: ownerToken },
+            }),
+            ({ child }) => child.kill().pipe(Effect.ignore),
+          )
+
+          const browser = yield* Effect.acquireRelease(
+            // `document.modelContext` opens a panel the way an agent does, on the desktop's group menu and the phone alike.
+            Effect.promise(() => chromium.launch({ args: ['--enable-blink-features=WebMCP'] })),
+            instance => Effect.promise(() => instance.close()),
+          )
+          const consoleErrors: Array<string> = []
+
+          for (const viewport of viewports) {
+            const page = yield* open(browser, viewport)
+            page.on('pageerror', error => consoleErrors.push(error.message))
+            page.on('console', message => {
+              if (message.type() === 'error') consoleErrors.push(message.text())
+            })
+            yield* Effect.promise(() => page.goto(serve.url))
+            const link = yield* mintLink({ url: serve.url, token: ownerToken })
+            if (viewport.touch) {
+              yield* Effect.promise(() => page.fill('#login-code', link))
+              yield* Effect.promise(() => page.getByRole('button', { name: 'Sign in', exact: true }).click())
+            } else {
+              yield* Effect.promise(() => page.goto('about:blank'))
+              yield* Effect.promise(() => page.goto(link))
+            }
+            yield* Effect.promise(() => page.locator('#connection[data-status="connected"]').waitFor({ state: 'attached', timeout: 0 }))
+
+            for (const frame of frames) {
+              yield* openFrame(page, frame)
+              yield* shoot(page, `served-frames-${viewport.name}-${frame.kind.replaceAll('.', '-')}.png`)
+            }
+
+            // Settings › Members: a shared island, not a frame, so it draws its empty state with the app's own buttons.
+            yield* openSettings(page, viewport)
+            yield* Effect.promise(() => page.getByRole('dialog').getByRole('tab', { name: 'Members', exact: true }).click())
+            yield* Effect.promise(() => page.locator('#members-panel', { hasText: 'No organization yet' }).waitFor({ timeout: 20_000 }))
+            yield* shoot(page, `served-frames-${viewport.name}-members.png`)
+            yield* Effect.promise(() => page.close())
+          }
+
+          assert.deepStrictEqual(consoleErrors, [], 'no console CSP refusal and no page error')
+        }).pipe(Effect.scoped),
+      // Builds the web UI into the CLI bundle, boots a real `mao serve`, signs in twice and draws five views in each.
+      300_000,
+    )
+  })
+})
