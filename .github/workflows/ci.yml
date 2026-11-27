@@ -94,11 +94,18 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # Two workers for the two cores of an ubuntu-24.04 runner, against `vitest.config.ts`'s 6 for a many-core laptop.
+      # Several unit files boot the whole runtime in-process (8-15 s each) and spawn children; a runner oversubscribed past
+      # its cores is slower, not faster, and pushes those boots into their per-test timeouts (run 45951056963: 32 files
+      # red at 6). Lowering the worker count is the fix for a slower machine, never a longer timeout: a test that needs
+      # longer still says why. The timeout stays 20 minutes: `test:unit -- --maxWorkers=2` on a 10-core M-series laptop
+      # measured 461 s against 112 s at 6 (2026-11-27), so a 2-core runner needs a few times that.
       - name: Run the unit suite
+        timeout-minutes: 20
         run: |
           set -o pipefail
           mkdir -p test-reports
-          node --run test:unit -- --reporter=default --reporter=junit --outputFile.junit=test-reports/unit.xml 2>&1 | tee test-reports/unit.log
+          node --run test:unit -- --maxWorkers=2 --reporter=default --reporter=junit --outputFile.junit=test-reports/unit.xml 2>&1 | tee test-reports/unit.log
 
       - name: Upload the unit report on failure
         if: failure()
