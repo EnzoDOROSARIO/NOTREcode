@@ -1,0 +1,44 @@
+{
+  "plugin": "advisor",
+  "features": [
+    {
+      "id": "second-opinion",
+      "title": "Ask a second model about the step the thread just took",
+      "summary": "advisor.ask reads a bounded excerpt of the thread's newest messages oldest-first, puts the caller's question after it and streams the advisor model's answer in text. The model is the caller's or `advisor.model`, and `advisor.maxExcerptChars` caps what the advisor sees. Asking needs steer on the thread, so a viewer is refused before any token is spent.",
+      "surfaces": ["agent"],
+      "operations": ["advisor.ask"],
+      "settings": ["advisor.model", "advisor.maxExcerptChars"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/advisor/test/advisor.test.ts",
+          "test": "a viewer is refused: asking an advisor needs steer on the thread, before the provider is called"
+        },
+        {
+          "kind": "unit",
+          "file": "packages/runtime/test/advisor-builtin.test.ts",
+          "test": "is off in a default profile and offers advisor.ask once the installation enables it"
+        }
+      ]
+    },
+    {
+      "id": "off-and-unexposed",
+      "title": "Off by default, and never reachable from a client token",
+      "summary": "A default profile loads the advisor but leaves it disabled, so nothing spends on a second model until the installation enables it. The built-in sits in no exposure group: a default client token, a UI token or an admin token cannot reach advisor.ask, only a caller inside the installation (an agent or `mao advisor ask`) can.",
+      "surfaces": ["server"],
+      "operations": ["advisor.ask"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "packages/runtime/test/advisor-builtin.test.ts",
+          "test": "is in no exposure group: a default client token, a UI token or an admin token cannot reach it"
+        },
+        {
+          "kind": "unit",
+          "file": "packages/runtime/test/advisor-builtin.test.ts",
+          "test": "is off in a default profile and offers advisor.ask once the installation enables it"
+        }
+      ]
+    }
+  ]
+}

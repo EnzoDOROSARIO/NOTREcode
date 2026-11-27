@@ -1,4 +1,7 @@
 {
+  "acp": 0,
+  "advisor": 0,
+  "agent-mail": 0,
   "agent-plan": 0,
   "agent-presets": 0,
   "artifacts": 0,
@@ -6,6 +9,7 @@
   "backlog": 0,
   "budgets": 0,
   "checkpoints": 0,
+  "codemode": 0,
   "delegation": 0,
   "drafts": 0,
   "drop": 0,

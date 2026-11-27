@@ -1,0 +1,64 @@
+{
+  "plugin": "acp",
+  "features": [
+    {
+      "id": "editor-sessions",
+      "title": "An editor opens maocode as an ACP agent",
+      "summary": "`mao acp` serves maocode over JSON-RPC 2.0 on the process stdio, one JSON object per line: `initialize` answers protocol version 1 with session loading, `session/new` creates a thread in the served project and refuses a foreign cwd, `session/load` replays the stored messages before its response, and `session/list` pages the project's threads with their titles. Diagnostics go to stderr; stdout carries only JSON-RPC lines.",
+      "surfaces": ["server"],
+      "operations": ["threads.create", "threads.get", "threads.list", "messages.list"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/acp/test/agent.test.ts",
+          "test": "initialize advertises protocol 1 and session loading"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/acp/test/agent.test.ts",
+          "test": "session/new creates a thread, and a foreign cwd is refused"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/acp/test/agent.test.ts",
+          "test": "session/load replays the stored messages before its response"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/acp/test/agent.test.ts",
+          "test": "session/list includes the session with its title"
+        }
+      ]
+    },
+    {
+      "id": "prompt-turns",
+      "title": "A prompt becomes an ordinary turn, streamed back into the editor",
+      "summary": "`session/prompt` sends the prompt's text parts as one `messages.send` and starts `agent.run` without waiting; the run's `agent.events` deltas become `agent_message_chunk` and `agent_thought_chunk` notifications, so the editor shows the answer as it is written, and the response lands when the turn ends.",
+      "surfaces": ["server", "cli"],
+      "operations": ["messages.send", "agent.run"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "apps/cli/test/acp.system.test.ts",
+          "test": "serves ACP v1 over stdio: initialize, approve, reject, cancel, list, load and a foreign cwd refusal"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/acp-session.json" }
+      ]
+    },
+    {
+      "id": "permission-prompts",
+      "title": "Every parked tool call is a permission the editor can allow or reject once",
+      "summary": "A `ToolCalled` event becomes a `tool_call` notification with its raw input, and its `ToolFinished` becomes `tool_call_update`. A run parked in `waitingApproval` asks the editor with `session/request_permission`: `approve` calls `runs.approve`, anything else calls `runs.reject`, so a tool never runs without the person's decision in the editor.",
+      "surfaces": ["server", "cli"],
+      "operations": ["runs.approve", "runs.reject"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "apps/cli/test/acp.system.test.ts",
+          "test": "serves ACP v1 over stdio: initialize, approve, reject, cancel, list, load and a foreign cwd refusal"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/acp-session.json" }
+      ]
+    }
+  ]
+}

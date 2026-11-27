@@ -1,0 +1,84 @@
+{
+  "plugin": "agent-mail",
+  "features": [
+    {
+      "id": "delivery",
+      "title": "Agents mail each other and the answer comes back",
+      "summary": "agents.send posts a message to an agent, a thread, a run, a person or a peer's shared agent and returns the thread it lands in, tracking the mail queued → delivered → read → answered. The recipient's turn wakes on delivery, so a reply arrives without polling; agents.read reads a box and agents.mail shows one mail with its state and its answers.",
+      "surfaces": ["web", "cli", "agent"],
+      "operations": ["agents.send", "agents.mail", "agents.read", "agents.get"],
+      "settings": ["agent-mail.maxDepth"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/agent-mail/test/agent-mail.test.ts",
+          "test": "two scripted agents exchange messages: queued → delivered → read → answered, the answer wakes the asker"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/served-frames-desktop-agent-mail-messages.png",
+          "phone": "apps/web/artifacts/served-frames-phone-agent-mail-messages.png"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/agents-send-tasks-session.txt" }
+      ]
+    },
+    {
+      "id": "guards",
+      "title": "A mailbox pair cannot talk forever, flood or forge a reply address",
+      "summary": "The loop guard stops two agents answering each other after `agent-mail.maxDepth` hops and records the refusal; `agent-mail.rateLimit` refuses a sender over its budget; one mail takes at most `agent-mail.maxAnswers` answers, a fourth is refused and recorded; and a local message cannot carry a reply address, so a peer's reply channel is refused with a hint naming the fix.",
+      "surfaces": ["agent"],
+      "operations": ["agents.send"],
+      "settings": ["agent-mail.maxDepth", "agent-mail.rateLimit", "agent-mail.maxAnswers"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/agent-mail/test/agent-mail.test.ts",
+          "test": "the loop guard stops two agents replying to each other forever, and records the refusal"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-mail/test/agent-mail.test.ts",
+          "test": "a sender over the rate limit is refused with a hint; an unknown agent is refused before anything is recorded"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-mail/test/agent-mail.test.ts",
+          "test": "one mail takes at most three answers: a fourth is refused and recorded, so a peer cannot flood the mailbox thread"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-mail/test/agent-mail.test.ts",
+          "test": "a local message cannot carry a reply address: a peer’s reply channel is refused with a hint"
+        }
+      ]
+    },
+    {
+      "id": "read-tracking",
+      "title": "Read means the turn reached the person, not the socket",
+      "summary": "A message sent with `wake: false` stays delivered until a turn's prompt actually reaches the recipient, then counts as read; a person marks it read from the inbox item instead. So the sender can see a mail it must not yet assume was seen.",
+      "surfaces": ["agent"],
+      "operations": ["agents.read", "agents.mail"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/agent-mail/test/agent-mail.test.ts",
+          "test": "read tracking without a live wake: a wake: false message is read once a turn’s prompt reached it; a person reads by marking the inbox item"
+        }
+      ]
+    },
+    {
+      "id": "budget-subject",
+      "title": "A conversation started by mail shares one budget",
+      "summary": "A turn a mail started counts against the sender's run tree, so a whole agent-to-agent conversation is one budget subject rather than a fresh budget per reply: an agent cannot spend past its budget by mailing itself an endless errand.",
+      "surfaces": ["agent"],
+      "operations": ["agents.send"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/agent-mail/test/agent-mail.test.ts",
+          "test": "a turn a message started counts against the sender's run tree: the whole conversation is one budget subject"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,113 @@
+{
+  "plugin": "codemode",
+  "features": [
+    {
+      "id": "typed-api",
+      "title": "One TypeScript program calls the tools through a typed API",
+      "summary": "code.api returns TypeScript declarations of the tools the caller may call: one namespace per operation prefix, with input and output types generated from the operation's Schema. Streams and code mode itself are left out, so a program never awaits a stream or calls itself again.",
+      "surfaces": ["agent"],
+      "operations": ["code.api"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/codemode/test/declarations.test.ts",
+          "test": "generates one namespace per operation prefix with input and output types"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/codemode/test/declarations.test.ts",
+          "test": "renders unions, nulls, tuples, records, quoted keys, recursive references and keyword namespaces"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/codemode/test/allowlist.test.ts",
+          "test": "a program may call the deferred catalog, while code.api declares only the tools in the model call"
+        }
+      ]
+    },
+    {
+      "id": "sandbox",
+      "title": "A program runs outside the host realm, under limits",
+      "summary": "code.run compiles the program with tsrs and runs it in a child `node --permission` process: no process, modules, network, code generation or host realm; a static import is a syntax error, a runaway program is killed at the time limit, and console output and the returned value are capped by `codemode.limits`.",
+      "surfaces": ["agent"],
+      "operations": ["code.run"],
+      "settings": ["codemode.limits", "codemode.wrapper"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/codemode/test/sandbox.system.test.ts",
+          "test": "a program cannot reach process, modules, network, code generation or the host realm"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/codemode/test/sandbox.system.test.ts",
+          "test": "a runaway program is killed at the time limit"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/codemode/test/sandbox.system.test.ts",
+          "test": "console output and the returned value are capped"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/codemode/test/declarations.system.test.ts",
+          "test": "compile with tsrs, and a program that misuses an operation fails to compile"
+        }
+      ]
+    },
+    {
+      "id": "guards-and-approvals",
+      "title": "Every call inside the program still goes through guards and approvals",
+      "summary": "A program's calls go through the same kernel guards as a tool call. An approval `Ask` parks the program and asks the person once; the approved re-run replays the calls that already completed and runs the asked one as the agent, so a long program costs one approval, not one per call.",
+      "surfaces": ["agent"],
+      "operations": ["code.run"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/codemode/test/sandbox.system.test.ts",
+          "test": "an approval Ask parks the program; the approved re-run replays completed calls and runs the asked call as the agent"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/codemode/test/agent-loop.system.test.ts",
+          "test": "a turn offers only code_run with the typed api, the program parks on approval, resumes, and the model gets its value"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/codemode/test/sandbox.system.test.ts",
+          "test": "an uncaught operation error ends the program with its tag and line"
+        }
+      ]
+    },
+    {
+      "id": "tool-modes",
+      "title": "Tools, code mode or both, per agent",
+      "summary": "`codemode.toolMode` picks the default for every agent (`tools` hides code mode, `both` offers code_run next to the tools) and `codemode.agents` overrides it per agent id. An agent whose tools do not include code.run is untouched, so turning code mode on for one agent changes nothing for the others.",
+      "surfaces": ["agent"],
+      "operations": ["code.run"],
+      "settings": ["codemode.toolMode", "codemode.agents"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/codemode/test/tool-mode.test.ts",
+          "test": "tools (the default) hides code mode, both adds code_run and the api next to the tools, an agent without code.run is untouched"
+        }
+      ]
+    },
+    {
+      "id": "os-wrapper",
+      "title": "A program can run under an OS sandbox",
+      "summary": "`codemode.wrapper` is a command prefix (`sandbox-exec` on macOS, `unshare -rn` on Linux) applied to the real `node --permission` command line; a wrapper that cannot start fails with the command to fix.",
+      "surfaces": ["agent"],
+      "operations": ["code.run"],
+      "settings": ["codemode.wrapper"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/codemode/test/wrapper.system.test.ts",
+          "test": "a wrapper prefix is applied to the sandbox command line, and a missing wrapper fails with a recovery hint"
+        }
+      ]
+    }
+  ]
+}
