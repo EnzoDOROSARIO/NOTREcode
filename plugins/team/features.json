@@ -1,0 +1,208 @@
+{
+  "plugin": "team",
+  "features": [
+    {
+      "id": "roster",
+      "title": "A team is a signed roster of installations on one repository",
+      "summary": "There is no central server: the installation that creates a team owns a roster signed with its Ed25519 key, and `repoKey` folds every remote spelling of one repository into the key teammates share. Try `mao ops run team.create '{\"project\":\"<folder>\"}'`, open the Team panel, or `/team` in the TUI.",
+      "surfaces": ["web", "tui", "agent", "server"],
+      "operations": ["team.create", "team.list", "team.join", "team.leave", "team.peer.roster"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/team/test/roster.test.ts",
+          "test": "a teammate joins with an invite code, both copies verify, and a non-member is refused"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/team/test/repo-key.test.ts",
+          "test": "puts every spelling of one remote under one key"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/team.effect.test.ts",
+          "test": "scene: with no team it names the one command that creates one"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/tui/test/screen-team.test.ts",
+          "test": "draws the roster and the feed of a team created on a real repository, and opens a feed row"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/team-02-panel-desktop.png",
+          "phone": "apps/web/artifacts/team-02-panel-phone.png"
+        }
+      ]
+    },
+    {
+      "id": "invite",
+      "title": "Invite a teammate with a single-use code",
+      "summary": "`team.invite` mints a code valid for 7 days and stores it hashed; the teammate joins with `team.join {url, code}`, verifies the signed roster itself and keeps it. The Team panel shows the code once and copies it.",
+      "surfaces": ["web", "agent", "server"],
+      "operations": ["team.invite", "team.peer.join", "team.join"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/team/test/roster.test.ts",
+          "test": "a teammate joins with an invite code, both copies verify, and a non-member is refused"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/team.effect.test.ts",
+          "test": "scene: the invite code is minted, shown once, and copied"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/team-03-invite-desktop.png",
+          "phone": "apps/web/artifacts/team-03-invite-phone.png"
+        }
+      ]
+    },
+    {
+      "id": "roles",
+      "title": "Promote, demote and remove teammates",
+      "summary": "A team can have several admins; the last admin cannot be demoted, a removal bumps the roster version and re-signs it, and the owner row carries no role or removal action. The row buttons run `team.promote`, `team.demote` and `team.remove`, each confirmation naming the member.",
+      "surfaces": ["web", "agent", "server"],
+      "operations": ["team.promote", "team.demote", "team.remove"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/team/test/roster.test.ts",
+          "test": "the creator promotes and demotes admins, the last admin stays, and removal bumps the version"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/team.effect.test.ts",
+          "test": "scene: Make admin runs team.promote for that member, and Make member runs team.demote"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/team.effect.test.ts",
+          "test": "scene: Remove asks first, naming the member, then removes with confirm: true"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/team-02-panel-desktop.png",
+          "phone": "apps/web/artifacts/team-02-panel-phone.png"
+        }
+      ]
+    },
+    {
+      "id": "feed",
+      "title": "See and steer a teammate's threads",
+      "summary": "Each thread is private by default; a project or thread can be shared read-only or steerable, and the feed lists the threads a teammate allows with their level and run state. A teammate that cannot be reached is an entry with its reason and hint, never a silently short feed.",
+      "surfaces": ["web", "tui", "agent", "server"],
+      "operations": ["team.feed", "team.visibility", "team.peer.feed"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/team/test/visibility.test.ts",
+          "test": "lets a thread’s own row win over its project, and defaults to private"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/team/test/visibility.test.ts",
+          "test": "hides only private threads from a teammate"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/team/test/feed.test.ts",
+          "test": "a private thread stays hidden, a team thread is read-only and a steerable one takes a send"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/team/test/feed.test.ts",
+          "test": "a stopped teammate is an entry with its reason, never a silently short feed"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/team.effect.test.ts",
+          "test": "scene: a feed row names its owner, title, level and run state, and opens the thread in its own panel"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/team-02-panel-desktop.png",
+          "phone": "apps/web/artifacts/team-02-panel-phone.png"
+        }
+      ]
+    },
+    {
+      "id": "comments",
+      "title": "Comment on a thread without waking its agent",
+      "summary": "`team.comment` stores a comment on the thread's owner installation with the owner recorded; it is never a message the agent reads, so leaving context for a teammate cannot steer their run. `team.comments` reads them back, and the panel's comment box writes one.",
+      "surfaces": ["web", "agent", "server"],
+      "operations": ["team.comment", "team.comments"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/team/test/feed.test.ts",
+          "test": "a comment is stored with the owner and never becomes a message the agent reads"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/team.effect.test.ts",
+          "test": "scene: a comment is typed and left with team.comment, then read back from team.comments"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/team-04-comments-desktop.png",
+          "phone": "apps/web/artifacts/team-04-comments-phone.png"
+        }
+      ]
+    },
+    {
+      "id": "trailers",
+      "title": "Find the thread behind a commit",
+      "summary": "A snapshot or an integrate stamps one `Maocode-Thread` trailer on the commit, and `team.resolve` reads it back to the local thread or to a maocode link; `mao thread-of <commit>` does the same. `team.commitTrailers` can be switched off per installation, project or thread, and `MAOCODE_NO_TRAILERS=1` turns it off for one shell.",
+      "surfaces": ["agent"],
+      "operations": ["team.resolve"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/team/test/resolve.test.ts",
+          "test": "thread-of reads the commit trailer back to its local thread, and a maocode link needs no project"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/team/test/commit-links.test.ts",
+          "test": "a snapshot and an integrate stamp one Maocode-Thread trailer, and integrating again rewrites nothing"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/team/test/commit-links.test.ts",
+          "test": "MAOCODE_NO_TRAILERS=1 turns the trailer off for one shell, whatever the setting says"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/team/test/settings.test.ts",
+          "test": "lists team.commitTrailers in mao config and Settings, switchable per installation, project and thread"
+        }
+      ]
+    },
+    {
+      "id": "access",
+      "title": "Team data stays admin-only, peers reach only federation",
+      "summary": "Every `team.*` operation starts in `@admin` because it reveals teammates, their keys, their URLs and the threads they see; the peer-served `team.peer.*` operations are in no exposure group, so only the federation allowlist reaches them, and a peer level never grants approving a run.",
+      "surfaces": ["server"],
+      "operations": ["team.feed", "team.comment", "team.peer.roster"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "packages/runtime/test/team-exposure.test.ts",
+          "test": "serves every team operation to @admin, except the two peers reach through federation"
+        },
+        {
+          "kind": "unit",
+          "file": "packages/runtime/test/team-exposure.test.ts",
+          "test": "never lets a @default client, the UI or a guest reach a team operation"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/team/test/visibility.test.ts",
+          "test": "grants exactly the peer operations of each level, and approving a run never rides one"
+        }
+      ]
+    }
+  ]
+}

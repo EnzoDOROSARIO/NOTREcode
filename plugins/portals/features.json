@@ -1,0 +1,228 @@
+{
+  "plugin": "portals",
+  "features": [
+    {
+      "id": "open",
+      "title": "Open a local dev server to everyone reading a thread",
+      "summary": "A portal is one loopback port on the owner's machine: it is probed before it is recorded, never a reserved maocode port, and always bound to `127.0.0.1`; a process's exported port can be picked instead of typing one. Try the Portals panel's Open, `mao ops run portals.open '{\"thread\":\"<thread>\",\"port\":5173}'`, or `/portals` in the TUI.",
+      "surfaces": ["web", "tui", "agent"],
+      "operations": ["portals.open", "portals.list"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/portals/test/portals.test.ts",
+          "test": "open probes the port and records a portal with the default 8 hour TTL"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/portals/test/portals.test.ts",
+          "test": "open refuses a port that is not listening"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/portals/test/portals.test.ts",
+          "test": "open refuses a reserved port: never maocode’s own server"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/portals.effect.test.ts",
+          "test": "scene: Open needs a port or a process, then opens exactly that on the open thread"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/tui/test/screen-portals.test.ts",
+          "test": "lists the open thread’s portals by status, extends one, closes one after a second press, and hands out its link"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/portals-01-panel-desktop.png",
+          "phone": "apps/web/artifacts/portals-01-panel-phone.png"
+        }
+      ]
+    },
+    {
+      "id": "rows",
+      "title": "See a portal's owner, port and time left",
+      "summary": "Every portal of the thread lists its port, its owner and how long it has left; an expired one is refused and shown as expired even though nothing sweeps it, and a browser loses access the moment its read grant is gone. The status bar counts the thread's open portals and keeps the count honest.",
+      "surfaces": ["web", "agent", "server"],
+      "operations": ["portals.list", "portals.connect"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/portals/test/portals.test.ts",
+          "test": "connect refuses an expired portal after its TTL"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/portals/test/gateway.test.ts",
+          "test": "refuses an expired portal and a viewer who lost the thread’s read grant"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/portals.effect.test.ts",
+          "test": "scene: a row names its port, its owner and the time it has left, and a closed one says so"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/portals/test/ui.test.ts",
+          "test": "counts the thread’s open portals, keeps polling, and hides when the thread closes or the read is denied"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/portals-02-rows-desktop.png",
+          "phone": "apps/web/artifacts/portals-02-rows-phone.png"
+        }
+      ]
+    },
+    {
+      "id": "extend",
+      "title": "Extend a portal's lifetime, with an approval past the cap",
+      "summary": "`portals.extend` pushes the expiry forward within `maxTtl`; past the cap it needs an approval first and then reaches the requested lifetime. The panel's Extend asks for a lifetime before it runs.",
+      "surfaces": ["web", "agent"],
+      "operations": ["portals.extend"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/portals/test/portals.test.ts",
+          "test": "extend moves the expiry forward within maxTtl"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/portals/test/portals.test.ts",
+          "test": "extend past maxTtl needs an approval and then reaches the requested lifetime"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/portals.effect.test.ts",
+          "test": "scene: Extend asks first and pushes the expiry out by the selected lifetime"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/portals-02-rows-desktop.png",
+          "phone": "apps/web/artifacts/portals-02-rows-phone.png"
+        }
+      ]
+    },
+    {
+      "id": "close",
+      "title": "Close a portal and cut access at once",
+      "summary": "Closing needs the confirm literal once and is idempotent afterwards, so a second close changes nothing; the TUI arms the close on the first press and runs it on the second, and Cancel leaves the portal open. `mao ops run portals.close '{\"id\":\"<portal>\",\"confirm\":true}'`.",
+      "surfaces": ["web", "tui", "agent"],
+      "operations": ["portals.close"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/portals/test/portals.test.ts",
+          "test": "close needs the confirm literal and is idempotent afterwards"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/portals.effect.test.ts",
+          "test": "scene: Close asks first, then closes that portal and reads the list again"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/portals.effect.test.ts",
+          "test": "scene: Cancel closes the confirmation without closing the portal"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/tui/test/screen-portals.test.ts",
+          "test": "lists the open thread’s portals by status, extends one, closes one after a second press, and hands out its link"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/portals-04-confirm-desktop.png",
+          "phone": "apps/web/artifacts/portals-04-confirm-phone.png"
+        }
+      ]
+    },
+    {
+      "id": "share",
+      "title": "Open a portal in a browser, or hand a teammate a link",
+      "summary": "`portals.ticket` mints a one-use ticket the browser gateway exchanges for an HttpOnly cookie before it forwards the page to the local app, and `portals.link` reads the `mao-portal` link a teammate opens in their own maocode. A browser with no cookie gets a recovery page, never the app.",
+      "surfaces": ["web", "agent", "server"],
+      "operations": ["portals.ticket", "portals.link"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/portals/test/gateway.test.ts",
+          "test": "exchanges a guest ticket for a cookie once, then forwards the page to the local app"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/portals/test/gateway.test.ts",
+          "test": "a browser with no cookie gets the recovery page, never the local app"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/portals.effect.test.ts",
+          "test": "scene: Open in browser mints a ticket and says which URL it opened"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/portals.effect.test.ts",
+          "test": "scene: Copy link reads the mao-portal link for a teammate and shows it"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/portals-03-link-desktop.png",
+          "phone": "apps/web/artifacts/portals-03-link-phone.png"
+        }
+      ]
+    },
+    {
+      "id": "attach",
+      "title": "Carry a local app over the relay to a teammate",
+      "summary": "`mao portals attach <portal>` serves the owner's local app through the owner installation's relay, so a teammate reaches it without a public address; closing or revoking the portal drops the viewer's channel and refuses a new attach. The wire rewrites the upstream Location and strips maocode cookies, authorization and the browser Host.",
+      "surfaces": ["server"],
+      "operations": ["portals.attach"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/portals/test/attach.test.ts",
+          "test": "serves the owner’s local app over the relay, then stops when the portal closes"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/portals/test/attach.test.ts",
+          "test": "ends the viewer’s channel when the owner revokes it, and refuses a new attach"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/portals/test/mux.test.ts",
+          "test": "rewrites an upstream Location and strips maocode cookies, authorization and the browser Host"
+        }
+      ]
+    },
+    {
+      "id": "rights",
+      "title": "Rights decide who may reach a portal",
+      "summary": "Opening needs manage on the thread and listing hides a port from a reader who may not manage it; an agent acting for a manager may open one, an agent acting for a reader may not, and with members off only the installation owner reaches any portal; the owner also reads the audit trail. Every refusal names the right it needed.",
+      "surfaces": ["server"],
+      "operations": ["portals.open", "portals.list", "portals.connect", "portals.audit"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/portals/test/portals.test.ts",
+          "test": "a participant without a grant on the thread is refused, before the port is even probed"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/portals/test/portals.test.ts",
+          "test": "with members off, only the installation owner may open, everyone else is refused members-off"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/portals/test/portals.test.ts",
+          "test": "a reader without the manage right sees no port or process in list"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/portals/test/portals.test.ts",
+          "test": "an agent acting for a manager opens a portal; an agent acting for a reader may not"
+        }
+      ]
+    }
+  ]
+}

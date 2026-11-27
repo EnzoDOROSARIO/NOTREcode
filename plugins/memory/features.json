@@ -1,0 +1,164 @@
+{
+  "plugin": "memory",
+  "features": [
+    {
+      "id": "panel",
+      "title": "A Memory panel that lists, adds and searches notes",
+      "summary": "The Memory panel lists the notes of a scope newest first, adds the first one with its scope and kind, and shows a failed read as an alert instead of pretending the store is empty; the form keeps typing local until Add note, then the list is read again. Open it in the web UI, or run `mao memory note`.",
+      "surfaces": ["web", "agent"],
+      "operations": ["memory.list", "memory.note"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "apps/web/test/memory.effect.test.ts",
+          "test": "scene: with no note it says so, and the form adds the first one with its scope and kind"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/memory.effect.test.ts",
+          "test": "scene: a failed read shows why as an alert, and no empty state claims there is nothing"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/memory.effect.test.ts",
+          "test": "story: the form keeps typing local until Add note, and the list is read again once it is saved"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/memory-01-empty-desktop.png",
+          "phone": "apps/web/artifacts/memory-01-empty-phone.png"
+        }
+      ]
+    },
+    {
+      "id": "note",
+      "title": "A note names its kind, scope and moment",
+      "summary": "Every note records whether it is a user fact, feedback, a project fact or a reference, the scope it belongs to (personal, project or team), its text and when it was written; `memory.note` answers the stored note, redacted, so the agent and the panel see the same words.",
+      "surfaces": ["web", "agent"],
+      "operations": ["memory.note", "memory.list"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/memory/test/memory.test.ts",
+          "test": "stores notes and ranks the note that matches more query words first"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/memory.effect.test.ts",
+          "test": "scene: a note names its kind, its scope, its text and its moment, and Forget asks before deleting it"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/memory-02-note-desktop.png",
+          "phone": "apps/web/artifacts/memory-02-note-phone.png"
+        }
+      ]
+    },
+    {
+      "id": "search",
+      "title": "Search ranks the note that matches more of your words",
+      "summary": "`memory.search` keeps identifiers whole, drops stop words, builds an FTS5 query, and ranks by match strength then age with a correction beating a reference and a gentle decay that never falls below half; when FTS5 is unavailable the LIKE fallback ranks by coverage and frequency.",
+      "surfaces": ["agent"],
+      "operations": ["memory.search"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/memory/test/memory.test.ts",
+          "test": "the LIKE fallback finds and ranks notes when FTS5 is not used"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/memory/test/scoring.test.ts",
+          "test": "puts a fresh note above an old one and a correction above a reference at equal match strength"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/memory/test/scoring.test.ts",
+          "test": "builds a quoted FTS5 OR expression, splitting identifiers into their parts"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/memory/test/scoring.test.ts",
+          "test": "scores the LIKE fallback by coverage and frequency"
+        }
+      ]
+    },
+    {
+      "id": "forget",
+      "title": "Forget a note, only after a confirmation",
+      "summary": "`memory.forget` changes nothing without `confirm: true` and then removes the note with it; the panel's Forget asks first, and Cancel keeps the note. `mao ops run memory.forget '{\"id\":\"<note>\",\"confirm\":true}'`.",
+      "surfaces": ["web", "agent"],
+      "operations": ["memory.forget"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/memory/test/memory.test.ts",
+          "test": "changes nothing without confirm and removes the note with it"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/memory.effect.test.ts",
+          "test": "scene: a note names its kind, its scope, its text and its moment, and Forget asks before deleting it"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/memory-04-confirm-desktop.png",
+          "phone": "apps/web/artifacts/memory-04-confirm-phone.png"
+        }
+      ]
+    },
+    {
+      "id": "digest",
+      "title": "A bounded digest the agent can paste into a prompt",
+      "summary": "`memory.digest` renders the notes in scope as one prompt-ready block inside a byte budget, keeping whole lines and never splitting a multi-byte code point, and reports how many notes it dropped; a fresh project gets an empty digest instead of a fabricated one.",
+      "surfaces": ["agent"],
+      "operations": ["memory.digest"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/memory/test/memory.test.ts",
+          "test": "renders a bounded, prompt-ready digest of the notes in scope"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/memory/test/scoring.test.ts",
+          "test": "keeps whole lines inside the byte budget and reports what it dropped"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/memory/test/scoring.test.ts",
+          "test": "never splits a multi-byte code point or exceeds the budget"
+        }
+      ]
+    },
+    {
+      "id": "redaction",
+      "title": "Credentials never land in a note",
+      "summary": "Notes are redacted before they are stored and again on every read: common credential shapes, caller-supplied literals, tokenized URLs and password assignments become placeholders while ordinary code stays intact.",
+      "surfaces": ["server"],
+      "operations": ["memory.note"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/memory/test/memory.test.ts",
+          "test": "a fake API key and a password assignment are redacted before storage and on every read"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/memory/test/redaction.test.ts",
+          "test": "removes common credential shapes"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/memory/test/redaction.test.ts",
+          "test": "redacts tokenized URLs"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/memory/test/redaction.test.ts",
+          "test": "leaves ordinary code alone"
+        }
+      ]
+    }
+  ]
+}
