@@ -21,4 +21,4 @@
 │ └──────────────────────────────────────────────────────────────────────────┘─┐
 │                      ││                                                      │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- local  ● idle  default  ctrl+k palette · ctrl+o model · ctrl+n new · tab focus
+ local  ● idle  default  ctrl+p palette · ctrl+o model · ctrl+n new · tab focus

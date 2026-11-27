@@ -204,7 +204,7 @@ const cardLines = (model: Model, width: number, theme: Theme): ReadonlyArray<Tim
       { spans: [] },
       title('⏸ Approval needed'),
       ...body(model.pending.reason),
-      keys(focused ? '[a] approve  [r] reject  [esc] later' : 'tab to answer · ctrl+k approve'),
+      keys(focused ? '[a] approve  [r] reject  [esc] later' : 'tab to answer · a approve'),
     ]
   if (model.review !== null)
     return [
@@ -315,6 +315,22 @@ const drawComposer = (screen: Screen, rect: Rect, model: Model, theme: Theme, hi
   rows
     .slice(start, start + visible)
     .forEach((row, offset) => Canvas.put(screen, rect.x + padding, rect.y + 1 + offset, row, theme.text, rect.x + rect.width - padding))
+  const anchor = model.composer.anchor
+  const selected =
+    anchor === undefined || anchor === model.composer.caret
+      ? null
+      : { from: Math.min(anchor, model.composer.caret), to: Math.max(anchor, model.composer.caret) }
+  if (selected !== null) {
+    const from = caretOf({ text: model.composer.text, caret: selected.from }, width)
+    const to = caretOf({ text: model.composer.text, caret: selected.to }, width)
+    for (let row = from.row; row <= to.row; row++) {
+      const y = rect.y + 1 + row - start
+      if (y < rect.y + 1 || y >= rect.y + 1 + visible) continue
+      const startX = row === from.row ? from.column : 0
+      const endX = row === to.row ? to.column : width
+      Canvas.restyle(screen, { x: rect.x + padding + startX, y, width: Math.max(0, endX - startX), height: 1 }, style => ({ ...style, ...theme.selected }))
+    }
+  }
   return focused ? { x: rect.x + padding + caret.column, y: rect.y + 1 + caret.row - start } : null
 }
 
@@ -361,7 +377,7 @@ const drawStatus = (screen: Screen, rect: Rect, model: Model, theme: Theme) => {
     parts.push({ text: ` ✉ ${model.inbox.unread}${model.inbox.needsYou > 0 ? ` !${model.inbox.needsYou}` : ''} `, style: theme.badge })
   if (model.notice !== '') parts.push({ text: ` ${model.notice} `, style: bar(theme.accent) })
   const end = drawSpans(screen, rect.x, rect.y, parts, rect.x + rect.width)
-  const hints = 'ctrl+k palette · ctrl+o model · ctrl+n new · tab focus '
+  const hints = 'ctrl+p palette · ctrl+o model · ctrl+n new · tab focus '
   const room = rect.x + rect.width - end - 1
   if (room >= 12) {
     const text = Text.truncate(hints, room)
@@ -411,7 +427,7 @@ const drawQueryLine = (screen: Screen, rect: Rect, prompt: string, field: Field,
 }
 
 const helpRows: ReadonlyArray<readonly [string, string]> = [
-  ['ctrl+k / ctrl+p', 'palette: actions and every exposed operation'],
+  ['ctrl+p', 'palette: actions and every exposed operation'],
   ['ctrl+o', 'choose agent or model'],
   ['ctrl+n', 'new thread'],
   ['ctrl+f, /', 'search threads'],
@@ -421,6 +437,9 @@ const helpRows: ReadonlyArray<readonly [string, string]> = [
   ['enter', 'send; while running: steer at the next step'],
   ['meta+enter, ctrl+s', 'steer now (interrupts the model call)'],
   ['ctrl+j', 'newline in the composer'],
+  ['ctrl/alt+←→', 'move by word; shift+←→ selects, typing replaces'],
+  ['home/end ctrl+a/e', 'line start/end; ctrl+u/k/w delete'],
+  ['cmd+←→', 'line start/end (kitty super+arrow)'],
   ['/', 'commands: ↑↓ tab pick, enter runs, esc hides'],
   ['esc', 'close the overlay or list on top'],
   ['a / r', 'approve / reject a pending call'],

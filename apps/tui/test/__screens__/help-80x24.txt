@@ -1,6 +1,6 @@
 ┌─ threads 4 ──────────┐┌─ new thread ─────────────────────────────────────────┐
 │/ se┌─ keys ─────────────────────────────────────────────────────────────┐    │
-│  Fi│ ctrl+k / ctrl+p     palette: actions and every exposed operation   │    │
+│  Fi│ ctrl+p              palette: actions and every exposed operation   │    │
 │  Po│ ctrl+o              choose agent or model                          │    │
 │  Bu│ ctrl+n              new thread                                     │    │
 │  Wh│ ctrl+f, /           search threads                                 │    │
@@ -10,15 +10,15 @@
 │    │ enter               send; while running: steer at the next step    │    │
 │    │ meta+enter, ctrl+s  steer now (interrupts the model call)          │    │
 │    │ ctrl+j              newline in the composer                        │    │
+│    │ ctrl/alt+←→         move by word; shift+←→ selects, typing replace │    │
+│    │ home/end ctrl+a/e   line start/end; ctrl+u/k/w delete              │    │
+│    │ cmd+←→              line start/end (kitty super+arrow)             │    │
 │    │ /                   commands: ↑↓ tab pick, enter runs, esc hides   │    │
 │    │ esc                 close the overlay or list on top               │    │
 │    │ a / r               approve / reject a pending call                │    │
 │    │ ↑↓ enter            select and expand tool rows                    │    │
-│    │ pgup / pgdn         scroll the timeline                            │    │
-│    │ ctrl+c              interrupt the run, clear, or quit              │    │
-│    │ ctrl+q              quit                                           │    │
-│    │ mouse               click, wheel; shift+drag selects text          │────┘
-│    └────────────────────────────────────────────────────────────────────┘────┐
-│                      ││                                                      │
+│    │ pgup / pgdn         scroll the timeline                            │────┘
+│    │ ctrl+c              interrupt the run, clear, or quit              │────┐
+│    └────────────────────────────────────────────────────────────────────┘    │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- local  ● idle  default  ctrl+k palette · ctrl+o model · ctrl+n new · tab focus
+ local  ● idle  default  ctrl+p palette · ctrl+o model · ctrl+n new · tab focus

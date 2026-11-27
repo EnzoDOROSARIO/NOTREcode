@@ -1,6 +1,6 @@
 import * as NodeTerminal from '@effect/platform-node/NodeTerminal'
 import { loadInstallation, localInvocation, runtimePaths } from '@maocode/runtime'
-import { kernelConnection, mouseEnabled, parseArguments, runTui, usage } from '@maocode/tui'
+import { kernelConnection, mouseEnabled, parseArguments, processInput, runTui, usage } from '@maocode/tui'
 import { Config, Effect, Layer, Option } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { cliErrors } from '../errors.ts'
@@ -58,7 +58,7 @@ export const tui = (options: TuiOptions) =>
     if (url !== undefined) {
       const sdk = yield* Effect.promise(() => import('@maocode/sdk/client'))
       const client = yield* Effect.promise(() => sdk.connect(url, { token: settings.token ?? '', client: { kind: 'tui', name: 'mao tui' } }))
-      return yield* runTui({ connection: client.effect, color: settings.color, mouse }).pipe(
+      return yield* runTui({ connection: client.effect, color: settings.color, mouse, input: processInput }).pipe(
         Effect.ensuring(client.effect.close),
         Effect.provide(terminalLayer),
       )
@@ -66,6 +66,6 @@ export const tui = (options: TuiOptions) =>
     return yield* withCliRuntime(({ kernel, runtime, project }) => {
       const participant = runtime.config.participant
       const connection = kernelConnection({ kernel, participant, invocation: () => localInvocation({ participant, project }) })
-      return runTui({ connection, color: settings.color, mouse }).pipe(Effect.provide(terminalLayer))
+      return runTui({ connection, color: settings.color, mouse, input: processInput }).pipe(Effect.provide(terminalLayer))
     })
   })

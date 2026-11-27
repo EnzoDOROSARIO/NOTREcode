@@ -29,7 +29,7 @@ describe('palette operations', () => {
           yield* frames.until(seen => seen.model.connection === 'ready')
 
           // threads.create needs a title: the JSON input starts as {"title":""} with the caret inside the quotes.
-          yield* term.press('ctrl+k')
+          yield* term.press('ctrl+p')
           yield* frames.until(seen => seen.model.overlay._tag === 'Palette' && seen.model.tools !== null)
           yield* term.type('threads.create')
           yield* term.press('return')
@@ -40,7 +40,7 @@ describe('palette operations', () => {
           yield* frames.until(seen => seen.model.overlay._tag === 'None')
 
           // runs.kinds has a Text render: the result reads like `mao runs kinds`, not JSON.
-          yield* term.press('ctrl+k')
+          yield* term.press('ctrl+p')
           yield* frames.until(seen => seen.model.overlay._tag === 'Palette')
           yield* term.type('runs.kinds')
           yield* term.press('return')

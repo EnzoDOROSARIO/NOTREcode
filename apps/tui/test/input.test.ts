@@ -129,11 +129,11 @@ const snapshot = (name: string, screen: string) => expect(screen).toMatchFileSna
 
 describe('escape closes what is on top', () => {
   const opened: ReadonlyArray<readonly [string, (tui: ReturnType<typeof drive>) => void, Model['overlay']['_tag'] | 'Slash' | 'Search']> = [
-    ['the palette (ctrl+k)', tui => tui.press('ctrl+k'), 'Palette'],
+    ['the palette (ctrl+p)', tui => tui.press('ctrl+p'), 'Palette'],
     ['the agent and model picker (ctrl+o)', tui => tui.press('ctrl+o'), 'Picker'],
     ['the inbox (ctrl+t)', tui => tui.press('ctrl+t'), 'Inbox'],
     ['the keys (f1)', tui => tui.press('f1'), 'Help'],
-    ['an operation form', tui => (tui.press('ctrl+k'), tui.type('memory.search'), tui.press('return')), 'OpForm'],
+    ['an operation form', tui => (tui.press('ctrl+p'), tui.type('memory.search'), tui.press('return')), 'OpForm'],
     ['an operation result', tui => tui.send({ _tag: 'Invoked', operation: 'threads.list', text: 'nothing', isError: false }), 'OpResult'],
     ['the slash list', tui => tui.type('/'), 'Slash'],
     ['the sidebar search (ctrl+f)', tui => (tui.press('ctrl+f'), tui.type('inb')), 'Search'],
@@ -164,7 +164,7 @@ describe('escape closes what is on top', () => {
 
   it('a palette over a picker: one Esc closes the palette only', () => {
     const tui = drive(base())
-    tui.press('ctrl+k')
+    tui.press('ctrl+p')
     tui.type('agent or model')
     tui.press('return')
     assert.strictEqual(tui.model.overlay._tag, 'Picker')
@@ -283,7 +283,7 @@ describe('mouse (SGR 1006 reports)', () => {
 
   it('a click on a palette row runs it; the wheel moves the selection; a click outside closes it', () => {
     const tui = drive(base())
-    tui.press('ctrl+k')
+    tui.press('ctrl+p')
     const row = tui.find('Keys')
     tui.mouse(65, row.x, row.y)
     assert.strictEqual(tui.model.overlay._tag === 'Palette' ? tui.model.overlay.index : -1, 1)
@@ -367,8 +367,11 @@ describe('mouse setting', () => {
         )
         const exit = yield* Fiber.await(tui)
         assert.isTrue(Exit.hasDies(exit))
-        assert.include(term.output[0] ?? '', '\u001b[?1000h\u001b[?1006h', 'on by default')
-        assert.include(term.output.at(-1) ?? '', '\u001b[?1006l\u001b[?1000l', 'off after the crash')
+        assert.include(term.output[0] ?? '', '\u001b[?1000h\u001b[?1002h\u001b[?1006h', 'on by default')
+        assert.include(term.output[0] ?? '', '\u001b[>1u', 'the kitty keyboard protocol is requested')
+        assert.include(term.output[0] ?? '', '\u001b[>4;2m', 'xterm modifyOtherKeys is requested')
+        assert.include(term.output.at(-1) ?? '', '\u001b[?1006l\u001b[?1002l\u001b[?1000l', 'off after the crash')
+        assert.include(term.output.at(-1) ?? '', '\u001b[<u', 'the kitty keyboard flag is popped')
         assert.include(term.output.at(-1) ?? '', '\u001b[?1049l', 'the shell gets its screen back')
       }).pipe(Effect.scoped),
     )

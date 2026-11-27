@@ -7,13 +7,21 @@ export type Cursor = { readonly x: number; readonly y: number } | null
 const esc = '\u001b['
 const move = (x: number, y: number) => `${esc}${y + 1};${x + 1}H`
 
-/** Alternate screen, hidden cursor, bracketed paste, and SGR mouse reporting when asked. */
+/**
+ * The kitty keyboard protocol (progressive enhancement flag 1: disambiguate escape codes) and xterm's
+ * modifyOtherKeys level 2. Terminals that do not support one ignore its request; the decoder reads both forms and the
+ * legacy sequences (`input/raw.ts`). Kitty: `CSI > 1 u` pushes the flag, `CSI < u` pops it.
+ */
+const keyboardEnter = `${esc}>1u${esc}>4;2m`
+const keyboardExit = `${esc}<u${esc}>4;0m`
+
+/** Alternate screen, hidden cursor, bracketed paste, the keyboard protocols, and SGR mouse reporting when asked. */
 const enterSequence = (options: { readonly mouse: boolean }): string =>
-  `${esc}?1049h${esc}?25l${esc}?2004h${options.mouse ? `${esc}?1000h${esc}?1006h` : ''}${esc}2J`
+  `${esc}?1049h${esc}?25l${esc}?2004h${keyboardEnter}${options.mouse ? `${esc}?1000h${esc}?1002h${esc}?1006h` : ''}${esc}2J`
 
 /** Undoes `enterSequence`: the shell gets its screen, cursor and modes back. */
 const exitSequence = (options: { readonly mouse: boolean }): string =>
-  `${options.mouse ? `${esc}?1006l${esc}?1000l` : ''}${esc}?2004l${esc}0m${esc}?25h${esc}?1049l`
+  `${keyboardExit}${options.mouse ? `${esc}?1006l${esc}?1002l${esc}?1000l` : ''}${esc}?2004l${esc}0m${esc}?25h${esc}?1049l`
 
 /** Unchanged cells shorter than this between two changed runs are rewritten instead of paying a cursor move. */
 const mergeGap = 4

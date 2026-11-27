@@ -9,6 +9,7 @@ import type { Connection } from '@maocode/sdk/client'
 import { Console, Deferred, Effect, Layer, Stdio, Stream } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { mouseEnabled, parseArguments, type TuiArguments, usage } from './arguments.ts'
+import { processInput } from './input/stdin.ts'
 import { readMouseSetting } from './mouse-setting.ts'
 import { runTui } from './runtime.ts'
 
@@ -53,6 +54,7 @@ const run = (options: TuiArguments, env: Readonly<Record<string, string | undefi
       connection,
       color: options.color,
       mouse: mouseEnabled({ flag: options.mouse, setting, env }),
+      input: processInput,
       onFrame: (_frame, model) =>
         Effect.gen(function* () {
           timings['firstFrameMs'] ??= performance.now()

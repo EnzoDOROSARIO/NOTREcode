@@ -43,7 +43,7 @@ describe('branches', () => {
           const thread = answered.model.selected ?? ''
           const fork = yield* connection.invoke(threadsFork, { threadId: thread, atSeq: 1 })
 
-          yield* term.press('ctrl+k')
+          yield* term.press('ctrl+p')
           yield* term.type('Branches')
           yield* frames.until(seen => seen.model.overlay._tag === 'Palette' && seen.model.tools !== null && seen.text.includes('Branches of this thread'))
           yield* term.press('return')

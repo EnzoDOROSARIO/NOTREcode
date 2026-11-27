@@ -1,8 +1,12 @@
 import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
 import { type Cause, Deferred, Effect, FileSystem, Option, Path, Queue, Schema, Stream, SubscriptionRef } from 'effect'
 import * as Terminal from 'effect/Terminal'
-import type { Model } from '../src/app/model.ts'
+import { step } from '../src/app/loop.ts'
+import type { Command, Model, Msg } from '../src/app/model.ts'
+import { darkTheme } from '../src/app/theme.ts'
 import type { Frame } from '../src/app/view.ts'
+import { view } from '../src/app/view.ts'
+import { makeRawDecoder } from '../src/input/raw.ts'
 import { Canvas } from '../src/render/screen.ts'
 import { Text } from '../src/render/text.ts'
 
@@ -34,6 +38,7 @@ export const makeTestTerminal = (size: { readonly columns: number; readonly rows
     const sizeQueues = new Set<Queue.Queue<Terminal.Size, Cause.Done>>()
     let current = size
     const output: Array<string> = []
+    const raw = yield* Queue.unbounded<string>()
     const terminal = Terminal.make({
       columns: Effect.sync(() => current.columns),
       rows: Effect.sync(() => current.rows),
@@ -55,6 +60,9 @@ export const makeTestTerminal = (size: { readonly columns: number; readonly rows
       type: (text: string) => Effect.forEach(Text.graphemes(text), char => Queue.offer(inputs, charInput(char)), { discard: true }),
       /** Raw keypress events, as Node delivers an SGR mouse report or a bracketed paste. */
       raw: (events: ReadonlyArray<Terminal.UserInput>) => Queue.offerAll(inputs, events),
+      /** Raw stdin bytes, as the TUI's own decoder reads them (`runTui({ input: term.rawInput })`). */
+      bytes: (bytes: string) => Queue.offer(raw, bytes),
+      rawInput: raw,
       resize: (columns: number, rows: number) =>
         Effect.sync(() => {
           current = { columns, rows }
@@ -183,3 +191,40 @@ export const scratchHome = (config: Schema.Json) =>
     yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify(config))
     return home
   })
+
+/** The TUI's loop without a terminal, fed raw stdin bytes through the real decoder, `step` and the view. */
+export const makeRawDriver = (start: Model) => {
+  let model = start
+  let frame: Frame = view(model, darkTheme)
+  const commands: Array<Command> = []
+  const decode = makeRawDecoder()
+  const send = (msg: Msg) => {
+    const next = step(model, msg, frame.hits)
+    model = next.model
+    commands.push(...next.commands)
+    frame = view(model, darkTheme)
+  }
+  return {
+    get model() {
+      return model
+    },
+    get frame() {
+      return frame
+    },
+    get screen() {
+      return Canvas.toPlainText(frame.screen)
+    },
+    commands,
+    send,
+    bytes: (bytes: string) => {
+      for (const event of decode.push(bytes)) send({ _tag: 'Input', event })
+    },
+    /** The cell where `text` is drawn on the current screen. */
+    find: (text: string) => {
+      const rows = Canvas.toPlainText(frame.screen).split('\n')
+      const y = rows.findIndex(row => row.includes(text))
+      if (y === -1) throw new Error(`${text} is not on screen:\n${rows.join('\n')}`)
+      return { x: Text.width((rows[y] ?? '').slice(0, (rows[y] ?? '').indexOf(text))), y }
+    },
+  }
+}

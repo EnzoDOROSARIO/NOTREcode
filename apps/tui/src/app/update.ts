@@ -618,7 +618,10 @@ const globalKey = (model: Model, key: KeyPress): Next | undefined => {
       return stay({ ...model, quit: true })
     case 'ctrl+d':
       return model.composer.text === '' ? stay({ ...model, quit: true }) : undefined
+    // Ctrl+K edits the composer (delete to the line end, as in readline); the palette keeps Ctrl+P there.
     case 'ctrl+k':
+      if (model.focus === 'composer') return undefined
+      return openPalette(model)
     case 'ctrl+p':
       return openPalette(model)
     case 'ctrl+o':

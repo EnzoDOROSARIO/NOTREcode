@@ -7,6 +7,7 @@ import { monoTheme, themeFor, type Theme } from './app/theme.ts'
 import { step } from './app/loop.ts'
 import { type Frame, type Hit, view } from './app/view.ts'
 import { makeInputDecoder } from './input/keys.ts'
+import { makeRawDecoder } from './input/raw.ts'
 import { type Cursor, Paint } from './render/paint.ts'
 import type { Screen } from './render/screen.ts'
 import type { ColorDepth } from './render/style.ts'
@@ -21,6 +22,11 @@ export interface TuiOptions {
    * the terminal's own selection then needs a modifier (shift+drag in most terminals). Turned off again on exit.
    */
   readonly mouse?: boolean
+  /**
+   * Raw stdin chunks, read by `mao tui`'s entry points (`processInput`). Tests and embedders leave it out and feed the
+   * `Terminal` service instead; the raw path is what parses kitty, modifyOtherKeys and legacy key sequences.
+   */
+  readonly input?: Stream.Stream<string>
   readonly theme?: Theme
   /** Every frame drawn, with the model it shows and the bytes written (tests, recordings, startup measurement). */
   readonly onFrame?: (frame: Frame, model: Model, bytes: string) => Effect.Effect<void>
@@ -51,13 +57,22 @@ export const runTui = (options: TuiOptions): Effect.Effect<void, never, Terminal
         terminal.display(Paint.exit({ mouse })).pipe(Effect.ignore),
       )
 
-      const decode = makeInputDecoder()
-      const input = yield* terminal.readInput
-      yield* Stream.fromQueue(input).pipe(
-        Stream.runForEach(entry => Effect.forEach(decode(entry), event => emit({ _tag: 'Input', event }), { discard: true })),
-        Effect.andThen(emit({ _tag: 'InputEnded' })),
-        Effect.forkScoped,
-      )
+      if (options.input !== undefined) {
+        const decodeRaw = makeRawDecoder()
+        yield* options.input.pipe(
+          Stream.runForEach(chunk => Effect.forEach(decodeRaw.push(chunk), event => emit({ _tag: 'Input', event }), { discard: true })),
+          Effect.andThen(emit({ _tag: 'InputEnded' })),
+          Effect.forkScoped,
+        )
+      } else {
+        const decode = makeInputDecoder()
+        const input = yield* terminal.readInput
+        yield* Stream.fromQueue(input).pipe(
+          Stream.runForEach(entry => Effect.forEach(decode(entry), event => emit({ _tag: 'Input', event }), { discard: true })),
+          Effect.andThen(emit({ _tag: 'InputEnded' })),
+          Effect.forkScoped,
+        )
+      }
       const sizes = yield* terminal.size
       yield* Stream.fromQueue(sizes).pipe(
         Stream.runForEach(size => (size.columns > 0 && size.rows > 0 ? emit({ _tag: 'Resized', width: size.columns, height: size.rows }) : Effect.void)),

@@ -1,7 +1,7 @@
 import * as NodeTerminal from '@effect/platform-node/NodeTerminal'
 import { Host } from '@maocode/host'
 import { connect } from '@maocode/sdk/client'
-import { mouseEnabled, parseArguments, runTui } from '@maocode/tui'
+import { mouseEnabled, parseArguments, processInput, runTui } from '@maocode/tui'
 import { Config, Deferred, Effect, FileSystem, Layer, Option, Path, Schema, Stream } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { cliErrors, type CliFailure } from '../errors.ts'
@@ -131,7 +131,7 @@ export const runThinTui = (options: ThinTuiOptions): Effect.Effect<boolean, CliF
           yield* out.status(`hint: read the slot log, or set cli.sharedServer off.`)
           return false
         }
-        yield* runTui({ connection: client.effect, color, mouse }).pipe(Effect.provide(terminalLayer))
+        yield* runTui({ connection: client.effect, color, mouse, input: processInput }).pipe(Effect.provide(terminalLayer))
         return true
       }),
     )

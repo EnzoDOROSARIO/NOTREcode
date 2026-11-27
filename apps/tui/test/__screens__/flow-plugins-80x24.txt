@@ -21,4 +21,4 @@
 │ │ [i] Info  [e] Enable twice  [x] Disable twice  [esc] close               │─┐
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- local  ● idle  default  ctrl+k palette · ctrl+o model · ctrl+n new · tab focus
+ local  ● idle  default  ctrl+p palette · ctrl+o model · ctrl+n new · tab focus

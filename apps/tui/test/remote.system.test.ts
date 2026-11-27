@@ -62,7 +62,7 @@ describe('remote', () => {
           const replied = yield* frames.until(seen => seen.text.includes('Hello over the wire.') && seen.model.run === null && seen.text.includes('✓ done'))
           assert.include(replied.text, '● Hi from the TUI')
 
-          yield* term.press('ctrl+k')
+          yield* term.press('ctrl+p')
           yield* term.type('threads.list')
           yield* frames.until(seen => seen.model.overlay._tag === 'Palette' && seen.model.tools !== null && seen.text.includes('› threads.list    '))
           yield* term.press('return', 'return')

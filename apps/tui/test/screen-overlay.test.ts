@@ -60,7 +60,7 @@ describe('screen overlays', () => {
   })
 
   it('the palette opens the same screen', () => {
-    const palette = Update.apply(ready(), key('ctrl+k')).model
+    const palette = Update.apply(ready(), key('ctrl+p')).model
     const typed = type(palette, 'health')
     const rows = Update.apply(typed, key('return'))
     expect(rows.model.overlay._tag).toBe('Screen')

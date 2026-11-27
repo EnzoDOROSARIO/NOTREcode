@@ -1,5 +1,5 @@
-import { Text } from '../render/text.ts'
 import type { KeyPress } from '../input/keys.ts'
+import { Text } from '../render/text.ts'
 import type { Field } from './model.ts'
 
 const boundaries = (text: string): ReadonlyArray<number> => {
@@ -14,11 +14,64 @@ const boundaries = (text: string): ReadonlyArray<number> => {
 
 const previousBoundary = (text: string, caret: number) => boundaries(text).findLast(point => point < caret) ?? 0
 const nextBoundary = (text: string, caret: number) => boundaries(text).find(point => point > caret) ?? text.length
+const lineStart = (text: string, caret: number) => text.lastIndexOf('\n', caret - 1) + 1
+const lineEnd = (text: string, caret: number) => {
+  const end = text.indexOf('\n', caret)
+  return end === -1 ? text.length : end
+}
 
-export const insert = (field: Field, text: string): Field => ({
-  text: field.text.slice(0, field.caret) + text + field.text.slice(field.caret),
-  caret: field.caret + text.length,
-})
+const wordStart = (text: string, caret: number) => {
+  let index = caret
+  while (index > 0 && /\s/u.test(text[index - 1] ?? '')) index--
+  while (index > 0 && !/\s/u.test(text[index - 1] ?? '')) index--
+  return index
+}
+
+const wordEnd = (text: string, caret: number) => {
+  let index = caret
+  while (index < text.length && /\s/u.test(text[index] ?? '')) index++
+  while (index < text.length && !/\s/u.test(text[index] ?? '')) index++
+  return index
+}
+
+/** The selected range of a field, or null when the anchor is unset or sits on the caret. */
+const selectionOf = (field: Field): { readonly from: number; readonly to: number } | null => {
+  if (field.anchor === undefined || field.anchor === field.caret) return null
+  return { from: Math.min(field.anchor, field.caret), to: Math.max(field.anchor, field.caret) }
+}
+
+const withoutSelection = (field: Field): Field => {
+  const selected = selectionOf(field)
+  if (selected === null) return field
+  return { text: field.text.slice(0, selected.from) + field.text.slice(selected.to), caret: selected.from }
+}
+
+const at = (text: string, caret: number, anchor?: number): Field => {
+  const field: { text: string; caret: number; anchor?: number } = { text, caret }
+  if (anchor !== undefined) field.anchor = anchor
+  return field
+}
+
+/** Inserts text at the caret, replacing the selection; a typed character replaces a shift selection. */
+export const insert = (field: Field, text: string): Field => {
+  const base = withoutSelection(field)
+  return at(base.text.slice(0, base.caret) + text + base.text.slice(base.caret), base.caret + text.length)
+}
+
+const moveTo = (field: Field, caret: number, extend: boolean): Field => (extend ? at(field.text, caret, field.anchor ?? field.caret) : at(field.text, caret))
+
+const modifierParts = (key: KeyPress) => {
+  const parts = key.id.split('+')
+  return {
+    name: parts.at(-1) ?? '',
+    ctrl: parts.includes('ctrl'),
+    alt: parts.includes('meta'),
+    shift: parts.includes('shift'),
+    super: parts.includes('super'),
+  }
+}
+
+const deleteRange = (field: Field, from: number, to: number): Field => at(field.text.slice(0, from) + field.text.slice(to), from)
 
 /**
  * Applies an editing key to a field. Returns `undefined` for keys that are not editing keys, so the caller can give them
@@ -27,41 +80,55 @@ export const insert = (field: Field, text: string): Field => ({
 export const editField = (field: Field, key: KeyPress, options: { readonly multiline: boolean }): Field | undefined => {
   const text = field.text
   const caret = field.caret
-  switch (key.id) {
+  const parts = modifierParts(key)
+  const selected = selectionOf(field)
+  switch (parts.name) {
     case 'char':
       return insert(field, key.text)
     case 'enter':
       return options.multiline ? insert(field, '\n') : undefined
     case 'backspace': {
+      if (selected !== null) return deleteRange(field, selected.from, selected.to)
       if (caret === 0) return field
+      if (parts.ctrl || parts.alt) return deleteRange(field, wordStart(text, caret), caret)
       const from = previousBoundary(text, caret)
-      return { text: text.slice(0, from) + text.slice(caret), caret: from }
+      return deleteRange(field, from, caret)
     }
     case 'delete': {
+      if (selected !== null) return deleteRange(field, selected.from, selected.to)
       if (caret >= text.length) return field
-      return { text: text.slice(0, caret) + text.slice(nextBoundary(text, caret)), caret }
+      if (parts.ctrl || parts.alt) return deleteRange(field, caret, wordEnd(text, caret))
+      return deleteRange(field, caret, nextBoundary(text, caret))
     }
     case 'left':
-      return { text, caret: previousBoundary(text, caret) }
-    case 'right':
-      return { text, caret: nextBoundary(text, caret) }
+    case 'right': {
+      const direction = parts.name === 'left' ? -1 : 1
+      if (parts.super) return moveTo(field, direction < 0 ? lineStart(text, caret) : lineEnd(text, caret), parts.shift)
+      if (parts.ctrl || parts.alt) {
+        const target = direction < 0 ? wordStart(text, caret) : wordEnd(text, caret)
+        return moveTo(field, target, parts.shift)
+      }
+      return moveTo(field, direction < 0 ? previousBoundary(text, caret) : nextBoundary(text, caret), parts.shift)
+    }
     case 'home':
-    case 'ctrl+a':
-      return { text, caret: text.lastIndexOf('\n', caret - 1) + 1 }
+      return parts.shift ? moveTo(field, 0, true) : moveTo(field, lineStart(text, caret), false)
     case 'end':
-    case 'ctrl+e': {
-      const end = text.indexOf('\n', caret)
-      return { text, caret: end === -1 ? text.length : end }
-    }
-    case 'ctrl+u': {
-      const start = text.lastIndexOf('\n', caret - 1) + 1
-      return { text: text.slice(0, start) + text.slice(caret), caret: start }
-    }
-    case 'ctrl+w':
-    case 'meta+backspace': {
-      const before = text.slice(0, caret).replace(/\S+\s*$/u, '')
-      return { text: before + text.slice(caret), caret: before.length }
-    }
+      return parts.shift ? moveTo(field, text.length, true) : moveTo(field, lineEnd(text, caret), false)
+    case 'a':
+      if (!parts.ctrl) return parts.super ? at(text, text.length, 0) : undefined
+      return moveTo(field, lineStart(text, caret), parts.shift)
+    case 'e':
+      if (!parts.ctrl) return undefined
+      return moveTo(field, lineEnd(text, caret), parts.shift)
+    case 'u':
+      if (!parts.ctrl) return undefined
+      return deleteRange(field, lineStart(text, caret), caret)
+    case 'k':
+      if (!parts.ctrl) return undefined
+      return deleteRange(field, caret, lineEnd(text, caret))
+    case 'w':
+      if (!parts.ctrl) return undefined
+      return deleteRange(field, wordStart(text, caret), caret)
     default:
       return undefined
   }

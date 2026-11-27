@@ -22,6 +22,8 @@ export interface Field {
   readonly text: string
   /** Caret position in UTF-16 units, always on a grapheme boundary the editor produced. */
   readonly caret: number
+  /** Where a shift selection started; unset when nothing is selected. */
+  readonly anchor?: number
 }
 
 export const emptyField: Field = { text: '', caret: 0 }
