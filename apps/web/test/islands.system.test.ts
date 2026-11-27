@@ -354,6 +354,8 @@ describe('web: registry islands', () => {
             yield* seeText(page, '[data-process="island-sleep"]', 'stopped')
             yield* clickSelector(page, '[data-action="close-logs"]')
             yield* seeGone(page, '[data-logs="island-sleep"]')
+            // The supervisor outlives the app, so stop it before the scratch home is removed.
+            yield* (yield* door(page))('processes.shutdown', { confirm: true })
 
             // Health: a real failed trace export is listed, dismissed, and the doctor runs (its own Settings tab).
             const call = yield* door(page)
