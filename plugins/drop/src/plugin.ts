@@ -33,6 +33,7 @@ import {
 import { base64Bytes, riskyFileName, safeFileName } from './file-name.ts'
 import { type DropNotice, publishDropNotice } from './notify.ts'
 import { DropCryptoLayer, openEnvelope, seal } from './seal.ts'
+import { DropOptions } from './settings.ts'
 import { makeDropStore, type DropStore, type StoredDrop, viewOf } from './store.ts'
 import { type Caller, isUnknownOperation, labelOf, listTargets, resolveTarget, type ResolvedTarget } from './targets.ts'
 
@@ -51,19 +52,6 @@ const defaultAgentSecrets = false
 const defaultReceiveFrom = 'known'
 const defaultListLimit = 50
 const sweepLimit = 100
-
-export const DropOptions = Schema.Struct({
-  /** The largest file a drop may carry, in bytes; it may not exceed `artifacts.maxBytes`, which refuses first. */
-  maxBytes: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1_024))),
-  ttlSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: minTtlSeconds, maximum: maxTtlSeconds }))),
-  /** Put an 80-character preview of a text drop in its notification body. Secrets never get one. */
-  preview: Schema.optionalKey(Schema.Boolean),
-  /** From whom an inbound drop is accepted: a teammate, a granted peer and a shared thread are `known`. */
-  receiveFrom: Schema.optionalKey(Schema.Literals(['known', 'ask', 'off'])),
-  /** Allow an agent to open or accept a secret. Off: a person does it, and an agent only sees the resulting reference. */
-  agentSecrets: Schema.optionalKey(Schema.Boolean),
-})
-export type DropOptions = typeof DropOptions.Type
 
 export interface ResolvedDropOptions {
   readonly maxBytes: number

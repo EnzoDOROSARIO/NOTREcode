@@ -1,4 +1,5 @@
-export { dropTopic, DropOptions, dropPlugin, makeDropPlugin, resolveDropOptions } from './plugin.ts'
+export { dropTopic, dropPlugin, makeDropPlugin, resolveDropOptions } from './plugin.ts'
+export { DropOptions } from './settings.ts'
 export type { DropPluginOptions, ResolvedDropOptions } from './plugin.ts'
 export { DropCryptoLayer, openEnvelope, seal } from './seal.ts'
 export { base64Bytes, extensionOf, riskyFileName, safeFileName } from './file-name.ts'

@@ -58,6 +58,7 @@ import { webBuiltin } from './web-builtin.ts'
 import { webAppBuiltin } from './web-app-builtin.ts'
 import { draftsBuiltin } from './drafts-builtin.ts'
 import { invitesBuiltin } from './invites-builtin.ts'
+import { dropBuiltin } from './drop-builtin.ts'
 import { spacesBuiltin } from './spaces-builtin.ts'
 import { webmcpBuiltin } from './webmcp-builtin.ts'
 import { dshCompatBuiltin } from './dsh-compat-builtin.ts'
@@ -573,6 +574,7 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
   // On by default: setup does no I/O and starts no fiber, and its tables appear with the first invitation. After the
   // grant, the browser link, the guest profile and the member rule it composes (invite-collab lead decision).
   invitesBuiltin(),
+  dropBuiltin(),
   // Last: block uses and hooks attach to operations every other built-in defines.
   compositionsBuiltin(),
   externalHooksBuiltin(),

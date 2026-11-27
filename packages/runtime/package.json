@@ -36,6 +36,7 @@
     "@maocode/discovery": "workspace:*",
     "@maocode/docklayout": "workspace:*",
     "@maocode/drafts": "workspace:*",
+    "@maocode/drop": "workspace:*",
     "@maocode/dsh-compat": "workspace:*",
     "@maocode/events-bus": "workspace:*",
     "@maocode/external-hooks": "workspace:*",

@@ -1346,6 +1346,9 @@ importers:
       '@maocode/drafts':
         specifier: workspace:*
         version: link:../../plugins/drafts
+      '@maocode/drop':
+        specifier: workspace:*
+        version: link:../../plugins/drop
       '@maocode/dsh-compat':
         specifier: workspace:*
         version: link:../../plugins/dsh-compat

@@ -1,5 +1,6 @@
 import { defineOperation } from '@maocode/kernel'
 import { Schema } from 'effect'
+import { minTtlSeconds, maxTtlSeconds } from './settings.ts'
 
 /**
  * Drop: one directed item — text, a file or a sealed secret — sent to one device, one person in a thread, or another
@@ -15,10 +16,7 @@ export const dropProtocolId = 'maocode-drop-v1'
 /** Text drops are capped at 64 KiB of UTF-8: a note, a password, a snippet, never a file. */
 export const textLimitBytes = 64 * 1024
 
-export const minTtlSeconds = 60
-export const defaultTtlSeconds = 86_400
-export const maxTtlSeconds = 604_800
-export const defaultMaxBytes = 20 * 1024 * 1024
+export { minTtlSeconds, maxTtlSeconds, defaultTtlSeconds, defaultMaxBytes } from './settings.ts'
 export const maxNoteLength = 280
 /** How much of a text drop `preview: true` puts in a notification body, never for a secret. */
 export const maxPreviewChars = 80

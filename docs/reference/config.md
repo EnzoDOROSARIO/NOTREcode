@@ -314,6 +314,19 @@ Shared drafts: several people and agents co-edit one document with a CRDT, with 
 | `drafts.maxLogUpdates` | integer |  | installation, project | live |  | CRDT updates the log keeps before folding into a snapshot. Default 64: the log is a resume window, not a history. |
 | `drafts.maxUpdateBytes` | integer |  | installation, project | live |  | Bytes one `drafts.update` may carry after base64 decoding. Default 8 MiB. |
 
+## drop
+
+Send one text, file or sealed secret to a paired device or a participant in a thread.
+
+| Key | Type | Default | Scopes | Applies | Env | Description |
+| --- | ---- | ------- | ------ | ------- | --- | ----------- |
+| `drop.agentSecrets` | boolean |  | installation, project | live |  | Allow agents to open or accept secrets. Off by default. |
+| `drop.enabled` | boolean | `false` | installation, project | live |  | Load the drop plugin. Send one text, file or sealed secret to a paired device or a participant in a thread. |
+| `drop.maxBytes` | integer |  | installation, project | live |  | Maximum file size in bytes. The artifact store may impose a smaller limit. Default: 20 MiB. |
+| `drop.preview` | boolean |  | installation, project | live |  | Preview text drops in notifications. Off by default; never previews secrets. |
+| `drop.receiveFrom` | "known" \| "ask" \| "off" |  | installation, project | live |  | Inbound peer consent policy: known senders, ask first, or off. Default: known. |
+| `drop.ttlSeconds` | integer |  | installation, project | live |  | How long unconsumed drops last. Default: one day. |
+
 ## dsh-compat
 
 DSH/Cordis plugin compatibility: inspect, import (isolated, tools as operations), sync from upstream, and map DSH profiles.

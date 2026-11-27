@@ -286,6 +286,21 @@
 | `mao drafts update` (generated) | Apply a co-editing edit | `drafts.update` | the operation's encoded output (`mao ops describe drafts.update` has its schema) |
 | `mao drafts watch` | Follow one shared draft: a snapshot, then one event per co-editing edit, resuming with --after <seq>. | `drafts.watch` | JSONL: DraftEvent {_tag, draft, seq, text, state\|update} |
 
+## drop
+
+| Command | What | Calls | `--json` |
+| ------- | ---- | ----- | -------- |
+| `mao drop accept` (generated) | Accept a secret into this installation's secret store with the person's consent (`confirm: true`): decrypt it with the installation key, store it through `secrets.set` and answer only the `secret:ALIAS` reference, never the value. | `drop.accept` | the operation's encoded output (`mao ops describe drop.accept` has its schema) |
+| `mao drop audit` (generated) | The drop audit trail, newest first: sent, delivered, opened, accepted, declined, revoked, expired or refused, with the actor and the target kind, never the payload. | `drop.audit` | the operation's encoded output (`mao ops describe drop.audit` has its schema) |
+| `mao drop decline` (generated) | Decline a drop addressed to the caller: clears its payload, marks it declined and keeps only the metadata. | `drop.decline` | the operation's encoded output (`mao ops describe drop.decline` has its schema) |
+| `mao drop keys get` (generated) | The public key to seal a secret for one target the caller may send to (checked with the same rules as `drop.send`). | `drop.keys.get` | the operation's encoded output (`mao ops describe drop.keys.get` has its schema) |
+| `mao drop keys register` (generated) | Register the caller's X25519 public key (base64url, 32 bytes), so senders can seal a secret only this participant can open. | `drop.keys.register` | the operation's encoded output (`mao ops describe drop.keys.register` has its schema) |
+| `mao drop list` (generated) | One page of the caller's drops, newest first: `inbox` is what arrived (any status), `outbox` what the caller sent. | `drop.list` | the operation's encoded output (`mao ops describe drop.list` has its schema) |
+| `mao drop open` (generated) | Open one drop addressed to the caller: the text, the artifact and its name, or the sealed secret envelope to decrypt on this device. | `drop.open` | the operation's encoded output (`mao ops describe drop.open` has its schema) |
+| `mao drop revoke` (generated) | Revoke a drop the caller sent, before the recipient opened it: clears its payload and marks it revoked. | `drop.revoke` | the operation's encoded output (`mao ops describe drop.revoke` has its schema) |
+| `mao drop send` (generated) | Send one text, file or sealed secret to one target: a paired device, a person in a thread the caller can queue on, or another installation. | `drop.send` | the operation's encoded output (`mao ops describe drop.send` has its schema) |
+| `mao drop targets` (generated) | Who the caller may drop to: paired relay devices, people in a thread, and federation peers, each with its label, whether it is online now and whether it holds a key for a secret. | `drop.targets` | the operation's encoded output (`mao ops describe drop.targets` has its schema) |
+
 ## dsh
 
 | Command | What | Calls | `--json` |

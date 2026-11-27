@@ -53,6 +53,27 @@ const isPresent = (id: string) =>
   })
 
 describe('built-in plugins', () => {
+  it.live('Drop stays off until explicitly enabled and then contributes its operations and tools', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const profile = { project: dirs.project, pluginLoad: 'off', onlyBuiltins: ['drop', 'mcp'] } as const
+      yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin: { drop: { config: { maxBytes: 1024 } } } } })
+      yield* session({ home: dirs.home, profile, use: Effect.map(isPresent('drop.list'), assert.isFalse) })
+      yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin: { drop: { enabled: true, config: { maxBytes: 1024 } } } } })
+      yield* session({
+        home: dirs.home,
+        profile,
+        use: Effect.gen(function* () {
+          const kernel = yield* Kernel
+          assert.deepStrictEqual(yield* kernel.invokeEncoded('drop.list', { box: 'inbox' }), { drops: [] })
+          const tools = yield* kernel.invokeEncoded('tools.ids', {})
+          assert.include(JSON.stringify(tools), 'drop.send')
+          assert.isTrue(yield* isPresent('drop.watch'))
+        }),
+      })
+    }).pipe(Effect.provide(platform)),
+  )
+
   it.live('the inbox is on by default and loads after threads and runs, whose operations it observes', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
