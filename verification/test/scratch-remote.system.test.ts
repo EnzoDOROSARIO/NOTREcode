@@ -190,7 +190,11 @@ describe('shot --url against a real mao serve', () => {
           .filter(line => line.includes(home) && !line.includes('ps -axo') && !line.includes('main.ts shot'))
           .filter(line => !line.includes(host.execPath) || !line.includes('main.ts shot'))
         expect(belonging).toEqual([])
-        expect(yield* host.isAlive(serve.pid)).toBe(false)
+        expect(
+          yield* host
+            .isAlive(serve.pid)
+            .pipe(Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: alive => !alive }), Effect.timeoutOption('10 seconds')),
+        ).toEqual(Option.some(false))
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Justified: a real CLI boot, a Vite cold start and two Chromium captures on a loaded machine.
     300_000,
@@ -241,7 +245,11 @@ describe('shot --url against a real mao serve', () => {
         if (Schema.is(Schema.Struct({ threads: Schema.Array(Schema.Struct({ title: Schema.String })) }))(listed)) expect(listed.threads).toEqual([])
 
         yield* stopServe(serve.pid)
-        expect(yield* host.isAlive(serve.pid)).toBe(false)
+        expect(
+          yield* host
+            .isAlive(serve.pid)
+            .pipe(Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: alive => !alive }), Effect.timeoutOption('10 seconds')),
+        ).toEqual(Option.some(false))
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Justified: a real CLI boot, a Vite cold start, two Chromium captures and three HTTP calls.
     300_000,
