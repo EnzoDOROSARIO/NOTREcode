@@ -79,12 +79,14 @@ export default api => {
   const rowStyle = { display: 'flex', gap: '8px', alignItems: 'baseline', minHeight: '32px' }
 
   const chipText = state => {
-    if (state.error !== null) return 'Plan unavailable'
+    // A failed read is a retry control, never a dead pill: clicking it loads the plan again (the title says why).
+    if (state.error !== null) return 'Plan unavailable — retry'
     const plan = state.plan
     if (plan === null) return 'Plan…'
     const step = plan.current === null ? undefined : plan.steps[plan.current - 1]
     return [plan.label, step?.content, step === undefined ? '' : duration(step.elapsedMs)].filter(Boolean).join(' · ')
   }
+  const chipTitle = state => (state.error === null ? chipText(state) : `${state.error} Click to retry.`)
 
   const view = api.defineView((state, _input, h) => {
     // Nothing to pin: no plan yet, or every step is done and the panel is closed.
@@ -99,7 +101,7 @@ export default api => {
             h.Type('button'),
             h.AriaExpanded(state.open),
             h.AriaLabel(`Plan: ${chipText(state)}`),
-            h.Title(chipText(state)),
+            h.Title(chipTitle(state)),
             h.OnClick(Message.Toggled()),
             h.Style(chipStyle),
           ],
