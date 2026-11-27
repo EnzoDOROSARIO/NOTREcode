@@ -7,12 +7,14 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { cliErrors } from '../errors.ts'
 import { Output } from '../output.ts'
 import { withCliRuntime } from '../runtime.ts'
+import { servedContentType, servedFile } from '../served-assets.ts'
+import { loadSetupAssets } from './setup-bridge-assets.ts'
 
 /**
- * `mao setup --web`: the docs site's profile builder (`docs/site/dist/builder/`), served on 127.0.0.1 with a one-time
- * token so the page can also preview and apply its result to this installation. The page is the same static page the
- * docs publish; only this server answers `/api/setup/*`, through the kernel (`config.import`, `profiles.import`,
- * `profiles.use`), so it changes exactly what the CLI and agents would.
+ * `mao setup --web`: the local setup app (`apps/setup/dist`, embedded in a release binary) served on 127.0.0.1, with the
+ * docs profile builder (`docs/site/dist/builder/`) as the fallback while a checkout has no setup app. Only this server
+ * answers `/api/setup/*`, through the kernel (`config.import`, `profiles.import`, `profiles.use`), so the page changes
+ * exactly what the CLI and agents would.
  */
 
 const SetupTarget = Schema.Literals(['installation', 'profile'])
@@ -38,32 +40,6 @@ interface Plan {
 
 const json = (status: number, body: unknown) => HttpServerResponse.text(JSON.stringify(body), { status, contentType: 'application/json; charset=utf-8' })
 const refused = (status: number, error: string, hint: string) => json(status, { error, hint })
-
-const contentTypes = new Map([
-  ['.css', 'text/css; charset=utf-8'],
-  ['.html', 'text/html; charset=utf-8'],
-  ['.js', 'text/javascript; charset=utf-8'],
-  ['.json', 'application/json; charset=utf-8'],
-  ['.png', 'image/png'],
-  ['.svg', 'image/svg+xml'],
-  ['.woff2', 'font/woff2'],
-  ['.xml', 'application/xml; charset=utf-8'],
-])
-const contentTypeOf = (file: string) => contentTypes.get(file.slice(file.lastIndexOf('.'))) ?? 'application/octet-stream'
-
-/** The site file a path asks for (`/catalog/goals/` → `catalog/goals/index.html`), or `undefined` when it leaves the site. */
-const siteFile = (url: string) => {
-  let decoded: string
-  try {
-    decoded = decodeURIComponent(url.split('?')[0] ?? '')
-  } catch {
-    return undefined
-  }
-  const segments = decoded.split('/').filter(segment => segment !== '' && segment !== '.')
-  if (segments.includes('..')) return undefined
-  const last = segments.at(-1) ?? ''
-  return last.includes('.') ? segments.join('/') : [...segments, 'index.html'].join('/')
-}
 
 /** Equal-time comparison, so the token cannot be guessed byte by byte from response times. */
 const sameToken = (left: string, right: string) => {
@@ -194,6 +170,9 @@ export const setupWeb = (options: { readonly port: number }) =>
         const out = yield* Output
         const site = path.resolve(yield* path.fromFileUrl(new URL('../../../../docs/site/dist', import.meta.url)))
         const built = yield* fs.exists(path.join(site, 'builder', 'index.html'))
+        const setupApp = yield* loadSetupAssets({
+          directory: path.resolve(yield* path.fromFileUrl(new URL('../../../setup/dist', import.meta.url))),
+        }).pipe(Effect.mapError(error => cliErrors.failure(error.message, error.hint)))
         const token = randomHex(24)
         const plans = new Map<string, Plan>()
         const server = yield* makeNodeHttpServer({ port: options.port, host: '127.0.0.1' })
@@ -206,13 +185,18 @@ export const setupWeb = (options: { readonly port: number }) =>
             const pathname = request.url.split('?')[0] ?? ''
             if (pathname.startsWith('/api/setup/')) return yield* api(request, pathname.slice('/api/setup/'.length))
             if (request.method !== 'GET') return refused(405, 'only GET', 'The setup page is static; its API lives under /api/setup/.')
+            const file = servedFile(request.url)
+            if (file === undefined) return refused(400, 'bad path', 'Open the URL mao setup --web printed.')
+            if (Option.isSome(setupApp)) {
+              const bytes = setupApp.value.files.get(file)
+              if (bytes === undefined) return refused(404, `not found: ${file}`, 'Follow the links on the setup page.')
+              return HttpServerResponse.uint8Array(bytes, { contentType: servedContentType(file) })
+            }
             if (pathname === '/' || pathname === '') return HttpServerResponse.redirect('/builder/', { status: 302 })
             if (!built) return refused(404, 'the docs site is not built', 'Run `pnpm run docs:build` in the maocode checkout, then `mao setup --web` again.')
-            const file = siteFile(request.url)
-            if (file === undefined) return refused(400, 'bad path', 'Open the URL mao setup --web printed.')
-            const bytes = yield* Effect.option(fs.readFile(path.join(site, file)))
-            if (Option.isNone(bytes)) return refused(404, `not found: /${file}`, 'Follow the links on the setup page.')
-            return HttpServerResponse.uint8Array(bytes.value, { contentType: contentTypeOf(file) })
+            const bytes = yield* Effect.option(fs.readFile(path.join(site, file.substring(1))))
+            if (Option.isNone(bytes)) return refused(404, `not found: ${file}`, 'Follow the links on the setup page.')
+            return HttpServerResponse.uint8Array(bytes.value, { contentType: servedContentType(file) })
           }).pipe(
             Effect.catchCause(cause =>
               Effect.as(
@@ -222,9 +206,9 @@ export const setupWeb = (options: { readonly port: number }) =>
             ),
           ),
         )
-        const url = `${address}/builder/?token=${token}`
+        const url = Option.isSome(setupApp) ? `${address}/?token=${token}` : `${address}/builder/?token=${token}`
         yield* out.line(`setup: ${url}`)
-        if (!built) yield* out.status('the docs site is not built yet: run `pnpm run docs:build`, then reload the page')
+        if (!built && Option.isNone(setupApp)) yield* out.status('the docs site is not built yet: run `pnpm run docs:build`, then reload the page')
         if (yield* openBrowser(url)) yield* out.status('opened it in your browser (MAOCODE_OPEN=0 skips that); Ctrl+C stops the server')
         else yield* out.status('open it in a browser; Ctrl+C stops the server')
         return yield* Effect.never

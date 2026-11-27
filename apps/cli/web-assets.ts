@@ -2,6 +2,7 @@ import { Effect, FileSystem, Path, PlatformError, Schedule, Schema } from 'effec
 import { Base64 } from 'effect/encoding'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import type { Plugin } from 'rolldown'
+import { gzip, readAssetFiles } from './src/asset-files.ts'
 
 /**
  * The built web UI as a `mao` artifact carries it: every file of `apps/web/dist`, gzipped and base64-encoded, so a binary
@@ -27,11 +28,6 @@ interface WebAssets {
   readonly gzipBytes: number
 }
 
-const gzip = (bytes: Uint8Array) =>
-  Effect.promise(() => new Response(new Blob([new Uint8Array(bytes)]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(
-    Effect.map(buffer => new Uint8Array(buffer)),
-  )
-
 /** A host failure while reading the build: the recovery is still a rebuild, so it keeps the same hint. */
 const readFailure = (error: PlatformError.PlatformError): WebAssetsFailure =>
   new WebAssetsFailure({
@@ -49,23 +45,11 @@ const missingBuild = (directory: string): WebAssetsFailure =>
 const readWebAssets = (options: { readonly directory: string }): Effect.Effect<WebAssets, WebAssetsFailure, FileSystem.FileSystem | Path.Path> =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
     if (!(yield* fs.exists(options.directory).pipe(Effect.mapError(readFailure)))) return yield* missingBuild(options.directory)
-    const files: Array<readonly [string, Uint8Array]> = []
-    const walk = (relative: string): Effect.Effect<void, PlatformError.PlatformError, FileSystem.FileSystem | Path.Path> =>
-      Effect.gen(function* () {
-        for (const entry of (yield* fs.readDirectory(path.join(options.directory, relative))).sort()) {
-          const child = relative === '' ? entry : `${relative}/${entry}`
-          const absolute = path.join(options.directory, child)
-          const info = yield* fs.stat(absolute)
-          if (info.type === 'Directory') yield* walk(child)
-          else files.push([`/${child}`, yield* fs.readFile(absolute)])
-        }
-      })
-    yield* walk('').pipe(Effect.mapError(readFailure))
+    const files = yield* readAssetFiles({ directory: options.directory }).pipe(Effect.mapError(readFailure))
     const assets: Record<string, string> = {}
     let gzipBytes = 0
-    for (const [key, bytes] of files.toSorted(([left], [right]) => (left < right ? -1 : 1))) {
+    for (const [key, bytes] of files) {
       const compressed = yield* gzip(bytes)
       gzipBytes += compressed.byteLength
       assets[key] = Base64.encode(compressed)

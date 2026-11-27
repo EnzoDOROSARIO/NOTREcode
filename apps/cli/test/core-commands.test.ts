@@ -44,6 +44,7 @@ const coreCommands = {
   'serve-install.ts': 'keep: `mao serve install` writes the service unit',
   'serve.ts': 'keep: `mao serve` entry',
   'servers.ts': 'moves to plugins/server-clients (plugin-first-cli server-clients batch)',
+  'setup-bridge-assets.ts': 'keep: the setup app embedded in the release binary is read before plugin loading',
   'setup-web.ts': 'keep: web setup runs before plugin loading',
   'setup.ts': 'keep: guided onboarding runs before any plugin',
   'status.ts': 'keep: runtime.info is the runtime core, not a plugin',
