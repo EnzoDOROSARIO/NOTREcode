@@ -15,6 +15,12 @@ Topics that already have a versioned plan record their rows there, not here: the
 
 Status tags follow [README.md](README.md#status-legend). A row that needs more than one line needs its own plan.
 
+## Repository tooling
+
+| Item                                                        | Status   | Why                                                                              | Source              | Date       |
+| ----------------------------------------------------------- | -------- | -------------------------------------------------------------------------------- | ------------------- | ---------- |
+| Block destructive Git commands in colocated agent worktrees | DEFERRED | Git can already mutate files and index before a reference-transaction hook runs. | 14-gap-audit.md §16 | 2026-11-27 |
+
 ## Portals
 
 | Item                                                                                 | Status   | Why                                                                                   | Source     | Date       |

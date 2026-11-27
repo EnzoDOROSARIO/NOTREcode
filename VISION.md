@@ -379,3 +379,4 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 23. ✓ Lint caps wall-clock calls and fixed sleeps in tests. missing: removing the existing findings.
 24. ✓ CLI evidence writers reject leftover dates, UUIDs and absolute home or temporary paths before saving. missing: none.
 25. ✓ Landing verifies a fresh checkout and refuses to fold generator changes outside owned paths. missing: none.
+26. ○ Destructive Git commands cannot change an agent's colocated worktree. missing: a guard before Git mutates the index or files.
