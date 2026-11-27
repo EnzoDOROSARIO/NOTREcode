@@ -86,6 +86,20 @@ describe('narrowed query boot from the bundle', () => {
           const manifestBefore = yield* fs.readFileString(manifestFile)
           const listed = yield* loadedBy(['threads', 'list'])
           assert.include(listed.ran.stdout, 'Narrowed boot')
+          for (const adapter of [
+            { name: 'child process spawner', marker: 'The shell option cannot be combined with arguments' },
+            { name: 'interactive terminal', marker: 'Failed to write prompt to stdout' },
+          ]) {
+            const implementations = yield* Effect.filter(names, name =>
+              Effect.map(fs.readFileString(path.join(chunks, name)), text => text.includes(adapter.marker)),
+            )
+            assert.isNotEmpty(implementations, `no chunk holds the ${adapter.name}; pick a new marker`)
+            assert.deepStrictEqual(
+              implementations.filter(name => listed.chunks.has(name)),
+              [],
+              `threads list loaded the ${adapter.name}`,
+            )
+          }
           assert.isFalse(listed.chunks.has(participants), 'threads list booted the participants built-in')
           assert.isFalse(listed.chunks.has(shareRoutes[0] ?? ''), 'threads list loaded server-only routes')
           assert.isBelow(listed.chunks.size, created.chunks.size)

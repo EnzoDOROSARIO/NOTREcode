@@ -1,6 +1,9 @@
-import * as NodeServices from '@effect/platform-node/NodeServices'
+import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem'
+import * as NodePath from '@effect/platform-node/NodePath'
+import * as NodeStdio from '@effect/platform-node/NodeStdio'
 import { Host, silenceWarnings } from '@maocode/host'
-import { Cause, Config, Console, Effect, Exit, Fiber, Layer, Option, Stdio, Stream } from 'effect'
+import { Cause, Config, Console, Context, Effect, Exit, Fiber, FileSystem, Layer, Option, Path, Scope, Stdio, Stream, Terminal } from 'effect'
+import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner'
 import { runMain } from './cli.ts'
 import { errorCodes } from './errors.ts'
 import { stdioOutput } from './output.ts'
@@ -72,8 +75,47 @@ const main = (onBootFailure: (error: unknown) => void) =>
     yield* host.setExitCode(1)
   })
 
+// Compose against the same platform interfaces without evaluating process or terminal code for a non-interactive read.
+const childProcesses = Layer.effect(
+  ChildProcessSpawner.ChildProcessSpawner,
+  Effect.gen(function* () {
+    const platform = yield* Effect.context<FileSystem.FileSystem | Path.Path>()
+    const scope = yield* Effect.scope
+    const spawner = yield* Effect.cached(
+      Effect.flatMap(
+        Effect.promise(() => import('@effect/platform-node/NodeChildProcessSpawner')),
+        module => Layer.buildWithScope(module.layer, scope),
+      ).pipe(Effect.provideContext(platform)),
+    )
+    return ChildProcessSpawner.make(command => Effect.flatMap(spawner, context => Context.get(context, ChildProcessSpawner.ChildProcessSpawner).spawn(command)))
+  }),
+)
+
+const terminal = Layer.effect(
+  Terminal.Terminal,
+  Effect.gen(function* () {
+    const scope = yield* Effect.scope
+    const service = yield* Effect.cached(
+      Effect.flatMap(
+        Effect.promise(() => import('@effect/platform-node/NodeTerminal')),
+        module => module.make(),
+      ).pipe(Scope.provide(scope)),
+    )
+    return Terminal.make({
+      columns: Effect.flatMap(service, value => value.columns),
+      rows: Effect.flatMap(service, value => value.rows),
+      size: Effect.flatMap(service, value => value.size),
+      readInput: Effect.flatMap(service, value => value.readInput),
+      readLine: Effect.flatMap(service, value => value.readLine),
+      display: text => Effect.flatMap(service, value => value.display(text)),
+    })
+  }),
+)
+
 /** Runs the CLI on the process's own stdio. `main.ts` loads this module lazily, so a load failure is a boot failure too. */
 export const start = (options: { readonly onBootFailure: (error: unknown) => void }) => {
-  const platform = NodeServices.layer
-  Effect.runFork(main(options.onBootFailure).pipe(Effect.provide(Layer.mergeAll(platform, stdioOutput.pipe(Layer.provide(platform))))))
+  const platform = Layer.mergeAll(childProcesses, terminal, stdioOutput).pipe(
+    Layer.provideMerge(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer, NodeStdio.layer)),
+  )
+  Effect.runFork(main(options.onBootFailure).pipe(Effect.provide(platform)))
 }
