@@ -1,14 +1,14 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Console, Effect, Path, Stdio } from 'effect'
+import { Console, Effect, Option, Path, Stdio } from 'effect'
 import { Gates } from '../land/gates.ts'
-import { budgetFiles, increasesOf } from './ratchet.ts'
+import { budgetFiles, increasesOf, resolveBase } from './ratchet.ts'
 
 const program = Effect.gen(function* () {
-  const [base, tip] = yield* (yield* Stdio.Stdio).args
+  const [baseArg, tip] = yield* (yield* Stdio.Stdio).args
   const sha = /^[0-9a-f]{40}$/u
-  if (base === undefined || tip === undefined || !sha.test(base) || !sha.test(tip)) {
-    return yield* Effect.fail(new Error('Usage: node tooling/caps-ratchet/main.ts <base-commit-sha> <tip-commit-sha>'))
+  if (tip === undefined || !sha.test(tip)) {
+    return yield* Effect.fail(new Error('Usage: node tooling/caps-ratchet/main.ts <base-commit-sha-or-empty> <tip-commit-sha>'))
   }
   const cwd = (yield* Path.Path).resolve('.')
   const git = (args: ReadonlyArray<string>) =>
@@ -19,6 +19,21 @@ const program = Effect.gen(function* () {
         new Error(`Cannot inspect the budget history with git ${args.join(' ')}. Fetch the full base and tip history. ${result.stderr.trim()}`),
       )
     })
+
+  // An empty base (a workflow_dispatch, a schedule) compares against the parent of the tip: never "nothing to compare".
+  const named = baseArg !== undefined && /^[0-9a-f]{40}$/u.test(baseArg)
+  const parentOfTip = named
+    ? undefined
+    : yield* git(['rev-parse', `${tip}^1`]).pipe(
+        Effect.map(output => output.trim()),
+        Effect.option,
+        Effect.map(Option.getOrUndefined),
+      )
+  const base = yield* Effect.try({
+    try: () => resolveBase({ base: baseArg, tip, parentOfTip }),
+    catch: error => new Error(error instanceof Error ? error.message : String(error)),
+  })
+  if (!named) yield* Console.log(`No base in the event: comparing against ${base}, the parent of ${tip}`)
 
   const failures: Array<string> = []
   const history = (yield* git(['rev-list', '--reverse', '--parents', `${base}..${tip}`])).trim()

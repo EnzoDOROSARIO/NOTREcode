@@ -36,3 +36,17 @@ export const increasesOf = (input: { readonly file: string; readonly before: str
     return value > previous ? [`${input.file}: ${key} ${previous} → ${value}`] : []
   })
 }
+
+const sha = /^[0-9a-f]{40}$/u
+
+/**
+ * The commit the budget history starts from. A pull request names its base, a push names the commit before it, and a
+ * `workflow_dispatch` or a schedule names neither: an empty value is the parent of `tip`, which is the same previous
+ * commit a push would have named. It never answers "nothing to compare", so a run cannot pass silently.
+ */
+export const resolveBase = (input: { readonly base: string | undefined; readonly tip: string; readonly parentOfTip: string | undefined }): string => {
+  if (input.base !== undefined && sha.test(input.base)) return input.base
+  if (input.parentOfTip === undefined || !sha.test(input.parentOfTip))
+    throw new Error(`No previous commit to compare ${input.tip} against: the checkout has no parent commit, and the event named no base.`)
+  return input.parentOfTip
+}

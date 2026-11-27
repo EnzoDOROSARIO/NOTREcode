@@ -145,6 +145,8 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # The tool compares against the event's base; on a workflow_dispatch or a schedule, where the event names none, it
+      # compares against the parent of the tip, so a run never passes without looking at a history.
       - name: Reject unjustified budget and cap increases
         env:
           BUDGET_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -280,7 +282,10 @@ jobs:
             sudo apt-get update
             sudo apt-get install -y libsecret-tools gnome-keyring dbus-x11
           fi
-          dbus-run-session -- sh -c 'echo -n maocode-ci | gnome-keyring-daemon --daemonize --login --components=secrets && MAOCODE_TEST_SECRET_TOOL=1 pnpm exec vitest run plugins/secret-stores/test/secret-service.test.ts'
+          # The job exists to test the real keyring: a session bus from dbus-x11, a gnome-keyring daemon that owns
+          # org.freedesktop.secrets on it (started and proved by the script, so a missing daemon fails with its reason
+          # instead of the test's puzzling `unsupported`), then the opt-in test.
+          dbus-run-session -- bash -euo pipefail -c 'bash .github/scripts/secret-service-keyring.sh && MAOCODE_TEST_SECRET_TOOL=1 pnpm exec vitest run plugins/secret-stores/test/secret-service.test.ts'
 
   system:
     name: system

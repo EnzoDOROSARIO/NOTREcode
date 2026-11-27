@@ -1,6 +1,6 @@
 import { it } from '@effect/vitest'
 import { describe, expect } from 'vitest'
-import { increasesOf } from '../ratchet.ts'
+import { increasesOf, resolveBase } from '../ratchet.ts'
 
 const web = 'apps/web/src/bundle-size.ts'
 const sdk = 'packages/sdk/test/browser-bundle-size.test.ts'
@@ -42,5 +42,25 @@ describe('budget and cap ratchet', () => {
 
   it('fails closed when a tracked budget declaration stops being readable', () => {
     expect(() => increasesOf({ file: sdk, before: 'const budgetGzipBytes = 73_000', after: 'const budgetGzipBytes = measure()' })).toThrow(sdk)
+  })
+})
+
+describe('the base a budget history starts from', () => {
+  const tip = 'b'.repeat(40)
+  const parent = 'a'.repeat(40)
+
+  it('keeps a base the event named, as a pull request and a push both do', () => {
+    expect(resolveBase({ base: parent, tip, parentOfTip: undefined })).toBe(parent)
+  })
+
+  it('falls back to the parent of the tip on a dispatch or a schedule, never to nothing', () => {
+    // `BUDGET_BASE` is empty on workflow_dispatch and on a schedule: the run must compare against the previous commit.
+    expect(resolveBase({ base: '', tip, parentOfTip: parent })).toBe(parent)
+    expect(resolveBase({ base: undefined, tip, parentOfTip: parent })).toBe(parent)
+  })
+
+  it('refuses a short or unknown base instead of passing silently', () => {
+    expect(resolveBase({ base: 'deadbeef', tip, parentOfTip: parent })).toBe(parent)
+    expect(() => resolveBase({ base: '', tip, parentOfTip: undefined })).toThrow(/No previous commit/)
   })
 })
