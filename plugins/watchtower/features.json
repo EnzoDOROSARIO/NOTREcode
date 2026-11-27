@@ -1,0 +1,106 @@
+{
+  "plugin": "watchtower",
+  "features": [
+    {
+      "id": "scan",
+      "title": "Scan the projects maocode competes with",
+      "summary": "watchtower.sources lists the watched projects (33 in six cohorts) and when each was last scanned; watchtower.scan clones or fetches a source read-only, or reads a local checkout as is, runs the extractors and stores a snapshot with the new commits, the newest changelog section and the features it detected or lost. `mao watchtower scan` or `mao ops run watchtower.scan '{\"offline\":true}'` skips the git fetches.",
+      "surfaces": ["cli", "agent"],
+      "operations": ["watchtower.scan", "watchtower.sources"],
+      "settings": ["watchtower.sources", "watchtower.maxCommits", "watchtower.commandTimeoutMs", "watchtower.home"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/watchtower/test/watchtower.test.ts",
+          "test": "scans fixture projects and builds the feature map, with ours from the live registry"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/watchtower/test/extract.test.ts",
+          "test": "reads commands and flags from three --help layouts"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/watchtower/test/extract.test.ts",
+          "test": "marks feature, performance, breaking and release commits as notable"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/watchtower/test/scan.system.test.ts",
+          "test": "clones, fetches and reads two repositories, lists new commits and features, and never writes to a local checkout"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/watchtower-scan.txt" }
+      ]
+    },
+    {
+      "id": "feature-map",
+      "title": "Keep the feature map current",
+      "summary": "watchtower.featuremap answers features by project with `yes`, `partial`, `no` or `unknown` and its evidence, and fills the `ours` column from the live operation registry plus maocode's plugin READMEs. A curated status wins over the baseline, and a disagreement lands in `review` instead of silently flipping a row.",
+      "surfaces": ["agent"],
+      "operations": ["watchtower.featuremap"],
+      "settings": ["watchtower.curated", "watchtower.oursRoot"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/watchtower/test/extract.test.ts",
+          "test": "reads Markdown headings outside code fences and strips links and code marks"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/watchtower/test/extract.test.ts",
+          "test": "detects catalog features: a command is proof, one heading is partial, nothing is no"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/watchtower/test/watchtower.test.ts",
+          "test": "reads maocode READMEs for the ours column when oursRoot is set"
+        }
+      ]
+    },
+    {
+      "id": "report",
+      "title": "Render COMPARISON.md and diff it against the last report",
+      "summary": "watchtower.report renders the matrix, the prioritized \"they have, we don't\", \"we have, they don't\", the recent notable changes and what needs review, records it and writes COMPARISON.md when `writeTo` is set. watchtower.diff answers what changed since the last recorded report: commits, detected features and feature-map status changes.",
+      "surfaces": ["agent"],
+      "operations": ["watchtower.report", "watchtower.diff"],
+      "settings": ["watchtower.oursRoot"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/watchtower/test/report.test.ts",
+          "test": "ranks “they have, we don’t” by priority and lists what only maocode has"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/watchtower/test/report.test.ts",
+          "test": "renders the matrix, gaps, unique features and notable changes deterministically"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/watchtower/test/watchtower.test.ts",
+          "test": "renders the report, writes it, and diffs later scans against it"
+        }
+      ]
+    },
+    {
+      "id": "weekly",
+      "title": "A weekly run scans, reports and sleeps",
+      "summary": "The weekly plugin registers the `watchtower.weekly` run kind: it scans and reports, then skips until `intervalDays` has passed unless forced, so a daily trigger is cheap. `watchtower.summarize` can write each changed source's summary through models.invoke during a scan; it is off by default because it spends tokens.",
+      "surfaces": ["agent", "server"],
+      "operations": ["watchtower.scan", "watchtower.report"],
+      "settings": ["watchtower.summarize"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/watchtower/test/watchtower.test.ts",
+          "test": "runs weekly: scans and reports, then skips until the interval elapses unless forced"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/watchtower/test/watchtower.test.ts",
+          "test": "summarizes changes with a model only when enabled"
+        }
+      ]
+    }
+  ]
+}

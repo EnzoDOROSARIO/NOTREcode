@@ -1,0 +1,79 @@
+{
+  "plugin": "prompt-stash",
+  "features": [
+    {
+      "id": "library",
+      "title": "A durable library of reusable prompt snippets",
+      "summary": "prompts.save creates or updates a snippet and returns the whole library with its revision; prompts.list reads it newest edit first; prompts.remove deletes at the revision the caller saw. A title omitted on create becomes the body's first line, and the body is stored raw. Every write is checked against the revision the caller read, so a stale write returns `conflict` and changes nothing.",
+      "surfaces": ["agent", "mcp"],
+      "operations": ["prompts.save", "prompts.list", "prompts.remove"],
+      "settings": ["prompt-stash.maxPrompts", "prompt-stash.maxLibraryCharacters"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/prompt-stash/test/prompt-stash.test.ts",
+          "test": "saves prompts durably, newest edit first, with a monotone revision"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/prompt-stash/test/prompt-stash.test.ts",
+          "test": "refuses a stale write and keeps the stored prompt"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/prompt-stash/test/prompt-stash.test.ts",
+          "test": "rejects a prompt that breaks its contract with a recovery hint"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/prompt-stash/test/prompt-stash.test.ts",
+          "test": "labels a prompt from its first line and breaks equally recent ties by id"
+        }
+      ]
+    },
+    {
+      "id": "bounds",
+      "title": "The library has bounds and never drops a stored prompt",
+      "summary": "A write past the prompt-count or title-plus-body bound returns `limit` and leaves the stored library untouched, rather than silently evicting something the user saved. Both bounds are configurable per installation, project or profile.",
+      "surfaces": ["agent"],
+      "operations": ["prompts.save"],
+      "settings": ["prompt-stash.maxPrompts", "prompt-stash.maxLibraryCharacters"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/prompt-stash/test/prompt-stash.test.ts",
+          "test": "stops at the prompt-count bound instead of dropping a stored prompt"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/prompt-stash/test/prompt-stash.test.ts",
+          "test": "stops at the character bound instead of writing a library past it"
+        }
+      ]
+    },
+    {
+      "id": "search",
+      "title": "Find a saved prompt by what you remember of it",
+      "summary": "prompts.list search keeps a prompt whose id, title or body holds every character of the query in order, case-insensitively, capped at 50 rows. The library reloads across kernels on the same database, and a clock that went backwards never lowers its revision.",
+      "surfaces": ["agent"],
+      "operations": ["prompts.list"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/prompt-stash/test/prompt-stash.test.ts",
+          "test": "searches titles and bodies with the composer matcher and caps rows"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/prompt-stash/test/prompt-stash.test.ts",
+          "test": "reloads the library and a revision no reader has seen drop below"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/prompt-stash/test/prompt-stash.test.ts",
+          "test": "offers every operation as a JSON-Schema tool input"
+        }
+      ]
+    }
+  ]
+}

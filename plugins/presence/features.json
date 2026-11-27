@@ -1,0 +1,110 @@
+{
+  "plugin": "presence",
+  "features": [
+    {
+      "id": "who-is-watching",
+      "title": "See who has a thread open right now",
+      "summary": "presence.watch renews the caller's lease and returns the whole view: whether someone attends the thread and each watcher by source (a lease, an open messages.watch, an active run), with kind, channel, since, heartbeat age and stale. presence.list is the public read and presence.leave drops a lease at once. Expired leases are left out and deleted, and the thread header shows \"N watching\"; `mao presence list <thread>` prints the same list.",
+      "surfaces": ["web", "cli", "agent"],
+      "operations": ["presence.watch", "presence.list", "presence.leave", "presence.get"],
+      "settings": ["presence.ttlMillis", "presence.staleAfterMillis", "presence.heartbeatMillis", "presence.includeRuns", "presence.maxWatchers"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/presence.test.ts",
+          "test": "a heartbeat lists its watcher, a second watcher sees two, two tabs of one person count once, leave removes it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/presence.test.ts",
+          "test": "a lease turns stale after a missed heartbeat, disappears on read once expired, and the read deletes it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/presence.test.ts",
+          "test": "sends the view first, then a new view on join and leave, and nothing on a renewal"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/presence.test.ts",
+          "test": "keeps every input JSON-Schema encodable, so agents and MCP get the operations as tools"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/presence-session.txt" },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/presence-desktop-02-watching.png",
+          "phone": "apps/web/artifacts/presence-phone-02-watching.png"
+        }
+      ]
+    },
+    {
+      "id": "header-chip",
+      "title": "The watching chip heartbeats only while it is on screen",
+      "summary": "The thread header chip sends presence.watch when a thread opens and schedules the next heartbeat from every answer; alone on a thread it renders nothing. Hiding the tab or unloading the page leaves the thread at once, and showing it again watches again, so a teammate never sees a ghost.",
+      "surfaces": ["web", "agent"],
+      "operations": ["presence.watch", "presence.leave"],
+      "settings": ["presence.panel"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/presence.test.ts",
+          "test": "is contributed to thread.header.actions, heartbeats presence.watch and shows the count the answer gives"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/presence.test.ts",
+          "test": "leaves when the tab is hidden or the page unloads and watches again when it is shown"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/presence-desktop-01-alone.png",
+          "phone": "apps/web/artifacts/presence-phone-01-alone.png"
+        }
+      ]
+    },
+    {
+      "id": "runs-and-subscribers",
+      "title": "Agent runs and terminal subscribers count as watchers",
+      "summary": "Every run of the thread in running, waiting or waiting-for-approval state is listed as an `agent` watcher with its run id, read from runs.list without a write, and deduplicated against the agent's own heartbeat. Open messages.watch subscribers of this process are merged in by source, so a terminal reader shows once, with attended or unattended.",
+      "surfaces": ["agent"],
+      "operations": ["presence.list", "presence.get"],
+      "settings": ["presence.includeRuns"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/presence.test.ts",
+          "test": "an active agent run is listed as an agent watcher with its run id, once even when the agent also heartbeats"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/presence.test.ts",
+          "test": "merges open messages.watch subscribers by source, lists a subscriber that heartbeats once, and says attended or unattended"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/presence.test.ts",
+          "test": "asks for subscribers only when the threads plugin is loaded"
+        }
+      ]
+    },
+    {
+      "id": "privacy",
+      "title": "Presence follows the thread's read right",
+      "summary": "Every presence call first asks threads.get as the caller, so someone who cannot read a private thread neither sees nor joins its presence: the refusal is `PresenceDenied` with the command that fixes access, and a refused heartbeat writes nothing. With no members plugin loaded, presence is open like the thread itself.",
+      "surfaces": ["server"],
+      "operations": ["presence.list", "presence.watch", "presence.leave"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/presence.test.ts",
+          "test": "someone who cannot read a private thread neither sees nor joins its presence; a reader does"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/presence.test.ts",
+          "test": "rejects a call without a thread outside a thread, with a recovery hint"
+        }
+      ]
+    }
+  ]
+}
