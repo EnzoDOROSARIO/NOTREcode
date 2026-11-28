@@ -15,7 +15,6 @@ const uiPackages = {
   backlog: '@maocode/backlog',
   'task-collab': '@maocode/task-collab',
   'agent-mail': '@maocode/agent-mail',
-  members: '@maocode/members',
 } as const
 
 /** A package whose entry cannot be resolved (a bundled CLI without it) has no root: `ui.module` then says so. */
