@@ -5,6 +5,7 @@ import { layerStaticTokens, makeTransportApp } from '@maocode/transport'
 import {
   Clock,
   Context,
+  Deferred,
   Duration,
   Effect,
   Exit,
@@ -51,6 +52,10 @@ interface Entry {
   readonly loadedAt: number
   /** The config files it read at boot (home config, project config, `MAOCODE_SCRIPTED_MODEL`), stamped. */
   readonly config: ReadonlyArray<ConfigStamp>
+  /** Requests and connections using this entry right now: a reloaded entry closes only once this reaches zero. */
+  readonly inFlight: Ref.Ref<number>
+  /** Completed when the last of them ends, so a reload retires the old entry after it stopped serving. */
+  readonly drained: Deferred.Deferred<void>
 }
 
 /** `path:mtime:size`, or `path:-` when absent: the same stamp `exposedManifest` uses, so both agree what "changed" means. */
@@ -85,6 +90,9 @@ interface ProjectRuntimeHandle {
   readonly kernel: KernelShape
   readonly runtime: RuntimeShape
   readonly app: MountedApp
+  /** The entry behind the handle: a reload retires it only after every handle it handed out was released. */
+  readonly inFlight: Ref.Ref<number>
+  readonly drained: Deferred.Deferred<void>
 }
 
 interface Usage {
@@ -309,6 +317,8 @@ export const makeProjectRuntimes = (options: ProjectRuntimesOptions): Effect.Eff
           app,
           loadedAt: yield* Clock.currentTimeMillis,
           config: yield* configStamps({ home: options.home, project, scriptedModelFile: options.scriptedModelFile }),
+          inFlight: yield* Ref.make(0),
+          drained: yield* Deferred.make<void>(),
         } satisfies Entry
       }).pipe(
         Effect.catchCause(cause =>
@@ -335,11 +345,25 @@ export const makeProjectRuntimes = (options: ProjectRuntimesOptions): Effect.Eff
         ),
       )
 
+    /**
+     * One more request or connection on this entry. A reloaded entry keeps serving until the last of them ends, so a
+     * terminal that was attached when the reload started never sees its project disappear.
+     */
+    const inUse = (entry: ProjectRuntimeHandle) => Effect.asVoid(Ref.update(entry.inFlight, count => count + 1))
+
+    /** One fewer; the drain resolves at zero, which is what retires an entry a reload replaced. */
+    const ended = (handle: ProjectRuntimeHandle) =>
+      Effect.gen(function* () {
+        const left = yield* Ref.updateAndGet(handle.inFlight, count => Math.max(0, count - 1))
+        if (left === 0) yield* Deferred.succeed(handle.drained, undefined)
+      })
+
     const acquire = (project: string) =>
       Effect.gen(function* () {
         const existing = (yield* Ref.get(entries)).get(project)
         if (existing !== undefined) {
           yield* touch(project)
+          yield* inUse(existing)
           return existing satisfies ProjectRuntimeHandle
         }
         const lock = yield* lockFor(project)
@@ -348,6 +372,7 @@ export const makeProjectRuntimes = (options: ProjectRuntimesOptions): Effect.Eff
             const again = (yield* Ref.get(entries)).get(project)
             if (again !== undefined) {
               yield* touch(project)
+              yield* inUse(again)
               return again satisfies ProjectRuntimeHandle
             }
             const loaded = yield* Ref.get(entries)
@@ -360,6 +385,7 @@ export const makeProjectRuntimes = (options: ProjectRuntimesOptions): Effect.Eff
             const entry = yield* bootTracked(project)
             yield* Ref.update(entries, current => new Map(current).set(project, entry))
             yield* touch(project)
+            yield* inUse(entry)
             return entry satisfies ProjectRuntimeHandle
           }),
         )
@@ -374,6 +400,7 @@ export const makeProjectRuntimes = (options: ProjectRuntimesOptions): Effect.Eff
             onSome: used => new Map(current).set(handle.project, { connections: Math.max(0, used.connections - 1), lastUsedAt: at }),
           }),
         )
+        yield* ended(handle)
       })
 
     const describe = (entry: Entry) =>
@@ -419,6 +446,18 @@ export const makeProjectRuntimes = (options: ProjectRuntimesOptions): Effect.Eff
         yield* closeEntry(entry)
       })
 
+    /**
+     * Closes an entry once nothing uses it any more: `mao server reload` replaces the map first and drains what the old
+     * entry still serves, so a request or terminal that was attached when the reload started is never left without a
+     * runtime (AGENTS.md architecture rule 6: make before break).
+     */
+    const retire = (entry: Entry) =>
+      Effect.gen(function* () {
+        yield* Deferred.await(entry.drained)
+        yield* Scope.close(entry.scope, Exit.void)
+        yield* Effect.logInfo(`shared server: retired ${entry.project} after its last request ended`)
+      })
+
     const reload = (project: string, options2: { readonly now: boolean }) =>
       Effect.gen(function* () {
         const entry = (yield* Ref.get(entries)).get(project)
@@ -429,12 +468,16 @@ export const makeProjectRuntimes = (options: ProjectRuntimesOptions): Effect.Eff
             hint: 'Attach to it first, from that directory.',
           })
         if (!options2.now) yield* waitIdle(project)
-        yield* closeEntry(entry)
-        // Boot it again now, so the next attach is instant and a configuration error shows up here, not there.
+        // Make before break: the new generation boots from disk while the old one keeps serving, so a configuration that
+        // no longer boots leaves the running project serving and reports the error here instead of taking it down.
         const rebuilt = yield* bootTracked(project)
         const at = yield* Clock.currentTimeMillis
         yield* Ref.update(entries, current => new Map(current).set(project, rebuilt))
-        yield* Ref.update(usage, current => new Map(current).set(project, { connections: 0, lastUsedAt: at }))
+        yield* Ref.update(usage, current => new Map(current).set(project, { connections: current.get(project)?.connections ?? 0, lastUsedAt: at }))
+        yield* Effect.forkIn(retire(entry), daemonScope)
+        // Nothing is using it (no session, no request in flight): nothing to drain, so let the retirement fiber close it.
+        const left = yield* Ref.get(entry.inFlight)
+        if (left === 0) yield* Deferred.succeed(entry.drained, undefined)
       })
 
     const unloadIdle: Effect.Effect<void> = Effect.gen(function* () {
