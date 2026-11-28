@@ -156,5 +156,361 @@
         ]
       }
     ]
+  },
+  {
+    "plugin": "reviews",
+    "file": "plugins/reviews/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "reviews-thread-diff-empty",
+        "label": "A thread without a workspace: the panel says which command creates one",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "reviews.threadDiff",
+            "reply": {
+              "ok": true,
+              "output": {
+                "threadId": "thread-review-scene",
+                "base": "",
+                "source": "none",
+                "files": [],
+                "stats": {
+                  "files": 0,
+                  "additions": 0,
+                  "deletions": 0,
+                  "binary": 0
+                },
+                "repos": [],
+                "comments": [],
+                "truncated": false,
+                "note": "This thread has no workspace yet: create one with `mao workspaces create --thread <thread> --project <path>` (or let the agent create one) and its change set appears here."
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "reviews-thread-diff-loading",
+        "label": "Reading the change set",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "reviews-thread-diff-error",
+        "label": "Reading the change set failed",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "reviews.threadDiff",
+            "reply": {
+              "ok": false,
+              "error": "ReviewsFailure: reading the thread’s change set failed — check the workspace"
+            }
+          }
+        ]
+      },
+      {
+        "id": "reviews-thread-diff",
+        "label": "A thread’s change set: a file tree over two hunks, a rename, a binary file and a pending comment",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "reviews.threadDiff",
+            "reply": {
+              "ok": true,
+              "output": {
+                "threadId": "thread-review-scene",
+                "base": "abcdef0123456789",
+                "source": "jj",
+                "files": [
+                  {
+                    "path": "src/app.ts",
+                    "oldPath": null,
+                    "status": "modified",
+                    "additions": 3,
+                    "deletions": 1,
+                    "binary": false,
+                    "hunks": [
+                      {
+                        "header": "@@ -1,4 +1,5 @@",
+                        "oldStart": 1,
+                        "oldLines": 4,
+                        "newStart": 1,
+                        "newLines": 5,
+                        "lines": [
+                          {
+                            "kind": "context",
+                            "text": "import { Effect } from 'effect'",
+                            "oldLine": 1,
+                            "newLine": 1
+                          },
+                          {
+                            "kind": "context",
+                            "text": "import { read } from './read.ts'",
+                            "oldLine": 2,
+                            "newLine": 2
+                          },
+                          {
+                            "kind": "delete",
+                            "text": "const answer = read()",
+                            "oldLine": 3,
+                            "newLine": null
+                          },
+                          {
+                            "kind": "add",
+                            "text": "const answer = read()",
+                            "oldLine": null,
+                            "newLine": 3
+                          },
+                          {
+                            "kind": "add",
+                            "text": "const retry = Effect.retry(answer)",
+                            "oldLine": null,
+                            "newLine": 4
+                          },
+                          {
+                            "kind": "context",
+                            "text": "",
+                            "oldLine": 4,
+                            "newLine": 5
+                          }
+                        ]
+                      },
+                      {
+                        "header": "@@ -38,3 +39,4 @@",
+                        "oldStart": 38,
+                        "oldLines": 3,
+                        "newStart": 39,
+                        "newLines": 4,
+                        "lines": [
+                          {
+                            "kind": "context",
+                            "text": "export const run = () => {",
+                            "oldLine": 38,
+                            "newLine": 39
+                          },
+                          {
+                            "kind": "add",
+                            "text": "  const budget = 3",
+                            "oldLine": null,
+                            "newLine": 40
+                          },
+                          {
+                            "kind": "context",
+                            "text": "  return budget",
+                            "oldLine": 39,
+                            "newLine": 41
+                          },
+                          {
+                            "kind": "context",
+                            "text": "}",
+                            "oldLine": 40,
+                            "newLine": 42
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "path": "src/lib/read.ts",
+                    "oldPath": "src/lib/load.ts",
+                    "status": "renamed",
+                    "additions": 0,
+                    "deletions": 0,
+                    "binary": false,
+                    "hunks": []
+                  },
+                  {
+                    "path": "assets/logo.png",
+                    "oldPath": null,
+                    "status": "added",
+                    "additions": 0,
+                    "deletions": 0,
+                    "binary": true,
+                    "hunks": []
+                  }
+                ],
+                "stats": {
+                  "files": 3,
+                  "additions": 3,
+                  "deletions": 1,
+                  "binary": 1
+                },
+                "repos": [],
+                "comments": [
+                  {
+                    "id": "comment-1",
+                    "file": "src/app.ts",
+                    "line": 4,
+                    "side": "new",
+                    "hunk": 0,
+                    "body": "Name the budget this retries under.",
+                    "author": "you",
+                    "at": 1766000000000,
+                    "delivered": false
+                  }
+                ],
+                "truncated": false,
+                "note": null
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "reviews-thread-diff-phone",
+        "label": "The same change set at 390 px, one column",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "reviews.threadDiff",
+            "reply": {
+              "ok": true,
+              "output": {
+                "threadId": "thread-review-scene",
+                "base": "abcdef0123456789",
+                "source": "jj",
+                "files": [
+                  {
+                    "path": "src/app.ts",
+                    "oldPath": null,
+                    "status": "modified",
+                    "additions": 3,
+                    "deletions": 1,
+                    "binary": false,
+                    "hunks": [
+                      {
+                        "header": "@@ -1,4 +1,5 @@",
+                        "oldStart": 1,
+                        "oldLines": 4,
+                        "newStart": 1,
+                        "newLines": 5,
+                        "lines": [
+                          {
+                            "kind": "context",
+                            "text": "import { Effect } from 'effect'",
+                            "oldLine": 1,
+                            "newLine": 1
+                          },
+                          {
+                            "kind": "context",
+                            "text": "import { read } from './read.ts'",
+                            "oldLine": 2,
+                            "newLine": 2
+                          },
+                          {
+                            "kind": "delete",
+                            "text": "const answer = read()",
+                            "oldLine": 3,
+                            "newLine": null
+                          },
+                          {
+                            "kind": "add",
+                            "text": "const answer = read()",
+                            "oldLine": null,
+                            "newLine": 3
+                          },
+                          {
+                            "kind": "add",
+                            "text": "const retry = Effect.retry(answer)",
+                            "oldLine": null,
+                            "newLine": 4
+                          },
+                          {
+                            "kind": "context",
+                            "text": "",
+                            "oldLine": 4,
+                            "newLine": 5
+                          }
+                        ]
+                      },
+                      {
+                        "header": "@@ -38,3 +39,4 @@",
+                        "oldStart": 38,
+                        "oldLines": 3,
+                        "newStart": 39,
+                        "newLines": 4,
+                        "lines": [
+                          {
+                            "kind": "context",
+                            "text": "export const run = () => {",
+                            "oldLine": 38,
+                            "newLine": 39
+                          },
+                          {
+                            "kind": "add",
+                            "text": "  const budget = 3",
+                            "oldLine": null,
+                            "newLine": 40
+                          },
+                          {
+                            "kind": "context",
+                            "text": "  return budget",
+                            "oldLine": 39,
+                            "newLine": 41
+                          },
+                          {
+                            "kind": "context",
+                            "text": "}",
+                            "oldLine": 40,
+                            "newLine": 42
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "path": "src/lib/read.ts",
+                    "oldPath": "src/lib/load.ts",
+                    "status": "renamed",
+                    "additions": 0,
+                    "deletions": 0,
+                    "binary": false,
+                    "hunks": []
+                  },
+                  {
+                    "path": "assets/logo.png",
+                    "oldPath": null,
+                    "status": "added",
+                    "additions": 0,
+                    "deletions": 0,
+                    "binary": true,
+                    "hunks": []
+                  }
+                ],
+                "stats": {
+                  "files": 3,
+                  "additions": 3,
+                  "deletions": 1,
+                  "binary": 1
+                },
+                "repos": [],
+                "comments": [
+                  {
+                    "id": "comment-1",
+                    "file": "src/app.ts",
+                    "line": 4,
+                    "side": "new",
+                    "hunk": 0,
+                    "body": "Name the budget this retries under.",
+                    "author": "you",
+                    "at": 1766000000000,
+                    "delivered": false
+                  }
+                ],
+                "truncated": false,
+                "note": null
+              }
+            }
+          }
+        ]
+      }
+    ]
   }
 ]

@@ -95,8 +95,20 @@
     {
       "id": "thread-diff",
       "title": "Review a thread's whole change set in one diff",
-      "summary": "reviews.threadDiff reads the thread workspace's jj range against the base it branched from and groups it by file with hunks, added and removed lines, renames and binary markers, the totals and the line comments on it; a thread with no workspace says so instead of reporting an empty change. reviews.threadComment anchors a comment to file:line of that change set with no review open, refuses a line the diff does not show, and the comment rides the next message a person sends to the thread. \`mao threads changes <thread>\` prints the grouped list.",
+      "summary": "reviews.threadDiff reads the thread workspace's jj range against the base it branched from and groups it by file with hunks, added and removed lines, renames and binary markers, the totals and the line comments on it; a thread with no workspace says so instead of reporting an empty change. reviews.threadComment anchors a comment to file:line of that change set with no review open, refuses a line the diff does not show, and the comment rides the next message a person sends to the thread. `mao threads changes <thread>` prints the grouped list.",
       "surfaces": ["web", "cli", "tui", "agent"],
+      "evidence": {
+        "web": {
+          "scenes": ["reviews-thread-diff", "reviews-thread-diff-phone"],
+          "screenshots": ["apps/web/artifacts/desktop-review-panel-01-tree.png", "apps/web/artifacts/phone-review-panel-01-tree.png"],
+          "recordings": []
+        },
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["apps/cli/artifacts/threads-changes.txt"]
+        }
+      },
       "operations": ["reviews.threadDiff", "reviews.threadComment"],
       "settings": ["reviews.maxPatchBytes"],
       "proof": [
@@ -119,6 +131,22 @@
           "kind": "unit",
           "file": "apps/tui/test/screen-review.test.ts",
           "test": "lists the changed files by directory and opens the whole change set in the diff pager"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/threads-changes.txt" },
+        {
+          "kind": "system",
+          "file": "apps/web/test/review-panel.system.test.ts",
+          "test": "draws a thread’s change set: totals, a tree with its status letters, hunks that n and N walk, and a line comment it reads back"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/desktop-review-panel-01-tree.png",
+          "phone": "apps/web/artifacts/phone-review-panel-01-tree.png"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/desktop-review-panel-02-comment.png",
+          "phone": "apps/web/artifacts/phone-review-panel-02-comment.png"
         }
       ]
     },
