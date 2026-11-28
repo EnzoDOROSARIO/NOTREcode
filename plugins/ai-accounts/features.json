@@ -210,6 +210,53 @@
           "test": "status checks the reference resolves; login, list, errors and spans never contain the value"
         }
       ]
+    },
+    {
+      "id": "harness-update",
+      "title": "Update a harness CLI, and prove the version changed",
+      "summary": "harness.updatePlan previews one row per known CLI: the installer that owns it, the exact argv maocode would run, the version it targets and how to undo it. harness.update runs only the installs it can drive — an npm global package whose path crosses its own package — after confirm:true and the planId a person approved, one install at a time, and it re-reads the executable afterwards because exit 0 alone is not success. A Nix store path and a manual install are described with the step a person runs, never modified.",
+      "surfaces": ["cli", "agent", "mcp"],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["apps/cli/artifacts/harness-update.txt"]
+        }
+      },
+      "evidenceVersion": 1,
+      "operations": ["harness.updatePlan", "harness.update"],
+      "settings": ["ai-accounts.managerTimeoutMs", "ai-accounts.updatePlanTtlMs"],
+      "proof": [
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/harness-update.txt"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/ai-accounts/test/harness-update.system.test.ts",
+          "test": "runs the installer once and proves the new version by re-reading the executable"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/ai-accounts/test/harness-update.system.test.ts",
+          "test": "refuses a plan whose install changed since the preview, before any side effect"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/ai-accounts/test/harness-update.system.test.ts",
+          "test": "an installer that exits 0 without changing the version is a failure"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/ai-accounts/test/harness-update.system.test.ts",
+          "test": "serializes two updates of one install, so the second sees the first one done"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/update-plans.test.ts",
+          "test": "keeps an approved plan where the next process finds it, and prunes the stale ones"
+        }
+      ]
     }
   ]
 }
