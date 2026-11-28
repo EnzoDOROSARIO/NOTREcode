@@ -267,6 +267,9 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "threads.rename",
   "threads.search",
   "threads.share",
+  "threads.side.ask",
+  "threads.side.open",
+  "threads.side.promote",
   "threads.tree",
   "threads.unarchive",
   "threads.unshare",
@@ -491,6 +494,7 @@ export type ImportedFrom = { readonly threadId: string; readonly exportedAt: num
 export type ThreadsArchiveOutput = { readonly id: string; readonly title: string; readonly project: string | null; readonly createdBy: Participant; readonly createdAt: number; readonly updatedAt: number; readonly archivedAt: number | null; readonly forkedFrom: ForkedFrom | null; readonly importedFrom: ImportedFrom | null }
 export type Left2 = { readonly thread: ThreadsArchiveOutput; readonly messages: ReadonlyArray<MessagesItem>; readonly after: number }
 export type ThreadsExportOutput = { readonly format: "maocode.threads.export"; readonly version: 1; readonly exportedAt: number; readonly thread: ThreadsArchiveOutput; readonly messages: ReadonlyArray<MessagesItem> }
+export type SideChat = { readonly threadId: string; readonly parentThreadId: string; readonly title: string; readonly created: boolean; readonly parentSeq: number }
 export type StepsItem4 = { readonly content: string; readonly status: "pending" | "in_progress" | "completed"; readonly startedAt: number | null; readonly completedAt: number | null; readonly elapsedMs: number | null }
 export type TodosGetOutput = { readonly threadId: string; readonly writes: number; readonly updatedAt: number | null; readonly label: string; readonly total: number; readonly completed: number; readonly current: number | null; readonly done: boolean; readonly steps: ReadonlyArray<StepsItem4> }
 export type Where = { readonly field: string; readonly equals: string }
@@ -797,6 +801,9 @@ export interface ExposedOperations {
   readonly "threads.rename": { readonly kind: "mutation"; readonly input: { readonly thread: string; readonly title: string }; readonly output: ThreadsArchiveOutput }
   readonly "threads.search": { readonly kind: "query"; readonly input: { readonly query: string; readonly project?: string; readonly includeArchived?: boolean; readonly limit?: number }; readonly output: { readonly hits: ReadonlyArray<{ readonly thread: ThreadsArchiveOutput; readonly snippet: string; readonly matches: number }> } }
   readonly "threads.share": { readonly kind: "mutation"; readonly input: { readonly thread: string; readonly with?: string; readonly rights?: ReadonlyArray<"read" | "queue" | "steer" | "approve" | "manage"> }; readonly output: ThreadsAccessOutput }
+  readonly "threads.side.ask": { readonly kind: "mutation"; readonly input: { readonly thread: string; readonly text: string; readonly wait?: boolean }; readonly output: { readonly sideChat: SideChat; readonly messageId: string; readonly runId: string; readonly state: string } }
+  readonly "threads.side.open": { readonly kind: "mutation"; readonly input: { readonly thread: string }; readonly output: { readonly sideChat: SideChat; readonly messages: ReadonlyArray<MessagesItem> } }
+  readonly "threads.side.promote": { readonly kind: "mutation"; readonly input: { readonly thread: string; readonly messageId: string }; readonly output: { readonly threadId: string; readonly sideChat: SideChat; readonly note: MessagesItem } }
   readonly "threads.tree": { readonly kind: "query"; readonly input: { readonly threadId: string; readonly limit?: number }; readonly output: { readonly rootId: string; readonly focusId: string; readonly nodes: ReadonlyArray<{ readonly thread: ThreadsArchiveOutput; readonly parent: { readonly threadId: string; readonly kind: string; readonly seq: number | null } | null; readonly depth: number; readonly messages: number; readonly lastSeq: number }>; readonly truncated: boolean } }
   readonly "threads.unarchive": { readonly kind: "mutation"; readonly input: { readonly thread: string }; readonly output: ThreadsArchiveOutput }
   readonly "threads.unshare": { readonly kind: "mutation"; readonly input: { readonly thread: string; readonly with?: string }; readonly output: ThreadsAccessOutput }

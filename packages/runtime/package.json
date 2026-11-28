@@ -83,6 +83,7 @@
     "@maocode/self-improve": "workspace:*",
     "@maocode/server-clients": "workspace:*",
     "@maocode/share-links": "workspace:*",
+    "@maocode/side-chat": "workspace:*",
     "@maocode/skills": "workspace:*",
     "@maocode/spaces": "workspace:*",
     "@maocode/starters": "workspace:*",

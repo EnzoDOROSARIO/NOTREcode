@@ -64,6 +64,7 @@ type PluginModules = {
   '@maocode/self-improve': typeof import('@maocode/self-improve')
   '@maocode/server-clients': typeof import('@maocode/server-clients')
   '@maocode/share-links': typeof import('@maocode/share-links')
+  '@maocode/side-chat': typeof import('@maocode/side-chat')
   '@maocode/skills': typeof import('@maocode/skills')
   '@maocode/spaces': typeof import('@maocode/spaces')
   '@maocode/starters': typeof import('@maocode/starters')
@@ -143,6 +144,7 @@ export const pluginLoaders: PluginLoaders = {
   '@maocode/self-improve': () => import('@maocode/self-improve'),
   '@maocode/server-clients': () => import('@maocode/server-clients'),
   '@maocode/share-links': () => import('@maocode/share-links'),
+  '@maocode/side-chat': () => import('@maocode/side-chat'),
   '@maocode/skills': () => import('@maocode/skills'),
   '@maocode/spaces': () => import('@maocode/spaces'),
   '@maocode/starters': () => import('@maocode/starters'),

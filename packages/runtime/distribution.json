@@ -76,6 +76,7 @@
     "@maocode/server-clients",
     "@maocode/sessions",
     "@maocode/share-links",
+    "@maocode/side-chat",
     "@maocode/skills",
     "@maocode/spaces",
     "@maocode/starters",
@@ -167,6 +168,7 @@
           "agent-presets": {},
           "keep-awake": {},
           "starters": {},
+          "side-chat": {},
           "leftovers": {},
           "activity": {}
         }

@@ -75,6 +75,7 @@ import { activityBuiltin } from './activity-builtin.ts'
 import { keepAwakeBuiltin } from './keep-awake-builtin.ts'
 import { startersBuiltin } from './starters-builtin.ts'
 import { leftoversBuiltin } from './leftovers-builtin.ts'
+import { sideChatBuiltin } from './side-chat-builtin.ts'
 
 /** What every generation's plugin setups may use. A built-in needing another root service adds it here and to the profile. */
 export type RuntimeServices =
@@ -681,6 +682,8 @@ const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
   // over the operations that mean work is in flight here (runs.drive, fleet.run, fleet.exec, tests.run).
   keepAwakeBuiltin(),
   startersBuiltin(),
+  // After threads and agent-loop: its three operations create and read a child thread and run its turn.
+  sideChatBuiltin(),
   leftoversBuiltin(),
   // After every owner: activity.list fans out over the kinds runs, observability, triggers, server-clients and the
   // plugin host contribute (the last one from this built-in, since the host has no package of its own).

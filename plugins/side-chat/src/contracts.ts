@@ -1,0 +1,80 @@
+import { defineOperation } from '@maocode/kernel'
+import { Message, ThreadNotFound, ThreadsStorageFailure } from '@maocode/threads/contracts'
+import { Schema } from 'effect'
+
+/** The `threads.link` kind a side chat records on its parent, so `threads.tree` shows it under that thread. */
+export const sideChatLinkKind = 'side-chat'
+
+/** The part kind a promoted answer carries beside its text, so a client can tell a note from a message a person typed. */
+export const sideChatNoteExtension = 'side-chat.note'
+
+export class SideChatRefused extends Schema.TaggedError<SideChatRefused>()('SideChatRefused', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export class SideChatFailure extends Schema.TaggedError<SideChatFailure>()('SideChatFailure', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/**
+ * The child conversation about one thread: its own thread, the thread it reads, and whether this call made it. A side
+ * chat is opened lazily and once per parent; opening again reuses it.
+ */
+export const SideChat = Schema.Struct({
+  threadId: Schema.String.annotate({ description: 'The side chat’s own thread, where its messages and turns live.' }),
+  parentThreadId: Schema.String.annotate({ description: 'The thread the side chat is about; its transcript is read-only context.' }),
+  title: Schema.String,
+  created: Schema.Boolean.annotate({ description: 'True when this call created the side chat, false when it reused one.' }),
+  /** The newest seq of the parent transcript the side chat had read when this answer was recorded. */
+  parentSeq: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+})
+export type SideChat = typeof SideChat.Type
+
+const ParentThread = Schema.String.annotate({ description: 'The thread the side chat is about, as `mao threads list` prints it.' })
+
+const Question = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(4_000))
+
+/** The three side-chat operations, in the order the panel and the CLI show them. */
+export const threadsSideOpen = defineOperation({
+  id: 'threads.side.open',
+  kind: 'mutation',
+  description:
+    'Open the side chat about a thread: a child conversation that reads that thread’s transcript as context and never posts into it. A parent keeps one side chat, so opening again reuses it. Runs only when the user asked.',
+  input: Schema.Struct({ thread: ParentThread }),
+  output: Schema.Struct({ sideChat: SideChat, messages: Schema.Array(Message) }),
+  error: Schema.Union([SideChatRefused, SideChatFailure, ThreadNotFound, ThreadsStorageFailure]),
+})
+
+export const threadsSideAsk = defineOperation({
+  id: 'threads.side.ask',
+  kind: 'mutation',
+  description:
+    'Ask a question in a thread’s side chat: the question enters the side thread with the parent’s transcript as read-only context, and the side thread’s agent turn answers there. It never posts into the parent. Spends model tokens: runs only when the user asked.',
+  input: Schema.Struct({ thread: ParentThread, text: Question, wait: Schema.optionalKey(Schema.Boolean) }),
+  output: Schema.Struct({
+    sideChat: SideChat,
+    /** The side thread’s message holding the question and the context it carried. */
+    messageId: Schema.String,
+    runId: Schema.String,
+    /** `agent.run`’s run state when the call returns: the new turn starts `queued`. */
+    state: Schema.String,
+  }),
+  error: Schema.Union([SideChatRefused, SideChatFailure, ThreadNotFound, ThreadsStorageFailure]),
+})
+
+export const threadsSidePromote = defineOperation({
+  id: 'threads.side.promote',
+  kind: 'mutation',
+  description:
+    'Copy one answer from a thread’s side chat into that thread as a user-visible note, attributed to the caller. Only a message of the thread’s own side chat can be promoted. Runs only when the user asked.',
+  input: Schema.Struct({
+    thread: ParentThread,
+    messageId: Schema.String.annotate({ description: 'The side-chat message to copy into the parent thread.' }),
+  }),
+  output: Schema.Struct({ threadId: Schema.String, sideChat: SideChat, note: Message }),
+  error: Schema.Union([SideChatRefused, SideChatFailure, ThreadNotFound, ThreadsStorageFailure]),
+})
+
+export const operations = [threadsSideOpen, threadsSideAsk, threadsSidePromote] as const

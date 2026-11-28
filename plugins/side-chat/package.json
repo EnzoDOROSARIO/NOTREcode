@@ -1,0 +1,37 @@
+{
+  "name": "@maocode/side-chat",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./contracts": "./src/contracts.ts",
+    "./tui/side-chat": "./src/tui/side-chat.ts"
+  },
+  "dependencies": {
+    "@maocode/agent-loop": "workspace:*",
+    "@maocode/cli-plugin": "workspace:*",
+    "@maocode/kernel": "workspace:*",
+    "@maocode/mcp": "workspace:*",
+    "@maocode/storage-sqlite": "workspace:*",
+    "@maocode/threads": "workspace:*",
+    "effect": "catalog:"
+  },
+  "maocode": {
+    "id": "side-chat",
+    "tui": [
+      {
+        "screen": "side-chat",
+        "title": "Side chat",
+        "slash": "side",
+        "module": "./tui/side-chat",
+        "operations": [
+          "threads.side.open",
+          "threads.side.ask",
+          "threads.side.promote"
+        ]
+      }
+    ]
+  }
+}

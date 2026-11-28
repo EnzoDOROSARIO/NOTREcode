@@ -7,4 +7,5 @@ export const contributedScreens: ReadonlyArray<ContributedScreen> = [
   { screen: "profiles", title: "Profiles", slash: "profiles", operations: ["profiles.list","profiles.use"], load: () => import('@maocode/config/tui/profiles').then(module => module.default) },
   { screen: "leftovers", title: "Leftovers", slash: "leftovers", operations: ["leftovers.list","leftovers.remove"], load: () => import('@maocode/leftovers/tui/leftovers').then(module => module.default) },
   { screen: "review", title: "Review", slash: "review", operations: ["reviews.threadDiff","reviews.threadComment"], load: () => import('@maocode/reviews/tui/review').then(module => module.default) },
+  { screen: "side-chat", title: "Side chat", slash: "side", operations: ["threads.side.open","threads.side.ask","threads.side.promote"], load: () => import('@maocode/side-chat/tui/side-chat').then(module => module.default) },
 ]

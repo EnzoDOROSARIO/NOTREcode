@@ -1618,6 +1618,9 @@ importers:
       '@maocode/share-links':
         specifier: workspace:*
         version: link:../../plugins/share-links
+      '@maocode/side-chat':
+        specifier: workspace:*
+        version: link:../../plugins/side-chat
       '@maocode/skills':
         specifier: workspace:*
         version: link:../../plugins/skills
@@ -4783,6 +4786,63 @@ importers:
       '@maocode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
+
+  plugins/side-chat:
+    dependencies:
+      '@maocode/agent-loop':
+        specifier: workspace:*
+        version: link:../agent-loop
+      '@maocode/cli-plugin':
+        specifier: workspace:*
+        version: link:../../packages/cli-plugin
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@maocode/mcp':
+        specifier: workspace:*
+        version: link:../mcp
+      '@maocode/storage-sqlite':
+        specifier: workspace:*
+        version: link:../storage-sqlite
+      '@maocode/threads':
+        specifier: workspace:*
+        version: link:../threads
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
+
+  plugins/side-chat/test:
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@maocode/agent-loop':
+        specifier: workspace:*
+        version: link:../../agent-loop
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../../packages/kernel/test
+      '@maocode/models':
+        specifier: workspace:*
+        version: link:../../models
+      '@maocode/runs':
+        specifier: workspace:*
+        version: link:../../runs
+      '@maocode/runtime':
+        specifier: workspace:*
+        version: link:../../../packages/runtime
+      '@maocode/side-chat':
+        specifier: workspace:*
+        version: link:..
+      '@maocode/threads':
+        specifier: workspace:*
+        version: link:../../threads
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
 
   plugins/skills:
     dependencies:
