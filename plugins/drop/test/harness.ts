@@ -1,7 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { artifactsPlugin } from '@maocode/artifacts'
 import { makeDropPlugin, type DropPluginOptions } from '@maocode/drop'
-import { inboxPlugin } from '@maocode/inbox'
+import { dropNotificationKinds } from '@maocode/drop/notification'
+import { makeInboxPlugin } from '@maocode/inbox'
 import { type Invocation, type KernelShape, makeKernel, type Plugin, withInvocation } from '@maocode/kernel'
 import { makeMembersPlugin } from '@maocode/members'
 import { membersAdd, orgsCreate, threadsShare } from '@maocode/members/contracts'
@@ -99,7 +100,8 @@ export const dropKernel = (options: DropKernelOptions = {}) =>
       makeParticipantsPlugin(),
       makeMembersPlugin({ owners: ['root'] }),
       runsPlugin(),
-      inboxPlugin,
+      // The kinds this writer publishes, registered by the center that stores them.
+      makeInboxPlugin({ notificationKinds: [...dropNotificationKinds] }),
       artifactsPlugin({ root: fixture.artifactsDir, baseDir: fixture.dir, expose: false, localParticipant: root.participant }),
       makeDropPlugin(options.drop ?? {}),
       ...(options.extra ?? []),

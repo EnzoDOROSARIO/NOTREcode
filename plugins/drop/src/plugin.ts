@@ -31,7 +31,7 @@ import {
   textLimitBytes,
 } from './contracts.ts'
 import { base64Bytes, riskyFileName, safeFileName } from './file-name.ts'
-import { type DropNotice, publishDropNotice } from './notify.ts'
+import { type DropNotice, publishDropNotice } from './notification.ts'
 import { DropCryptoLayer, openEnvelope, seal } from './seal.ts'
 import { DropOptions } from './settings.ts'
 import { makeDropStore, type DropStore, type StoredDrop, viewOf } from './store.ts'
@@ -234,18 +234,8 @@ const makeDrop = (deps: DropPluginDeps) => {
         thread: options.thread,
         drop: options.drop.id,
       }
-      yield* publishDropNotice(notice).pipe(
-        Effect.catch(error =>
-          isUnknownOperation(error)
-            ? Effect.void
-            : Effect.fail(
-                storageOf(
-                  'the drop was stored, but its notification could not be recorded',
-                  'The drop is in the recipient’s inbox (`mao drop list`); check the inbox plugin (`mao doctor`), then retry.',
-                ),
-              ),
-        ),
-      )
+      // Best effort by the neutral contract: the drop row is the record, and a center that refuses the event changes nothing.
+      yield* publishDropNotice(notice)
     }).pipe(Effect.withSpan('drop notify', { attributes: { drop: options.drop.id } }))
 
   const send = (input: typeof dropSend.input.Type) =>

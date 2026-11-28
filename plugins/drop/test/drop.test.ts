@@ -106,7 +106,10 @@ describe('drop core', () => {
       assert.include(inbox.items[0]?.title ?? '', 'sent you a text')
       assert.notInclude(inbox.items[0]?.body ?? '', text)
       assert.notInclude(inbox.items[0]?.body ?? '', 'pier')
-      assert.strictEqual(inbox.items[0]?.source?.kind, 'drop')
+      // One neutral row carrying the declared kind, its subject the drop the recipient opens by id.
+      const notice = inbox.items[0]?.notification
+      assert.strictEqual(notice?.kind, 'drop.received')
+      assert.deepStrictEqual(notice?.subject, { kind: 'drop', id: sent.drop.id, thread })
 
       const inboxDrops = yield* list(kernel, bob)
       assert.deepStrictEqual(
