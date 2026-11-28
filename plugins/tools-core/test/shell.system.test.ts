@@ -1,8 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import { contribute, definePlugin, withInvocation } from '@maocode/kernel'
-import { notificationsTerminal, operations as inboxOperations } from '@maocode/inbox/contracts'
+import { notifyPublish, PublishReceipt } from '@maocode/runtime-contracts/notifications'
 import { Effect, Queue } from 'effect'
 import { fsWrite, shellKill, shellOutput, shellRun } from '../src/contracts.ts'
+import { shellOscDedupeKey, shellOscKind } from '../src/notification.ts'
 import { agentIn, workspace } from './harness.ts'
 
 /**
@@ -125,30 +126,64 @@ describe.concurrent('background jobs', () => {
   )
 
   it.live(
-    'strips terminal notification escapes from the output and records them with the command and thread as source',
+    'strips terminal notification escapes from the output and publishes each as one neutral event, sourced to the command and the thread',
     () =>
       Effect.gen(function* () {
-        const recorded = yield* Queue.unbounded<typeof notificationsTerminal.input.Type>()
-        // The contract as the inbox defines it, implemented by a capture so the test needs no database.
-        const inbox = definePlugin({
-          id: 'capture-inbox',
+        const recorded = yield* Queue.unbounded<typeof notifyPublish.input.Type>()
+        // The neutral contract, implemented by a capture so the test needs no center and no database.
+        const center = definePlugin({
+          id: 'capture-center',
           version: '1.0.0',
-          operations: inboxOperations,
+          operations: [notifyPublish],
           setup: Effect.succeed([
-            contribute(notificationsTerminal).impl({ name: 'capture', run: input => Effect.as(Queue.offer(recorded, input), { items: [] }) }),
+            contribute(notifyPublish).impl({
+              name: 'capture',
+              run: input => Effect.as(Queue.offer(recorded, input), PublishReceipt.make({ _tag: 'Accepted' })),
+            }),
           ]),
         })
-        const { kernel } = yield* workspace({ plugins: [inbox] })
+        const { kernel } = yield* workspace({ plugins: [center] })
         const command = "printf 'a\\033]9;tests passed\\007b\\n'; printf '\\033]777;notify;Build;done\\033\\\\' >&2"
         const result = yield* kernel.invoke(shellRun, { command }).pipe(withInvocation(agentIn('thread-9')))
         assert.deepInclude(result, { stdout: 'ab\n', stderr: '', exitCode: 0 })
-        const calls = [yield* Queue.take(recorded), yield* Queue.take(recorded)].sort((left, right) =>
-          left.notifications[0].body.localeCompare(right.notifications[0].body),
+        const events = [yield* Queue.take(recorded), yield* Queue.take(recorded)].sort((left, right) => left.body.localeCompare(right.body))
+        // Which stream drained first decides which escape got index 0, so the index is checked by the key, not per row.
+        assert.deepStrictEqual(
+          events.map(event => ({
+            producer: event.producer,
+            kind: event.kind,
+            severity: event.severity,
+            audience: event.audience,
+            subject: event.subject,
+            title: event.title,
+            body: event.body,
+          })),
+          [
+            {
+              producer: 'tools-core',
+              kind: shellOscKind.id,
+              severity: 'info',
+              audience: { _tag: 'Participant', participant: 'alice' },
+              subject: { kind: 'shell', id: command, thread: 'thread-9' },
+              title: 'Build',
+              body: 'done',
+            },
+            {
+              producer: 'tools-core',
+              kind: shellOscKind.id,
+              severity: 'info',
+              audience: { _tag: 'Participant', participant: 'alice' },
+              subject: { kind: 'shell', id: command, thread: 'thread-9' },
+              title: `shell ${command}`,
+              body: 'tests passed',
+            },
+          ],
         )
-        assert.deepStrictEqual(calls, [
-          { source: { kind: 'shell', id: command }, thread: 'thread-9', notifications: [{ title: 'Build', body: 'done' }] },
-          { source: { kind: 'shell', id: command }, thread: 'thread-9', notifications: [{ title: '', body: 'tests passed' }] },
-        ])
+        // One escape of one run is one notice: the key names the command and which escape it was.
+        assert.deepStrictEqual(
+          [...new Set(events.map(event => event.dedupeKey))].sort(),
+          [shellOscDedupeKey({ command, index: 0 }), shellOscDedupeKey({ command, index: 1 })].sort(),
+        )
       }),
     spawns(1),
   )

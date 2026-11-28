@@ -1594,6 +1594,9 @@ importers:
       '@maocode/threads':
         specifier: workspace:*
         version: link:../../plugins/threads
+      '@maocode/tools-core':
+        specifier: workspace:*
+        version: link:../../plugins/tools-core
       '@maocode/transport':
         specifier: workspace:*
         version: link:../transport
@@ -4788,13 +4791,48 @@ importers:
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       effect:
         specifier: 'catalog:'
         version: 4.1.5
+
+  plugins/tools-core/test:
     devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@maocode/inbox':
+        specifier: workspace:*
+        version: link:../../inbox
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
       '@maocode/kernel-test':
         specifier: workspace:*
-        version: link:../../packages/kernel/test
+        version: link:../../../packages/kernel/test
+      '@maocode/notification-routing':
+        specifier: workspace:*
+        version: link:../../notification-routing
+      '@maocode/runs':
+        specifier: workspace:*
+        version: link:../../runs
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
+      '@maocode/storage-sqlite':
+        specifier: workspace:*
+        version: link:../../storage-sqlite
+      '@maocode/threads':
+        specifier: workspace:*
+        version: link:../../threads
+      '@maocode/tools-core':
+        specifier: workspace:*
+        version: link:..
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
 
   plugins/triggers:
     dependencies:

@@ -1,10 +1,10 @@
-import { contribute, CurrentInvocation, Kernel } from '@maocode/kernel'
-import { notificationsTerminal } from '@maocode/inbox/contracts'
+import { contribute, CurrentInvocation, type Invocation, Kernel } from '@maocode/kernel'
 import { makeOscScanner, type TerminalNotification } from '@maocode/inbox/osc'
 import { Context, Deferred, Duration, Effect, Fiber, Layer, Option, type PlatformError, type Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { JobNotFound, type ShellJob, shellEnvironment, shellKill, shellOutput, shellRun, type shellStatuses, ShellFailure } from './contracts.ts'
 import type { ToolLimits } from './limits.ts'
+import { publishShellOsc } from './notification.ts'
 import type { Resolver } from './workspace.ts'
 
 type ShellStatus = (typeof shellStatuses)[number]
@@ -63,25 +63,47 @@ const escapeFilter = (tail: Tail, notify: (found: ReadonlyArray<TerminalNotifica
   }
 }
 
-/** Records a command's terminal notifications for the human behind the call; nothing when the inbox is not loaded. */
-const notifyTerminal = (command: string) => (found: ReadonlyArray<TerminalNotification>) =>
-  Effect.gen(function* () {
-    const [first, ...rest] = found.map(notification => ({ title: notification.title, body: notification.body }))
-    if (first === undefined) return
-    const kernel = yield* Effect.serviceOption(Kernel)
-    if (kernel._tag === 'None' || (yield* Effect.option(kernel.value.operation(notificationsTerminal.id)))._tag === 'None') return
-    const thread = (yield* Effect.serviceOption(CurrentInvocation)).pipe(invocation => (invocation._tag === 'Some' ? invocation.value.scope.thread : undefined))
-    const id = command.length <= 200 ? command : `${command.slice(0, 199)}…`
-    yield* kernel.value.invoke(notificationsTerminal, {
-      source: { kind: 'shell', id },
-      ...(thread === undefined ? {} : { thread }),
-      notifications: [first, ...rest],
-    })
-  }).pipe(
-    Effect.catchCause(cause =>
-      Effect.logWarning('shell.run: a terminal notification could not be recorded; the output is unaffected', { cause: String(cause) }),
-    ),
-  )
+/** The human a call acts for: a person is themselves, an agent or automation the person behind it. */
+const humanBehind = (participant: Invocation['participant']): string | null => {
+  if (participant.kind === 'human') return participant.id
+  return participant.onBehalfOf?.kind === 'human' ? participant.onBehalfOf.id : null
+}
+
+/**
+ * Records a command's terminal notifications for the human behind the call as one neutral event each, which a center
+ * stores if one is loaded. `index` counts the escapes of this run, so the same escape never becomes two rows.
+ */
+const notifyTerminal = (command: string) => {
+  const short = command.length <= 200 ? command : `${command.slice(0, 199)}…`
+  let index = 0
+  return (found: ReadonlyArray<TerminalNotification>) =>
+    Effect.gen(function* () {
+      if (found.length === 0) return
+      const kernel = yield* Effect.serviceOption(Kernel)
+      if (kernel._tag === 'None') return
+      const invocation = yield* Effect.serviceOption(CurrentInvocation)
+      const recipient = invocation._tag === 'Some' ? humanBehind(invocation.value.participant) : null
+      if (recipient === null) return
+      const thread = invocation._tag === 'Some' ? (invocation.value.scope.thread ?? null) : null
+      yield* Effect.forEach(
+        found,
+        notification =>
+          publishShellOsc({
+            command: short,
+            thread,
+            recipient,
+            index: index++,
+            title: notification.title,
+            body: notification.body,
+          }).pipe(Effect.provideService(Kernel, kernel.value)),
+        { discard: true },
+      )
+    }).pipe(
+      Effect.catchCause(cause =>
+        Effect.logWarning('shell.run: a terminal notification could not be recorded; the output is unaffected', { cause: String(cause) }),
+      ),
+    )
+}
 
 interface Job {
   readonly id: string

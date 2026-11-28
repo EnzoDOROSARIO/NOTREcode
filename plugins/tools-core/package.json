@@ -9,16 +9,15 @@
     "./contracts": "./src/contracts.ts",
     "./fs": "./src/fs-plugin.ts",
     "./patch": "./src/patch.ts",
-    "./workspace": "./src/workspace.ts"
+    "./workspace": "./src/workspace.ts",
+    "./notification": "./src/notification.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
     "@maocode/host": "workspace:*",
     "@maocode/inbox": "workspace:*",
     "@maocode/kernel": "workspace:*",
+    "@maocode/runtime-contracts": "workspace:*",
     "effect": "catalog:"
-  },
-  "devDependencies": {
-    "@maocode/kernel-test": "workspace:*"
   }
 }

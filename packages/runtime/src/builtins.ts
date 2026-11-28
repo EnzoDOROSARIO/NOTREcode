@@ -378,6 +378,7 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
       const budgets = await import('@maocode/budgets/notification')
       const harness = await import('@maocode/ai-accounts/notification')
       const queueNotifications = await import('@maocode/integration-queue/notification')
+      const shellNotifications = await import('@maocode/tools-core/notification')
       const desktop = config.desktopNotifications
       const webPush = config.webPush
       const options = {
@@ -393,6 +394,8 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
           { kind: budgets.budgetsExceededKind, owner: { ...budgets.budgetsProducer, installation: null } },
           { kind: harness.harnessUpdateAvailableKind, owner: { ...harness.harnessUpdateProducer, installation: null } },
           ...queueNotifications.queueNotificationKinds,
+          ...shellNotifications.shellNotificationKinds,
+
         ],
       }
       const center = inbox.makeInboxPlugin(options)
