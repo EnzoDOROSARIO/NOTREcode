@@ -1,0 +1,23 @@
+$ mao threads digest <id>
+# parity thread
+
+`<id>` · project <root>/project · created <time> · updated <time>
+
+## Participants
+
+- human:local: 2 messages
+
+## Turns
+
+1. seq 1 · human:local: "hello parity"
+2. seq 2 · human:local: "second message"
+
+## State
+
+- no run yet
+- 2 messages, last seq 2 by human:local at <time>
+
+## Attention
+
+- seq 2 from human:local has no answer yet: mao chat <id> "<text>" starts a turn
+

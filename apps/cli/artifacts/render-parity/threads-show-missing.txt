@@ -1,0 +1,3 @@
+$ mao threads show no-such-thread
+
+[exit 4] ThreadNotFound (thread no-such-thread)

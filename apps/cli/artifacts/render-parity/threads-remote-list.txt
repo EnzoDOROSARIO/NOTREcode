@@ -1,0 +1,3 @@
+$ mao threads remote list
+
+[exit 1] federation is not enabled in this installation

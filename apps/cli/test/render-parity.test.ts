@@ -267,4 +267,40 @@ describe('the second wave of retired commands prints what the hand-written ones 
     // Some ten in-process boots of the core CLI profile.
     30_000,
   )
+
+  it.live(
+    'the threads commands the plugins now own print what the hand-written ones printed',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const parity = yield* parityRecorder(dirs)
+        const check = parity.check
+
+        const created = yield* check('threads-new', ['threads', 'new', 'parity thread'])
+        const thread = created.stdout.split('\n')[0] ?? ''
+        yield* check('threads-show-empty', ['threads', 'show', thread])
+        yield* check('threads-send', ['threads', 'send', thread, 'hello parity'])
+        yield* check('threads-send-second', ['threads', 'send', thread, 'second message'])
+        yield* check('threads-send-empty', ['threads', 'send', thread, '-'])
+        yield* check('threads-show', ['threads', 'show', thread])
+        yield* check('threads-show-env', ['threads', 'show'], { MAO_THREAD_ID: thread })
+        yield* check('threads-show-missing', ['threads', 'show', 'no-such-thread'])
+        yield* check('threads-messages', ['threads', 'messages', thread, '--limit', '1'])
+        yield* check('threads-messages-missing', ['threads', 'messages', 'no-such-thread'])
+        yield* check('threads-digest', ['threads', 'digest', thread])
+
+        const exported = yield* mao(dirs, ['threads', 'export', thread])
+        assert.isTrue(exported.success, exported.output)
+        yield* dirs.write('export.json', exported.stdout)
+        yield* check('threads-import', ['threads', 'import', dirs.file('export.json')])
+        yield* dirs.write('broken.json', '{"format":"nope"}\n')
+        yield* check('threads-import-invalid', ['threads', 'import', dirs.file('broken.json')])
+
+        // Federation is off in a fresh home, so this is the refusal, printed where it always was.
+        yield* check('threads-remote-list', ['threads', 'remote', 'list'])
+        assert.deepStrictEqual(parity.mismatches, [])
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // About fifteen in-process boots of the core CLI profile.
+    60_000,
+  )
 })

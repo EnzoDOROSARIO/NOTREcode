@@ -1,0 +1,4 @@
+$ mao threads import <root>/project/export.json
+<id>
+parity thread
+

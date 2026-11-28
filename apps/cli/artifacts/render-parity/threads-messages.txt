@@ -1,0 +1,4 @@
+$ mao threads messages <id> --limit 1
+1	human:local	hello parity
+more messages: mao threads messages <id> --cursor 1
+
