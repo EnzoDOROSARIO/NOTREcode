@@ -453,11 +453,17 @@ const overlayBox = (screen: Screen, rect: Rect, theme: Theme, hits: Array<Hit>) 
   hits.push({ rect, target: { _tag: 'Overlay' } })
 }
 
-const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit>): Cursor | undefined => {
+/** What an overlay drew: where its caret goes when it types, and the rectangle it owns (`null` when none is open). */
+interface OverlayDraw {
+  readonly cursor: Cursor | undefined
+  readonly rect: Rect | null
+}
+
+const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit>): OverlayDraw => {
   const overlay = model.overlay
   switch (overlay._tag) {
     case 'None':
-      return undefined
+      return { cursor: undefined, rect: null }
     case 'Palette':
     case 'Picker': {
       const rows: ReadonlyArray<Row<unknown>> = overlay._tag === 'Palette' ? Lists.palette(model, overlay.query.text) : Lists.picker(model, overlay.query.text)
@@ -467,7 +473,7 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit
       const inner = { x: rect.x + 2, y: rect.y + 1, width: rect.width - 4, height: rect.height - 3 }
       const cursor = drawQueryLine(screen, { ...inner, height: 1 }, '› ', overlay.query, theme)
       drawList(screen, { ...inner, y: inner.y + 1, height: inner.height }, rows, overlay.index, theme, hits)
-      return cursor
+      return { cursor, rect }
     }
     case 'Inbox': {
       const rect = overlayRect(model, { width: 76, height: 16 })
@@ -485,13 +491,13 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit
       const inner = { x: rect.x + 2, y: rect.y + 1, width: rect.width - 4, height: rect.height - 2 }
       if (keys.length === 0) {
         drawList(screen, inner, rows, overlay.index, theme, hits)
-        return null
+        return { cursor: null, rect }
       }
       drawList(screen, { ...inner, height: inner.height - 2 }, rows, overlay.index, theme, hits)
       const code = selected?.notification?.subject.label ?? ''
       Canvas.put(screen, inner.x, inner.y + inner.height - 2, `Match code: ${code}`, { ...theme.overlay, bold: true }, inner.x + inner.width)
       Canvas.put(screen, inner.x, inner.y + inner.height - 1, keys.join('   '), theme.overlay, inner.x + inner.width)
-      return null
+      return { cursor: null, rect }
     }
     case 'Help': {
       // The page fits the terminal: at 60×20 it scrolls instead of losing its last rows.
@@ -504,7 +510,7 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit
         Canvas.put(screen, rect.x + 2, rect.y + 1 + index, Text.fit(entry.keys, KeyHelp.keysWidth), { ...theme.overlay, bold: true }, rect.x + rect.width - 1)
         Canvas.put(screen, rect.x + 2 + KeyHelp.keysWidth, rect.y + 1 + index, entry.what, theme.overlay, rect.x + rect.width - 2)
       })
-      return null
+      return { cursor: null, rect }
     }
     case 'OpForm': {
       const rect = overlayRect(model, { width: 76, height: 12 })
@@ -525,7 +531,7 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit
         Text.truncate(footer, inner.width),
         overlay.confirming ? { ...theme.overlay, ...theme.warn, bg: theme.overlay.bg } : theme.overlay,
       )
-      return cursor
+      return { cursor, rect }
     }
     case 'Screen': {
       const spec = ScreenRegistry.of(overlay.id)
@@ -553,7 +559,7 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit
       )
       if (overlay.error !== '')
         Canvas.put(screen, inner.x, footer, Text.fit(` ! ${overlay.error}`, inner.width), { ...theme.overlay, ...theme.error, bg: theme.overlay.bg })
-      return null
+      return { cursor: null, rect }
     }
     case 'OpResult': {
       const rect = overlayRect(model, { width: 90, height: model.height - 4 })
@@ -578,7 +584,7 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit
         { ...theme.overlay, ...theme.muted, bg: theme.overlay.bg },
         rect.x + rect.width - 2,
       )
-      return null
+      return { cursor: null, rect }
     }
   }
 }
@@ -636,7 +642,10 @@ export const view = (model: Model, theme: Theme): Frame => {
   const composerCursor = drawComposer(screen, layout.composer, model, theme, hits)
   drawSlash(screen, layout.composer, model, theme, hits)
   drawStatus(screen, layout.status, model, theme)
-  const overlayCursor = drawOverlay(screen, model, theme, hits)
+  const overlay = drawOverlay(screen, model, theme, hits)
+  // An overlay owns the screen: the frame it sits on steps back instead of showing through around it.
+  if (overlay.rect !== null) Canvas.scrim(screen, overlay.rect, layout.status.y)
+  const overlayCursor = overlay.cursor
   const searchCursor =
     model.sidebar.searching && model.focus === 'sidebar' && layout.sidebar !== null && overlayCursor === undefined
       ? {

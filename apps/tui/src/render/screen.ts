@@ -80,6 +80,24 @@ const restyle = (screen: Screen, rect: Rect, change: (style: Style) => Style): v
     }
 }
 
+/**
+ * Dims every cell above `rows` that `rect` does not cover: the frame an overlay sits on, so a pane border or a line of
+ * prose reads as behind it instead of through it.
+ */
+const scrim = (screen: Screen, rect: Rect, rows: number): void => {
+  const change = (style: Style): Style => ({ ...style, dim: true })
+  const last = Math.min(screen.height, Math.max(0, rows))
+  for (let y = 0; y < last; y++) {
+    if (y < rect.y || y >= rect.y + rect.height) {
+      restyle(screen, { x: 0, y, width: screen.width, height: 1 }, change)
+      continue
+    }
+    const right = Math.max(0, Math.min(screen.width, rect.x + rect.width))
+    restyle(screen, { x: 0, y, width: Math.max(0, Math.min(screen.width, rect.x)), height: 1 }, change)
+    restyle(screen, { x: right, y, width: screen.width - right, height: 1 }, change)
+  }
+}
+
 /** A box border (`┌─┐│└┘`) around `rect`, with an optional title on the top edge. */
 const box = (screen: Screen, rect: Rect, style: Style, title = ''): void => {
   if (rect.width < 2 || rect.height < 2) return
@@ -113,6 +131,7 @@ export class Canvas {
   static readonly put = put
   static readonly fill = fill
   static readonly restyle = restyle
+  static readonly scrim = scrim
   static readonly box = box
   static readonly toPlainText = toPlainText
 }
