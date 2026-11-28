@@ -17,7 +17,15 @@ const pointer: Viewport = { name: 'pointer-desktop', width: 1280, height: 800 }
 const ready = (page: Page) => Effect.promise(() => page.locator('#thread-view [data-wb-root]:not([data-wb-loading])').waitFor({ timeout: 0 }))
 
 /** The chrome the first page draws: the tab strip's own controls, the header's, and the rail's foot. */
-const targets = ['[data-wb-close]', '[data-wb-tabs-menu]', '[data-wb-split]', '[data-wb-menu]', '#open-palette', '#model-chip', '[data-rail-foot] button'] as const
+const targets = [
+  '[data-wb-close]',
+  '[data-wb-tabs-menu]',
+  '[data-wb-split]',
+  '[data-wb-menu]',
+  '#open-palette',
+  '#model-chip',
+  '[data-rail-foot] button',
+] as const
 
 const sizes = (page: Page, selector: string) =>
   Effect.promise(async () => {
