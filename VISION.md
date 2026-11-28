@@ -305,7 +305,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 1. ✓ One-command local start with an embedded database and zero services.
 2. ✓ The same plugins run on Node, Bun and Cloudflare Workers, with one SQL API.
 3. ◐ Deploy to Cloudflare Workers and Durable Objects (ready, never deployed for real).
-4. ✓ `mao serve install --now` installs and starts a systemd user service on Linux or a launchd agent on macOS, without root. Starting and using the service over a tailnet is proven on a Linux host. missing: Linux reboot/boot-start proof, a live launchd run and the privileged VPS deployment path.
+4. ✓ `mao serve install --now` installs and starts a systemd user service on Linux or a launchd agent on macOS, without root. Starting and using the service over a tailnet is proven on a Linux host. missing: Linux reboot/boot-start proof, a live launchd run, the privileged VPS deployment path and a re-recording of the retired trial screenshots with placeholder hosts.
 5. ✗ AWS (deferred until Cloudflare and VPS run).
 6. ○ Postgres and other hosted storage, chosen by the guarantees they advertise.
 7. ○ Storage backends advertise their guarantees (append, compare-and-swap, leases, blobs), and a profile fails fast when one is missing.
