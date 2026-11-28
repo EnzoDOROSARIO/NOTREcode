@@ -1,6 +1,6 @@
 import { agentEvents, agentInterrupt, agentRun, agentsList, agentSteer } from '@maocode/agent-loop/contracts'
 import { agentContext } from '@maocode/agent-loop/context'
-import { questionsList } from '@maocode/agent-loop'
+import { questionsList } from '@maocode/agent-loop/questions'
 import { budgetsStatus } from '@maocode/budgets/contracts'
 import { goalsGet } from '@maocode/goals/contracts'
 import { inboxCounts, inboxList, inboxWatch } from '@maocode/inbox/contracts'

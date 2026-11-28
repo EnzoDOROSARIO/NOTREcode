@@ -10,6 +10,7 @@
     "./context": "./src/context-contracts.ts",
     "./modes": "./src/mode-contracts.ts",
     "./notification": "./src/notification.ts",
+    "./questions": "./src/question-contracts.ts",
     "./seams": "./src/seams.ts",
     "./settings": "./src/settings-contracts.ts",
     "./thread-settings": "./src/thread-settings.ts",
