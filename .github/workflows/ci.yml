@@ -176,14 +176,22 @@ jobs:
         run: node --run features:check
 
   unit:
-    name: unit
+    name: unit (${{ matrix.shard }}/3)
     needs: changes
     if: needs.changes.outputs.full-ci == 'true' || needs.changes.outputs.docs-only != 'true'
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     # Measured: 446 s on the Sengi runner (run 45993495457, red) against 1031 s at `--maxWorkers=2` on a 10-core M4 with
     # the suite green. 12 min is that 1031 s plus the 30 % margin; a 2-core runner that overruns it fails fast instead of
-    # holding the job for the old 20.
+    # holding the job for the old 20. Each of the three shards now owns a third of the files, so the wall clock drops to
+    # the slowest third plus the job setup every shard repeats (checkout, jj, `pnpm install`).
     timeout-minutes: 12
+    # Three shards keeps the fixed per-job cost (checkout, jj, `pnpm install`) smaller than the third each shard runs.
+    # `fail-fast` cancels the siblings a red shard disproves, the same verdict the suite's `--bail=1` reaches one file at
+    # a time.
+    strategy:
+      fail-fast: true
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - name: Check out the commit and its history
         uses: actions/checkout@v5
@@ -234,25 +242,28 @@ jobs:
       # red at 6). Lowering the worker count is the fix for a slower machine, never a longer timeout: a test that needs
       # longer still says why. The timeout stays 20 minutes: `test:unit -- --maxWorkers=2` on a 10-core M-series laptop
       # measured 461 s against 112 s at 6 (2026-11-27), so a 2-core runner needs a few times that.
+      # `--shard` keeps a third of the files per job and `--passWithNoTests` keeps a shard green when `--changed` filters
+      # its third empty, so a docs-adjacent change does not fail on a shard that owns no changed file.
       - name: Run the unit suite
         timeout-minutes: 11
         shell: bash
         env:
           UNIT_BASE: ${{ needs.changes.outputs.unit-base }}
+          SHARD: ${{ matrix.shard }}
         run: |
           set -o pipefail
           mkdir -p test-reports
           args=()
           if [[ -n "$UNIT_BASE" ]]; then
-            args+=(--changed="$UNIT_BASE" --passWithNoTests)
+            args+=(--changed="$UNIT_BASE")
           fi
-          node --run test:unit -- "${args[@]}" --maxWorkers=2 --bail=1 --reporter=default --reporter=junit --outputFile.junit=test-reports/unit.xml 2>&1 | tee test-reports/unit.log
+          node --run test:unit -- "${args[@]}" --shard="$SHARD/3" --passWithNoTests --maxWorkers=2 --bail=1 --reporter=default --reporter=junit --outputFile.junit="test-reports/unit-$SHARD.xml" 2>&1 | tee "test-reports/unit-$SHARD.log"
 
-      - name: Upload the unit report on failure
+      - name: Upload this shard's unit report on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: unit-test-reports
+          name: unit-test-reports-${{ matrix.shard }}
           path: test-reports/
           if-no-files-found: ignore
 
@@ -299,13 +310,19 @@ jobs:
           dbus-run-session -- bash -euo pipefail -c 'bash .github/scripts/secret-service-keyring.sh && MAOCODE_TEST_SECRET_TOOL=1 pnpm exec vitest run plugins/secret-stores/test/secret-service.test.ts'
 
   system:
-    name: system
+    name: system (${{ matrix.shard }}/3)
     needs: changes
     if: needs.changes.outputs.full-ci == 'true' || (needs.changes.outputs.docs-only != 'true' && needs.changes.outputs.system == 'true')
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     # Measured: 26.5 min on the Sengi runner with 81 files red (run 45984452145); 35 min keeps the 30 % margin over the
-    # longest real run and ends a hang before the old 45.
+    # longest real run and ends a hang before the old 45. Three shards divide the files, not the setup: each still pays
+    # Bun, jj, Chromium and `pnpm install` before its third starts.
     timeout-minutes: 35
+    # A red shard answers the run for the whole suite, as its own `--bail=1` answers it for its third of the files.
+    strategy:
+      fail-fast: true
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - name: Check out the commit
         uses: actions/checkout@v5
@@ -374,18 +391,21 @@ jobs:
           echo "JJ_USER=maocode CI" >> "$GITHUB_ENV"
           echo "JJ_EMAIL=ci@maocode.invalid" >> "$GITHUB_ENV"
 
-      # `--bail=1`: a red suite reports its first failing file in minutes instead of paying for the other 190.
+      # `--bail=1`: a red suite reports its first failing file in minutes instead of paying for the other 190. `--shard`
+      # gives this job its third of the files; `--passWithNoTests` keeps a shard green if its third came out empty.
       - name: Run the system suite
+        env:
+          SHARD: ${{ matrix.shard }}
         run: |
           set -o pipefail
           mkdir -p test-reports
-          node --run test:system -- --bail=1 --reporter=default --reporter=junit --outputFile.junit=test-reports/system.xml 2>&1 | tee test-reports/system.log
+          node --run test:system -- --shard="$SHARD/3" --passWithNoTests --bail=1 --reporter=default --reporter=junit --outputFile.junit="test-reports/system-$SHARD.xml" 2>&1 | tee "test-reports/system-$SHARD.log"
 
-      - name: Upload the system report on failure
+      - name: Upload this shard's system report on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: system-test-reports
+          name: system-test-reports-${{ matrix.shard }}
           path: test-reports/
           if-no-files-found: ignore
 
