@@ -258,7 +258,8 @@ Recorded output: `artifacts/generated-command.txt`, `artifacts/generated-help.tx
 `artifacts/backlog-{list,get,move,sync}.txt` (`test/backlog.test.ts`).
 
 `mao tui` opens the full-screen terminal UI ([apps/tui](../tui/README.md)) on this command's booted kernel, or on a
-`mao serve` with `--url` (token from `$MAOCODE_TOKEN` or `--token-env`). `cli.defaultInterface: tui` in config.json makes
+`mao serve` with `--url`: the token is the pairing whose address that is (what `mao servers add` stored, resolved from
+its `secret:ALIAS` here), else `$MAOCODE_TOKEN` / `--token-env`, else this installation's own `server.tokens`. `cli.defaultInterface: tui` in config.json makes
 bare `mao` on a terminal open it instead of the REPL (a prompt, `--agent`, `--model` or `--resume` keep the REPL).
 
 ## JSON contract and exit codes

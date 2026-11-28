@@ -1,11 +1,12 @@
 import * as NodeTerminal from '@effect/platform-node/NodeTerminal'
-import { loadInstallation, localInvocation, runtimePaths } from '@maocode/runtime'
+import { loadInstallation, localInvocation, runtimePaths, Secrets } from '@maocode/runtime'
 import { kernelConnection, mouseEnabled, parseArguments, processInput, runTui, usage } from '@maocode/tui'
-import { Config, Effect, Layer, Option } from 'effect'
+import { Config, Effect, Layer, Option, Redacted, Schema } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { cliErrors } from '../errors.ts'
 import { Output } from '../output.ts'
 import { withCliRuntime } from '../runtime.ts'
+import { serversOf } from '../servers-config.ts'
 
 export interface TuiOptions {
   readonly url: string | undefined
@@ -36,9 +37,77 @@ const mouseSetting = Effect.gen(function* () {
   return installation.value.tui?.mouse
 }).pipe(Effect.orElseSucceed(() => undefined))
 
+/** `http://box:7397/` and `http://box:7397` name one server: what a person pastes keeps or drops the slash. */
+const sameAddress = (left: string, right: string) => left.replace(/\/+$/u, '') === right.replace(/\/+$/u, '')
+
+/**
+ * The token one value names. A `secret:ALIAS` is a reference: it is resolved here, on the machine that keeps it, and
+ * neither the reference nor the value is ever printed.
+ */
+const tokenValue = (value: string, holder: string) =>
+  Effect.gen(function* () {
+    if (!value.startsWith('secret:')) return value
+    const secrets = yield* Secrets
+    return yield* secrets.resolve(value).pipe(
+      Effect.map(Redacted.value),
+      Effect.mapError(cause =>
+        cliErrors.failure(
+          `the token behind ${holder} cannot be read: ${cause.message}`,
+          'Store that value again (a secret store holds the variable the alias names), or pass a token from its server.tokens in the variable --token-env names.',
+          'not_found',
+        ),
+      ),
+    )
+  })
+
+/**
+ * The token `mao tui --url` authenticates with (QA remote #2): the variable `--token-env` names when it is set, else the
+ * pairing whose address this is, else this installation's own first `server.tokens` entry. A server `mao servers add`
+ * paired therefore needs no exported variable at all, and a home with no token for that address says how to pair it
+ * instead of connecting with nothing.
+ */
+const remoteToken = (options: { readonly url: string; readonly tokenEnv: string; readonly envToken: string | undefined }) =>
+  withCliRuntime(({ runtime }) =>
+    Effect.gen(function* () {
+      if (options.envToken !== undefined && options.envToken !== '') return yield* tokenValue(options.envToken, `$${options.tokenEnv}`)
+      const paired = (yield* serversOf(runtime.config)).find(entry => sameAddress(entry.url, options.url))
+      if (paired !== undefined) return yield* tokenValue(paired.token, `the pairing for ${paired.name}`)
+      const own = runtime.config.server.tokens[0]
+      if (own !== undefined) return yield* tokenValue(own.token, 'server.tokens')
+      return yield* cliErrors.failure(
+        `${options.url} needs a token: this installation has no pairing for that address`,
+        `Pair it with \`mao servers add <name> ${options.url} --code <code>\` (\`mao web login\` on that server prints the code), then run \`mao tui --url ${options.url}\` again; or put a token from its server.tokens in $${options.tokenEnv}.`,
+        'invalid_value',
+      )
+    }),
+  )
+
+const Tagged = Schema.Struct({ _tag: Schema.String })
+
+/** What a person reads instead of a rejection: a refused credential and an absent server are different next steps. */
+const reasonOf = (error: unknown) => {
+  const decoded = Schema.decodeUnknownOption(Tagged)(error)
+  if (Option.isSome(decoded) && decoded.value._tag === 'Unauthenticated')
+    return {
+      message: 'refused the token this command sent',
+      hint: 'Pair it again with a fresh link: run `mao web login` on that server, then `mao servers add <name> <url> --code <code>` here.',
+    }
+  const detail = error instanceof Error ? error.message : String(error)
+  return {
+    message: `did not answer: ${detail}`,
+    hint: 'Check that `mao serve` runs there and that its server.expose lists @ui; `mao doctor --remote-url <url>` says what answers.',
+  }
+}
+
+/** A connection the TUI cannot open, in the command's own words: never a rejection rendered as a stack trace. */
+const connectFailure = (url: string) => (error: unknown) => {
+  const reason = reasonOf(error)
+  return cliErrors.failure(`${url} ${reason.message}`, reason.hint.replace('<url>', url), 'server_unreachable')
+}
+
 /**
  * `mao tui`: the full-screen terminal UI. Locally it reuses this command's booted kernel (no second runtime); with
- * `--url` it drives a `mao serve` over the transport, the token read from the environment variable `--token-env` names.
+ * `--url` it drives a `mao serve` over the transport, with the token a pairing stored (or the one `--token-env` names).
  */
 export const tui = (options: TuiOptions) =>
   Effect.gen(function* () {
@@ -48,8 +117,12 @@ export const tui = (options: TuiOptions) =>
       ...(options.color === undefined ? [] : ['--color', options.color]),
       ...(options.mouse === undefined ? [] : [options.mouse ? '--mouse' : '--no-mouse']),
     ]
-    const env = yield* environment(options.tokenEnv ?? 'MAOCODE_TOKEN')
-    const parsed = parseArguments(argv, env)
+    const tokenEnv = options.tokenEnv ?? 'MAOCODE_TOKEN'
+    const env = yield* environment(tokenEnv)
+    // A pairing's token is a credential: it is resolved here (never printed) before the parser reads the variable, so
+    // `--url` against a server `mao servers add` paired never asks for an exported MAOCODE_TOKEN.
+    const token = options.url === undefined ? undefined : yield* remoteToken({ url: options.url, tokenEnv, envToken: env[tokenEnv] })
+    const parsed = parseArguments(argv, token === undefined ? env : { ...env, [tokenEnv]: token })
     if (parsed._tag === 'Help') return yield* (yield* Output).line(usage)
     if (parsed._tag === 'Invalid') return yield* cliErrors.failure(parsed.message, 'Run `mao tui --help` for the flags.', 'invalid_value')
     const settings = parsed.options
@@ -57,7 +130,10 @@ export const tui = (options: TuiOptions) =>
     const url = settings.url
     if (url !== undefined) {
       const sdk = yield* Effect.promise(() => import('@maocode/sdk/client'))
-      const client = yield* Effect.promise(() => sdk.connect(url, { token: settings.token ?? '', client: { kind: 'tui', name: 'mao tui' } }))
+      const client = yield* Effect.tryPromise({
+        try: () => sdk.connect(url, { token: settings.token ?? '', client: { kind: 'tui', name: 'mao tui' } }),
+        catch: connectFailure(url),
+      })
       return yield* runTui({ connection: client.effect, color: settings.color, mouse, input: processInput }).pipe(
         Effect.ensuring(client.effect.close),
         Effect.provide(terminalLayer),

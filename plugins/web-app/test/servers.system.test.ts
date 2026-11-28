@@ -22,7 +22,7 @@ interface Peer {
 }
 
 /** The peer: one real socket answering `POST /invoke/web.login` like the transport's own HTTP surface does. */
-const serving = (answer: { readonly status: number; readonly body: unknown }): Effect.Effect<Peer, never, import('effect').Scope.Scope> =>
+const serving = (answer: { readonly status: number; readonly body: unknown }) =>
   Effect.gen(function* () {
     const seen: Array<string> = []
     const app = Effect.gen(function* () {

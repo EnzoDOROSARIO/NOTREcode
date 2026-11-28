@@ -2142,7 +2142,9 @@ const tuiCommand = (options: {
 const tui = Command.make(
   'tui',
   {
-    url: Flag.optional(Flag.String('url')).pipe(Flag.withDescription('Drive a server started with `mao serve` instead of this installation.')),
+    url: Flag.optional(Flag.String('url')).pipe(
+      Flag.withDescription('Drive a server started with `mao serve` instead of this installation; a server `mao servers add` paired supplies its own token.'),
+    ),
     tokenEnv: Flag.optional(Flag.String('token-env')).pipe(Flag.withDescription('The environment variable holding the server token (default MAOCODE_TOKEN).')),
     color: Flag.optional(Flag.Literals('color', tuiColors)).pipe(Flag.withDescription('Color depth; auto reads NO_COLOR, COLORTERM and TERM.')),
     mouse: Flag.optional(Flag.Boolean('mouse')).pipe(
