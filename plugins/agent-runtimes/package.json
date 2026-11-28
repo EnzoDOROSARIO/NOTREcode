@@ -5,7 +5,8 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./notification": "./src/notification.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
@@ -14,6 +15,7 @@
     "@maocode/kernel": "workspace:*",
     "@maocode/observability": "workspace:*",
     "@maocode/runs": "workspace:*",
+    "@maocode/runtime-contracts": "workspace:*",
     "@maocode/threads": "workspace:*",
     "@maocode/tools-core": "workspace:*",
     "effect": "catalog:"

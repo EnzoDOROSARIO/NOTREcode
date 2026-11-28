@@ -379,6 +379,7 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
       const harness = await import('@maocode/ai-accounts/notification')
       const queueNotifications = await import('@maocode/integration-queue/notification')
       const shellNotifications = await import('@maocode/tools-core/notification')
+      const agentNotifications = await import('@maocode/agent-runtimes/notification')
       const desktop = config.desktopNotifications
       const webPush = config.webPush
       const options = {
@@ -395,7 +396,7 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
           { kind: harness.harnessUpdateAvailableKind, owner: { ...harness.harnessUpdateProducer, installation: null } },
           ...queueNotifications.queueNotificationKinds,
           ...shellNotifications.shellNotificationKinds,
-
+          ...agentNotifications.agentRuntimeNotificationKinds,
         ],
       }
       const center = inbox.makeInboxPlugin(options)

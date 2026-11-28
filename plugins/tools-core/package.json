@@ -13,7 +13,6 @@
     "./notification": "./src/notification.ts"
   },
   "dependencies": {
-    "@effect/platform-node": "catalog:",
     "@maocode/host": "workspace:*",
     "@maocode/inbox": "workspace:*",
     "@maocode/kernel": "workspace:*",

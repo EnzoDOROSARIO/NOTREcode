@@ -5,8 +5,16 @@
   "license": "MIT",
   "type": "module",
   "devDependencies": {
+    "@effect/platform-node": "catalog:",
     "@maocode/agent-runtimes": "workspace:*",
     "@maocode/fleet": "workspace:*",
-    "@maocode/runtime": "workspace:*"
+    "@maocode/inbox": "workspace:*",
+    "@maocode/kernel": "workspace:*",
+    "@maocode/notification-routing": "workspace:*",
+    "@maocode/runs": "workspace:*",
+    "@maocode/runtime": "workspace:*",
+    "@maocode/storage-sqlite": "workspace:*",
+    "@maocode/threads": "workspace:*",
+    "effect": "catalog:"
   }
 }

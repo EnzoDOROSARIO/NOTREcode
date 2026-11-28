@@ -8,6 +8,7 @@ import { runsGet, runsWatch } from '@maocode/runs'
 import { messagesList, messagesSend, messagesWatch, threadsCreate, type Message, type MessagePart } from '@maocode/threads/contracts'
 import { Deferred, Effect, Fiber, FileSystem, type Scope, Stream } from 'effect'
 import { sessionMarkerKind } from '../src/index.ts'
+import { agentOscKind } from '../src/notification.ts'
 import { scratch, session, type RuntimeMode } from './harness.ts'
 
 /**
@@ -87,7 +88,7 @@ describe.concurrent('external agent runtimes', () => {
   )
 
   live(
-    'a terminal notification escape the CLI prints becomes an inbox row for the user, sourced to the agent and thread',
+    'a terminal notification escape the CLI prints becomes one neutral inbox row for the user, sourced to the agent and thread',
     () =>
       withSession('claude', () =>
         Effect.gen(function* () {
@@ -96,8 +97,9 @@ describe.concurrent('external agent runtimes', () => {
           const started = yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })
           assert.strictEqual(started.state, 'completed', 'the escape does not break the JSON stream')
           const inbox = yield* kernel.invoke(inboxList, { thread: threadId })
-          const row = inbox.items.find(item => item.kind === 'notification')
-          assert.deepInclude(row, { title: 'Claude Code', body: 'waiting for you', thread: threadId, source: { kind: 'agent', id: 'claude-code' } })
+          const row = inbox.items.find(item => item.notification?.kind === agentOscKind.id)
+          assert.deepInclude(row, { title: 'Claude Code', body: 'waiting for you', thread: threadId })
+          assert.deepStrictEqual(row?.notification?.subject, { kind: 'agent', id: 'claude-code', thread: threadId })
           assert.notInclude(textOf(yield* messagesOf(threadId)), '\u001b')
         }),
       ),

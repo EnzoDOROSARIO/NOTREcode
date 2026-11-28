@@ -1402,6 +1402,9 @@ importers:
       '@maocode/agent-presets':
         specifier: workspace:*
         version: link:../../plugins/agent-presets
+      '@maocode/agent-runtimes':
+        specifier: workspace:*
+        version: link:../../plugins/agent-runtimes
       '@maocode/ai-accounts':
         specifier: workspace:*
         version: link:../../plugins/ai-accounts
@@ -2071,6 +2074,9 @@ importers:
       '@maocode/runs':
         specifier: workspace:*
         version: link:../runs
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       '@maocode/threads':
         specifier: workspace:*
         version: link:../threads
@@ -2083,15 +2089,39 @@ importers:
 
   plugins/agent-runtimes/test:
     devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(redis@6.3.1)
       '@maocode/agent-runtimes':
         specifier: workspace:*
         version: link:..
       '@maocode/fleet':
         specifier: workspace:*
         version: link:../../fleet
+      '@maocode/inbox':
+        specifier: workspace:*
+        version: link:../../inbox
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
+      '@maocode/notification-routing':
+        specifier: workspace:*
+        version: link:../../notification-routing
+      '@maocode/runs':
+        specifier: workspace:*
+        version: link:../../runs
       '@maocode/runtime':
         specifier: workspace:*
         version: link:../../../packages/runtime
+      '@maocode/storage-sqlite':
+        specifier: workspace:*
+        version: link:../../storage-sqlite
+      '@maocode/threads':
+        specifier: workspace:*
+        version: link:../../threads
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
 
   plugins/ai-accounts:
     dependencies:
@@ -4779,9 +4809,6 @@ importers:
 
   plugins/tools-core:
     dependencies:
-      '@effect/platform-node':
-        specifier: 'catalog:'
-        version: 4.1.5(effect@4.1.5)(redis@6.3.1)
       '@maocode/host':
         specifier: workspace:*
         version: link:../../packages/host

@@ -1,5 +1,4 @@
 import { type Invocation, Kernel, withInvocation } from '@maocode/kernel'
-import { notificationsTerminal } from '@maocode/inbox/contracts'
 import type { TerminalNotification } from '@maocode/inbox/osc'
 import { usageRecord } from '@maocode/observability'
 import { reportHealth } from '@maocode/observability/health'
@@ -23,6 +22,7 @@ import {
   vibeProtocolId,
 } from './contracts.ts'
 import { ExternalThreadHistory } from './history.ts'
+import { publishAgentOsc } from './notification.ts'
 import { runExternalProcess } from './process.ts'
 import { vibeSubscriptionEnvironment } from './protocol-vibe.ts'
 import { runRemoteExternalProcess } from './remote-process.ts'
@@ -205,17 +205,30 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         yield* post(parts)
       })
 
-    const notificationsLoaded = Option.isSome(yield* Effect.option(kernel.operation(notificationsTerminal.id)))
-    /** The CLI asked for attention with a terminal escape: an inbox row for the user, sourced to this agent and thread. */
+    /** Which escape of this turn the next terminal notification is: one key per escape, not per turn. */
+    let escapeIndex = 0
+    /** The CLI asked for attention with a terminal escape: one neutral event for the user, sourced to this agent and thread. */
     const onNotifications = (found: ReadonlyArray<TerminalNotification>) => {
-      const [first, ...rest] = found.map(notification => ({ title: notification.title, body: notification.body }))
-      if (!notificationsLoaded || first === undefined) return Effect.void
-      return kernel.invoke(notificationsTerminal, { source: { kind: 'agent', id: input.agent }, thread: input.threadId, notifications: [first, ...rest] }).pipe(
-        withInvocation(as),
-        Effect.asVoid,
-        Effect.catch(error =>
-          Effect.logWarning('a terminal notification from the external agent was not recorded', { agent: input.agent, error: String(error) }),
-        ),
+      if (found.length === 0) return Effect.void
+      const recipient = input.user.kind === 'human' ? input.user : null
+      if (recipient === null) return Effect.void
+      return Effect.forEach(
+        found,
+        notification =>
+          publishAgentOsc({
+            agent: input.agent,
+            thread: input.threadId,
+            recipient,
+            index: escapeIndex++,
+            title: notification.title,
+            body: notification.body,
+          }).pipe(
+            Effect.provideService(Kernel, kernel),
+            Effect.catch(error =>
+              Effect.logWarning('a terminal notification from the external agent was not recorded', { agent: input.agent, error: String(error) }),
+            ),
+          ),
+        { discard: true },
       )
     }
 
