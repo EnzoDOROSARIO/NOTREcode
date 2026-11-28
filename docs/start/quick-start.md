@@ -42,7 +42,9 @@ alias mao="node $PWD/apps/cli/src/main.ts"
 
 `mao setup` is the guided run: trust this project, adopt a Claude Code, Codex, OpenCode or Copilot login (or add an API
 key), pick the default model, choose what agents may do unasked. Each step can be skipped, the run resumes where it
-stopped, and its last line says what is still missing, if anything.
+stopped, and its last line says what is still missing, if anything. Piped, it prints the one step that blocks and its
+action (`mao --json setup` prints every step as data), and both exit non-zero while anything required is left, so an
+installer can tell.
 
 <!-- doc-run -->
 

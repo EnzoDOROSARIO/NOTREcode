@@ -55,11 +55,16 @@ describe('mao setup: a real first run', () => {
         ] as const
 
         const listed = yield* mao('setup')
-        assert.isTrue(listed.success, listed.output)
-        assert.include(listed.stdout, '◻ ai-accounts/adopt-logins')
+        assert.isFalse(listed.success, 'an incomplete installation exits non-zero, so an installer can tell')
+        assert.strictEqual(listed.exitCode, 1, listed.output)
+        assert.include(listed.stdout, '◻ harness/model-source', 'the first required step still to do')
+        assert.include(listed.stdout, 'next: mao accounts adopt', 'one next action, not the whole list')
+        assert.notInclude(listed.stdout, 'operation: plugins.configure', 'the wall of rows is what --json prints')
         yield* recordOutput({ name: 'setup-first-run', command: 'mao setup', text: listed.output, replace })
 
-        const fresh = JSON.parse((yield* mao('--json', 'setup')).stdout)
+        const freshRun = yield* mao('--json', 'setup')
+        assert.isFalse(freshRun.success, 'the report goes to stdout, the exit code still says incomplete')
+        const fresh = JSON.parse(freshRun.stdout)
         assert.deepInclude(statusOf(fresh.steps), {
           'harness/trust': 'done',
           'harness/serve-web': 'todo',
@@ -90,7 +95,7 @@ describe('mao setup: a real first run', () => {
         assert.isFalse(fresh.complete)
 
         const yes = yield* mao('--json', 'setup', '--yes')
-        assert.isTrue(yes.success, yes.output)
+        assert.isFalse(yes.success, 'the unattended run leaves steps for the owner, so it is not complete either')
         const unattended = JSON.parse(yes.stdout)
         const outcomes = Object.fromEntries(unattended.outcomes.map((each: { step: string; outcome: string }) => [each.step, each.outcome]))
         // Each step the run settles, named one by one instead of compared as a whole map: the twelfth step
@@ -130,6 +135,7 @@ describe('mao setup: a real first run', () => {
         const almostDone = 'setup almost done: connect a model (mao accounts adopt, or mao setup on a terminal); the offline demo answers until then'
         assert.include(text.stdout, almostDone, 'the last line names the one thing left')
         assert.notInclude(text.stdout, 'setup complete')
+        assert.strictEqual(text.exitCode, 1, 'the unattended run exits non-zero while the installation is incomplete')
         yield* recordOutput({ name: 'setup-yes', command: 'mao --json setup --yes', text: yes.output, replace })
 
         const accounts = JSON.parse((yield* mao('--json', 'ops', 'run', 'accounts.list', '{}')).stdout)
@@ -186,7 +192,8 @@ describe('mao setup: a real first run', () => {
         })
         yield* onlyOnPath(bin)
         const ran = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['--json', 'setup', '--yes'] })
-        assert.isTrue(ran.success, ran.output)
+        assert.isFalse(ran.success, 'the run leaves the model for a person, so it is not complete')
+        assert.strictEqual(ran.exitCode, 1, ran.output)
         const unattended = JSON.parse(ran.stdout)
         const outcomes = Object.fromEntries(unattended.outcomes.map((each: { step: string; outcome: string }) => [each.step, each.outcome]))
         // Adopting the logins is still the run's first act: the CLIs answered, they answered signed out.

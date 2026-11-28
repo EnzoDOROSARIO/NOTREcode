@@ -147,10 +147,57 @@ const connectModelLine = 'setup almost done: connect a model (mao accounts adopt
 /** The only required step still todo is `harness/model-source`: nothing answers but the offline demo. */
 const onlyConnectModelLeft = (left: ReadonlyArray<OnboardingStepStatus>) => left.length === 1 && left[0]?.plugin === 'harness' && left[0].id === 'model-source'
 
+/** The required steps still todo: what keeps the installation incomplete, in the order the run walks them. */
+const requiredLeft = (report: OnboardingReport) => report.steps.filter(step => step.status === 'todo' && !step.optional)
+
+/** The one next action of a step, as a command a person or a script can type. */
+const nextAction = (step: OnboardingStepStatus) => step.command ?? step.hint
+
+/**
+ * An incomplete installation is a failure (exit 1), so a script or an installer can tell: the hint names the one next
+ * step, never the list (QA 2026-11-28, M6 / linux 10: `mao setup` piped exited 0 while incomplete).
+ */
+const incomplete = (report: OnboardingReport) =>
+  Effect.gen(function* () {
+    const left = requiredLeft(report)
+    const next = left[0]
+    if (next === undefined) return
+    return yield* Effect.fail(
+      cliErrors.failure(
+        `setup is not complete: ${left.length} required step${left.length === 1 ? '' : 's'} left`,
+        `Do the next one: ${nextAction(next)}. Run \`mao setup\` on a terminal to be walked through them in order, or \`mao --json setup\` for the whole list.`,
+      ),
+    )
+  })
+
+/**
+ * What a pipe prints: the step that blocks, its one action, and how many follow it. The whole list is `--json setup`'s
+ * job, or `mao setup` on a terminal's; a person looking at a pipe came for the next thing to do.
+ */
+const nextStep = (report: OnboardingReport) =>
+  Effect.gen(function* () {
+    const out = yield* Output
+    const left = requiredLeft(report)
+    if (left.length === 0) {
+      const optional = report.steps.filter(step => step.status === 'todo' && step.optional)
+      yield* out.line(
+        optional.length === 0
+          ? 'setup complete'
+          : `setup complete; ${optional.length} optional step${optional.length === 1 ? '' : 's'} left (\`mao setup\` on a terminal offers them)`,
+      )
+      return
+    }
+    const next = left[0]
+    if (next === undefined) return
+    yield* out.line(`${mark(next)} ${keyOf(next)}\t${next.title}`)
+    yield* out.line(`  next: ${nextAction(next)}`)
+    if (left.length > 1) yield* out.line(`  ${left.length - 1} step${left.length === 2 ? '' : 's'} after it, in order`)
+  })
+
 const summarize = (report: OnboardingReport) =>
   Effect.gen(function* () {
     const out = yield* Output
-    const left = report.steps.filter(step => step.status === 'todo' && !step.optional)
+    const left = requiredLeft(report)
     yield* out.line(
       report.complete && left.length === 0
         ? 'setup complete'
@@ -255,8 +302,10 @@ const splitKey = (key: string) => {
 
 /**
  * `mao setup`: on a terminal, the interactive wizard; `--yes`, the unattended run (with `--json`, the outcomes and the
- * final status as data); otherwise (a pipe, `--json`) the steps as data, so a script or another agent sees exactly what
- * is missing and which operation fixes each step. `--skip`/`--unskip` record the user's choice first.
+ * final status as data); otherwise (a pipe) the one step that blocks and its action, so a reader gets the next thing to
+ * do instead of a wall; `--json` alone prints the steps as data, so a script or another agent sees exactly what is
+ * missing and which operation fixes each step. `--skip`/`--unskip` record the user's choice first. An installation that
+ * is still incomplete exits non-zero, in every mode: `--json` writes its report to stdout first.
  */
 export const setup = (options: SetupOptions = { yes: false, skip: [], unskip: [] }) =>
   withCliRuntime(
@@ -280,26 +329,18 @@ export const setup = (options: SetupOptions = { yes: false, skip: [], unskip: []
         if (options.yes) {
           const walked = yield* runUnattended(calls)
           yield* render({ outcomes: walked.outcomes, report: walked.report }, Effect.andThen(listSteps(walked.report), summarize(walked.report)))
+          yield* incomplete(walked.report)
           return walked.report
         }
         const interactive = !settings.json && (yield* stdio.stdinIsTerminal)
-        if (interactive) return yield* runSteps({ calls })
+        if (interactive) {
+          const report = yield* runSteps({ calls })
+          yield* incomplete(report)
+          return report
+        }
         const report = yield* status(calls)
-        yield* render(
-          report,
-          Effect.gen(function* () {
-            yield* listSteps(report)
-            const out = yield* Output
-            const left = report.steps.filter(step => step.status === 'todo' && !step.optional)
-            yield* out.line(
-              report.complete
-                ? 'setup complete'
-                : onlyConnectModelLeft(left)
-                  ? connectModelLine
-                  : 'setup incomplete: run `mao setup` on a terminal for the guided version, or `mao setup --yes`',
-            )
-          }),
-        )
+        yield* render(report, nextStep(report))
+        yield* incomplete(report)
         return report
       }),
     { pluginLoad: 'once', capabilities: ['sessions', 'ai-accounts'] },
