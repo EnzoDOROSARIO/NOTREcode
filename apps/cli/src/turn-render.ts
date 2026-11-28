@@ -5,7 +5,11 @@ import { Output } from './output.ts'
 import { CliSettings } from './settings.ts'
 import type { Decide, Emitted, TurnEvent } from './turn.ts'
 
-/** Human diagnostics for one event (stderr): tool calls, approvals and the run lifecycle. Deltas go to stdout instead. */
+/**
+ * Human diagnostics for one event (stderr): tool calls, approvals and the run lifecycle. Deltas go to stdout instead.
+ * A completed run prints nothing: the command that started it prints `run <id>: completed` itself, and a plain answer
+ * then carries one status line, not two.
+ */
 const diagnosticOf = (event: TurnEvent): string | undefined => {
   switch (event.type) {
     case 'tool_call':
@@ -17,6 +21,7 @@ const diagnosticOf = (event: TurnEvent): string | undefined => {
     case 'compacted':
       return `[compacted: pruned ${event.pruned} tool results]`
     case 'run':
+      if (event.state === 'completed' && event.reason === null) return undefined
       return `[run ${event.state}${event.reason === null ? '' : `: ${event.reason}`}]`
     case 'run_activity':
       return `[run activity ${event.name} ${event.status}]`

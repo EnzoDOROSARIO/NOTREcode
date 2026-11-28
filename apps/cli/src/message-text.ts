@@ -8,7 +8,7 @@ import { formats } from './format.ts'
  * Extension kinds the loop writes as metadata only (`agent.step` carries `{ runId, step, promptThrough }`): the web and
  * the TUI timelines read them and draw nothing, so a transcript line leaves them out too.
  */
-const stampKinds: ReadonlySet<string> = new Set(['agent.step'])
+const stampKinds = new Set(['agent.step'])
 
 /** One part as a terminal line fragment: text verbatim, everything else as a bracketed marker (a stamp prints nothing). */
 const partText = (part: MessagePart): string => {

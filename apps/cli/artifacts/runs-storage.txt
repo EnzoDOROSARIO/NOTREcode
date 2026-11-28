@@ -11,7 +11,6 @@ $ mao runs storage --json   # a fresh home
 
 $ MAOCODE_SCRIPTED_MODEL=turns.json mao -p "hi" --model scripted/default   # one scripted turn
 Recorded.
-[run completed]
 run <run>: completed
 
 $ mao runs storage

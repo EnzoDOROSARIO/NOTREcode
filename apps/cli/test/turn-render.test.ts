@@ -33,7 +33,7 @@ describe('turn rendering', () => {
     }),
   )
 
-  it.live('a resting run still prints: completed, failed and an approval are the user-facing lines', () =>
+  it.live('a failed run and an approval still print; a completed one stays silent, because the command already names it', () =>
     Effect.gen(function* () {
       const stderr = yield* rendered(
         [
@@ -43,7 +43,7 @@ describe('turn rendering', () => {
         ],
         false,
       )
-      assert.include(stderr, '[run completed]')
+      assert.notInclude(stderr, '[run completed]')
       assert.include(stderr, '[approval needed: shell.run: node add.test.js]')
       assert.include(stderr, '[run failed: boom]')
     }),
@@ -82,7 +82,9 @@ describe('mao -p text mode', () => {
         assert.include(quiet.stdout, 'Quiet answer.')
         assert.notInclude(quiet.stderr, '[run activity')
         assert.notInclude(quiet.stderr, '[run queued]')
-        assert.include(quiet.stderr, '[run completed]')
+        // One status line for one answer: `run <id>: completed`, printed by the command, never a second marker beside it.
+        assert.strictEqual(quiet.stderr.match(/completed/gu)?.length, 1, quiet.stderr)
+        assert.include(quiet.stderr, ': completed')
 
         const verbose = yield* runCliIn({
           home: dirs.home,
