@@ -30,6 +30,7 @@ import { maxPending } from './views/attachments.ts'
 import { ThreadList, Message as ThreadListMessage } from './views/thread-list.ts'
 import { Usage } from './views/usage.ts'
 import { Accounts } from './views/accounts.ts'
+import { Harnesses } from './views/harnesses.ts'
 import { Traces } from './views/traces.ts'
 import { budgetIndicator, Budgets } from './views/budgets.ts'
 import { Backlog, boardLauncher, Message as BacklogMessage } from './views/backlog.ts'
@@ -219,6 +220,7 @@ const ShellBase = Bundle.compose({
     Bundle.withChild('theme', Theme),
     Bundle.withChild('profiles', Profiles),
     Bundle.withChild('accounts', Accounts),
+    Bundle.withChild('harnesses', Harnesses),
     // The main area: panels (the thread, usage, traces, plugin kinds) in a layout the user splits, tabs and saves.
     Bundle.withServices<LayoutStore | KernelClient>(),
     Bundle.withChild('panels', placeable(Panels)),
@@ -1303,6 +1305,7 @@ const settingsSectionPanel = (model: Model, h: HtmlBuilder<Message>, value: stri
   if (value === 'budgets') return children.budgets.view(model, h)
   if (value === 'profile') return children.profiles.view(model, h)
   if (value === 'accounts') return children.accounts.view(model, h)
+  if (value === 'harnesses') return children.harnesses.view(model, h)
   const id = value.slice(7)
   // Keyed by the entry: two islands are the same `div` shape, so an unkeyed one is patched in place instead of mounted,
   // and the second section showed the first island (its host element reused, its mount never run).

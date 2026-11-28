@@ -4,7 +4,7 @@ import { buildWeb } from '../src/build.ts'
 import { measureWeb, webBudgets } from '../src/bundle-size.ts'
 
 /** The settings panels whose update and view load with their own chunk (`Bundle.lazy`), not with the page. */
-const lazyBodies = ['plugin-manager-body', 'config-body', 'plugins-body', 'usage-body', 'budgets-body', 'onboarding-body', 'thread-list-body']
+const lazyBodies = ['plugin-manager-body', 'config-body', 'plugins-body', 'usage-body', 'budgets-body', 'onboarding-body', 'thread-list-body', 'harnesses-body']
 
 describe('web bundle budget', () => {
   it.effect(

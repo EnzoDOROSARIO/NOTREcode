@@ -64,6 +64,7 @@ const sections = (): ReadonlyArray<Section> => [
   { value: 'budgets', label: 'Budgets' },
   { value: 'profile', label: 'Profile' },
   { value: 'accounts', label: 'Accounts' },
+  { value: 'harnesses', label: 'Harnesses' },
   ...islands.filter(entry => entry.place === 'settings').map(entry => ({ value: `island:${entry.id}`, label: entry.label })),
   ...orderContributions(registry.slotItems('settings.sections')).ordered.map(item => ({ value: `plugin:${item.id}`, label: item.title ?? item.id })),
 ]

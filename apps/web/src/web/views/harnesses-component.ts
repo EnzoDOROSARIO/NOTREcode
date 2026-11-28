@@ -1,0 +1,355 @@
+import { Command, Component, UiSchema } from '@effect/ui'
+import { Html } from '@effect/ui/html'
+import { Button } from '@effect/ui-kit'
+import {
+  type HarnessUpdatePlan,
+  type HarnessUpdateReport,
+  type HarnessUpdateTarget,
+  harnessUpdate,
+  harnessUpdatePlan,
+  providerLabels,
+  VersionProvider,
+} from '@maocode/ai-accounts/harness'
+import { Context, Effect, Schema } from 'effect'
+import { inlineError, settingsPanel } from '../design/common.ts'
+import { css } from '../design/css.ts'
+import { describeError } from '../errors.ts'
+import { KernelClient } from '../kernel-client.ts'
+import { buttonClasses } from '../ui/button-classes.ts'
+
+/**
+ * Settings › Harnesses as an Effect UI component: one row per harness CLI on this machine — installed, latest, who
+ * installs it — with "Update all" (one plan, one confirmation) and a per-row update. It reads and writes only through
+ * `harness.*`, so a Nix- or manually-installed CLI keeps its row and the step a person runs, never a button maocode
+ * cannot honour, and nothing is updated by opening the view.
+ */
+
+const stateLabels = {
+  ready: 'update available',
+  current: 'up to date',
+  manual: 'manual',
+  missing: 'not installed',
+} satisfies Record<HarnessUpdateTarget['state'], string>
+
+/**
+ * What the panel says above the rows. "Everything is current" is only true when every row is; a machine whose CLIs are
+ * installed by something maocode does not drive gets the counts instead, so no row's step looks like an up-to-date CLI.
+ */
+const summaryOf = (plan: HarnessUpdatePlan) => {
+  const { ready, current, manual, missing } = plan.summary
+  if (ready > 0) return `${ready} CLI${ready === 1 ? '' : 's'} can be updated now.`
+  if (current === plan.targets.length) return 'Every CLI this installation can update is current.'
+  const parts = [
+    current > 0 ? `${current} up to date` : '',
+    // `manual` covers both "another installer owns it" and "no release is known yet": the chip says which, the row's
+    // hint names the step, so the summary repeats the chip rather than guessing at a reason.
+    manual > 0 ? `${manual} manual` : '',
+    missing > 0 ? `${missing} not installed` : '',
+  ].filter(part => part !== '')
+  return parts.length === 0 ? 'No harness CLI is installed on this machine.' : `Nothing to update: ${parts.join(', ')}.`
+}
+
+const styles = {
+  head: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap' }),
+  actions: css.class({ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center' }),
+  rows: css.class({ display: 'flex', flexDirection: 'column', gap: 2, margin: 0, padding: 0, listStyle: 'none' }),
+  row: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+    paddingBlock: 1.5,
+    paddingInline: 2,
+    phone: { paddingInline: 1.5 },
+  }),
+  rowHead: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap' }),
+  name: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0, fontSize: 'md' }),
+  path: css.class({ color: 'fg-muted', fontSize: 'xs', overflowWrap: 'anywhere' }),
+  facts: css.class({ display: 'flex', gap: 1.5, flexWrap: 'wrap', color: 'fg-muted', fontSize: 'xs' }),
+  chip: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    height: '26px',
+    paddingInline: 1,
+    borderRadius: 'full',
+    fontSize: 'xs',
+    fontWeight: 'medium',
+    backgroundColor: 'bg-muted',
+    color: 'fg-muted',
+    '&[data-state="ready"]': { backgroundColor: 'warning-subtle', color: 'warning-ink' },
+    '&[data-state="current"]': { backgroundColor: 'success-subtle', color: 'success-ink' },
+  }),
+  hint: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
+  argv: css.class({
+    margin: 0,
+    paddingBlock: 1,
+    paddingInline: 1.5,
+    borderRadius: 'md',
+    backgroundColor: 'bg-muted',
+    fontFamily: 'mono',
+    fontSize: 'sm',
+    overflowWrap: 'anywhere',
+    whiteSpace: 'pre-wrap',
+  }),
+  confirm: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border-strong',
+    borderRadius: 'lg',
+    paddingBlock: 1.5,
+    paddingInline: 2,
+    backgroundColor: 'bg-raised',
+  }),
+  notice: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', whiteSpace: 'pre-wrap' }),
+}
+
+const HarnessesModel = Schema.Struct({
+  /** The current plan: what every row is, and the planId an update runs. Absent until the first read answers. */
+  plan: Schema.NullOr(harnessUpdatePlan.output),
+  /** Whose update waits for its confirmation: `''` none, `*` every ready row, else one provider. */
+  confirming: Schema.String,
+  /** The last report, one line per CLI: what an update did, so the person sees it without reopening a log. */
+  done: Schema.String,
+  busy: Schema.Boolean,
+  error: Schema.String,
+})
+
+export const HarnessesMessage = UiSchema.TaggedEnum({
+  Loaded: { plan: harnessUpdatePlan.output },
+  /** An update finished: the report, and the plan as it stands afterwards. */
+  Updated: { report: harnessUpdate.output, plan: harnessUpdatePlan.output },
+  ClickedCheck: {},
+  ClickedUpdate: { provider: Schema.String },
+  ClickedUpdateAll: {},
+  ClickedConfirm: {},
+  ClickedCancel: {},
+  Failed: { message: Schema.String },
+})
+type HarnessesMessage = typeof HarnessesMessage.Type
+
+/** A write finished: the first-run checklist and the inbox read the same operations, so they re-check on it. */
+export const HarnessesEvents = UiSchema.TaggedEnum({ Changed: {} })
+
+const failed = (error: unknown) => Effect.succeed(HarnessesMessage.Failed({ message: describeError(error) }))
+
+type Kernel = Context.Service.Shape<typeof KernelClient>
+
+/** Every row's state and the planId to approve: one read, no install. */
+const readPlan = (client: Kernel, options: { readonly refresh: boolean }) =>
+  client.invoke(harnessUpdatePlan, options.refresh ? { refresh: true } : {}).pipe(
+    Effect.map(plan => HarnessesMessage.Loaded({ plan })),
+    Effect.catch(error => failed(error)),
+  )
+
+const outcomeLine = (report: HarnessUpdateReport) =>
+  report.outcomes
+    .map(outcome => {
+      const versions = `${outcome.fromVersion ?? 'an unread version'} → ${outcome.verifiedVersion ?? outcome.targetVersion ?? 'the target version'}`
+      return `${providerLabels[outcome.provider]}: ${outcome.state === 'updated' ? `updated ${versions}` : `${outcome.state} (${outcome.message})`}`
+    })
+    .join('\n')
+
+export class LoadHarnesses extends Command.Service<LoadHarnesses>()('harnesses/LoadHarnesses', {
+  args: { refresh: Schema.Boolean },
+  success: HarnessesMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ refresh }: { readonly refresh: boolean }) => readPlan(client, { refresh })
+    }),
+  )
+}
+
+/** One confirmation, then one update: the planId the panel printed, the rows the person approved, `confirm: true`. */
+export class RunUpdate extends Command.Service<RunUpdate>()('harnesses/RunUpdate', {
+  args: { planId: Schema.String, providers: Schema.NullOr(Schema.Array(VersionProvider)) },
+  success: HarnessesMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ planId, providers }: { readonly planId: string; readonly providers: ReadonlyArray<typeof VersionProvider.Type> | null }) =>
+        Effect.gen(function* () {
+          // `null` is every ready row the plan printed: the one confirmation of "Update all".
+          const report = yield* client.invoke(
+            harnessUpdate,
+            providers === null ? { planId, confirm: true as const } : { planId, confirm: true as const, providers },
+          )
+          // An update that landed changed what the rows are: read the plan again before drawing them.
+          const plan = yield* client.invoke(harnessUpdatePlan, {})
+          yield* Effect.logDebug(`harness update: ${outcomeLine(report)}`)
+          return HarnessesMessage.Updated({ report, plan })
+        }).pipe(Effect.catch(error => failed(error)))
+    }),
+  )
+}
+
+const HarnessesDef = Html.component({
+  name: 'Harnesses',
+  props: Schema.Struct({ scope: Schema.optionalKey(Schema.String) }),
+  model: HarnessesModel,
+  message: HarnessesMessage,
+  events: HarnessesEvents,
+})
+
+type H = Html.Tags<HarnessesMessage>
+
+/** The rows a confirmation names: the ready ones, or the one pressed. */
+const confirmedTargets = (plan: HarnessUpdatePlan, confirming: string) =>
+  plan.targets.filter(target => target.state === 'ready' && (confirming === '*' || target.provider === confirming))
+
+const confirmBlock = (h: H, model: typeof HarnessesModel.Type, plan: HarnessUpdatePlan) => {
+  const targets = confirmedTargets(plan, model.confirming)
+  if (targets.length === 0) return null
+  return h.div
+    .attr('id', 'harnesses-confirm')
+    .class(styles.confirm)
+    .children(
+      h.p
+        .class(styles.hint)
+        .children(
+          targets.length === 1
+            ? `Update ${providerLabels[targets[0]?.provider ?? 'claude']}? This runs one installer on this machine.`
+            : `Update ${targets.length} CLIs? This runs one installer per CLI, one at a time.`,
+        ),
+      ...targets.map(target =>
+        h.div
+          .class(styles.facts)
+          .children(
+            h.pre.class(styles.argv).children(target.argv.join(' ')),
+            h.span.class(styles.hint).children(target.effects),
+            h.span.class(styles.hint).children(target.rollback),
+          ),
+      ),
+      h.div.class(styles.actions).children(
+        Button(h, { props: { type: 'button', disabled: model.busy }, onPress: HarnessesMessage.ClickedConfirm() })
+          .attr('id', 'harnesses-confirm-yes')
+          .class(buttonClasses.primarySm)
+          .children(targets.length === 1 ? 'Update this CLI' : `Update ${targets.length} CLIs`),
+        Button(h, { props: { type: 'button', disabled: model.busy }, onPress: HarnessesMessage.ClickedCancel() })
+          .attr('id', 'harnesses-confirm-no')
+          .class(buttonClasses.secondarySm)
+          .children('Cancel'),
+      ),
+    )
+}
+
+export const HarnessesNoDeps = HarnessesDef.make({
+  init: $ => $.set({ plan: null, confirming: '', done: '', busy: false, error: '' }).run(LoadHarnesses.make({ refresh: false })),
+  update: {
+    Loaded: ($, { plan }) => $.evolve({ plan, busy: false, confirming: '', error: '' }),
+    Updated: ($, { report, plan }) => $.evolve({ plan, busy: false, confirming: '', done: outcomeLine(report), error: '' }).emit(HarnessesEvents.Changed()),
+    ClickedCheck: $ => $.evolve({ busy: true, confirming: '', done: '', error: '' }).run(LoadHarnesses.make({ refresh: true })),
+    ClickedUpdate: ($, { provider }) => $.evolve({ confirming: provider, done: '', error: '' }),
+    // "Update all" asks first, then confirms: one plan, one confirmation, every ready row it printed.
+    ClickedUpdateAll: $ =>
+      $.model.confirming === '*' && $.model.plan !== null
+        ? $.evolve({ busy: true }).run(RunUpdate.make({ planId: $.model.plan.planId, providers: null }))
+        : $.evolve({ confirming: '*', done: '', error: '' }),
+    // The confirmation the person just read: that row, or every ready row when the plan lists several.
+    ClickedConfirm: $ => {
+      const plan = $.model.plan
+      if (plan === null) return $.evolve({ error: 'Preview the update first: reopen Settings › Harnesses.' })
+      const targets = confirmedTargets(plan, $.model.confirming)
+      if (targets.length === 0) return $.evolve({ confirming: '', error: '' })
+      return $.evolve({ busy: true }).run(
+        RunUpdate.make({ planId: plan.planId, providers: $.model.confirming === '*' ? null : targets.map(target => target.provider) }),
+      )
+    },
+    ClickedCancel: $ => $.evolve({ confirming: '', error: '' }),
+    Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
+  },
+  view: (h, model) => {
+    const scope = h.props.scope ?? 'harnesses'
+    const id = (name: string) => `${scope}-${name}`
+    const plan = model.plan
+    const ready = plan?.targets.filter(target => target.state === 'ready') ?? []
+    const row = (target: HarnessUpdateTarget) => {
+      const state = stateLabels[target.state]
+      const url = target.resolvedPath ?? target.executable
+      return h.li
+        .attr('data-provider', target.provider)
+        .attr('data-state', target.state)
+        .class(styles.row)
+        .children(
+          h.div.class(styles.rowHead).children(
+            h.div.class(styles.name).children(h.span.children(providerLabels[target.provider]), h.span.class(styles.path).children(url)),
+            h.span
+              .attr('id', id(`state-${target.provider}`))
+              .attr('data-state', target.state)
+              .class(styles.chip)
+              .children(state),
+          ),
+          h.div
+            .class(styles.facts)
+            .children(
+              h.span.attr('id', id(`installed-${target.provider}`)).children(`installed ${target.fromVersion ?? '—'}`),
+              h.span.attr('id', id(`latest-${target.provider}`)).children(`latest ${target.targetVersion ?? '—'}`),
+              h.span.attr('id', id(`owner-${target.provider}`)).children(`owner ${target.installOwner}`),
+            ),
+          // A row maocode cannot drive explains itself: the step a person runs, never a button that cannot honour it.
+          target.state === 'ready'
+            ? h.div.class(styles.actions).children(
+                Button(h, { props: { type: 'button', disabled: model.busy }, onPress: HarnessesMessage.ClickedUpdate({ provider: target.provider }) })
+                  .attr('id', id(`update-${target.provider}`))
+                  .class(buttonClasses.secondarySm)
+                  .children('Update'),
+                h.span.class(styles.hint).children(target.effects),
+              )
+            : h.p
+                .attr('id', id(`hint-${target.provider}`))
+                .class(styles.hint)
+                .children(target.hint),
+          model.confirming === target.provider && plan !== null ? confirmBlock(h, model, plan) : null,
+        )
+    }
+    return h.section
+      .attr('id', scope)
+      .class(settingsPanel)
+      .children(
+        h.div.class(styles.head).children(
+          h.p
+            .attr('id', id('summary'))
+            .class(styles.hint)
+            .children(plan === null ? 'Reading the CLI versions on this machine…' : summaryOf(plan)),
+          h.div.class(styles.actions).children(
+            Button(h, { props: { type: 'button', disabled: model.busy }, onPress: HarnessesMessage.ClickedCheck() })
+              .attr('id', id('check'))
+              .class(buttonClasses.secondarySm)
+              .children('Check for updates'),
+            ready.length === 0
+              ? null
+              : Button(h, { props: { type: 'button', disabled: model.busy }, onPress: HarnessesMessage.ClickedUpdateAll() })
+                  .attr('id', id('update-all'))
+                  .class(buttonClasses.primarySm)
+                  .children(model.confirming === '*' ? `Confirm ${ready.length}` : 'Update all'),
+          ),
+        ),
+        plan === null
+          ? null
+          : h.ul
+              .attr('id', id('rows'))
+              .class(styles.rows)
+              .children(...plan.targets.map(row)),
+        model.confirming === '*' && plan !== null ? confirmBlock(h, model, plan) : null,
+        model.done === '' ? null : h.pre.attr('id', id('done')).class(styles.notice).children(model.done),
+        model.error === ''
+          ? h.p.attr('id', id('error'))
+          : h.p
+              .attrs({ id: id('error'), role: 'alert' })
+              .class(inlineError)
+              .children(model.error),
+      )
+  },
+})
+
+/** Harnesses on Effect UI: its Commands read and write through the page's connection, provided by the island. */
+export const Harnesses = HarnessesNoDeps.pipe(Component.provide([LoadHarnesses.layer, RunUpdate.layer]))
