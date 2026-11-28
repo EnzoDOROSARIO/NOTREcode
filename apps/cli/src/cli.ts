@@ -1,5 +1,5 @@
 import { Argument, CliConfig, CliError, CliOutput, Command, Flag, GlobalFlag } from 'effect/cli'
-import { Cause, Config, ConfigProvider, Effect, Layer, Logger, Option, References, Stdio } from 'effect'
+import { Cause, Config, ConfigProvider, Effect, FileSystem, Layer, Logger, Option, Path, References, Stdio } from 'effect'
 import { commandEntry, commandGroups, describeCommand, visibleCommands } from './command-table.ts'
 import { contributedRoots } from './contributed-index.ts'
 import { contributedTree } from './contributed.ts'
@@ -11,7 +11,7 @@ import { remoteFlags, targetOf } from './remote-flags.ts'
 import type { CliRequirements } from './runtime.ts'
 import { Output } from './output.ts'
 import { CliSettings, leadingOptions, type SettingsEnvironment, settingsFromArgs } from './settings.ts'
-import { versionLabel } from './version.ts'
+import { version, versionLabel } from './version.ts'
 
 /**
  * Every command imports its implementation on demand, so a command never pays for the others' modules.
@@ -2537,19 +2537,31 @@ const globalFlagSuggestion = (error: CliError.ShowHelp): string | undefined => {
 }
 
 /** effect/cli's parse errors become the same `CliFailure` every other error is: one renderer, exit 2. */
+/**
+ * The parser spells a missing word its own way (`Missing required argument: thread`); the generated commands say
+ * `mao threads show needs <thread>`. One shape for one mistake: read the parser's word back into that spelling, so both
+ * channels of the same command answer alike (QA 2026-11-28, 17).
+ */
+const missingSpelling = (message: string): string | undefined => {
+  const argument = /^Missing required argument: (.+)$/u.exec(message)
+  if (argument?.[1] !== undefined) return `<${argument[1]}>`
+  const option = /^Missing required option: (.+)$/u.exec(message)
+  return option?.[1] === undefined ? undefined : `--${option[1].replace(/^--/u, '')}`
+}
+
 const fromParseError = (error: CliError.ShowHelp) =>
   Effect.gen(function* () {
     const formatter = yield* CliOutput.Formatter
     const [first] = error.errors
     const path = error.commandPath.join(' ')
-    const message = error.errors
-      .map(each =>
-        formatter
-          .formatCliError(each)
-          .replace(/^\s*(?:error:\s*)?/iu, '')
-          .trim(),
-      )
-      .join('; ')
+    const formatted = error.errors.map(each =>
+      formatter
+        .formatCliError(each)
+        .replace(/^\s*(?:error:\s*)?/iu, '')
+        .trim(),
+    )
+    const spelled = formatted.map(missingSpelling)
+    const message = spelled.length > 0 && spelled.every(each => each !== undefined) ? `${path} needs ${spelled.join(', ')}` : formatted.join('; ')
     const suggestion = globalFlagSuggestion(error)
     const hint = `Run \`${path} --help\` for its arguments and flags; \`mao guide commands\` lists every command.`
     return cliErrors.failure(
@@ -2642,7 +2654,7 @@ const refuseMistypedCommand = <Known extends GeneratedCommandsKnown, R>(options:
   readonly args: ReadonlyArray<string>
   /** Read only when the words are not all hand-written, so a known command never pays for the manifest. */
   readonly generated: Effect.Effect<Known, never, R>
-}): Effect.Effect<Known | undefined, CliFailure, R> =>
+}): Effect.Effect<Known | undefined, CliFailure, R | FileSystem.FileSystem | Path.Path> =>
   Effect.gen(function* () {
     const words = typedCommandWords(options.args)
     if (words === undefined || words.length === 0) return
@@ -2682,7 +2694,9 @@ const refuseMistypedCommand = <Known extends GeneratedCommandsKnown, R>(options:
     if (plugin !== 'absent')
       return yield* Effect.fail(
         cliErrors.failure(
-          plugin === 'disabled' ? `the ${word} plugin is disabled, so mao ${word} is not a command` : `the ${word} plugin is installed, but its commands are not loaded`,
+          plugin === 'disabled'
+            ? `the ${word} plugin is disabled, so mao ${word} is not a command`
+            : `the ${word} plugin is installed, but its commands are not loaded`,
           plugin === 'disabled'
             ? `Enable it: mao plugins enable ${word}. If it will not load, mao plugins history says what its file did, and mao plugins update ${word} reinstalls it.`
             : `mao plugins history says what its file did; fix that file, or reinstall it with mao plugins update ${word}.`,

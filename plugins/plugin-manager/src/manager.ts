@@ -980,9 +980,11 @@ export const makeManager = (options: ManagerOptions) =>
         if (known === undefined || (lock.plugins[input.id] === undefined && collected.config.plugins.installed[input.id] === undefined))
           return yield* new PluginNotFound({
             id: input.id,
-            message: `${input.id} is not an installed plugin`,
+            // A built-in answers with what it is and what to do instead: `tracing is not an installed plugin` beside a hint
+            // about built-ins read like two different refusals (QA 2026-11-28, 17).
+            message: builtinIds.has(input.id) ? `${input.id} is a built-in plugin, so it cannot be removed` : `${input.id} is not an installed plugin`,
             hint: builtinIds.has(input.id)
-              ? `Built-ins cannot be removed; disable it: mao plugins disable ${input.id}.`
+              ? `Disable it instead: mao plugins disable ${input.id}; \`mao plugins list\` shows it as a builtin.`
               : '`mao plugins list` shows the installed plugins.',
           })
         const dependents = collected.known.filter(other => other.configured && requiredPlugins(other.manifest).some(each => each.id === input.id))
