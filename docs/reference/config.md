@@ -88,7 +88,7 @@ Claude Code, Codex, OpenCode, Copilot and Vibe as agents: turns run through thei
 
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
-| `agent-runtimes.config` | object |  | installation, project | live |  | The agent-runtimes plugin's configuration. |
+| `agent-runtimes.auth` | "cli" \| "oidc" |  | installation, project | live |  | Vibe authentication: cli (default) uses the CLI login; oidc bills the subscription OIDC login. |
 | `agent-runtimes.enabled` | boolean | `false` | installation, project | live |  | Load the agent-runtimes plugin. Claude Code, Codex, OpenCode, Copilot and Vibe as agents: turns run through their official CLIs, on the accounts ai-accounts selects. |
 
 ## ai-accounts

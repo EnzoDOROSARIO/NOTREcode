@@ -427,21 +427,27 @@ const aiAccountsEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
  * through them spends the user's subscription, and a project may load its own runtime for the same agent id from a
  * plugin file. Setup turns it on once a signed-in subscription needs it (ai-accounts' `agent-runtimes` step).
  */
+const AgentRuntimesConfig = Schema.Struct({
+  auth: Schema.optionalKey(Schema.Literals(['cli', 'oidc'])).annotate({
+    description: 'Vibe authentication: cli (default) uses the CLI login; oidc bills the subscription OIDC login.',
+  }),
+})
+
 const agentRuntimesEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
   builtin({
     id: 'agent-runtimes',
     description: 'Claude Code, Codex, OpenCode, Copilot and Vibe as agents: turns run through their official CLIs, on the accounts ai-accounts selects.',
     enabledByDefault: false,
-    config: NoConfig,
+    config: AgentRuntimesConfig,
     manifest: { name: 'Agent runtimes', requires: { plugins: ['agent-loop', 'runs'] }, capabilities: { permissions: ['process'] } },
-    load: async () => {
+    load: async config => {
       const { claudeCodeRuntime, codexRuntime, copilotRuntime, opencodeRuntime, vibeRuntime } = await import('@maocode/agent-runtimes')
       return [
         withSetupServices<never, PlatformServices>(claudeCodeRuntime(), options.platform),
         withSetupServices<never, PlatformServices>(codexRuntime(), options.platform),
         withSetupServices<never, PlatformServices>(copilotRuntime(), options.platform),
         withSetupServices<never, PlatformServices>(opencodeRuntime(), options.platform),
-        withSetupServices<never, PlatformServices>(vibeRuntime(), options.platform),
+        withSetupServices<never, PlatformServices>(vibeRuntime({ auth: config.auth ?? 'cli' }), options.platform),
       ]
     },
   })

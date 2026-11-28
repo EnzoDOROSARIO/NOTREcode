@@ -64,8 +64,8 @@ describe('accounts.detect and accounts.adopt', () => {
         const opencode = yield* kernel.invoke(accountsLogin, { account: 'opencode-default' })
         assert.deepStrictEqual(opencode.environment, {})
         const vibe = yield* kernel.invoke(accountsLogin, { account: 'vibe-default' })
-        assert.deepStrictEqual(vibe.environment, { VIBE_HOME: `${home}/.vibe`, VIBE_CLI_OIDC_ENABLED: '1' })
-        assert.include(vibe.shell, '-u MISTRAL_API_KEY')
+        assert.deepStrictEqual(vibe.environment, { VIBE_HOME: `${home}/.vibe` })
+        assert.notInclude(vibe.shell, '-u MISTRAL_API_KEY')
         assert.include(vibe.shell, '--setup')
         // A private profile still moves the home.
         const owned = yield* kernel.invoke(accountsAdd, { kind: 'claude' })

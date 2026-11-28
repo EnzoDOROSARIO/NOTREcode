@@ -89,16 +89,34 @@ const withVibe = (
   mode: RuntimeMode,
   use: (dirs: Scratch) => Effect.Effect<void, unknown, Kernel | NodeServices.NodeServices>,
   options: {
+    readonly auth?: 'cli' | 'oidc'
     readonly account?: (dirs: Scratch) => ReadonlyArray<ReturnType<typeof accountIn>>
     readonly plugins?: ReadonlyArray<Plugin<RuntimeServices>>
   } = {},
 ) =>
   Effect.gen(function* () {
     const dirs = yield* scratch
-    yield* session({ ...dirs, mode, plugins: [...(options.plugins ?? []), ...(options.account?.(dirs) ?? [])] }, use(dirs))
+    yield* session({ ...dirs, mode, vibeAuth: options.auth ?? 'cli', plugins: [...(options.plugins ?? []), ...(options.account?.(dirs) ?? [])] }, use(dirs))
   })
 
 describe.concurrent('vibe -p --output streaming', () => {
+  live(
+    'oidc mode forces subscription authentication for the fake CLI',
+    () =>
+      withVibe(
+        'vibe',
+        () =>
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* threadWith('hello')
+            yield* kernel.invoke(agentRun, { threadId, agent: 'vibe', wait: true })
+            assert.include(textOf(yield* messagesOf(threadId)), 'oidc:true inheritedMistralKey:false')
+          }),
+        { auth: 'oidc', account: dirs => [accountIn(`${dirs.home}/vibe-alex`)] },
+      ),
+    30_000,
+  )
+
   live(
     'publishes tool progress to the live agent event stream',
     () =>
@@ -147,7 +165,7 @@ describe.concurrent('vibe -p --output streaming', () => {
             assert.include(text, `pwd:${dirs.workspace}`)
             // The account's `VIBE_HOME`, not the server's own login.
             assert.include(text, `profile:${dirs.home}/vibe-alex`)
-            assert.include(text, 'oidc:true inheritedMistralKey:false output:streaming export:true')
+            assert.include(text, 'oidc:false inheritedMistralKey:true output:streaming export:true')
             // The default approval mode asks, so Vibe never gets its blanket tool approval.
             assert.include(text, 'autoApprove:false')
             assert.include(text, 'done')

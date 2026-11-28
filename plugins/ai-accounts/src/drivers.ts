@@ -1,4 +1,3 @@
-import { vibeSubscriptionEnvironment } from '@maocode/agent-runtimes'
 import { Option, Schema } from 'effect'
 import type { AccountKind, AuthState, ExtraUsage, QuotaWindow } from './contracts.ts'
 
@@ -496,7 +495,6 @@ const vibeDriver: Driver = {
   binary: 'vibe',
   environment: profileDir => ({
     VIBE_HOME: profileDir,
-    ...vibeSubscriptionEnvironment,
   }),
   status: null,
   statusUnknown: 'Mistral Vibe has no non-interactive status command; run accounts.login (vibe --setup) once, then /whoami in vibe shows the account.',

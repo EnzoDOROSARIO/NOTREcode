@@ -81,6 +81,7 @@ export interface SessionOptions {
   readonly fakeOpencode: string
   readonly fakeVibe: string
   readonly mode: RuntimeMode
+  readonly vibeAuth?: 'cli' | 'oidc'
   /** Extra plugins next to the runtimes (an account router, …). */
   readonly plugins?: ReadonlyArray<Plugin<RuntimeServices>>
 }
@@ -113,7 +114,7 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
   }
   if (options.mode === 'vibe' || options.mode === 'vibe-hang') {
     const vibe = { binary: process.execPath, args: [options.fakeVibe, ...(options.mode === 'vibe-hang' ? ['--fake-hang'] : [])] }
-    runtimes.push(withSpawner(vibeRuntime(vibe), NodeServices.layer))
+    runtimes.push(withSpawner(vibeRuntime({ ...vibe, auth: options.vibeAuth ?? 'cli' }), NodeServices.layer))
   }
   const runtime = local({
     project: null,

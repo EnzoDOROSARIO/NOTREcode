@@ -22,7 +22,7 @@ describe('profile environment', () => {
       XDG_CACHE_HOME: '/p/c/cache',
     })
     assert.deepStrictEqual(profileEnvironment('copilot', '/p/d'), { COPILOT_HOME: '/p/d', COPILOT_GITHUB_TOKEN: null, GH_TOKEN: null, GITHUB_TOKEN: null })
-    assert.deepStrictEqual(profileEnvironment('vibe', '/p/e'), { VIBE_HOME: '/p/e', MISTRAL_API_KEY: null, VIBE_CLI_OIDC_ENABLED: '1' })
+    assert.deepStrictEqual(profileEnvironment('vibe', '/p/e'), { VIBE_HOME: '/p/e' })
   })
 
   it('renders one copyable shell line that unsets credentials and quotes paths', () => {

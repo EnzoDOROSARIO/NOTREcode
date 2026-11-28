@@ -70,6 +70,7 @@ export interface TurnDeps {
   readonly model: string | undefined
   /** Accounts tried per turn when the account plugin reports a refused one (quota, sign-in). */
   readonly accountAttempts: number
+  readonly auth: 'cli' | 'oidc'
   readonly publish: (event: AgentEvent) => Effect.Effect<void>
   readonly register: (runId: string, kill: Effect.Effect<void>) => void
   readonly unregister: (runId: string) => void
@@ -305,7 +306,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               binary: deps.binary,
               extraArgs: deps.args,
               cwd: root.root,
-              environment: deps.protocol.id === vibeProtocolId ? { ...leased.environment, ...vibeSubscriptionEnvironment } : leased.environment,
+              environment:
+                deps.protocol.id === vibeProtocolId && deps.auth === 'oidc' ? { ...leased.environment, ...vibeSubscriptionEnvironment } : leased.environment,
               protocol: deps.protocol,
               prompt,
               sessionId: resumable,

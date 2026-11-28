@@ -118,6 +118,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition) =>
         protocol,
         model: definition.model,
         accountAttempts: definition.accountAttempts ?? 3,
+        auth: definition.auth ?? 'cli',
         publish: event => bus.publish(agentEventsTopic, event),
         spawner,
         fileSystem,

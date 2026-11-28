@@ -67,6 +67,8 @@ Options (all optional): `binary` (default `claude`/`codex` on PATH), `args` (ext
 `model` (usage label when the CLI reports none, shown by `agents.list`), `resume` (default true; false always starts a new
 CLI session).
 
+Vibe's `auth` option defaults to `cli`, which preserves the CLI's existing login and environment; an API key may consume API credit. Set `agent-runtimes.auth` to `oidc` (or `vibeRuntime({ auth: 'oidc' })`) to force the subscription's OIDC login for turns. Sign in first with `VIBE_CLI_OIDC_ENABLED=1 vibe --setup` and choose browser sign-in.
+
 ## How one turn works
 
 1. `agent.run` resolves the agent's id, joins an active `agent.external.<id>` run for that agent and thread, or claims one

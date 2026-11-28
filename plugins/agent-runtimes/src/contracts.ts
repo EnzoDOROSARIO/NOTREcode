@@ -45,6 +45,9 @@ export const ExternalRuntimeOptions = Schema.Struct({
    * produced anything. Defaults to 3.
    */
   accountAttempts: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+  auth: Schema.optionalKey(Schema.Literals(['cli', 'oidc'])).annotate({
+    description: 'Vibe authentication: cli (default) uses the CLI login; oidc bills the subscription OIDC login.',
+  }),
 })
 export type ExternalRuntimeOptions = typeof ExternalRuntimeOptions.Type
 
