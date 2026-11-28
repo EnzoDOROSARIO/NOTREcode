@@ -228,10 +228,10 @@ describe.concurrent('per-turn checkpoints and rewind (multi-repo workspace)', ()
       yield* initRepoAt(path.join(project, 'api'))
       yield* initRepoAt(path.join(project, 'web'))
       yield* initGitRepoAt(path.join(project, 'cli'))
-      return { project, fs, path }
+      return { root, project, fs, path }
     }).pipe(
       Effect.provide(NodeServices.layer),
-      Effect.flatMap(({ project, fs, path }) =>
+      Effect.flatMap(({ root, project, fs, path }) =>
         Effect.gen(function* () {
           const kernel = yield* makeKernel([
             runsPlugin(),
@@ -242,7 +242,7 @@ describe.concurrent('per-turn checkpoints and rewind (multi-repo workspace)', ()
             checkpointsPlugin(options),
           ])
           return yield* use({ project, kernel, fs, path })
-        }).pipe(Effect.provide(servicesAt(project))),
+        }).pipe(Effect.provide(servicesAt(project)), Effect.ensuring(fs.remove(root, { recursive: true, force: true }).pipe(Effect.ignore))),
       ),
     )
 

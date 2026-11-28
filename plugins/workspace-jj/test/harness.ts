@@ -88,6 +88,7 @@ export const initRepo = Effect.gen(function* () {
   const command = yield* executable('jj')
   const jj = yield* makeJj({ command, environment: jjEnvironment })
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-repo-' })
+  yield* Effect.addFinalizer(() => fs.remove(`${root}-threads`, { recursive: true, force: true }).pipe(Effect.ignore))
   yield* jj.text(['git', 'init'], { cwd: root })
   yield* fs.writeFileString(path.join(root, 'README.md'), 'base\n')
   yield* jj.text(['describe', '-m', 'base'], { cwd: root })
