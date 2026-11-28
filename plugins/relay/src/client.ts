@@ -512,7 +512,6 @@ export interface RelaySocketOptions {
  */
 export const RelaySocket = {
   url: transportUrlOf,
-  make: (credentials: DeviceCredentials, underlying: Socket.WebSocketConstructor['Service'], options: RelaySocketOptions = {}) =>
-    relayWebSocketConstructor({ credentials, underlying, carriers: options.carriers, headStarts: options.headStarts }),
+  make: relayWebSocketConstructor,
   layer: (credentials: DeviceCredentials, options: RelaySocketOptions = {}) => layerRelayWebSocket(credentials, options),
 }

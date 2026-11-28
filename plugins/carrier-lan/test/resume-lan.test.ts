@@ -131,8 +131,10 @@ describe('a resumed thread over the LAN carrier', () => {
 
         // The resume a device-side socket makes, on the reach its own credentials carry.
         const credentials = { ...paired }
+        const underlying = yield* Socket.WebSocketConstructor
+        const socket = RelaySocket.make({ credentials, underlying, carriers: [lanDirectCarrier(dialer)], headStarts: lanFirst })
         const resumed = yield* connect(RelaySocket.url(credentials), { token: credentials.token }).pipe(
-          Effect.provide(RelaySocket.layer(credentials, { carriers: [lanDirectCarrier(dialer)], headStarts: lanFirst })),
+          Effect.provideService(Socket.WebSocketConstructor, socket),
         )
         assert.deepStrictEqual((yield* resumed.invoke(threadsList, {})).threads, [], 'the resumed thread answers over the carrier')
         assert.strictEqual(yield* pathOf(serving, deviceId), 'lan', 'the installation serves that resume over the LAN')
