@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Result, Schema, type Scope } from 'effect'
 import { Base64 } from 'effect/encoding'
-import { recordOutput, runCliIn, type Scratch, scratch } from './harness.ts'
+import { recordOutput, runCliIn, type Scratch, scratch, withScript } from './harness.ts'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
@@ -37,9 +37,8 @@ const prepare = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   yield* fs.writeFile(dirs.file('dot.png'), png)
   yield* dirs.write('notes.md', '# Notes\nship it')
-  const script = dirs.file('turns.json')
-  yield* dirs.writeFile(script, JSON.stringify([{ text: ['I see a single transparent pixel.'] }, { text: ['Still one pixel.'] }]))
-  return { dirs, env: { MAOCODE_SCRIPTED_MODEL: script } }
+  const script = yield* withScript(dirs, [{ text: ['I see a single transparent pixel.'] }, { text: ['Still one pixel.'] }])
+  return { dirs, env: script }
 })
 
 describe.concurrent('attachments in the CLI', () => {

@@ -1,10 +1,13 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
+import { it } from '@effect/vitest'
 import { agentLoopPlugin } from '@maocode/agent-loop'
-import { contribute, CurrentInvocation, definePlugin, type Kernel, type Plugin } from '@maocode/kernel'
+import { contribute, CurrentInvocation, definePlugin, Kernel, type Plugin } from '@maocode/kernel'
+import { runsGet } from '@maocode/runs'
 import { builtin, builtinPlugins, local, type Runtime, type RuntimeServices } from '@maocode/runtime'
+import { messagesList, messagesSend, threadsCreate, type Message, type MessagePart } from '@maocode/threads/contracts'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
-import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
-import { claudeCodeRuntime, codexRuntime, copilotRuntime, opencodeRuntime, vibeRuntime } from '../src/index.ts'
+import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema, type Scope } from 'effect'
+import { agentExternalAccount, claudeCodeRuntime, codexRuntime, copilotRuntime, opencodeRuntime, sessionMarkerKind, vibeRuntime } from '../src/index.ts'
 
 const NoConfig = Schema.Struct({})
 
@@ -41,7 +44,7 @@ const agentLoop = builtin({
   plugins: () => [agentLoopPlugin()],
 })
 
-/** A fresh installation home and workspace directory. */
+/** A fresh installation home and workspace directory, with the fake CLIs beside them. */
 export const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -59,19 +62,25 @@ export const scratch = Effect.gen(function* () {
   }
 })
 
-export type RuntimeMode =
-  | 'claude'
-  | 'claude-fresh'
-  | 'codex'
-  | 'both'
-  | 'hang'
-  | 'hang-with-codex'
-  | 'opencode'
-  | 'opencode-hang'
-  | 'copilot'
-  | 'copilot-hang'
-  | 'vibe'
-  | 'vibe-hang'
+export type Scratch = Effect.Success<typeof scratch>
+
+/** Every mode `session` understands: one per fake CLI, plus the two-provider and hanging variants the tests add. */
+const runtimeModes = [
+  'claude',
+  'claude-fresh',
+  'codex',
+  'both',
+  'hang',
+  'hang-with-codex',
+  'opencode',
+  'opencode-hang',
+  'copilot',
+  'copilot-hang',
+  'vibe',
+  'vibe-hang',
+] as const
+
+export type RuntimeMode = (typeof runtimeModes)[number]
 
 export interface SessionOptions {
   readonly home: string
@@ -125,3 +134,88 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { MAOCODE_HOME: options.home } })))
   return use.pipe(Effect.provide(runtime.pipe(Layer.provide(environment))))
 }
+
+/**
+ * Runs one case in a scratch installation, with `mode`'s runtimes loaded: the shape every external-runtime test needs,
+ * plus the account plugins it adds (a router, a refusal recorder) and any other plugin.
+ */
+export const withSession = (
+  mode: RuntimeMode,
+  use: (dirs: Scratch) => Effect.Effect<void, unknown, Kernel | NodeServices.NodeServices>,
+  options: {
+    /** How Vibe's fake CLI authenticates: `oidc` forces the subscription login its report names. */
+    readonly auth?: 'cli' | 'oidc'
+    readonly account?: (dirs: Scratch) => ReadonlyArray<Plugin<RuntimeServices>>
+    readonly plugins?: ReadonlyArray<Plugin<RuntimeServices>>
+  } = {},
+) =>
+  Effect.gen(function* () {
+    const dirs = yield* scratch
+    yield* session({ ...dirs, mode, vibeAuth: options.auth ?? 'cli', plugins: [...(options.plugins ?? []), ...(options.account?.(dirs) ?? [])] }, use(dirs))
+  })
+
+/**
+ * One fake runtime process per turn, plus the boot: the timeout a case that spawns `count` of them asks for. The budget
+ * covers a shared worker under load, not the turn itself, because each case boots a kernel and a SQLite database before
+ * its CLI answers.
+ */
+export const spawns = (count: number) => 15_000 + count * 5_000
+
+/** A case that needs the real platform for temp directories and SQLite, plus the fake CLI processes. */
+export const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout: number) =>
+  it.live(name, () => Effect.scoped(Effect.provide(test(), NodeServices.layer)), timeout)
+
+/** A thread with one text message in it, sent through the kernel the way an operation does. */
+export const threadWith = (text: string) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const thread = yield* kernel.invoke(threadsCreate, { title: 'opencode task' })
+    yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text }] })
+    return thread.id
+  })
+
+export const messagesOf = (threadId: string) =>
+  Effect.flatMap(Effect.service(Kernel), kernel => Effect.map(kernel.invoke(messagesList, { thread: threadId, limit: 500 }), page => page.messages))
+
+export const partsOf = (messages: ReadonlyArray<Message>): ReadonlyArray<MessagePart> => messages.flatMap(message => message.parts)
+
+export const textOf = (messages: ReadonlyArray<Message>) =>
+  partsOf(messages)
+    .flatMap(part => (part._tag === 'Text' ? [part.text] : []))
+    .join('\n')
+
+export const findPart = <A extends MessagePart['_tag']>(messages: ReadonlyArray<Message>, tag: A) =>
+  partsOf(messages).find((part): part is Extract<MessagePart, { readonly _tag: A }> => part._tag === tag)
+
+/** The CLI sessions a run recorded, in order: the marker each runtime posts so a follow-up turn resumes its session. */
+export const sessionMarkers = (messages: ReadonlyArray<Message>) =>
+  partsOf(messages).flatMap(part =>
+    part._tag === 'Extension' && part.kind === sessionMarkerKind && typeof part.data === 'object' && part.data !== null && 'sessionId' in part.data
+      ? [String(part.data.sessionId)]
+      : [],
+  )
+
+export const detailOf = (runId: string) => Effect.flatMap(Effect.service(Kernel), kernel => kernel.invoke(runsGet, { runId }))
+
+/**
+ * The profile one account's CLI runs in, as the plugin that answers `agent.external.account` with it: its own
+ * directory, so two accounts never share a session or a login.
+ */
+export const accountIn = (options: {
+  readonly runtime: string
+  readonly account: string
+  readonly profileDir: string
+  readonly environment: (profileDir: string) => Readonly<Record<string, string>>
+}) =>
+  definePlugin({
+    id: `test-${options.runtime}-account`,
+    version: '1.0.0',
+    operations: [agentExternalAccount],
+    setup: Effect.succeed([
+      contribute(agentExternalAccount).impl({
+        name: `${options.runtime}-account`,
+        strength: 'normal',
+        run: () => Effect.succeed({ account: options.account, environment: options.environment(options.profileDir) }),
+      }),
+    ]),
+  })

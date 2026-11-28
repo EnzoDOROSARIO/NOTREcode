@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { type CliResult, recordOutput, runCliIn, scratch } from './harness.ts'
+import { type CliResult, recordOutput, runCliIn, scratch, withScript } from './harness.ts'
 
 /** The scripted provider answers every call once, reporting 12 tokens in and 3 out. */
 const script = JSON.stringify([{ text: ['Pooled answer.'], usage: { inputTokens: 12, outputTokens: 3 } }])
@@ -22,12 +22,11 @@ describe('mao pools', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        const scriptFile = dirs.file('turns.json')
-        yield* dirs.writeFile(scriptFile, script)
+        const scriptFile = yield* withScript(dirs, script)
         const transcript: Array<string> = []
         const mao = (args: ReadonlyArray<string>) =>
           Effect.gen(function* () {
-            const result: CliResult = yield* runCliIn({ home: dirs.home, project: dirs.project, args, env: { MAOCODE_SCRIPTED_MODEL: scriptFile } })
+            const result: CliResult = yield* runCliIn({ home: dirs.home, project: dirs.project, args, env: scriptFile })
             const rendered = result.failure === undefined ? result.output : `${result.output}error: ${result.failure.message}\nhint: ${result.failure.hint}\n`
             transcript.push(`$ mao ${args.map(arg => (arg.includes(' ') || arg.includes('{') ? `'${arg}'` : arg)).join(' ')}\n${rendered}`)
             return result

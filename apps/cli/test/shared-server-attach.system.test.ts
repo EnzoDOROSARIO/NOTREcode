@@ -1,14 +1,11 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@maocode/agent-loop/contracts'
 import { runtimeInfo } from '@maocode/runtime'
-import { Host } from '@maocode/host'
 import { runsGet } from '@maocode/runs/contracts'
 import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { makeNodeHttpServer } from '@maocode/transport'
-import { connect } from '@maocode/transport/client'
-import { Deferred, Duration, Effect, FileSystem, Layer, Option, Path, Ref, Schedule, Stream, type Scope } from 'effect'
+import { Deferred, Effect, FileSystem, Layer, Option, Path, Ref, Schedule, Stream, type Scope } from 'effect'
 import { type HttpClient, FetchHttpClient, HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { Socket } from 'effect/socket'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -19,8 +16,10 @@ import { envKey } from '../src/shared-server/environment.ts'
 import { serverBind, serverDetach, serverSession } from '../src/shared-server/server-plugin.ts'
 import { type ServerFile, homeKey, slotPaths } from '../src/shared-server/slot.ts'
 import { scratch } from './harness.ts'
+import { dial, eventually, killDaemons, platform as basePlatform } from './shared-server.ts'
 
-const platform = Layer.mergeAll(NodeServices.layer, NodeSocket.layerWebSocketConstructor, FetchHttpClient.layer)
+/** The shared platform, plus the HTTP client the fake servers below answer through. */
+const platform = Layer.mergeAll(basePlatform, FetchHttpClient.layer)
 
 /** Long enough that a test's own daemon never exits under it. */
 const longIdle = { MAOCODE_SHARED_SERVER_IDLE_MS: '60000', MAOCODE_SHARED_SERVER_PROJECT_IDLE_MS: '60000' } as const
@@ -45,37 +44,6 @@ const attachTest = (
     yield* body().pipe(Effect.scoped, Effect.provide(Layer.mergeAll(platform, buffered.layer)))
     return buffered
   })
-
-/** Repeats a read until it answers, then fails the test with `message` if it never does. */
-const eventually = <A, E, R>(
-  read: Effect.Effect<A | undefined, E, R>,
-  message: string,
-  timeout: Duration.Input = '10 seconds',
-): Effect.Effect<A, E | Error, R> =>
-  Effect.gen(function* () {
-    const found = yield* read.pipe(
-      Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: (value): value is A => value !== undefined }),
-      Effect.timeoutOption(timeout),
-    )
-    if (Option.isNone(found) || found.value === undefined) return yield* Effect.fail(new Error(message))
-    return found.value
-  })
-
-/** Kills the daemons a test started, never another process: a detached daemon's pid is its process group's. */
-const killDaemons = (pids: ReadonlyArray<number>) =>
-  Effect.gen(function* () {
-    const host = yield* Host
-    yield* Effect.forEach(pids, pid => host.signalGroup({ pid, signal: 'SIGKILL' }).pipe(Effect.ignore), { discard: true })
-  })
-
-/**
- * A dial to a project's door on the shared daemon: the daemon answers the WebSocket upgrade only once it booted that
- * project's runtime (every built-in plugin loads from sources), so a project's first attach waits for that whole boot:
- * 2.7 s on an idle machine, past the client's 10 s dial timeout on a loaded one. Every attach below can dial a project
- * the daemon still has to boot, so each dial gets room under the test's own ceiling; a refusal still fails at once,
- * and nothing here is retried.
- */
-const dial = (url: string, token: string) => connect(url, { token, openTimeout: '30 seconds' })
 
 /** A tiny HTTP server for one handler, bound on loopback and closed with the caller's scope. */
 const fakeServer = (answer: () => Effect.Effect<HttpServerResponse.HttpServerResponse>) =>

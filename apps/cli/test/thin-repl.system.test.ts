@@ -1,15 +1,12 @@
-import * as NodeServices from '@effect/platform-node/NodeServices'
-import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
-import { Host } from '@maocode/host'
 import { runsList } from '@maocode/runs/contracts'
 import { messagesList, threadsList } from '@maocode/threads/contracts'
 import { connect } from '@maocode/transport/client'
-import { Cause, Effect, FileSystem, Layer, Option, Path, Queue, Ref, Schedule, Schema, Stream } from 'effect'
+import { Cause, Effect, FileSystem, Option, Path, Queue, Ref, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { sharedServerSlots } from '../src/shared-server/attach.ts'
-import { ServerFile } from '../src/shared-server/slot.ts'
 import { scratch } from './harness.ts'
+import { cli, daemonKnobs, eventually, killDaemons, platform, readServer, ws } from './shared-server.ts'
 
 /**
  * The REPL as a thin client (plans/03-harness.md "Shared kernel for terminal sessions", chunk E6): real `mao repl`
@@ -18,45 +15,8 @@ import { scratch } from './harness.ts'
  * that ends with a killed terminal interrupting only its own run, and a SIGKILLed daemon recovered by `reconnect()`.
  */
 
-const platform = Layer.mergeAll(NodeServices.layer, NodeSocket.layerWebSocketConstructor)
-const decodeServerFile = Schema.decodeUnknownOption(Schema.fromJsonString(ServerFile))
-const cli = `${import.meta.dirname}/../src/main.ts`
-
-/** The daemon the REPLs attach to: long idle windows, and a 200 ms detach grace so a killed terminal acts at once. */
-const daemonKnobs = { MAOCODE_SHARED_SERVER_IDLE_MS: '120000', MAOCODE_SHARED_SERVER_PROJECT_IDLE_MS: '120000', MAOCODE_SHARED_SERVER_GRACE_MS: '200' } as const
-
 /** Waits a boot, a project runtime and a scripted turn out: the machine runs several suites at once during a batch. */
 const patient = '60 seconds'
-
-/** The slot this home holds a decodable `server.json` in, once one exists. */
-const readServer = (home: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const directory = path.join(home, 'servers')
-    const names = yield* fs.readDirectory(directory).pipe(Effect.orElseSucceed(() => []))
-    const decoded = yield* Effect.forEach(
-      names.filter(name => name !== 'key'),
-      name =>
-        fs.readFileString(path.join(directory, name, 'server.json')).pipe(
-          Effect.map(text => decodeServerFile(text)),
-          Effect.orElseSucceed(() => Option.none()),
-        ),
-      { concurrency: 'unbounded' },
-    )
-    const file = decoded.flatMap(Option.toArray)[0]
-    return file === undefined ? undefined : { file, directory: path.join(directory, `${file.build}-${file.envKey}`) }
-  })
-
-const eventually = <A, E, R>(read: Effect.Effect<A | undefined, E, R>, message: string, timeout: `${number} seconds` = patient) =>
-  Effect.gen(function* () {
-    const found = yield* read.pipe(
-      Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: (value): value is A => value !== undefined }),
-      Effect.timeoutOption(timeout),
-    )
-    if (Option.isNone(found) || found.value === undefined) return yield* Effect.fail(new Error(message))
-    return found.value
-  })
 
 const spawn = (options: {
   readonly args: ReadonlyArray<string>
@@ -113,13 +73,10 @@ const repl = (options: { readonly project: string; readonly env: Readonly<Record
 /** Kills the daemons a REPL started (detached children), never another process: by the pid its slot file names. */
 const killSlotDaemon = (home: string) =>
   Effect.gen(function* () {
-    const host = yield* Host
     const slot = yield* readServer(home).pipe(Effect.orElseSucceed(() => undefined))
     if (slot === undefined) return
-    yield* host.signalGroup({ pid: slot.file.pid, signal: 'SIGKILL' }).pipe(Effect.ignore)
+    yield* killDaemons([slot.file.pid])
   }).pipe(Effect.orElseSucceed(() => undefined))
-
-const ws = (file: ServerFile, project: string) => `${file.url.replace(/^http/, 'ws')}?project=${encodeURIComponent(project)}`
 
 /** Footprints of the processes this test left running: the numbers plans/03 §9 records, reported, never asserted. */
 const reportFootprints = (options: { readonly repls: ReadonlyArray<number>; readonly daemon: number | undefined }) =>

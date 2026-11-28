@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, type Scope } from 'effect'
-import { recordOutput, runCliIn, type Scratch, scratch } from './harness.ts'
+import { recordOutput, runCliIn, type Scratch, scratch, withScript } from './harness.ts'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
@@ -16,13 +16,6 @@ const planScript = [
   },
   { text: ['Edited.'], usage: { inputTokens: 1_800, outputTokens: 5, cachedTokens: 1_500 } },
 ]
-
-const withScript = (dirs: Scratch, turns: ReadonlyArray<unknown>) =>
-  Effect.gen(function* () {
-    const file = dirs.file('turns.json')
-    yield* dirs.writeFile(file, JSON.stringify(turns))
-    return { MAOCODE_SCRIPTED_MODEL: file }
-  })
 
 const placeholders = (dirs: Scratch, text: string) => [
   [dirs.home, '<home>'] as const,

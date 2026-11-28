@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import { recordOutput, runCliIn, scratch } from './harness.ts'
+import { recordOutput, runCliIn, scratch, withScript } from './harness.ts'
 
 /** One scripted turn that reads a file and answers: an `agent.turn` run with a model call, a tool call and usage. */
 const script = JSON.stringify([
@@ -19,9 +19,8 @@ describe('traces, run inspector and health on the CLI', () => {
         const path = yield* Path.Path
         yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ plugins: { builtin: { tracing: { enabled: true } } } }))
         yield* dirs.write('notes.txt', 'hello\n')
-        const scriptFile = dirs.file('turns.json')
-        yield* dirs.writeFile(scriptFile, script)
-        const mao = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args, env: { MAOCODE_SCRIPTED_MODEL: scriptFile } })
+        const scriptFile = yield* withScript(dirs, script)
+        const mao = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args, env: scriptFile })
 
         const turn = yield* mao('chat', 'new', 'What does notes.txt say?', '--yes')
         assert.isTrue(turn.success, turn.output)

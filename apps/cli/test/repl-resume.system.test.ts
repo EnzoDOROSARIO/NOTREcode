@@ -1,55 +1,16 @@
-import * as NodeServices from '@effect/platform-node/NodeServices'
-import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
 import { messagesSend, threadsCreate, threadsList } from '@maocode/threads/contracts'
 import { connect } from '@maocode/transport/client'
-import { Effect, FileSystem, Layer, Option, Path, Schedule, Schema } from 'effect'
-import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { ServerFile } from '../src/shared-server/slot.ts'
+import { Effect, FileSystem, Path } from 'effect'
 import { scratch } from './harness.ts'
 import { spawnPty } from './pty.ts'
+import { daemonKnobs, eventually, platform, readServer, spawnDaemon, ws } from './shared-server.ts'
 
 /**
  * `mao -c`, `mao -r <id>` and `mao -r` with no id on a terminal (QA 2026-11-26, item 2): `-c` opened a *new* thread, `-r`
  * showed no history, and `-r` alone was rejected for a missing flag value. Both now resolve the thread before the prompt
  * and print its last messages; no id opens a picker, and `mao repl -c` accepts the flag the root command has.
  */
-
-const platform = Layer.mergeAll(NodeServices.layer, NodeSocket.layerWebSocketConstructor)
-const decodeServerFile = Schema.decodeUnknownOption(Schema.fromJsonString(ServerFile))
-const cli = `${import.meta.dirname}/../src/main.ts`
-const daemonKnobs = { MAOCODE_SHARED_SERVER_IDLE_MS: '120000', MAOCODE_SHARED_SERVER_PROJECT_IDLE_MS: '120000', MAOCODE_SHARED_SERVER_GRACE_MS: '200' } as const
-
-const readServer = (home: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const directory = path.join(home, 'servers')
-    const names = yield* fs.readDirectory(directory).pipe(Effect.orElseSucceed(() => []))
-    const decoded = yield* Effect.forEach(
-      names.filter(name => name !== 'key'),
-      name =>
-        fs.readFileString(path.join(directory, name, 'server.json')).pipe(
-          Effect.map(text => decodeServerFile(text)),
-          Effect.orElseSucceed(() => Option.none()),
-        ),
-      { concurrency: 'unbounded' },
-    )
-    const file = decoded.flatMap(Option.toArray)[0]
-    return file === undefined ? undefined : { file, directory: path.join(directory, `${file.build}-${file.envKey}`) }
-  })
-
-const eventually = <A, E, R>(read: Effect.Effect<A | undefined, E, R>, message: string) =>
-  Effect.gen(function* () {
-    const found = yield* read.pipe(
-      Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: (value): value is A => value !== undefined }),
-      Effect.timeoutOption('60 seconds'),
-    )
-    if (Option.isNone(found) || found.value === undefined) return yield* Effect.fail(new Error(message))
-    return found.value
-  })
-
-const ws = (file: ServerFile, project: string) => `${file.url.replace(/^http/, 'ws')}?project=${encodeURIComponent(project)}`
 
 /**
  * A shared server with two threads in its project, and a terminal opener bound to this scratch installation: the history
@@ -61,18 +22,9 @@ const seededProject = () =>
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const project = yield* fs.realPath(dirs.project)
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const node = globalThis.process?.execPath ?? 'node'
-    const daemon = yield* spawner.spawn(
-      ChildProcess.make(node, [cli, 'server', 'run'], {
-        env: { MAOCODE_HOME: dirs.home, ...daemonKnobs },
-        extendEnv: true,
-        stdin: 'ignore',
-        killSignal: 'SIGKILL',
-      }),
-    )
+    const daemon = yield* spawnDaemon({ home: dirs.home, env: daemonKnobs, stdin: 'ignore' })
     yield* Effect.addFinalizer(() => daemon.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore, Effect.timeoutOption('10 seconds')))
-    const slot = yield* eventually(readServer(dirs.home), 'the shared server wrote no server.json')
+    const slot = yield* eventually(readServer(dirs.home), 'the shared server wrote no server.json', '60 seconds')
     const token = (yield* fs.readFileString(path.join(slot.directory, 'token'))).trim()
 
     const seeded = yield* Effect.scoped(

@@ -1,69 +1,17 @@
-import * as NodeServices from '@effect/platform-node/NodeServices'
-import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
 import { Host } from '@maocode/host'
-import { Clock, Effect, FileSystem, Layer, Option, Path, Schedule, Schema } from 'effect'
+import { Clock, Effect, FileSystem, Option, Path } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { sharedServerSlots } from '../src/shared-server/attach.ts'
-import { ServerFile } from '../src/shared-server/slot.ts'
 import { scratch } from './harness.ts'
 import { spawnPty, type PtySession } from './pty.ts'
+import { daemonKnobs, eventually, platform, readServer, spawnDaemon } from './shared-server.ts'
 
 /**
  * Leaving the REPL as a thin client: `/exit`, Ctrl-D, Ctrl-C twice and SIGTERM each end the terminal within 2 s, and the
  * shared daemon stays up for the next one. The REPL hangs on the session it opened over the connection: before the
  * close, the process outlived every one of these four for minutes (QA 2026-11-26, item 1).
  */
-
-const platform = Layer.mergeAll(NodeServices.layer, NodeSocket.layerWebSocketConstructor)
-const decodeServerFile = Schema.decodeUnknownOption(Schema.fromJsonString(ServerFile))
-const cli = `${import.meta.dirname}/../src/main.ts`
-
-/** The daemon: long idle windows so only the test's finalizer stops it, and a 200 ms detach grace. */
-const daemonKnobs = { MAOCODE_SHARED_SERVER_IDLE_MS: '120000', MAOCODE_SHARED_SERVER_PROJECT_IDLE_MS: '120000', MAOCODE_SHARED_SERVER_GRACE_MS: '200' } as const
-
-const readServer = (home: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const directory = path.join(home, 'servers')
-    const names = yield* fs.readDirectory(directory).pipe(Effect.orElseSucceed(() => []))
-    const decoded = yield* Effect.forEach(
-      names.filter(name => name !== 'key'),
-      name =>
-        fs.readFileString(path.join(directory, name, 'server.json')).pipe(
-          Effect.map(text => decodeServerFile(text)),
-          Effect.orElseSucceed(() => Option.none()),
-        ),
-      { concurrency: 'unbounded' },
-    )
-    const file = decoded.flatMap(Option.toArray)[0]
-    return file === undefined ? undefined : { file, directory: path.join(directory, `${file.build}-${file.envKey}`) }
-  })
-
-const eventually = <A, E, R>(read: Effect.Effect<A | undefined, E, R>, message: string) =>
-  Effect.gen(function* () {
-    const found = yield* read.pipe(
-      Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: (value): value is A => value !== undefined }),
-      Effect.timeoutOption('60 seconds'),
-    )
-    if (Option.isNone(found) || found.value === undefined) return yield* Effect.fail(new Error(message))
-    return found.value
-  })
-
-const spawnDaemon = (home: string) =>
-  Effect.gen(function* () {
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const node = globalThis.process?.execPath ?? 'node'
-    return yield* spawner.spawn(
-      ChildProcess.make(node, [cli, 'server', 'run'], {
-        env: { MAOCODE_HOME: home, ...daemonKnobs },
-        extendEnv: true,
-        stdin: 'ignore',
-        killSignal: 'SIGKILL',
-      }),
-    )
-  })
 
 const killPid = (pid: number) =>
   Effect.gen(function* () {
@@ -103,9 +51,9 @@ describe('leaving the thin REPL', () => {
         const path = yield* Path.Path
         const host = yield* Host
         const project = yield* fs.realPath(dirs.project)
-        const daemon = yield* spawnDaemon(dirs.home)
+        const daemon = yield* spawnDaemon({ home: dirs.home, env: daemonKnobs, stdin: 'ignore' })
         yield* Effect.addFinalizer(() => daemon.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore, Effect.timeoutOption('10 seconds')))
-        const slot = yield* eventually(readServer(dirs.home), 'the shared server wrote no server.json')
+        const slot = yield* eventually(readServer(dirs.home), 'the shared server wrote no server.json', '60 seconds')
         const token = (yield* fs.readFileString(path.join(slot.directory, 'token'))).trim()
         const stillServing = Effect.gen(function* () {
           assert.isTrue(yield* host.isAlive(daemon.pid), 'the shared daemon outlives every terminal that leaves')

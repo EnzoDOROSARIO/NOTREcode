@@ -1,66 +1,13 @@
-import * as NodeServices from '@effect/platform-node/NodeServices'
-import { assert, describe, it } from '@effect/vitest'
+import { assert, describe } from '@effect/vitest'
 import { agentInterrupt, agentRun, agentsGet, agentSteer, agentsList } from '@maocode/agent-loop'
 import { Kernel } from '@maocode/kernel'
 import { inboxList } from '@maocode/inbox/contracts'
 import { usageReport } from '@maocode/observability'
 import { runsGet, runsWatch } from '@maocode/runs'
-import { messagesList, messagesSend, messagesWatch, threadsCreate, type Message, type MessagePart } from '@maocode/threads/contracts'
-import { Deferred, Effect, Fiber, FileSystem, type Scope, Stream } from 'effect'
-import { sessionMarkerKind } from '../src/index.ts'
+import { messagesSend, messagesWatch, type Message } from '@maocode/threads/contracts'
+import { Deferred, Effect, Fiber, FileSystem, Stream } from 'effect'
 import { agentOscKind } from '../src/notification.ts'
-import { scratch, session, type RuntimeMode } from './harness.ts'
-
-/**
- * These spawn the fake CLI (Node) once or twice per test, in the thread workspace: the claims are about process
- * spawning, the CLI JSON stream, durable runs and interrupt. Sized for a shared worker under load, which boots a kernel
- * and a SQLite database before the CLI answers, not for the turn itself.
- */
-const spawns = (count: number) => 15_000 + count * 5_000
-
-/** Every test needs the real platform for temp directories and SQLite, plus the fake CLI processes. */
-const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout: number) =>
-  it.live(name, () => Effect.scoped(Effect.provide(test(), NodeServices.layer)), timeout)
-
-const threadWith = (text: string) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const thread = yield* kernel.invoke(threadsCreate, { title: 'external task' })
-    yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text }] })
-    return thread.id
-  })
-
-const messagesOf = (threadId: string) =>
-  Effect.flatMap(Effect.service(Kernel), kernel => Effect.map(kernel.invoke(messagesList, { thread: threadId, limit: 500 }), page => page.messages))
-
-const partsOf = (messages: ReadonlyArray<Message>): ReadonlyArray<MessagePart> => messages.flatMap(message => message.parts)
-
-const textOf = (messages: ReadonlyArray<Message>) =>
-  partsOf(messages)
-    .flatMap(part => (part._tag === 'Text' ? [part.text] : []))
-    .join('\n')
-
-const findPart = <A extends MessagePart['_tag']>(messages: ReadonlyArray<Message>, tag: A) =>
-  partsOf(messages).find((part): part is Extract<MessagePart, { readonly _tag: A }> => part._tag === tag)
-
-const sessionMarkers = (messages: ReadonlyArray<Message>) =>
-  partsOf(messages).flatMap(part =>
-    part._tag === 'Extension' && part.kind === sessionMarkerKind && typeof part.data === 'object' && part.data !== null && 'sessionId' in part.data
-      ? [String(part.data.sessionId)]
-      : [],
-  )
-
-interface Scratch {
-  readonly home: string
-  readonly workspace: string
-  readonly fakeCli: string
-}
-
-const withSession = (mode: RuntimeMode, use: (dirs: Scratch) => Effect.Effect<void, unknown, Kernel | NodeServices.NodeServices>) =>
-  Effect.gen(function* () {
-    const dirs = yield* scratch
-    yield* session({ ...dirs, mode }, use(dirs))
-  })
+import { findPart, live, messagesOf, sessionMarkers, spawns, textOf, threadWith, withSession } from './harness.ts'
 
 describe.concurrent('external agent runtimes', () => {
   live(

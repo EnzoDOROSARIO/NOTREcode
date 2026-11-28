@@ -66,6 +66,18 @@ export const scratch: Effect.Effect<Scratch, unknown, FileSystem.FileSystem | Pa
   }
 })
 
+/**
+ * A scripted model for one test: `turns` (or the JSON text a test already built) written to `name` in the scratch
+ * project, as the environment a run takes (`MAOCODE_SCRIPTED_MODEL`). `turns.json` is the name every copy of this
+ * recipe used; a test that needs a second script names it.
+ */
+export const withScript = (dirs: Pick<Scratch, 'file' | 'writeFile'>, turns: ReadonlyArray<unknown> | string, name = 'turns.json') =>
+  Effect.gen(function* () {
+    const file = dirs.file(name)
+    yield* dirs.writeFile(file, typeof turns === 'string' ? turns : JSON.stringify(turns))
+    return { MAOCODE_SCRIPTED_MODEL: file }
+  })
+
 /** A fixture profile, keyed by its directory's basename (`claude`, `codex`, `opencode`): whether it is signed in. */
 export interface FixtureProfiles {
   readonly [profile: string]: { readonly loggedIn: boolean }

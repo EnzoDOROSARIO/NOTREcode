@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
-import { runCliIn, type Scratch, scratch } from './harness.ts'
+import { runCliIn, type Scratch, scratch, withScript } from './harness.ts'
 
 const root = new URL('../../../', import.meta.url)
 
@@ -71,13 +71,6 @@ const editScript = [
   { text: ['Edited.'] },
 ]
 
-const withScript = (dirs: Scratch, name: string, turns: ReadonlyArray<unknown>) =>
-  Effect.gen(function* () {
-    const file = dirs.file(name)
-    yield* dirs.writeFile(file, JSON.stringify(turns))
-    return { MAOCODE_SCRIPTED_MODEL: file }
-  })
-
 const Line = Schema.Struct({ type: Schema.String, seq: Schema.Number, threadId: Schema.String, runId: Schema.NullOr(Schema.String) })
 
 const Result = Schema.Struct({
@@ -106,7 +99,7 @@ describe.concurrent('mao -p', () => {
       Effect.gen(function* () {
         const dirs = yield* scratch
         yield* dirs.write('notes.txt', 'hello world\n')
-        const env = yield* withScript(dirs, 'turns.json', readScript)
+        const env = yield* withScript(dirs, readScript, 'turns.json')
         const run = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['-p', '--output-format', 'stream-json'], stdin: 'read notes.txt', env })
         assert.isTrue(run.success, run.output)
         assert.strictEqual(run.stderr, '', 'stream-json writes nothing but JSON lines on stdout')
@@ -145,7 +138,7 @@ describe.concurrent('mao -p', () => {
           home: dirs.home,
           project: dirs.project,
           args: ['-p', 'read notes.txt'],
-          env: yield* withScript(dirs, 'a.json', readScript),
+          env: yield* withScript(dirs, readScript, 'a.json'),
         })
         assert.isTrue(text.success, text.output)
         assert.strictEqual(text.stdout, 'Reading.\nDone: read it.\n')
@@ -154,7 +147,7 @@ describe.concurrent('mao -p', () => {
           home: dirs.home,
           project: dirs.project,
           args: ['-p', 'read notes.txt', '--output-format', 'json'],
-          env: yield* withScript(dirs, 'b.json', readScript),
+          env: yield* withScript(dirs, readScript, 'b.json'),
         })
         assert.isTrue(json.success, json.output)
         assert.strictEqual(json.stdout.trim().split('\n').length, 1, 'one JSON document')
@@ -172,7 +165,7 @@ describe.concurrent('mao -p', () => {
           home: dirs.home,
           project: dirs.project,
           args: ['-c', '-p', 'hi'],
-          env: yield* withScript(dirs, 'none.json', [{ text: ['x'] }]),
+          env: yield* withScript(dirs, [{ text: ['x'] }], 'none.json'),
         })
         assert.strictEqual(none.exitCode, 4)
         assert.include(none.failure?.hint ?? '', 'Drop -c')
@@ -180,14 +173,14 @@ describe.concurrent('mao -p', () => {
           home: dirs.home,
           project: dirs.project,
           args: ['-p', 'first', '--output-format', 'json'],
-          env: yield* withScript(dirs, 'one.json', [{ text: ['One.'] }]),
+          env: yield* withScript(dirs, [{ text: ['One.'] }], 'one.json'),
         })
         const thread = decodeResult(first.stdout).threadId
         const continued = yield* runCliIn({
           home: dirs.home,
           project: dirs.project,
           args: ['-c', '-p', 'second', '--output-format', 'json'],
-          env: yield* withScript(dirs, 'two.json', [{ text: ['Two.'] }]),
+          env: yield* withScript(dirs, [{ text: ['Two.'] }], 'two.json'),
         })
         assert.strictEqual(decodeResult(continued.stdout).threadId, thread)
         const other = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'new', 'other', '--json'] })
@@ -196,7 +189,7 @@ describe.concurrent('mao -p', () => {
           home: dirs.home,
           project: dirs.project,
           args: ['-p', '--resume', thread, 'third', '--output-format', 'json'],
-          env: yield* withScript(dirs, 'three.json', [{ text: ['Three.'] }]),
+          env: yield* withScript(dirs, [{ text: ['Three.'] }], 'three.json'),
         })
         assert.strictEqual(decodeResult(resumed.stdout).threadId, thread, '--resume ignores the newer thread')
         assert.notStrictEqual(otherId, thread)
@@ -216,7 +209,7 @@ describe.concurrent('mao -p', () => {
           home: dirs.home,
           project: dirs.project,
           args: ['-p', 'change hello', '--output-format', 'stream-json'],
-          env: yield* withScript(dirs, 'edit.json', editScript),
+          env: yield* withScript(dirs, editScript, 'edit.json'),
         })
         assert.strictEqual(result.exitCode, 1)
         assert.include(result.failure?.hint ?? '', '--yes')
@@ -254,7 +247,7 @@ describe.concurrent('mao -p', () => {
           home: dirs.home,
           project: dirs.project,
           args: ['-p', 'change hello', '--yes'],
-          env: yield* withScript(dirs, 'edit.json', editScript),
+          env: yield* withScript(dirs, editScript, 'edit.json'),
         })
         assert.isTrue(approved.success, approved.output)
         assert.strictEqual(yield* dirs.read('notes.txt'), 'goodbye world\n')
@@ -263,7 +256,7 @@ describe.concurrent('mao -p', () => {
           home: dirs.home,
           project: dirs.project,
           args: ['-p', 'change hello', '--permission-mode', 'full-auto', '--output-format', 'stream-json'],
-          env: yield* withScript(dirs, 'edit2.json', editScript),
+          env: yield* withScript(dirs, editScript, 'edit2.json'),
         })
         assert.isTrue(auto.success, auto.output)
         assert.notInclude(auto.stdout, '"type":"approval"')
@@ -282,7 +275,7 @@ describe.concurrent('mao -p', () => {
           home: dirs.home,
           project: dirs.project,
           args: ['-p', 'answer', '--json-schema', schema, '--output-format', 'json'],
-          env: yield* withScript(dirs, 'ok.json', [{ text: ['```json\n{"answer": "42"}\n```'] }]),
+          env: yield* withScript(dirs, [{ text: ['```json\n{"answer": "42"}\n```'] }], 'ok.json'),
         })
         assert.isTrue(ok.success, ok.output)
         assert.deepStrictEqual(decodeResult(ok.stdout).structured_output, { answer: '42' })
@@ -292,7 +285,7 @@ describe.concurrent('mao -p', () => {
           home: dirs.home,
           project: dirs.project,
           args: ['-p', 'answer', '--json-schema', schema, '--output-format', 'json'],
-          env: yield* withScript(dirs, 'bad.json', [{ text: ['{"answer": 42}'] }]),
+          env: yield* withScript(dirs, [{ text: ['{"answer": 42}'] }], 'bad.json'),
         })
         assert.strictEqual(bad.exitCode, 1)
         assert.include(bad.failure?.message ?? '', 'does not match --json-schema')
@@ -310,10 +303,11 @@ describe.concurrent('mao -p', () => {
           home: dirs.home,
           project: dirs.project,
           args: ['-p', 'look at @spec.md', '--yes', '--output-format', 'json'],
-          env: yield* withScript(dirs, 'env.json', [
-            { toolCalls: [{ name: 'shell_run', params: { command: 'echo "thread=$MAO_THREAD_ID run=$MAO_RUN_ID"' } }] },
-            { text: ['ok'] },
-          ]),
+          env: yield* withScript(
+            dirs,
+            [{ toolCalls: [{ name: 'shell_run', params: { command: 'echo "thread=$MAO_THREAD_ID run=$MAO_RUN_ID"' } }] }, { text: ['ok'] }],
+            'env.json',
+          ),
         })
         assert.isTrue(result.success, result.output)
         const summary = decodeResult(result.stdout)

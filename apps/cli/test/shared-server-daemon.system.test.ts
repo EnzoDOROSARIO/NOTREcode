@@ -1,21 +1,14 @@
-import * as NodeServices from '@effect/platform-node/NodeServices'
-import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@maocode/agent-loop/contracts'
 import { configGet } from '@maocode/config/contracts'
 import { runsCancel, runsDriving, runsGet } from '@maocode/runs/contracts'
 import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { runtimeInfo, trustGrant } from '@maocode/runtime'
-import { connect } from '@maocode/transport/client'
-import { Deferred, Effect, Exit, Fiber, FileSystem, Layer, Option, Path, Ref, Schedule, Schema, Scope, Stream } from 'effect'
-import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { Deferred, Effect, Exit, Fiber, FileSystem, Option, Path, Ref, Schedule, Scope, Stream } from 'effect'
+import { ChildProcessSpawner } from 'effect/process'
 import { serverBind, serverInfo, serverSession } from '../src/shared-server/server-plugin.ts'
-import { ServerFile } from '../src/shared-server/slot.ts'
 import { scratch } from './harness.ts'
-
-const platform = Layer.mergeAll(NodeServices.layer, NodeSocket.layerWebSocketConstructor)
-
-const decodeServerFile = Schema.decodeUnknownOption(Schema.fromJsonString(ServerFile))
+import { type ServerSlot, dial, eventually, platform, readServer, spawnDaemon, ws } from './shared-server.ts'
 
 /** The knobs the daemon reads at start: a short project idle window, and whatever idle window a test needs. */
 const knobs = (idleMs: number) => ({
@@ -23,54 +16,6 @@ const knobs = (idleMs: number) => ({
   MAOCODE_SHARED_SERVER_PROJECT_IDLE_MS: '800',
   MAOCODE_SHARED_SERVER_GRACE_MS: '200',
 })
-
-const spawnDaemon = (options: { readonly home: string; readonly env?: Readonly<Record<string, string>> }) =>
-  Effect.gen(function* () {
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const path = yield* Path.Path
-    const node = globalThis.process?.execPath ?? 'node'
-    return yield* spawner.spawn(
-      ChildProcess.make(node, [path.join(import.meta.dirname, '..', 'src', 'main.ts'), 'server', 'run'], {
-        // The real spawner applies an environment allowlist; this test inherits its own so the daemon sees the knobs.
-        env: { MAOCODE_HOME: options.home, ...knobs, ...options.env },
-        extendEnv: true,
-        killSignal: 'SIGKILL',
-      }),
-    )
-  })
-
-type ServerSlot = { readonly file: ServerFile; readonly directory: string }
-
-/** The slot this home holds a decodable `server.json` in. */
-const readServer = (home: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const servers = path.join(home, 'servers')
-    const names = yield* fs.readDirectory(servers).pipe(Effect.orElseSucceed(() => []))
-    const decoded = yield* Effect.forEach(
-      names.filter(name => name !== 'key'),
-      name =>
-        fs.readFileString(path.join(servers, name, 'server.json')).pipe(
-          Effect.map(text => decodeServerFile(text)),
-          Effect.orElseSucceed(() => Option.none()),
-        ),
-      { concurrency: 'unbounded' },
-    )
-    const file = decoded.flatMap(Option.toArray)[0]
-    return file === undefined ? undefined : { file, directory: path.join(servers, `${file.build}-${file.envKey}`) }
-  })
-
-/** Repeats a read until it answers, then fails the test with `message` if it never does. */
-const eventually = <A, E, R>(read: Effect.Effect<A | undefined, E, R>, message: string): Effect.Effect<A, E | Error, R> =>
-  Effect.gen(function* () {
-    const found = yield* read.pipe(
-      Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: (value): value is A => value !== undefined }),
-      Effect.timeoutOption('10 seconds'),
-    )
-    if (Option.isNone(found) || found.value === undefined) return yield* Effect.fail(new Error(message))
-    return found.value
-  })
 
 /** The daemon's stderr, line by line: a case waits on a `booted` line, and a start failure names what the daemon said. */
 const daemonLog = (daemon: ChildProcessSpawner.ChildProcessHandle) =>
@@ -114,17 +59,6 @@ const exitWithin = (child: ChildProcessSpawner.ChildProcessHandle, duration: `${
     const exit = yield* child.exitCode.pipe(Effect.timeoutOption(duration))
     return Option.getOrUndefined(Option.map(exit, code => Number(code)))
   })
-
-const wsFor = (options: { readonly file: ServerFile; readonly project: string }) =>
-  `${options.file.url.replace(/^http/, 'ws')}?project=${encodeURIComponent(options.project)}`
-
-/**
- * The daemon answers a WebSocket upgrade only once it booted the project runtime the URL names (every built-in plugin
- * loads from sources), so a project's first attach waits for that whole boot: 2.7 s on an idle machine, past the
- * client's 10 s dial timeout on a loaded one. Every attach below can dial a project the daemon still has to boot, so
- * each dial gets room under the test's own ceiling; a refusal still fails at once, and nothing here is retried.
- */
-const dial = (options: { readonly url: string; readonly token: string }) => connect(options.url, { token: options.token, openTimeout: '30 seconds' })
 
 describe('mao server run: one daemon, one runtime per project', () => {
   it.live(
@@ -180,19 +114,15 @@ describe('mao server run: one daemon, one runtime per project', () => {
         const token = (yield* fs.readFileString(path.join(slot.directory, 'token'))).trim()
         assert.strictEqual(token.length, 64, 'the token is 32 bytes hex')
         // The slot token is the only credential: a terminal that does not hold it reaches no project runtime.
-        const refused = yield* Effect.flip(Effect.scoped(dial({ url: wsFor({ file: slot.file, project: paReal }), token: `${token}00` })))
+        const refused = yield* Effect.flip(Effect.scoped(dial(ws(slot.file, paReal), `${token}00`)))
         assert.strictEqual(refused._tag, 'Unauthenticated', 'an unknown token is refused before any operation runs')
 
         yield* Effect.scoped(
           Effect.gen(function* () {
             const pbScope = yield* Scope.make()
-            const [paClient, pbClient] = yield* Effect.all(
-              [
-                dial({ url: wsFor({ file: slot.file, project: paReal }), token }),
-                Scope.provide(pbScope)(dial({ url: wsFor({ file: slot.file, project: pbReal }), token })),
-              ],
-              { concurrency: 2 },
-            )
+            const [paClient, pbClient] = yield* Effect.all([dial(ws(slot.file, paReal), token), Scope.provide(pbScope)(dial(ws(slot.file, pbReal), token))], {
+              concurrency: 2,
+            })
             assert.strictEqual((yield* paClient.invoke(runtimeInfo, {})).project, paReal, 'each connection gets its own project runtime')
             assert.strictEqual((yield* pbClient.invoke(runtimeInfo, {})).project, pbReal)
             const hosted = yield* paClient.invoke(serverInfo, {})
@@ -202,12 +132,9 @@ describe('mao server run: one daemon, one runtime per project', () => {
 
             // Two more terminals attach to pa at once: they share its boot instead of starting another runtime.
             yield* Effect.scoped(
-              Effect.all(
-                [dial({ url: wsFor({ file: slot.file, project: paReal }), token }), dial({ url: wsFor({ file: slot.file, project: paReal }), token })],
-                {
-                  concurrency: 2,
-                },
-              ),
+              Effect.all([dial(ws(slot.file, paReal), token), dial(ws(slot.file, paReal), token)], {
+                concurrency: 2,
+              }),
             )
             // One round trip first, so a boot line the daemon logged during the attaches has been read before asserting.
             assert.strictEqual((yield* paClient.invoke(serverInfo, {})).projects.length, 2)
@@ -308,7 +235,7 @@ describe('mao server run: one daemon, one runtime per project', () => {
         const slot = yield* readySlot({ home: dirs.home, daemon, log })
         const token = (yield* fs.readFileString(path.join(slot.directory, 'token'))).trim()
         const paReal = yield* fs.realPath(pa)
-        const attach = () => dial({ url: wsFor({ file: slot.file, project: paReal }), token })
+        const attach = () => dial(ws(slot.file, paReal), token)
 
         // Start a turn and let it park: the run holds no lease while it waits, and no terminal stays attached.
         const runId = yield* Effect.scoped(
@@ -376,7 +303,7 @@ describe('mao server run: one daemon, one runtime per project', () => {
         const pathEnv = globalThis.process?.env?.PATH ?? '/usr/bin'
         const messages = yield* Effect.scoped(
           Effect.gen(function* () {
-            const client = yield* dial({ url: wsFor({ file: slot.file, project: paReal }), token })
+            const client = yield* dial(ws(slot.file, paReal), token)
             // The session must outlive the turn: interrupting its stream starts the detach grace and drops the binding.
             const attached = yield* Deferred.make<string>()
             const session = yield* client
@@ -422,7 +349,7 @@ describe('mao server run: one daemon, one runtime per project', () => {
         const token = (yield* fs.readFileString(path.join(slot.directory, 'token'))).trim()
         const paReal = yield* fs.realPath(pa)
         // A terminal attaches, works, then closes: the daemon exits on its idle window.
-        yield* Effect.scoped(dial({ url: wsFor({ file: slot.file, project: paReal }), token }).pipe(Effect.flatMap(client => client.invoke(runtimeInfo, {}))))
+        yield* Effect.scoped(dial(ws(slot.file, paReal), token).pipe(Effect.flatMap(client => client.invoke(runtimeInfo, {}))))
         assert.strictEqual(yield* exitWithin(daemon, '15 seconds'), 0, 'the daemon exits once idle')
         assert.isFalse(yield* fs.exists(path.join(slot.directory, 'server.json')), 'the daemon removed its slot files')
       }).pipe(Effect.scoped, Effect.provide(platform)),
@@ -448,9 +375,7 @@ describe('mao server run: one daemon, one runtime per project', () => {
         const slot = yield* readySlot({ home: dirs.home, daemon, log })
         const token = (yield* fs.readFileString(path.join(slot.directory, 'token'))).trim()
         const paReal = yield* fs.realPath(pa)
-        const info = yield* Effect.scoped(
-          dial({ url: wsFor({ file: slot.file, project: paReal }), token }).pipe(Effect.flatMap(client => client.invoke(runtimeInfo, {}))),
-        )
+        const info = yield* Effect.scoped(dial(ws(slot.file, paReal), token).pipe(Effect.flatMap(client => client.invoke(runtimeInfo, {}))))
         assert.strictEqual(info.project, paReal, 'the attach that outlasted the idle window reached its project')
       }).pipe(Effect.scoped, Effect.provide(platform)),
     // Spawns the CLI from sources, boots one project and reads it back.

@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Option, Path, type Scope } from 'effect'
 import { ReplInput } from '../src/commands/repl.ts'
-import { recordOutput, runCliIn, type Scratch, scratch, startCli } from './harness.ts'
+import { recordOutput, runCliIn, scratch, startCli, withScript } from './harness.ts'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
@@ -12,13 +12,6 @@ const editScript = [
   { toolCalls: [{ name: 'fs_edit', params: { path: 'notes.txt', edits: [{ old: 'hello', new: 'goodbye' }] } }] },
   { text: ['Edited.'] },
 ]
-
-const withScript = (dirs: Scratch, turns: ReadonlyArray<unknown>) =>
-  Effect.gen(function* () {
-    const file = dirs.file('turns.json')
-    yield* dirs.writeFile(file, JSON.stringify(turns))
-    return { MAOCODE_SCRIPTED_MODEL: file }
-  })
 
 describe.concurrent('mao repl (line mode, scripted terminal)', () => {
   live(

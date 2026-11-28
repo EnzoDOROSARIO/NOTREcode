@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, type Scope } from 'effect'
-import { runCliIn, scratch } from './harness.ts'
+import { runCliIn, scratch, withScript } from './harness.ts'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
@@ -19,13 +19,12 @@ describe('mao usage', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        const file = dirs.file('turns.json')
-        yield* dirs.writeFile(file, JSON.stringify(cachedScript))
+        const file = yield* withScript(dirs, cachedScript)
         const turn = yield* runCliIn({
           home: dirs.home,
           project: dirs.project,
           args: ['-p', 'reply with the word ok', '--yes'],
-          env: { MAOCODE_SCRIPTED_MODEL: file },
+          env: file,
         })
         assert.isTrue(turn.success, turn.output)
         const usage = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['usage', '--by', 'thread'] })

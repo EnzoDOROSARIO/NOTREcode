@@ -1,13 +1,11 @@
-import * as NodeServices from '@effect/platform-node/NodeServices'
-import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
 import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { connect } from '@maocode/transport/client'
-import { Effect, FileSystem, Layer, Option, Path, Schedule, Schema } from 'effect'
+import { Effect, FileSystem, Option, Path } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { ServerFile } from '../src/shared-server/slot.ts'
 import { scratch } from './harness.ts'
 import { spawnPty } from './pty.ts'
+import { cli, daemonKnobs, eventually, platform, readServer, spawnDaemon, ws } from './shared-server.ts'
 
 /**
  * Project-scoped reads from the thin REPL (QA 2026-11-26, item 3): `/context` and `/tree` sent their generated command to
@@ -15,42 +13,6 @@ import { spawnPty } from './pty.ts'
  * and `/usage` said they were unavailable on the shared server. All four now run over the terminal's project-scoped
  * connection.
  */
-
-const platform = Layer.mergeAll(NodeServices.layer, NodeSocket.layerWebSocketConstructor)
-const decodeServerFile = Schema.decodeUnknownOption(Schema.fromJsonString(ServerFile))
-const cli = `${import.meta.dirname}/../src/main.ts`
-const daemonKnobs = { MAOCODE_SHARED_SERVER_IDLE_MS: '120000', MAOCODE_SHARED_SERVER_PROJECT_IDLE_MS: '120000', MAOCODE_SHARED_SERVER_GRACE_MS: '200' } as const
-
-const readServer = (home: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const directory = path.join(home, 'servers')
-    const names = yield* fs.readDirectory(directory).pipe(Effect.orElseSucceed(() => []))
-    const decoded = yield* Effect.forEach(
-      names.filter(name => name !== 'key'),
-      name =>
-        fs.readFileString(path.join(directory, name, 'server.json')).pipe(
-          Effect.map(text => decodeServerFile(text)),
-          Effect.orElseSucceed(() => Option.none()),
-        ),
-      { concurrency: 'unbounded' },
-    )
-    const file = decoded.flatMap(Option.toArray)[0]
-    return file === undefined ? undefined : { file, directory: path.join(directory, `${file.build}-${file.envKey}`) }
-  })
-
-const eventually = <A, E, R>(read: Effect.Effect<A | undefined, E, R>, message: string) =>
-  Effect.gen(function* () {
-    const found = yield* read.pipe(
-      Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: (value): value is A => value !== undefined }),
-      Effect.timeoutOption('60 seconds'),
-    )
-    if (Option.isNone(found) || found.value === undefined) return yield* Effect.fail(new Error(message))
-    return found.value
-  })
-
-const ws = (file: ServerFile, project: string) => `${file.url.replace(/^http/, 'ws')}?project=${encodeURIComponent(project)}`
 
 describe('project-scoped commands in the thin REPL', () => {
   it.live(
@@ -71,16 +33,9 @@ describe('project-scoped commands in the thin REPL', () => {
           MAOCODE_SCRIPTED_MODEL: script,
           PATH: globalThis.process?.env?.PATH ?? '/usr/bin:/bin',
         }
-        const daemon = yield* spawner.spawn(
-          ChildProcess.make(node, [cli, 'server', 'run'], {
-            env: { MAOCODE_HOME: dirs.home, MAOCODE_SCRIPTED_MODEL: script, ...daemonKnobs },
-            extendEnv: true,
-            stdin: 'ignore',
-            killSignal: 'SIGKILL',
-          }),
-        )
+        const daemon = yield* spawnDaemon({ home: dirs.home, env: { MAOCODE_SCRIPTED_MODEL: script, ...daemonKnobs }, stdin: 'ignore' })
         yield* Effect.addFinalizer(() => daemon.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore, Effect.timeoutOption('10 seconds')))
-        const slot = yield* eventually(readServer(dirs.home), 'the shared server wrote no server.json')
+        const slot = yield* eventually(readServer(dirs.home), 'the shared server wrote no server.json', '60 seconds')
         const token = (yield* fs.readFileString(path.join(slot.directory, 'token'))).trim()
 
         const thread = yield* Effect.scoped(

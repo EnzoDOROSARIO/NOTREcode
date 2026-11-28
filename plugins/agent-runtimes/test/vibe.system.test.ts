@@ -1,72 +1,13 @@
-import * as NodeServices from '@effect/platform-node/NodeServices'
-import { assert, describe, it } from '@effect/vitest'
+import { assert, describe } from '@effect/vitest'
 import { agentEvents, agentInterrupt, agentRun, agentsList } from '@maocode/agent-loop'
-import { contribute, definePlugin, Kernel, type Plugin } from '@maocode/kernel'
+import { contribute, definePlugin, Kernel } from '@maocode/kernel'
 import { usageReport } from '@maocode/observability'
-import type { RuntimeServices } from '@maocode/runtime'
-import { runsGet, runsWatch } from '@maocode/runs'
-import { messagesList, messagesSend, messagesWatch, threadsCreate, type Message, type MessagePart } from '@maocode/threads/contracts'
+import { runsWatch } from '@maocode/runs'
+import { messagesSend, messagesWatch, type Message } from '@maocode/threads/contracts'
 import { approvalsPlugin } from '@maocode/tools-core'
-import { Deferred, Effect, Fiber, FileSystem, type Scope, Stream } from 'effect'
-import { agentExternalAccount, agentExternalAccountFailed, sessionMarkerKind, vibeDefaultModel } from '../src/index.ts'
-import { scratch, session, type RuntimeMode } from './harness.ts'
-
-/**
- * One fake Vibe process per turn, in the thread workspace: the claims are process spawning, its entry stream, runs. The
- * budget covers a shared worker under load, not the turn itself: each test boots a kernel and a SQLite database before
- * its CLI answers.
- */
-const spawns = (count: number) => 15_000 + count * 5_000
-
-/** Every test needs the real platform for temp directories and SQLite, plus the fake CLI processes. */
-const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout: number) =>
-  it.live(name, () => Effect.scoped(Effect.provide(test(), NodeServices.layer)), timeout)
-
-const threadWith = (text: string) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const thread = yield* kernel.invoke(threadsCreate, { title: 'vibe task' })
-    yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text }] })
-    return thread.id
-  })
-
-const messagesOf = (threadId: string) =>
-  Effect.flatMap(Effect.service(Kernel), kernel => Effect.map(kernel.invoke(messagesList, { thread: threadId, limit: 500 }), page => page.messages))
-
-const partsOf = (messages: ReadonlyArray<Message>): ReadonlyArray<MessagePart> => messages.flatMap(message => message.parts)
-
-const textOf = (messages: ReadonlyArray<Message>) =>
-  partsOf(messages)
-    .flatMap(part => (part._tag === 'Text' ? [part.text] : []))
-    .join('\n')
-
-const findPart = <A extends MessagePart['_tag']>(messages: ReadonlyArray<Message>, tag: A) =>
-  partsOf(messages).find((part): part is Extract<MessagePart, { readonly _tag: A }> => part._tag === tag)
-
-const sessionMarkers = (messages: ReadonlyArray<Message>) =>
-  partsOf(messages).flatMap(part =>
-    part._tag === 'Extension' && part.kind === sessionMarkerKind && typeof part.data === 'object' && part.data !== null && 'sessionId' in part.data
-      ? [String(part.data.sessionId)]
-      : [],
-  )
-
-const detailOf = (runId: string) => Effect.flatMap(Effect.service(Kernel), kernel => kernel.invoke(runsGet, { runId }))
-
-/** The profile one account's CLI runs in: its own `VIBE_HOME`, so two accounts never share a login or a session. */
-const accountIn = (profileDir: string) =>
-  definePlugin({
-    id: 'test-vibe-account',
-    version: '1.0.0',
-    operations: [agentExternalAccount],
-    setup: Effect.succeed([
-      contribute(agentExternalAccount).impl({
-        name: 'vibe-account',
-        strength: 'normal',
-        run: () =>
-          Effect.succeed({ account: 'vibe-alex', environment: { VIBE_HOME: profileDir, MISTRAL_API_KEY: 'synthetic-key', VIBE_CLI_OIDC_ENABLED: '0' } }),
-      }),
-    ]),
-  })
+import { Deferred, Effect, Fiber, FileSystem, Stream } from 'effect'
+import { agentExternalAccountFailed, vibeDefaultModel } from '../src/index.ts'
+import { accountIn, detailOf, findPart, live, messagesOf, partsOf, sessionMarkers, spawns, textOf, threadWith, withSession } from './harness.ts'
 
 /** What ai-accounts registers next to the router: a refusal is recorded, and nothing else is tried here. */
 const refusals = () =>
@@ -83,31 +24,11 @@ const refusals = () =>
     ]),
   })
 
-interface Scratch {
-  readonly home: string
-  readonly workspace: string
-  readonly fakeVibe: string
-}
-
-const withVibe = (
-  mode: RuntimeMode,
-  use: (dirs: Scratch) => Effect.Effect<void, unknown, Kernel | NodeServices.NodeServices>,
-  options: {
-    readonly auth?: 'cli' | 'oidc'
-    readonly account?: (dirs: Scratch) => ReadonlyArray<ReturnType<typeof accountIn>>
-    readonly plugins?: ReadonlyArray<Plugin<RuntimeServices>>
-  } = {},
-) =>
-  Effect.gen(function* () {
-    const dirs = yield* scratch
-    yield* session({ ...dirs, mode, vibeAuth: options.auth ?? 'cli', plugins: [...(options.plugins ?? []), ...(options.account?.(dirs) ?? [])] }, use(dirs))
-  })
-
 describe.concurrent('vibe -p --output streaming', () => {
   live(
     'oidc mode forces subscription authentication for the fake CLI',
     () =>
-      withVibe(
+      withSession(
         'vibe',
         () =>
           Effect.gen(function* () {
@@ -116,7 +37,17 @@ describe.concurrent('vibe -p --output streaming', () => {
             yield* kernel.invoke(agentRun, { threadId, agent: 'vibe', wait: true })
             assert.include(textOf(yield* messagesOf(threadId)), 'oidc:true inheritedMistralKey:false')
           }),
-        { auth: 'oidc', account: dirs => [accountIn(`${dirs.home}/vibe-alex`)] },
+        {
+          auth: 'oidc',
+          account: dirs => [
+            accountIn({
+              runtime: 'vibe',
+              account: 'vibe-alex',
+              profileDir: `${dirs.home}/vibe-alex`,
+              environment: dir => ({ VIBE_HOME: dir, MISTRAL_API_KEY: 'synthetic-key', VIBE_CLI_OIDC_ENABLED: '0' }),
+            }),
+          ],
+        },
       ),
     30_000,
   )
@@ -124,7 +55,7 @@ describe.concurrent('vibe -p --output streaming', () => {
   live(
     'publishes tool progress to the live agent event stream',
     () =>
-      withVibe('vibe', () =>
+      withSession('vibe', () =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const threadId = yield* threadWith('read the readme')
@@ -149,7 +80,7 @@ describe.concurrent('vibe -p --output streaming', () => {
   live(
     'runs in the thread workspace in the leased profile, posts text, reasoning and the tool pair, reads the session and the usage from its report, and asks for DeepSeek V4.1 Flash',
     () =>
-      withVibe(
+      withSession(
         'vibe',
         dirs =>
           Effect.gen(function* () {
@@ -199,7 +130,16 @@ describe.concurrent('vibe -p --output streaming', () => {
             const empty = yield* Effect.flip(kernel.invoke(agentRun, { threadId, agent: 'vibe', wait: true }))
             assert.strictEqual(empty._tag, 'NothingToRun')
           }),
-        { account: dirs => [accountIn(`${dirs.home}/vibe-alex`)] },
+        {
+          account: dirs => [
+            accountIn({
+              runtime: 'vibe',
+              account: 'vibe-alex',
+              profileDir: `${dirs.home}/vibe-alex`,
+              environment: dir => ({ VIBE_HOME: dir, MISTRAL_API_KEY: 'synthetic-key', VIBE_CLI_OIDC_ENABLED: '0' }),
+            }),
+          ],
+        },
       ),
     spawns(1),
   )
@@ -207,7 +147,7 @@ describe.concurrent('vibe -p --output streaming', () => {
   live(
     'resumes the session its report named, asks for no model on it, and sends only the new messages',
     () =>
-      withVibe('vibe', () =>
+      withSession('vibe', () =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const threadId = yield* threadWith('first')
@@ -228,7 +168,7 @@ describe.concurrent('vibe -p --output streaming', () => {
   live(
     'approves every tool (--auto-approve) only when the thread approval mode is full-access',
     () =>
-      withVibe(
+      withSession(
         'vibe',
         () =>
           Effect.gen(function* () {
@@ -246,7 +186,7 @@ describe.concurrent('vibe -p --output streaming', () => {
   live(
     'agent.interrupt kills the CLI process group and the run ends cancelled',
     () =>
-      withVibe('vibe-hang', () =>
+      withSession('vibe-hang', () =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const threadId = yield* threadWith('work forever')
@@ -286,7 +226,7 @@ describe.concurrent('vibe -p --output streaming', () => {
   live(
     'a quota refusal fails the run with the report message, which is what the account fallback reads',
     () =>
-      withVibe(
+      withSession(
         'vibe',
         () =>
           Effect.gen(function* () {
@@ -296,7 +236,17 @@ describe.concurrent('vibe -p --output streaming', () => {
             assert.strictEqual(started.state, 'failed')
             assert.include((yield* detailOf(started.runId)).reason ?? '', 'You have reached your usage limit.')
           }),
-        { account: dirs => [accountIn(`${dirs.home}/exhausted`)], plugins: [refusals()] },
+        {
+          account: dirs => [
+            accountIn({
+              runtime: 'vibe',
+              account: 'vibe-alex',
+              profileDir: `${dirs.home}/exhausted`,
+              environment: dir => ({ VIBE_HOME: dir, MISTRAL_API_KEY: 'synthetic-key', VIBE_CLI_OIDC_ENABLED: '0' }),
+            }),
+          ],
+          plugins: [refusals()],
+        },
       ),
     spawns(1),
   )

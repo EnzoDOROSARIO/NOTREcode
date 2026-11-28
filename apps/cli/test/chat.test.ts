@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, beforeAll, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, type Scope } from 'effect'
-import { runCliIn, scratch } from './harness.ts'
+import { runCliIn, scratch, withScript } from './harness.ts'
 
 const root = new URL('../../../', import.meta.url)
 
@@ -42,13 +42,12 @@ describe.concurrent('chat', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        const scriptFile = dirs.file('turns.json')
-        yield* dirs.writeFile(scriptFile, script)
+        const scriptFile = yield* withScript(dirs, script)
         const result = yield* runCliIn({
           home: dirs.home,
           project: dirs.project,
           args: ['chat', 'new', 'hi', '--agent', 'nobody'],
-          env: { MAOCODE_SCRIPTED_MODEL: scriptFile },
+          env: scriptFile,
         })
         assert.isFalse(result.success)
         assert.include(result.failure?.message ?? '', 'nobody')
@@ -64,14 +63,13 @@ describe.concurrent('chat', () => {
       Effect.gen(function* () {
         const dirs = yield* scratch
         yield* dirs.write('notes.txt', 'hello world\n')
-        const scriptFile = dirs.file('turns.json')
-        yield* dirs.writeFile(scriptFile, script)
+        const scriptFile = yield* withScript(dirs, script)
 
         const result = yield* runCliIn({
           home: dirs.home,
           project: dirs.project,
           args: ['chat', 'new', 'Change hello to goodbye in notes.txt', '--yes'],
-          env: { MAOCODE_SCRIPTED_MODEL: scriptFile },
+          env: scriptFile,
         })
 
         assert.isTrue(result.success, result.output)
@@ -98,13 +96,12 @@ describe.concurrent('chat', () => {
       Effect.gen(function* () {
         const dirs = yield* scratch
         yield* dirs.write('notes.txt', 'hello world\n')
-        const scriptFile = dirs.file('turns.json')
-        yield* dirs.writeFile(scriptFile, script)
+        const scriptFile = yield* withScript(dirs, script)
         const first = yield* runCliIn({
           home: dirs.home,
           project: dirs.project,
           args: ['chat', 'new', 'Change hello to goodbye in notes.txt', '--yes'],
-          env: { MAOCODE_SCRIPTED_MODEL: scriptFile },
+          env: scriptFile,
         })
         assert.isTrue(first.success, first.output)
 
@@ -138,13 +135,12 @@ describe.concurrent('chat', () => {
       Effect.gen(function* () {
         const dirs = yield* scratch
         yield* dirs.write('notes.txt', 'hello world\n')
-        const scriptFile = dirs.file('turns.json')
-        yield* dirs.writeFile(scriptFile, script)
+        const scriptFile = yield* withScript(dirs, script)
         const result = yield* runCliIn({
           home: dirs.home,
           project: dirs.project,
           args: ['chat', 'new', 'Change hello to goodbye in notes.txt'],
-          env: { MAOCODE_SCRIPTED_MODEL: scriptFile },
+          env: scriptFile,
         })
         assert.isFalse(result.success)
         assert.include(result.failure?.message ?? '', 'needs approval')

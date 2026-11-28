@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
-import { recordOutput, runCliIn, runMainIn, scratch, startCli } from './harness.ts'
+import { recordOutput, runCliIn, runMainIn, scratch, startCli, withScript } from './harness.ts'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
@@ -74,13 +74,12 @@ describe('mao doctor', () => {
         })
 
         // A configured model (here the scripted one) answers: the model check turns ok and worst may still be warn (lkg).
-        const script = dirs.file('turns.json')
-        yield* dirs.writeFile(script, JSON.stringify([{ text: ['hi'] }]))
+        const script = yield* withScript(dirs, [{ text: ['hi'] }])
         const scripted = yield* runCliIn({
           home: dirs.home,
           project: dirs.project,
           args: ['doctor', '--json'],
-          env: { MAOCODE_SCRIPTED_MODEL: script },
+          env: script,
         })
         assert.isTrue(scripted.success, scripted.output)
         assert.strictEqual(reportOf(scripted.stdout).findings.find(finding => finding.check === 'model')?.status, 'ok')
