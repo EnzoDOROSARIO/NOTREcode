@@ -1,13 +1,24 @@
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { makeKernel } from '@maocode/kernel'
-import { Config, Console, Effect, FileSystem, Layer, Path, Stdio, Stream } from 'effect'
-import { ChildProcess } from 'effect/process'
+import { makeKernel, type KernelShape } from '@maocode/kernel'
+import { Config, Console, Effect, FileSystem, Layer, Path, type PlatformError, Stdio, Stream } from 'effect'
+import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import { build } from 'rolldown'
 import { fleetAwaitWorker, fleetDrain, fleetEnroll, fleetPlugin, makeCoordinator } from '../../plugins/fleet/src/index.ts'
 import { RemoteTestFailure, runOnWorker } from './runner.ts'
-import { parseWorkerId } from './worker.ts'
+import {
+  mergeShardRuns,
+  planShards,
+  prefixLines,
+  shardArgs,
+  type Shard,
+  type ShardAssignment,
+  type ShardFailure,
+  type ShardRun,
+  type UnconnectedWorker,
+} from './shards.ts'
+import { parseRemoteWorkers, type RemoteWorker } from './worker.ts'
 
 const usage = 'Usage: pnpm run test:remote -- <system|acceptance> [file filters]'
 const sshHint = 'Check BatchMode SSH and reverse forwarding, then check the worker setup in verification/README.md.'
@@ -37,38 +48,29 @@ const bootstrap = (input: { readonly port: string; readonly workerId: string }) 
     `node "$home/worker.mjs" --url ws://127.0.0.1:${input.port} --id ${input.workerId} --labels heavy-tests --tools node,pnpm --slots 2 --home "$home"`,
   ].join('\n')
 
-const program = Effect.gen(function* () {
-  const stdio = yield* Stdio.Stdio
-  const argv = yield* stdio.args
-  const [project, ...files] = argv[0] === '--' ? argv.slice(1) : argv
-  if (project === '--help' || project === '-h') return yield* Console.log(usage).pipe(Effect.as(0))
-  if ((project !== 'system' && project !== 'acceptance') || files.some(file => file.startsWith('-')))
-    return yield* new RemoteTestFailure({ message: 'choose system or acceptance and pass only file filters', hint: usage })
-  const target = yield* Config.String('MAOCODE_TEST_REMOTE_SSH').pipe(Config.withDefault('astahmer@cachyos-x8664-alex'))
-  if (!/^(?:[\w.-]+@)?[a-z0-9][\w.-]*$/iu.test(target))
-    return yield* new RemoteTestFailure({ message: 'invalid MAOCODE_TEST_REMOTE_SSH', hint: 'Use an SSH alias or user@host.' })
-  const workerId = parseWorkerId(yield* Config.String('MAOCODE_TEST_REMOTE_WORKER').pipe(Config.withDefault('')))
-  if (workerId === undefined)
-    return yield* new RemoteTestFailure({
-      message: 'invalid MAOCODE_TEST_REMOTE_WORKER',
-      hint: 'Use a short worker name, such as cachyos or m1-perso.',
-    })
+/** One enrolled worker: its SSH connection stays open for the whole run, carrying the reverse tunnel its worker dials. */
+interface Connection {
+  readonly worker: RemoteWorker
+  readonly ssh: ChildProcessSpawner.ChildProcessHandle
+}
 
-  const path = yield* Path.Path
-  const fs = yield* FileSystem.FileSystem
-  const root = path.resolve('.')
-  const inventory = yield* gitIgnoredInventory(root)
-  const temp = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-test-remote-' })
-  const bundle = path.join(temp, 'worker.mjs')
-  yield* Effect.tryPromise({
-    try: () => build({ input: path.join(root, 'plugins/fleet/src/worker-main.ts'), platform: 'node', output: { file: bundle, format: 'esm' }, write: true }),
-    catch: cause =>
-      new RemoteTestFailure({ message: `cannot bundle the fleet worker: ${String(cause)}`, hint: 'Run pnpm install --frozen-lockfile and retry.' }),
-  })
-  const source = yield* fs.readFile(bundle)
-  const coordinator = yield* makeCoordinator({ host: '127.0.0.1', leaseTtlMs: 10_000, heartbeatMs: 1_000 })
-  const kernel = yield* makeKernel([fleetPlugin({ coordinator, snapshotFiles: inventory })])
-  const enrollment = yield* kernel.invoke(fleetEnroll, { workerId })
+type ShardedRun =
+  | { readonly _tag: 'Ran'; readonly run: ShardRun }
+  | { readonly _tag: 'Nothing ran'; readonly shard: Shard; readonly workerId: string; readonly message: string }
+
+const errorReason = (error: unknown) => {
+  if (error instanceof Error) return error.message
+  if (typeof error === 'object' && error !== null && 'message' in error && typeof error.message === 'string') return error.message
+  return String(error)
+}
+
+/** Enrolls one worker, opens its SSH connection and waits for it to join, or says why it never did. */
+const connect = Effect.fn('remote tests connect')(function* (input: {
+  readonly worker: RemoteWorker
+  readonly kernel: KernelShape
+  readonly source: Uint8Array
+}) {
+  const enrollment = yield* input.kernel.invoke(fleetEnroll, { workerId: input.worker.workerId })
   const port = new URL(enrollment.url).port
   const ssh = yield* ChildProcess.make(
     'ssh',
@@ -87,43 +89,161 @@ const program = Effect.gen(function* () {
       '-R',
       `127.0.0.1:${port}:127.0.0.1:${port}`,
       '--',
-      target,
-      bootstrap({ port, workerId }),
+      input.worker.sshTarget,
+      bootstrap({ port, workerId: input.worker.workerId }),
     ],
-    { stdin: Stream.make(new TextEncoder().encode(`${enrollment.token}\n`), source), stdout: 'inherit', stderr: 'inherit', forceKillAfter: '2 seconds' },
+    { stdin: Stream.make(new TextEncoder().encode(`${enrollment.token}\n`), input.source), stdout: 'inherit', stderr: 'inherit', forceKillAfter: '2 seconds' },
   )
   const joined = yield* Effect.raceFirst(
-    kernel.invoke(fleetAwaitWorker, { workerId, timeoutMs: 25_000 }),
+    input.kernel.invoke(fleetAwaitWorker, { workerId: input.worker.workerId, timeoutMs: 25_000 }),
     ssh.exitCode.pipe(Effect.flatMap(code => new RemoteTestFailure({ message: `SSH ended before the worker joined (exit ${code})`, hint: sshHint }))),
   )
   if (!joined.labels.includes('heavy-tests')) return yield* new RemoteTestFailure({ message: 'the worker did not advertise heavy-tests', hint: sshHint })
-  yield* Console.error(`[remote] ${project} on ${workerId}; syncing ${inventory.length} workspace paths`)
-  const started = performance.now()
-  const outcome = yield* runOnWorker({
-    kernel,
-    command: {
-      workerId,
-      workspace: root,
-      binary: 'bash',
-      args: ['tooling/test-remote/worker.sh', project, ...files],
-      env: { MAOCODE_ENROLLMENT_TOKEN: null },
-      timeoutMs: 30 * 60_000,
-    },
-    stdout: text => Stream.run(Stream.make(text), stdio.stdout({ endOnDone: false })),
-    stderr: text => Stream.run(Stream.make(text), stdio.stderr({ endOnDone: false })),
-  }).pipe(Effect.result)
-  yield* kernel.invoke(fleetDrain, { workerId, timeoutMs: 0 })
-  const stopped = yield* ssh.exitCode.pipe(
-    Effect.timeoutOrElse({ duration: '10 seconds', orElse: () => new RemoteTestFailure({ message: 'worker did not stop after drain', hint: sshHint }) }),
-  )
-  if (outcome._tag === 'Failure') return yield* Effect.fail(outcome.failure)
-  if (stopped !== 0) return yield* new RemoteTestFailure({ message: `SSH cleanup returned ${stopped}`, hint: sshHint })
-  const result = outcome.success
+  return ssh
+})
+
+/**
+ * Runs one shard on its planned worker, moving it to another connected worker when the connection fails mid-run: a test
+ * failure is the shard's answer, a transport failure is the worker's, and only the second one retries elsewhere.
+ */
+const runShard = Effect.fn('remote tests shard')(function* (input: {
+  readonly assignment: ShardAssignment
+  readonly candidates: ReadonlyArray<Connection>
+  readonly project: string
+  readonly files: ReadonlyArray<string>
+  readonly kernel: KernelShape
+  readonly root: string
+  readonly stdio: Stdio.Stdio
+}): Effect.fn.Return<ShardedRun, PlatformError.PlatformError> {
+  const planned = input.candidates.find(connection => connection.worker.workerId === input.assignment.workerId)
+  const order = planned === undefined ? input.candidates : [planned, ...input.candidates.filter(candidate => candidate !== planned)]
+  let message = 'no worker was connected'
+  for (const connection of order) {
+    const prefix = `[${connection.worker.workerId}] `
+    const out = prefixLines({ prefix, write: text => Stream.run(Stream.make(text), input.stdio.stdout({ endOnDone: false })) })
+    const err = prefixLines({ prefix, write: text => Stream.run(Stream.make(text), input.stdio.stderr({ endOnDone: false })) })
+    const started = performance.now()
+    const outcome = yield* runOnWorker({
+      kernel: input.kernel,
+      command: {
+        workerId: connection.worker.workerId,
+        workspace: input.root,
+        binary: 'bash',
+        args: ['tooling/test-remote/worker.sh', input.project, ...shardArgs(input.assignment.shard), ...input.files],
+        env: { MAOCODE_ENROLLMENT_TOKEN: null },
+        timeoutMs: 30 * 60_000,
+      },
+      stdout: out.write,
+      stderr: err.write,
+    }).pipe(Effect.result)
+    yield* out.flush()
+    yield* err.flush()
+    if (outcome._tag === 'Failure') {
+      message = `${connection.worker.workerId}: ${errorReason(outcome.failure)}`
+      yield* Console.error(
+        `[remote] shard ${input.assignment.shard.index}/${input.assignment.shard.total} lost ${connection.worker.workerId}: ${errorReason(outcome.failure)}`,
+      )
+      continue
+    }
+    const result = outcome.success
+    return {
+      _tag: 'Ran',
+      run: {
+        workerId: connection.worker.workerId,
+        shard: input.assignment.shard,
+        exitCode: result.exitCode,
+        timedOut: result.timedOut,
+        seconds: (performance.now() - started) / 1000,
+        transcript: result.transcript,
+        reroutedFrom: connection.worker.workerId === input.assignment.workerId ? undefined : input.assignment.workerId,
+      },
+    }
+  }
+  return { _tag: 'Nothing ran', shard: input.assignment.shard, workerId: input.assignment.workerId, message }
+})
+
+const program = Effect.gen(function* () {
+  const stdio = yield* Stdio.Stdio
+  const argv = yield* stdio.args
+  const [project, ...files] = argv[0] === '--' ? argv.slice(1) : argv
+  if (project === '--help' || project === '-h') return yield* Console.log(usage).pipe(Effect.as(0))
+  if ((project !== 'system' && project !== 'acceptance') || files.some(file => file.startsWith('-')))
+    return yield* new RemoteTestFailure({ message: 'choose system or acceptance and pass only file filters', hint: usage })
+  const configured = yield* Config.all({
+    workers: Config.String('MAOCODE_TEST_REMOTE_WORKERS').pipe(Config.withDefault('')),
+    worker: Config.String('MAOCODE_TEST_REMOTE_WORKER').pipe(Config.withDefault('')),
+    ssh: Config.String('MAOCODE_TEST_REMOTE_SSH').pipe(Config.withDefault('')),
+  })
+  const parsed = parseRemoteWorkers({ workers: configured.workers, worker: configured.worker, ssh: configured.ssh })
+  if (parsed._tag === 'Invalid') return yield* new RemoteTestFailure({ message: parsed.message, hint: parsed.hint })
+
+  const path = yield* Path.Path
+  const fs = yield* FileSystem.FileSystem
+  const root = path.resolve('.')
+  const inventory = yield* gitIgnoredInventory(root)
+  const temp = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-test-remote-' })
+  const bundle = path.join(temp, 'worker.mjs')
+  yield* Effect.tryPromise({
+    try: () => build({ input: path.join(root, 'plugins/fleet/src/worker-main.ts'), platform: 'node', output: { file: bundle, format: 'esm' }, write: true }),
+    catch: cause =>
+      new RemoteTestFailure({ message: `cannot bundle the fleet worker: ${String(cause)}`, hint: 'Run pnpm install --frozen-lockfile and retry.' }),
+  })
+  const source = yield* fs.readFile(bundle)
+  const coordinator = yield* makeCoordinator({ host: '127.0.0.1', leaseTtlMs: 10_000, heartbeatMs: 1_000 })
+  const kernel = yield* makeKernel([fleetPlugin({ coordinator, snapshotFiles: inventory })])
+
+  // Every worker enrolls and joins before any shard is planned, so a machine that cannot be reached costs a message
+  // instead of a shard: the plan covers the workers that answered, and no file is skipped.
+  const unconnected: Array<UnconnectedWorker> = []
+  const connections: Array<Connection> = []
+  for (const worker of parsed.workers) {
+    const outcome = yield* connect({ worker, kernel, source }).pipe(Effect.result)
+    if (outcome._tag === 'Success') connections.push({ worker, ssh: outcome.success })
+    else {
+      unconnected.push({ workerId: worker.workerId, message: errorReason(outcome.failure) })
+      yield* Console.error(`[remote] ${worker.workerId} did not connect: ${errorReason(outcome.failure)}`)
+    }
+  }
+  if (connections.length === 0) {
+    for (const worker of parsed.workers) yield* kernel.invoke(fleetDrain, { workerId: worker.workerId, timeoutMs: 0 }).pipe(Effect.ignore)
+    return yield* new RemoteTestFailure({ message: 'no worker connected', hint: sshHint })
+  }
+  const assignments = planShards(connections.map(connection => connection.worker))
   yield* Console.error(
-    `[remote] ${result.worker} ${result.timedOut ? 'timed out' : `exit ${result.exitCode}`} in ${((performance.now() - started) / 1000).toFixed(1)}s (snapshot + run)`,
+    `[remote] ${project} on ${connections.map(connection => connection.worker.workerId).join(', ')}; syncing ${inventory.length} workspace paths`,
   )
-  if (result.exitCode !== 0 && result.summary.length > 0) yield* Console.error(`Failure summary:\n${result.summary.join('\n')}`)
-  return result.exitCode
+  const started = performance.now()
+  const outcomes = yield* Effect.forEach(assignments, assignment => runShard({ assignment, candidates: connections, project, files, kernel, root, stdio }), {
+    concurrency: 'unbounded',
+  })
+  yield* Effect.forEach(connections, connection => kernel.invoke(fleetDrain, { workerId: connection.worker.workerId, timeoutMs: 0 }).pipe(Effect.ignore), {
+    concurrency: 'unbounded',
+  })
+  const stopped = yield* Effect.forEach(
+    connections,
+    connection =>
+      connection.ssh.exitCode.pipe(
+        Effect.timeoutOrElse({ duration: '10 seconds', orElse: () => new RemoteTestFailure({ message: 'worker did not stop after drain', hint: sshHint }) }),
+        Effect.map(code => ({ workerId: connection.worker.workerId, code })),
+        Effect.result,
+      ),
+    { concurrency: 'unbounded' },
+  )
+  const runs = outcomes.flatMap(outcome => (outcome._tag === 'Ran' ? [outcome.run] : []))
+  const failures: Array<ShardFailure> = outcomes.flatMap(outcome =>
+    outcome._tag === 'Nothing ran' ? [{ shard: outcome.shard, workerId: outcome.workerId, message: outcome.message }] : [],
+  )
+  const merged = mergeShardRuns({ project, runs, failures, unconnected })
+  for (const line of merged.lines) yield* Console.error(line)
+  yield* Console.error(
+    `[remote] ${runs.length} shard${runs.length === 1 ? '' : 's'} in ${((performance.now() - started) / 1000).toFixed(1)}s (parallel, snapshot + run)`,
+  )
+  for (const worker of stopped) {
+    if (worker._tag === 'Failure') return yield* new RemoteTestFailure({ message: `${errorReason(worker.failure)}`, hint: sshHint })
+    if (worker.success.code !== 0)
+      return yield* new RemoteTestFailure({ message: `SSH cleanup on ${worker.success.workerId} returned ${worker.success.code}`, hint: sshHint })
+  }
+  return merged.exitCode
 })
 
 const platform = Layer.mergeAll(NodeServices.layer, NodeCrypto.layerDigest, NodeCrypto.layerSecureRandom)

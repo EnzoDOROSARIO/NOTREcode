@@ -31,8 +31,21 @@ pnpm run test:remote -- system plugins/tools-core/test/shell.system.test.ts
 pnpm run test:remote -- acceptance 13
 ```
 
-Omit the file filters to run the whole project. The command streams both output channels, shows the worker and exit
-status, and repeats up to five tail lines per channel on failure. It never falls back to running tests on the Mac.
+Omit the file filters to run the whole project. The command streams both output channels prefixed with the worker that
+wrote them, ends with one merged report (a status line and the tail of each worker's transcript) and returns the first
+failing shard's exit code. It never falls back to running tests on the Mac.
+
+Several machines run the same project as shards, one per worker, in parallel:
+
+```sh
+MAOCODE_TEST_REMOTE_WORKERS='cachyos=astahmer@cachyos-x8664-alex,m1=m1-perso,pi=raspberrypi@raspberrypi' \
+  pnpm run test:remote -- system
+```
+
+Each worker runs `vitest run --shard=<i>/n` (with `--passWithNoTests`, so a file filter that leaves a chunk empty is not
+a failure), and the merged report names every shard, the worker that ran it, its exit status and time. A worker that
+never joins is reported with its reason and the plan is made again over the workers that did, so no file is skipped; a
+worker lost mid-run has its shard re-run on another one, and the report shows both names (`moved from pi`).
 
 One-time setup (safe to rerun) uses the user's existing SSH config and the tools in the worker's Nix profile:
 
@@ -49,12 +62,14 @@ ssh -o BatchMode=yes astahmer@cachyos-x8664-alex '
 
 Use Node 24.11 or later in the 24.x line, a pnpm 12 launcher (the workspace pins its actual pnpm version), GNU userland,
 and OpenSSH with remote forwarding allowed. A Linux host already has GNU userland; a macOS worker needs GNU tar and
-`flock`, which the `nixfiles` `gnuUserland` module provides. Set `MAOCODE_TEST_REMOTE_SSH` to another trusted SSH alias
-or `user@host`, and `MAOCODE_TEST_REMOTE_WORKER` to the name a run enrolls under (default `cachyos`). Tests requiring a
-browser or other binaries need those tools on that host too. Only send trusted workspaces: tests run as the remote SSH
-user, not in a sandbox.
+`flock`, which the `nixfiles` `gnuUserland` module provides. Set `MAOCODE_TEST_REMOTE_WORKERS` to the `name=ssh-target`
+pairs a run fans out to; without it, `MAOCODE_TEST_REMOTE_SSH` names another trusted SSH alias or `user@host` and
+`MAOCODE_TEST_REMOTE_WORKER` the name a run enrolls under (default `cachyos`). Every worker needs the same Nix profile
+tools and its own SSH config entry, plus the browser and binaries the selected tests use. Only send trusted
+workspaces: tests run as the remote SSH user, not in a sandbox.
 
-Each run starts a private loopback coordinator and SSH reverse tunnel, enrolls one worker, and drains it at the end.
+Each run starts a private loopback coordinator and one SSH reverse tunnel per worker, enrolls them, and drains them at
+the end.
 `fleet.exec` sends the current jj workspace files, including local edits and new non-ignored files, not a GitHub clone.
 The fleet's exclusions still apply (including symlinks, `node_modules`, VCS internals, local databases and credentials).
 SSH bootstraps the worker, not the test process; the live `mao serve` and its home are not used or changed.

@@ -1,11 +1,24 @@
 import { type FleetExecInput, fleetExec } from '../../plugins/fleet/src/index.ts'
 import { type KernelShape } from '@maocode/kernel'
 import { Effect, Schema, Stream } from 'effect'
+import type { ShardTranscript } from './shards.ts'
 
 export class RemoteTestFailure extends Schema.TaggedError<RemoteTestFailure>()('RemoteTestFailure', {
   message: Schema.String,
   hint: Schema.String,
 }) {}
+
+/** Enough context to read a failure in the merged report, far short of a whole suite log. */
+const transcriptTail = 16_384
+const transcriptLines = 12
+
+const tailLines = (text: string) =>
+  text
+    .trim()
+    .split('\n')
+    .filter(Boolean)
+    .slice(-transcriptLines)
+    .map(line => line.slice(0, 240))
 
 export const runOnWorker = Effect.fn('remote tests stream')(function* <E, R>(input: {
   readonly kernel: KernelShape
@@ -18,11 +31,11 @@ export const runOnWorker = Effect.fn('remote tests stream')(function* <E, R>(inp
   const exit = yield* input.kernel.stream(fleetExec, input.command).pipe(
     Stream.tap(event => {
       if (event._tag === 'Stdout') {
-        stdout = (stdout + event.text).slice(-4096)
+        stdout = (stdout + event.text).slice(-transcriptTail)
         return input.stdout(event.text)
       }
       if (event._tag === 'Stderr') {
-        stderr = (stderr + event.text).slice(-4096)
+        stderr = (stderr + event.text).slice(-transcriptTail)
         return input.stderr(event.text)
       }
       return Effect.void
@@ -33,17 +46,12 @@ export const runOnWorker = Effect.fn('remote tests stream')(function* <E, R>(inp
   if (exit._tag === 'None')
     return yield* new RemoteTestFailure({ message: 'worker ended the stream without an exit status', hint: 'Retry; if it repeats, check the worker stream.' })
   const status = exit.value
+  const transcript: ShardTranscript = { stdout: tailLines(stdout), stderr: tailLines(stderr) }
   return {
     exitCode: status.exitCode ?? (status.timedOut ? 124 : 1),
     worker: status.ranOn,
     timedOut: status.timedOut,
-    summary: [stderr, stdout].flatMap(tail =>
-      tail
-        .trim()
-        .split('\n')
-        .filter(Boolean)
-        .slice(-5)
-        .map(line => line.slice(0, 240)),
-    ),
+    transcript,
+    summary: [...transcript.stderr, ...transcript.stdout].slice(-5),
   }
 })
