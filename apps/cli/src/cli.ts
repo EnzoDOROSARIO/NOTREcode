@@ -1,6 +1,7 @@
 import { Argument, CliConfig, CliError, CliOutput, Command, Flag, GlobalFlag } from 'effect/cli'
 import { Cause, Config, ConfigProvider, Effect, FileSystem, Layer, Logger, Option, Path, References, Stdio } from 'effect'
 import { CliVersion } from '@maocode/cli-plugin'
+import { type AliasTable, type CommandAlias, commandAliases } from './command-aliases.ts'
 import { commandEntry, commandGroups, describeCommand, visibleCommands } from './command-table.ts'
 import { contributedRoots } from './contributed-index.ts'
 import { contributedTree } from './contributed.ts'
@@ -27,11 +28,19 @@ const run = <Module>(
   use: (module: Module) => Effect.Effect<unknown, unknown, CliRequirements>,
 ): Effect.Effect<void, CliFailure, CliRequirements> => Effect.asVoid(Effect.flatMap(Effect.promise(load), use)).pipe(Effect.mapError(cliErrors.renderError))
 
-/** Description from the command table, so `--help`, `mao guide commands` and completion read one source. */
+/**
+ * Description from the command table, so `--help`, `mao guide commands` and completion read one source; and the
+ * one-letter alias the table declares for this word, so the parser's own help prints `threads, t` and a command that has
+ * a shorthand says so in its own help (`Shorthand: mao t l`).
+ */
 const described =
   (path: string) =>
-  <Name extends string, Input, ContextInput, E, R>(command: Command.Command<Name, Input, ContextInput, E, R>) =>
-    command.pipe(Command.withDescription(describeCommand(path)), Command.withShortDescription(commandEntry(path)?.summary ?? describeCommand(path)))
+  <Name extends string, Input, ContextInput, E, R>(command: Command.Command<Name, Input, ContextInput, E, R>) => {
+    const alias = commandAliases.declaredOnly.of(path)
+    const summary = describeCommand(path)
+    const named = alias === undefined ? command : Command.withAlias(command, alias)
+    return named.pipe(Command.withDescription(summary), Command.withShortDescription(commandEntry(path)?.summary ?? summary))
+  }
 
 /** Mirrors the memory contract literals; the operation schemas stay the source of truth. */
 const operationKinds = ['query', 'mutation', 'stream', 'subscription'] as const
@@ -1892,6 +1901,20 @@ const bareCommand = (args: ReadonlyArray<string>): ReadonlyArray<string> | undef
   return start !== -1 && args.length - start === words.length ? words : undefined
 }
 
+/**
+ * The argv with its command words spelled out (`t l` → `threads list`), so the guard, the manifest's group choice, the
+ * help and the parser all read the words the declarations name and no reader has to guess what a letter meant. Only the
+ * run of words after the leading settings and before the first flag is touched: a flag's value, a `--` prompt and the
+ * words `mao __complete` is asked about stay exactly as typed.
+ */
+const expandAliases = (args: ReadonlyArray<string>, table: AliasTable): ReadonlyArray<string> => {
+  const start = args.findIndex(arg => !leadingSettings.has(arg))
+  if (start === -1) return args
+  const flag = args.findIndex((arg, index) => index >= start && arg.startsWith('-'))
+  const stop = flag === -1 ? args.length : flag
+  return [...args.slice(0, start), ...table.expand(args.slice(start, stop)), ...args.slice(stop)]
+}
+
 /** Every hand-written command path and group, so an unknown word can be compared to them before any runtime boots. */
 const handWrittenPaths: ReadonlyArray<ReadonlyArray<string>> = [
   ['op'], // `ops` alias (`Command.withAlias`)
@@ -1909,6 +1932,8 @@ interface GeneratedCommandsKnown {
   readonly current: boolean
   /** The list is the built-in snapshot: a default installation's commands, not this project's. */
   readonly fromSnapshot: boolean
+  /** The letters the placed generated verbs derive (`threads list` → `l`), so an alias expands without a boot. */
+  readonly aliases?: ReadonlyArray<CommandAlias>
 }
 
 const cachedGenerated = Effect.gen(function* () {
@@ -1917,8 +1942,15 @@ const cachedGenerated = Effect.gen(function* () {
   const manifest = yield* exposedManifest.inspect
   // The built-in snapshot lists a default installation's commands, so it lacks the group a project's config enables
   // (`dsh`, from `dsh-compat`). Only this project's own manifest may condemn a word: a snapshot-sourced list judges none.
-  return { paths: manifest.fromSnapshot ? [] : exposedPlan.paths(manifest.operations), current: manifest.fresh, fromSnapshot: manifest.fromSnapshot, manifest }
-}).pipe(Effect.orElseSucceed(() => ({ paths: [], current: false, fromSnapshot: true, manifest: undefined })))
+  return {
+    paths: manifest.fromSnapshot ? [] : exposedPlan.paths(manifest.operations),
+    // A shorthand is a spelling, not a claim about this installation's commands: the snapshot derives them too.
+    aliases: exposedPlan.aliases({ operations: manifest.operations }),
+    current: manifest.fresh,
+    fromSnapshot: manifest.fromSnapshot,
+    manifest,
+  }
+}).pipe(Effect.orElseSucceed(() => ({ paths: [], aliases: [], current: false, fromSnapshot: true, manifest: undefined })))
 
 /** What an install recorded about one plugin id, read from the config files: no boot, and nothing at all when no file names it. */
 const installedPluginState = (id: string) =>
@@ -2024,13 +2056,20 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
   // `mao help` is the word for the global --help flag, never a prompt: without this, a terminal opened the REPL with
   // "help" as its first message and created a thread titled after it. `mao help <group>` is the same word for
   // `<group> --help`, so the help screen's own hint works: one renderer, whichever spelling a person tries.
-  const args = normalizeBareResume(leading.args[0] === 'help' ? (leading.args.length === 1 ? ['--help'] : [...leading.args.slice(1), '--help']) : leading.args)
+  const typed = normalizeBareResume(leading.args[0] === 'help' ? (leading.args.length === 1 ? ['--help'] : [...leading.args.slice(1), '--help']) : leading.args)
   const command = Effect.gen(function* () {
-    const cached = yield* refuseMistypedCommand({ args, generated: cachedGenerated })
-    const generated = yield* generatedFor.args(args, cached?.manifest)
+    // The declared aliases first: they are plain data, so `mao t l` is `mao threads list` before the guard, the manifest's
+    // group choice or the parser reads a word. A generated verb's own letter arrives with the cached manifest, which is a
+    // file read, not a boot.
+    const cached = yield* cachedGenerated
+    const known = expandAliases(typed, commandAliases.build({ derived: cached.aliases ?? [], paths: cached.paths }))
+    yield* refuseMistypedCommand({ args: known, generated: Effect.succeed(cached) })
+    const generated = yield* generatedFor.args(known, cached.manifest)
+    // A boot may have made a table the cache did not have; expand again so its words and their letters parse either way.
+    const args = expandAliases(typed, commandAliases.table({ generated }))
     // The cache was cold or stale above; the boot (when it happened) built the current table, so judge the words again.
     // An argv that booted nothing (`--help`) still reads the built-in snapshot, which is no project's own table.
-    const fromSnapshot = cached?.manifest?.fromSnapshot === true && !needsCurrent(args)
+    const fromSnapshot = cached.manifest?.fromSnapshot === true && !needsCurrent(args)
     yield* refuseMistypedCommand({
       args,
       generated: Effect.succeed({ paths: fromSnapshot ? [] : generatedPathsOf(generated), current: true, fromSnapshot }),

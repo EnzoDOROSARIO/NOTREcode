@@ -23,6 +23,8 @@ export const exposedReport = (options: { readonly refresh: boolean }) =>
       })),
       overridden: exposedPlan.overrides({ operations: manifest.operations }),
       dropped: exposedPlan.dropped({ operations: manifest.operations }),
+      // No shorthand, and why: a letter two verbs share is kept by neither, and never given to a third.
+      withheld: exposedPlan.withheld({ operations: manifest.operations }),
     }
     yield* render(
       report,
@@ -33,6 +35,7 @@ export const exposedReport = (options: { readonly refresh: boolean }) =>
         for (const each of report.overridden) yield* out.line(`${each.operation}\tby mao ${each.by ?? '?'}`)
         for (const each of report.dropped)
           yield* out.line(`${each.operation}\t${each.alias ? 'alias ' : ''}mao ${each.path} dropped: ${each.reason}; run it with ${each.fallback}`)
+        for (const each of report.withheld) yield* out.line(`mao ${each.path}\tno shorthand: ${each.reason}`)
       }),
     )
   })

@@ -1,3 +1,4 @@
+/* oxlint-disable antislop/no-export-bag -- this module is the one command table: help, completion, docs, the alias build and their tests read the entries, the groups and the groups’ letters from it. */
 import { contributedEntries } from './contributed-index.ts'
 
 /**
@@ -55,6 +56,13 @@ export interface CommandEntry {
    * plugin's command declares it on its own manifest row or exposure instead (`PluginCliCommand.featured`).
    */
   readonly featured?: true
+  /**
+   * The one-letter shorthand this command also answers to (`mao t l` is `mao threads list`), declared here beside the
+   * command and never computed from the tree: `command-aliases.ts` builds the one table these declarations add up to and
+   * refuses two commands at one level that claim the same letter. A plugin declares its own on its manifest row
+   * (`PluginCliCommand.alias`), and a group in `commandGroupAliases` below.
+   */
+  readonly alias?: string | undefined
 }
 
 const ops = (...operations: ReadonlyArray<string>): CommandTarget => ({ kind: 'operations', operations })
@@ -114,6 +122,31 @@ export const commandGroups: Readonly<Record<string, string>> = {
   traces: 'Traces the tracing plugin kept locally: list them, open one as a span tree; `mao traces list --run-id <run>` joins them with a run.',
   health: 'Background failures that would otherwise only be logged, each with a recovery hint; dismiss one once fixed.',
 }
+
+/**
+ * The one-letter alias of each group that has one, declared beside the group's summary because that is where the group
+ * itself is declared (`threads` → `mao t`). A plugin's own group is declared here too when core names its summary, which
+ * is where a built-in plugin's group summary already lives; a group a third-party plugin invents takes no alias (its
+ * command rows do: `PluginCliCommand.alias`).
+ *
+ * The rule the table enforces (`command-aliases.ts`): a letter abbreviates at most one word at its level, and never a
+ * word that is a command of its own there. Two groups claiming `t` is a build failure, not a winner.
+ */
+const groupAliases = {
+  threads: 't',
+  runs: 'r',
+  plugins: 'p',
+  // `op` (two letters, `Command.withAlias` in `cli.ts`) stays the spelling scripts know; `o` is the one the table names.
+  ops: 'o',
+  agents: 'a',
+  models: 'm',
+  config: 'c',
+  workspaces: 'w',
+  drop: 'd',
+}
+
+/** The letter a group declares beside its summary, when it declares one: `threads` → `t` (absent: none). */
+export const commandGroupAlias = (path: string): string | undefined => Object.entries(groupAliases).find(([group]) => group === path)?.[1]
 
 /**
  * The hand-written groups `mao --help` lists among the everyday commands. A group is declared here, beside its summary,
@@ -187,6 +220,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   },
   {
     path: 'status',
+    alias: 's',
     featured: true,
     summary: 'What the runtime booted: profile, home, participant, project, database, plugins, approvals, trust, inbox counts, context variables.',
     target: ops('runtime.info', 'inbox.counts'),
@@ -202,12 +236,14 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   },
   {
     path: 'ops list',
+    alias: 'l',
     summary: 'List operation contracts; filter by kind.',
     target: local('registry listing (contracts only, no runtime boot)'),
     json: '[{id, kind, description}]',
   },
   {
     path: 'ops describe',
+    alias: 'd',
     summary: 'One operation: kind, version, description and the JSON Schema of its input, output and error.',
     target: local('registry + Schema.toJsonSchemaDocument'),
     json: '{id, kind, version, description, streaming, resumable, input, output, error}',
@@ -215,6 +251,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   },
   {
     path: 'ops run',
+    alias: 'r',
     summary: 'Invoke a unary operation with JSON input (argument, --input, or `-` for stdin) and print its encoded output.',
     target: { kind: 'any-operation' },
     json: "the operation's encoded output",
@@ -223,6 +260,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   },
   {
     path: 'ops watch',
+    alias: 'w',
     summary: 'Follow a streaming operation, one JSON element per line.',
     target: { kind: 'any-operation' },
     json: "JSONL: the operation's encoded elements",
@@ -232,6 +270,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   },
   {
     path: 'ops explain',
+    alias: 'e',
     summary: 'The plan an operation resolves to: winning implementation, shadowed ones, guards and decorators in order, and why.',
     target: ops('operations.explain'),
     json: 'PlanExplanation: {operationId, generation, planHash, direct, steps[], impl{winner, shadowed[]}, skipped[]}',
@@ -240,6 +279,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   },
   {
     path: 'ops exposed',
+    alias: 'x',
     summary:
       'The exposed operations `mao` turns into `<group> <verb>` commands, from the cached manifest; --refresh boots the runtime and rewrites it (after editing a plugin in a checkout).',
     target: ops('tools.list'),
@@ -258,6 +298,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   },
   {
     path: 'runs watch',
+    alias: 'w',
     summary: 'Follow a run (or every run) from its journal: lifecycle and activity events.',
     target: ops('runs.watch'),
     json: 'JSONL: RunEvent {cursor, runId, at, event}',
@@ -382,6 +423,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   },
   {
     path: 'plugins list',
+    alias: 'l',
     summary: 'Every plugin (built-in, installed, hot) with its status, version, source and what it exposes; a query filters.',
     target: ops('plugins.list'),
     json: 'PluginSummary[] {id, name, description, kind, status, version, source, exposes, calls, permissions, missing, configurable, onboarding, diagnostics}',
@@ -389,6 +431,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   },
   {
     path: 'plugins info',
+    alias: 'i',
     summary: 'One plugin: config and its JSON Schema, settings per config file, requirements, lock entry, onboarding steps.',
     target: ops('plugins.info'),
     json: 'PluginDetail',
@@ -417,6 +460,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   },
   {
     path: 'plugins update',
+    alias: 'u',
     summary: 'Fetch installed plugins again from their source (a branch moves, an npm range resolves anew) and load them.',
     target: ops('plugins.update'),
     json: '{id, from, to, changed}[]',
@@ -424,6 +468,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   },
   {
     path: 'plugins remove',
+    alias: 'r',
     summary: 'Remove an installed plugin: files, lock entry and settings (asks first; --yes skips).',
     target: ops('plugins.remove'),
     json: 'ChangeResult {id, files, generation}',
@@ -431,6 +476,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   },
   {
     path: 'plugins enable',
+    alias: 'e',
     summary: 'Enable a plugin (installation, or --project) and load it now; missing requirements say how to fix them.',
     target: ops('plugins.enable'),
     json: 'ChangeResult {id, files, generation}',
@@ -438,6 +484,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   },
   {
     path: 'plugins disable',
+    alias: 'd',
     summary: 'Disable a plugin (installation, or --project) and unload it now.',
     target: ops('plugins.disable'),
     json: 'ChangeResult {id, files, generation}',
@@ -603,6 +650,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     // The bare form sends, so it parses `drop send` under the group's own path; the table names that verb here so the tree
     // and the table agree in both directions.
     path: 'drop send',
+    alias: 's',
     summary: 'The same send, named as a verb (`mao drop send <target> <file>`).',
     target: ops('drop.send', 'drop.targets'),
     replaces: ['drop.send'],
@@ -612,6 +660,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   },
   {
     path: 'drop targets',
+    alias: 't',
     summary: 'Who the caller may drop to, with whether each is online and can take a sealed secret.',
     target: ops('drop.targets'),
     json: '{targets: TargetCandidate[]}',
@@ -620,6 +669,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   },
   {
     path: 'drop list',
+    alias: 'l',
     summary: 'One page of the caller’s drops, newest first: `--box inbox` (default) or `--box outbox`.',
     target: ops('drop.list'),
     json: '{drops: Drop[]}',
@@ -627,6 +677,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   },
   {
     path: 'drop open',
+    alias: 'o',
     summary: 'Open one drop addressed to the caller: the text, a file saved with `--save <dir>`, or a secret envelope to decrypt here.',
     target: ops('drop.open'),
     json: 'OpenedDrop {drop, payload}',
@@ -634,6 +685,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   },
   {
     path: 'drop watch',
+    alias: 'w',
     summary: 'Follow the caller’s drops: the pending inbox, then one line per arrival.',
     target: ops('drop.watch'),
     json: 'JSONL: DropWatchEvent {kind, drops}',
@@ -642,6 +694,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   },
   {
     path: 'drop accept',
+    alias: 'a',
     summary: 'Accept a secret into this installation’s secret store: decrypt it, store it, print only the `secret:ALIAS` reference.',
     target: ops('drop.accept'),
     json: '{drop, alias, reference, store, location}',
@@ -656,6 +709,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   },
   {
     path: 'drop revoke',
+    alias: 'r',
     summary: 'Revoke a drop the caller sent, before the recipient opened it.',
     target: ops('drop.revoke'),
     json: '{drop: Drop}',
@@ -737,6 +791,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   },
   {
     path: 'guide',
+    alias: 'g',
     summary: 'Concepts, one chapter at a time; `guide commands [group] [--json]` lists every command.',
     target: local('static documentation'),
     json: 'guide commands --json: CommandEntry[]',

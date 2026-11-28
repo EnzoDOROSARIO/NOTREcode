@@ -1,4 +1,5 @@
 import { Effect } from 'effect'
+import { commandAliases } from '../command-aliases.ts'
 import { commandGroups, type CommandEntry, visibleCommands } from '../command-table.ts'
 import { cliErrors } from '../errors.ts'
 import { generatedFor } from '../exposed/load.ts'
@@ -142,8 +143,15 @@ const commands = (group: string | undefined) =>
     const out = yield* Output
     // The generated commands too: exposure is part of the command table.
     const generated = yield* generatedFor.current
+    // The one-letter shorthands, from the same declarations help and completion read (`mao t l` is `mao threads list`).
+    const aliases = commandAliases.table({ generated })
     const all = [...visibleCommands, ...exposedPlan.entries(generated.commands)]
-    const entries = all.filter(entry => group === undefined || groupOf(entry) === group)
+    // The shorthand each command answers to rides with its row, so `--json` (the docs page) lists it too.
+    const rows = all.map(entry => {
+      const shorthand = aliases.shorthand(entry.path)
+      return shorthand === undefined ? entry : { ...entry, shorthand }
+    })
+    const entries = rows.filter(entry => group === undefined || groupOf(entry) === group)
     if (entries.length === 0)
       return yield* cliErrors.failure(
         `no command group named ${group}`,
@@ -162,7 +170,8 @@ const commands = (group: string | undefined) =>
                 : entry.target.kind === 'local'
                   ? `(local: ${entry.target.action})`
                   : '(any operation)'
-            yield* out.line(`mao ${entry.path}`.trimEnd())
+            const shorthand = 'shorthand' in entry && typeof entry.shorthand === 'string' ? entry.shorthand : undefined
+            yield* out.line(shorthand === undefined ? `mao ${entry.path}`.trimEnd() : `mao ${entry.path}  (${shorthand})`.trimEnd())
             yield* out.line(`  ${entry.summary}`)
             yield* out.line(`  calls: ${calls}`)
             yield* out.line(`  --json: ${entry.json}`)

@@ -34,6 +34,7 @@
           "threads",
           "messages"
         ],
+        "alias": "m",
         "summary": "One page of a thread's messages, oldest first (--order desc: newest first); --cursor is the previous page's `next`.",
         "module": "./cli/messages",
         "export": "listMessages",
@@ -87,6 +88,7 @@
           "threads",
           "new"
         ],
+        "alias": "n",
         "summary": "Create a thread and print its id.",
         "module": "./cli/threads",
         "export": "newThread",
@@ -104,6 +106,7 @@
           "threads",
           "show"
         ],
+        "alias": "s",
         "summary": "Show one thread and its newest messages (default: $MAO_THREAD_ID).",
         "module": "./cli/threads",
         "export": "showThread",

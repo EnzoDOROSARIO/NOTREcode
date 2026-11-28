@@ -47,6 +47,8 @@ export const Command = Schema.Struct({
   target: Schema.Struct({ kind: Schema.String, operations: Schema.optionalKey(Schema.Array(Schema.String)), action: Schema.optionalKey(Schema.String) }),
   json: Schema.String,
   generated: Schema.optionalKey(Schema.Boolean),
+  /** The one-letter words that spell this command (`t l`), when every word of its path declares one. */
+  shorthand: Schema.optionalKey(Schema.String),
 })
 export type Command = typeof Command.Type
 

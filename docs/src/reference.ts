@@ -110,12 +110,16 @@ const commandsPage = (registry: Registry): string => {
   const lines = [
     header('Commands', '`mao guide commands --json` (the command table plus the generated commands)'),
     '`mao <command> --help` shows the flags; `--json` prints what the last column says.',
+    '',
+    "The Alias column is the one-letter shorthand a command answers to: a word's alias is its own first letter, kept only",
+    'where that letter is unique among its siblings, and a group declares its own beside its summary. So `mao t l` is',
+    '`mao threads list`, and `mao --help` prints each group’s letter beside its name.',
   ]
   for (const group of groups) {
-    lines.push('', `## ${group === '' ? 'mao' : group}`, '', '| Command | What | Calls | `--json` |', '| ------- | ---- | ----- | -------- |')
+    lines.push('', `## ${group === '' ? 'mao' : group}`, '', '| Command | Alias | What | Calls | `--json` |', '| ------- | ----- | ---- | ----- | -------- |')
     for (const command of commands.filter(each => groupOf(each) === group))
       lines.push(
-        `| ${code(`mao ${command.path}`.trim())}${command.generated === true ? ' (generated)' : ''} | ${cell(command.summary)} | ${target(command)} | ${cell(command.json)} |`,
+        `| ${code(`mao ${command.path}`.trim())}${command.generated === true ? ' (generated)' : ''} | ${command.shorthand === undefined ? '' : code(`mao ${command.shorthand}`)} | ${cell(command.summary)} | ${target(command)} | ${cell(command.json)} |`,
       )
   }
   return `${lines.join('\n')}\n`

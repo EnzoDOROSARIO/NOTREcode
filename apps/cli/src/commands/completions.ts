@@ -144,7 +144,8 @@ const candidates = (options: { readonly command: Command.Command.Any; readonly w
     if (pendingFlag !== undefined) return matching(yield* flagValueCandidates(pendingFlag, { idLists: command?.idLists ?? {}, idRows: command?.idRows ?? {} }))
     if (current.startsWith('-')) return matching(spec.flags.filter(flag => !flag.hidden).flatMap(flagNames))
     if (positional === 0 && spec.subcommands.length > 0) {
-      const subcommands = spec.subcommands.filter(sub => !sub.unlisted).map(sub => sub.name)
+      // A word's declared alias is offered beside it (`list` and `l`): it parses, so completing it is not a guess.
+      const subcommands = spec.subcommands.filter(sub => !sub.unlisted).flatMap(sub => (sub.alias === undefined ? [sub.name] : [sub.name, sub.alias]))
       const entry = commandEntry(path.slice(1).join(' '))
       const extra = entry?.complete === undefined || path.length === 1 ? [] : yield* argumentCandidates(entry.complete)
       return matching([...subcommands, ...extra])

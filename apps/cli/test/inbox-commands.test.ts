@@ -29,7 +29,8 @@ describe('mao inbox list and mao notifications list reach the recorded rows', ()
 
         const help = yield* mao('inbox', '--help')
         assert.isTrue(help.success, help.output)
-        assert.match(help.stdout, /^ {2}list {4}/mu, 'the generated list verb is listed, not just read')
+        // `list` carries its one-letter alias (`list, l`), so the name is followed by the alias before the padding.
+        assert.match(help.stdout, /^ {2}list(?:, l)? {3}/mu, 'the generated list verb is listed, not just read')
 
         // `notifications list` is an alias of inbox.list (the JSON API's invocation cannot list it), so the group's own
         // help does not advertise it; the row the reader wants is in the inbox either way.

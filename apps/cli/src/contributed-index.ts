@@ -11,6 +11,9 @@ const completeOf = (entry: { readonly complete?: ArgumentCompletion | undefined 
 /** A streaming row (`threads tail`) is not a REPL slash command; every other row leaves the field out. */
 const replOf = (entry: { readonly repl?: boolean | undefined }): Pick<CommandEntry, 'repl'> => (entry.repl === false ? { repl: false } : {})
 
+/** The shorthand a plugin declared on its own row, read beside the words it abbreviates (`mao t n` = `mao threads new`). */
+const aliasOf = (entry: { readonly alias?: string | undefined }): Pick<CommandEntry, 'alias'> => (entry.alias === undefined ? {} : { alias: entry.alias })
+
 /**
  * A manifest row reaches a server the same way a hand-written one does: `localOnly` stays in this process, `url` names
  * its server with its own flag (`mao fleet enroll --url`), and every other row takes `--remote` like a generated command.
@@ -35,6 +38,7 @@ export const contributedEntries: ReadonlyArray<CommandEntry> = contributedIndex.
     ...featuredOf(entry),
     ...completeOf(entry),
     ...replOf(entry),
+    ...aliasOf(entry),
   }
   return replaces === undefined ? declared : { ...declared, replaces }
 })

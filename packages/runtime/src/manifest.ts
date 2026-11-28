@@ -124,6 +124,12 @@ const ArgumentCompletion = Schema.Union([
 
 export const PluginCliCommand = Schema.Struct({
   path: Schema.NonEmptyArray(CommandWord),
+  /**
+   * The one-letter shorthand this row also answers to (`mao t n` is `mao threads new`), declared here beside the command
+   * and never derived from the words around it: the CLI builds the one table these declarations add up to and refuses a
+   * letter two commands at one level claim (`command-aliases.ts` in the CLI).
+   */
+  alias: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[a-z]$/u, { message: 'an alias is one lower-case letter (mao t l is mao threads list)' }))),
   summary: Schema.NonEmptyString,
   module: CliModule,
   export: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[a-zA-Z_$][a-zA-Z0-9_$]*$/u, { message: 'an export name is an identifier' }))),

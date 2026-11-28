@@ -190,10 +190,11 @@ describe('mao --help on a fresh home', () => {
     }),
   )
 
-  live('the three help screens all stay boot-free: the home is never written', () =>
+  live('the help screens all stay boot-free, an alias included: the home is never written', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
-      for (const args of [['--help'], ['--help', '--all'], ['help', 'threads']]) {
+      // `t --help` is the aliased group: expansion is a lookup over declared data, so it must not boot either.
+      for (const args of [['--help'], ['--help', '--all'], ['help', 'threads'], ['t', '--help']]) {
         const helped = yield* mao(dirs, args)
         assert.isTrue(helped.success, helped.output)
         assert.notInclude(helped.stderr, 'not loaded', `mao ${args.join(' ')} boots nothing`)

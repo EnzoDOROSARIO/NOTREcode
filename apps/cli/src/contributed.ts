@@ -3,7 +3,7 @@ import { Command } from 'effect/cli'
 import { contributedRoots } from './contributed-index.ts'
 import { contributedIndex } from './contributed.gen.ts'
 import type { parserFor } from './contributed-parser.ts'
-import { describeCommand } from './command-table.ts'
+import { commandGroupAlias, describeCommand } from './command-table.ts'
 import { cliErrors, type CliFailure } from './errors.ts'
 import { type Generated, generatedCommands } from './exposed/commands.ts'
 import { type RemoteTarget, remoteFlags, targetOf } from './remote-flags.ts'
@@ -81,7 +81,10 @@ const buildAt = (options: {
     const prefix = [...options.prefix, name]
     const route = prefix.join(' ')
     const exact = entries.find(entry => entry.path.length === prefix.length)
-    const command = commandAt({ name, exact, parser: options.parsers.get(route) })
+    const built = commandAt({ name, exact, parser: options.parsers.get(route) })
+    // The letter this word answers to: the plugin declared it on the row, or the group declared it in the command table.
+    const alias = exact?.alias ?? commandGroupAlias(route)
+    const command = alias === undefined ? built : Command.withAlias(built, alias)
     const subcommands = buildAt({ ...options, entries, prefix })
     return command.pipe(
       Command.withDescription(exact === undefined ? describeGroup(route, entries[0]?.plugin) : describe(exact)),

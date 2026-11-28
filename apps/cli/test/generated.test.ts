@@ -617,7 +617,8 @@ describe('a third-party plugin appears in mao with no CLI edit', () => {
         assert.deepStrictEqual(JSON.parse(removed.stdout), { removed: 'n1', confirmed: true })
 
         const verbs = yield* mao('__complete', '--', 'notes', '')
-        assert.deepStrictEqual(verbs.stdout.trim().split('\n'), ['add', 'get', 'list', 'remove'])
+        // Each verb with the letter it answers to (`notes l` is `notes list`): the alias parses, so it completes.
+        assert.deepStrictEqual(verbs.stdout.trim().split('\n'), ['add', 'a', 'get', 'g', 'list', 'l', 'remove', 'r'])
         const priorities = yield* mao('__complete', '--', 'notes', 'add', '--priority', '')
         assert.deepStrictEqual(priorities.stdout.trim().split('\n'), ['low', 'high'])
         const ids = yield* mao('__complete', '--', 'notes', 'get', '')

@@ -1,3 +1,4 @@
+import { commandAliases } from '../command-aliases.ts'
 import { type CommandEntry, commandGroups, commandTable } from '../command-table.ts'
 import type { ExposedOperation } from './manifest.ts'
 import { jsonShape, summaryOf } from './description.ts'
@@ -41,6 +42,12 @@ export interface GeneratedCommand {
   readonly idRows: Readonly<Record<string, string>>
   /** The output field that decides the exit code, and the values that mean it did not pass (`cli.verdict`). */
   readonly verdict: CliVerdict | undefined
+  /**
+   * The one-letter alias of this command's own word (`threads list` → `l`): its word's first letter, kept only where that
+   * letter is unique among its siblings at that level. Derived from the operation's group, never declared per operation,
+   * and absent when the letter is taken (`plan.ts` reports why in `dropped`).
+   */
+  readonly alias: string | undefined
 }
 
 /** Global and generated flags a field must not shadow; a field that would is spelled `--<name>-value`. */
@@ -129,6 +136,7 @@ const commandOf = (options: {
   readonly path: ReadonlyArray<string>
   readonly aliases: ReadonlyArray<ReadonlyArray<string>>
   readonly exposed: ReadonlySet<string>
+  readonly alias: string | undefined
 }): GeneratedCommand => {
   const operation = options.operation
   const all = fieldsOf(operation.inputSchema)
@@ -174,6 +182,7 @@ const commandOf = (options: {
     idLists,
     idRows,
     verdict: operation.cli?.verdict,
+    alias: options.alias,
   }
 }
 
@@ -190,9 +199,32 @@ const commandOf = (options: {
  *
  * Every rule runs over all operations (a clash elsewhere can drop an alias here), even when only one group is built.
  */
+/**
+ * Why a generated verb keeps no one-letter alias, or `undefined` when it keeps its own first letter. The whole rule, in
+ * one place: a verb's alias is its word's first letter, and it keeps that letter only where it is unique among its
+ * siblings at that level and no declared alias there already spells it — `threads list` is `l`. A verb that cannot have
+ * one keeps none: it is never handed another sibling's letter, and `withheld` says why it has no shorthand.
+ */
+const aliasReason = (options: {
+  readonly letter: string
+  readonly prefix: ReadonlyArray<string>
+  readonly siblings: ReadonlySet<string>
+  readonly rivals: ReadonlyArray<string>
+  readonly claimed: ReadonlyArray<string>
+}): string | undefined => {
+  const there = `under mao ${options.prefix.join(' ')}`
+  if (options.letter === '') return 'its word has no letter'
+  if (options.rivals.length > 0) return `its first letter "${options.letter}" is also the first letter of ${options.rivals.join(', ')}`
+  if (options.siblings.has(options.letter)) return `"${options.letter}" is a command of its own ${there}`
+  if (options.claimed.includes(options.letter)) return `"${options.letter}" is declared as the alias of another command ${there}`
+  return undefined
+}
+
 const placeCommands = (options: { readonly operations: ReadonlyArray<ExposedOperation>; readonly handWritten?: HandWritten }) => {
   const written = options.handWritten ?? handWritten()
   const dropped: Array<DroppedCommand> = []
+  /** Verbs that take no shorthand, and why: a letter two siblings share is never reassigned (`command-aliases.ts`). */
+  const withheld: Array<{ readonly path: string; readonly alias: string; readonly reason: string }> = []
   const drop = (operation: ExposedOperation, path: ReadonlyArray<string>, reason: string, fallback?: string) =>
     dropped.push({
       operation: operation.operation,
@@ -270,8 +302,56 @@ const placeCommands = (options: { readonly operations: ReadonlyArray<ExposedOper
       return reason === undefined
     }),
   }))
-  return { placed, dropped }
+  /**
+   * A verb's own one-letter alias: its word's first letter, kept only where that letter is unique among the words of its
+   * level (`threads list` → `l`: nothing else under `mao threads` starts with `l`) and no declared alias there spells it.
+   * This is the whole of the derivation — no reader guesses a letter from a typed word — and a verb that cannot have one
+   * is reported in `dropped` with the letter it would have taken, never given a different one.
+   */
+  const levels = new Map<string, Set<string>>()
+  const claim = (prefix: ReadonlyArray<string>, word: string | undefined) => {
+    if (word === undefined) return
+    const key = prefix.join(' ')
+    levels.set(key, (levels.get(key) ?? new Set<string>()).add(word))
+  }
+  for (const path of written.paths) {
+    // The root’s own entry (`''`) names no word.
+    if (path === '') continue
+    const words = path.split(' ')
+    for (let index = 0; index < words.length; index += 1) claim(words.slice(0, index), words[index])
+  }
+  for (const path of Object.keys(commandGroups)) {
+    const words = path.split(' ')
+    for (let index = 0; index < words.length; index += 1) claim(words.slice(0, index), words[index])
+  }
+  for (const command of placed) {
+    const words = [...command.path]
+    for (const alias of command.aliases) for (let index = 0; index < alias.length; index += 1) claim(alias.slice(0, index), alias[index])
+    for (let index = 0; index < words.length; index += 1) claim(words.slice(0, index), words[index])
+  }
+  /** The letters declared as an alias at one level, from the command table and the plugin rows (`command-aliases.ts`). */
+  const declaredAt = (prefix: ReadonlyArray<string>) =>
+    commandAliases.declaredOnly.children(prefix.join(' ')).flatMap(child => (child.alias === undefined ? [] : [child.alias]))
+  const aliased = placed.map(command => {
+    // Only a verb under a group: a top-level word is a group, whose alias its own declaration names (`commandGroupAliases`).
+    if (command.path.length < 2) return { ...command, alias: undefined }
+    const word = command.path[command.path.length - 1] ?? ''
+    const prefix = command.path.slice(0, -1)
+    const letter = word[0] ?? ''
+    const siblings = levels.get(prefix.join(' ')) ?? new Set<string>()
+    const rivals = [...siblings].filter(sibling => sibling !== word && sibling[0] === letter).sort()
+    const claimed = declaredAt(prefix)
+    const reason = aliasReason({ letter, prefix, siblings, rivals, claimed })
+    if (reason === undefined) return { ...command, alias: letter }
+    withheld.push({ path: command.path.join(' '), alias: letter, reason })
+    return { ...command, alias: undefined }
+  })
+  return { placed: aliased, dropped, withheld }
 }
+
+/** The one-letter aliases the placed verbs derive, without building a single flag: argv expansion reads these. */
+const commandAliasesOf = (options: { readonly operations: ReadonlyArray<ExposedOperation>; readonly handWritten?: HandWritten }) =>
+  placeCommands(options).placed.flatMap(each => (each.alias === undefined ? [] : [{ path: each.path.join(' '), alias: each.alias }]))
 
 /** The paths kept by the clash policy are enough for typo suggestions; no flag or positional schema needs compiling. */
 const commandPaths = (operations: ReadonlyArray<ExposedOperation>) => placeCommands({ operations }).placed.flatMap(each => [each.path, ...each.aliases])
@@ -289,23 +369,27 @@ const planCommands = (options: { readonly operations: ReadonlyArray<ExposedOpera
 const droppedCommands = (options: { readonly operations: ReadonlyArray<ExposedOperation>; readonly handWritten?: HandWritten }) =>
   placeCommands(options).dropped
 
+/** The verbs that take no shorthand, each with the letter it would have taken and why it kept none. */
+const withheldAliases = (options: { readonly operations: ReadonlyArray<ExposedOperation>; readonly handWritten?: HandWritten }) =>
+  placeCommands(options).withheld
+
 /** Table rows for the generated commands, so `mao guide commands`, completion and the REPL read them like the rest. */
 const generatedEntries = (commands: ReadonlyArray<GeneratedCommand>): ReadonlyArray<CommandEntry> =>
-  commands.map(command => ({
-    path: command.path.join(' '),
-    summary: summaryOf(command),
-    target: { kind: 'operations', operations: [command.exposed.operation] },
-    json: jsonShape(command.exposed.operation),
-    generated: true,
-    ...(command.positional !== undefined && command.idLists[command.positional.flag] !== undefined
-      ? {
-          complete: {
-            list: command.idLists[command.positional.flag] ?? '',
-            ...(command.idRows[command.positional.flag] === undefined ? {} : { rows: command.idRows[command.positional.flag] ?? '' }),
-          },
-        }
-      : {}),
-  }))
+  commands.map(command => {
+    const row: CommandEntry = {
+      path: command.path.join(' '),
+      summary: summaryOf(command),
+      target: { kind: 'operations', operations: [command.exposed.operation] },
+      json: jsonShape(command.exposed.operation),
+      generated: true,
+    }
+    // The letter this verb derived rides with its row, so completion and `mao guide commands` read it like help does.
+    const aliased: CommandEntry = command.alias === undefined ? row : { ...row, alias: command.alias }
+    if (command.positional === undefined || command.idLists[command.positional.flag] === undefined) return aliased
+    const list = command.idLists[command.positional.flag] ?? ''
+    const rows = command.idRows[command.positional.flag]
+    return { ...aliased, complete: rows === undefined ? { list } : { list, rows } }
+  })
 
 /**
  * The exposed operations no generated command serves, each with the hand-written command that stands in for it: the
@@ -326,4 +410,14 @@ const overrides = (options: { readonly operations: ReadonlyArray<ExposedOperatio
 }
 
 /** Exposed operations → command plan, and the table rows and help text that describe it. */
-export const exposedPlan = { pathOf, handWritten, commands: planCommands, paths: commandPaths, dropped: droppedCommands, overrides, entries: generatedEntries }
+export const exposedPlan = {
+  pathOf,
+  handWritten,
+  commands: planCommands,
+  paths: commandPaths,
+  aliases: commandAliasesOf,
+  withheld: withheldAliases,
+  dropped: droppedCommands,
+  overrides,
+  entries: generatedEntries,
+}

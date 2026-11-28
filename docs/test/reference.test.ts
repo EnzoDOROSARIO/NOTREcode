@@ -118,8 +118,9 @@ describe('reference pages', () => {
     const page = ReferencePages.commands(registry)
     assert.notInclude(page, '3 commands,')
     assert.include(page, '`mao <command> --help` shows the flags')
-    assert.include(page, '| `mao notes list` (generated) | Lists notes. | `notes.list` | Note[] |')
-    assert.include(page, '| `mao guide` | Read the guide. | print a chapter |')
+    // The Alias column sits between the command and its summary; this row declares no shorthand.
+    assert.include(page, '| `mao notes list` (generated) |  | Lists notes. | `notes.list` | Note[] |')
+    assert.include(page, '| `mao guide` |  | Read the guide. | print a chapter |')
   })
 
   it('config: type, default, scopes, apply mode and environment variable per setting', () => {

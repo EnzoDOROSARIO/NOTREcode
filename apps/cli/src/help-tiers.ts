@@ -1,3 +1,4 @@
+import { type AliasTable, commandAliases } from './command-aliases.ts'
 import type { CommandEntry } from './command-table.ts'
 import { commandGroups, commandTable, everydayGroups } from './command-table.ts'
 import { summaryOf } from './exposed/description.ts'
@@ -24,6 +25,11 @@ interface EverydayCommand {
 export interface HelpTiers {
   readonly everyday: ReadonlyArray<EverydayCommand>
   readonly groups: ReadonlyArray<string>
+  /**
+   * The one-letter alias of a word (`threads` → `t`), read from the declaration beside that word: printed beside the name
+   * (`threads (t)`), so the screen shows the shorthand without a line per alias.
+   */
+  readonly aliasOf?: ((name: string) => string | undefined) | undefined
 }
 
 /** The root word of a command path: `threads list` → `threads`, `approve` → `approve`. */
@@ -72,7 +78,10 @@ export const tiersOf = (options: {
   readonly groups: Readonly<Record<string, string>>
   readonly everydayGroups: ReadonlyArray<string>
   readonly generated: Generated
+  /** The aliases this build declares; a test pins a small table, and `helpTiers.render` passes the declared one. */
+  readonly aliases?: AliasTable | undefined
 }): HelpTiers => {
+  const aliases = options.aliases ?? commandAliases.declaredOnly
   /** Root word → the summary its own declaration gave it; the first declaration wins. */
   const declared = new Map<string, string>()
   const declare = (name: string, summary: string) => {
@@ -94,11 +103,16 @@ export const tiersOf = (options: {
   for (const name of declared.keys()) known.delete(name)
   known.delete('')
 
-  return { everyday, groups: [...known].sort((left, right) => left.localeCompare(right)) }
+  return { everyday, groups: [...known].sort((left, right) => left.localeCompare(right)), aliasOf: name => aliases.of(name) }
 }
 
 /** The `--help` screen: what most people need, then how to reach everything else in one step. */
 export const renderEveryday = (tiers: HelpTiers): string => {
+  /** A word with its shorthand: `threads (t)`, the one compact way to show an alias beside a name. */
+  const spelled = (name: string) => {
+    const alias = tiers.aliasOf?.(name)
+    return alias === undefined ? name : `${name} (${alias})`
+  }
   const lines: Array<string> = [
     'mao: one harness for people and agents',
     '',
@@ -106,12 +120,13 @@ export const renderEveryday = (tiers: HelpTiers): string => {
     '  mao <command> [flags] [<prompt>]',
     '  mao -p "<prompt>"    one headless turn: prints the answer and exits',
     '  mao "<prompt>"       the REPL, on a terminal',
+    '  mao t l              shorthand: a word in (parentheses) is its one-letter alias',
     '',
     'EVERYDAY',
   ]
-  const column = Math.max(0, ...tiers.everyday.map(each => each.name.length)) + 2
-  for (const command of tiers.everyday) lines.push(`  ${command.name.padEnd(column)}${brief(command.summary, column + 2)}`)
-  lines.push('', 'GROUPS  (mao help <group> explains one)', ...wrapNames(tiers.groups, 2), '')
+  const column = Math.max(0, ...tiers.everyday.map(each => spelled(each.name).length)) + 2
+  for (const command of tiers.everyday) lines.push(`  ${spelled(command.name).padEnd(column)}${brief(command.summary, column + 2)}`)
+  lines.push('', 'GROUPS  (mao help <group> explains one)', ...wrapNames(tiers.groups.map(spelled), 2), '')
   lines.push('  mao --help --all lists every command; agents and scripts read `mao ops list --json`.')
   return lines.join('\n')
 }

@@ -1,6 +1,6 @@
 import { Argument, Command, CommandSpec, Flag } from 'effect/cli'
 import { Effect, Option } from 'effect'
-import { commandGroups } from '../command-table.ts'
+import { commandGroupAlias, commandGroups } from '../command-table.ts'
 import { cliErrors, type CliFailure } from '../errors.ts'
 import { remoteFlags, targetOf } from '../remote-flags.ts'
 import type { CliRequirements } from '../runtime.ts'
@@ -114,7 +114,11 @@ const leaf = (command: GeneratedCommand, name: string = command.path.at(-1) ?? c
   }
   const kindLine = command.exposed.readOnly ? 'read-only' : command.destructive ? 'destructive: asks first, or pass --yes' : 'changes state'
   const description = `${command.exposed.description}\n\nCalls ${operationId} (${kindLine}).\n\n--json: ${jsonShape(operationId)}`
-  return Command.make(name, config, handle(command)).pipe(Command.withDescription(description), Command.withShortDescription(summaryOf(command)))
+  const made = Command.make(name, config, handle(command)).pipe(Command.withDescription(description), Command.withShortDescription(summaryOf(command)))
+  // Only the node spelled with the command's own word takes the alias: a second placement of the same command (a legacy
+  // `cli.aliases` path, unlisted) is a different word at that level, and two nodes claiming `l` is a parser error.
+  const own = name === (command.path.at(-1) ?? '')
+  return command.alias === undefined || !own ? made : Command.withAlias(made, command.alias)
 }
 
 /** Any generated command: its own input is private to it, so the tree only needs its errors and requirements. */
@@ -159,7 +163,10 @@ const placedAt = (all: ReadonlyArray<Placement>, path: ReadonlyArray<string>, ta
         : Command.make(name, {}, () =>
             handle(list)({ fields: {}, arguments: {}, input: Option.none(), yes: false, remote: false, remoteUrl: Option.none(), server: Option.none() }),
           )
-    const made = group.pipe(Command.withDescription(groupDescription(here)), Command.withSubcommands(deeper))
+    const built = group.pipe(Command.withDescription(groupDescription(here)), Command.withSubcommands(deeper))
+    // The letter the group declares beside its summary (`threads` → `t`), so the parser help prints `threads, t`.
+    const letter = commandGroupAlias(here.join(' '))
+    const made = letter === undefined ? built : Command.withAlias(built, letter)
     // A group only aliases lead to (`mao ps`-style shorthands under a new word) stays out of help too.
     return below.every(each => each.alias) ? Command.unlisted(made) : made
   })

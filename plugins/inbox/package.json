@@ -34,6 +34,7 @@
         "path": [
           "inbox"
         ],
+        "alias": "i",
         "summary": "What needs you: approvals, failures, mentions, finished runs and notifications, \"needs you\" first (--all: read ones too).",
         "module": "./cli/inbox",
         "export": "list",
