@@ -2,8 +2,9 @@ import { CallerGrant, contribute, CurrentInvocation, definePlugin, type Particip
 import { NotificationKinds } from '@maocode/runtime-contracts/notifications'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { migrate } from '@maocode/storage-sqlite'
-import { Clock, Effect, Option, Schema } from 'effect'
+import { Clock, Effect, Layer, Option, Schema } from 'effect'
 import { Base64Url } from 'effect/encoding'
+import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from 'effect/http'
 import { SqlClient } from 'effect/sql'
 import { renderUnicodeCompact } from 'uqr'
 import {
@@ -25,7 +26,7 @@ import {
   webServers,
   webSessions,
 } from './contracts.ts'
-import { resolveWebAppOptions, WebAppOptions, type WebAppOptions as WebAppSettings } from './settings.ts'
+import { resolveWebAppOptions, type WebServer, WebAppOptions, type WebAppOptions as WebAppSettings } from './settings.ts'
 import { WebSessions } from './resolver.ts'
 import { matchWords } from './match-words.ts'
 import { webAccessActions, webAccessDedupeKey, webAccessProducer, webAccessRequestKind } from './notification.ts'
@@ -60,6 +61,14 @@ export interface WebAppPluginOptions extends WebAppSettings {
    * `mao approve <match code>` and whether the home differs, never the path. Omitted: `mao`.
    */
   readonly maoCommand?: string | undefined
+  /**
+   * Resolves a stored `secret:ALIAS` server-side, the way every other credential is read: `web.open` sends the value
+   * across the network to the server that issued it and never prints the reference or the value. The runtime passes its
+   * `Secrets` service; without one, `web.open` refuses instead of sending a literal reference.
+   */
+  readonly resolveSecret?: ((ref: string) => Effect.Effect<string, { readonly message: string }>) | undefined
+  /** HTTP for the one call `web.open` makes to a paired server. Default: the platform `fetch`. */
+  readonly http?: Layer.Layer<HttpClient.HttpClient> | undefined
 }
 
 const tokenPrefix = 'mws_'
@@ -70,6 +79,9 @@ const qrOptions = { ecc: 'M', border: 2 } as const
 const exposeHint = 'Run `mao config set server.expose \'["@default","@ui"]\'` so the served page can call the UI operations.'
 
 const failure = (message: string, hint: string) => new WebFailure({ message, hint })
+
+/** What a paired server answers `POST /invoke/web.login` with: the link, its terminal QR and when it expires. */
+const LoginAnswer = Schema.Struct({ link: Schema.String, expiresAt: Schema.Int })
 
 /** Crockford base32: the owner types the request id, so I/L and O/U never look like 1/0. */
 const accessAlphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
@@ -678,6 +690,83 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
           return { requests: yield* store.pendingAccessRequests(at), lastExpired: yield* store.lastExpiredAccessRequest(at) }
         }).pipe(Effect.withSpan('web access list'))
 
+      /**
+       * The servers this installation signs into, by name and address: the same `web-app.servers` entries `mao servers`
+       * writes and `--server` reads. Never their tokens: a token is a credential, and this answer crosses the transport.
+       */
+      const listServers = () => Effect.succeed({ servers: settings.servers.map(server => ({ name: server.name, url: server.url })) })
+
+      /** The paired server's token: resolved here, on the machine that keeps it, and never named in a message. */
+      const tokenOf = (server: WebServer) =>
+        Effect.gen(function* () {
+          const resolve = options.resolveSecret
+          if (resolve === undefined)
+            return yield* failure(
+              `the token ${server.name} was paired with cannot be read in this process`,
+              'Run `mao web open` where this installation keeps its secret store, then retry.',
+            )
+          return yield* resolve(server.token).pipe(
+            Effect.mapError(cause =>
+              failure(
+                `the token ${server.name} was paired with cannot be read: ${cause.message}`,
+                `Pair it again with a fresh link: run \`mao web login\` on ${server.name}, then \`mao servers add ${server.name} <url> --code <code>\` here.`,
+              ),
+            ),
+          )
+        })
+
+      /** One named server's answer when the transport cannot reach it: the paired address, never a bare protocol error. */
+      const unreachableServer = (server: WebServer) => (error: { readonly message: string }) =>
+        failure(
+          `could not reach ${server.name} at ${server.url}: ${error.message}`,
+          'Start `mao serve` on that machine (or check `mao servers list`), then retry.',
+        )
+
+      /**
+       * `web.open`: the login link a paired server mints for its own browser session, over the transport's HTTP surface
+       * (`POST /invoke/web.login`). The stored token is that call's caller and never reaches the browser; a refusal names
+       * the pair again instead of guessing what changed.
+       */
+      const openOnServer = (input: { readonly server: string }) =>
+        Effect.gen(function* () {
+          const server = settings.servers.find(entry => entry.name === input.server)
+          if (server === undefined) {
+            const names = settings.servers.map(entry => entry.name)
+            return yield* failure(
+              `no server is named ${input.server}`,
+              names.length === 0
+                ? 'Pair one first: run `mao web login` on that server, then `mao servers add <name> <url> --code <code>` here.'
+                : `Pair it with \`mao servers add ${input.server} <url> --code <code>\`, or use one of: ${names.join(', ')}.`,
+            )
+          }
+          const token = yield* tokenOf(server)
+          const client = yield* HttpClient.HttpClient
+          const request = HttpClientRequest.post(`${server.url.replace(/\/+$/u, '')}/invoke/web.login`).pipe(
+            HttpClientRequest.setHeader('authorization', `Bearer ${token}`),
+            HttpClientRequest.bodyJsonUnsafe({}),
+          )
+          const response = yield* client.execute(request).pipe(Effect.mapError(unreachableServer(server)))
+          if (response.status === 401 || response.status === 403)
+            return yield* failure(
+              `${server.name} refused the token this installation keeps for it`,
+              `Pair it again with a fresh link: run \`mao web login\` on ${server.name}, then \`mao servers add ${server.name} <url> --code <code>\` here.`,
+            )
+          if (response.status !== 200)
+            return yield* failure(
+              `${server.name} answered HTTP ${String(response.status)} for web.login`,
+              'The server and this command must run the same version; restart `mao serve` there and retry.',
+            )
+          return yield* HttpClientResponse.schemaBodyJson(LoginAnswer)(response).pipe(
+            Effect.mapError(() =>
+              failure(
+                `${server.name} answered a login link this command cannot read`,
+                'The server and this command must run the same version; restart `mao serve` there and retry.',
+              ),
+            ),
+            Effect.map(answer => ({ link: answer.link, expiresAt: answer.expiresAt })),
+          )
+        }).pipe(Effect.provide(options.http ?? FetchHttpClient.layer))
+
       return [
         contribute(webLogin).impl({ name: 'web', strength: 'default', run: mintLink }),
         contribute(webRedeem).impl({ name: 'web', strength: 'default', run: redeemCode }),
@@ -691,6 +780,8 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
         contribute(webAccessRequests).impl({ name: 'sqlite', strength: 'default', run: listAccessRequests }),
         contribute(webApproveAccess).impl({ name: 'sqlite', strength: 'default', run: approveAccess }),
         contribute(webDenyAccess).impl({ name: 'sqlite', strength: 'default', run: denyAccess }),
+        contribute(webServers).impl({ name: 'config', strength: 'default', run: listServers }),
+        contribute(webOpen).impl({ name: 'web', strength: 'default', run: openOnServer }),
         whenLoaded(exposures),
       ]
     }),

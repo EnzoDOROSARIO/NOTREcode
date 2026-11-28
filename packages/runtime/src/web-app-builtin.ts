@@ -2,12 +2,13 @@ import { uiModule } from '@maocode/docklayout/contracts'
 import type { KernelShape } from '@maocode/kernel'
 import { CurrentInvocation, definePlugin, type Invocation } from '@maocode/kernel'
 import { WebAppOptions } from '@maocode/web-app/settings'
-import { Effect, FileSystem, Option, Path, Ref } from 'effect'
+import { Effect, FileSystem, Option, Path, Redacted, Ref } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { maoCommandFor, RuntimeConfig } from './config.ts'
 import { exposureOf, guestExposure } from './exposure.ts'
 import { ownerAuthorityOf } from './owner-token.ts'
+import { Secrets } from './secrets.ts'
 import { WebAppMount } from './web-mount.ts'
 
 const frameInvocation: Invocation = { participant: { id: 'web-frame', kind: 'service' }, scope: {}, correlationId: 'web-frame' }
@@ -44,6 +45,9 @@ export const webAppBuiltin = (): BuiltinPlugin =>
             const fs = yield* FileSystem.FileSystem
             const path = yield* Path.Path
             const sql = yield* SqlClient.SqlClient
+            // `web.open` reads a paired server's `secret:ALIAS` token here, on the machine that keeps it: the plugin never
+            // sees the store, only the value one reference names.
+            const secrets = yield* Secrets
             // The owner credential `mao serve` minted reaches `@ui` without `server.expose` naming it, so its links carry no warning.
             const owner = ownerAuthorityOf(runtimeConfig)
             const plugin = web.webAppPlugin({
@@ -59,6 +63,8 @@ export const webAppBuiltin = (): BuiltinPlugin =>
               ownerParticipant: runtimeConfig.participant,
               // What the waiting page prints for the owner to run: never a secret, and MAOCODE_HOME only for a non-default home.
               maoCommand: yield* maoCommandFor({ home: runtimeConfig.home }),
+              // The paired servers' tokens stay here: `web.open` sends one to the server that issued it and prints neither.
+              resolveSecret: ref => Effect.map(secrets.resolve(ref), Redacted.value),
             })
             const contributed = yield* plugin.setup
             const assets = assetsSource.loadWebAssets.pipe(

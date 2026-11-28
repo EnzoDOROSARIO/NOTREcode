@@ -1,0 +1,124 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { type KernelShape, makeKernel } from '@maocode/kernel'
+import { node } from '@maocode/storage-sqlite/node'
+import { makeNodeHttpServer } from '@maocode/transport'
+import { Effect, FileSystem, Path } from 'effect'
+import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
+import { webAppPlugin, webOpen, webServers } from '../src/index.ts'
+
+/**
+ * `web.servers`/`web.open` (QA remote #1): the servers this installation paired, by name, and the login link one of
+ * them mints. The token is a `secret:ALIAS` resolved here, on the machine that keeps it: it reaches the paired server
+ * and never a printed line, and `web.servers` never answers one.
+ */
+const token = 'mws_paired_token'
+const alias = 'secret:SERVER_CACHYOS'
+const minted = { link: 'http://cachyos.tail1234.ts.net:7397/?thread=th_remote#login=abc123', expiresAt: 1_800_000 }
+
+interface Peer {
+  readonly url: string
+  readonly seen: Array<string>
+}
+
+/** The peer: one real socket answering `POST /invoke/web.login` like the transport's own HTTP surface does. */
+const serving = (answer: { readonly status: number; readonly body: unknown }): Effect.Effect<Peer, never, import('effect').Scope.Scope> =>
+  Effect.gen(function* () {
+    const seen: Array<string> = []
+    const app = Effect.gen(function* () {
+      const request = yield* HttpServerRequest.HttpServerRequest
+      seen.push(`${request.method} ${request.url} ${request.headers['authorization'] ?? ''}`)
+      return HttpServerResponse.jsonUnsafe(answer.body, { status: answer.status })
+    })
+    const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1' })
+    yield* server.serve(app)
+    return { url: HttpServer.formatAddress(server.address), seen }
+  })
+
+interface Harness {
+  readonly kernel: KernelShape
+  readonly peer: Peer
+}
+
+interface Options {
+  readonly status?: number
+  readonly body?: unknown
+  readonly resolve?: (ref: string) => Effect.Effect<string, { readonly message: string }>
+}
+
+const scenario = (title: string, options: Options, body: (harness: Harness) => Effect.Effect<void, unknown>) =>
+  it.live(
+    title,
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const filename = path.join(yield* fs.makeTempDirectoryScoped(), 'web-servers.db')
+        const peer = yield* serving({ status: options.status ?? 200, body: options.body ?? minted })
+        yield* Effect.gen(function* () {
+          const kernel = yield* makeKernel([
+            webAppPlugin({
+              servers: [{ name: 'cachyos', url: peer.url, token: alias }],
+              resolveSecret: options.resolve ?? (ref => (ref === alias ? Effect.succeed(token) : Effect.fail({ message: `no secret ${ref}` }))),
+            }),
+          ])
+          yield* body({ kernel, peer })
+        }).pipe(Effect.provide(node({ filename })))
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    10_000,
+  )
+
+describe('web.servers and web.open: the paired servers and the links they mint', () => {
+  scenario('lists every paired server by name and address, never its token', {}, ({ kernel, peer }) =>
+    Effect.gen(function* () {
+      const listed = yield* kernel.invoke(webServers, {})
+      assert.deepStrictEqual(listed, { servers: [{ name: 'cachyos', url: peer.url }] }, 'name and address only')
+      assert.notInclude(JSON.stringify(listed), token, 'a token never crosses the transport')
+      assert.notInclude(JSON.stringify(listed), alias, 'nor the reference it lives under')
+    }),
+  )
+
+  scenario('names the paired servers when nothing is called that', { resolve: () => Effect.die('unused') }, ({ kernel }) =>
+    Effect.gen(function* () {
+      const failed = yield* Effect.flip(kernel.invoke(webOpen, { server: 'laptop' }))
+      assert.include(failed.message, 'no server is named laptop')
+      assert.include(failed.hint, 'cachyos', 'the answer lists what this installation does know')
+      assert.include(failed.hint, 'mao servers add laptop')
+    }),
+  )
+
+  scenario('mints the link on the paired server with its stored token, resolved here', {}, ({ kernel, peer }) =>
+    Effect.gen(function* () {
+      const opened = yield* kernel.invoke(webOpen, { server: 'cachyos' })
+      assert.deepStrictEqual(opened, { link: minted.link, expiresAt: minted.expiresAt })
+      assert.deepStrictEqual(peer.seen, [`POST /invoke/web.login Bearer ${token}`], 'one call, the resolved secret in the header')
+    }),
+  )
+
+  scenario('a refused token names the pair again instead of the credential', { status: 401, body: { error: 'unauthorized', hint: 'no' } }, ({ kernel }) =>
+    Effect.gen(function* () {
+      const failed = yield* Effect.flip(kernel.invoke(webOpen, { server: 'cachyos' }))
+      assert.include(failed.message, 'cachyos refused the token this installation keeps for it')
+      assert.include(failed.hint, 'mao web login')
+      assert.notInclude(`${failed.message} ${failed.hint}`, token)
+    }),
+  )
+
+  scenario(
+    'a token its alias cannot resolve is a clean refusal naming the server, never the value',
+    {
+      resolve: () =>
+        Effect.fail({
+          message: 'no secret store holds SERVER_CACHYOS',
+        }),
+    },
+    ({ kernel, peer }) =>
+      Effect.gen(function* () {
+        const failed = yield* Effect.flip(kernel.invoke(webOpen, { server: 'cachyos' }))
+        assert.include(failed.message, 'the token cachyos was paired with cannot be read')
+        assert.include(failed.message, 'no secret store holds SERVER_CACHYOS')
+        assert.include(failed.hint, 'mao servers add cachyos')
+        assert.deepStrictEqual(peer.seen, [], 'nothing was sent')
+      }),
+  )
+})
