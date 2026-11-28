@@ -240,6 +240,23 @@ describe('screens', () => {
 
   it('the monochrome theme keeps the same layout', () => snapshot('mono', inThread(80, 24), monoTheme))
 
+  it('the status line and the title that open what they name, with the inbox waiting', async () => {
+    const status = (width: number, height: number, change: Partial<Model>) =>
+      ready(width, height, { selected: 't1', messages: conversation.slice(0, 2), focus: 'composer', ...change })
+    await snapshot(
+      'status-affordances',
+      status(80, 24, { context: { through: 3, percent: 12, mode: 'plan', hitPercent: null }, inbox: { unread: 0, unseen: 2, needsYou: 0, byKind: [] } }),
+    )
+    await snapshot(
+      'status-affordances',
+      status(120, 40, {
+        choice: { agent: null, model: 'scripted/default' },
+        context: { through: 3, percent: 12, mode: 'plan', hitPercent: 40 },
+        inbox: { unread: 3, unseen: 3, needsYou: 1, byKind: [] },
+      }),
+    )
+  })
+
   it('256-color bytes for a full frame', () =>
     expect(Paint.frame({ previous: undefined, next: view(inThread(80, 24), darkTheme).screen, depth: '256', cursor: null })).toMatchFileSnapshot(
       './__screens__/thread-approval-80x24.256.ansi',

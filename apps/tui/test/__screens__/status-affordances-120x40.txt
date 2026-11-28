@@ -1,0 +1,40 @@
+┌─ threads 4 ──────────────────┐┌─ Fix the flaky watcher test ─────────────────────────────────────────────────────────┐
+│/ search                      ││ you                                                                                  │
+│● Fix the flaky watcher test  ││  The watcher test fails one run in ten. Find out why.                                │
+│  Port the inbox to the TUI   ││                                                                                      │
+│  Budget alerts for nightly r…││ default                                                                              │
+│  Why is startup slow on Linu…││  Reading the test and the watcher.                                                   │
+│                              ││  ▸ fs.read path=packages/runtime/test/watcher.test.ts                              · │
+│                              ││  ▸ shell.run command=pnpm exec vitest run watcher --run                            · │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              │└──────────────────────────────────────────────────────────────────────────────────────┘
+│                              │┌─ message · enter sends · ctrl+j newline ─────────────────────────────────────────────┐
+│                              ││                                                                                      │
+└──────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────────┘
+ local  ● idle  default · scripted/default  plan  ctx 12% · cache 40%  ✉ 3 !1                 enter send · ctrl+t inbox

@@ -1,0 +1,24 @@
+┌─ threads 4 ──────────┐┌─ Fix the flaky watcher test ─────────────────────────┐
+│/ search              ││ you                                                  │
+│● Fix the flaky watch…││  The watcher test fails one run in ten. Find out     │
+│  Port the inbox to t…││  why.                                                │
+│  Budget alerts for n…││                                                      │
+│  Why is startup slow…││ default                                              │
+│                      ││  Reading the test and the watcher.                   │
+│                      ││  ▸ fs.read path=packages/runtime/test/watcher.tes… · │
+│                      ││  ▸ shell.run command=pnpm exec vitest run watcher… · │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  plan  ctx 12%  ✉ 0           enter send · ctrl+t inbox
