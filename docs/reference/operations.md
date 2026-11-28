@@ -16,7 +16,7 @@ Adds an AI account. Subscription kinds get an isolated CLI profile directory (mo
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
-| `id` | `--id` | string |  |  |
+| `id` | `--id` | string |  | The account id to create: lower-case letters, digits and dashes, as `mao accounts list` prints existing ones; omitted, it is `<kind>-<n>`. |
 | `kind` | `--kind` | claude \| codex \| opencode \| copilot \| vibe \| api | yes |  |
 | `displayName` | `--display-name` | string |  |  |
 | `host` | `--host` | string |  |  |
@@ -6822,7 +6822,7 @@ Schemas: [input](schemas/runs.start.input.json) · [output](schemas/runs.start.o
 
 query · exposed · `mao runs storage` · render: Text
 
-How much the run journal holds: run rows, settled runs runs.prune could delete, and the artifacts (recorded system prompts) run records keep alive with their bytes.
+How much the run journal holds: run rows, settled runs that `runs.prune` could delete, and the artifacts (recorded system prompts) that run records keep alive, with their bytes.
 
 Schemas: [input](schemas/runs.storage.input.json) · [output](schemas/runs.storage.output.json)
 

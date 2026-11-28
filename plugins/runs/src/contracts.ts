@@ -669,7 +669,7 @@ export const runsStorage = defineOperation({
   id: 'runs.storage',
   kind: 'query',
   description:
-    'How much the run journal holds: run rows, settled runs runs.prune could delete, and the artifacts (recorded system prompts) run records keep alive with their bytes.',
+    'How much the run journal holds: run rows, settled runs that `runs.prune` could delete, and the artifacts (recorded system prompts) that run records keep alive, with their bytes.',
   input: Schema.Struct({}),
   output: RunStorage,
   error: JournalError,

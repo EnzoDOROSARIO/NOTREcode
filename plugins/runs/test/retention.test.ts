@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { contribute, definePlugin } from '@maocode/kernel'
 import { Effect, Option, Queue, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
-import { awaitTimer, runKind, runsList, runsPrune, runsStart } from '../src/index.ts'
+import { awaitTimer, runKind, runsList, runsPrune, runsStart, runsStorage } from '../src/index.ts'
 import { platform, restart, scratch } from './fixtures.ts'
 
 /** `fixture.sleep` parks in `waiting` on a durable timer far in the future. */
@@ -34,6 +34,13 @@ const observePrunes = (sweeps: Queue.Queue<ReadonlyArray<string>>) =>
   })
 
 const day = '1 day'
+
+describe('runs.storage', () => {
+  it('names the pruning operation in backticks, so `mao runs storage --help` reads as prose', () => {
+    // Without them the description read "settled runs runs.prune could delete": the operation id ran into the sentence.
+    assert.include(runsStorage.description, 'settled runs that `runs.prune` could delete')
+  })
+})
 
 describe('runs.retention', () => {
   it.effect('prunes settled runs past olderThanDays once a day, keeps the keepLatest newest, never a live or parked run', () =>
