@@ -394,7 +394,19 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       lines: [
         {
           each: '',
-          lines: ['#{id}\t{at|time}\t{status}[[ (changed {changed|join:, })]][[ — {reason}]]'],
+          lines: [
+            // A rejected entry carries the loader's own words, often an isolated child's whole fault: one short reason
+            // keeps `#{id}` and the status readable, and the next line still names the command that acts on it.
+            '#{id}\t{at|time}\t{status}[[ (changed {changed|join:, })]][[ — {reason|brief:96}]]',
+            {
+              when: '{status|map:rejected=yes,*=}',
+              lines: ['  `mao plugins history --json` has the whole reason; `mao plugins forget` drops the versions that never served'],
+            },
+            {
+              when: '{status|map:reverted=yes,*=}',
+              lines: ['  `mao plugins history --json` has the whole reason; `mao plugins revert <id>` serves an earlier version again'],
+            },
+          ],
           empty: 'no plugin files have been loaded yet.',
         },
       ],

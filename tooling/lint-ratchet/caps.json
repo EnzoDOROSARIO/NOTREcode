@@ -3,7 +3,7 @@
   "antislop(no-known-value-widening)": 140,
   "antislop(no-runtime-typeof)": 21,
   "antislop(no-unknown-parameters)": 172,
-  "antislop(no-unknown-returns)": 30,
+  "antislop(no-unknown-returns)": 29,
   "antislop(no-unsafe-dictionary-type)": 26,
   "antislop(require-safety-comment-for-type-assertion)": 19,
   "effect-antislop(no-domain-effect-run)": 14,

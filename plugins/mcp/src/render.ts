@@ -12,7 +12,8 @@ import { Option, Schema } from 'effect'
  *   `dollars` (micro-dollars), `join[:sep]`, `count[:field]` (array length, or how many have `field` truthy), `json`,
  *   `default:text` (when empty), `yes:text` / `no:text` (when truthy / falsy), `present:text` / `missing:text`,
  *   `unless:value` (empty when equal), `first` / `last` (an array's element), `pick:path` (a field of an object value),
- *   `pad:N` / `padStart:N` (to a width), `head:N` (the first N characters), `firstLine`, `chomp` (one trailing newline off),
+ *   `pad:N` / `padStart:N` (to a width), `head:N` (the first N characters), `brief:N` (the first N characters at a word
+ *   boundary, `…` when it cut), `firstLine`, `chomp` (one trailing newline off),
  *   `map:a=x,b=y,*=z` (a value to a word, `*` for the rest), `guard` (prints nothing, but counts for `[[…]]`).
  * - `[[…]]` is optional: it prints only when every placeholder inside it has a value (not null, missing, `''` or `[]`).
  *
@@ -132,7 +133,7 @@ const text = (value: unknown): string => {
 const truthy = (value: unknown) => !isEmpty(value) && value !== false && value !== 0
 
 /** Applies one `|format[:arg]`; the result is still a value, so formats chain. */
-const format = (value: unknown, spec: string): unknown => {
+const format = (value: unknown, spec: string) => {
   const colon = spec.indexOf(':')
   const name = colon === -1 ? spec : spec.slice(0, colon)
   const arg = colon === -1 ? undefined : spec.slice(colon + 1)
@@ -180,6 +181,15 @@ const format = (value: unknown, spec: string): unknown => {
       return text(value).padStart(Number(arg ?? '0'))
     case 'head':
       return typeof value === 'string' ? value.slice(0, Number(arg ?? '0')) : value
+    case 'brief': {
+      // A word boundary before the cut, so a long failure reads as a sentence start instead of ending mid-token.
+      if (typeof value !== 'string') return value
+      const limit = Number(arg ?? '80')
+      if (value.length <= limit) return value
+      const cut = value.slice(0, limit)
+      const space = cut.lastIndexOf(' ')
+      return `${(space > limit / 2 ? cut.slice(0, space) : cut).trimEnd()}…`
+    }
     case 'firstLine':
       return typeof value === 'string' ? (value.split('\n')[0] ?? '') : value
     case 'chomp':

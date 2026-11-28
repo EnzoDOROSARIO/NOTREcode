@@ -116,6 +116,37 @@ describe('render specs', () => {
     ])
   })
 
+  it('brief:N cuts at a word boundary and marks the cut, so a long failure keeps the columns beside it readable', () => {
+    const spec: RenderSpec = { _tag: 'Text', lines: ['{a|brief:40}', '{b|brief:20}', '{c|brief:20}'] }
+    const [wordBoundary = '', short = '', packed = ''] = text(spec, {
+      a: 'installed-hello/hello.plugin.ts: boom: this plugin is broken on purpose, at node:internal/main',
+      b: 'short',
+      c: 'nonwordpackedtokenxxxxxxxxxxxxxxxxxx',
+    })
+    assert.strictEqual(wordBoundary, 'installed-hello/hello.plugin.ts: boom:…', 'the last space before the limit wins')
+    assert.strictEqual(short, 'short', 'a value under the limit is untouched')
+    assert.strictEqual(packed, 'nonwordpackedtokenxx…', 'no space in range: a plain cut, still marked')
+  })
+
+  it('plugins history keeps the reason short and names the command that acts on a rejected version', () => {
+    const entry = harnessExposures.find(each => each._tag === 'Tool' && each.operation === 'plugins.history')
+    const spec = entry?._tag === 'Tool' ? entry.render : undefined
+    if (spec === undefined) return assert.fail('plugins.history declares a render spec')
+    const reason = `installed-hello/hello.plugin.ts: IsolatedPluginFault: isolated plugin hello: its process exited with code 1: ${'at node:internal/main/run_main_module '.repeat(8)}code: 'MODULE_NOT_FOUND'`
+    const rendered = text(spec, [{ id: 5, at: 0, status: 'rejected', changed: ['installed-hello/hello.plugin.ts'], reason }])
+    assert.strictEqual(rendered.length, 2, rendered.join('\n'))
+    const [line = '', advice = ''] = rendered
+    assert.include(line, '#5\t1970-01-01T00:00:00.000Z\trejected (changed installed-hello/hello.plugin.ts) — ')
+    assert.include(line, 'IsolatedPluginFault')
+    assert.isTrue(line.endsWith('…'), 'the cut is marked')
+    assert.isBelow(line.length, 200, 'the fields beside the reason stay on screen')
+    assert.isBelow(reason.length, 500, 'the fixture is the same long failure the QA report saw')
+    assert.include(advice, 'mao plugins history --json')
+    assert.include(advice, 'mao plugins forget')
+    // A version that served keeps one line: no reason, no advice.
+    assert.deepStrictEqual(text(spec, [{ id: 3, at: 0, status: 'active' }]), ['#3\t1970-01-01T00:00:00.000Z\tactive'])
+  })
+
   it('decisions print the verdict label with its reason, and say so when nothing was recorded', () => {
     const entry = harnessExposures.find(each => each._tag === 'Tool' && each.operation === 'decisions.recent')
     const spec = entry?._tag === 'Tool' ? entry.render : undefined
