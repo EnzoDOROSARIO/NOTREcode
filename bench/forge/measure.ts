@@ -94,7 +94,8 @@ const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-  const node = (yield* Host).execPath
+  const host = yield* Host
+  const node = host.execPath
   const argv = yield* (yield* Stdio.Stdio).args
   const flag = (name: string, fallback: string) => {
     const index = argv.indexOf(name)
@@ -328,8 +329,8 @@ const program = Effect.gen(function* () {
       sourceCommit,
       uptimeBefore: before,
       uptimeAfter: after,
-      platform: globalThis.process?.platform ?? 'unknown',
-      arch: globalThis.process?.arch ?? 'unknown',
+      platform: host.platform,
+      arch: host.arch,
     },
     setup: {
       profile,

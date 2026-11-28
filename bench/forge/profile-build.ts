@@ -3,6 +3,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Clock, Console, Effect, FileSystem, Path, Schema, Stdio } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { build } from 'rolldown'
+import { Host } from '../../packages/host/src/index.ts'
 import { bundleExternals } from '../../tooling/build-externals.ts'
 
 const Status = Schema.Struct({ plugins: Schema.Struct({ builtin: Schema.Array(Schema.String) }) })
@@ -188,7 +189,7 @@ const program = Effect.gen(function* () {
   const project = path.join(work, 'project')
   yield* fs.makeDirectory(home, { recursive: true })
   yield* fs.makeDirectory(project, { recursive: true })
-  const node = globalThis.process?.execPath ?? 'node'
+  const node = (yield* Host).execPath
   const statusText = yield* spawner.string(
     ChildProcess.make(node, [path.join(baseline, 'mao.mjs'), '--profile', profile, 'status', '--json'], {
       cwd: project,
