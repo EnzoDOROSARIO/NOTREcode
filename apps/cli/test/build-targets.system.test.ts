@@ -172,7 +172,8 @@ describe.skipIf(!hostIsReleaseTarget)('apps/cli/build.ts --targets: the release 
           const home = path.join(path.dirname(dist), 'home')
           const version = yield* run(path.join(dist, asset), ['--version'], { cwd: path.dirname(dist), env: { MAOCODE_HOME: home } })
           assert.strictEqual(version.exitCode, 0, version.stderr)
-          assert.match(version.stdout, /^mao \d+\.\d+\.\d+\n$/u)
+          // A build made outside a Git checkout has no commit to name, so the stamp is optional here.
+          assert.match(version.stdout, /^mao \d+\.\d+\.\d+(?: \(source [0-9a-f]{12}\))?\n$/u)
 
           // `--remote` boots the core profile, which must open SQLite through this platform's driver: a Bun binary that
           // used the Node driver died with `Failed to open database` (Bun's `node:sqlite` refuses `allowExtension`), so

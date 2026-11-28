@@ -11,7 +11,7 @@ import { remoteFlags, targetOf } from './remote-flags.ts'
 import type { CliRequirements } from './runtime.ts'
 import { Output } from './output.ts'
 import { CliSettings, leadingOptions, type SettingsEnvironment, settingsFromArgs } from './settings.ts'
-import { version } from './version.ts'
+import { versionLabel } from './version.ts'
 
 /**
  * Every command imports its implementation on demand, so a command never pays for the others' modules.
@@ -2733,8 +2733,8 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
     const formatter = CliOutput.defaultFormatter({ colors: settings.color })
     // A bare command whose required argument is missing prints its help first (golden rule 11): the reader sees what to
     // pass, then the usage failure. `--help` on the same tree is the one renderer for that help.
-    const printHelp = (path: ReadonlyArray<string>) => Command.runWith(command, { version })([...path, '--help']).pipe(Effect.ignore)
-    return yield* Command.runWith(command, { version })(args).pipe(
+    const printHelp = (path: ReadonlyArray<string>) => Command.runWith(command, { version: versionLabel })([...path, '--help']).pipe(Effect.ignore)
+    return yield* Command.runWith(command, { version: versionLabel })(args).pipe(
       Effect.catchIf(CliError.isCliError, error => {
         if (error._tag !== 'ShowHelp') return Effect.fail(cliErrors.failure(error.message, 'Run `mao --help`.', 'invalid_value'))
         if (error.errors.length === 0) return Effect.void

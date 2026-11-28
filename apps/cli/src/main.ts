@@ -6,7 +6,7 @@
  * shares), the hint is printed without it. A bare `mao --version` answers here, loading no chunk; `--json --version`,
  * a build `mao-lkg` started and everything else take the full path.
  */
-import { version } from './version.ts'
+import { versionLabel } from './version.ts'
 
 const bootFailed = (error: unknown) =>
   import('./lkg/boot-failure.ts').then(
@@ -20,7 +20,7 @@ const bootFailed = (error: unknown) =>
 const args = globalThis.process?.argv.slice(2) ?? []
 // The build `mao-lkg` starts takes the full path even here: its boot warns when the installation's data is newer.
 const launchedAsLkg = (globalThis.process?.env.MAOCODE_LKG_ID ?? '') !== ''
-if (args.length === 1 && args[0] === '--version' && !launchedAsLkg) console.log(`mao ${version}`)
+if (args.length === 1 && args[0] === '--version' && !launchedAsLkg) console.log(`mao ${versionLabel}`)
 // A compiled binary embeds its modules in `$bunfs`, so the supervisor, a `.ts` entry the processes plugin spawns through
 // `node` from a source checkout, cannot start there. It runs the same daemon module from inside the bundle instead:
 // `mao __supervisor --home <MAOCODE_HOME>` (`@maocode/processes/supervisor/daemon`).

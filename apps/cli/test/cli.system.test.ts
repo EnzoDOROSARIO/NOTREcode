@@ -124,7 +124,9 @@ describe('mao bundle', () => {
           yield* fs.makeDirectory(alone)
           yield* fs.copyFile(path.join(dist, 'mao.mjs'), path.join(alone, 'mao.mjs'))
           const version = yield* node([path.join(alone, 'mao.mjs'), '--version'], { cwd: alone, env: { MAOCODE_HOME: home } })
-          assert.deepStrictEqual(version, { stdout: 'mao 0.0.1\n', stderr: '', exitCode: ChildProcessSpawner.ExitCode(0) })
+          assert.strictEqual(version.stderr, '')
+          assert.strictEqual(version.exitCode, ChildProcessSpawner.ExitCode(0))
+          assert.match(version.stdout, /^mao 0\.0\.1 \(source [0-9a-f]{12}\)\n$/u, 'the entry answers --version with the commit it was built from')
 
           const ran = yield* node([path.join(dist, 'mao.mjs'), 'ops', '--json'], {
             cwd: project,

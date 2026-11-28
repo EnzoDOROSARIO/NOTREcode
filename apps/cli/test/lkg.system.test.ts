@@ -156,7 +156,7 @@ describe('mao lkg (built bundle, real processes)', () => {
             Effect.tap(exec(path.join(bin, 'mao-lkg'), args, { cwd: elsewhere, env: shimEnv }), ran => log(`mao-lkg ${args.join(' ')}`, ran))
           const version = yield* shim('--version')
           assert.strictEqual(version.exitCode, 0, version.stderr)
-          assert.strictEqual(version.stdout.trim(), 'mao 0.0.1')
+          assert.match(version.stdout.trim(), /^mao 0\.0\.1 \(source [0-9a-f]{12}\)$/u, 'the LKG build names its own source commit')
           const threads = yield* shim('threads', 'list', '--json')
           assert.strictEqual(threads.exitCode, 0, threads.stderr)
           assert.include(threads.stdout, 'kept across builds', 'the LKG uses the same MAOCODE_HOME')

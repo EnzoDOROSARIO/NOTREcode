@@ -93,12 +93,28 @@ const buildCli = Effect.fn('cli build')(function* () {
     yield* Console.log(`setup assets\t${setupAssets.value.files} files\t${(setupAssets.value.gzipBytes / 1024).toFixed(0)} KiB gz`)
   else yield* Console.log('setup assets\tskipped: no apps/setup in this checkout (mao setup --web serves the docs builder)')
 
+  // The commit this bundle is built from, read before the bundle so `mao --version` can name it: a bug report that says
+  // `mao 0.0.1 (source 2721c4a4)` names the build, and `.source-commit` below lets a launcher compare files instead of
+  // walking thousands. A tarball export has no Git metadata, and both then fall back to the bare version.
+  const sourceCommit = yield* spawner.string(ChildProcess.make('git', ['rev-parse', 'HEAD'], { cwd: repo })).pipe(
+    Effect.map(text => text.trim()),
+    Effect.option,
+  )
+  const stamped = Option.filter(sourceCommit, commit => /^[0-9a-f]{40,64}$/u.test(commit))
+
+  // The literals the bundle is built with: its slot id, and the commit a bug report needs. A checkout with no Git
+  // metadata defines `undefined`, which is exactly what a source run reads, so `--version` falls back to the bare version.
+  const define = {
+    'globalThis.MAO_BUILD_ID': JSON.stringify(buildId),
+    'globalThis.MAO_SOURCE_COMMIT': Option.isSome(stamped) ? JSON.stringify(stamped.value) : 'undefined',
+  }
+
   // Dynamic imports stay lazy only when they are real chunks; the entry is one file and each command keeps its own.
   yield* Effect.promise(() =>
     build({
       input: entry,
       platform: 'node',
-      transform: { define: { 'globalThis.MAO_BUILD_ID': JSON.stringify(buildId) } },
+      transform: { define },
       // `bun:sqlite` has no ESM specifier for a Node bundle, and the iroh addon cannot be bundled at all.
       external: [...bundleExternals],
       // The only modules these maps replace; `--no-web` leaves the UI's placeholder `null`, so the bundle reads the disk.
@@ -134,15 +150,10 @@ const buildCli = Effect.fn('cli build')(function* () {
   yield* Console.log(`dist/isolation/\tisolate-runner.mjs, plugin-api.mjs\tisolated plugin child`)
 
   // The bundle is current while the checkout still points at the commit it was built from, so the build records that
-  // commit beside it: a launcher compares two files instead of walking thousands of them on every `mao` call. A tarball
-  // export has no Git metadata; the line says so and a launcher keeps running the sources.
-  const sourceCommit = yield* spawner.string(ChildProcess.make('git', ['rev-parse', 'HEAD'], { cwd: repo })).pipe(
-    Effect.map(text => text.trim()),
-    Effect.option,
-  )
-  if (Option.isSome(sourceCommit) && /^[0-9a-f]{40,64}$/u.test(sourceCommit.value)) {
-    yield* fs.writeFileString(path.join(dist, '.source-commit'), `${sourceCommit.value}\n`)
-    yield* Console.log(`dist/.source-commit\t${sourceCommit.value.slice(0, 12)}\tsource commit`)
+  // commit beside it: a launcher compares two files instead of walking thousands of them on every `mao` call.
+  if (Option.isSome(stamped)) {
+    yield* fs.writeFileString(path.join(dist, '.source-commit'), `${stamped.value}\n`)
+    yield* Console.log(`dist/.source-commit\t${stamped.value.slice(0, 12)}\tsource commit`)
   } else yield* Console.log('dist/.source-commit\tskipped (no Git commit here: a launcher will run the sources)')
   if (!binaries) return
 

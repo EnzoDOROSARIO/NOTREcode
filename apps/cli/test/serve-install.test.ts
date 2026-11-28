@@ -396,10 +396,11 @@ describe.skipIf(withoutBun)(`the built release binary installs itself (bun: ${bu
           assert.deepStrictEqual(argv.slice(1), ['serve', '--host', '127.0.0.1', '--port', '7340'])
           for (const argument of argv) assert.notInclude(argument, '/$bunfs/', 'the unit must not pass the compiled binary a script')
 
-          // The binary the unit names is the one that runs: `--version` boots it and prints the CLI version.
+          // The binary the unit names is the one that runs: `--version` boots it and names the CLI version, its build
+          // stamp included when the checkout had Git metadata to read.
           const version = yield* run(argv[0] ?? binary, ['--version'], { cwd: root, env })
           assert.strictEqual(version.exitCode, 0, version.stderr)
-          assert.match(version.stdout, /^mao \d+\.\d+\.\d+\s*$/mu)
+          assert.match(version.stdout, /^mao \d+\.\d+\.\d+( \(source [0-9a-f]{12}\))?\s*$/mu)
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
     // One Bun cross-compile of the host target (~130 MiB, plus the runtime download on a cold cache) and two binary boots.
