@@ -5,7 +5,7 @@ import { Effect, Layer, Schema, Stream } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { Socket } from 'effect/socket'
 import { connect } from '../src/client.ts'
-import { type Authenticated, type Exposure, layerStaticTokens, serve, supportedProtocol } from '../src/index.ts'
+import { type Authenticated, type Exposure, layerStaticTokens, serve, supportedProtocol, Unauthenticated } from '../src/index.ts'
 import { decodeServerFrame, encodeClientFrame } from '../src/protocol.ts'
 
 const threadsGet = defineOperation({
@@ -68,11 +68,19 @@ const scoped: Authenticated = {
   ceiling: new Set(['threads.get', 'test.callerGrant']),
 }
 
+/** A browser session the owner revoked: its resolver answers Unauthenticated on every call after the handshake. */
+const revoked: Authenticated = {
+  participant: { id: 'revoked', kind: 'human' },
+  scope: {},
+  recheck: Effect.fail(new Unauthenticated({ reason: 'this browser session was revoked or expired; sign in again' })),
+}
+
 const tokens = new Map([
   ['owner-token', owner],
   ['guest-token', guest],
   ['paired-token', paired],
   ['scoped-token', scoped],
+  ['revoked-token', revoked],
 ])
 
 const serveKernel = (options: { readonly kernel: KernelShape; readonly expose?: Exposure }) =>
@@ -137,6 +145,30 @@ describe('a credential ceiling', () => {
           status: 200,
           body: { threads: ['t1', 't2'] },
         })
+      }),
+    )
+
+    // A guest's ceiling and a dead session both answer OperationDenied with the same words (no probing), so the only
+    // field that tells them apart is 'by': a page signs out on 'credential', and keeps its layout on 'transport'.
+    it.effect('says a credential that stopped holding apart from an unexposed operation', () =>
+      Effect.gen(function* () {
+        const installation = yield* start()
+        const client = yield* connect(installation.server.wsUrl, { token: 'revoked-token' })
+        const revokedNow = yield* Effect.flip(client.invoke(threadsGet, { thread: 't1' }))
+        assert.instanceOf(revokedNow, OperationDenied)
+        assert.strictEqual(revokedNow.by, 'credential')
+        assert.include(revokedNow.reason, 'revoked or expired')
+        assert.include(revokedNow.hint, 'ask the installation’s owner for a new one')
+
+        // The same operation, exposed to a token whose ceiling lacks it: 'transport', never 'credential'.
+        const guestClient = yield* connect(installation.server.wsUrl, { token: 'guest-token' })
+        const outside = yield* Effect.flip(guestClient.invoke(threadsList, {}))
+        assert.instanceOf(outside, OperationDenied)
+        assert.strictEqual(outside.by, 'transport')
+
+        const overHttp = yield* post({ url: installation.server.url, operation: 'threads.get', body: { thread: 't1' }, token: 'revoked-token' })
+        assert.strictEqual(overHttp.status, 403)
+        assert.strictEqual(Schema.decodeUnknownSync(Schema.Struct({ by: Schema.String }))(overHttp.body).by, 'credential')
       }),
     )
 

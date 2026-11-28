@@ -148,7 +148,9 @@ const stillAuthenticated = (dispatch: Dispatch, operationId: string): Effect.Eff
           Effect.fail(
             new OperationDenied({
               operationId,
-              by: 'transport',
+              // Not the transport's exposure: the credential itself stopped holding, and a client can tell the two apart
+              // ('transport' means "not exposed to this token"). The reason and the hint stay the resolver's own.
+              by: 'credential',
               reason: error.reason,
               hint: 'The credential this connection opened with no longer holds: ask the installation’s owner for a new one, then reconnect.',
             }),
