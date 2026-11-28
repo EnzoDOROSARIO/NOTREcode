@@ -34,6 +34,13 @@ export interface SecretStoresPluginOptions {
   readonly writeTo?: string | undefined
 }
 
+/**
+ * The doctor's line for the store a new key lands in. A backend's probe location often names the backend itself
+ * ("the macOS keychain (service maocode-…)"): wrapping the label around it reads as a stutter.
+ */
+export const secretStoreSummary = (label: string, location: string) =>
+  location.includes(label) ? `new keys go to ${location}` : `new keys go to ${label} (${location})`
+
 /** The installation home, resolved the way `runtimePaths` does, without importing the runtime (a plugin may not). */
 const homeOf = Effect.gen(function* () {
   const path = yield* Path.Path
@@ -333,7 +340,7 @@ export const secretStoresPlugin = (options: SecretStoresPluginOptions = {}) =>
         return {
           check: 'secrets',
           status: 'ok' as const,
-          summary: `new keys go to ${chosen.backend.label} (${chosen.probe.location})`,
+          summary: secretStoreSummary(chosen.backend.label, chosen.probe.location),
           hint: null,
         }
       })
