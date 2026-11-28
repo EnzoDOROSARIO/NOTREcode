@@ -1,6 +1,7 @@
 import { makeKernel, type Plugin } from '@maocode/kernel'
 import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
-import { Effect, FileSystem, Path } from 'effect'
+import { Effect, FileSystem, Option, Path } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { makePluginHost, type IsolationGrant, type IsolationOptions, type PluginApiChildModule, PluginApiShimFailed } from '../src/index.ts'
 import { basePlugin } from './fixtures.ts'
 
@@ -83,6 +84,24 @@ export const loopbackServer = Effect.gen(function* () {
   if (server.address._tag !== 'InetAddressV4') return yield* Effect.die(new Error('the loopback server has no TCP port'))
   return server.address.port
 })
+
+/**
+ * Whether a network-deny prefix can actually run here. `unshare --user` exists on a host whose unprivileged user
+ * namespaces are restricted (Ubuntu 23.10+ AppArmor, the GitHub runner) and dies there, so a test that hands the prefix
+ * over has to probe it the way the host does before it claims what its child reaches.
+ */
+export const prefixRuns = (prefix: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const [program, ...rest] = prefix
+    if (program === undefined) return false
+    const ran = Effect.scoped(Effect.flatMap(spawner.spawn(ChildProcess.make(program, [...rest, 'true'], { stdin: 'ignore' })), child => child.exitCode)).pipe(
+      Effect.orElseSucceed(() => 'spawn failed'),
+    )
+    const outcome = yield* Effect.timeoutOption(ran, '5 seconds')
+    // Zero is the only answer that keeps the wrapper: a refusal writes why to stderr and exits 1.
+    return Option.isSome(outcome) && Number(outcome.value) === 0
+  })
 
 export const emptyGrant: IsolationGrant = { read: [], write: [], childProcess: false, net: false, secrets: [], operations: [] }
 

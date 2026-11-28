@@ -1,9 +1,9 @@
 import { assert, describe, layer } from '@effect/vitest'
-import { Host, layerNode } from '@maocode/host'
-import { Cause, Context, Effect, Exit, FileSystem, Layer, Path, Schedule } from 'effect'
+import { denyNetworkWrapper, Host, layerNode } from '@maocode/host'
+import { Cause, Context, Effect, Exit, FileSystem, Layer, Option, Path, Schedule } from 'effect'
 import { IsolatedPluginFault } from '../src/index.ts'
 import { born, explode, greet } from './fixtures.ts'
-import { emptyGrant, isolatedWorkspace, loopbackServer } from './isolation.ts'
+import { emptyGrant, isolatedWorkspace, loopbackServer, prefixRuns } from './isolation.ts'
 import { expectTag, platform } from './workspace.ts'
 
 /** The reason of the `IsolatedPluginFault` a call died with, or a description of what it ended with instead. */
@@ -148,6 +148,31 @@ layer(platform, { excludeTestServices: true, timeout: '20 seconds' })('isolated 
           }
           assert.strictEqual(outcome._tag, 'Reloaded')
           assert.match(String(yield* kernel.invokeEncoded('offline.connect', { port })), /^failed: (?:EPERM|ENETUNREACH)$/u)
+        }),
+      ),
+    // Its own child, one Node boot with the kernel and Effect.
+    10_000,
+  )
+
+  it.effect(
+    'the wrapper this machine resolves refuses the connect, whatever the test switch says',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          // The test switch can state a host whose sandbox cannot run (the GitHub runner), so the settings above take the
+          // refusal branch there. This test resolves the wrapper this machine has and hands it over: Seatbelt's EPERM or a
+          // namespace's downed loopback stays exercised wherever that prefix runs, and `unshare` on a host that forbids
+          // unprivileged user namespaces is probed here instead of being claimed.
+          const prefix = yield* denyNetworkWrapper(globalThis.process.platform)
+          if (Option.isNone(prefix) || !(yield* prefixRuns(prefix.value))) return
+          const port = yield* loopbackServer
+          const { kernel, host } = yield* isolatedWorkspace({
+            id: 'sealed',
+            grant: emptyGrant,
+            isolation: { network: { denyWrapper: prefix.value } },
+          })
+          yield* expectTag(yield* host.reload, 'Reloaded')
+          assert.match(String(yield* kernel.invokeEncoded('sealed.connect', { port })), /^failed: (?:EPERM|ENETUNREACH)$/u)
         }),
       ),
     // Its own child, one Node boot with the kernel and Effect.

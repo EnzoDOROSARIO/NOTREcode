@@ -1,7 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path } from 'effect'
+import { denyNetworkWrapper } from '@maocode/host'
+import { Effect, FileSystem, Option, Path } from 'effect'
 import { writePluginApiShims } from '../src/index.ts'
-import { emptyGrant, isolatedWorkspace } from './isolation.ts'
+import { emptyGrant, isolatedWorkspace, prefixRuns } from './isolation.ts'
 import { platform } from './workspace.ts'
 
 /**
@@ -55,6 +56,17 @@ export default definePlugin({
           prepareSource: directory => Effect.map(writePluginApiShims({ directory, modules: api }), () => children),
         })
         const outcome = yield* workspace.host.reload
+        // This plugin asks for no `net`, so the host must take the network away from its child. Where it cannot — no
+        // wrapper on this machine, `unshare` on a host that forbids unprivileged user namespaces, or the test switch
+        // stating that host — the child is refused before its shims are reached, and that refusal is the assertion.
+        const wrapper = yield* denyNetworkWrapper(globalThis.process.platform)
+        const sandboxRuns = Option.isSome(wrapper) && (yield* prefixRuns(wrapper.value))
+        if (globalThis.process.env['MAOCODE_TEST_NETWORK_SANDBOX'] === 'refused' || !sandboxRuns) {
+          assert.strictEqual(outcome._tag, 'Kept', `a host that cannot take the network away refuses the child: ${JSON.stringify(outcome)}`)
+          if (outcome._tag !== 'Kept') return
+          assert.include(outcome.reason, 'it is not granted network access and this host cannot take it away')
+          return
+        }
         assert.strictEqual(outcome._tag, 'Reloaded', `the isolated plugin loads from a symlinked home: ${JSON.stringify(outcome)}`)
         assert.strictEqual(yield* workspace.kernel.invokeEncoded('iso.ping', {}), 'symlink ok')
       }).pipe(Effect.provide(platform)),
