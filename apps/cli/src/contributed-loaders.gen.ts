@@ -4,6 +4,10 @@ import type { CliCommand } from '@maocode/cli-plugin'
 export const contributedLoaders = new Map<string, () => Promise<CliCommand>>([
   ['threads steer', () => import('@maocode/agent-loop/cli/threads').then(module => module.steerTurn)],
   ['threads interrupt', () => import('@maocode/agent-loop/cli/threads').then(module => module.interruptTurn)],
+  ['get-help', () => import('@maocode/assist/cli/get-help').then(module => module.getHelpCommand)],
+  ['assist', () => import('@maocode/assist/cli/assist').then(module => module.assistCommand)],
+  ['assist list', () => import('@maocode/assist/cli/assist').then(module => module.assistListCommand)],
+  ['assist mcp', () => import('@maocode/assist/cli/assist').then(module => module.assistMcpCommand)],
   ['budgets', () => import('@maocode/budgets/cli/budgets').then(module => module.status)],
   ['budgets status', () => import('@maocode/budgets/cli/budgets').then(module => module.status)],
   ['budgets list', () => import('@maocode/budgets/cli/budgets').then(module => module.list)],

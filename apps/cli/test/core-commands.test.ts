@@ -12,7 +12,6 @@ import { Effect, FileSystem, Path } from 'effect'
 const coreCommands = {
   'acp.ts': 'moves to plugins/acp (plugin-first-cli transports batch)',
   'activity.ts': 'moves to plugins/activity (plugin-first-cli streams batch)',
-  'assist.ts': 'moves to plugins/assist (plugin-first-cli relay/assist/pairing batch)',
   'chat.ts': 'keep: interactive turn loop (`mao chat`) is a REPL-family entry',
   'checkpoints.ts': 'moves to plugins/checkpoints (plugin-first-cli workspaces batch)',
   'completion-scripts.ts': 'keep: installs shell completion',
@@ -22,7 +21,6 @@ const coreCommands = {
   'drop.ts': 'moves to plugins/drop (plugin-first-cli artifacts batch)',
   'federation.ts': 'moves to plugins/federation (plugin-first-cli federation batch)',
   'fleet.ts': 'moves to plugins/fleet (plugin-first-cli fleet/compute batch)',
-  'get-help.ts': 'moves to plugins/relay with pairing (plugin-first-cli relay/assist/pairing batch)',
   'guide.ts': 'keep: the guide is help text (`mao guide`)',
   'headless.ts': 'keep: `-p/--print` one-shot turn entry',
   'identity.ts': 'moves to plugins/federation (plugin-first-cli federation batch)',

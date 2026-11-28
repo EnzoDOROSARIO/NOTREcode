@@ -2261,15 +2261,27 @@ importers:
 
   plugins/assist:
     dependencies:
+      '@maocode/cli-plugin':
+        specifier: workspace:*
+        version: link:../../packages/cli-plugin
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
       '@maocode/mcp':
         specifier: workspace:*
         version: link:../mcp
+      '@maocode/pairing':
+        specifier: workspace:*
+        version: link:../pairing
       '@maocode/relay':
         specifier: workspace:*
         version: link:../relay
+      '@maocode/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       '@maocode/transport':
         specifier: workspace:*
         version: link:../../packages/transport

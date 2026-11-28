@@ -1,5 +1,6 @@
 import { Argument, CliConfig, CliError, CliOutput, Command, Flag, GlobalFlag } from 'effect/cli'
 import { Cause, Config, ConfigProvider, Effect, FileSystem, Layer, Logger, Option, Path, References, Stdio } from 'effect'
+import { CliVersion } from '@maocode/cli-plugin'
 import { commandEntry, commandGroups, describeCommand, visibleCommands } from './command-table.ts'
 import { contributedRoots } from './contributed-index.ts'
 import { contributedTree } from './contributed.ts'
@@ -38,8 +39,6 @@ const outputFormats = ['text', 'json', 'stream-json'] as const
 const permissionModes = ['ask', 'auto-edit', 'full-access', 'full-auto'] as const
 const shells = ['bash', 'zsh', 'fish'] as const
 
-/** Mirrors `assistScopes` in `@maocode/assist`; the contract stays the source of truth. */
-const assistScopes = ['read', 'files', 'shell'] as const
 /** Mirrors `wakeSources` in `@maocode/triggers`. */
 const wakeSources = ['timer', 'cron', 'run', 'thread', 'process', 'tests', 'event', 'poll', 'script', 'pr', 'webhook'] as const
 
@@ -1082,118 +1081,6 @@ const processes = (generated: Generated) =>
     ]),
   )
 
-const getHelpCommand = () =>
-  Command.make(
-    'get-help',
-    {
-      scope: Flag.optional(Flag.Literals('scope', assistScopes)).pipe(
-        Flag.withDescription(
-          'What the helper may reach: read (reads only), files (reads and file changes), shell (the whole account: commands too). Default files, or the invite’s request with --join (never wider than it). shell is only used when asked for: it runs commands as you.',
-        ),
-      ),
-      minutes: Flag.Int('minutes').pipe(
-        Flag.withDefault(60),
-        Flag.withDescription('How long the helper’s device stays admitted, in minutes (1–525600). Default 60.'),
-      ),
-      trustSession: Flag.Boolean('trust-session').pipe(
-        Flag.withDefault(false),
-        Flag.withDescription('Answer "always this session" up front: changes run without asking. Every call is still logged.'),
-      ),
-      yes: Flag.Boolean('yes').pipe(
-        Flag.withDefault(false),
-        Flag.withDescription('Accept the consent screen on the command line (scripts); a piped run without it starts nothing.'),
-      ),
-      method: Flag.Literals('method', ['link', 'code']).pipe(
-        Flag.withDefault('link'),
-        Flag.withDescription(
-          'How the helper joins: link (one-time pairing link, today) or code (the reusable match-code door, with the relay’s pairing method). Ignored with --join: the invite decides.',
-        ),
-      ),
-      join: Flag.String('join').pipe(
-        Flag.optional,
-        Flag.withDescription(
-          'The `mao-invite-1:` line a helper printed with `mao assist`: join through its peer link, deliver this machine’s pairing back, and let the helper in (nothing is printed to share).',
-        ),
-      ),
-      temporaryHome: Flag.Boolean('temporary-home').pipe(
-        Flag.withDefault(false),
-        Flag.withDescription(
-          'With --join: run the session in a temporary installation deleted when it ends, not this machine’s maocode home. The line `mao assist` prints passes it.',
-        ),
-      ),
-    },
-    config =>
-      run(
-        () => import('./commands/get-help.ts'),
-        module =>
-          module.getHelp({
-            scope: Option.getOrUndefined(config.scope),
-            minutes: config.minutes,
-            trustSession: config.trustSession,
-            yes: config.yes,
-            method: config.method,
-            join: Option.getOrUndefined(config.join),
-            temporaryHome: config.temporaryHome,
-          }),
-      ),
-  ).pipe(described('get-help'))
-
-const assistCommand = () =>
-  Command.make(
-    'assist',
-    {
-      name: Flag.String('name').pipe(
-        Flag.withDefault('helper'),
-        Flag.withDescription('What the host’s consent screen shows next to the request, so they know who is asking. Default helper.'),
-      ),
-      scope: Flag.Literals('scope', assistScopes).pipe(
-        Flag.withDefault('read'),
-        Flag.withDescription('What the host is asked to allow: read (default), files, or shell. They may narrow it on their screen.'),
-      ),
-      minutes: Flag.Int('minutes').pipe(
-        Flag.withDefault(60),
-        Flag.withDescription('How long the host is asked to admit this session, in minutes (1–525600). Default 60.'),
-      ),
-      releaseUrl: Flag.optional(Flag.String('release-url')).pipe(
-        Flag.withDescription(
-          'Where the one-liner downloads `mao` and where this command reads SHA256SUMS: `assist.releaseBaseUrl` when set, else this version’s public mirror; this flag wins over both.',
-        ),
-      ),
-    },
-    config =>
-      run(
-        () => import('./commands/assist.ts'),
-        module =>
-          module.assist.invite({
-            name: config.name,
-            scope: config.scope,
-            minutes: config.minutes,
-            releaseUrl: Option.getOrUndefined(config.releaseUrl),
-          }),
-      ),
-  ).pipe(
-    described('assist'),
-    Command.withSubcommands([
-      Command.make('list', {}, () =>
-        run(
-          () => import('./commands/assist.ts'),
-          module => module.assist.list(),
-        ),
-      ).pipe(described('assist list')),
-      Command.make(
-        'mcp',
-        {
-          session: Argument.String('session').pipe(Argument.withDescription('The session id `mao assist` printed and `mao assist list` shows, e.g. sess_…')),
-        },
-        config =>
-          run(
-            () => import('./commands/assist.ts'),
-            module => module.assist.mcp({ session: config.session }),
-          ),
-      ).pipe(described('assist mcp')),
-    ]),
-  )
-
 const mcp = (generated: Generated) =>
   Command.make('mcp').pipe(
     described('mcp'),
@@ -2009,8 +1896,6 @@ const builders = [
   ['federation', (generated: Generated) => federation(generated)],
   ['share', (generated: Generated) => generatedCommands.attach(generated, share)],
   ['accept', (generated: Generated) => generatedCommands.attach(generated, accept)],
-  ['assist', () => assistCommand()],
-  ['get-help', () => getHelpCommand()],
   ['identity', (generated: Generated) => generatedCommands.attach(generated, identity)],
   ['lkg', (generated: Generated) => lkg(generated)],
   ['upgrade', () => upgrade],
@@ -2349,7 +2234,12 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
       Effect.provide(Layer.mergeAll(presenterFor(out), CliOutput.layer(formatter), CliConfig.layer({ builtIns: [GlobalFlag.Help, GlobalFlag.Version] }))),
       Effect.provideService(CliOutput.Formatter, formatter),
     )
-  }).pipe(Effect.provideService(Logger.LogToStderr, true), Effect.provideService(CliSettings, settings))
+  }).pipe(
+    Effect.provideService(Logger.LogToStderr, true),
+    Effect.provideService(CliSettings, settings),
+    // The build's own version, for a contributed command that names a release asset (`mao assist`'s one-liner).
+    Effect.provideService(CliVersion, version),
+  )
   const profile = leading.profile
   return Effect.gen(function* () {
     if (profile === '')

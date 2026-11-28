@@ -99,8 +99,8 @@
 | Command | What | Calls | `--json` |
 | ------- | ---- | ----- | -------- |
 | `mao assist` | Help someone else’s machine: mint a peer pairing on this installation, print one self-verifying line for the host to paste (it downloads the release binary into a temp dir, checks it against the SHA256 embedded in the line, and runs `get-help --join`; no install, no sudo), then join the pairing the host delivers back. --scope read\|files\|shell (default read), --minutes, --name, --release-url. | `devices.pair` `relay.serve` | nothing on stdout but the one line; the session screen is diagnostics (stderr) |
-| `mao assist list` | The live help sessions this installation helps in, with their scope, lifetime and granted tool count; each session removes its credentials when it ends. | assist list | {session, scope, lifetime, tools, state}[] |
-| `mao assist mcp` | Serve one live help session’s granted operations as an MCP server on stdin/stdout, so an agent here can use the host’s tools; the list is exactly the host’s grant and the host’s refusal comes back as an MCP error. | assist mcp | MCP over stdin/stdout |
+| `mao assist list` | The live help sessions this installation helps in, with their scope, lifetime and granted tool count; each session removes its credentials when it ends. |  | {session, scope, lifetime, tools, state}[] |
+| `mao assist mcp` | Serve one live help session’s granted operations as an MCP server on stdin/stdout, so an agent here can use the host’s tools; the list is exactly the host’s grant and the host’s refusal comes back as an MCP error. |  | MCP over stdin/stdout |
 
 ## backlog
 

@@ -1,8 +1,9 @@
-import { Effect, type FileSystem, type Path, Schema, type Stdio } from 'effect'
+import { Effect, type FileSystem, type Path, Schema, type Scope, type Stdio, type Terminal } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
+import type { Plugin } from '@maocode/kernel'
 import type { Caller } from './caller.ts'
 import type { Confirm } from './confirm.ts'
-import { failure, type CliFailure } from './errors.ts'
+import { failure } from './errors.ts'
 import type { Output } from './output.ts'
 
 export { Caller, type CallerShape } from './caller.ts'
@@ -13,14 +14,27 @@ export { readInput } from './input.ts'
 export { Output, type OutputShape, render, renderElement } from './output.ts'
 export { projectPath } from './project.ts'
 export { CliSettings, type CliSettingsShape } from './settings.ts'
+export { readTerminalLine } from './terminal.ts'
+export { CliVersion } from './version.ts'
 
 /**
  * What the CLI entry point provides once (`NodeServices.layer`), beside the command's own services: a command that reads
- * stdin, writes the file it is asked for or opens the user's editor on one takes these from the context.
+ * stdin, writes the file it is asked for, opens the user's editor on one or asks a question on the terminal takes these
+ * from the context.
  */
-type PlatformServices = FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner | Stdio.Stdio
+type PlatformServices = FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner | Stdio.Stdio | Terminal.Terminal
 
-export type CommandServices = Caller | Confirm | Output | PlatformServices
+/**
+ * `Scope.Scope` is the command's own lifetime: `prepare` can acquire a directory for a session and have it released when
+ * the command returns. Everything else a command reads about the installation comes from an operation (`config.resolve`).
+ */
+export type CommandServices = Caller | Confirm | Output | PlatformServices | Scope.Scope
+
+/**
+ * What a command may use before the profile boots: the platform, the output and its own scope. No caller, no kernel — the
+ * consent screen, the audit path and the directory a session keeps are all decided here, and the module says what to boot.
+ */
+export type PrepareServices = Output | PlatformServices | Scope.Scope
 
 /** A command module's flag and argument syntax as JSON Schema, generated into the surface table so `--help` reads it without loading the module. */
 export interface CliSyntax {
@@ -34,9 +48,43 @@ export interface CliSyntax {
   readonly env?: Readonly<Record<string, string>>
 }
 
+/**
+ * A kernel plugin a command boots with it: the CLI provides the profile's services to it, so what its `setup` needs is not
+ * part of the contribution's own signature.
+ */
+export type CliPlugin = Plugin<never>
+
+/** What the CLI parsed for one command, before the module decodes its own Schema from it. */
+export interface CliInput {
+  readonly args: unknown
+  readonly flags: unknown
+  readonly usage: string
+}
+
+/**
+ * What a command needs booted around it, and what its `run` reads back from there. A profile boots once, so everything
+ * that must happen while no kernel exists yet — asking for consent, creating the object a contributed plugin guards,
+ * pointing the boot at a throwaway home — happens in `prepare`; `run` then drives what it returned inside that runtime.
+ */
+export interface CliPreparation<P> {
+  /** Kernel plugins this command contributes to the profile it boots (a session guard, a delivery queue). */
+  readonly plugins?: ReadonlyArray<CliPlugin>
+  /** How the profile loads plugin files; omitted keeps the CLI's own one-shot rule. */
+  readonly pluginLoad?: 'watch' | 'once' | 'off'
+  /** Variables the boot reads ahead of the environment (`MAOCODE_HOME` for a throwaway installation). */
+  readonly environment?: Readonly<Record<string, string>>
+  /** Handed back to `run`: the session the plugins guard, the queue they fill. */
+  readonly value: P
+}
+
 export interface CliCommand {
   readonly syntax: () => CliSyntax
-  readonly run: (input: { readonly args: unknown; readonly flags: unknown; readonly usage: string }) => Effect.Effect<void, CliFailure, CommandServices>
+  /**
+   * Runs before the profile boots, in the CLI's own process, and lives as long as the command does: a resource it acquires
+   * from the scope (a temporary installation) is released when `run` returns, whether it succeeded or not.
+   */
+  readonly prepare?: (input: CliInput) => Effect.Effect<CliPreparation<unknown>, unknown, PrepareServices>
+  readonly run: (input: CliInput & { readonly prepared: unknown }) => Effect.Effect<void, unknown, CommandServices>
 }
 
 const documentOf = (schema: Schema.Top): Schema.Json => {
@@ -45,28 +93,48 @@ const documentOf = (schema: Schema.Top): Schema.Json => {
 }
 
 /** Declare arguments, flags and a handler. The CLI supplies services and validates parsed values before the handler runs. */
-export const defineCliCommand = <A extends Schema.Struct.Fields, F extends Schema.Struct.Fields>(options: {
+export const defineCliCommand = <A extends Schema.Struct.Fields, F extends Schema.Struct.Fields, P = undefined>(options: {
   readonly args: Schema.Struct<A> & Schema.Decoder<Schema.Struct<A>['Type']>
   readonly flags: Schema.Struct<F> & Schema.Decoder<Schema.Struct<F>['Type']>
   /** An argument's Schema field name → the environment variable the CLI reads when the caller omits it. */
   readonly env?: Readonly<Record<string, string>>
+  /** What the profile this command boots must hold, computed before it boots; `run` gets `value` back as `prepared`. */
+  readonly prepare?: (input: {
+    readonly args: Schema.Struct<A>['Type']
+    readonly flags: Schema.Struct<F>['Type']
+  }) => Effect.Effect<CliPreparation<P>, unknown, PrepareServices>
   readonly run: (input: {
     readonly args: Schema.Struct<A>['Type']
     readonly flags: Schema.Struct<F>['Type']
-  }) => Effect.Effect<void, CliFailure, CommandServices>
-}): CliCommand => ({
-  syntax: () => {
-    const syntax = { args: documentOf(options.args), flags: documentOf(options.flags) }
-    return options.env === undefined ? syntax : { ...syntax, env: options.env }
-  },
-  run: input =>
+    readonly prepared: P
+  }) => Effect.Effect<void, unknown, CommandServices>
+}): CliCommand => {
+  /** Parsed once per hook, so a value the CLI did not type reaches the module only after its Schema accepted it. */
+  const decoded = (input: CliInput) =>
     Effect.gen(function* () {
       const args = yield* Schema.decodeUnknownEffect(options.args)(input.args)
       const flags = yield* Schema.decodeUnknownEffect(options.flags)(input.flags)
-      return yield* options.run({ args, flags })
+      return { args, flags }
     }).pipe(
       Effect.catchTag('SchemaError', error =>
         Effect.fail(failure(error.message, `Run \`${input.usage} --help\` for its arguments and flags.`, 'invalid_value')),
       ),
-    ),
-})
+    )
+  const prepare = options.prepare
+  const syntax = () => {
+    const declared = { args: documentOf(options.args), flags: documentOf(options.flags) }
+    return options.env === undefined ? declared : { ...declared, env: options.env }
+  }
+  const run: CliCommand['run'] = input => {
+    // SAFETY: `prepared` is what this command's own `prepare` returned — the dispatcher hands it back untouched, and the
+    // only way it reaches a contribution is through `defineCliCommand`, which fixes `P` when it declares the hook.
+    const prepared = input.prepared as P
+    return Effect.flatMap(decoded(input), ({ args, flags }) => options.run({ args, flags, prepared }))
+  }
+  if (prepare === undefined) return { syntax, run }
+  return {
+    syntax,
+    run,
+    prepare: (input: CliInput) => Effect.flatMap(decoded(input), ({ args, flags }) => prepare({ args, flags })),
+  }
+}
