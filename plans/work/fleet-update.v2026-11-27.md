@@ -70,6 +70,24 @@ Values are one machine's PATH snapshot, not fleet inventory. For Nix use the **s
 2. Web plugin: per-machine table: host/identity and reachability; CLI, installed, latest/channel, install owner, state and action; expand plan with exact changes, target-owner grant/approval and rolling progress. Phone 390px stacked rows, 44px targets, keyboard access; Effect UI components/YumCSS tokens per current `AGENTS.md`. TUI screen uses same query/mutations/watch, keyboard and per-machine selection. Each panel keeps independent selection/filter state; explicit refresh and cancellation.
 3. Expose schemas once through existing MCP/agent/CLI/web-palette declarations, plus TUI. Read queries are separate from writes. Agent and MCP writes say “runs only when the user asked”; server permission checks apply regardless of surface. Never let a model fabricate confirmation on the user's behalf; the UI/CLI performs its normal human approval flow and target independently enforces owner policy.
 
+### Implementation decisions (2026-11-28)
+
+1. **DECIDED:** Verify the release binary against SHA256SUMS and GitHub Sigstore build-provenance attestations for the configured `releases.trust.repository` (default `astahmer/maocode`), workflow `.github/workflows/release-cli.yml` and ref `refs/tags/cli-v*`. Use an existing Sigstore library or `gh attestation verify`; fail closed with a hint otherwise. Minisign remains open.
+2. **DECIDED:** Use the existing LKG store and gate for activation and automatic rollback; no separate recovery helper. Service restart still requires proof that recovery survives interruption before automatic restart is allowed.
+3. **DECIDED:** Remote execution stays on the target machine: after a target-owner grant, each machine runs its own `harness.update` (and its own self-update). The coordinating installation never ships credentials and never runs an installer remotely; one approval covers the fleet plan, and each machine's result comes back as a durable receipt (`harness.receipts`) that a reconnect reconciles instead of replaying.
+
+### Progress (2026-11-28)
+
+| Chunk | State | Landed | Still open |
+| --- | --- | --- | --- |
+| A — local inventory | ✓ | `harness.versions`, owner evidence, registry cache, notices | none known |
+| B — local harness update | ✓ | `harness.updatePlan` / `harness.update` / `harness.updateNow`, per-install locks, re-read verification, Settings › Harnesses rows | no machine re-points a runtime, and only an npm global install is driven (Nix, brew and a standalone binary stay manual with the step) |
+| C — release trust, grants, receipts | ◐ | `releases.verify` (SHA256SUMS + `gh attestation verify` for `releases.trust.repository`/workflow/`cli-v*`, fail closed with the command to run); `harness.grant` / `harness.grantRevoke` / `harness.grants` (owner-issued, expiring, revocable, provider-scoped, checked against the transport's authenticated caller); `harness.receipts` durable per-machine records | downloading and activating a release binary through the LKG gate (`mao upgrade` still owns that path), and the managed-service restart |
+| D — owner-granted distributed update | ◐ | `harness.peers` / `harness.peerEnroll` / `harness.peerRemove`, `harness.plan fleet` and `harness.update fleet`: rolling per-machine dispatch, grant re-read before each side effect, receipts, Settings › Harnesses machines block | the transport adapter: `MaintenancePeers` is a seam with no pairing/fleet implementation yet, so every enrolled machine reports `unreachable` today; fleet worker stream-aware drain and supervisor re-enrollment are untouched |
+| E — web/TUI + integration | ◐ | Settings › Harnesses rows, update-available notices | TUI screen, phone screenshots, docs |
+
+**Resume here:** add the `MaintenancePeers` adapter over the pairing/federation transport (and fix fleet worker drain to count streams before a worker is asked to restart), then drive the same operations from `apps/tui` and capture desktop and 390 px evidence.
+
 ## 3. Chunks and dependencies
 
 | Chunk | Scope / dependencies | Files / seams (illustrative; verify at implementation) | Exit proof |
