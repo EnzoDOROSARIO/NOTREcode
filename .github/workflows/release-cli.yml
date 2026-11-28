@@ -108,10 +108,10 @@ jobs:
           printed=$(MAOCODE_HOME="$home" ./mao-linux-x64 --version)
           rm -rf "$home"
           echo "$printed"
-          if [ "$printed" != "mao ${TAG#cli-v}" ]; then
+          case "$printed" in "mao ${TAG#cli-v}" | "mao ${TAG#cli-v} (source "*) ;; *)
             echo "::error::tag $TAG does not match the binary's version ($printed)"
-            exit 1
-          fi
+            exit 1 ;;
+          esac
 
       - name: Create or update the release
         env:
