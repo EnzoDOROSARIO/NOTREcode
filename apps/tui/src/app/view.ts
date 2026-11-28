@@ -10,7 +10,7 @@ import { Selection } from './selection.ts'
 import { Lists, type Row } from './lists.ts'
 import { type Line, markdownLines, type Span } from './markdown.ts'
 import { KeyHelp } from './key-help.ts'
-import type { Field, Model, Overlay, Target } from './model.ts'
+import type { AffordanceAction, Field, Model, Overlay, Target } from './model.ts'
 import { Results, type ResultRow } from './result-content.ts'
 import { ScreenRegistry } from './screens/index.ts'
 import { ScreenSpecs } from './screens/spec.ts'
@@ -241,8 +241,13 @@ const drawTimeline = (screen: Screen, rect: Rect, model: Model, theme: Theme, hi
   hits.push({ rect, target: { _tag: 'Region', focus: 'timeline' } })
   const focused = model.focus === 'timeline' || model.focus === 'card'
   const thread = model.threads.find(entry => entry.id === model.selected)
-  const title = model.selected === null ? 'new thread' : (thread?.title ?? 'thread')
-  Canvas.box(screen, rect, focused ? theme.focusBorder : theme.border, Text.truncate(title, rect.width - 6))
+  const title = Text.truncate(model.selected === null ? 'new thread' : (thread?.title ?? 'thread'), rect.width - 6)
+  Canvas.box(screen, rect, focused ? theme.focusBorder : theme.border, title)
+  // The title names the open thread: a click takes the list of threads, as `/threads` does.
+  hits.push({
+    rect: { x: rect.x + 2, y: rect.y, width: Math.max(0, Math.min(Text.width(` ${title} `), rect.width - 4)), height: 1 },
+    target: { _tag: 'Affordance', action: 'threads' },
+  })
   const inner: Rect = { x: rect.x + 1, y: rect.y + 1, width: rect.width - 2, height: rect.height - 2 }
   if (inner.width <= 0 || inner.height <= 0) return
   const banner: Array<TimelineLine> =
@@ -372,37 +377,53 @@ const runLabel = (model: Model): RunLabel => {
   return { text: '● idle', style: 'muted' }
 }
 
-const drawStatus = (screen: Screen, rect: Rect, model: Model, theme: Theme) => {
+/**
+ * A chip that is a hit target: its role's style with an underline, the one cue a terminal draws before a press. SGR 1002
+ * reports motion only while a button is down (`paint` never asks for 1003), so there is no hover state to style.
+ */
+const clickable = (style: Style): Style => ({ ...style, underline: true })
+
+const drawStatus = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits: Array<Hit>) => {
   Canvas.fill(screen, rect, theme.statusBar)
   const bar = (style: Style): Style => ({ ...style, bg: theme.statusBar.bg, ...(theme.statusBar.inverse === true ? { inverse: true } : {}) })
+  // Each chip is drawn left to right, and the cells it took become the hit that opens what it names.
+  let column = rect.x
+  const chip = (text: string, style: Style, action: AffordanceAction | null): void => {
+    const end = Canvas.put(screen, column, rect.y, text, style, rect.x + rect.width)
+    if (action !== null && end > column) hits.push({ rect: { x: column, y: rect.y, width: end - column, height: 1 }, target: { _tag: 'Affordance', action } })
+    column = end
+  }
   const label = runLabel(model)
-  const parts: Array<Span> = [
-    { text: ` ${model.channel} `, style: theme.statusKey },
-    { text: ` ${label.text} `, style: bar(theme[label.style]) },
-  ]
+  chip(` ${model.channel} `, clickable(theme.statusKey), 'connection')
+  chip(` ${label.text} `, clickable(bar(theme[label.style])), 'connection')
   const choice = `${model.choice.agent ?? 'default'}${model.choice.model === null ? '' : ` · ${model.choice.model}`}`
-  parts.push({ text: ` ${choice} `, style: theme.statusBar })
-  if (model.budget !== null) parts.push({ text: ` budget ${model.budget.percent}% `, style: bar(model.budget.state === 'ok' ? theme.muted : theme.warn) })
+  chip(` ${choice} `, clickable(theme.statusBar), 'picker')
+  if (model.budget !== null) chip(` budget ${model.budget.percent}% `, bar(model.budget.state === 'ok' ? theme.muted : theme.warn), null)
   if (model.context !== null) {
-    if (model.context.mode === 'plan') parts.push({ text: ' plan ', style: bar(theme.warn) })
+    if (model.context.mode === 'plan') chip(' plan ', clickable(bar(theme.warn)), 'mode')
     const cache = model.context.hitPercent === null ? '' : ` · cache ${model.context.hitPercent}%`
-    parts.push({ text: ` ctx ${model.context.percent}%${cache} `, style: bar(theme.muted) })
+    chip(` ctx ${model.context.percent}%${cache} `, bar(theme.muted), null)
   }
   if (model.goal !== null)
-    parts.push({
-      text: ` goal ${model.goal.rounds}/${model.goal.maxRounds}${model.goal.phase === 'active' ? '' : ` ${model.goal.phase}`} `,
-      style: bar(model.goal.phase === 'active' || model.goal.phase === 'complete' ? theme.muted : theme.warn),
-    })
+    chip(
+      ` goal ${model.goal.rounds}/${model.goal.maxRounds}${model.goal.phase === 'active' ? '' : ` ${model.goal.phase}`} `,
+      bar(model.goal.phase === 'active' || model.goal.phase === 'complete' ? theme.muted : theme.warn),
+      null,
+    )
   if (model.inbox !== null && model.inbox.unread > 0)
-    parts.push({ text: ` ✉ ${model.inbox.unread}${model.inbox.needsYou > 0 ? ` !${model.inbox.needsYou}` : ''} `, style: theme.badge })
-  if (model.notice !== '') parts.push({ text: ` ${model.notice} `, style: bar(theme.accent) })
-  const end = drawSpans(screen, rect.x, rect.y, parts, rect.x + rect.width)
+    chip(` ✉ ${model.inbox.unread}${model.inbox.needsYou > 0 ? ` !${model.inbox.needsYou}` : ''} `, clickable(theme.badge), 'inbox')
+  if (model.notice !== '') chip(` ${model.notice} `, bar(theme.accent), null)
   // The keys of what the user is doing now, right-aligned in what the facts left; the whole groups only, never a cut key.
-  const room = rect.x + rect.width - end - 2
+  const room = rect.x + rect.width - column - 2
   const shown = KeyHelp.footer(model, room)
-  if (shown.length > 0) {
-    const text = KeyHelp.footerText(shown)
-    Canvas.put(screen, rect.x + rect.width - Text.width(text) - 1, rect.y, text, theme.statusBar)
+  if (shown.length === 0) return
+  const text = KeyHelp.footerText(shown)
+  const startX = rect.x + rect.width - Text.width(text) - 1
+  Canvas.put(screen, startX, rect.y, text, theme.statusBar)
+  // A group that spells one key is a target too: a click presses it, so the footer lists what a click does.
+  for (const span of KeyHelp.spans(shown)) {
+    if (KeyHelp.press(span.keys) === null) continue
+    hits.push({ rect: { x: startX + span.at, y: rect.y, width: Text.width(span.text), height: 1 }, target: { _tag: 'Hint', keys: span.keys } })
   }
 }
 
@@ -641,7 +662,7 @@ export const view = (model: Model, theme: Theme): Frame => {
   drawTimeline(screen, layout.timeline, model, theme, hits)
   const composerCursor = drawComposer(screen, layout.composer, model, theme, hits)
   drawSlash(screen, layout.composer, model, theme, hits)
-  drawStatus(screen, layout.status, model, theme)
+  drawStatus(screen, layout.status, model, theme, hits)
   const overlay = drawOverlay(screen, model, theme, hits)
   // An overlay owns the screen: the frame it sits on steps back instead of showing through around it.
   if (overlay.rect !== null) Canvas.scrim(screen, overlay.rect, layout.status.y)

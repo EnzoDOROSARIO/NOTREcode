@@ -10,6 +10,7 @@ import { type HelpPage, KeyHelp } from './key-help.ts'
 import { Layout } from './layout.ts'
 import { Lists, type PaletteAction, type PickerAction } from './lists.ts'
 import {
+  type AffordanceAction,
   type Command,
   emptyField,
   type Feature,
@@ -203,6 +204,10 @@ const openPicker = (model: Model): Next => {
   return run({ ...model, overlay: { _tag: 'Picker', query: emptyField, index: 0 } }, ...commands)
 }
 
+/** The inbox, from ctrl+t, `/inbox`, the palette or the status line's badge: one overlay, loaded the same way. */
+const openInbox = (model: Model): Next =>
+  model.unavailable.includes('inbox') ? stay(model) : run({ ...model, overlay: { _tag: 'Inbox', index: 0 } }, { _tag: 'LoadInboxItems' })
+
 /** The keys, on the page of what is happening now (the same key opens it again, from anywhere). */
 const openHelp = (model: Model): Next => stay({ ...model, overlay: { _tag: 'Help', page: 'current', scroll: 0 } })
 
@@ -245,7 +250,7 @@ const runPalette = (model: Model, action: PaletteAction): Next => {
     case 'Search':
       return stay(startSearch(closed))
     case 'Inbox':
-      return run({ ...closed, overlay: { _tag: 'Inbox', index: 0 } }, { _tag: 'LoadInboxItems' })
+      return openInbox(closed)
     case 'Approve':
       return approve(closed)
     case 'Reject':
@@ -317,7 +322,7 @@ const runSlash = (model: Model, row: SlashRow, argument: string): Next => {
     case 'now':
       return submit({ ...model, composer: { text: argument, caret: argument.length } }, action.name === 'now' ? 'now' : 'next-step')
     case 'inbox':
-      return run({ ...model, overlay: { _tag: 'Inbox', index: 0 } }, { _tag: 'LoadInboxItems' })
+      return openInbox(model)
     case 'palette':
       return openPalette(model)
     case 'help':
@@ -729,7 +734,7 @@ const globalKey = (model: Model, key: KeyPress): Next | undefined => {
     case 'ctrl+f':
       return stay(startSearch(model))
     case 'ctrl+t':
-      return model.unavailable.includes('inbox') ? undefined : run({ ...model, overlay: { _tag: 'Inbox', index: 0 } }, { _tag: 'LoadInboxItems' })
+      return model.unavailable.includes('inbox') ? undefined : openInbox(model)
     case 'f1':
       return openHelp(model)
     case 'tab':
@@ -814,6 +819,45 @@ const inTimeline = (target: Target | null) =>
 
 const inSidebar = (target: Target | null) => target !== null && (target._tag === 'Thread' || (target._tag === 'Region' && target.focus === 'sidebar'))
 
+/** The operation a chip or header names, from the catalog the palette reads; null until `tools.list` answered. */
+const toolNamed = (model: Model, operation: string) => (model.tools ?? []).find(tool => tool.operation === operation)
+
+/** The operation's own form, prefilled from its schema, so a chip that switches something shows what it changes. */
+const openOperationForm = (model: Model, tool: ToolDescriptor): Next =>
+  stay({ ...model, notice: '', overlay: { _tag: 'OpForm', tool, input: inputSkeleton(tool, model.selected), confirming: false, error: '' } })
+
+/**
+ * The operation a chip names, run the way the palette runs it (`form` opens its input first). Without the catalog yet,
+ * the palette filtered by that operation opens instead: the row that names it, one Enter away.
+ */
+const operationAffordance = (model: Model, operation: string, form: boolean): Next => {
+  const tool = toolNamed(model, operation)
+  if (tool !== undefined) return form ? openOperationForm(model, tool) : openOperation(model, tool)
+  const query = { text: operation, caret: operation.length }
+  const next: Model = { ...model, overlay: { _tag: 'Palette', query, index: 0 } }
+  return model.tools === null && !model.unavailable.includes('tools') ? run(next, { _tag: 'LoadTools' }) : stay(next)
+}
+
+/**
+ * A click on a status-line chip or a panel header opens what the label names: the inbox overlay for `✉`, the agent and
+ * model picker for the chip naming them, the mode form for `plan`, the runtime details for the connection, the thread
+ * list for a thread's title.
+ */
+const runAffordance = (model: Model, action: AffordanceAction): Next => {
+  switch (action) {
+    case 'inbox':
+      return openInbox(model)
+    case 'picker':
+      return openPicker(model)
+    case 'mode':
+      return operationAffordance(model, 'agent.mode', true)
+    case 'connection':
+      return operationAffordance(model, 'runtime.info', false)
+    case 'threads':
+      return stay({ ...model, focus: 'sidebar', showSidebar: Layout.of(model).sidebar === null ? true : model.showSidebar })
+  }
+}
+
 const clampCell = (model: Model, x: number, y: number) => {
   const rect = Layout.of(model).timeline
   const right = Math.max(rect.x + 1, rect.x + rect.width - 2)
@@ -869,6 +913,12 @@ const updatePointer = (model: Model, action: Extract<Msg, { _tag: 'Pointer' }>['
     return stay(model)
   }
   if (action !== 'press') return stay(model)
+  // A chip or a header opens what it names, and a hint group presses the key it spells, from the cell the frame drew.
+  if (target?._tag === 'Affordance') return runAffordance({ ...model, selection: null }, target.action)
+  if (target?._tag === 'Hint') {
+    const key = KeyHelp.press(target.keys)
+    return key === null ? stay(model) : updateKey({ ...model, selection: null }, key)
+  }
   if (target === null) return stay({ ...model, selection: null })
   const selectsText = target._tag === 'Item' || (target._tag === 'Region' && target.focus === 'timeline')
   const pressed: Model = selectsText ? { ...model, selection: { anchor: clampCell(model, x, y), head: clampCell(model, x, y) } } : { ...model, selection: null }

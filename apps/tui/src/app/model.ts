@@ -84,6 +84,9 @@ export type Overlay =
       readonly error: string
     }
 
+/** What a status-line chip or a panel header opens: the inbox, the agent and model picker, the mode form, the connection details, the thread list. */
+export type AffordanceAction = 'inbox' | 'picker' | 'mode' | 'connection' | 'threads'
+
 /** What a mouse event lands on; the view records one per drawn region, row and button (`Frame.hits`). */
 export type Target =
   | { readonly _tag: 'Region'; readonly focus: Focus }
@@ -97,6 +100,10 @@ export type Target =
   | { readonly _tag: 'Overlay' }
   /** The header row of a composer paste block: a click expands or collapses it. */
   | { readonly _tag: 'Paste'; readonly index: number }
+  /** A status-line chip or a panel header: a click opens what the label names (`view` draws it, `update` runs it). */
+  | { readonly _tag: 'Affordance'; readonly action: AffordanceAction }
+  /** A footer hint group: a click presses the key the group spells, when it spells one. */
+  | { readonly _tag: 'Hint'; readonly keys: string }
 
 interface ActiveRun {
   readonly runId: string

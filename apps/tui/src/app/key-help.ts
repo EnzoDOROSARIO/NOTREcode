@@ -1,3 +1,4 @@
+import type { KeyPress } from '../input/keys.ts'
 import type { Model } from './model.ts'
 import { ScreenRegistry } from './screens/index.ts'
 import { ScreenSpecs } from './screens/spec.ts'
@@ -51,10 +52,65 @@ const keysWidth = 20
 
 const hint = (hintKeys: string, verb: string): KeyHint => ({ keys: hintKeys, verb })
 
-const footerText = (hints: ReadonlyArray<KeyHint>) => hints.map(entry => `${entry.keys} ${entry.verb}`).join(' · ')
+/** What the footer joins its groups with. */
+const separator = ' · '
+
+const footerText = (hints: ReadonlyArray<KeyHint>) => hints.map(entry => `${entry.keys} ${entry.verb}`).join(separator)
 
 /** The columns the footer hints take, as the view draws them. */
 const footerCost = (hints: ReadonlyArray<KeyHint>) => Text.width(footerText(hints))
+
+/** One drawn footer group: its text, the column it starts at, and the key it spells. */
+interface FooterSpan {
+  readonly text: string
+  readonly at: number
+  readonly keys: string
+}
+
+/** The footer's groups laid out from column 0, so the view draws them and a click lands on the group it names. */
+const footerSpans = (hints: ReadonlyArray<KeyHint>): ReadonlyArray<FooterSpan> => {
+  const spans: Array<FooterSpan> = []
+  let at = 0
+  for (const entry of hints) {
+    const text = `${entry.keys} ${entry.verb}`
+    spans.push({ text, at, keys: entry.keys })
+    at += Text.width(text) + Text.width(separator)
+  }
+  return spans
+}
+
+/** The id dispatch takes for a hint spelling that stands for one press, or null for one that names a choice. */
+const singleKey = (keys: string): string | null => {
+  switch (keys) {
+    case 'enter':
+      return 'return'
+    case 'esc':
+      return 'escape'
+    case 'tab':
+      return 'tab'
+    case 'meta+enter':
+      return 'meta+return'
+    case 'pgup':
+      return 'pageup'
+    case 'pgdn':
+      return 'pagedown'
+    case 'f1':
+      return 'f1'
+    default:
+      return null
+  }
+}
+
+/**
+ * The key a click on a hint presses: what the group spells, when it spells one key. A choice (`↑↓`, `1-9`, `a r c x`)
+ * presses nothing, so a click never guesses. The view makes only these groups hit targets; `update` runs them.
+ */
+const pressOf = (keys: string): KeyPress | null => {
+  const named = singleKey(keys)
+  if (named !== null) return { id: named, text: '' }
+  if (/^(?:[a-z]|[?/])$/u.test(keys)) return { id: 'char', text: keys }
+  return /^ctrl\+[a-z]$/u.test(keys) ? { id: keys, text: '' } : null
+}
 
 const isSteering = (model: Model) => model.run !== null && model.run.state !== 'waitingApproval'
 
@@ -294,4 +350,6 @@ export class KeyHelp {
   static readonly nextPage = nextPage
   static readonly cost = footerCost
   static readonly footerText = footerText
+  static readonly spans = footerSpans
+  static readonly press = pressOf
 }
