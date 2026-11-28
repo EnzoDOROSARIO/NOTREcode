@@ -1,0 +1,16 @@
+{
+  "name": "@maocode/plans-test",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "devDependencies": {
+    "@maocode/agent-plan": "workspace:*",
+    "@maocode/kernel": "workspace:*",
+    "@maocode/plans": "workspace:*",
+    "@maocode/runs": "workspace:*",
+    "@maocode/runtime": "workspace:*",
+    "@maocode/threads": "workspace:*",
+    "effect": "catalog:"
+  }
+}

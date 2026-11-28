@@ -30,6 +30,7 @@ import { collabBuiltins } from './collab-builtin.ts'
 import { ContentRuntime } from './content-builtins.ts'
 import { goalsBuiltin } from './goals-builtin.ts'
 import { decideBuiltin } from './decide-builtin.ts'
+import { plansBuiltin } from './plans-builtin.ts'
 import { integrationQueueBuiltin } from './integration-queue-builtin.ts'
 import { handoffBuiltin } from './handoff-builtin.ts'
 import { advisorBuiltin } from './advisor-builtin.ts'
@@ -551,6 +552,8 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
   goalsBuiltin(),
   // After models: a plan step's Judge condition asks decide.ask, whose default judge is a separate model turn.
   decideBuiltin(),
+  // After runs, threads, triggers and decide: a plan is a durable run of one kind, started by plans.start.
+  plansBuiltin(),
   // After threads: wraps agent.run so a turn without an agent goes to the thread's handoff owner.
   handoffBuiltin(),
   // Off by default: every answer spends tokens on a second model; enabling it names the advisor model.

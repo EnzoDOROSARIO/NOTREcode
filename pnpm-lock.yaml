@@ -1531,6 +1531,9 @@ importers:
       '@maocode/participants':
         specifier: workspace:*
         version: link:../../plugins/participants
+      '@maocode/plans':
+        specifier: workspace:*
+        version: link:../../plugins/plans
       '@maocode/plugin-host':
         specifier: workspace:*
         version: link:../plugin-host
@@ -3845,6 +3848,57 @@ importers:
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../../storage-sqlite
+      '@maocode/threads':
+        specifier: workspace:*
+        version: link:../../threads
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
+
+  plugins/plans:
+    dependencies:
+      '@maocode/agent-plan':
+        specifier: workspace:*
+        version: link:../agent-plan
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@maocode/mcp':
+        specifier: workspace:*
+        version: link:../mcp
+      '@maocode/runs':
+        specifier: workspace:*
+        version: link:../runs
+      '@maocode/storage-sqlite':
+        specifier: workspace:*
+        version: link:../storage-sqlite
+      '@maocode/threads':
+        specifier: workspace:*
+        version: link:../threads
+      '@maocode/triggers':
+        specifier: workspace:*
+        version: link:../triggers
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
+
+  plugins/plans/test:
+    devDependencies:
+      '@maocode/agent-plan':
+        specifier: workspace:*
+        version: link:../../agent-plan
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
+      '@maocode/plans':
+        specifier: workspace:*
+        version: link:..
+      '@maocode/runs':
+        specifier: workspace:*
+        version: link:../../runs
+      '@maocode/runtime':
+        specifier: workspace:*
+        version: link:../../../packages/runtime
       '@maocode/threads':
         specifier: workspace:*
         version: link:../../threads

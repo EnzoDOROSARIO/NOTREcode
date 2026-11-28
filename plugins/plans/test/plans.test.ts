@@ -1,0 +1,212 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { todosWrite } from '@maocode/agent-plan/contracts'
+import { Kernel, type KernelShape, withInvocation } from '@maocode/kernel'
+import { runsKinds, runsList } from '@maocode/runs'
+import { threadsCreate } from '@maocode/threads/contracts'
+import { Effect, FileSystem, Path, type Scope } from 'effect'
+import { SqlClient } from 'effect/sql'
+import { type Condition, type PlanDefinition, plansApprove, plansCancel, plansGet, plansList, plansResume, plansStart } from '../src/index.ts'
+import { PlanRules } from '../src/index.ts'
+import { agentIn, alice, session } from './harness.ts'
+
+const databaseFile = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  return path.join(yield* fs.makeTempDirectoryScoped(), 'plans.db')
+})
+
+const step = (key: string, instruction: string, condition: Condition) => ({ key, title: instruction, do: instruction, condition })
+
+const twoSteps: PlanDefinition = {
+  title: 'Fix the duplicate charge and ship it',
+  steps: [
+    step('fix', 'Reproduce the duplicate charge in a test, fix it, keep the test.', { _tag: 'Checks', checks: ['typecheck', 'test'] }),
+    step('land', 'Land the change once the suite is green.', {
+      _tag: 'Judge',
+      criteria: 'The receipt is green and the diff touches only the charge path.',
+    }),
+  ],
+}
+
+/**
+ * Each scenario boots one runtime on its own temporary home: a plan's journal and rows are real, never mocked. Booting
+ * it (SQLite migrations, every built-in, then a durable run drained by the run worker) passes the 2 s default on a cold
+ * module graph, so each scenario gets 20 s.
+ */
+const scenario = (title: string, body: (kernel: KernelShape) => Effect.Effect<void, unknown, Kernel | SqlClient.SqlClient | Scope.Scope>) =>
+  it.effect(
+    title,
+    () =>
+      Effect.gen(function* () {
+        const filename = yield* databaseFile
+        yield* session({
+          home: filename,
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* body(kernel)
+          }),
+        })
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    20_000,
+  )
+
+const threadOf = (kernel: KernelShape, title: string) => kernel.invoke(threadsCreate, { title }).pipe(withInvocation(alice))
+
+describe('plans', () => {
+  scenario('runs a plan as one durable run: every step journaled, the plan complete once its steps are', kernel =>
+    Effect.gen(function* () {
+      const thread = yield* threadOf(kernel, 'duplicate charge')
+      const started = yield* kernel.invoke(plansStart, { threadId: thread.id, plan: twoSteps }).pipe(withInvocation(alice))
+      assert.deepInclude(started, { threadId: thread.id, title: twoSteps.title, state: 'completed', steps: 2 })
+
+      const detail = yield* kernel.invoke(plansGet, { threadId: thread.id }).pipe(withInvocation(alice))
+      assert.isNotNull(detail.plan)
+      if (detail.plan === null) return
+      assert.deepInclude(detail.plan.plan, { id: started.id, runId: started.runId, owner: 'alice' })
+      assert.deepStrictEqual(
+        detail.plan.steps.map(entry => [entry.key, entry.state, entry.condition._tag]),
+        [
+          ['fix', 'passed', 'Checks'],
+          ['land', 'passed', 'Judge'],
+        ],
+        'each step shows its condition and that it passed',
+      )
+      assert.lengthOf(detail.plan.run.activities, 2, 'one journaled activity per step')
+
+      const listed = yield* kernel.invoke(plansList, { threadId: thread.id }).pipe(withInvocation(alice))
+      assert.deepInclude(listed[0], { id: started.id, state: 'completed', steps: 2 })
+    }),
+  )
+
+  scenario('refuses an Approval step that names no reason, with the reasons it may name, and starts nothing', kernel =>
+    Effect.gen(function* () {
+      const thread = yield* threadOf(kernel, 'a gate nobody explained')
+      const draft: PlanDefinition = {
+        title: 'Deploy it',
+        steps: [step('deploy', 'Deploy the build.', { _tag: 'Approval' })],
+      }
+      const refused = yield* Effect.flip(kernel.invoke(plansStart, { threadId: thread.id, plan: draft }).pipe(withInvocation(alice)))
+      assert.strictEqual(refused._tag, 'PlansRefused')
+      const hint = refused._tag === 'PlansRefused' ? refused.hint : ''
+      for (const reason of ['destructive', 'production', 'money', 'secrets', 'permissions', 'requested-by-user']) assert.include(hint, reason)
+      assert.lengthOf(yield* kernel.invoke(runsList, {}), 0, 'nothing was started, so nothing spends')
+      assert.lengthOf(yield* kernel.invoke(plansList, { threadId: thread.id }).pipe(withInvocation(alice)), 0)
+    }),
+  )
+
+  scenario('accepts an Approval step that names its reason', kernel =>
+    Effect.gen(function* () {
+      const thread = yield* threadOf(kernel, 'a gate with a reason')
+      const draft: PlanDefinition = {
+        title: 'Deploy it',
+        steps: [step('deploy', 'Deploy the build to production.', { _tag: 'Approval', reason: 'production', by: ['bob'], note: 'the build is green' })],
+      }
+      const started = yield* kernel.invoke(plansStart, { threadId: thread.id, plan: draft }).pipe(withInvocation(alice))
+      assert.strictEqual(started.steps, 1)
+    }),
+  )
+
+  scenario('promotes the thread’s open todos into one judged step each', kernel =>
+    Effect.gen(function* () {
+      const thread = yield* threadOf(kernel, 'todos to promote')
+      yield* kernel
+        .invoke(todosWrite, {
+          threadId: thread.id,
+          todos: [
+            { content: 'Bump effect and its peers', status: 'completed' },
+            { content: 'Run the suite and fix what breaks', status: 'in_progress' },
+            { content: 'Land it with the receipt', status: 'pending' },
+          ],
+        })
+        .pipe(withInvocation(alice))
+      const started = yield* kernel.invoke(plansStart, { threadId: thread.id, stepsFrom: 'todos' }).pipe(withInvocation(alice))
+      assert.strictEqual(started.steps, 2, 'the completed todo is left out')
+      const detail = yield* kernel.invoke(plansGet, { threadId: thread.id }).pipe(withInvocation(alice))
+      assert.deepStrictEqual(
+        detail.plan?.steps.map(entry => [entry.key, entry.condition._tag]),
+        [
+          ['run-the-suite-and-fix-what-breaks-1', 'Judge'],
+          ['land-it-with-the-receipt-2', 'Judge'],
+        ],
+      )
+    }),
+  )
+
+  scenario('refuses a plan whose steps share a key', kernel =>
+    Effect.gen(function* () {
+      const thread = yield* threadOf(kernel, 'two steps, one key')
+      const draft: PlanDefinition = {
+        title: 'Twice the same step',
+        steps: [step('fix', 'Fix it.', { _tag: 'Checks' }), step('fix', 'Fix it again.', { _tag: 'Checks' })],
+      }
+      const refused = yield* Effect.flip(kernel.invoke(plansStart, { threadId: thread.id, plan: draft }).pipe(withInvocation(alice)))
+      assert.strictEqual(refused._tag, 'PlansRefused')
+      assert.include(refused.message, 'share the key fix')
+    }),
+  )
+
+  scenario('declares plans.start as the operation a remote caller needs to start the plan kind', kernel =>
+    Effect.gen(function* () {
+      const kinds = yield* kernel.invoke(runsKinds, {})
+      const plan = kinds.find(kind => kind.kind === 'plan.run')
+      assert.deepInclude(plan, { startOperation: 'plans.start' })
+    }),
+  )
+
+  scenario('plans.approve says the plan waits on no person, and resume is a person’s decision', kernel =>
+    Effect.gen(function* () {
+      const thread = yield* threadOf(kernel, 'nothing to approve')
+      const started = yield* kernel.invoke(plansStart, { threadId: thread.id, plan: twoSteps }).pipe(withInvocation(alice))
+      const refused = yield* Effect.flip(kernel.invoke(plansApprove, { id: started.id }).pipe(withInvocation(alice)))
+      assert.strictEqual(refused._tag, 'PlansRefused')
+      assert.include(refused.message, 'waits on no person')
+
+      const byAgent = yield* Effect.flip(kernel.invoke(plansResume, { id: started.id }).pipe(withInvocation(agentIn(thread.id))))
+      assert.strictEqual(byAgent._tag, 'PlansRefused')
+      assert.include(byAgent.message, 'only a person may resume')
+    }),
+  )
+
+  scenario('plans.cancel settles the plan and reads back from the run', kernel =>
+    Effect.gen(function* () {
+      const thread = yield* threadOf(kernel, 'cancel it')
+      const started = yield* kernel.invoke(plansStart, { threadId: thread.id, plan: twoSteps }).pipe(withInvocation(alice))
+      const cancelled = yield* kernel.invoke(plansCancel, { id: started.id, reason: 'wrong plan' }).pipe(withInvocation(alice))
+      assert.strictEqual(cancelled.id, started.id)
+      assert.isTrue(['cancelled', 'completed'].includes(cancelled.state))
+    }),
+  )
+
+  scenario('plans.get names a plan id that is too short to look one up', kernel =>
+    Effect.gen(function* () {
+      const failure = yield* Effect.flip(kernel.invoke(plansGet, { id: 'abc' }).pipe(withInvocation(alice)))
+      assert.strictEqual(failure._tag, 'PlanIdInvalid')
+      assert.strictEqual(failure._tag === 'PlanIdInvalid' ? failure.reason : '', 'too-short')
+    }),
+  )
+})
+
+describe('the approval rule', () => {
+  const gate: Condition = { _tag: 'Approval', reason: 'production', by: ['bob'] }
+  const approvers = PlanRules.approversOf({ owner: 'alice', step: { key: 'ship', condition: gate } })
+
+  it('is the owner plus the participants the step names', () => {
+    assert.deepStrictEqual([...approvers].sort(), ['alice', 'bob'])
+  })
+
+  it('refuses an agent, a stranger and whoever did the work', () => {
+    const agent = PlanRules.mayApprove({ participant: { id: 'agent:default', kind: 'agent' }, owner: 'alice', approvers, workers: [] })
+    assert.strictEqual(agent?.message, 'only a person may decide a plan gate (agent:default is agent)')
+    const stranger = PlanRules.mayApprove({ participant: { id: 'carol', kind: 'human' }, owner: 'alice', approvers, workers: [] })
+    assert.include(stranger?.message, 'carol is not an approver')
+    const worker = PlanRules.mayApprove({ participant: { id: 'bob', kind: 'human' }, owner: 'alice', approvers, workers: ['bob'] })
+    assert.include(worker?.message, 'did this step’s work and cannot approve it')
+    assert.isNull(PlanRules.mayApprove({ participant: { id: 'bob', kind: 'human' }, owner: 'alice', approvers, workers: [] }))
+  })
+
+  it('needs no reason on a step that is not a gate', () => {
+    const plan: PlanDefinition = { title: 'no gate', steps: [step('fix', 'Fix it.', { _tag: 'Checks' })] }
+    assert.isNull(PlanRules.approvalRefusalOf(plan))
+  })
+})
