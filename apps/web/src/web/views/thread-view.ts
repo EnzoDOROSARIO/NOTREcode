@@ -66,6 +66,7 @@ const Model = Schema.Struct({
   title: Schema.String,
   messages: Schema.Array(ThreadMessageSchema),
   draft: Schema.String,
+  starters: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String, prompt: Schema.String })),
   /** The running step from `agent.events`: a preview drawn in place until the step's message is posted. */
   live: LiveStep,
   toolStatus: Schema.Record(Schema.String, LiveToolStatus),
@@ -109,6 +110,8 @@ type Model = typeof Model.Type
 
 const Message = defineMessageUnion({
   UpdatedDraft: { value: Schema.String },
+  ReceivedStarters: { tasks: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String, prompt: Schema.String })) },
+  SelectedStarter: { id: Schema.String },
   /** "Show earlier messages" under a long thread: draw `timelinePage` more rows. */
   ShowedEarlier: {},
   /** `correlationId`: the WebMCP call that sent it (`webmcp:page.composer.send:<n>`), carried by the kernel calls. */
@@ -431,6 +434,8 @@ const update = (model: Model, message: Message) =>
     // The `@` stays the character the person typed, at the caret they typed it in: the completion reads this draft from
     // the field itself (`mention-composer.ts`), so a keystroke costs the page nothing but the draft it records.
     UpdatedDraft: ({ value }) => ({ model: { ...model, draft: value } }),
+    ReceivedStarters: ({ tasks }) => ({ model: { ...model, starters: tasks } }),
+    SelectedStarter: ({ id }) => ({ model: { ...model, draft: model.starters.find(task => task.id === id)?.prompt ?? model.draft } }),
     SlashAsked: () => ({ model, outMessage: PaletteAsked.make({}) }),
     RichMarkdownSettled: ({ loaded }) => ({ model: { ...model, rich: loaded ? 'ready' : 'failed' } }),
     ShowedEarlier: () => ({ model: { ...model, shown: model.shown + timelinePage } }),
@@ -1014,12 +1019,17 @@ const SharedComposer = Mount.defineStream('SharedComposer', {
  */
 const StarterTasks = Mount.defineStream('StarterTasks', {
   args: {},
-  messages: [Message.UpdatedDraft],
+  messages: [Message.ReceivedStarters, Message.SelectedStarter],
   execute: ({ element }) =>
     Stream.unwrap(
       Effect.map(
         Effect.promise(() => import('./starter-tasks.ts')),
-        starter => starter.tasks({ element, updated: Message.UpdatedDraft }),
+        starter =>
+          starter.tasks<ReturnType<typeof Message.ReceivedStarters> | ReturnType<typeof Message.SelectedStarter>>({
+            element,
+            received: Message.ReceivedStarters,
+            selected: Message.SelectedStarter,
+          }),
       ),
     ),
 })
@@ -1175,6 +1185,7 @@ const emptyModel: Model = {
   title: '',
   messages: [],
   draft: '',
+  starters: [],
   live: idleStep,
   toolStatus: {},
   approvalCallId: '',

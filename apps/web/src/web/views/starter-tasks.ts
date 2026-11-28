@@ -46,7 +46,8 @@ export interface StarterHost<Message> {
   /** The empty host `thread-view.ts` draws above the composer: the rows live inside it. */
   readonly element: Element
   /** The page message that records the field's text (`Message.UpdatedDraft`). */
-  readonly updated: (value: { readonly value: string }) => Message
+  readonly received: (value: { readonly tasks: ReadonlyArray<typeof StarterRow.Type> }) => Message
+  readonly selected: (value: { readonly id: string }) => Message
 }
 
 /**
@@ -65,6 +66,7 @@ export const tasks = <Message>(host: StarterHost<Message>) =>
       const answer = yield* client.invokeById('starters.list', {}).pipe(Effect.orElseSucceed(() => null))
       const decoded = Option.getOrNull(Schema.decodeUnknownOption(StarterAnswer)(answer))
       if (decoded === null || decoded.tasks.length === 0) return yield* Effect.never
+      Queue.offerUnsafe(emit, host.received({ tasks: decoded.tasks }))
       const list = document.createElement('div')
       list.className = styles.list
       list.dataset['part'] = 'starters'
@@ -78,7 +80,7 @@ export const tasks = <Message>(host: StarterHost<Message>) =>
         button.title = task.prompt
         button.textContent = task.title
         button.addEventListener('click', () => {
-          Queue.offerUnsafe(emit, host.updated({ value: task.prompt }))
+          Queue.offerUnsafe(emit, host.selected({ id: task.id }))
           if (field !== null) field.focus()
         })
         list.append(button)

@@ -291,13 +291,14 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     name: 'composer.starter',
     webmcpLocal: true,
     title: 'Choose a starter task',
-    description: 'Fills the focused new thread composer with a starter prompt without sending it. Obtain prompts from starters.list.',
-    input: Schema.Struct({ prompt: Schema.String.check(Schema.isMaxLength(1200)) }),
+    description: 'Selects a visible starter task by id and fills the new thread composer without sending it.',
+    input: Schema.Struct({ id: Schema.String }),
     run: call => {
       const thread = currentThread(call.model)
       if (typeof thread === 'string') return thread
       if (thread.threadView.threadId !== '') return 'Open a new thread before choosing a starter task.'
-      return toThreadView(call, [ThreadViewMessage.UpdatedDraft({ value: call.input.prompt })])
+      if (!thread.threadView.starters.some(task => task.id === call.input.id)) return 'That starter task is not available in the focused thread.'
+      return toThreadView(call, [ThreadViewMessage.SelectedStarter({ id: call.input.id })])
     },
   }),
   action({
