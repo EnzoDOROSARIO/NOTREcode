@@ -1,4 +1,4 @@
-> Status (2026-11-27): **In progress**. A (dependency), C (bridge), first Settings islands and versioned migration: lxlouoym, suloryxm, umtnvymw, psrqvnnz, uwxlklup; Foldkit shell remains.
+> Status (2026-11-28): **In progress**. A (dependency), C (bridge), first Settings islands and versioned migration: lxlouoym, suloryxm, umtnvymw, psrqvnnz, uwxlklup. Phase 3 opened with the sidebar's thread list on an island (r-eui-shell patches: `shell-channel`, `thread-list-component`); the thread panel, timeline, composer and palette remain, and so does the Foldkit shell.
 
 # Plan: migrate the web UI from Foldkit to Effect UI (strangler); keep the custom TUI
 
@@ -13,6 +13,7 @@ two tests, `bench/*`). The PoC workspace `agent-p-effect-ui` has been removed.
 requirements and portability; revisit only as an Effect UI `Host` over our own `Canvas` (CANDIDATE, §7).
 
 What Effect UI is (read in `~/.references/effect-ui`, commit `4d6d7ec`, cloned with `--depth 1`):
+
 1. `@effect/ui` (core, host-agnostic: `Component`, `Command.Service`, `Subscription`, `Query`, `Router`, `Feature`,
    `Mount`, `Component.lazy`, `h.keepAlive`), `@effect/ui/html` (DOM host, SSR, hydration, Markdown), `@effect/ui-kit`
    (≈50 unstyled headless components: Dialog, Tabs, Menu, Select, Combobox, Toast, VirtualList…), `@effect/ui-devtools`
@@ -28,21 +29,21 @@ What Effect UI is (read in `~/.references/effect-ui`, commit `4d6d7ec`, cloned w
 
 Measured (Apple M-series, machine under load from other agents; commands run in `agent-p-effect-ui`):
 
-| Check | Command | Result |
-| --- | --- | --- |
-| Usage port typechecks on effect 4.1.5 | `npx tsrs --noEmit -p poc/effect-ui/tsconfig.json` | 0 errors |
-| Usage Scene/Story tests | `pnpm exec vitest run poc/effect-ui/test/usage.scene.test.ts` | 4/4 pass, 23 ms |
-| …can fail | same, after `ClickedStartThread: $ => $.model` | 1 failed / 3 passed |
-| TUI sidebar FFI-free tests (Node 24) | `pnpm exec vitest run poc/effect-ui/test/tui-sidebar.test.ts` | 2/2 pass |
-| Bundle: transport + one `usage.report` call, no UI | `node poc/effect-ui/bench/bundle-size.ts` | 172 581 B / **56 772 B gz** |
-| Bundle: Usage on Foldkit + Foldkit Plus | same | 518 010 B / **174 332 B gz** (foldkit 355 k, foldkit-mixins 145 k, bundle 18 k, mixins-ui 16 k rendered; effect 508 k) |
-| Bundle: Usage on Effect UI | same | 302 098 B / **102 248 B gz** (@effect/ui 209 k rendered; effect 413 k) |
-| ⇒ framework cost over baseline | | Foldkit+Plus **+117.6 kB gz**, Effect UI **+45.5 kB gz** (−72 kB gz, −61 %) |
-| TUI sidebar first frame, our renderer, Node 24 bundle | `node .out/tui-ours.mjs` ×5 | 40–65 ms (median 51); 7.3 kB JS |
-| TUI sidebar first frame, Effect UI + OpenTUI, Bun 1.4.2 | `bun .out/tui-effect-ui.mjs` ×5 | 104–311 ms (median 265); 175 kB JS + 18 MB `@opentui/core` + 7 MB native dylib |
-| same, Node 26.5.1 `--experimental-ffi` | ×5 | 152–634 ms (median 199) |
-| Peak memory footprint / instructions | `/usr/bin/time -l` ×3 | ours Node 15 MB / 0.40–0.53 G; ours Bun 6 MB / 0.14 G; OpenTUI Bun 31 MB / 0.75–0.84 G; OpenTUI Node 26 50 MB / 0.96 G |
-| Full custom TUI today (context) | `node apps/tui/bench/startup.ts 5` | firstFrame 372 ms, connected 1 664 ms (source mode, loaded machine) |
+| Check                                                   | Command                                                       | Result                                                                                                                 |
+| ------------------------------------------------------- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Usage port typechecks on effect 4.1.5                   | `npx tsrs --noEmit -p poc/effect-ui/tsconfig.json`            | 0 errors                                                                                                               |
+| Usage Scene/Story tests                                 | `pnpm exec vitest run poc/effect-ui/test/usage.scene.test.ts` | 4/4 pass, 23 ms                                                                                                        |
+| …can fail                                               | same, after `ClickedStartThread: $ => $.model`                | 1 failed / 3 passed                                                                                                    |
+| TUI sidebar FFI-free tests (Node 24)                    | `pnpm exec vitest run poc/effect-ui/test/tui-sidebar.test.ts` | 2/2 pass                                                                                                               |
+| Bundle: transport + one `usage.report` call, no UI      | `node poc/effect-ui/bench/bundle-size.ts`                     | 172 581 B / **56 772 B gz**                                                                                            |
+| Bundle: Usage on Foldkit + Foldkit Plus                 | same                                                          | 518 010 B / **174 332 B gz** (foldkit 355 k, foldkit-mixins 145 k, bundle 18 k, mixins-ui 16 k rendered; effect 508 k) |
+| Bundle: Usage on Effect UI                              | same                                                          | 302 098 B / **102 248 B gz** (@effect/ui 209 k rendered; effect 413 k)                                                 |
+| ⇒ framework cost over baseline                          |                                                               | Foldkit+Plus **+117.6 kB gz**, Effect UI **+45.5 kB gz** (−72 kB gz, −61 %)                                            |
+| TUI sidebar first frame, our renderer, Node 24 bundle   | `node .out/tui-ours.mjs` ×5                                   | 40–65 ms (median 51); 7.3 kB JS                                                                                        |
+| TUI sidebar first frame, Effect UI + OpenTUI, Bun 1.4.2 | `bun .out/tui-effect-ui.mjs` ×5                               | 104–311 ms (median 265); 175 kB JS + 18 MB `@opentui/core` + 7 MB native dylib                                         |
+| same, Node 26.5.1 `--experimental-ffi`                  | ×5                                                            | 152–634 ms (median 199)                                                                                                |
+| Peak memory footprint / instructions                    | `/usr/bin/time -l` ×3                                         | ours Node 15 MB / 0.40–0.53 G; ours Bun 6 MB / 0.14 G; OpenTUI Bun 31 MB / 0.75–0.84 G; OpenTUI Node 26 50 MB / 0.96 G |
+| Full custom TUI today (context)                         | `node apps/tui/bench/startup.ts 5`                            | firstFrame 372 ms, connected 1 664 ms (source mode, loaded machine)                                                    |
 
 Rendering correctness (frames in the PoC run): OpenTUI drew the sidebar right after `wrapMode: 'none'` (default wraps
 titles onto two rows); it truncates in the middle with ASCII `...` (`Fix the...tcher test`) where ours ends with `…`;
@@ -54,6 +55,7 @@ self-contained; ours is 52 sidebar lines (`drawSidebar` view.ts:251–273, `upda
 `sidebarThreads` lists.ts:110–116) on a 700-line in-repo renderer we already own and test (`test/__screens__`).
 
 Inventory of what moves (main@origin):
+
 1. `apps/web/src/web`: 81 `.ts` files, 16 450 lines; 52 import Foldkit. `packages/docklayout`: 12 files import Foldkit
    (3 783 lines total). No plugin package imports Foldkit; plugins reach the page through `ui.contributions`
    (`Builtin` / `Module` / `Frame`, packages/docklayout/src/sources.ts).
@@ -109,7 +111,9 @@ phone 390 px / 44 px targets for anything drawn. **Never touch** `apps/web/src/w
 Order: A first (dependency + lockfile). Then B and C in parallel. D after B and C land. E is independent of all.
 
 ### Chunk A — dependency, pin, vendor exclusion (executor 1)
+
 Files: `pnpm-workspace.yaml`, `apps/web/package.json`, `apps/web/src/vite-config.ts`, `apps/web/test/bundle-budget.test.ts`, `pnpm-lock.yaml`.
+
 1. `pnpm-workspace.yaml` catalog (after `'@foldkit/ui': 0.171.0`, line ~21): add
    `'@effect/ui': https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec` and the same for `@effect/ui-kit`. Comment above:
    `# Effect UI is not on npm: one snapshot sha for all its packages, upgraded in its own commit (plans/<n>-effect-ui.md).`
@@ -127,7 +131,9 @@ Files: `pnpm-workspace.yaml`, `apps/web/package.json`, `apps/web/src/vite-config
    `build(web): add Effect UI (snapshot 4d6d7ec) outside the vendor chunk`.
 
 ### Chunk B — YumCSS button classes (executor 2)
+
 Files: new `apps/web/src/web/ui/button-classes.ts`, `apps/web/test/styles.test.ts` (one case).
+
 1. Read `ui/button.ts` (`ButtonStyles` from `Recipes.Button.style`) and `foldkit-mixins-ui/dist/recipes/button.js` for
    the recipe's values (`primary`, `solid`, `outline`, `ghost` × `sm`/`md`). Write `buttonClasses` as `css.class({...})`
    per variant with the same tokens, 44 px min height on `sm` and `md` (DESIGN.md phone rule), `pressable` composed in.
@@ -136,7 +142,9 @@ Files: new `apps/web/src/web/ui/button-classes.ts`, `apps/web/test/styles.test.t
 3. Do not replace any existing `Button.view` call (that is each view's own chunk). Done: `pnpm exec vitest run apps/web/test/styles.test.ts`.
 
 ### Chunk C — the island bridge (executor 3)
+
 Files: new `apps/web/src/web/effect-ui/island.ts`, new `apps/web/test/island.test.ts`.
+
 1. `mountIsland({ component, events, props, element, layer, onEvent })` (`events` = the component's own events Schema,
    so the payload stays typed — no `Schema.Unknown`): a scoped Effect that defines a host component `Island`
    (`Html.component({ name: 'Island', model: Schema.Struct({}), message: UiSchema.TaggedEnum({ Emitted: { event: events } }) })`)
@@ -154,9 +162,11 @@ Files: new `apps/web/src/web/effect-ui/island.ts`, new `apps/web/test/island.tes
 4. Done: `pnpm exec vitest run apps/web/test/island.test.ts`; `npx tsrs --noEmit -p tsconfig.json` clean for the file.
 
 ### Chunk D — first view: Settings › Usage on Effect UI (executor 1, after A–C)
+
 Files: new `apps/web/src/web/views/usage-component.ts`, `apps/web/src/web/views/usage-body.ts`,
 `apps/web/src/web/views/usage.ts`, new `apps/web/test/usage.effect.test.ts`, `apps/web/test/empty-states.scene.test.ts`
 (usage case only).
+
 1. Copy `effect-ui-poc/src/usage.ts` to `views/usage-component.ts`; fix imports to `../design/…`, `../errors.ts`,
    `../kernel-client.ts`; replace `primarySm` with chunk B's class. Replace the `titles` prop by a `threads.list` read in
    a `Query` or a second Command, so the island has no props (decision §2 phase 1).
@@ -177,11 +187,13 @@ Files: new `apps/web/src/web/views/usage-component.ts`, `apps/web/src/web/views/
    the number); `MAOCODE_SCREENSHOTS=1` phone + desktop shots of Settings › Usage, empty and with rows.
 
 ### Chunk E — record the TUI decision (executor 2, any time)
+
 Files: `apps/tui/README.md` (new section "Framework", 6 lines), new `apps/tui/bench/README.md` row if a bench README
 exists. Content: the §1 TUI rows (first frame, footprint, runtime requirement), "keep our renderer; an Effect UI `Host`
 over `Canvas` is CANDIDATE". No code. Done: `node --run fmt:check`.
 
 ## 4. Done criteria for the batch (lead)
+
 1. `pnpm exec vitest run apps/web/test/{bundle-budget,styles,island,usage.effect,empty-states.scene}.test.ts` → all pass.
 2. `pnpm exec vitest run apps/web/test/usage-settings.system.test.ts apps/web/test/redesign.system.test.ts` → pass at
    1280×800 and 390×844 (no control < 44 px, no sideways pan).
@@ -189,12 +201,13 @@ over `Canvas` is CANDIDATE". No code. Done: `node --run fmt:check`.
 4. `pnpm run typecheck`, `pnpm run lint` (ratchet, knip caps: `apps/web` gains files, not unused exports), `node --run fmt:check`.
 
 ## 5. Changes that need the user's OK (lead applies after approval)
+
 1. AGENTS.md architecture rule 9, replace with:
    > 9. **The web UI is Effect UI** (`@effect/ui`, `@effect/ui-kit`), as a plugin. New and rewritten views are Effect UI
-   > components; Foldkit views remain until their migration step in [plans/<n>-effect-ui.md](plans/<n>-effect-ui.md)
-   > lands, and an Effect UI view inside a Foldkit page is an island (`apps/web/src/web/effect-ui/island.ts`). Reuse
-   > `@effect/ui-kit` components before writing framework code. Web styling uses YumCSS with the maocode preset (typed
-   > `css()` next to each view, tokens only, one atomic stylesheet; see apps/web/README.md#styling-a-view).
+   >    components; Foldkit views remain until their migration step in [plans/<n>-effect-ui.md](plans/<n>-effect-ui.md)
+   >    lands, and an Effect UI view inside a Foldkit page is an island (`apps/web/src/web/effect-ui/island.ts`). Reuse
+   >    `@effect/ui-kit` components before writing framework code. Web styling uses YumCSS with the maocode preset (typed
+   >    `css()` next to each view, tokens only, one atomic stylesheet; see apps/web/README.md#styling-a-view).
 2. plans/09-decisions.md rows "Frontend" and "Frontend packages": `DECIDED` Foldkit → `DECIDED` Effect UI (strangler,
    2026-11-26, this evidence); "Plugin UI delivery" and "First-party plugin UI": add the v2 Module API (phase 2) as
    `PREFERRED` until built. plans/16-stack-review.md Foldkit rows: "Keep" → "Replace by Effect UI (phase 4)"; add an
@@ -204,6 +217,7 @@ over `Canvas` is CANDIDATE". No code. Done: `node --run fmt:check`.
    `CANDIDATE`".
 
 ## 6. Traps found while planning
+
 1. `node apps/tui/bench/startup.ts N --bundle` fails on main: rolldown cannot load `@number0/iroh-darwin-arm64`'s
    `.node` (UNLOADABLE_DEPENDENCY). Pre-existing, not this plan's; source mode works.
 2. Effect UI root components have no outward event channel: events reach a parent only through `onEmit`, hence the
@@ -217,6 +231,7 @@ over `Canvas` is CANDIDATE". No code. Done: `node --run fmt:check`.
 7. `sed -i` on this machine is GNU sed (no `''` argument).
 
 ## 7. Open, for later
+
 1. Effect UI `Host` for our terminal renderer (`Renderer.Host` is a DOM-like interface: `createElement`, `setAttr`,
    `insertBefore`, `setEvents`, ~700 lines in `Renderer.ts`): would give the TUI the same component model and Story
    tests without FFI; needs a layout pass we do not have. Size it before proposing.
