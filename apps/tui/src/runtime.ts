@@ -3,11 +3,14 @@ import { Effect, Fiber, Queue, Stream } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import type * as Commands from './app/commands.ts'
 import { Layout } from './app/layout.ts'
+import { step } from './app/loop.ts'
 import { type Model, type Msg, TuiModel } from './app/model.ts'
+import { MODEL_VERSION } from './app/model-version.ts'
 import { type Copy, Selection } from './app/selection.ts'
 import { monoTheme, themeFor, type Theme } from './app/theme.ts'
-import { step } from './app/loop.ts'
+import type { Next } from './app/update.ts'
 import { type Frame, type Hit, view } from './app/view.ts'
+import { attemptSwap, type HotCandidate, type Running, reasonOf } from './hot/swap.ts'
 import { makeInputDecoder } from './input/keys.ts'
 import { makeRawDecoder } from './input/raw.ts'
 import { type Cursor, Paint } from './render/paint.ts'
@@ -20,8 +23,8 @@ export interface TuiOptions {
   /** Color depth of the terminal. `none` also switches to the monochrome theme. */
   readonly color: ColorDepth
   /**
-   * SGR mouse reporting (1000 + 1006): the wheel scrolls, clicks focus, select and press. On by default (`tui.mouse`);
-   * the terminal's own selection then needs a modifier (shift+drag in most terminals). Turned off again on exit.
+   * SGR mouse reporting (1000 + 1006): the wheel scrolls, clicks focus, select and press. On by default (`tui.mouse`); the
+   * terminal's own selection then needs a modifier (shift+drag in most terminals). Turned off again on exit.
    */
   readonly mouse?: boolean
   /**
@@ -30,6 +33,16 @@ export interface TuiOptions {
    */
   readonly input?: Stream.Stream<string>
   readonly theme?: Theme
+  /**
+   * Code candidates: a newer module set for the screens, offered while the running one keeps serving. Each is validated
+   * by drawing one frame off-screen before it swaps, so a module that throws never replaces what works.
+   */
+  readonly hot?: Stream.Stream<HotCandidate>
+  /**
+   * How many messages a swapped module set serves before it becomes permanent: a defect in that window reverts to the
+   * replaced code and replays them through it. Default 8, counted in messages so a test needs no clock to reach it.
+   */
+  readonly hotProbation?: number
   /** Every frame drawn, with the model it shows and the bytes written (tests, recordings, startup measurement). */
   readonly onFrame?: (frame: Frame, model: Model, bytes: string) => Effect.Effect<void>
   /**
@@ -42,6 +55,9 @@ export interface TuiOptions {
   /** Called after the OSC 52 bytes for a copied selection were written (tests, recordings). */
   readonly onCopy?: (text: string) => Effect.Effect<void>
 }
+
+/** What wakes the loop: a message the app answers, or a code candidate waiting to be validated and swapped in. */
+type Signal = { readonly _tag: 'Message'; readonly msg: Msg } | { readonly _tag: 'Hot'; readonly candidate: HotCandidate }
 
 /**
  * The full-screen TUI: an Elm-style loop over `effect/Terminal`. Input, resizes, kernel answers and subscription events
@@ -65,6 +81,21 @@ export const runTui = (options: TuiOptions): Effect.Effect<void, never, Terminal
           : Effect.andThen(options.onMessage(msg, origin), Effect.asVoid(Queue.offer(inbox, msg)))
       const emit = offer('generated')
       const emitUser = offer('input')
+
+      const probation = options.hotProbation ?? 8
+      /** The code serving the loop: `step` and `view` are read through it, so a swap moves both at once. */
+      let serving: Running = { label: 'the built-in screens', modelVersion: MODEL_VERSION, step, view }
+      /** The code and the model a swap replaced, until its probation ends: a defect in that window reverts to them. */
+      let replaced: { readonly running: Running; readonly model: Model } | undefined
+      let probationLeft = 0
+      /** What the swapped code served, replayed through the replaced `step` on a revert so no key is lost. */
+      let served: Array<Msg> = []
+      const hotCandidates = options.hot === undefined ? undefined : yield* Queue.unbounded<HotCandidate>()
+      if (options.hot !== undefined && hotCandidates !== undefined)
+        yield* options.hot.pipe(
+          Stream.runForEach(candidate => Queue.offer(hotCandidates, candidate)),
+          Effect.forkScoped,
+        )
 
       const columns = yield* terminal.columns
       const rows = yield* terminal.rows
@@ -112,16 +143,23 @@ export const runTui = (options: TuiOptions): Effect.Effect<void, never, Terminal
           })
         })
 
-      let previous: Screen | undefined
+      let lastScreen: Screen | undefined
       let hits: ReadonlyArray<Hit> = []
       let previousCursor: Cursor = null
       let pendingCopy: Copy | undefined
       const render = () =>
         Effect.gen(function* () {
-          const frame = view(model, theme)
-          const bytes = Paint.frame({ previous, next: frame.screen, depth: options.color, cursor: frame.cursor, previousCursor })
+          let frame: Frame
+          try {
+            frame = serving.view(model, theme)
+          } catch (failure) {
+            // A defect in a swapped view is what probation exists for: the replaced code draws again, tail replayed.
+            yield* revert(failure)
+            frame = serving.view(model, theme)
+          }
+          const bytes = Paint.frame({ previous: lastScreen, next: frame.screen, depth: options.color, cursor: frame.cursor, previousCursor })
           if (bytes !== '') yield* terminal.display(bytes).pipe(Effect.ignore)
-          previous = frame.screen
+          lastScreen = frame.screen
           hits = frame.hits
           previousCursor = frame.cursor
           return { frame, bytes }
@@ -151,18 +189,96 @@ export const runTui = (options: TuiOptions): Effect.Effect<void, never, Terminal
       const commands = yield* Effect.promise(() => import('./app/commands.ts'))
       const runCommand = commands.runCommand
       const subscriptionStream = commands.subscriptionStream
-      yield* Effect.forkScoped(runCommand(connection, { _tag: 'Connect' }, emit))
 
-      while (!model.quit) {
-        const batch = yield* Queue.takeAll(inbox)
-        for (const msg of batch) {
+      /** Offers a candidate: it swaps only once its `view` drew a frame off-screen without throwing. */
+      const swapIn = (candidate: HotCandidate) =>
+        Effect.gen(function* () {
+          const outcome = attemptSwap({ candidate, running: serving, model, theme })
+          if (outcome._tag === 'Kept') return yield* emit({ _tag: 'Failed', message: outcome.banner })
+          replaced = { running: serving, model }
+          serving = outcome.running
+          model = outcome.model
+          probationLeft = probation
+          served = []
+          // One full repaint: the new code's first frame owes nothing to the one the replaced code drew.
+          lastScreen = undefined
+          // Another model version rebuilt the model from `TuiModel.initial`: everything it showed is re-read.
+          if (outcome.carried) yield* Effect.forkScoped(runCommand(connection, { _tag: 'Connect' }, emit))
+        })
+
+      /**
+       * Puts the replaced code back and replays what the swapped code served through it, so the key it failed on is
+       * applied by the code that works. Once probation ended there is nothing to go back to: the defect surfaces.
+       */
+      // What a swapped module threw comes from user code: any value can arrive, and only its message is read.
+      // oxlint-disable-next-line antislop/no-unknown-parameters
+      const revert = (failure: unknown) =>
+        Effect.gen(function* () {
+          const label = serving.label
+          probationLeft = 0
+          if (replaced === undefined) {
+            served = []
+            return yield* Effect.die(failure)
+          }
+          serving = replaced.running
+          model = replaced.model
+          replaced = undefined
+          lastScreen = undefined
+          // Bounded by probation: every message the swapped code served, replayed through the code that works.
+          for (const message of served) {
+            const next = serving.step(model, message, hits)
+            model = next.model
+            if (next.copy !== undefined) pendingCopy = next.copy
+            for (const command of next.commands) yield* Effect.forkScoped(runCommand(connection, command, emit))
+          }
+          served = []
+          yield* emit({ _tag: 'Failed', message: `reverted ${label}: ${reasonOf(failure)}` })
+        })
+
+      /** One message through the code serving the loop, then the probation it counts towards. */
+      const applyMessage = (msg: Msg) =>
+        Effect.gen(function* () {
           // A resize can reflow what the terminal shows: repaint everything instead of trusting the last frame.
-          if (msg._tag === 'Resized') previous = undefined
-          const next = step(model, msg, hits)
+          if (msg._tag === 'Resized') lastScreen = undefined
+          const onProbation = probationLeft > 0
+          if (onProbation) served.push(msg)
+          let next: Next
+          try {
+            next = serving.step(model, msg, hits)
+          } catch (failure) {
+            yield* revert(failure)
+            return
+          }
           model = next.model
           if (next.copy !== undefined) pendingCopy = next.copy
           for (const command of next.commands) yield* Effect.forkScoped(runCommand(connection, command, emit))
-        }
+          if (onProbation === false) return
+          probationLeft -= 1
+          // Served its probation: the swap is permanent, and nothing is left to replay it from.
+          if (probationLeft === 0) {
+            replaced = undefined
+            served = []
+          }
+        })
+
+      /** What a queue holds right now, never waiting: the loop drains a burst into one batch. */
+      const ready = <A>(queue: Queue.Queue<A>): Effect.Effect<ReadonlyArray<A>> =>
+        Effect.suspend((): Effect.Effect<ReadonlyArray<A>> => (Queue.sizeUnsafe(queue) === 0 ? Effect.succeed([]) : Queue.takeAll(queue)))
+      const hotSignal: Effect.Effect<Signal> =
+        hotCandidates === undefined ? Effect.never : Queue.take(hotCandidates).pipe(Effect.map(candidate => ({ _tag: 'Hot' as const, candidate })))
+
+      yield* Effect.forkScoped(runCommand(connection, { _tag: 'Connect' }, emit))
+
+      while (!model.quit) {
+        const signal = yield* Effect.raceFirst(Queue.take(inbox).pipe(Effect.map(msg => ({ _tag: 'Message' as const, msg }))), hotSignal)
+        // A swap happens between batches only: the code serving the batch finishes it before the new code reads the
+        // model, and the newest candidate is the one that runs.
+        const candidates = signal._tag === 'Hot' ? [signal.candidate] : []
+        if (hotCandidates !== undefined) candidates.push(...(yield* ready(hotCandidates)))
+        for (const candidate of candidates) yield* swapIn(candidate)
+
+        const batch = signal._tag === 'Message' ? [signal.msg, ...(yield* ready(inbox))] : yield* ready(inbox)
+        yield* Effect.forEach(batch, applyMessage, { discard: true })
         if (model.quit) break
         yield* reconcile(subscriptionStream)
         yield* draw()
