@@ -8,7 +8,9 @@ import { makeTestTerminal } from '../test/harness.ts'
  * Writes `artifacts/replay-player.txt`: the TUI player opened on the committed recording, stepped through like a person
  * would (`space` plays, `end` jumps to the last frame, `q` quits), with the title the terminal showed for each frame. It
  * is the evidence that a recorded session opens offline: regenerate it with
- * `node apps/tui/scripts/replay-transcript.ts` after recording a new fixture.
+ * `node apps/tui/scripts/replay-transcript.ts` after recording a new fixture, and after any change to a TUI view. The
+ * player repaints the recorded messages through the loop that draws the live screen, so a footer or a layout change moves
+ * the text of every frame while the archive stays as it was.
  */
 const run = Effect.scoped(
   Effect.gen(function* () {
