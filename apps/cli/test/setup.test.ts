@@ -6,7 +6,7 @@ import { writeFixtureHome } from '../../../plugins/sessions/test/fixtures.ts'
 import { SetupWalk } from '../src/commands/setup.ts'
 import { cliErrors } from '../src/errors.ts'
 import { bufferedOutput } from '../src/output.ts'
-import { recordOutput, runCliIn, scratch } from './harness.ts'
+import { fixtureClis, onlyOnPath, recordOutput, runCliIn, scratch } from './harness.ts'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
@@ -39,12 +39,15 @@ describe('mao setup: a real first run', () => {
         // A HOME where Claude Code, Codex and OpenCode have been used: their default profiles and session archives exist.
         yield* writeFixtureHome(dirs.home)
         yield* fs.makeDirectory(path.join(dirs.home, '.codex'), { recursive: true })
-        // Checking an adopted login runs its CLI's status command: never the user's real CLIs from a test.
-        const missing = (kind: string) => ({ binary: `/nonexistent/${kind}` })
-        yield* fs.writeFileString(
-          path.join(dirs.home, 'config.json'),
-          JSON.stringify({ plugins: { builtin: { 'ai-accounts': { config: { cli: { claude: missing('claude'), codex: missing('codex') } } } } } }),
-        )
+        // Checking an adopted login runs its CLI's status command, which the setup walks by name: the fixture CLIs answer
+        // it on a PATH holding nothing else, so a real install on this machine never decides what the run settles.
+        // Only the OpenCode login is signed in, so the runtimes step applies: no runtime serves opencode at all.
+        const bin = yield* fixtureClis({
+          root: dirs.root,
+          home: dirs.home,
+          profiles: { claude: { loggedIn: false }, codex: { loggedIn: false }, opencode: { loggedIn: true } },
+        })
+        yield* onlyOnPath(bin)
         const mao = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
         const replace = [
           [dirs.home, '<home>'],
@@ -90,11 +93,12 @@ describe('mao setup: a real first run', () => {
         assert.isTrue(yes.success, yes.output)
         const unattended = JSON.parse(yes.stdout)
         const outcomes = Object.fromEntries(unattended.outcomes.map((each: { step: string; outcome: string }) => [each.step, each.outcome]))
-        // Each step the run settles, named one by one instead of compared as a whole map: 1659795819b4 added a twelfth
-        // step (`ai-accounts/agent-runtimes`) to ai-accounts' onboarding, and whether it runs is the machine's answer,
-        // not the test's — only a signed-in subscription whose runtime is not loaded makes it todo.
+        // Each step the run settles, named one by one instead of compared as a whole map: the twelfth step
+        // (`ai-accounts/agent-runtimes`) settles 'ran' and never 'done', because 79363ffa7 mapped opencode to an agent of
+        // its own and no runtime serves it, so the check still names it after the action turns the runtimes on.
         const settled = {
           'ai-accounts/adopt-logins': 'done',
+          'ai-accounts/agent-runtimes': 'ran',
           'harness/model-source': 'left',
           'harness/default-model': 'done',
           'harness/approvals': 'done',
@@ -107,11 +111,6 @@ describe('mao setup: a real first run', () => {
           'harness/model-account': 'left',
         }
         for (const [step, outcome] of Object.entries(settled)) assert.strictEqual(outcomes[step], outcome, step)
-        // The runtimes step settles only when adopting the logins leaves a signed-in subscription without its runtime,
-        // so whether a run settles eleven steps or twelve is the machine's answer: it is either absent, or ran and
-        // never done (no runtime serves opencode at all).
-        const runtimes = outcomes['ai-accounts/agent-runtimes']
-        assert.isTrue(runtimes === undefined || runtimes === 'ran', `the runtimes step is absent or ran, never ${String(runtimes)}`)
         // A run that adopted a login but can still only answer with the offline demo is not "complete".
         assert.isFalse(unattended.report.complete)
         // Dogfooding F12: each line says what was adopted, which model and which thread, not only the action's label.
@@ -123,11 +122,10 @@ describe('mao setup: a real first run', () => {
         assert.include(messages['harness/serve-web'] ?? '', 'left for you', 'minting a credential is the owner’s decision')
         // 79363ffa7 mapped every account kind to an agent, opencode included, and no runtime serves opencode, so a run
         // that turned the runtimes on still names it: the most this step can do, said in the line it prints.
-        if (runtimes !== undefined)
-          assert.strictEqual(
-            messages['ai-accounts/agent-runtimes'],
-            'Turn on the runtimes: did not take effect (models.recommend runtimesMissing is ["opencode"]) → mao plugins enable agent-runtimes',
-          )
+        assert.strictEqual(
+          messages['ai-accounts/agent-runtimes'],
+          'Turn on the runtimes: did not take effect (models.recommend runtimesMissing is ["opencode"]) → mao plugins enable agent-runtimes',
+        )
         const text = yield* mao('setup', '--yes')
         const almostDone = 'setup almost done: connect a model (mao accounts adopt, or mao setup on a terminal); the offline demo answers until then'
         assert.include(text.stdout, almostDone, 'the last line names the one thing left')
@@ -166,6 +164,35 @@ describe('mao setup: a real first run', () => {
         assert.isAbove(imported.imported.length, 0)
         const done = JSON.parse((yield* mao('--json', 'setup')).stdout)
         assert.deepInclude(statusOf(done.steps), { 'sessions/session-sources': 'done', 'sessions/import-recent': 'done' })
+      }),
+    boots,
+  )
+
+  /**
+   * The other side of `ai-accounts/agent-runtimes`: it exists for a signed-in subscription whose runtime is not loaded.
+   * The logins the walk adopts here are all signed out (the fixture CLIs answer `logged out`), so `runtimesMissing` is
+   * empty, the check passes on its own, and the walk never touches the step: it is absent from the outcomes, and done.
+   */
+  live(
+    'a signed-out login leaves the runtimes step out of the run: it does not apply',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* writeFixtureHome(dirs.home)
+        const bin = yield* fixtureClis({
+          root: dirs.root,
+          home: dirs.home,
+          profiles: { claude: { loggedIn: false }, codex: { loggedIn: false }, opencode: { loggedIn: false } },
+        })
+        yield* onlyOnPath(bin)
+        const ran = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['--json', 'setup', '--yes'] })
+        assert.isTrue(ran.success, ran.output)
+        const unattended = JSON.parse(ran.stdout)
+        const outcomes = Object.fromEntries(unattended.outcomes.map((each: { step: string; outcome: string }) => [each.step, each.outcome]))
+        // Adopting the logins is still the run's first act: the CLIs answered, they answered signed out.
+        assert.strictEqual(outcomes['ai-accounts/adopt-logins'], 'done')
+        assert.isUndefined(outcomes['ai-accounts/agent-runtimes'], 'nothing waits for a runtime, so the step does not settle')
+        assert.strictEqual(statusOf(unattended.report.steps)['ai-accounts/agent-runtimes'], 'done')
       }),
     boots,
   )
