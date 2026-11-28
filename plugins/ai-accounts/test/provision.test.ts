@@ -486,7 +486,10 @@ describe('accounts.provision.list', () => {
       assert.deepStrictEqual(listed.receipts.map(each => each.receipt).sort(), [first.receipt, second.receipt].sort())
       yield* kernel.invoke(accountsProvisionRevoke, { receipt: first.receipt, confirm: true }).pipe(withInvocation(owner))
       const filtered = yield* kernel.invoke(accountsProvisionList, { state: 'revoked', limit: 1 }).pipe(withInvocation(owner))
-      assert.deepStrictEqual(filtered.receipts.map(each => each.receipt), [first.receipt])
+      assert.deepStrictEqual(
+        filtered.receipts.map(each => each.receipt),
+        [first.receipt],
+      )
       assert.notInclude(JSON.stringify(listed), 'secret:')
       const refused = yield* refusal(kernel.invoke(accountsProvisionList, {}).pipe(withInvocation(alice)))
       assert.strictEqual(refused.reason, 'not-owner')

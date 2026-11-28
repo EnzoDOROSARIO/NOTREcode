@@ -119,9 +119,9 @@ export const makeProvisionStore = (sql: SqlClient.SqlClient) => {
     )
 
   const list = (filter: { readonly state?: string | undefined; readonly limit: number }) =>
-    rows(sql`SELECT * FROM ai_provision_receipts WHERE (${filter.state ?? null} IS NULL OR state = ${filter.state ?? null}) ORDER BY created_at DESC, receipt DESC LIMIT ${filter.limit}`).pipe(
-      Effect.mapError(() => failure('read the receipts')),
-    )
+    rows(
+      sql`SELECT * FROM ai_provision_receipts WHERE (${filter.state ?? null} IS NULL OR state = ${filter.state ?? null}) ORDER BY created_at DESC, receipt DESC LIMIT ${filter.limit}`,
+    ).pipe(Effect.mapError(() => failure('read the receipts')))
 
   const insert = (receipt: ProvisionReceipt) =>
     Effect.flatMap(
