@@ -8,13 +8,43 @@ import { runsPlugin } from '@maocode/runs'
 import { node } from '@maocode/storage-sqlite/node'
 import { threadsPlugin } from '@maocode/threads'
 import { threadsCreate } from '@maocode/threads/contracts'
-import { Effect, FileSystem, Path } from 'effect'
+import { Effect, FileSystem, Path, Schema } from 'effect'
 import { makeAttention } from '../src/attention.ts'
 
 const esc = '\u001b'
 const bel = '\u0007'
 
 describe('process terminal notifications', () => {
+  it.live('the ledger drops a log that is gone, forgets a stopped process, and stays bounded', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'processes-attention-' })
+      const attention = yield* makeAttention({ home })
+      const handle: KernelHandleShape = { current: Effect.succeed(yield* makeKernel([])), ready: Effect.succeed(yield* makeKernel([])) }
+      const kept = path.join(home, 'kept.log')
+      const gone = path.join(home, 'gone.log')
+      yield* fs.writeFileString(kept, '')
+      yield* fs.writeFileString(gone, '')
+
+      yield* attention.track({ name: 'kept', log: kept })
+      yield* attention.track({ name: 'gone', log: gone })
+      yield* fs.remove(gone)
+      assert.strictEqual(yield* attention.scan(handle), 0)
+      assert.deepStrictEqual(yield* ledgers(home), ['kept'], 'a log that no longer exists is never stat-ed again')
+
+      yield* attention.forget('kept')
+      assert.deepStrictEqual(yield* ledgers(home), [], 'a stopped process stops being scanned')
+
+      yield* Effect.forEach(
+        Array.from({ length: 300 }, (_, index) => `p${index}`),
+        name => attention.track({ name, log: kept }),
+        { discard: true },
+      )
+      assert.strictEqual((yield* ledgers(home)).length, 256, 'the ledger keeps a bounded set of entries')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it.live('notifies whoever started the process once per escape, from the log end at start, across split writes', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
@@ -57,4 +87,15 @@ const body = (home: string) =>
     const reopened = yield* makeAttention({ home })
     yield* append(`${esc}]9;after restart${bel}`)
     assert.strictEqual(yield* reopened.scan(handle), 1, 'the cursor survives a new plugin instance')
+  })
+
+/** The names the ledger holds on disk, sorted. */
+const ledgers = (home: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const stored = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({ entries: Schema.Record(Schema.String, Schema.Unknown) })))(
+      yield* fs.readFileString(path.join(home, 'processes', 'attention.json')),
+    )
+    return Object.keys(stored.entries).sort()
   })

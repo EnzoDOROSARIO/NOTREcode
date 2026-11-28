@@ -35,8 +35,19 @@ const humanBehind = (participant: Participant): ParticipantRef | null => {
 export interface Attention {
   /** Records the caller of `processes.start` as the recipient, from the log's current end (old output never notifies). */
   readonly track: (input: { readonly name: string; readonly log: string }) => Effect.Effect<void>
+  /** Drops a stopped process's entry: nothing can reach it, and the scan would stat its log every pass for the life of the process. */
+  readonly forget: (name: string) => Effect.Effect<void>
   /** One pass over every tracked log: new escapes become `notifications.terminal` calls. Returns how many were sent. */
   readonly scan: (handle: KernelHandleShape) => Effect.Effect<number>
+}
+
+/** Entries the ledger keeps: the scan stats each one every pass, so a long-lived home must not accumulate them. */
+const maxEntries = 256
+
+const bounded = (entries: Record<string, Entry>): Record<string, Entry> => {
+  const names = Object.keys(entries)
+  if (names.length <= maxEntries) return entries
+  return Object.fromEntries(names.slice(names.length - maxEntries).map(name => [name, entries[name]!]))
 }
 
 export const makeAttention = (options: { readonly home: string }) =>
@@ -64,6 +75,14 @@ export const makeAttention = (options: { readonly home: string }) =>
         Effect.orElseSucceed(() => 0),
       )
 
+    /** The log's size, or `none` when the log is gone: a process whose log was removed can never notify again. */
+    const sizeOrGone = (log: string) =>
+      fs.stat(log).pipe(
+        Effect.map(info => Option.some(Number(info.size))),
+        Effect.catchIf(error => error.reason._tag === 'NotFound', () => Effect.succeed(Option.none<number>())),
+        Effect.orElseSucceed(() => Option.some(0)),
+      )
+
     const track: Attention['track'] = input =>
       lock.withPermit(
         Effect.gen(function* () {
@@ -72,7 +91,18 @@ export const makeAttention = (options: { readonly home: string }) =>
           const thread = Option.match(invocation, { onNone: () => null, onSome: value => value.scope.thread ?? null })
           const state = yield* read
           const cursor = yield* sizeOf(input.log)
-          yield* write({ entries: { ...state.entries, [input.name]: { log: input.log, cursor, participant, thread } } })
+          yield* write({ entries: bounded({ ...state.entries, [input.name]: { log: input.log, cursor, participant, thread } }) })
+        }),
+      )
+
+    const forget: Attention['forget'] = name =>
+      lock.withPermit(
+        Effect.gen(function* () {
+          const state = yield* read
+          if (!(name in state.entries)) return
+          const entries = { ...state.entries }
+          delete entries[name]
+          yield* write({ entries })
         }),
       )
 
@@ -94,11 +124,17 @@ export const makeAttention = (options: { readonly home: string }) =>
             let changed = false
             const entries: Record<string, Entry> = { ...state.entries }
             for (const [name, entry] of Object.entries(state.entries)) {
-              const size = yield* sizeOf(entry.log)
-              if (size === entry.cursor) continue
+              const size = yield* sizeOrGone(entry.log)
+              if (Option.isNone(size)) {
+                // Its log is gone, so it can never notify again: drop it instead of stat-ing it on every pass.
+                delete entries[name]
+                changed = true
+                continue
+              }
+              if (size.value === entry.cursor) continue
               // The log was replaced: start over at its beginning.
-              const from = size < entry.cursor ? 0 : entry.cursor
-              const bytes = yield* readFrom(entry.log, from, size)
+              const from = size.value < entry.cursor ? 0 : entry.cursor
+              const bytes = yield* readFrom(entry.log, from, size.value)
               // A cut may split a character: leave its remainder for the next pass.
               const text = decoder.decode(bytes).replace(/\uFFFD+$/u, '')
               const result = scanOsc(text)
@@ -135,7 +171,7 @@ export const makeAttention = (options: { readonly home: string }) =>
         )
         .pipe(Effect.withSpan('processes attention scan'))
 
-    const attention: Attention = { track, scan }
+    const attention: Attention = { track, forget, scan }
     return attention
   })
 

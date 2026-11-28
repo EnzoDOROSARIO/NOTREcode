@@ -201,6 +201,7 @@ export const processContributions = ({ client, followPollMs, attention }: Proces
             })
             // Nothing outlives its owner here any more: the record goes with the process it named.
             yield* invoke(leftoversDisown, { id: `owned:process/${input.name}` }).pipe(Effect.ignore)
+            if (attention !== undefined) yield* attention.forget(input.name)
             return stopped
           }),
       }),
@@ -220,7 +221,13 @@ export const processContributions = ({ client, followPollMs, attention }: Proces
       contribute(processesShutdown).impl({
         name: 'supervisor',
         strength: 'default',
-        run: () => client.shutdown(startTimeoutMs),
+        run: () =>
+          Effect.gen(function* () {
+            // Every process leaves with the supervisor, so every attention entry goes too.
+            const listed = yield* client.call({ op: 'list', input: {}, output: Schema.Array(Process) }).pipe(Effect.orElseSucceed((): ReadonlyArray<Process> => []))
+            yield* Effect.forEach(listed, each => (attention === undefined ? Effect.void : attention.forget(each.name)), { discard: true })
+            return yield* client.shutdown(startTimeoutMs)
+          }),
       }),
     ]
     return contributions
