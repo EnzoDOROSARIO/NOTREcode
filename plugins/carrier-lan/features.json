@@ -35,6 +35,46 @@
           "test": "caps unfinished prefaces from the same remote IP, regardless of TCP source port"
         }
       ]
+    },
+    {
+      "id": "resumed-thread-over-lan",
+      "title": "Resume a thread over the local network",
+      "summary": "The credentials a join keeps carry the address that won, so the next connection races it before the relay: a thread resumed on the same network stays direct, and an address that went stale costs its dial timeout before the relay answers. Credentials stored before the carriers existed resume over the relay unchanged.",
+      "surfaces": ["server"],
+      "operations": ["relay.status"],
+      "settings": ["carrier-lan.dialTimeoutMs", "relay.headStarts"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/carrier-lan/test/resume-lan.test.ts",
+          "test": "keeps the reach that won and resumes on it instead of the relay"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/carrier-lan/test/resume-lan.test.ts",
+          "test": "takes the relay when the credentials kept no reach, exactly as before"
+        }
+      ]
+    },
+    {
+      "id": "portal-over-lan",
+      "title": "Attach a portal over the local network",
+      "summary": "The `mao-portal:` link lists the addresses the owner answers on, and `mao portals attach` races them before the relay, so a viewer on the same network forwards the owner's app directly. The channel, its handshake and the owner's access check are the same either way, and the audit names the carrier that carried the connection.",
+      "surfaces": ["server"],
+      "operations": ["portals.attach", "portals.link", "portals.audit"],
+      "settings": ["carrier-lan.dialTimeoutMs", "relay.headStarts"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/carrier-lan/test/portal-lan.test.ts",
+          "test": "attaches on the reach the link lists, and the audit names that carrier"
+        },
+        {
+          "kind": "system",
+          "file": "apps/cli/test/lan-serve.system.test.ts",
+          "test": "list a direct LAN address, and a joiner in the other home pairs over it instead of the relay"
+        }
+      ]
     }
   ]
 }

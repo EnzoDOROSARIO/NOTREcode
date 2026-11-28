@@ -253,6 +253,8 @@ Items the night put off, recorded here so they outlive the thread folder (`wave5
 | Refresh the reach on every resume | DEFERRED | Credentials reuse the join reach; a rebound listener leaves a stale candidate until timeout. Refresh needs the installation to report its current reach in the resume answer. | [LAN carrier](work/lan-carrier.v2026-11-27.md#1a-progress) | 2026-11-28 |
 | A closed portal over the LAN does not end the viewer | OPEN | The listener's per-connection scope waits on the peer, so the viewer hangs instead of answering 502. Give the carrier a host-side close signal. | [LAN carrier](work/lan-carrier.v2026-11-27.md#1a-progress) | 2026-11-28 |
 
+| A portal attach and a resume two processes can drive | OPEN | `mao join` pairs a fresh device key and stores no credentials, so no CLI pairs this installation's own key as a peer or reuses the token a resume needs. Both paths are proven in-process only; the system proof covers LAN join between two `mao serve` processes. | [LAN carrier](work/lan-carrier.v2026-11-27.md#1a-progress) | 2026-11-28 |
+
 ## Already recorded in a topic plan
 
 | Topic                          | Where the rows are                                                                   | Rows |

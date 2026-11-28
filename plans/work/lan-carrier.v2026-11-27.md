@@ -38,6 +38,7 @@ Where the race applies today: a `code` join (`pairByCode`). Where it does not: `
 | §4.10 portal attach races the link's reaches, audit names the carrier      | DONE  | `plugins/portals/src/attach.ts`, `plugins/portals/src/plugin.ts`, `plugins/relay/src/{config,host}.ts`; `plugins/carrier-lan/test/portal-lan.test.ts` |
 | §5.1 "refreshed on every connect"                            | DEFERRED | A resume reuses the reach the join stored; a listener whose port changed is a stale candidate that costs its dial timeout. See [31-deferred](../31-deferred.md). |
 | Host-side close over the LAN                                 | DEFERRED | Closing a portal ends the channel on the host, but the LAN socket outlives the device session, so the viewer's pending request waits instead of answering 502. See [31-deferred](../31-deferred.md). |
+| §6 system proof over real processes                          | PARTIAL | `apps/cli/test/lan-serve.system.test.ts`: two real `mao serve` processes (ports 7390/7391, scratch homes) each list a LAN reach, and a real `mao join` in the other home pairs over it (`via lan`). A portal attach and a credential resume cannot be driven end-to-end by two processes yet: no CLI pairs an installation's own key as a peer, and `mao join` does not store the credentials a resume needs. See [31-deferred](../31-deferred.md). |
 
 ## 2. How a LAN peer is found
 
