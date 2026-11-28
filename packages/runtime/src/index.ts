@@ -28,6 +28,7 @@ export {
   ApprovalMode,
   ApprovalModes,
   ConfiguredParticipant,
+  distributionProfile,
   FederationSettings,
   FleetSettings,
   InstallationConfigFile,

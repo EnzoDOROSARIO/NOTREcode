@@ -16,7 +16,7 @@ import {
  * installation and the project. Every channel (agents, MCP, `mao profiles …`, the web palette) calls these.
  */
 
-export const ProfileSource = Schema.Literals(['builtin', 'home', 'project'])
+export const ProfileSource = Schema.Literals(['builtin', 'home', 'project', 'distribution'])
 export type ProfileSource = typeof ProfileSource.Type
 
 /** Where a new or imported profile is stored: the project (committed, shared with collaborators) or the home (personal). */
@@ -60,6 +60,11 @@ export type ProfileRow = typeof ProfileRow.Type
 export const ProfileList = Schema.Struct({
   /** The profile in effect here, and how it was chosen; `null` means the defaults (`minimal`). */
   active: Schema.NullOr(ActiveProfile),
+  /**
+   * The default profile the build ships (the distribution's): the layer beneath the installation, every user profile and
+   * the project. It is not a profile anyone selects, so it is not one of `profiles`.
+   */
+  base: Schema.Struct({ name: Schema.String, file: Schema.String, description: Schema.String }),
   /** Whether a person picked one for this installation or project (`profile.default`, `profile.projects`). */
   chosen: Schema.Boolean,
   profiles: Schema.Array(ProfileRow),

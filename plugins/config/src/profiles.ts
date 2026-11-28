@@ -2,6 +2,7 @@ import {
   ConfigLayers,
   type ConfigStoreShape,
   type ConfigTarget,
+  distributionProfile,
   type JsonObject,
   type ProfileConfig,
   type ResolvedProfile,
@@ -76,6 +77,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
       selectedBy: 'invocation',
       read: (where, each) => ConfigLayers.readProfile({ store, where, project, name: each }).pipe(Effect.mapError(storeFailure)),
       available: available(project).pipe(Effect.mapError(storeFailure)),
+      distributionFile: distributionProfile.file,
     }).pipe(
       Effect.catchTag('UserProfileProblem', problem =>
         Effect.flatMap(available(project), names => Effect.fail(new ProfileUnknown({ name, available: names, message: problem.message, hint: problem.hint }))),
@@ -193,6 +195,13 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
     const chosenForProject = projectOf(input) === null ? undefined : ConfigDocument.getAt(current.installation, ['profile', 'projects', projectOf(input) ?? ''])
     const result: ProfileList = {
       active: current.active,
+      // The bottom of the stack, and not a choice: the default profile the build ships, under the installation, every
+      // profile and the project.
+      base: {
+        name: distributionProfile.document.name,
+        file: distributionProfile.file,
+        description: distributionProfile.document.description ?? '',
+      },
       chosen: ConfigDocument.getAt(current.installation, ['profile', 'default']) !== undefined || chosenForProject !== undefined,
       profiles: rows.flat(),
     }

@@ -10,8 +10,9 @@ import { localParticipant, type Participant } from '@maocode/kernel'
 import { ApprovalMode, approvalModes, ApprovalModes } from '@maocode/runtime-contracts/approvals'
 import { CliFileSettings } from '@maocode/runtime-contracts/cli-settings'
 import { Config, Context, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import distributionFile from '../distribution.json' with { type: 'json' }
 import { type ConfigStoreShape, ConfigStores, type ConfigTarget, type JsonObject } from './config-store.ts'
-import { type ResolvedProfile, UserProfiles } from './user-profiles.ts'
+import { type DistributionProfile, type ResolvedProfile, UserProfiles } from './user-profiles.ts'
 
 export { ApprovalMode, ApprovalModes } from '@maocode/runtime-contracts/approvals'
 
@@ -179,6 +180,17 @@ export const UserProfileFile = Schema.Struct({
   notes: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 export type UserProfileFile = typeof UserProfileFile.Type
+
+/**
+ * The default profile this build ships, from `distribution.json`: a `maocode.profile` document like any other, decoded
+ * with the Schema above. It is the base of the stack — beneath the installation, every user profile and the project —
+ * and it names the built-in set a release loads (`builtins.ts` reads it too). Nobody selects it, so it is not one of
+ * the names `profiles.list` offers.
+ */
+export const distributionProfile: DistributionProfile = {
+  document: Schema.decodeUnknownSync(UserProfileFile)(distributionFile.profile),
+  file: 'packages/runtime/distribution.json',
+}
 
 export const ProfileSelectedBy = Schema.Literals(['invocation', 'installation-project', 'installation', 'project'])
 export type ProfileSelectedBy = typeof ProfileSelectedBy.Type
@@ -623,6 +635,7 @@ const loadProfile = Effect.fn('runtime profile load')(function* (options: {
     available: profileNames({ store: options.store, project: options.project }).pipe(
       Effect.mapError(error => invalidConfig({ file: error.location, problem: error.message, hint: error.hint })),
     ),
+    distributionFile: distributionProfile.file,
     ...(options.strict === undefined ? {} : { strict: options.strict }),
   }).pipe(
     Effect.catchTag('UserProfileProblem', problem =>
@@ -705,7 +718,7 @@ const loadConfigLayers = Effect.fn('runtime config load')(function* (
     ...mergeConfig({
       home: paths.home,
       project: includeProject ? paths.project : null,
-      installation: profile === null ? installation.value : UserProfiles.overlay({ installation: installation.value, profile }),
+      installation: UserProfiles.overlay({ installation: installation.value, distribution: distributionProfile, profile }),
       projectFile,
       join: (...segments) => path.join(...segments),
       resolve: (base, target) => path.resolve(base, target),

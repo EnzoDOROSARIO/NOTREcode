@@ -3,6 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Kernel, withInvocation } from '@maocode/kernel'
 import { agent as agentCaller } from '@maocode/kernel-test/invocation'
 import { builtinPlugins, configResolve, ConfigLayers, LiveConfig, local, runtimeInfo, UserProfileFile, UserProfiles } from '@maocode/runtime'
+import type { ResolvedProfile } from '@maocode/runtime'
 import { ConfigProvider, Effect, Fiber, FileSystem, Layer, Option, Path, Schema, type Scope, Schedule, Stream } from 'effect'
 import { withConfigBuiltin } from '../src/builtin.ts'
 import { ConfigStores, makeConfigService, SettingsCatalog } from '../src/index.ts'
@@ -86,6 +87,39 @@ describe('user profiles: layering', () => {
     assert.isNull(UserProfiles.select({ requested: undefined, installation: {}, project: null, projectFile: {} }))
   })
 
+  it('the distribution default profile is the bottom of the stack: installation over it, the profile over both, the project last', () => {
+    const distribution = {
+      document: profile('release', {
+        config: { plugins: { builtin: { backlog: { enabled: true }, pools: { enabled: true } } }, approvals: { mode: 'auto-edit' } },
+      }),
+      file: 'packages/runtime/distribution.json',
+    }
+    const installation = { plugins: { builtin: { backlog: { enabled: false } } } }
+    const selected: ResolvedProfile = {
+      active: { name: 'alex', selectedBy: 'invocation', source: 'home', file: '/p/alex.json', chain: [], builtinIds: [] },
+      config: { plugins: { builtin: { pools: { enabled: false }, drafts: { enabled: true } } } },
+      document: profile('alex'),
+      layers: [
+        { source: 'distribution', file: distribution.file },
+        { source: 'home', file: '/p/alex.json' },
+      ],
+      accounts: [],
+    }
+    const overlaid = UserProfiles.overlay({ installation, distribution, profile: selected })
+    assert.deepStrictEqual(overlaid.plugins?.builtin, {
+      backlog: { enabled: false },
+      pools: { enabled: false },
+      drafts: { enabled: true },
+    })
+    // The distribution's own approval mode applies until something nearer sets one: a profile that sets none inherits it.
+    assert.strictEqual(overlaid.approvals?.mode, 'auto-edit')
+    // No profile selected: the installation still sits over the distribution's defaults, which is what a bare boot runs.
+    assert.deepStrictEqual(UserProfiles.overlay({ installation, distribution, profile: null }).plugins?.builtin, {
+      backlog: { enabled: false },
+      pools: { enabled: true },
+    })
+  })
+
   live('defaults → installation → profile → project → thread, at boot and in config.get provenance', () =>
     Effect.gen(function* () {
       const fixture = yield* setup({
@@ -139,6 +173,31 @@ describe('user profiles: layering', () => {
       assert.strictEqual((yield* tightened.boot()).config.approvals.mode, 'auto-edit')
     }),
   )
+
+  live('the shipped default profile is the base layer of the boot, and profiles.list names it apart from the profiles', () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup({
+        installation: { profile: { default: 'alex' } },
+        homeProfiles: [profile('alex', { config: { plugins: { builtin: { backlog: { enabled: true } } } } })],
+      })
+      const booted = yield* fixture.boot()
+      assert.deepStrictEqual(
+        booted.profile?.layers.map(layer => layer.source),
+        ['distribution', 'home'],
+      )
+      assert.strictEqual(booted.profile?.layers[0]?.file, 'packages/runtime/distribution.json')
+      // The profile overrides the base, and the base's empty entries add no setting of their own.
+      assert.isTrue(booted.config.plugins.builtin['backlog']?.enabled)
+      assert.isUndefined(booted.config.plugins.builtin['mcp'], 'the distribution names its set; it configures nothing')
+      const listed = yield* fixture.profiles.list({})
+      assert.deepStrictEqual([listed.base.name, listed.base.file], ['release', 'packages/runtime/distribution.json'])
+      assert.notInclude(
+        listed.profiles.map(row => row.name),
+        listed.base.name,
+        'the base is not a profile anyone switches to',
+      )
+    }),
+  )
 })
 
 describe('user profiles: file store', () => {
@@ -187,7 +246,7 @@ describe('user profiles: decisions', () => {
       assert.deepStrictEqual(detail.document.accounts, accounts)
       assert.deepStrictEqual(
         detail.layers.map(layer => layer.source),
-        ['project', 'home'],
+        ['distribution', 'project', 'home'],
       )
 
       // Importing one into the project is refused with the same rule, before anything is written.
@@ -307,7 +366,7 @@ describe('user profiles: collaborators', () => {
       const detail = yield* fixture.profiles.get({ name: 'bob' })
       assert.deepStrictEqual(
         detail.layers.map(layer => layer.source),
-        ['project', 'home'],
+        ['distribution', 'project', 'home'],
       )
       assert.strictEqual(detail.document.name, 'bob')
       const listed = (yield* fixture.profiles.list({})).profiles.filter(row => row.name === 'bob')

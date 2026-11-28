@@ -6,7 +6,7 @@ import type { DecisionRing, UsageStore } from '@maocode/observability'
 import { Effect, type FileSystem, type Path, Duration, Option, Redacted, Schema } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import type { SqlClient } from 'effect/sql'
-import { invalidConfig, type MaocodeConfig, participantKinds, RuntimeConfig, SecretRef, UserProfileFile } from './config.ts'
+import { distributionProfile, invalidConfig, type MaocodeConfig, participantKinds, RuntimeConfig, SecretRef } from './config.ts'
 import { resolveSetting } from './config-resolve.ts'
 import type { ConfigStore } from './config-store.ts'
 import type { LiveConfig } from './live-config.ts'
@@ -75,10 +75,6 @@ import { activityBuiltin } from './activity-builtin.ts'
 import { keepAwakeBuiltin } from './keep-awake-builtin.ts'
 import { startersBuiltin } from './starters-builtin.ts'
 import { leftoversBuiltin } from './leftovers-builtin.ts'
-// A distribution is data (plans/work/composition.md): the plugin packages a build ships, and a default profile in the
-// format `mao --profile` reads. This file declares the built-in entries; that profile names the set, and its record's
-// order is the boot order.
-import distribution from '../distribution.json' with { type: 'json' }
 
 /** What every generation's plugin setups may use. A built-in needing another root service adds it here and to the profile. */
 export type RuntimeServices =
@@ -691,14 +687,11 @@ const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
 ]
 
 /**
- * The distribution's default profile, decoded with the profiles Schema itself: a distribution reuses `maocode.profile`
- * instead of inventing a format, so the defaults a build ships and the profile a person writes are one document. Its
- * `plugins.builtin` record names the built-in set, and its key order is the registry's order.
+ * The built-in ids the distribution's default profile names, in order. A distribution is data
+ * (plans/work/composition.md): the plugin packages a build ships, plus a default profile in the format `mao --profile`
+ * reads. This file declares the entries; that profile selects them, and its record's order is the boot order.
  */
-const distributionProfile = Schema.decodeUnknownSync(UserProfileFile)(distribution.profile)
-
-/** The built-in ids the distribution's profile names, in order. */
-const distributedBuiltinIds = Object.keys(distributionProfile.config?.plugins?.builtin ?? {})
+const distributedBuiltinIds = Object.keys(distributionProfile.document.config?.plugins?.builtin ?? {})
 
 /**
  * The registry the distribution's default profile names: every declared entry it lists, in that order. The two disagreeing

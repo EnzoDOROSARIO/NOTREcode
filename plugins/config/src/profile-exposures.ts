@@ -22,6 +22,8 @@ export const profileExposures: ReadonlyArray<Exposure> = [
       lines: [
         { when: '{active.name}', lines: ['active: {active.name} ({active.selectedBy}, {active.source})'] },
         { when: '{active|missing:none}', lines: ['active: minimal (defaults)'] },
+        // The bottom of the stack, under the installation, every profile and the project.
+        'base: {base.name}\t{base.file}\teverything sets over it',
         {
           each: 'profiles',
           lines: [

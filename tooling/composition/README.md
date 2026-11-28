@@ -46,7 +46,11 @@ A distribution is not a new format. It is two things, and the file keeps them se
 
 `packages/runtime/src/builtins.ts` declares the built-in entries and reads that profile: the record's order is the boot
 order, and a manifest whose ids disagree with the declared entries throws at load instead of dropping a built-in silently.
-Turning this profile into the defaults a fresh installation starts from is chunk 3's job, not this chunk's.
+
+The profile is also the defaults every boot starts from (`UserProfiles.overlay`): the distribution's settings first, the
+installation over them, the selected user profile over both, then the project. An entry that sets no field states only
+"shipped, default unchanged", so naming the built-in set this way adds no installation setting. `profiles.list` reports
+it as `base`, apart from the profiles a person can switch to.
 
 Run it on its own:
 

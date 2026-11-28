@@ -46,7 +46,7 @@ const full: UserProfileFile = {
 
 const builtinProfiles: ReadonlyArray<UserProfileFile> = [minimal, full]
 
-/** Where a profile document was found. */
+/** Where a profile document was found: the distribution's default is a layer, never a lookup result. */
 export interface ProfileDocument {
   readonly document: UserProfileFile
   readonly source: 'builtin' | 'home' | 'project'
@@ -56,8 +56,14 @@ export interface ProfileDocument {
 
 /** One document that went into the effective settings: a same-named home profile lays over the project's copy. */
 interface ProfileLayerRef {
-  readonly source: 'builtin' | 'home' | 'project'
+  readonly source: 'builtin' | 'home' | 'project' | 'distribution'
   readonly file: string | null
+}
+
+/** The default profile a build ships (`distribution.json`), and where it lives: the base of every layering. */
+export interface DistributionProfile {
+  readonly document: UserProfileFile
+  readonly file: string
 }
 
 /** A profile with its `extends` chain applied: what the boot overlays on the installation. */
@@ -66,7 +72,7 @@ export interface ResolvedProfile {
   readonly config: ProfileConfig
   /** The profile itself (not its parents): description, packs, layout, theme, accounts, notes. */
   readonly document: UserProfileFile
-  /** Every document whose settings apply, base first (a same-named home profile sits over the project one). */
+  /** Every document whose settings apply, base first: the distribution's default, then a same-named home over the project. */
   readonly layers: ReadonlyArray<ProfileLayerRef>
   /**
    * The accounts the profile declares, from every document in the chain (a nearer document wins on the same name). They
@@ -142,6 +148,11 @@ const resolve = <E, R>(options: {
    * it does not find is reported `missing` instead of failing, since the full load decides.
    */
   readonly strict?: boolean
+  /**
+   * The default profile the build ships (`packages/runtime/distribution.json`), named in `layers`: it is the base of
+   * every resolution, beneath the installation, the user profiles and the project, and nobody selects it.
+   */
+  readonly distributionFile: string
 }) =>
   Effect.gen(function* () {
     const find = (name: string) =>
@@ -201,7 +212,8 @@ const resolve = <E, R>(options: {
         active: { name: options.name, selectedBy: options.selectedBy, source: 'missing', file: null, chain: [], builtinIds: [] },
         config: {},
         document: { format: 'maocode.profile', version: 1, name: options.name },
-        layers: [],
+        // No profile was layered; the distribution's defaults still are, which is what a boot with a stale default runs.
+        layers: [{ source: 'distribution', file: options.distributionFile }],
         accounts: [],
       }
       return missing
@@ -230,7 +242,7 @@ const resolve = <E, R>(options: {
       },
       config,
       document: top.value.document,
-      layers: documents.map(each => ({ source: each.source, file: each.file })),
+      layers: [{ source: 'distribution', file: options.distributionFile }, ...documents.map(each => ({ source: each.source, file: each.file }))],
       accounts: declaredIn(documents),
     }
     return resolved
@@ -246,16 +258,30 @@ const declaredIn = (documents: ReadonlyArray<ProfileDocument>): ReadonlyArray<Pr
 const rank = (mode: ApprovalMode) => (ApprovalModes.isFullAccess(mode) ? approvalModes.indexOf('full-auto') : approvalModes.indexOf(mode))
 
 /**
- * The installation document with the profile laid over it, so `mergeConfig` then applies the project as usual. The
+ * The installation document with the distribution's default profile and the selected profile laid over it, so
+ * `mergeConfig` then applies the project as usual: distribution defaults, installation, user profile, project. The
  * approval mode a person chose a profile for (flag, environment, installation) replaces the installation's; one a
  * repository suggested may only tighten it, like any project setting.
  */
-const overlay = (options: { readonly installation: InstallationConfigFile; readonly profile: ResolvedProfile }): InstallationConfigFile => {
+const overlay = (options: {
+  readonly installation: InstallationConfigFile
+  /** The default profile this build ships: beneath the installation, and beneath whatever profile is selected. */
+  readonly distribution: DistributionProfile
+  readonly profile: ResolvedProfile | null
+}): InstallationConfigFile => {
   const installation = options.installation
-  const merged = layer({ plugins: installation.plugins ?? {} }, options.profile.config)
-  const installationMode = installation.approvals?.mode
-  const profileMode = options.profile.config.approvals?.mode
-  const suggested = options.profile.active.selectedBy === 'project'
+  const distribution = options.distribution.document.config ?? {}
+  // A distribution names its built-in set as the keys of `plugins.builtin`, the only ordered list the profile format
+  // spells; an entry that sets no field therefore means "shipped, default unchanged". Those keys are the registry's
+  // catalog and boot order (`builtins.ts`), not an installation setting: layering them would hand every boot 67 config
+  // ids to validate, including ones the entry point at hand ships no code for.
+  const listed = distribution.plugins?.builtin ?? {}
+  const switched = Object.fromEntries(Object.entries(listed).filter(([, settings]) => Object.keys(settings).length > 0))
+  const defaults = distribution.plugins === undefined ? distribution : { ...distribution, plugins: { ...distribution.plugins, builtin: switched } }
+  const merged = layer(layer(defaults, { plugins: installation.plugins ?? {} }), options.profile?.config ?? {})
+  const installationMode = installation.approvals?.mode ?? defaults.approvals?.mode
+  const profileMode = options.profile?.config.approvals?.mode
+  const suggested = options.profile?.active.selectedBy === 'project'
   const mode = profileMode === undefined || (suggested && rank(profileMode) >= rank(installationMode ?? 'ask')) ? installationMode : profileMode
   const plugins = merged.plugins === undefined ? installation.plugins : { ...installation.plugins, ...merged.plugins }
   return {

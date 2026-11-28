@@ -209,19 +209,26 @@ apart in the file:
    setting, so a built-in keeps its own default and nothing is duplicated. (The profile code already reads that record's
    keys as the built-in ids a profile switches: `ActiveProfile.builtinIds`.)
 
-`packages/runtime/src/builtins.ts` still declares each entry (id, config Schema, lazy loader) and now reads the set and
+`packages/runtime/src/builtins.ts` still declares each entry (id, config Schema, lazy loader) and reads the set and
 their order from that profile: `fromDistribution` maps the declared entries onto it and throws when the two disagree, so
-an edited profile cannot quietly drop a built-in or name one that has no entry. Making this profile the defaults a fresh
-installation starts from — layering it under installation, profile and project — is chunk 3's job; this chunk only makes
-the registry read it.
+an edited profile cannot quietly drop a built-in or name one that has no entry.
+
+Chunk 3 lands the layering itself: `UserProfiles.overlay` applies the distribution's settings first, the installation
+over them, the selected profile over both, and `mergeConfig` then the project — so a profile overrides the base and a
+project overrides the profile, as before, one level lower. An entry with no field states "shipped, default unchanged",
+so naming the built-in set in `plugins.builtin` adds no installation setting (and hands no boot 67 ids to validate).
+`profiles.list` returns it as `base`, beside the profiles: it is a layer, not a choice, so it is not one of the names a
+person switches to. Tests: `plugins/config/test/profiles.test.ts` (the overlay order, a boot's `layers`, the listed
+base) — a `profiles.get` detail now starts at `distribution` then `project` then `home`.
 
 The distribution also models what the runtime registry deliberately is not: the CLI profile appends three more entries
-(`plugin-manager`, the capability built-ins, and `config` last), which belong to their own packages. In chunk 3 those
-become distribution entries rather than static imports.
+(`plugin-manager`, the capability built-ins, and `config` last), which belong to their own packages. Those are still
+static imports: making them distribution entries is the migration chunk (chunk 3 of the plan), not this one.
 
 ### Gate
 
 `tooling/composition/test/boundary.test.ts` (5 tests) is the guard: the real tree, the classification fixtures, and the
-distribution the allowlist names (its default profile against the registry, its package list against the workspace). `packages/runtime/test/builtins.test.ts` is red on `main@origin` before this chunk — it
-expects 41 built-in ids and the registry resolves 42 (`tui` is enabled by default) — so the registry change was validated
-by comparing the resolved id list with the pristine one instead: 67 declared, same order, same 42 enabled.
+distribution the allowlist names (its default profile against the registry, its package list against the workspace). It was red on `main@origin` before this work — it expected 41 built-in ids and the registry resolves 42, `tui` being
+enabled by default (added by `582fc4b0`) — so the registry change was first validated by comparing the resolved id list
+with the pristine one (67 declared, same order, same 42 enabled), and the stale expectation is corrected in its own
+commit: 10 tests green.
