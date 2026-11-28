@@ -2622,6 +2622,13 @@ const cachedGenerated = Effect.gen(function* () {
   return { paths: manifest.fromSnapshot ? [] : exposedPlan.paths(manifest.operations), current: manifest.fresh, manifest }
 }).pipe(Effect.orElseSucceed(() => ({ paths: [], current: false, manifest: undefined })))
 
+/** What an install recorded about one plugin id, read from the config files: no boot, and nothing at all when no file names it. */
+const installedPluginState = (id: string) =>
+  Effect.gen(function* () {
+    const { exposedManifest } = yield* Effect.promise(() => import('./exposed/manifest.ts'))
+    return yield* exposedManifest.pluginState(id)
+  }).pipe(Effect.orElseSucceed(() => 'absent' as const))
+
 /**
  * A bare `mao` that names no command starts a thread with the word as its prompt; a typo must not cost a runtime boot.
  * The refusal is a usage failure (exit 2), its hint names the command that was meant and how to send the word as a prompt.
@@ -2669,6 +2676,19 @@ const refuseMistypedCommand = <Known extends GeneratedCommandsKnown, R>(options:
     // because the table lists the operations a command calls, not every subcommand a group builds.
     const [word = ''] = words
     if (!generated.current || !asksForACommand || handWrittenRoots.has(word)) return generated
+    // A word the installation's config names as a plugin is a command the person expected: say which plugin and how to
+    // get it back, instead of the generic line about plugins a first-run reader has no plugin in yet.
+    const plugin = yield* installedPluginState(word)
+    if (plugin !== 'absent')
+      return yield* Effect.fail(
+        cliErrors.failure(
+          plugin === 'disabled' ? `the ${word} plugin is disabled, so mao ${word} is not a command` : `the ${word} plugin is installed, but its commands are not loaded`,
+          plugin === 'disabled'
+            ? `Enable it: mao plugins enable ${word}. If it will not load, mao plugins history says what its file did, and mao plugins update ${word} reinstalls it.`
+            : `mao plugins history says what its file did; fix that file, or reinstall it with mao plugins update ${word}.`,
+          'unknown_command',
+        ),
+      )
     const asPrompt = `${words.join(' ')}`
     return yield* Effect.fail(
       cliErrors.failure(

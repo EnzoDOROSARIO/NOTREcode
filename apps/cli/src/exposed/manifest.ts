@@ -147,6 +147,62 @@ const read = (file: string) =>
 const PluginKinds = Schema.Array(Schema.Struct({ id: Schema.String, kind: Schema.Literals(['builtin', 'installed', 'hot']) }))
 type Origin = { readonly plugin: string; readonly kind: 'builtin' | 'installed' | 'hot' }
 
+/** `plugins.installed.<id>.enabled` and `plugins.lock.json`'s `plugins.<id>`: what an install records, without a boot. */
+const InstalledConfig = Schema.Struct({
+  plugins: Schema.optionalKey(
+    Schema.Struct({
+      installed: Schema.optionalKey(Schema.Record(Schema.String, Schema.Struct({ enabled: Schema.optionalKey(Schema.Boolean) }))),
+    }),
+  ),
+})
+const PluginLock = Schema.Struct({ plugins: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)) })
+
+const readJson = (file: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    return yield* fs.readFileString(file)
+  }).pipe(Effect.option)
+
+/** The two config layers that can install a plugin, project last: a project entry overrides the installation's. */
+const installedConfigs = (where: { readonly home: string; readonly project: string }) =>
+  Effect.gen(function* () {
+    const path = yield* Path.Path
+    const layers = [path.join(where.home, 'config.json'), path.join(where.project, '.maocode', 'config.json')]
+    return yield* Effect.forEach(layers, file =>
+      readJson(file).pipe(
+        Effect.map(text =>
+          Option.isSome(text) ? Schema.decodeUnknownOption(Schema.fromJsonString(InstalledConfig))(text.value) : Option.none<typeof InstalledConfig.Type>(),
+        ),
+      ),
+    )
+  })
+
+/**
+ * What this installation recorded about one plugin id, as the files say it: `disabled` (installed, switched off),
+ * `enabled` (installed and on, so a missing command is a load failure) or `absent`. Read, never booted: a command a
+ * disabled plugin used to add is refused before any runtime exists.
+ */
+const pluginState = (id: string) =>
+  Effect.gen(function* () {
+    const where = yield* locate
+    const path = yield* Path.Path
+    const layers = yield* installedConfigs(where)
+    const lockText = yield* readJson(path.join(where.home, 'plugins.lock.json'))
+    const locked =
+      Option.isSome(lockText) &&
+      Option.match(Schema.decodeUnknownOption(Schema.fromJsonString(PluginLock))(lockText.value), {
+        onNone: () => false,
+        onSome: lock => lock.plugins?.[id] !== undefined,
+      })
+    let state: 'absent' | 'disabled' | 'enabled' = locked ? 'enabled' : 'absent'
+    for (const layer of layers) {
+      if (Option.isNone(layer)) continue
+      const entry = layer.value.plugins?.installed?.[id]
+      if (entry !== undefined) state = entry.enabled === false ? 'disabled' : 'enabled'
+    }
+    return state
+  }).pipe(Effect.orElseSucceed(() => 'absent' as const))
+
 const pluginOf = (contribution: string) => contribution.slice(0, contribution.lastIndexOf('/'))
 
 /**
@@ -372,4 +428,4 @@ const follow = (kernel: KernelShape) =>
     ),
   )
 
-export const exposedManifest = { load, write, refresh, follow, inspect }
+export const exposedManifest = { load, write, refresh, follow, inspect, pluginState }

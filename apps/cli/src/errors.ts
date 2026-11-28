@@ -68,6 +68,19 @@ const codeOfTag = (tag: string | undefined): ErrorCode => {
 }
 
 /**
+ * An operation this generation never registered is usually a plugin that is disabled or whose file did not load, so the
+ * hint names that plugin and the two commands that bring it back: the operation's own group is the plugin id in every
+ * first-party and documented plugin (`hello.greet` → `hello`).
+ */
+const unknownOperationHint = (operationId: string): string => {
+  const at = operationId.indexOf('.')
+  const plugin = at > 0 ? operationId.slice(0, at) : undefined
+  return plugin === undefined
+    ? 'Run `mao ops` to list the operations this installation provides.'
+    : `Enable the plugin that serves ${operationId} (mao plugins enable ${plugin}); if it is on already, mao plugins history says what its file did and mao plugins update ${plugin} reinstalls it. \`mao ops\` lists what this installation provides.`
+}
+
+/**
  * The kernel and transports put the recovery path on the wire error (`hint`); the CLI keeps its own wording only where a
  * `mao` command says it better (unknown operations, input that fails the operation's Schema at the boundary).
  */
@@ -87,7 +100,7 @@ const renderWireError = (error: WireError): CliFailure => {
       return failure(
         `${error.operationId}: ${error.kind} — ${error.message}`,
         error.kind === 'UnknownOperation'
-          ? 'Run `mao ops` to list the operations this installation provides.'
+          ? unknownOperationHint(error.operationId)
           : (error.hint ?? `Check the plugins that provide ${error.operationId} (${error.involved.join(', ') || 'none loaded'}).`),
         error.kind === 'UnknownOperation' ? 'not_found' : 'operation_failed',
       )
