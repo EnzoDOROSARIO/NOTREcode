@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@maocode/kernel'
-import { pluginsHistory, pluginsRevert } from '@maocode/plugin-host'
+import { pluginsForget, pluginsHistory, pluginsRevert } from '@maocode/plugin-host'
 import { definePlugin } from '@maocode/kernel'
 import { CommandSpec } from 'effect/cli'
 import { Effect, Option, Schema, type Scope } from 'effect'
@@ -16,7 +16,12 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
 /** The registry the CLI lists, plus the plugin-host contracts (`plugins.*`), which `mao ops` deliberately does not import. */
 const registeredIds = Effect.scoped(
   Effect.gen(function* () {
-    const pluginHost = definePlugin({ id: 'plugin-host-contracts', version: '0', operations: [pluginsHistory, pluginsRevert], setup: Effect.succeed([]) })
+    const pluginHost = definePlugin({
+      id: 'plugin-host-contracts',
+      version: '0',
+      operations: [pluginsHistory, pluginsRevert, pluginsForget],
+      setup: Effect.succeed([]),
+    })
     const kernel = yield* makeKernel([contractsPlugin, pluginHost])
     return new Set((yield* kernel.operations).map(operation => operation.id))
   }),
