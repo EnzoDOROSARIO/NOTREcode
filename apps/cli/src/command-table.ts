@@ -814,14 +814,6 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     remote: { via: 'remote' },
   },
   {
-    path: 'pair',
-    summary:
-      'Print a single-use pairing link (the `link` pairing method) and its QR code; --scope picks the device grant, --expires its lifetime, --approve its run approvals, --confirm holds it until you compare the code both screens show.',
-    target: ops('pairing.offer'),
-    json: 'PairingOffer {id, method, expiresAt, present: [{kind, value}], reach}',
-    remote: { via: 'remote' },
-  },
-  {
     path: 'join',
     summary:
       'Join a pairing someone started elsewhere: pass the `mao-door-1:` code `mao get-help --method code` printed (the owner decides) or a `mao pair` link, and compare the code with their screen.',
@@ -876,42 +868,6 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     target: { kind: 'local', action: 'assist mcp' },
     json: 'MCP over stdin/stdout',
     repl: false,
-  },
-  {
-    path: 'devices list',
-    summary:
-      'Devices paired through the relay, newest first, with their exposure, expiry, approval grant, match code while they wait for you and last use; --all adds revoked ones.',
-    target: ops('devices.list'),
-    json: '{devices: Device[] {id, did, name, expose, expiresAt, approve, confirmedAt, sas, createdAt, lastSeenAt, revokedAt}}',
-    remote: { via: 'remote' },
-  },
-  {
-    path: 'devices confirm',
-    summary: 'Confirm the 8-character match code both screens showed, so a device paired with `--confirm` starts reaching this installation.',
-    target: ops('devices.confirm'),
-    json: 'Device',
-    remote: { via: 'remote' },
-  },
-  {
-    path: 'devices revoke',
-    summary: 'Revoke a paired device: its open relay sessions close and its key and token are refused.',
-    target: ops('devices.revoke'),
-    json: 'Device',
-    remote: { via: 'remote' },
-  },
-  {
-    path: 'devices self',
-    summary: 'The paired device this command runs as (through the relay); --revoke cuts it off.',
-    target: ops('devices.self'),
-    json: 'Device',
-    remote: { via: 'remote' },
-  },
-  {
-    path: 'relay status',
-    summary: 'The relay URL, rendezvous id, installation did, paired devices and open pairing links.',
-    target: ops('relay.status'),
-    json: 'RelayStatus {relay, rendezvous, installation, connection, sessions, devices, pendingPairings}',
-    remote: { via: 'remote' },
   },
   {
     path: 'guide',

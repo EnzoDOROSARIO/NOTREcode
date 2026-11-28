@@ -1110,54 +1110,6 @@ const processes = (generated: Generated) =>
     ]),
   )
 
-const pair = Command.make(
-  'pair',
-  {
-    scope: Flag.String('scope').pipe(
-      Flag.optional,
-      Flag.withDescription(
-        'Device grant as presets: view (reads), drive (@default), ui (+ agents), admin; or comma-separated operation ids (shell.run, fs.read). Default @default.',
-      ),
-    ),
-    expose: Flag.String('expose').pipe(
-      Flag.optional,
-      Flag.withDescription('Comma-separated exposure for the device: @default, @admin, or operation ids. @admin only when listed. Replaced by --scope.'),
-    ),
-    expires: Flag.String('expires').pipe(
-      Flag.optional,
-      Flag.withDescription(
-        'How long the paired device keeps access (60s–365d): 30m, 2h, 7d, 1d12h, or seconds. Omitted: no expiry until `mao devices revoke`.',
-      ),
-    ),
-    approve: Flag.Boolean('approve').pipe(
-      Flag.withDefault(false),
-      Flag.withDescription(
-        'Owner-granted: let this device approve and reject runs. Without it a device can start runs but a person on this installation answers their parked approvals.',
-      ),
-    ),
-    confirm: Flag.Boolean('confirm').pipe(
-      Flag.withDefault(false),
-      Flag.withDescription('Hold the device until you compare the 8-character code both screens show and run `mao devices confirm <id> --code XXXX-XXXX`.'),
-    ),
-    ttl: Flag.Int('ttl').pipe(Flag.withDefault(600), Flag.withDescription('Seconds the single-use pairing link stays valid (30–86400).')),
-    ...remoteFlags,
-  },
-  config =>
-    run(
-      () => import('./commands/relay.ts'),
-      module =>
-        module.relay.pair({
-          expose: Option.getOrUndefined(Option.map(config.expose, commaList)),
-          ttlSeconds: config.ttl,
-          scope: Option.getOrUndefined(config.scope),
-          expires: Option.getOrUndefined(config.expires),
-          approve: config.approve,
-          confirm: config.confirm,
-          target: targetOf(config),
-        }),
-    ),
-).pipe(described('pair'))
-
 const joinCommand = () =>
   Command.make(
     'join',
@@ -1297,76 +1249,6 @@ const assistCommand = () =>
             module => module.assist.mcp({ session: config.session }),
           ),
       ).pipe(described('assist mcp')),
-    ]),
-  )
-
-const devices = (generated: Generated) =>
-  Command.make('devices').pipe(
-    described('devices'),
-    generatedCommands.withGenerated(generated, 'devices', [
-      Command.make(
-        'list',
-        { all: Flag.Boolean('all').pipe(Flag.withDefault(false), Flag.withDescription('Include revoked devices.')), ...remoteFlags },
-        config =>
-          run(
-            () => import('./commands/relay.ts'),
-            module => module.relay.list({ all: config.all, target: targetOf(config) }),
-          ),
-      ).pipe(described('devices list')),
-      Command.make(
-        'revoke',
-        {
-          id: Argument.String('id').pipe(Argument.withDescription('Device id from `mao devices list`.')),
-          yes: Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Revoke without asking (scripts).')),
-          ...remoteFlags,
-        },
-        config =>
-          run(
-            () => import('./commands/relay.ts'),
-            module => module.relay.revoke({ id: config.id, yes: config.yes, target: targetOf(config) }),
-          ),
-      ).pipe(described('devices revoke')),
-      Command.make(
-        'confirm',
-        {
-          id: Argument.String('id').pipe(Argument.withDescription('Device id from `mao devices list`.')),
-          code: Flag.String('code').pipe(
-            Flag.withDescription('The 8-character match code both screens showed (`XXXX-XXXX`); its dash, spaces and case do not matter.'),
-          ),
-          ...remoteFlags,
-        },
-        config =>
-          run(
-            () => import('./commands/relay.ts'),
-            module => module.relay.confirmDevice({ id: config.id, code: config.code, target: targetOf(config) }),
-          ),
-      ).pipe(described('devices confirm')),
-      Command.make(
-        'self',
-        {
-          revoke: Flag.Boolean('revoke').pipe(Flag.withDefault(false), Flag.withDescription('Revoke the device this command runs as.')),
-          yes: Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Revoke without asking (scripts).')),
-          ...remoteFlags,
-        },
-        config =>
-          run(
-            () => import('./commands/relay.ts'),
-            module => module.relay.self({ revoke: config.revoke, yes: config.yes, target: targetOf(config) }),
-          ),
-      ).pipe(described('devices self')),
-    ]),
-  )
-
-const relay = (generated: Generated) =>
-  Command.make('relay').pipe(
-    described('relay'),
-    generatedCommands.withGenerated(generated, 'relay', [
-      Command.make('status', { ...remoteFlags }, config =>
-        run(
-          () => import('./commands/relay.ts'),
-          module => module.relay.status({ target: targetOf(config) }),
-        ),
-      ).pipe(described('relay status')),
     ]),
   )
 
@@ -2186,12 +2068,9 @@ const builders = [
   ['federation', (generated: Generated) => federation(generated)],
   ['share', (generated: Generated) => generatedCommands.attach(generated, share)],
   ['accept', (generated: Generated) => generatedCommands.attach(generated, accept)],
-  ['pair', (generated: Generated) => generatedCommands.attach(generated, pair)],
   ['join', () => joinCommand()],
-  ['devices', (generated: Generated) => devices(generated)],
   ['assist', () => assistCommand()],
   ['get-help', () => getHelpCommand()],
-  ['relay', (generated: Generated) => relay(generated)],
   ['identity', (generated: Generated) => generatedCommands.attach(generated, identity)],
   ['lkg', (generated: Generated) => lkg(generated)],
   ['upgrade', () => upgrade],

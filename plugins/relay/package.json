@@ -14,10 +14,12 @@
     "./channel": "./src/channel.ts",
     "./config": "./src/config.ts",
     "./peer": "./src/peer.ts",
-    "./pair-options": "./src/pair-options.ts"
+    "./pair-options": "./src/pair-options.ts",
+    "./cli/relay": "./src/cli/relay.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
+    "@maocode/cli-plugin": "workspace:*",
     "@maocode/federation": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
@@ -34,5 +36,108 @@
     "@maocode/runs": "workspace:*",
     "@maocode/threads": "workspace:*",
     "jsqr": "1.4.0"
+  },
+  "maocode": {
+    "id": "relay",
+    "cli": [
+      {
+        "path": [
+          "pair"
+        ],
+        "summary": "Print a single-use pairing link (the `link` pairing method) and its QR code; --scope picks the device grant, --expires its lifetime, --approve its run approvals, --confirm holds it until you compare the code both screens show.",
+        "module": "./cli/relay",
+        "export": "pair",
+        "operations": [
+          "pairing.offer"
+        ],
+        "capabilities": [],
+        "json": "PairingOffer {id, method, expiresAt, present: [{kind, value}], reach}"
+      },
+      {
+        "path": [
+          "devices",
+          "list"
+        ],
+        "summary": "Devices paired through the relay, newest first, with their exposure, expiry, approval grant, match code while they wait for you and last use; --all adds revoked ones.",
+        "module": "./cli/relay",
+        "export": "listDevices",
+        "operations": [
+          "devices.list"
+        ],
+        "capabilities": [],
+        "json": "{devices: Device[] {id, did, name, expose, expiresAt, approve, confirmedAt, sas, createdAt, lastSeenAt, revokedAt}}",
+        "replaces": [
+          "devices.list"
+        ]
+      },
+      {
+        "path": [
+          "devices",
+          "confirm"
+        ],
+        "summary": "Confirm the 8-character match code both screens showed, so a device paired with `--confirm` starts reaching this installation.",
+        "module": "./cli/relay",
+        "export": "confirmDeviceCommand",
+        "operations": [
+          "devices.confirm"
+        ],
+        "capabilities": [],
+        "json": "Device",
+        "replaces": [
+          "devices.confirm"
+        ]
+      },
+      {
+        "path": [
+          "devices",
+          "revoke"
+        ],
+        "summary": "Revoke a paired device: its open relay sessions close and its key and token are refused.",
+        "module": "./cli/relay",
+        "export": "revokeDevice",
+        "operations": [
+          "devices.revoke"
+        ],
+        "capabilities": [],
+        "json": "Device",
+        "replaces": [
+          "devices.revoke"
+        ]
+      },
+      {
+        "path": [
+          "devices",
+          "self"
+        ],
+        "summary": "The paired device this command runs as (through the relay); --revoke cuts it off.",
+        "module": "./cli/relay",
+        "export": "selfDevice",
+        "operations": [
+          "devices.self"
+        ],
+        "capabilities": [],
+        "json": "Device",
+        "replaces": [
+          "devices.self"
+        ]
+      },
+      {
+        "path": [
+          "relay",
+          "status"
+        ],
+        "summary": "The relay URL, rendezvous id, installation did, paired devices and open pairing links.",
+        "module": "./cli/relay",
+        "export": "relayStatusCommand",
+        "operations": [
+          "relay.status"
+        ],
+        "capabilities": [],
+        "json": "RelayStatus {relay, rendezvous, installation, connection, sessions, devices, pendingPairings}",
+        "replaces": [
+          "relay.status"
+        ]
+      }
+    ]
   }
 }
