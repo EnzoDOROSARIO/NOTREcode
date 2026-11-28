@@ -9,13 +9,14 @@ import {
   type LayoutStoreShape,
   type Params,
 } from '@maocode/docklayout'
-import { Effect, Layer } from 'effect'
+import { Effect, Layer, Option } from 'effect'
 import type { IslandEntry } from './effect-ui/islands.ts'
 import { islands } from './effect-ui/islands.ts'
 import { icon } from './icons.ts'
 import { applyThreadUrl, threadUrlPatch } from './layout-url.ts'
 import { KernelClient } from './kernel-client.ts'
 import { PageUrl } from './ui/url.ts'
+import { viewer } from './viewer.ts'
 
 /**
  * The shell's layout (`@maocode/docklayout`): the main area is a layout of panels instead of one fixed column. The
@@ -165,10 +166,19 @@ const withThreadUrl = (kernel: LayoutStoreShape): LayoutStoreShape => ({
 export const layoutStoreLayer = Layer.effect(
   LayoutStore,
   KernelClient.use(client =>
-    Effect.sync(() =>
-      LayoutStore.of(
-        withThreadUrl(withBrowserFallback(kernelStore({ device: deviceId(globalThis.localStorage), invoke: client.invoke }), globalThis.localStorage)),
-      ),
-    ),
+    Effect.sync(() => {
+      const storage = globalThis.localStorage
+      // A guest's layout is this browser's: `@guest` has no `docklayout.set` (an invitation guest reads the installation,
+      // it never writes it), so the server would refuse every save and the page would repeat a "not saved" notice. It
+      // lives under the guest's own participant, so two people in one browser profile keep their own arrangement.
+      const store = Option.match(viewer.participant, {
+        onNone: () => withBrowserFallback(kernelStore({ device: deviceId(storage), invoke: client.invoke }), storage),
+        onSome: participant =>
+          participant.startsWith('guest:')
+            ? browserStore({ key: `${legacyKey}.${participant}`, storage })
+            : withBrowserFallback(kernelStore({ device: deviceId(storage), invoke: client.invoke }), storage),
+      })
+      return LayoutStore.of(withThreadUrl(store))
+    }),
   ),
 )
