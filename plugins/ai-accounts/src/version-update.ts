@@ -3,6 +3,7 @@ import { Clock, Config, Effect, FileSystem, Option, Path, PlatformError, Semapho
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import type { VersionRow } from './version-contract.ts'
 import { harnessAdapters, type HarnessInventory, type Provider } from './version-inventory.ts'
+import type { UpdatePlans } from './update-plans.ts'
 import { boundedText } from './version-registry.ts'
 import {
   type HarnessUpdateOutcome,
@@ -77,9 +78,9 @@ const manualHint = (row: VersionRow, pkg: string | undefined) => {
     case 'binary':
       return 'Run the official installer for this CLI again (it lives in its standalone layout), then re-read: maocode does not download standalone builds.'
     case 'npm':
-      return pkg === undefined
-        ? 'Update it the way it was installed, then re-read.'
-        : `The running copy is not the ${pkg} package (its path does not cross that package): reinstall it with \`npm install --global ${pkg}@<version>\` when that is the install a person wants, or update it the way it was installed.${targetStep}`
+      if (pkg !== undefined && row.latestCompatibility !== 'same-registry-package')
+        return `The running copy is not the ${pkg} package (its path does not cross that package): reinstall it with \`npm install --global ${pkg}@<version>\` when that is the install a person wants, or update it the way it was installed.${targetStep}`
+      return `No target version is known yet, and maocode only runs the npm package a CLI belongs to.${targetStep} Pass \`--version <version>\` to choose one.`
     default:
       return `Update it the way it was installed: \`mao harness versions --json\` shows the owner evidence.${targetStep}`
   }
@@ -93,7 +94,7 @@ const npmManager = (row: VersionRow) =>
  * What an update of one row would do. Every branch states its evidence: a row is `ready` only when maocode has the
  * manager, the package name and the physical prefix, and anything less is `manual` with the step a person runs instead.
  */
-const decide = (input: { readonly row: VersionRow; readonly version: string | undefined; readonly npm: Option.Option<string> }): HarnessUpdateTarget => {
+const decide = (input: { readonly row: VersionRow; readonly targetVersion: string | undefined; readonly npm: Option.Option<string> }): HarnessUpdateTarget => {
   const row = input.row
   const identity = {
     provider: row.provider,
@@ -110,7 +111,7 @@ const decide = (input: { readonly row: VersionRow; readonly version: string | un
   const untouched = { argv: [], effects: 'None: maocode changed nothing on this machine.', rollback: 'None needed: nothing changed.' }
   if (row.installedState !== 'installed') return seal({ ...identity, ...untouched, state: 'missing', hint: row.hint })
   const pkg = npmPackageOf(row.provider)
-  const targetVersion = input.version ?? (row.latestCompatibility === 'same-registry-package' ? row.latest : undefined)
+  const targetVersion = input.targetVersion ?? (row.latestCompatibility === 'same-registry-package' ? row.latest : undefined)
   if (targetVersion === undefined) return seal({ ...identity, ...untouched, state: 'manual', hint: manualHint(row, pkg) })
   const rollback =
     pkg === undefined || row.version === undefined
@@ -158,6 +159,8 @@ const managerEnv = Effect.gen(function* () {
 
 export interface VersionUpdateDeps {
   readonly inventory: HarnessInventory
+  /** Where an approved plan is kept between the preview and the update, which are separate processes. */
+  readonly plans: UpdatePlans
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
   readonly fs: FileSystem.FileSystem
   readonly path: Path.Path
@@ -185,17 +188,12 @@ export const makeVersionUpdate = (deps: VersionUpdateDeps) => {
     locks.set(key, created)
     return created
   }
-  /** Approved plans live in this process only: a restart asks for a new preview, which is the point. */
-  const plans = new Map<string, { readonly plan: HarnessUpdatePlan; readonly version: string | undefined }>()
-  const remember = (plan: HarnessUpdatePlan, version: string | undefined) => {
-    for (const [id, entry] of plans) if (entry.plan.expiresAt <= plan.createdAt) plans.delete(id)
-    while (plans.size >= 8) {
-      const oldest = plans.keys().next()
-      if (oldest.done === true) break
-      plans.delete(oldest.value)
-    }
-    plans.set(plan.planId, { plan, version })
-  }
+  /**
+   * An approved plan outlives the process that printed it: `mao harness plan` and `mao harness update` are two runs of
+   * `mao`, and an approval that only lived in memory would make the update unusable from the CLI. It expires, and its
+   * targets are re-resolved before any side effect anyway.
+   */
+  const remember = (plan: HarnessUpdatePlan, targetVersion: string | undefined) => deps.plans.keep({ plan, targetVersion: targetVersion ?? null })
 
   const isExecutable = (candidate: string) =>
     deps.fs.stat(candidate).pipe(
@@ -225,7 +223,7 @@ export const makeVersionUpdate = (deps: VersionUpdateDeps) => {
 
   const plan = Effect.fn('harness update plan')(function* (input: {
     readonly providers?: ReadonlyArray<Provider> | undefined
-    readonly version?: string | undefined
+    readonly targetVersion?: string | undefined
     readonly refresh?: boolean | undefined
   }): Effect.fn.Return<HarnessUpdatePlan, HarnessUpdateUnavailable, Kernel> {
     // The inventory's own failure keeps its message and hint: previewing an update needs a read that answered.
@@ -234,7 +232,7 @@ export const makeVersionUpdate = (deps: VersionUpdateDeps) => {
       .pipe(Effect.mapError(error => new HarnessUpdateUnavailable({ message: error.message, hint: error.hint })))
     const selected = input.providers === undefined ? rows : rows.filter(row => input.providers?.includes(row.provider) === true)
     const npm = yield* findOnPath('npm')
-    const targets = selected.map(row => decide({ row, version: input.version, npm }))
+    const targets = selected.map(row => decide({ row, targetVersion: input.targetVersion, npm }))
     const createdAt = yield* Clock.currentTimeMillis
     const summary = {
       ready: targets.filter(target => target.state === 'ready').length,
@@ -249,7 +247,7 @@ export const makeVersionUpdate = (deps: VersionUpdateDeps) => {
       targets,
       summary,
     }
-    remember(approved, input.version)
+    yield* remember(approved, input.targetVersion)
     return approved
   })
 
@@ -309,7 +307,7 @@ export const makeVersionUpdate = (deps: VersionUpdateDeps) => {
   })
 
   /** One target, under its install's lock: re-resolve, re-check the approval, write, then prove the version. */
-  const executeOne = (input: { readonly target: HarnessUpdateTarget; readonly version: string | undefined }) =>
+  const executeOne = (input: { readonly target: HarnessUpdateTarget; readonly targetVersion: string | undefined }) =>
     lockFor(input.target.lockKey ?? `provider:${input.target.provider}`).withPermit(
       // The installer's own run is not interruptible: an interrupted npm leaves a half-written package where a killed
       // `--version` probe is harmless. Cancellation lands between targets instead, so nothing claims a partial success.
@@ -328,7 +326,7 @@ export const makeVersionUpdate = (deps: VersionUpdateDeps) => {
           const fresh = firstRead.success.find(row => row.provider === target.provider)
           if (fresh === undefined) return failed(`The inventory has no ${target.provider} row anymore.`, 'Preview again: `mao harness plan`.')
           const npm = yield* findOnPath('npm')
-          const decision = decide({ row: fresh, version: input.version, npm })
+          const decision = decide({ row: fresh, targetVersion: input.targetVersion, npm })
           if (decision.state === 'current')
             return outcomeOf(target, {
               state: 'already-current',
@@ -426,22 +424,21 @@ export const makeVersionUpdate = (deps: VersionUpdateDeps) => {
     readonly planId: string
     readonly providers?: ReadonlyArray<Provider> | undefined
   }): Effect.fn.Return<HarnessUpdateReport, HarnessUpdateUnavailable | HarnessUpdatePlanStale, Kernel> {
-    const approved = plans.get(input.planId)
-    if (approved === undefined)
+    const stored = yield* deps.plans.get(input.planId)
+    if (Option.isNone(stored))
       return yield* new HarnessUpdatePlanStale({
         planId: input.planId,
-        message: 'No plan with that id is pending in this process: it expired, or maocode restarted since the preview.',
+        message: 'No plan with that id is pending: it expired, or this installation never printed it.',
         hint: 'Run `mao harness plan` again and approve the plan it prints: nothing was changed.',
       })
+    const approved = stored.value
     const now = yield* Clock.currentTimeMillis
-    if (approved.plan.expiresAt <= now) {
-      plans.delete(input.planId)
+    if (approved.plan.expiresAt <= now)
       return yield* new HarnessUpdatePlanStale({
         planId: input.planId,
         message: 'The approved plan expired; nothing was changed.',
         hint: 'Run `mao harness plan` again: a stale approval is not one to act on.',
       })
-    }
     const known = new Set(approved.plan.targets.map(target => target.provider))
     const unknown = (input.providers ?? []).filter(provider => !known.has(provider))
     if (unknown.length > 0)
@@ -486,7 +483,7 @@ export const makeVersionUpdate = (deps: VersionUpdateDeps) => {
       .map((target, index) => {
         const row = reread[index]
         if (row === undefined) return target.provider
-        return decide({ row, version: approved.version, npm }).fingerprint === target.fingerprint ? undefined : target.provider
+        return decide({ row, targetVersion: approved.targetVersion ?? undefined, npm }).fingerprint === target.fingerprint ? undefined : target.provider
       })
       .filter(provider => provider !== undefined)
     if (drifted.length > 0)
@@ -495,7 +492,7 @@ export const makeVersionUpdate = (deps: VersionUpdateDeps) => {
         message: `This machine changed since the preview: ${drifted.join(', ')}. Nothing was updated.`,
         hint: 'Run `mao harness plan` again and approve the plan it prints; an approval covers the copies it named.',
       })
-    const executed = yield* Effect.forEach(active, target => executeOne({ target, version: approved.version }), { concurrency: 1 })
+    const executed = yield* Effect.forEach(active, target => executeOne({ target, targetVersion: approved.targetVersion ?? undefined }), { concurrency: 1 })
     const byProvider = new Map<Provider, HarnessUpdateOutcome>([...busy, ...executed.map(outcome => [outcome.provider, outcome] as const)])
     const outcomes = targets.map(target => {
       const done = byProvider.get(target.provider)

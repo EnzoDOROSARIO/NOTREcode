@@ -41,6 +41,7 @@ import {
 import { Logins } from './detect.ts'
 import { rankBy } from './strategies.ts'
 import { makeStore, migrations } from './store.ts'
+import { makeUpdatePlans, updatePlanMigrations } from './update-plans.ts'
 import { subscriptionRoute } from './subscription-route.ts'
 import { harnessVersions } from './version-contract.ts'
 import { makeVersionInventory } from './version-inventory.ts'
@@ -91,17 +92,18 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
     setup: Effect.gen(function* () {
       const decoded = yield* Schema.decodeUnknownEffect(AiAccountsOptions)(options)
       const inventory = yield* makeVersionInventory(decoded)
+      const sql = yield* SqlClient.SqlClient
+      yield* migrate({ plugin: 'ai-accounts', migrations: [...migrations, ...updatePlanMigrations] })
+      const store = makeStore(sql)
       const update = makeVersionUpdate({
         inventory,
+        plans: makeUpdatePlans(sql),
         spawner: yield* ChildProcessSpawner.ChildProcessSpawner,
         fs: yield* FileSystem.FileSystem,
         path: yield* Path.Path,
         managerTimeoutMs: decoded.managerTimeoutMs ?? 10 * minute,
         planTtlMs: decoded.updatePlanTtlMs ?? 10 * minute,
       })
-      const sql = yield* SqlClient.SqlClient
-      yield* migrate({ plugin: 'ai-accounts', migrations })
-      const store = makeStore(sql)
       // The accounts the active user profile declares: references only, reconciled into this store on first use.
       const profile = Option.getOrUndefined(yield* Effect.serviceOption(RuntimeProfile))
       const settings: AccountsSettings = {

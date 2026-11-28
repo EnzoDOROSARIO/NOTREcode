@@ -7,8 +7,7 @@ import { RegistryVersion } from './version-registry.ts'
  * What a plan decided for one CLI. `ready` is the only state an update may act on; `current` already reports the target,
  * `manual` names the installer this installation does not drive, and `missing` is not installed at all.
  */
-export const UpdateTargetState = Schema.Literals(['ready', 'current', 'manual', 'missing'])
-export type UpdateTargetState = typeof UpdateTargetState.Type
+const UpdateTargetState = Schema.Literals(['ready', 'current', 'manual', 'missing'])
 
 export const HarnessUpdateTarget = Schema.Struct({
   provider: VersionProvider,
@@ -88,7 +87,7 @@ export class HarnessUpdatePlanStale extends Schema.TaggedError<HarnessUpdatePlan
   hint: Schema.String,
 }) {}
 
-export const HarnessUpdateError = Schema.Union([HarnessUpdateUnavailable, HarnessUpdatePlanStale])
+const HarnessUpdateError = Schema.Union([HarnessUpdateUnavailable, HarnessUpdatePlanStale])
 
 const Providers = Schema.Array(VersionProvider)
 
@@ -99,7 +98,7 @@ export const harnessUpdatePlan = defineOperation({
     'Preview updating the local harness CLIs: one row per CLI with the installer that owns it, the exact argv maocode would run, the version it targets and how to undo it. Changes nothing and installs nothing; a Nix- or manually-installed CLI is described, never modified. Pass the printed planId to harness.update.',
   input: Schema.Struct({
     providers: Schema.optionalKey(Providers).annotate({ description: 'Only these CLIs. Default: every CLI the inventory reports, missing ones included.' }),
-    version: Schema.optionalKey(RegistryVersion).annotate({
+    targetVersion: Schema.optionalKey(RegistryVersion).annotate({
       description: "The version to install, when the registry is not the answer (for example a specific prerelease). Default: the registry's latest.",
     }),
     refresh: Schema.optionalKey(Schema.Boolean).annotate({
