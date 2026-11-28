@@ -100,7 +100,11 @@ describe('side chat in the web app', () => {
 
               // Keyboard-only: the question is typed into the panel's own box and sent with Mod+Enter.
               yield* Effect.promise(() => page.locator('#side-chat-input').click())
-              yield* Effect.promise(() => page.keyboard.type('where should I look?'))
+              yield* Effect.promise(() => page.keyboard.type('where should I look?x'))
+              yield* pressKey(page, 'Backspace')
+              yield* pressKey(page, 'Shift+Enter')
+              yield* Effect.promise(() => page.keyboard.type('Next line'))
+              assert.strictEqual(yield* Effect.promise(() => page.locator('#side-chat-input').inputValue()), 'where should I look?\nNext line')
               yield* pressKey(page, `${modKey}+Enter`)
               yield* seeText(page, '#side-chat-transcript li[data-side-message]', answerText)
               yield* session.paths.shoot(page, `side-chat-${viewport.name}-02-answer.png`)
