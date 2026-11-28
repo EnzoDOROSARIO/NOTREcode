@@ -120,15 +120,19 @@ const decodeJson =
       Effect.mapError(error => channelError('handshake', `undecodable handshake message: ${error.message}`)),
     )
 
-interface Transcript {
+/** What the two sides sign: plain data, and an absent `pairing` simply not there (canonical JSON hashes it so). */
+type Transcript = {
   readonly protocol: string
   readonly rendezvous: string
   readonly mode: PairingMode
   readonly clientKey: string
   readonly clientNonce: string
   readonly hostKey: string
-  readonly pairing: string | undefined
+  readonly pairing?: string
 }
+
+/** A transcript's optional pairing: absent when there is none, so canonical JSON hashes the same bytes on both sides. */
+const pairingOf = (pairing: string | undefined): { readonly pairing?: string } => (pairing === undefined ? {} : { pairing })
 
 /** Who the device proves it is: a signature over the transcript hash, so the proof cannot be replayed into another session. */
 const devicePayload = (transcriptHash: string) => ({ purpose: `${protocolId} device`, transcript: transcriptHash })
@@ -298,7 +302,7 @@ export const startClient = Effect.fn('relay client handshake')(function* (
           clientKey: own.publicKey,
           clientNonce: nonce,
           hostKey: reply.e,
-          pairing: options.pairing?.id,
+          ...pairingOf(options.pairing?.id),
         }
         const identities = yield* KeyIdentities
         const valid = yield* identities.verify({ did: options.installationDid, payload: transcript, signature: reply.sig })
@@ -350,7 +354,7 @@ export const acceptClient = Effect.fn('relay host handshake')(function* (
     clientKey: hello.e,
     clientNonce: hello.n,
     hostKey: own.publicKey,
-    pairing: hello.pairing,
+    ...pairingOf(hello.pairing),
   }
   const shared = yield* sharedSecret(own.pair.privateKey, hello.e)
   const session = yield* deriveSession({ transcript, shared, psk, side: 'host', rekeyEvery: options.rekeyEvery ?? defaultRekeyEvery })
