@@ -4,6 +4,15 @@ import { defineConfig } from 'vitest/config'
 const system = ['poc/interop/test/*.test.ts']
 
 /**
+ * The hook budget of a project whose hooks start a dev server, a browser, a daemon or workerd: the layer a block shares,
+ * the setup a file pays once, the teardown of the file before it. On the two-core runner that teardown is still exiting
+ * Chromium and a dev server when the next block's hook starts, so the 2 s unit budget expires before the hook does
+ * ("Hook timed out in 2000ms", the test skipped before it ran). The tests keep their own, signal-based budgets; only
+ * hooks get this one.
+ */
+const processHookTimeout = 30_000
+
+/**
  * Every unit and system run ends by checking what it left running (tooling/test-leaks/global.ts): a child still naming a
  * test temporary home this run deleted fails the run, naming its pid and the recovery. It reports, never kills.
  */
@@ -57,6 +66,7 @@ export default defineConfig({
         test: {
           ...shared,
           name: 'system',
+          hookTimeout: processHookTimeout,
           globalSetup: [leakTeardown],
           include: [
             ...system,

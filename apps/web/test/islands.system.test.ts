@@ -28,14 +28,6 @@ const phone = (viewport: Viewport) => viewport.width < 768
 
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
 
-/**
- * What each block's `it.layer` hooks get: building the Node services costs milliseconds, but every block here follows a
- * test that spawned a dev server and Chromium, and on a loaded runner that teardown starved the next block's
- * `beforeEach` past the repository's 2000 ms budget ("Hook timed out in 2000ms", the test skipped before it ran). The
- * hooks state their own budget; the tests keep theirs.
- */
-const layerHookBudget = '30 seconds' as const
-
 const jjEnvironment = { JJ_USER: 'Maocode Test', JJ_EMAIL: 'test@maocode.local' }
 
 /** Runs `jj` in a directory; the child inherits PATH so the test uses the installed `jj`. */
@@ -225,7 +217,7 @@ const door = (page: Page) =>
 const activityChips = ['[data-filter-since="2h"]', '[data-filter-level="warn"]', '[data-filter-kind="run"]']
 
 describe('web: plugin islands', () => {
-  it.layer(platform, { excludeTestServices: true, timeout: layerHookBudget })(it => {
+  it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
       'loads Processes only when opened on desktop and phone, and removes its palette row when disabled',
       () =>
@@ -270,7 +262,7 @@ describe('web: plugin islands', () => {
 })
 
 describe('web: registry islands', () => {
-  it.layer(platform, { excludeTestServices: true, timeout: layerHookBudget })(it => {
+  it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
       'draws the Workspaces, Checkpoints, Activity, Processes, Health and Backup panels on real data, with their diffs and confirmations',
       () =>
@@ -430,7 +422,7 @@ describe('web: registry islands', () => {
  * (`main.ts`: `children.islandHost.viewIn(`island:${entry.id}`)`), and opening one after the other changes nothing.
  */
 describe('web: Settings islands', () => {
-  it.layer(platform, { excludeTestServices: true, timeout: layerHookBudget })(it => {
+  it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
       'opens Health and Backup one after the other in Settings, each tab drawing only its own island',
       () =>
@@ -525,7 +517,7 @@ const memoryActions = ['#memory-search', '#memory-text', '[data-memory-form] [da
 const instructionsActions = ['[data-action="reload"]']
 
 describe('web: Skills, Memory and Instructions in Settings', () => {
-  it.layer(platform, { excludeTestServices: true, timeout: layerHookBudget })(it => {
+  it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
       'draws the Skills, Memory and Instructions sections on real data: import a skill, save and search a note, resolve AGENTS.md',
       () =>
