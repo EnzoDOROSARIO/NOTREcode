@@ -1,0 +1,80 @@
+{
+  "title": "Upgrade effect to 4.1.1",
+  "steps": [
+    {
+      "key": "upgrade",
+      "title": "Bump effect and fix what breaks",
+      "do": "Bump effect and its peers, run the suite, fix only what breaks.",
+      "condition": {
+        "_tag": "Checks",
+        "checks": ["typecheck", "test"]
+      },
+      "loop": {
+        "maxRounds": 5
+      },
+      "onFail": {
+        "repair": "Read the receipt and fix the break."
+      }
+    },
+    {
+      "key": "pr",
+      "title": "Open the PR and wait for CI",
+      "run": [
+        {
+          "_tag": "Invoke",
+          "operation": "backlog.push-pr",
+          "input": {
+            "title": "chore: effect 4.1.1"
+          }
+        }
+      ],
+      "condition": {
+        "_tag": "Event",
+        "name": "plan.ci",
+        "where": [
+          {
+            "path": "data.conclusion",
+            "equals": "success"
+          }
+        ],
+        "timeoutHours": 6
+      },
+      "loop": {},
+      "onFail": {
+        "repair": "Read the CI log, fix, push. Do not widen the diff."
+      }
+    },
+    {
+      "key": "land",
+      "title": "Land it",
+      "run": [
+        {
+          "_tag": "Invoke",
+          "operation": "integrations.enqueue",
+          "input": {
+            "threadId": "{{plan.thread}}"
+          }
+        }
+      ],
+      "condition": {
+        "_tag": "Event",
+        "name": "plan.land",
+        "where": [
+          {
+            "path": "data.status",
+            "equals": "landed"
+          }
+        ],
+        "timeoutHours": 2
+      },
+      "loop": {},
+      "after": [
+        {
+          "_tag": "Wake",
+          "threadId": "{{plan.thread}}",
+          "message": "Upgrade landed"
+        }
+      ]
+    }
+  ]
+}

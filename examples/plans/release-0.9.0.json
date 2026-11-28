@@ -1,0 +1,107 @@
+{
+  "title": "Release 0.9.0",
+  "budgetMicros": 4000000,
+  "steps": [
+    {
+      "key": "bump",
+      "title": "Bump the version and write the changelog",
+      "do": "Bump the version and write the changelog from the merged commits.",
+      "condition": {
+        "_tag": "Checks",
+        "checks": ["release.version-lockstep", "release.changelog"]
+      },
+      "loop": {
+        "maxRounds": 4
+      }
+    },
+    {
+      "key": "ci",
+      "title": "Push the release branch and wait for CI",
+      "run": [
+        {
+          "_tag": "Invoke",
+          "operation": "release.push-branch",
+          "input": {
+            "branch": "release/0.9.0"
+          }
+        }
+      ],
+      "condition": {
+        "_tag": "Event",
+        "name": "plan.ci",
+        "where": [
+          {
+            "path": "data.conclusion",
+            "equals": "success"
+          }
+        ],
+        "timeoutHours": 3
+      },
+      "loop": {},
+      "onFail": {
+        "repair": "Read the failing job, fix it, push again."
+      }
+    },
+    {
+      "key": "approve",
+      "title": "Approve the release",
+      "condition": {
+        "_tag": "Approval",
+        "by": ["release-owner"],
+        "note": "CI green on release/0.9.0",
+        "timeoutHours": 48
+      },
+      "loop": {}
+    },
+    {
+      "key": "publish",
+      "title": "Publish and verify the installed version",
+      "run": [
+        {
+          "_tag": "Invoke",
+          "operation": "release.publish",
+          "input": {
+            "tag": "v0.9.0"
+          }
+        }
+      ],
+      "condition": {
+        "_tag": "Checks",
+        "checks": ["release.installed-version"]
+      },
+      "loop": {
+        "maxRounds": 2
+      }
+    },
+    {
+      "key": "watch",
+      "title": "Arm the 24-hour error-rate watch",
+      "run": [
+        {
+          "_tag": "Invoke",
+          "operation": "triggers.create",
+          "input": {
+            "name": "release-watch-0.9.0",
+            "source": {
+              "type": "timer",
+              "config": {
+                "after": "24h"
+              }
+            },
+            "action": {
+              "_tag": "Wake",
+              "threadId": "{{plan.thread}}",
+              "message": "Check error rate after 0.9.0"
+            }
+          }
+        }
+      ],
+      "loop": {},
+      "condition": {
+        "_tag": "Event",
+        "name": "plan.watch-armed",
+        "timeoutHours": 1
+      }
+    }
+  ]
+}

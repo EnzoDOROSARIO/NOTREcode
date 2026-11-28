@@ -1,0 +1,84 @@
+{
+  "title": "Fix duplicate charge, ship it",
+  "steps": [
+    {
+      "key": "fix",
+      "title": "Fix the duplicate charge",
+      "do": "Reproduce the duplicate charge in a test, fix it, keep the test.",
+      "condition": {
+        "_tag": "Checks",
+        "checks": ["typecheck", "lint", "test"]
+      },
+      "loop": {
+        "maxRounds": 6,
+        "stallRounds": 2
+      },
+      "onFail": {
+        "repair": "The receipt is red: read only what it points at and fix that."
+      }
+    },
+    {
+      "key": "review",
+      "title": "Review the diff",
+      "condition": {
+        "_tag": "Approval",
+        "by": ["alex"],
+        "note": "diff + receipt",
+        "timeoutHours": 72
+      },
+      "loop": {}
+    },
+    {
+      "key": "land",
+      "title": "Land it",
+      "run": [
+        {
+          "_tag": "Invoke",
+          "operation": "integrations.enqueue",
+          "input": {
+            "threadId": "{{plan.thread}}"
+          }
+        }
+      ],
+      "condition": {
+        "_tag": "Event",
+        "name": "plan.land",
+        "where": [
+          {
+            "path": "data.status",
+            "equals": "landed"
+          }
+        ],
+        "timeoutHours": 2
+      },
+      "loop": {}
+    },
+    {
+      "key": "prod",
+      "title": "Deploy and verify prod",
+      "run": [
+        {
+          "_tag": "Invoke",
+          "operation": "plans.deploy",
+          "input": {
+            "env": "prod"
+          }
+        }
+      ],
+      "condition": {
+        "_tag": "Checks",
+        "checks": ["deploy.health", "deploy.one-charge-per-order"]
+      },
+      "loop": {
+        "maxRounds": 3
+      },
+      "after": [
+        {
+          "_tag": "Wake",
+          "threadId": "{{plan.thread}}",
+          "message": "prod verified"
+        }
+      ]
+    }
+  ]
+}
