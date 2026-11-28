@@ -92,11 +92,11 @@ describe('reviews.requested notification', () => {
   )
 
   it.effect('the declared offers and the published actions are the same descriptors', () =>
-    Effect.gen(function* () {
+    Effect.sync(() =>
       assert.deepStrictEqual(
         reviewActions.map(action => action.id),
         (reviewRequestedKind.definition.actions ?? []).map(action => action.descriptor.id),
-      )
-    }),
+      ),
+    ),
   )
 })

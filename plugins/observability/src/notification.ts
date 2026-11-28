@@ -3,14 +3,14 @@ import { type NotificationKind, NotificationKinds, type PublishReceipt } from '@
 import { Clock, Effect, Schema } from 'effect'
 
 /** The producer identity a health finding is published under; the center accepts the kind from this owner only. */
-export const observabilityProducer: Participant = { id: 'observability', kind: 'service' }
+const observabilityProducer: Participant = { id: 'observability', kind: 'service' }
 
 /**
  * One background failure that reached its notification threshold. The payload names which health entry, how long its
  * streak is and whether the check measures a condition, so a later report updates the row instead of stacking another.
  * Never the recorded error: the readable text is the notification's own title and body.
  */
-export const healthFindingKind = NotificationKinds.define({
+const healthFindingKind = NotificationKinds.define({
   id: 'health.finding',
   version: 1,
   producer: 'observability',
@@ -29,7 +29,7 @@ export const healthNotificationKinds: ReadonlyArray<{
 }> = [{ kind: healthFindingKind, owner: { ...observabilityProducer, installation: null } }]
 
 /** One entry is one row: a longer streak updates that row, and a recovery starts a new occurrence under the same key. */
-export const healthFindingDedupeKey = (key: string): string => `health.finding:${key}`.slice(0, 400)
+const healthFindingDedupeKey = (key: string): string => `health.finding:${key}`.slice(0, 400)
 
 /** What one health finding says, and the person it belongs to. */
 export interface HealthFinding {

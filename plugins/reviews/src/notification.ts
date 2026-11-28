@@ -4,7 +4,7 @@ import { Clock, Effect, Schema } from 'effect'
 import { reviewsAccept, reviewsReject, reviewsRequestChanges } from './contracts.ts'
 
 /** The producer identity a review request is published under; the center accepts the kind from this owner only. */
-export const reviewsProducer: Participant = { id: 'reviews', kind: 'service' }
+const reviewsProducer: Participant = { id: 'reviews', kind: 'service' }
 
 /**
  * Accept, send back and reject run the review decisions with the review's own id, under whoever clicks: each operation
