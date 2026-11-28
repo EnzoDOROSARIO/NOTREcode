@@ -134,8 +134,10 @@ jobs:
       # The repository is private, so a host with nothing installed cannot download a GitHub Release asset without a
       # token, which is exactly what `mao assist`'s one-liner does. Optional public mirror: the same verified bytes under
       # `cli/<version>/` in an S3-compatible bucket (Cloudflare R2), plus `cli/latest.txt` with the newest version's base
-      # URL. Missing secrets or variable only skip this step with a notice: the GitHub Release stays the source of truth.
-      # README.md#hosting-the-release-binaries lists the bucket, token, secrets and variable to create.
+      # URL and the installer (`deploy/install/install.sh`) as `cli/install.sh` and `cli/<version>/install.sh`, so the
+      # one-liner's URL never moves. Missing secrets or variable only skip this step with a notice: the GitHub Release
+      # stays the source of truth. README.md#hosting-the-release-binaries lists the bucket, token, secrets and variable
+      # to create.
       - name: Mirror the assets to the public release bucket
         env:
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
@@ -159,4 +161,12 @@ jobs:
           printf '%s\n' "${MAO_RELEASE_BASE_URL%/}/${prefix}/" > "$RUNNER_TEMP/latest.txt"
           aws s3 cp "$RUNNER_TEMP/latest.txt" "s3://${R2_BUCKET}/cli/latest.txt" \
             --endpoint-url "${endpoint}" --only-show-errors
-          echo "::notice title=release mirrored::${MAO_RELEASE_BASE_URL%/}/${prefix}/"
+          # The installer is version-independent sh: `cli/install.sh` is the URL the docs print, and the copy beside the
+          # assets keeps a pinned version installable. A parse error fails the release instead of publishing a broken
+          # one-liner.
+          sh -n deploy/install/install.sh
+          for key in "cli/install.sh" "${prefix}/install.sh"; do
+            aws s3 cp "deploy/install/install.sh" "s3://${R2_BUCKET}/${key}" \
+              --endpoint-url "${endpoint}" --only-show-errors
+          done
+          echo "::notice title=release mirrored::${MAO_RELEASE_BASE_URL%/}/${prefix}/ (one-liner: curl -fsSL ${MAO_RELEASE_BASE_URL%/}/cli/install.sh | sh)"
