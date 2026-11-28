@@ -4,6 +4,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Ref, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
+import { version as cliVersion } from '../src/version.ts'
 import { recordOutput } from './harness.ts'
 
 const root = new URL('../../../', import.meta.url)
@@ -86,7 +87,7 @@ describe('mao lkg (built bundle, real processes)', () => {
           assert.strictEqual(first.exitCode, 0, first.stderr)
           const afterFirst = yield* status
           const id1 = afterFirst.current?.id ?? ''
-          assert.match(id1, /^0\.0\.1-[0-9a-f]{12}$/)
+          assert.match(id1, new RegExp(`^${cliVersion}-[0-9a-f]{12}$`, 'u'))
           assert.deepStrictEqual(
             afterFirst.current?.checks.map(check => `${check.name}:${check.ok}`),
             ['boots:true', 'ops:true', 'storage:true', 'serve:true', 'migrations:true'],
@@ -156,7 +157,7 @@ describe('mao lkg (built bundle, real processes)', () => {
             Effect.tap(exec(path.join(bin, 'mao-lkg'), args, { cwd: elsewhere, env: shimEnv }), ran => log(`mao-lkg ${args.join(' ')}`, ran))
           const version = yield* shim('--version')
           assert.strictEqual(version.exitCode, 0, version.stderr)
-          assert.match(version.stdout.trim(), /^mao 0\.0\.1 \(source [0-9a-f]{12}\)$/u, 'the LKG build names its own source commit')
+          assert.match(version.stdout.trim(), new RegExp(`^mao ${cliVersion} \\(source [0-9a-f]{12}\\)$`, 'u'), 'the LKG build names its own source commit')
           const threads = yield* shim('threads', 'list', '--json')
           assert.strictEqual(threads.exitCode, 0, threads.stderr)
           assert.include(threads.stdout, 'kept across builds', 'the LKG uses the same MAOCODE_HOME')

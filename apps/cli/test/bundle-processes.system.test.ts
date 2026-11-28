@@ -3,6 +3,7 @@ import { Host } from '@maocode/host'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { version as cliVersion } from '../src/version.ts'
 
 const root = new URL('../../../', import.meta.url)
 
@@ -71,7 +72,11 @@ describe('the Node bundle copied out of the checkout', () => {
 
           const version = yield* node(['--version'])
           assert.strictEqual(version.exitCode, 0, version.stderr)
-          assert.match(version.stdout, /^mao 0\.0\.1 \(source [0-9a-f]{12}\)\n$/u, 'the build stamp names the commit a bug report needs')
+          assert.match(
+            version.stdout,
+            new RegExp(`^mao ${cliVersion} \\(source [0-9a-f]{12}\\)\\n$`, 'u'),
+            'the build stamp names the commit a bug report needs',
+          )
 
           const empty = yield* node(['ps', '--json'])
           assert.strictEqual(empty.exitCode, 0, empty.stderr)

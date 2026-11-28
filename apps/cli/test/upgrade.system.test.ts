@@ -4,6 +4,7 @@ import { node as nodeSqlite } from '@maocode/storage-sqlite/node'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
+import { version as cliVersion } from '../src/version.ts'
 import { recordOutput, runCliIn } from './harness.ts'
 
 const root = new URL('../../../', import.meta.url)
@@ -78,7 +79,10 @@ describe('mao upgrade (built bundle)', () => {
           // 2. Without --check the build goes through the LKG gate and becomes current.
           const applied = yield* mao('upgrade', '--from', dist)
           assert.isTrue(applied.success, `${applied.output}${applied.failure?.message ?? ''}`)
-          assert.match(applied.stdout, /^promoted 0\.0\.1-[0-9a-f]{12} \(mao 0\.0\.1\) · boots ✓ {2}ops ✓ {2}storage ✓ {2}serve ✓ {2}migrations ✓$/mu)
+          assert.match(
+            applied.stdout,
+            new RegExp(`^promoted ${cliVersion}-[0-9a-f]{12} \\(mao ${cliVersion}\\) · boots ✓ {2}ops ✓ {2}storage ✓ {2}serve ✓ {2}migrations ✓$`, 'mu'),
+          )
           assert.notInclude(applied.stderr, `threads/${last?.id}`, 'the migration is applied again, so it is no longer pending')
 
           // 3. Data from a newer build: the check says the upgrade would refuse, and the upgrade refuses.
@@ -104,7 +108,7 @@ describe('mao upgrade (built bundle)', () => {
               show('mao upgrade --from <tmp>/dist', refused),
             ]
               .join('\n')
-              .replaceAll(/0\.0\.1-[0-9a-f]{12}/gu, '0.0.1-<build>')
+              .replaceAll(new RegExp(`${cliVersion}-[0-9a-f]{12}`, 'gu'), `${cliVersion}-<build>`)
               .replaceAll(/(gating |candidate )[0-9a-f]{12}/gu, '$1<hash>')
               .replaceAll(project.replace(/\/$/u, ''), '<checkout>'),
             replace: [[tmp, '<tmp>']],
