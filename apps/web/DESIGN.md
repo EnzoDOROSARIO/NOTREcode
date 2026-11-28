@@ -187,6 +187,9 @@ states; a view that needs another variant adds it there, not inline.
    (`test/styles.test.ts` fails on one). Press feedback is `:active` and works on touch; controls revealed on hover
    (a tab's close button, "Share as draft") are always shown under `touch` or `phone`.
 6. Installed (PWA): theme color per scheme (`#f4f4f5` / `#0f0f10`, the top surfaces), keycap icon, standalone display.
+7. A panel header wraps on a phone: the drawer button and the title on the first row, the panel's controls on the
+   second. One row could not hold both, so the title truncated to a stub and the model chip collapsed to a sliver
+   (`test/thread-header.system.test.ts` measures both).
 
 ## Adding a rule
 

@@ -97,7 +97,9 @@ const ApproveStyle = ButtonStyles.primarySm
 const RejectStyle = ButtonStyles.secondarySm
 
 const styles = {
-  runControl: css.class({ marginTop: 1.5, _empty: { display: 'none' } }),
+  // A failed run's line is the last thing above the composer: it keeps its own row and its own space under it, so it
+  // cannot read as colliding with the composer's plan-mode bar (QA 2026-11-28 item 4).
+  runControl: css.class({ marginTop: 1.5, marginBottom: 1.5, _empty: { display: 'none' }, phone: { marginBottom: 2 } }),
   approval: css.class({
     display: 'grid',
     gap: 1,

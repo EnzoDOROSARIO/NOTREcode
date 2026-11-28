@@ -131,6 +131,9 @@ const columnBase = {
 
 const styles = {
   panel: css.class({ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }),
+  // A phone cannot hold the drawer button, the title and the panel's controls on one line: the first row is the
+  // button and the title, the second the controls, so neither the title nor the model chip is squeezed to a stub
+  // (QA 2026-11-28 item 4). The controls keep their 44 px targets, and a phone's header is two rows tall.
   header: css.class({
     display: 'flex',
     flex: 'none',
@@ -139,7 +142,7 @@ const styles = {
     minHeight: '44px',
     paddingBlock: 0,
     paddingInline: 2,
-    phone: { minHeight: '52px', paddingInline: 1 },
+    phone: { minHeight: '52px', paddingInline: 1, flexWrap: 'wrap', rowGap: 0.5 },
   }),
   // The tab names the thread on a wide screen; a phone shows one panel and no strip, so the title is drawn there only.
   title: css.class({
@@ -151,9 +154,18 @@ const styles = {
     wide: { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)', whiteSpace: 'nowrap' },
     phone: { minWidth: '96px' },
   }),
-  meta: css.class({ display: 'flex', flex: '1 1 auto', minWidth: 0, alignItems: 'center', justifyContent: 'flex-end', gap: 0.5, phone: { flex: '0 1 auto' } }),
+  // On a phone the controls take the whole second row, so they never compete with the title for width.
+  meta: css.class({
+    display: 'flex',
+    flex: '1 1 auto',
+    minWidth: 0,
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 0.5,
+    phone: { flex: '1 0 100%' },
+  }),
   // On a wide screen the model chip and the context meter lead the row; the panel's actions sit at its end.
-  chips: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0, wide: { marginRight: 'auto' } }),
+  chips: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0, wide: { marginRight: 'auto' }, phone: { marginRight: 'auto' } }),
   runState: css.class({ display: 'inline-flex', flex: 'none', alignItems: 'center', gap: 0.75, color: 'fg-muted', fontSize: 'xs', whiteSpace: 'nowrap' }),
   // A phone header has no room for the words: the dot carries the state, the words stay for screen readers.
   runWords: css.class({ phone: { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)' } }),
