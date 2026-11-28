@@ -1,4 +1,4 @@
-import { Context, Effect, FileSystem, Layer, Option, Path, PubSub, Ref, Schema, Stream } from 'effect'
+import { Context, Deferred, Effect, FileSystem, Layer, Option, Path, PubSub, Ref, Schema, Stream } from 'effect'
 import { ConfigStoreFailure } from './schemas.ts'
 
 export type JsonObject = { readonly [key: string]: Schema.Json }
@@ -31,6 +31,12 @@ export interface ConfigStoreShape {
    * applies on each element.
    */
   readonly changes: Stream.Stream<ConfigTarget>
+  /**
+   * Completes once this store's own watchers can buffer outside edits; `Effect.void` for a store that only reports the
+   * writes made through it. The runtime reads `changes` and then waits for this, so a configuration saved right after
+   * boot cannot land in a window where nothing watches: a missed edit applies at the next restart.
+   */
+  readonly armed: Effect.Effect<void>
   /** The profile names stored in the home (`project: null`) or in a project, sorted. */
   readonly listProfiles: (where: { readonly project: string | null }) => Effect.Effect<ReadonlyArray<string>, ConfigStoreFailure>
   /** Deletes one document; a missing one is not an error. */
@@ -73,6 +79,12 @@ export const watchTargetOf = (options: {
   if (options.exists) return Option.some(options.directory)
   if (options.parent === options.directory) return Option.none()
   return options.parentExists ? Option.some(options.parent) : Option.none()
+}
+
+/** One directory's watcher: the targets its edits map to, and the signal that it can buffer them. */
+interface Watch {
+  readonly changes: Stream.Stream<ConfigTarget>
+  readonly ready: Effect.Effect<void>
 }
 
 export interface FileConfigStoreOptions {
@@ -126,35 +138,39 @@ const makeFileConfigStore = (options: FileConfigStoreOptions) =>
      * to wonder about. A directory with nothing to watch stays unwatched and quiet.
      */
     const watchFiles = (directory: string, targetOf: (fileName: string) => Option.Option<ConfigTarget>) =>
-      Stream.unwrap(
-        Effect.gen(function* () {
-          const exists = yield* Effect.orElseSucceed(fs.exists(directory), () => false)
-          const parent = path.dirname(directory)
-          const name = path.basename(directory)
-          const parentExists = yield* Effect.orElseSucceed(fs.exists(parent), () => false)
-          const target = watchTargetOf({ directory, parent, exists, parentExists })
-          if (Option.isNone(target)) return Stream.empty
-          const watched = target.value
-          return fs.watch(watched).pipe(
-            Stream.flatMap(event => {
-              const changed = path.basename(event.path)
-              if (!exists && changed !== name) return Stream.empty
-              return Option.match(targetOf(changed), { onNone: () => Stream.empty, onSome: target => Stream.make(target) })
-            }),
-            Stream.catchTag('PlatformError', error =>
-              Stream.drain(
-                Stream.fromEffect(
-                  // A directory that is not there yet has nothing to watch, so its absence is not a fault; a watcher
-                  // that leaves a directory which exists costs the live edits the user expects.
-                  error.reason._tag === 'NotFound'
-                    ? Effect.void
-                    : Effect.logWarning(`stopped watching ${watched} for config edits (${error.message}); edits apply at the next \`config.set\` or restart`),
-                ),
+      Effect.gen(function* () {
+        const exists = yield* Effect.orElseSucceed(fs.exists(directory), () => false)
+        const parent = path.dirname(directory)
+        const name = path.basename(directory)
+        const parentExists = yield* Effect.orElseSucceed(fs.exists(parent), () => false)
+        const target = watchTargetOf({ directory, parent, exists, parentExists })
+        if (Option.isNone(target)) return { changes: Stream.empty, ready: Effect.void } satisfies Watch
+        const watched = target.value
+        // A watcher installs on the first pull and reports when it can buffer (`onReady`): reading `changes` is that
+        // pull, so `armed` resolves only once something reads the store, and an edit saved after it is always seen.
+        const installed = yield* Deferred.make<void>()
+        const changes = fs.watch(watched, { onReady: () => Deferred.doneUnsafe(installed, Effect.void) }).pipe(
+          Stream.flatMap(event => {
+            const changed = path.basename(event.path)
+            if (!exists && changed !== name) return Stream.empty
+            return Option.match(targetOf(changed), { onNone: () => Stream.empty, onSome: target => Stream.make(target) })
+          }),
+          Stream.catchTag('PlatformError', error =>
+            Stream.drain(
+              Stream.fromEffect(
+                // A directory that is not there yet has nothing to watch, so its absence is not a fault; a watcher
+                // that leaves a directory which exists costs the live edits the user expects.
+                error.reason._tag === 'NotFound'
+                  ? Effect.void
+                  : Effect.logWarning(`stopped watching ${watched} for config edits (${error.message}); edits apply at the next \`config.set\` or restart`),
               ),
             ),
-          )
-        }),
-      )
+          ),
+          // A watcher that ended is not one to wait for: a failed install arms the store instead of hanging boot.
+          Stream.ensuring(Deferred.succeed(installed, undefined)),
+        )
+        return { changes, ready: Deferred.await(installed) } satisfies Watch
+      })
     const watchConfig = (directory: string, target: ConfigTarget) =>
       watchFiles(directory, fileName => (fileName === 'config.json' ? Option.some(target) : Option.none()))
     /** An editor's save of `<dir>/profiles/<name>.json`, so a hand-edited profile applies without a config write. */
@@ -164,7 +180,8 @@ const makeFileConfigStore = (options: FileConfigStoreOptions) =>
           ? Option.some<ConfigTarget>({ scope: 'profile', name: fileName.slice(0, -'.json'.length), project })
           : Option.none(),
       )
-    const watched =
+    /** The directories outside edits land in: the installation and its profiles, plus the project's when one is watched. */
+    const watches =
       options.watchProject === undefined || options.watchProject === null
         ? [watchConfig(options.home, { scope: 'installation' }), watchProfiles(path.join(options.home, 'profiles'), null)]
         : [
@@ -173,6 +190,7 @@ const makeFileConfigStore = (options: FileConfigStoreOptions) =>
             watchConfig(path.join(options.watchProject, '.maocode'), { scope: 'project', project: options.watchProject }),
             watchProfiles(path.join(options.watchProject, '.maocode', 'profiles'), options.watchProject),
           ]
+    const watched = yield* Effect.all(watches)
     const store: ConfigStoreShape = {
       location,
       read: target =>
@@ -204,7 +222,8 @@ const makeFileConfigStore = (options: FileConfigStoreOptions) =>
           yield* fs.rename(temporary, file)
           yield* PubSub.publish(written, target)
         }).pipe(Effect.mapError(failure(location(target), 'write'))),
-      changes: Stream.mergeAll([Stream.fromPubSub(written), ...watched], { concurrency: 'unbounded' }),
+      changes: Stream.mergeAll([Stream.fromPubSub(written), ...watched.map(watch => watch.changes)], { concurrency: 'unbounded' }),
+      armed: Effect.forEach(watched, watch => watch.ready, { discard: true }),
       listProfiles: where =>
         Effect.gen(function* () {
           const directory = profileDirectory(where.project)
@@ -240,6 +259,7 @@ const makeMemoryConfigStore = (initial: ReadonlyArray<readonly [ConfigTarget, Js
           PubSub.publish(written, target),
         ),
       changes: Stream.fromPubSub(written),
+      armed: Effect.void,
       listProfiles: where =>
         Effect.map(Ref.get(documents), map =>
           [...map.keys()]

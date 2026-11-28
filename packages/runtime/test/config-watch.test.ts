@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Option } from 'effect'
-import { watchTargetOf } from '../src/config-store.ts'
+import { Deferred, Effect, FileSystem, Option, Stream } from 'effect'
+import { ConfigStores, watchTargetOf } from '../src/config-store.ts'
+import { platform, scratch } from './harness.ts'
 
 /**
  * Which directory a config watcher watches, decided without touching the disk. A project without `.maocode` is the
@@ -23,4 +24,33 @@ describe('watchTargetOf', () => {
   it('watches nothing at a filesystem root', () => {
     assert.deepStrictEqual(watchTargetOf({ directory: '/', parent: '/', exists: false, parentExists: true }), Option.none())
   })
+})
+
+/**
+ * The guarantee a boot leans on: a watcher installs on the first pull of `changes`, and `armed` resolves only once it can
+ * buffer. Reading `changes` and then awaiting `armed` therefore reports the very next edit, which is what keeps a
+ * configuration saved right after boot — the edit a person is most likely to make — from landing in the window where
+ * nobody watched and waiting for a restart.
+ */
+describe('a file store arms its watchers', () => {
+  it.effect(
+    'reports an edit saved the moment `armed` resolves, with nothing between them',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        yield* dirs.writeJson(dirs.installationFile, { approvals: { mode: 'auto-edit' } })
+        const store = yield* ConfigStores.file({ home: dirs.home })
+        const seen = yield* Deferred.make<{ readonly scope: string }>()
+        yield* Effect.forkScoped(store.changes.pipe(Stream.runForEach(target => Deferred.succeed(seen, target))))
+        yield* store.armed
+        // An editor's save: it goes through the file system, not the store's own write, so only the watcher can report it.
+        yield* fs.writeFileString(dirs.installationFile, JSON.stringify({ approvals: { mode: 'plan' } }))
+        // The wait is the event itself; a watcher that missed it fails this test on its own timeout, not on a sleep.
+        assert.strictEqual((yield* Deferred.await(seen)).scope, 'installation')
+      }).pipe(Effect.provide(platform)),
+    // Waits on a real file-system event: over 2 s when the full suite saturates the CPU, the same reason the live
+    // configuration test states its own budget.
+    10_000,
+  )
 })

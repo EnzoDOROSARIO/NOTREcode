@@ -781,20 +781,25 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
           )
         const watchConfig = options.watchConfig ?? (profile === 'server' || load === 'watch')
         if (watchConfig && profile !== 'worker')
-          yield* Effect.forkScoped(
-            store.changes.pipe(
-              Stream.filter(target => target.scope !== 'thread'),
-              Stream.debounce('50 millis'),
-              Stream.runForEach(() =>
-                liveConfig.apply().pipe(
-                  Effect.catch(error => Effect.logWarning(`a config edit was not applied: ${error.message}. ${error.hint}`)),
-                  withLocalParticipant({ participant: config.participant, project: config.project }),
+          yield* Effect.gen(function* () {
+            yield* Effect.forkScoped(
+              store.changes.pipe(
+                Stream.filter(target => target.scope !== 'thread'),
+                Stream.debounce('50 millis'),
+                Stream.runForEach(() =>
+                  liveConfig.apply().pipe(
+                    Effect.catch(error => Effect.logWarning(`a config edit was not applied: ${error.message}. ${error.hint}`)),
+                    withLocalParticipant({ participant: config.participant, project: config.project }),
+                  ),
                 ),
               ),
-            ),
-            // Subscribed before boot returns: a write right after boot (a SQLite store never yields) is not missed.
-            { startImmediately: true },
-          )
+              // Subscribed before boot returns: a write right after boot (a SQLite store never yields) is not missed.
+              { startImmediately: true },
+            )
+            // Reading `changes` is what installs the store's watchers: boot ends only once they buffer their events, so
+            // a config saved right after boot (the edit a person is most likely to make) cannot be missed.
+            yield* store.armed
+          })
         // `trust.json` is per home, not per runtime: another process (`mao trust` in a shell, another runtime) may
         // grant or revoke while this one keeps running. `trust.*` reactions only fire in the process that called them,
         // so watch the file and send a changed verdict through the same `applyTrust` path.

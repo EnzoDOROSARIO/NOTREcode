@@ -63,6 +63,8 @@ const makeSqliteConfigStore = Effect.gen(function* () {
         yield* PubSub.publish(written, target)
       }).pipe(Effect.mapError(failure(target, 'write'))),
     changes: Stream.fromPubSub(written),
+    // Another process's row is seen at the next apply, so there is no watcher to wait for.
+    armed: Effect.void,
     listProfiles: where =>
       Effect.gen(function* () {
         const prefix = ConfigStores.profilePrefix(where.project)
