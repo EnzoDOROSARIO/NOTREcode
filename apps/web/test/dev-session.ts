@@ -175,11 +175,40 @@ export const openThreads = (page: Page, viewport: Viewport) =>
 /** The app's controls (Board, Settings, theme): a phone's Menu drawer, a wide screen's rail foot (nothing to open). */
 export const openMenu = (page: Page, viewport: Viewport) => (isPhone(viewport) ? click(page, 'button', 'Menu') : Effect.void)
 
-/** The Settings dialog, from the app's controls. */
+/** True when the Settings dialog is drawn within `timeout`; a late one answers false instead of failing. */
+const settingsWithin = (page: Page, timeout: number) =>
+  Effect.promise(() =>
+    page
+      .getByRole('dialog')
+      .waitFor({ timeout })
+      .then(
+        () => true,
+        () => false,
+      ),
+  )
+
+/**
+ * The Settings dialog, from the app's controls. The strip those controls live in re-renders as the plugin list and the
+ * install prompt arrive (`Board`, `Install`, `Notifications`, `Pair WebMCP` appear and push `Settings` sideways), so a
+ * click meant for `Settings` can land on the control next door and open nothing: click again when the dialog stays
+ * shut, and let the caller's deadline bound the last wait.
+ */
 export const openSettings = (page: Page, viewport: Viewport) =>
   Effect.gen(function* () {
     yield* openMenu(page, viewport)
-    yield* click(page, 'button', 'Settings')
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      // A dialog that opened late covers the control: that click fails, and the wait below reports the dialog instead.
+      const clicked = yield* Effect.promise(() =>
+        page
+          .getByRole('button', { name: 'Settings', exact: true })
+          .click({ timeout: 5_000 })
+          .then(
+            () => true,
+            () => false,
+          ),
+      )
+      if (yield* settingsWithin(page, clicked ? 1_500 : 5_000)) return
+    }
     yield* Effect.promise(() => page.getByRole('dialog').waitFor())
   })
 
