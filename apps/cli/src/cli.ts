@@ -2483,10 +2483,14 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
       args,
       generated: Effect.succeed({ paths: fromSnapshot ? [] : generatedPathsOf(generated), current: true, fromSnapshot }),
     })
+    const words = typedCommandWords(args)
+    const paths = [...handWrittenPaths, ...generatedPathsOf(generated)]
+    const unknownBelowACommand = words !== undefined && words.length > 1 && isKnownCommand([words[0] ?? ''], paths) && !isKnownCommand(words, paths)
+    const runArgs = unknownBelowACommand ? args.filter(arg => arg !== '--help' && arg !== '-h') : args
     const only = rootWord(args, generated)
     // `mao --help` prints the everyday commands and names the groups; `--all` prints the whole tree through the parser
     // below, and a group's own help is that group's. Nothing here boots: the generated plan is the cached manifest.
-    if (helpTiers.request(args) !== undefined) return yield* Effect.flatMap(Output, out => out.line(helpTiers.render({ generated })))
+    if (helpTiers.request(runArgs) !== undefined) return yield* Effect.flatMap(Output, out => out.line(helpTiers.render({ generated })))
     if (args[0] === '__complete') {
       const words = args[1] === '--' ? args.slice(2) : args.slice(1)
       const parsers = yield* contributedTree.parsers(words[0])
@@ -2501,7 +2505,7 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
     // A bare command whose required argument is missing prints its help first (golden rule 11): the reader sees what to
     // pass, then the usage failure. `--help` on the same tree is the one renderer for that help.
     const printHelp = (path: ReadonlyArray<string>) => Command.runWith(command, { version: versionLabel })([...path, '--help']).pipe(Effect.ignore)
-    return yield* Command.runWith(command, { version: versionLabel })(args).pipe(
+    return yield* Command.runWith(command, { version: versionLabel })(runArgs).pipe(
       Effect.catchIf(CliError.isCliError, error => {
         if (error._tag !== 'ShowHelp') return Effect.fail(cliErrors.failure(error.message, 'Run `mao --help`.', 'invalid_value'))
         if (error.errors.length === 0) return Effect.void

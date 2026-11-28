@@ -155,6 +155,52 @@ describe('a typo names what was meant', () => {
     }),
   )
 
+  live('an unknown subcommand answers the same with --help and without it', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      // `agents add` names no verb under `agents`: the line without the flag names the word, its group and the exit code.
+      const without = yield* run(dirs, ['agents', 'add'])
+      const withHelp = yield* run(dirs, ['agents', 'add', '--help'])
+      assert.isAbove(without.exitCode, 0, `mao agents add: ${without.text}`)
+      assert.include(without.failure?.message ?? '', 'add', `mao agents add: ${without.text}`)
+      // `--help` was answered before the parser reported the word, so the group's help printed and the exit code was 0.
+      assert.strictEqual(withHelp.stdout.trim(), '', `mao agents add --help printed help: ${withHelp.text}`)
+      assert.strictEqual(withHelp.exitCode, without.exitCode, `mao agents add --help: ${withHelp.text}`)
+      assert.strictEqual(withHelp.failure?.message, without.failure?.message)
+      assert.strictEqual(withHelp.failure?.hint, without.failure?.hint)
+      // A near-miss keeps the did-you-mean list the parser builds from the group's real subcommands.
+      const nearMiss = yield* run(dirs, ['agents', 'lst'])
+      const nearMissHelp = yield* run(dirs, ['agents', 'lst', '--help'])
+      assert.include(nearMissHelp.text, 'Did you mean', `mao agents lst --help: ${nearMissHelp.text}`)
+      assert.strictEqual(nearMissHelp.failure?.message, nearMiss.failure?.message, `mao agents lst --help: ${nearMissHelp.text}`)
+      assert.strictEqual(nearMissHelp.exitCode, nearMiss.exitCode, `mao agents lst --help: ${nearMissHelp.text}`)
+    }),
+  )
+
+  // A fresh home has no cached manifest, so help reads the shipped snapshot: a generated verb only the snapshot lists
+  // (`threads list`) must still be recognized as a real subcommand and keep its `--help`, or the flag is stripped and
+  // the command runs. A warm home hid this, because the cached table held the verb.
+  live('a generated subcommand of a hand-written group keeps its --help on a fresh home', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const helped = yield* run(dirs, ['threads', 'list', '--help'])
+      assert.strictEqual(helped.exitCode, 0, helped.text)
+      assert.include(helped.stdout, 'USAGE', `mao threads list --help: ${helped.text}`)
+      assert.include(helped.stdout, 'mao threads list', `mao threads list --help: ${helped.text}`)
+      // The regression: the flag was stripped and the command ran, printing its output instead of its help.
+      assert.notInclude(helped.stdout, '"next"', `mao threads list --help ran the command: ${helped.text}`)
+      // A word that really names no subcommand is still judged below the same generated path: `--help` never prints the
+      // group's help for it, and the parser names the word and suggests the verb (no boot, so not the pre-boot guard's
+      // wording, which a run without the flag reaches).
+      const unknown = yield* run(dirs, ['threads', 'lst', '--help'])
+      assert.isAbove(unknown.exitCode, 0, `mao threads lst --help: ${unknown.text}`)
+      assert.include(unknown.text, 'lst', `mao threads lst --help: ${unknown.text}`)
+      assert.include(unknown.text, 'list', `mao threads lst --help: ${unknown.text}`)
+      assert.notInclude(unknown.stdout, 'USAGE', `mao threads lst --help printed help: ${unknown.text}`)
+      assert.strictEqual(helped.stderr.trim(), '', `mao threads list --help warned: ${helped.text}`)
+    }),
+  )
+
   live('an unknown operation names the operation it meant, from ops run and from mao tool', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
