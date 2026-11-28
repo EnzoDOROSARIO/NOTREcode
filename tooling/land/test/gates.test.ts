@@ -39,6 +39,53 @@ describe('gates', () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
+  it.effect('reuses the gate results a moved base does not invalidate', () =>
+    Effect.sync(() => {
+      const declared = Gates.gateList({ regen: true, budgetRange: { base: 'a'.repeat(40), tip: 'b'.repeat(40) } })
+      const previous = declared.map(gate => ({ name: gate.name, ok: true, millis: 1_000, detail: '' }))
+      assert.strictEqual(declared.length, 8)
+      // A move that only touched docs invalidates the one gate that reads docs, and nothing else.
+      const docs = Gates.reusable({ previous, movedPaths: ['docs/architecture/decision.md'], declared })
+      assert.deepStrictEqual(docs.rerun, ['regen'])
+      assert.deepStrictEqual(
+        docs.kept.map(outcome => outcome.name),
+        ['budget-ratchet', 'typecheck', 'lint', 'fmt', 'map', 'features', 'obvious'],
+      )
+      // A move through a code tree invalidates every gate that reads it; the ratchet's six budget files are untouched.
+      const code = Gates.reusable({ previous, movedPaths: ['packages/transport/src/no-node.ts'], declared })
+      assert.deepStrictEqual(code.rerun, ['typecheck', 'lint', 'fmt', 'regen', 'map', 'features', 'obvious'])
+      assert.deepStrictEqual(
+        code.kept.map(outcome => outcome.name),
+        ['budget-ratchet'],
+      )
+      // Reuse is only ever of a result that exists: a gate with no recorded outcome runs again.
+      const missing = Gates.reusable({ previous: previous.filter(outcome => outcome.name !== 'fmt'), movedPaths: ['docs/architecture/decision.md'], declared })
+      assert.include(missing.rerun, 'fmt')
+      assert.notInclude(
+        missing.kept.map(outcome => outcome.name),
+        'fmt',
+      )
+    }),
+  )
+
+  it.effect('matches gate paths on whole segments and reruns a gate that declares none', () =>
+    Effect.sync(() => {
+      const declared = Gates.gateList({ regen: true, budgetRange: { base: 'a'.repeat(40), tip: 'b'.repeat(40) } })
+      // `packages` covers `packages/src/a.ts`, never `packages-other/a.ts`: no globs, and no accidental prefix hits.
+      assert.deepStrictEqual(Gates.selectGates({ changedPaths: ['packages-other/x.ts'], declared }).invalidated, [])
+      assert.deepStrictEqual(
+        Gates.selectGates({ changedPaths: ['packages/transport/src/x.ts'], declared }).invalidated.map(gate => gate.name),
+        ['typecheck', 'lint', 'fmt', 'regen', 'map', 'features', 'obvious'],
+      )
+      // A gate that declares no paths reads the whole tree, so any move invalidates it.
+      const wholeTree = { name: 'whole-tree', command: ['true'], timeout: '1 second', hint: 'nothing to fix' } as const
+      assert.deepStrictEqual(
+        Gates.selectGates({ changedPaths: ['docs/notes.md'], declared: [wholeTree] }).invalidated.map(gate => gate.name),
+        ['whole-tree'],
+      )
+    }),
+  )
+
   it.effect('calls a file that passes alone FLAKY_UNDER_LOAD and keeps one that still fails red', () =>
     Effect.gen(function* () {
       const classified = yield* Gates.classifyReruns({

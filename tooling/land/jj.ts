@@ -738,6 +738,37 @@ const changedPaths = (context: Context, revset: string) =>
       .filter(line => line.length > 0),
   )
 
+/** What a base that moved during the gates did to the stack, and which paths it touched meanwhile. */
+export interface BaseMove {
+  readonly moved: boolean
+  /** The commit `main@origin` names now. */
+  readonly base: string
+  /** The paths the commits that landed meanwhile touched: only they decide which gate results still hold. */
+  readonly changed: ReadonlyArray<string>
+  /** Generated files taken from the new base instead of merged, as `prepareStack` does at the start. */
+  readonly restored: ReadonlyArray<string>
+}
+
+/**
+ * Re-read the base after the gates: fetch again, and when `main@origin` moved, rebase the stack onto the new tip and
+ * take the new base's copy of every generated file it conflicts on — the same rule the start of the land applies, so a
+ * hand-merged generated file can never reach the tip. Nothing is regenerated here: the caller reruns the regeneration
+ * only when the touched paths invalidate it.
+ */
+const refetchBase = (context: Context, input: { readonly tip: string; readonly since: string }) =>
+  Effect.gen(function* () {
+    yield* fetchMain(context)
+    const base = yield* mainAtOrigin(context)
+    if (base === input.since) return { moved: false, base, changed: [], restored: [] } satisfies BaseMove
+    const changed = yield* changedPaths(context, `${input.since}..${base}`)
+    yield* rebaseStack(context, { tip: input.tip })
+    const stack = yield* stackOf(context, input.tip)
+    const restored = yield* restoreGenerated(context, stack)
+    yield* assertNoConflicts(context, input.tip)
+    yield* assertNoDivergence(context, stack)
+    return { moved: true, base, changed, restored } satisfies BaseMove
+  })
+
 interface WorkspaceEntry {
   readonly name: string
   readonly root: string
@@ -886,6 +917,7 @@ export const Land = {
   repositoryRoot,
   sharedJjDirectory,
   changedPaths,
+  refetchBase,
   workspaces,
   forgetWorkspace,
   report,

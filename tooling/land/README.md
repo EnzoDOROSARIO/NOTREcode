@@ -84,12 +84,17 @@ diff and files are unchanged (it skips with a line on stderr outside a jj worksp
    nothing): one commit per change, no separate `chore: regenerate`.
 8. **Gates.** typecheck, lint, fmt:check, docs (or `regen --check` once it exists), `sdk:gen --check` while regen does not,
    `map --check`, `features:check`, `obvious:check`, then the tests. Each is read structurally — a process exit code, or
-   vitest's `--reporter=json` report; never a grep over human output. The test batch is the paths typed on the command
-   line, plus [`alwaysRun`](./gates.ts), plus what `vitest related <changed files>` selects. A file that failed in the
-   batch is rerun alone: it passes alone, it is `FLAKY_UNDER_LOAD` and the land refuses unless `--accept-flaky`; it fails
-   alone, the land is red.
-9. **Push.** `jj bookmark set main -r <tip>`, then `jj git push --bookmark main`, then a fresh `jj git fetch` that must
-   show `main@origin` at the tip with `git ls-remote` agreeing. Any mismatch is `PUSH_MISMATCH` (exit 5) with both ids.
+   vitest's `--reporter=json` report; never a grep over human output. Each gate declares the repo paths it reads
+   ([`paths`](./gates.ts)); a gate that declares none reads the whole tree and is therefore invalidated by any move. The
+   test batch is the paths typed on the command line, plus [`alwaysRun`](./gates.ts), plus what
+   `vitest related <changed files>` selects. A file that failed in the batch is rerun alone: it passes alone, it is
+   `FLAKY_UNDER_LOAD` and the land refuses unless `--accept-flaky`; it fails alone, the land is red.
+9. **Push.** Re-read the base first: `jj git fetch` again, and when `main@origin` moved meanwhile, rebase the stack onto
+   the new tip and restore the generated files it conflicts on — the same rule step 3 applies. Only the gates whose
+   declared paths the intervening commits touched run a second time; the rest keep the result they earned, and the tests
+   are rerun against the union of what the stack and the move touched. Then `jj bookmark set main -r <tip>`, then
+   `jj git push --bookmark main`, then a fresh `jj git fetch` that must show `main@origin` at the tip with `git ls-remote`
+   agreeing. Any mismatch is `PUSH_MISMATCH` (exit 5) with both ids.
 10. **Cleanup.** Only after a verified push: forget the agent workspace and delete its folder, and only when the folder is
     exactly `<repo-parent>/agent-<workspace>`; any doubt leaves it in place with a warning.
 
@@ -100,7 +105,7 @@ diff and files are unchanged (it skips with a line on stderr outside a jj worksp
 | `main.ts`      | the entry: args, lock, pipeline order, the JSON step lines and the summary                                                                                                                        |
 | `jj.ts`        | every jj read and write, each write with its postcondition; the stages (`prepareStack`, `rebaseStack`, `restoreGenerated`, `checkoutTip`, `foldRegeneratedOutput`, `setBookmark`, `verifyPushed`) |
 | `queue.ts`     | the lock and its FIFO queue                                                                                                                                                                       |
-| `gates.ts`     | gate definitions, the process runner, vitest report parsing, flake classification                                                                                                                 |
+| `gates.ts`     | gate definitions with the paths each reads, the process runner, path-based reuse of a finished run, vitest report parsing, flake classification                                                   |
 | `generated.ts` | the generated paths: the list that becomes `tooling/regen/generated.ts` when chunk A lands                                                                                                        |
 
 Tests: `test/land.system.test.ts` runs the pipeline against throwaway colocated jj repos with a local bare Git remote

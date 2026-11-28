@@ -3,6 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Console, Duration, Effect, Exit, Fiber, FileSystem, Path, Stream } from 'effect'
 import { type PlatformError } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { Gates } from '../gates.ts'
 import { Land, StepRefused, trunk } from '../jj.ts'
 import type { Context } from '../jj.ts'
 
@@ -448,6 +449,51 @@ describe('land', () => {
         const refused = yield* Effect.exit(Land.prepareStack(repository.context, 'alpha'))
         assert.isTrue(Exit.isFailure(refused))
         assert.match(String(refused), /Conventional Commit/u)
+      }).pipe(Effect.provide(NodeServices.layer)),
+    timeout,
+  )
+
+  it.live(
+    're-reads main@origin after the gates, rebases onto the moved tip and reuses what the move did not touch',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const repository = yield* scratch()
+        const alpha = yield* agentWorkspace(repository)
+        yield* fs.writeFileString(path.join(alpha, 'src/app.ts'), 'export const app = 2\n')
+        yield* repository.jj(alpha, ['describe', '-m', 'feat: alpha work'])
+        const prepared = yield* Land.prepareStack(repository.context, 'alpha')
+        yield* Land.checkoutTip(repository.context, prepared.tip.changeId)
+        const since = yield* Land.mainAtOrigin(repository.context)
+
+        // Nothing landed while the gates ran: the refresh reads the base again and moves nothing.
+        const still = yield* Land.refetchBase(repository.context, { tip: prepared.tip.changeId, since })
+        assert.isFalse(still.moved)
+        assert.deepStrictEqual(still.changed, [])
+        assert.strictEqual(still.base, since)
+
+        // Someone lands a docs-only commit meanwhile. `moveMain` takes the working copy, so put it back on the tip first.
+        yield* moveMain(repository, 'docs: a note lands first', [{ path: 'docs/notes.md', content: 'note\n' }])
+        yield* Land.checkoutTip(repository.context, prepared.tip.changeId)
+        const moved = yield* Land.refetchBase(repository.context, { tip: prepared.tip.changeId, since })
+        assert.isTrue(moved.moved)
+        assert.deepStrictEqual(moved.changed, ['docs/notes.md'])
+        assert.strictEqual(moved.base, yield* Land.mainAtOrigin(repository.context))
+
+        // The stack sits on the new tip, and so does the empty working copy the regeneration folds through.
+        const parent = (yield* repository.jj(repository.repo, ['log', '-r', `${prepared.tip.changeId}-`, '--no-graph', '-T', 'commit_id'])).trim()
+        assert.strictEqual(parent, moved.base)
+        const tipCommit = yield* Land.commitIdOf(repository.context, prepared.tip.changeId)
+        assert.strictEqual((yield* repository.jj(repository.repo, ['log', '-r', '@-', '--no-graph', '-T', 'commit_id'])).trim(), tipCommit)
+        assert.deepStrictEqual(yield* Land.conflictedCommits(repository.context, `${trunk}..${prepared.tip.changeId}`), [])
+
+        // And the gate runner reruns exactly the one gate that reads docs: the other seven results survive the move.
+        const declared = Gates.gateList({ regen: true, budgetRange: { base: moved.base, tip: tipCommit } })
+        const previous = declared.map(gate => ({ name: gate.name, ok: true, millis: 1_000, detail: '' }))
+        const reuse = Gates.reusable({ previous, movedPaths: moved.changed, declared })
+        assert.deepStrictEqual(reuse.rerun, ['regen'])
+        assert.strictEqual(reuse.kept.length, declared.length - 1)
       }).pipe(Effect.provide(NodeServices.layer)),
     timeout,
   )

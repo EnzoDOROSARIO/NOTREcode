@@ -2,7 +2,7 @@ import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Cause, Clock, Config, Console, Effect, Exit, FileSystem, Option, Path, Schema, Stdio } from 'effect'
 import { type GateOutcome, Gates, GatesFailed } from './gates.ts'
-import { type Commit, type Context, exitCodes, Land, type Prepared, StepRefused, trunkBookmark } from './jj.ts'
+import { type BaseMove, type Commit, type Context, exitCodes, Land, type Prepared, StepRefused, trunk, trunkBookmark } from './jj.ts'
 import { LandLockUnknown, withLock } from './queue.ts'
 import { localHeavyWarning, planSelection } from './selection.ts'
 
@@ -11,6 +11,8 @@ import { localHeavyWarning, planSelection } from './selection.ts'
  * replaces `/tmp/mao-land-one.sh`: one lock, every jj write verified, generated files restored from main@origin and
  * regenerated once at the tip, every gate read structurally, and a push the tool proves with a fresh fetch before it
  * reports success. The system suite stays off this machine unless `--local-heavy` says otherwise.
+ * A base that moves while the gates run is read again before the push, rebased onto, and only the gates whose own paths
+ * the intervening commits touched run a second time.
  */
 
 const usage =
@@ -152,12 +154,17 @@ const summarize = (input: {
   readonly published: boolean
   readonly workspace: string
   readonly millis: number
+  readonly moved?: { readonly base: string; readonly paths: number; readonly reran: ReadonlyArray<string> } | undefined
 }) => {
   const gates = input.outcomes.map(outcome => `${outcome.name}${outcome.ok ? '' : '✗'}`).join(' ')
   const seconds = (input.millis / 1000).toFixed(1)
   const flaky = input.flaky.length === 0 ? '' : ` · FLAKY_UNDER_LOAD accepted: ${input.flaky.join(', ')}`
   const push = input.published ? ' · pushed' : ' · NOT pushed (--no-push)'
-  return `land: ${input.workspace} · ${input.prepared.stack.length} commit(s) at ${input.prepared.tip.changeId} · ${seconds} s · ${gates}${flaky}${push}`
+  const rebased =
+    input.moved === undefined
+      ? ''
+      : ` · ${trunk} moved to ${input.moved.base.slice(0, 12)} (${input.moved.paths} path(s) touched), reran ${input.moved.reran.join(', ')}`
+  return `land: ${input.workspace} · ${input.prepared.stack.length} commit(s) at ${input.prepared.tip.changeId} · ${seconds} s · ${gates}${flaky}${rebased}${push}`
 }
 
 /** After a verified push only: forget the agent workspace, then delete its folder (fail closed on any doubt). */
@@ -194,26 +201,53 @@ const land = (options: Options, context: Context) =>
       value => `${value.stack.length} commit(s), ${value.restored.length} generated file(s) restored`,
     )
     yield* trace('checkout', Land.checkoutTip(context, prepared.tip.changeId), () => `@ on ${prepared.tip.changeId}, empty`)
-    const regenerated = yield* trace('regen', regenerate(context, prepared.tip), changed => `${changed.length} file(s) folded into the tip`)
+    let regenerated = yield* trace('regen', regenerate(context, prepared.tip), changed => `${changed.length} file(s) folded into the tip`)
     const changedFiles = yield* Land.changedPaths(context, `main@origin..${prepared.tip.changeId}`)
     const regen = yield* scriptOf(fs, path, context.cwd, 'regen')
+    const base = yield* Land.mainAtOrigin(context)
     if (options.localHeavy) yield* Console.error(localHeavyWarning)
     const selection = planSelection({ localHeavy: options.localHeavy, workersConfigured: yield* remoteWorkersConfigured(context) })
-    const gates = yield* trace(
-      'gates',
-      Gates.runAll({
-        cwd: context.cwd,
-        env: context.env,
-        files: options.testFiles,
-        changedFiles,
-        acceptFlaky: options.acceptFlaky,
-        selection,
-        budgetRange: { base: yield* Land.mainAtOrigin(context), tip: yield* Land.commitIdOf(context, prepared.tip.changeId) },
-        regen: regen !== undefined,
-      }),
-      value => value.outcomes.map(outcome => `${outcome.name}:${outcome.ok ? 'ok' : 'fail'}`).join(' '),
+    const gateInput = {
+      cwd: context.cwd,
+      env: context.env,
+      files: options.testFiles,
+      changedFiles,
+      acceptFlaky: options.acceptFlaky,
+      selection,
+      budgetRange: { base, tip: yield* Land.commitIdOf(context, prepared.tip.changeId) },
+      regen: regen !== undefined,
+    }
+    const gates = yield* trace('gates', Gates.runAll(gateInput), value =>
+      value.outcomes.map(outcome => `${outcome.name}:${outcome.ok ? 'ok' : 'fail'}`).join(' '),
     )
+    let proved = gates
+    let moved: BaseMove | undefined = undefined
+    let reran: ReadonlyArray<string> = []
     if (options.push) {
+      // The base was read before the gates ran, and a land takes tens of minutes: read it again before pushing anything.
+      moved = yield* trace('base', Land.refetchBase(context, { tip: prepared.tip.changeId, since: base }), value =>
+        value.moved ? `main@origin moved to ${value.base}, ${value.changed.length} path(s) touched` : 'main@origin did not move',
+      )
+      if (moved.moved) {
+        reran = Gates.reusable({ previous: gates.outcomes, movedPaths: moved.changed, declared: Gates.gateList(gateInput) }).rerun
+        if (reran.some(name => name === 'regen' || name === 'docs' || name === 'sdk')) {
+          // A rebase leaves the working copy where the previous fold put it; a regeneration folds through an empty child.
+          if ((yield* Land.changeIdOf(context, '@')) === prepared.tip.changeId) {
+            yield* trace('checkout', Land.checkoutTip(context, prepared.tip.changeId), () => `@ on ${prepared.tip.changeId}, empty`)
+          }
+          regenerated = yield* trace('regen', regenerate(context, prepared.tip), changed => `${changed.length} file(s) folded into the tip`)
+        }
+        proved = yield* trace(
+          'gates',
+          Gates.runAgain({
+            ...gateInput,
+            budgetRange: { base: moved.base, tip: yield* Land.commitIdOf(context, prepared.tip.changeId) },
+            previous: gates.outcomes,
+            movedPaths: moved.changed,
+          }),
+          value => value.outcomes.map(outcome => `${outcome.name}:${outcome.ok ? 'ok' : 'fail'}`).join(' '),
+        )
+      }
       yield* trace('bookmark', Land.setBookmark(context, trunkBookmark, prepared.tip.changeId), () => `${trunkBookmark} -> ${prepared.tip.changeId}`)
       const pushed = yield* trace('push', Land.pushBookmark(context, trunkBookmark), result => `jj git push exited ${result.code}`)
       yield* trace('publish', Land.verifyPushed(context, { tip: prepared.tip.changeId }), () => `${trunkBookmark}@origin = tip`)
@@ -223,9 +257,19 @@ const land = (options: Options, context: Context) =>
     }
     if (options.push && options.removeWorkspace) yield* removeLandedWorkspace(context, options.workspace)
     const millis = (yield* Clock.currentTimeMillis) - started
-    yield* Console.log(summarize({ outcomes: gates.outcomes, flaky: gates.flaky, prepared, published: options.push, workspace: options.workspace, millis }))
+    yield* Console.log(
+      summarize({
+        outcomes: proved.outcomes,
+        flaky: proved.flaky,
+        prepared,
+        published: options.push,
+        workspace: options.workspace,
+        millis,
+        moved: moved?.moved === true ? { base: moved.base, paths: moved.changed.length, reran } : undefined,
+      }),
+    )
     if (regenerated.length === 0) yield* Console.log('land: the regeneration changed nothing at the tip.')
-    return gates.flaky
+    return proved.flaky
   })
 
 const program = Effect.gen(function* () {

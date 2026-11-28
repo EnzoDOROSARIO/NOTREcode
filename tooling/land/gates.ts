@@ -29,8 +29,53 @@ interface Gate {
   readonly command: ReadonlyArray<string>
   readonly timeout: Duration.Input
   readonly hint: string
+  /**
+   * The repo paths this gate reads. A base that moves without touching any of them leaves the gate's result valid, so a
+   * moved base reruns only what it invalidated. Absent means the whole tree: any move invalidates such a gate.
+   */
+  readonly paths?: ReadonlyArray<string> | undefined
 }
 
+/** What `tsrs --noEmit` and the three lint passes read: a docs-only move cannot invalidate either. */
+const codeTrees = [
+  'acceptance',
+  'evals',
+  'deploy',
+  'docs/src',
+  'docs/test',
+  'docs/guide',
+  'plugins',
+  'apps',
+  'packages',
+  'poc',
+  'verification/src',
+  'tooling',
+  'vitest.config.ts',
+  'tsconfig.json',
+  'tsconfig.base.json',
+] as const
+
+/** What `oxfmt --check` formats. */
+const formattedTrees = ['packages', 'plugins', 'apps', 'evals', 'verification', 'poc', 'tooling', 'plans', 'deploy', 'README.md', 'AGENTS.md'] as const
+
+/** What the generated outputs are generated from: a move that touches none of it leaves the tip's regeneration true. */
+const regeneratedFrom = ['packages', 'apps', 'plugins', 'docs', 'verification', 'tooling/regen', 'package.json', 'pnpm-lock.yaml'] as const
+
+/** The projects a verification map row and a `features.json` entry can name. */
+const registryTrees = ['apps', 'packages', 'plugins', 'verification'] as const
+
+/** What `obvious:check` reads: the CLI, plugin and package surfaces, never the registry itself. */
+const obviousTrees = ['apps', 'packages', 'plugins'] as const
+
+/** The six budget files `caps-ratchet` compares, and nothing else. */
+const budgetFiles = [
+  'apps/web/src/bundle-size.ts',
+  'packages/sdk/test/browser-bundle-size.test.ts',
+  'packages/docklayout/test/bundle-size.ts',
+  'tooling/knip/caps.json',
+  'tooling/lint-ratchet/caps.json',
+  'verification/features/caps.json',
+] as const
 /**
  * `regen` replaces `docs` plus `sdk` once `node --run regen` exists (chunk A); until then the same coverage runs as two
  * separate checks, as the landing checklist has it.
@@ -41,10 +86,23 @@ const gateList = (input: Pick<GatesInput, 'regen' | 'budgetRange'>): ReadonlyArr
     command: ['node', `${import.meta.dirname}/../caps-ratchet/main.ts`, input.budgetRange.base, input.budgetRange.tip],
     timeout: '120 seconds',
     hint: 'Lower the budgets or explain each justified increase in a Budget-Raise: <reason> trailer.',
+    paths: budgetFiles,
   },
-  { name: 'typecheck', command: ['node', '--run', 'typecheck'], timeout: '600 seconds', hint: 'Fix the type errors it printed.' },
-  { name: 'lint', command: ['node', '--run', 'lint'], timeout: '900 seconds', hint: 'Fix the findings; never raise a cap in tooling/lint-ratchet/caps.json.' },
-  { name: 'fmt', command: ['node', '--run', 'fmt:check'], timeout: '300 seconds', hint: 'Run `node --run fmt`.' },
+  {
+    name: 'typecheck',
+    command: ['node', '--run', 'typecheck'],
+    timeout: '600 seconds',
+    hint: 'Fix the type errors it printed.',
+    paths: codeTrees,
+  },
+  {
+    name: 'lint',
+    command: ['node', '--run', 'lint'],
+    timeout: '900 seconds',
+    hint: 'Fix the findings; never raise a cap in tooling/lint-ratchet/caps.json.',
+    paths: codeTrees,
+  },
+  { name: 'fmt', command: ['node', '--run', 'fmt:check'], timeout: '300 seconds', hint: 'Run `node --run fmt`.', paths: formattedTrees },
   ...(input.regen
     ? [
         {
@@ -52,26 +110,99 @@ const gateList = (input: Pick<GatesInput, 'regen' | 'budgetRange'>): ReadonlyArr
           command: ['node', '--run', 'regen', '--', '--check'],
           timeout: '900 seconds',
           hint: 'Run `node --run regen`, then land again; generated files are regenerated, never merged.',
+          paths: regeneratedFrom,
         } satisfies Gate,
       ]
     : [
-        { name: 'docs', command: ['node', 'docs/src/main.ts', 'check'], timeout: '600 seconds', hint: 'Run `node --run docs:build`.' } satisfies Gate,
-        { name: 'sdk', command: ['node', '--run', 'sdk:gen', '--', '--check'], timeout: '300 seconds', hint: 'Run `node --run sdk:gen`.' } satisfies Gate,
+        {
+          name: 'docs',
+          command: ['node', 'docs/src/main.ts', 'check'],
+          timeout: '600 seconds',
+          hint: 'Run `node --run docs:build`.',
+          paths: ['docs', 'apps', 'packages', 'tooling/docs'],
+        } satisfies Gate,
+        {
+          name: 'sdk',
+          command: ['node', '--run', 'sdk:gen', '--', '--check'],
+          timeout: '300 seconds',
+          hint: 'Run `node --run sdk:gen`.',
+          paths: ['packages', 'apps'],
+        } satisfies Gate,
       ]),
   {
     name: 'map',
     command: ['node', 'verification/src/scratch/main.ts', 'map', '--check'],
     timeout: '600 seconds',
     hint: 'Run `node --run map --fix` for registry columns, then fill the cli and evidence cells by hand.',
+    paths: registryTrees,
   },
-  { name: 'features', command: ['node', '--run', 'features:check'], timeout: '600 seconds', hint: 'A features.json names a file it cannot find: update it.' },
+  {
+    name: 'features',
+    command: ['node', '--run', 'features:check'],
+    timeout: '600 seconds',
+    hint: 'A features.json names a file it cannot find: update it.',
+    paths: registryTrees,
+  },
   {
     name: 'obvious',
     command: ['node', '--run', 'obvious:check'],
     timeout: '600 seconds',
     hint: 'Run `node --run obvious:check -- --update` or fix the surface it names.',
+    paths: obviousTrees,
   },
 ]
+
+interface GateSelection {
+  /** Gates whose input the moved paths touch: their result has to be earned again. */
+  readonly invalidated: ReadonlyArray<Gate>
+  /** Gates whose recorded result still holds. */
+  readonly reused: ReadonlyArray<Gate>
+}
+
+/**
+ * Which declared gates one changed-path set invalidates. A gate that declares no paths reads the whole tree, so it is
+ * always invalidated; a gate that declares paths is invalidated when a changed path is one of them or lies under one.
+ * Matching is on whole segments, so `packages` covers `packages/src/a.ts` and never `packages-other/a.ts`, and there
+ * are no globs: a map a person cannot read at a glance is worse than the time it saves. The same ten lines live in
+ * `plugins/project-checks/src/paths.ts` on purpose — `tooling/land` must not import a plugin package — and they are
+ * duplicated rather than extracted until both call sites stabilise.
+ */
+const selectGates = (input: { readonly changedPaths: ReadonlyArray<string>; readonly declared: ReadonlyArray<Gate> }): GateSelection => {
+  const changed = input.changedPaths.map(path => path.replace(/\/+$/u, '')).filter(path => path.length > 0)
+  const covers = (declared: string) => changed.some(file => file === declared || file.startsWith(`${declared}/`))
+  const invalidated: Array<Gate> = []
+  const reused: Array<Gate> = []
+  for (const gate of input.declared) {
+    const paths = gate.paths ?? []
+    if (paths.length === 0 || paths.some(covers)) invalidated.push(gate)
+    else reused.push(gate)
+  }
+  return { invalidated, reused }
+}
+
+interface GateReuse {
+  /** The gates the move invalidates, by name, in declaration order. */
+  readonly rerun: ReadonlyArray<string>
+  /** The outcomes that survive the move unchanged. */
+  readonly kept: ReadonlyArray<GateOutcome>
+}
+
+/**
+ * Which of a finished run's results a moved base invalidates: the gates whose declared paths one of the intervening
+ * commits touched run again, and everything else keeps the outcome it already earned. A gate with no recorded outcome
+ * has nothing to reuse, so it runs again too — reuse is only ever of a result that exists.
+ */
+const reusable = (input: {
+  readonly previous: ReadonlyArray<GateOutcome>
+  readonly movedPaths: ReadonlyArray<string>
+  readonly declared: ReadonlyArray<Gate>
+}): GateReuse => {
+  const recorded = new Set(input.previous.map(outcome => outcome.name))
+  const invalidated = new Set(selectGates({ changedPaths: input.movedPaths, declared: input.declared }).invalidated.map(gate => gate.name))
+  const rerun = input.declared.filter(gate => invalidated.has(gate.name) || !recorded.has(gate.name)).map(gate => gate.name)
+  const again = new Set(rerun)
+  return { rerun, kept: input.previous.filter(outcome => !again.has(outcome.name)) }
+}
 
 const limited = (text: string, limit = 12) => {
   const lines = text
@@ -423,9 +554,45 @@ const runAll = (input: GatesInput) =>
     return { outcomes: [...outcomes, ...tests.outcomes, ...heavy], flaky: tests.flaky } satisfies GatesOutcome
   })
 
+/**
+ * What a land runs when main moved during the gates: rerun the gates the move invalidated, keep the results it did not
+ * touch, and run the tests again. The tests are the one thing every move invalidates — any file in the tree can be
+ * affected by it — so their related set grows by the moved paths instead of being reused.
+ */
+const runAgain = (input: GatesInput & { readonly previous: ReadonlyArray<GateOutcome>; readonly movedPaths: ReadonlyArray<string> }) =>
+  Effect.gen(function* () {
+    const gates = gateList(input)
+    const rerun = new Set(reusable({ previous: input.previous, movedPaths: input.movedPaths, declared: gates }).rerun)
+    const earned = yield* Effect.forEach(
+      gates.filter(gate => rerun.has(gate.name)),
+      gate => runGate({ gate, cwd: input.cwd, env: input.env }),
+      {
+        concurrency: 3,
+      },
+    )
+    const failed = earned.filter(outcome => !outcome.ok)
+    if (failed.length > 0) {
+      return yield* new GatesFailed({
+        message: `${failed.length} of ${rerun.size} gate(s) failed once ${input.movedPaths.length} path(s) landed on the base: ${failed.map(outcome => outcome.name).join(', ')}.`,
+        hint: 'Land again once the findings are fixed; the land never pushes a tree it did not prove against the base it pushes onto.',
+        failures: failed.map(outcome => `${outcome.name}: ${outcome.detail}`),
+        code: exitCodes.gates,
+      })
+    }
+    const byName = new Map([...input.previous, ...earned].map(outcome => [outcome.name, outcome] as const))
+    const merged = gates.flatMap(gate => {
+      const outcome = byName.get(gate.name)
+      return outcome === undefined ? [] : [outcome]
+    })
+    const tests = yield* runTests({ ...input, changedFiles: [...new Set([...input.changedFiles, ...input.movedPaths])] })
+    return { outcomes: [...merged, ...tests.outcomes], flaky: tests.flaky } satisfies GatesOutcome
+  })
+
 /** Every gate this tool runs, in one namespace: definitions, the runner, report parsing and flakes. */
 export const Gates = {
   gateList,
+  selectGates,
+  reusable,
   runCommand,
   failingFilesOf,
   describeReport,
@@ -433,4 +600,5 @@ export const Gates = {
   classifyReruns,
   runTests,
   runAll,
+  runAgain,
 } as const
