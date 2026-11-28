@@ -2,6 +2,7 @@ import { Host } from '@maocode/host'
 import { Clock, Config, Effect, FileSystem, Option, Path, type PlatformError, Schema } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { cliErrors, type CliFailure } from './errors.ts'
+import { sharedServerSlots } from './shared-server/attach.ts'
 
 /**
  * The address the running `mao serve` bound, recorded at `<home>/servers/served.json` when it starts. A one-shot
@@ -206,5 +207,21 @@ const claim = (options: { readonly home: string; readonly maoCommand: string }) 
       }).pipe(Effect.catchCause(() => Effect.void)),
   )
 
+/**
+ * The shared servers another command already started for this home, with their pids and addresses. `mao serve` runs its
+ * own process and stops with it, so a daemon left over from a terminal session keeps running and keeps the home's
+ * triggers and schedules: saying so is the only way a person learns that `kill` on the pid `mao serve` printed does not
+ * stop it. A stale slot (its pid is gone) is not named.
+ */
+const otherServers = (home: string): Effect.Effect<ReadonlyArray<{ readonly pid: number; readonly url: string }>, never, FileSystem.FileSystem | Path.Path> =>
+  Effect.gen(function* () {
+    const host = yield* Host
+    const slots = yield* sharedServerSlots.allSlots(home)
+    const live = yield* Effect.forEach(slots, slot =>
+      Effect.map(host.isAlive(slot.server.pid), alive => (alive && slot.server.pid !== host.pid ? { pid: slot.server.pid, url: slot.server.url } : undefined)),
+    )
+    return live.filter((entry): entry is { readonly pid: number; readonly url: string } => entry !== undefined)
+  }).pipe(Effect.catchCause(() => Effect.succeed([])))
+
 /** The served address a one-shot command reads, and the one-server-per-home claim `mao serve` takes, as one namespace. */
-export const served = { requireOrigin, record, forget, whereRequestsWait, claim }
+export const served = { requireOrigin, record, forget, otherServers, whereRequestsWait, claim }

@@ -165,6 +165,12 @@ export const runServe = (options: ServeOptions) =>
           yield* out.line(running.wsUrl)
           // Record the address before announcing: `mao web login` in another terminal must find where the page answers.
           yield* served.record({ home: runtime.config.home, url: running.url })
+          // A daemon another command started keeps serving this home after this pid dies: name it, and the one command that
+          // stops it, so "kill the pid mao serve printed" is not the advice somebody follows into a second runtime.
+          for (const other of yield* served.otherServers(runtime.config.home))
+            yield* out.status(
+              `a shared server (pid ${String(other.pid)}) also serves this home at ${other.url}: it keeps running after this pid stops, and \`mao server stop --yes\` stops it`,
+            )
           yield* announce({ kernel, runtime, url: running.url, out })
           return yield* Effect.scoped(whenStopped).pipe(Effect.ensuring(served.forget(runtime.config.home)))
         }),
