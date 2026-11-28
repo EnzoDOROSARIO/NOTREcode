@@ -400,7 +400,20 @@ export const makeManager = (options: ManagerOptions) =>
         if (known.builtin !== undefined) return Option.fromNullishOr(known.builtin.configSchema)
         const exportName = known.manifest.config
         if (known.lock === undefined || exportName === undefined) return Option.none<Schema.Top>()
-        const url = yield* path.toFileUrl(path.join(contentRoot(known.id, known.lock), known.lock.entry))
+        // The entry imports the public API through the shims beside it, and those resolve through this process's module
+        // registry: registering it here is what the host does before it loads the file, and a disabled plugin was never
+        // loaded. Without it a Schema read of an installed plugin this process did not load fails as an unprovided module.
+        // Best effort, like the host's own preparation: a host that registered nothing still reads the entry when the
+        // packages resolve beside it, and the import error names what it could not find.
+        const directory = contentRoot(known.id, known.lock)
+        yield* control
+          .prepareSource(directory)
+          .pipe(
+            Effect.catchTag('PluginApiShimFailed', error =>
+              Effect.logDebug(`the plugin API shims for ${known.id} were not written, so its entry must resolve the packages beside it: ${error.reason}`),
+            ),
+          )
+        const url = yield* path.toFileUrl(path.join(directory, known.lock.entry))
         const module: Readonly<Record<string, unknown>> = yield* Effect.tryPromise({
           try: () => import(url.href),
           catch: error => Store.failed(`the entry of ${known.id} could not be imported: ${String(error)}`, `Reinstall it: mao plugins update ${known.id}.`),

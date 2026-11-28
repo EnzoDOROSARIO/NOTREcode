@@ -441,6 +441,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         read: Effect.map(readDocuments(), each => ({ ...each.fresh.config, project: paths.project })),
         active: Ref.get(activeRef),
         settingsOf: id => Effect.map(Ref.get(installedSettings), settings => settings[id]?.config),
+        prepareSource: directory => Effect.asVoid(preparePluginApiSource(directory)),
         apply: Effect.flatMap(liveConfig.apply({ force: true }), () =>
           Effect.flatMap(Ref.get(kernelRef), kernel => Option.match(kernel, { onNone: () => Effect.fail(notBooted), onSome: shape => shape.generation })),
         ),

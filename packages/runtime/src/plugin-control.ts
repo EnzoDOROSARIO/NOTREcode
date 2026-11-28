@@ -1,5 +1,7 @@
 import type { GenerationInfo } from '@maocode/kernel'
+import type { PluginApiShimFailed } from '@maocode/plugin-host'
 import { Context, type Effect, Schema } from 'effect'
+import type { FileSystem, Path } from 'effect'
 import type { BuiltinPlugin } from './builtins.ts'
 import type { MaocodeConfig } from './config.ts'
 
@@ -40,6 +42,12 @@ export interface PluginControlShape {
   readonly active: Effect.Effect<ActivePlugins>
   /** `plugins.installed.<id>.config` as of the last boot or apply: how an installed plugin's setup reads its settings. */
   readonly settingsOf: (id: string) => Effect.Effect<Schema.Json | undefined>
+  /**
+   * Makes one plugin source directory able to import the public API in this process: registers the modules this runtime
+   * runs and writes the `node_modules` shims beside the plugin. The host does it before a plugin file loads; anything else
+   * that imports an installed entry out of band (a Schema read, a conformance check) must do the same first.
+   */
+  readonly prepareSource: (directory: string) => Effect.Effect<void, PluginApiShimFailed, FileSystem.FileSystem | Path.Path>
   /** Re-reads both files, resolves the built-ins and installed plugin sources, and swaps one generation. */
   readonly apply: Effect.Effect<GenerationInfo, PluginApplyFailed>
 }
