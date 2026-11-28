@@ -100,6 +100,7 @@ export interface ProjectRuntimesShape {
   readonly acquire: (project: string) => Effect.Effect<ProjectRuntimeHandle, ProjectRefused, ProjectRuntimeServices>
   readonly release: (handle: ProjectRuntimeHandle) => Effect.Effect<void>
   readonly list: Effect.Effect<ReadonlyArray<ProjectRuntimeInfo>>
+  /** The projects this daemon hosts, plus the ones it is booting right now (a boot in flight is work it must not abandon). */
   readonly loaded: Effect.Effect<ReadonlyArray<string>>
   /** Closes one project runtime; the next attach boots it again. */
   readonly unload: (project: string) => Effect.Effect<void, ProjectRefused, ProjectRuntimeServices>
@@ -153,6 +154,12 @@ const idlePollInterval = '200 millis'
 export const makeProjectRuntimes = (options: ProjectRuntimesOptions): Effect.Effect<ProjectRuntimesShape, never, Scope.Scope | ProjectRuntimeServices> =>
   Effect.gen(function* () {
     const entries = yield* Ref.make<ReadonlyMap<string, Entry>>(new Map())
+    /**
+     * The projects whose first boot is in flight. A boot registers its entry only when it succeeds, so without this set
+     * the daemon reads itself as empty while it boots the project the attach asked for, and its idle window can end the
+     * process under that attach (a slow machine made the boot longer than the window: a `1001` on the terminal).
+     */
+    const booting = yield* Ref.make<ReadonlySet<string>>(new Set())
     const usage = yield* Ref.make<ReadonlyMap<string, Usage>>(new Map())
     const bootLocks = yield* Ref.make<ReadonlyMap<string, Semaphore.Semaphore>>(new Map())
     const daemonScope = yield* Effect.scope
@@ -315,6 +322,19 @@ export const makeProjectRuntimes = (options: ProjectRuntimesOptions): Effect.Eff
         ),
       )
 
+    /** `boot`, marked in flight for as long as it runs, whatever it ends with. */
+    const bootTracked = (project: string) =>
+      Ref.update(booting, current => new Set(current).add(project)).pipe(
+        Effect.andThen(boot(project)),
+        Effect.ensuring(
+          Ref.update(booting, current => {
+            const next = new Set(current)
+            next.delete(project)
+            return next
+          }),
+        ),
+      )
+
     const acquire = (project: string) =>
       Effect.gen(function* () {
         const existing = (yield* Ref.get(entries)).get(project)
@@ -337,7 +357,7 @@ export const makeProjectRuntimes = (options: ProjectRuntimesOptions): Effect.Eff
                 message: `the shared server already hosts ${loaded.size} projects, its limit`,
                 hint: `Unload one with \`mao server unload <path>\`, or raise cli.sharedServerMaxProjects.`,
               })
-            const entry = yield* boot(project)
+            const entry = yield* bootTracked(project)
             yield* Ref.update(entries, current => new Map(current).set(project, entry))
             yield* touch(project)
             return entry satisfies ProjectRuntimeHandle
@@ -380,7 +400,12 @@ export const makeProjectRuntimes = (options: ProjectRuntimesOptions): Effect.Eff
 
     // The daemon's own services: `describe` stats the config files, so its caller never has to supply FileSystem/Path.
     const list = Effect.flatMap(Ref.get(entries), current => inDaemon(Effect.forEach([...current.values()], describe, { concurrency: 'unbounded' })))
-    const loaded = Effect.map(Ref.get(entries), current => [...current.keys()])
+    // A project being booted counts: the daemon must not read itself as empty while it answers an attach.
+    const loaded = Effect.gen(function* () {
+      const hosted = yield* Ref.get(entries)
+      const inFlight = yield* Ref.get(booting)
+      return [...new Set([...hosted.keys(), ...inFlight])]
+    })
 
     const unload = (project: string) =>
       Effect.gen(function* () {
@@ -406,7 +431,7 @@ export const makeProjectRuntimes = (options: ProjectRuntimesOptions): Effect.Eff
         if (!options2.now) yield* waitIdle(project)
         yield* closeEntry(entry)
         // Boot it again now, so the next attach is instant and a configuration error shows up here, not there.
-        const rebuilt = yield* boot(project)
+        const rebuilt = yield* bootTracked(project)
         const at = yield* Clock.currentTimeMillis
         yield* Ref.update(entries, current => new Map(current).set(project, rebuilt))
         yield* Ref.update(usage, current => new Map(current).set(project, { connections: 0, lastUsedAt: at }))

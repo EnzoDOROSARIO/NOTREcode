@@ -204,6 +204,8 @@ export const runDaemon = (options: RunDaemonOptions): Effect.Effect<number, unkn
       if (Option.isNone(held) || held.value !== host.pid) return true
       if (!(yield* fs.exists(options.paths.directory))) return true
       if (!(yield* fs.exists(options.home))) return true
+      // `loaded` counts a project whose boot is in flight too: it registers only once booted, and a boot longer than the
+      // idle window used to end the process under the attach that asked for it.
       const busy = (yield* runtimes.loaded).length > 0 || sessions.count() > 0
       const at = yield* Clock.currentTimeMillis
       if (busy) {

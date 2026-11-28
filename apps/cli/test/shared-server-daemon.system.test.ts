@@ -375,6 +375,32 @@ describe('mao server run: one daemon, one runtime per project', () => {
   )
 
   it.live(
+    'stays up while it boots the project an attach asked for, whatever its idle window',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const pa = path.join(dirs.root, 'pa')
+        yield* fs.makeDirectory(pa, { recursive: true })
+        // A window shorter than a project boot on a loaded machine: the boot registers the project only once it succeeds,
+        // so before the fix the daemon read itself as empty mid-boot and exited under the attach that started it (the
+        // terminal saw `Disconnected: 1001`). 800 millis stays above the attach this test makes from the slot files.
+        const daemon = yield* spawnDaemon({ home: dirs.home, env: knobs(800) })
+        yield* Effect.addFinalizer(() => daemon.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore))
+        const slot = yield* eventually(readServer(dirs.home), 'server.json did not appear')
+        const token = (yield* fs.readFileString(path.join(slot.directory, 'token'))).trim()
+        const paReal = yield* fs.realPath(pa)
+        const info = yield* Effect.scoped(
+          connect(wsFor({ file: slot.file, project: paReal }), { token }).pipe(Effect.flatMap(client => client.invoke(runtimeInfo, {}))),
+        )
+        assert.strictEqual(info.project, paReal, 'the attach that outlasted the idle window reached its project')
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    // Spawns the CLI from sources, boots one project and reads it back.
+    45_000,
+  )
+
+  it.live(
     'exits when its installation home is gone',
     () =>
       Effect.gen(function* () {
