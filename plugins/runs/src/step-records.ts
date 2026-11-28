@@ -1,5 +1,5 @@
 import { Effect, type Schema } from 'effect'
-import { fingerprint } from './fingerprint.ts'
+import { fingerprint, toolFingerprints } from './fingerprint.ts'
 import { RunScope } from './run-scope.ts'
 
 /**
@@ -27,4 +27,6 @@ export class StepRecords {
   static readonly outsideReplay = outsideReplay
   /** A 64-bit content address of a JSON-like value, for prompts and tool definitions. */
   static readonly fingerprint = fingerprint
+  /** The hashes of the tool definitions a step sent, built once per definition rather than once per step. */
+  static readonly toolFingerprints = toolFingerprints
 }

@@ -16,10 +16,7 @@ const stepInputs = (prompt: Prompt, toolset: Toolset, calls: ReadonlyArray<{ rea
   mode: prompt.mode,
   system: { hash: StepRecords.fingerprint(prompt.system) },
   messages: StepRecords.fingerprint(prompt.messages),
-  tools: {
-    fingerprint: StepRecords.fingerprint(prompt.tools),
-    byName: Object.fromEntries(prompt.tools.map(tool => [tool.name, StepRecords.fingerprint(tool)])),
-  },
+  tools: StepRecords.toolFingerprints(prompt.tools),
   calls: calls.map(call => ({ tool: call.toolName, operation: toolset.operationOf.get(call.toolName)?.id ?? null })),
 })
 
