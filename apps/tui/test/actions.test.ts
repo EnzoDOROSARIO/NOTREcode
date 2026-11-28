@@ -1,0 +1,125 @@
+import { assert, describe, it } from '@effect/vitest'
+import type { Thread } from '@maocode/threads/contracts'
+import { TuiActions } from '../src/app/actions.ts'
+import { step } from '../src/app/loop.ts'
+import { type Model, type Msg, TuiModel } from '../src/app/model.ts'
+import type { Schema } from 'effect'
+import { darkTheme } from '../src/app/theme.ts'
+import { view } from '../src/app/view.ts'
+
+/**
+ * The terminal's action registry is data first: each action declares its name, the JSON Schema of its input and the
+ * Messages it sends, so the channel that a paired agent drives is the terminal's own key path. These punt the code path
+ * through `step` (the update the runtime runs) and read the frame the person would see.
+ */
+
+const human = { id: 'local', kind: 'human' as const, installation: null }
+
+const thread = (id: string, title: string): Thread => ({
+  id,
+  title,
+  project: null,
+  createdBy: human,
+  createdAt: 0,
+  updatedAt: 0,
+  archivedAt: null,
+  forkedFrom: null,
+  importedFrom: null,
+})
+
+const base = (): Model => ({
+  ...TuiModel.initial({ width: 80, height: 24, channel: 'local' }),
+  threads: [thread('t1', 'Fix the flaky watcher test'), thread('t2', 'Port the inbox to the TUI')],
+})
+
+/** A call's Messages: a refusal is the text of the assertion failure, never a silent model. */
+const messagesOf = (answer: ReadonlyArray<Msg> | string): ReadonlyArray<Msg> => {
+  if (typeof answer === 'string') throw new Error(`the call was refused: ${answer}`)
+  return answer
+}
+
+/** What a call answers: the Messages it sends, or the text refusing it. */
+const call = (name: string, input: Schema.Json, model: Model = base()): ReadonlyArray<Msg> | string => {
+  const action = TuiActions.of(name)
+  assert.isDefined(action, `${name} is declared`)
+  if (action === undefined) return `${name} is missing`
+  if (action.kind === 'read') return action.read(view(model, darkTheme))
+  return action.messages(input, model)
+}
+
+/** The model the runtime would hold after the messages a call sent. */
+const applied = (model: Model, answer: ReadonlyArray<Msg> | string): Model => messagesOf(answer).reduce((current, msg) => step(current, msg, []).model, model)
+
+describe('the terminal action registry', () => {
+  it('declares the five actions an agent may take, one of them a read', () => {
+    assert.deepEqual(
+      TuiActions.describe().map(tool => tool.name),
+      ['tui.screen.open', 'tui.thread.select', 'tui.frame.read', 'tui.composer.type', 'tui.palette.run'],
+    )
+    const read = TuiActions.describe().filter(tool => tool.readOnly)
+    assert.deepEqual(
+      read.map(tool => tool.name),
+      ['tui.frame.read'],
+      'reading the frame changes nothing; every other action is consequential',
+    )
+    for (const tool of TuiActions.describe()) {
+      assert.strictEqual(typeof tool.inputSchema, 'object', `${tool.name} publishes a JSON Schema for its input`)
+      assert.isAbove(tool.description.length, 20, `${tool.name} says what it does, in words an agent reads`)
+    }
+    assert.isUndefined(TuiActions.of('tui.tools'), 'the channel’s own operations are never actions')
+  })
+
+  it('opens a screen this connection offers, and refuses an id it does not', () => {
+    assert.strictEqual(applied(base(), call('tui.screen.open', { screen: 'health' })).overlay._tag, 'Screen')
+    const opened = applied(base(), call('tui.screen.open', { screen: 'health' }))
+    assert.strictEqual(opened.overlay._tag === 'Screen' ? opened.overlay.id : '', 'health')
+
+    const refused = call('tui.screen.open', { screen: 'nope' })
+    assert.include(String(refused), 'unknown screen nope')
+    assert.include(String(refused), 'health', 'the refusal names the screens in effect')
+  })
+
+  it('selects a thread the sidebar lists, and refuses one it does not', () => {
+    assert.strictEqual(applied(base(), call('tui.thread.select', { thread: 't2' })).selected, 't2')
+    assert.isNull(applied(base(), call('tui.thread.select', { thread: null })).selected)
+    const refused = call('tui.thread.select', { thread: 'gone' })
+    assert.include(String(refused), 'unknown thread gone')
+    assert.include(String(refused), 't1', 'the refusal names the threads it could select')
+  })
+
+  it('types into the composer without sending: the draft grows and no run starts', () => {
+    const once = applied(base(), call('tui.composer.type', { text: 'summarize the diff' }))
+    assert.strictEqual(once.composer.text, 'summarize the diff')
+    assert.strictEqual(once.focus, 'composer')
+    assert.isNull(once.run, 'typing never starts a run')
+    const twice = applied(once, call('tui.composer.type', { text: ' please' }, once))
+    assert.strictEqual(twice.composer.text, 'summarize the diff please')
+  })
+
+  it('runs a palette row a person could pick, and refuses the ones that decide', () => {
+    const toggled = applied(base(), call('tui.palette.run', { action: 'sidebar' }))
+    assert.isNotNull(toggled.showSidebar, 'the sidebar row flips the layout as a click would')
+    const opened = applied(base(), call('tui.palette.run', { action: 'screen:health' }))
+    assert.strictEqual(opened.overlay._tag === 'Screen' ? opened.overlay.id : '', 'health')
+
+    const pending: Model = { ...base(), pending: { runId: 'r1', key: 'k1', reason: 'writes a file' } }
+    const refused = call('tui.palette.run', { action: 'approve' }, pending)
+    assert.include(String(refused), 'approve decides')
+    assert.include(String(refused), 'presses it')
+    assert.include(String(call('tui.palette.run', { action: 'nope' })), 'unknown palette row nope')
+  })
+
+  it('reads the frame the person sees, and refuses an input that does not match its schema', () => {
+    const seen = call('tui.frame.read', {})
+    assert.include(String(seen), 'local', 'the status line names the connection')
+    const refused = call('tui.screen.open', { screen: 5 })
+    assert.include(String(refused), 'the input does not match tui.screen.open')
+  })
+
+  it('refuses a missing input with text, never a throw', () => {
+    for (const action of TuiActions.list) {
+      if (action.kind === 'read') continue
+      assert.isString(action.messages({}, base()), `${action.name} refuses in words the channel can answer`)
+    }
+  })
+})

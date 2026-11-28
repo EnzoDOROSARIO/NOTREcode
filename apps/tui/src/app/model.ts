@@ -291,6 +291,14 @@ export type Msg =
     }
   | { readonly _tag: 'Invoked'; readonly operation: string; readonly text: string; readonly isError: boolean }
   | { readonly _tag: 'Notice'; readonly text: string }
+  /** A paired agent asked for a screen (`tui.screen.open`); the registry refused an id this connection does not offer. */
+  | { readonly _tag: 'ScreenOpen'; readonly id: string }
+  /** A paired agent chose a thread, or `null` for a new one: the row a person would have picked in the sidebar. */
+  | { readonly _tag: 'ThreadSelect'; readonly id: string | null }
+  /** A paired agent typed into the composer, appended at the caret; never sent. */
+  | { readonly _tag: 'ComposerType'; readonly text: string }
+  /** A paired agent ran one palette row by its key, the same as choosing it. */
+  | { readonly _tag: 'PaletteRun'; readonly key: string }
 
 /** What `update` asks the runtime to do. Each runs one or more kernel operations and answers with messages. */
 export type Command =

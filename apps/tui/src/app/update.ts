@@ -1023,6 +1023,18 @@ const update = (model: Model, msg: Msg): Next => {
       return run({ ...model, connection: 'ready', me: msg.me, error: '' }, { _tag: 'LoadInbox' }, { _tag: 'LoadBudget', thread: model.selected })
     case 'ConnectFailed':
       return stay({ ...model, connection: 'failed', error: msg.message })
+    case 'ScreenOpen':
+      return openScreen(model, msg.id)
+    case 'ThreadSelect':
+      return msg.id === null || model.threads.some(thread => thread.id === msg.id)
+        ? openThread(model, msg.id)
+        : stay({ ...model, notice: `unknown thread ${msg.id}` })
+    case 'ComposerType':
+      return editComposer({ ...model, focus: 'composer' }, insert(model.composer, msg.text))
+    case 'PaletteRun': {
+      const row = Lists.palette(model, '').find(entry => entry.key === msg.key)
+      return row === undefined ? stay({ ...model, notice: `unknown palette row ${msg.key}` }) : runPalette(model, row.action)
+    }
     case 'Generation': {
       /**
        * A plugin generation changed: every catalog read is stale, nothing the user owns is. The draft, the timeline's
