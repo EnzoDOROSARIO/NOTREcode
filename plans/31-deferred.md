@@ -239,6 +239,13 @@ Items the night put off, recorded here so they outlive the thread folder (`wave5
 | Batched tool step not benchmarked                       | OPEN      | Read-only tools overlap to a cap of 8 with results in model order; the wall-clock win of a ten-read step is measured nowhere yet.                                                                                                                         | [Verification debt NF8](17-verification-debt.md), [VISION §3.28](../VISION.md)      | 2026-11-27 |
 | Spawn cache for a child run                             | CANDIDATE | A warm child reuses 83 % of a parent's prefix; the diverging bytes are not captured, and a staggered multi-child start is planned only.                                                                                                                   | `plans/work/spawn-cache` (thread plan, not yet versioned)                           | 2026-11-27 |
 
+## Follow-ups from 2026-11-28
+
+| Item                                           | Status   | Why                                                                                                                                                                 | Source                               | Date       |
+| ---------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ | ---------- |
+| asciinema `.cast` export of a TUI replay tape  | DEFERRED | Our own `.maoreplay` stays the playback source; a `.cast` is a viewer-compatibility export and a second writer to keep in step with the record kinds.               | [Replay](work/replay.v2026-11-27.md) | 2026-11-28 |
+| Playwright trace kept on a failed browser test | DEFERRED | A trace is a browser debugging artifact, not what the offline player reads; keep it as an attachment to a red scene (retain-on-failure) rather than a replay input. | [Replay](work/replay.v2026-11-27.md) | 2026-11-28 |
+
 ## Already recorded in a topic plan
 
 | Topic                          | Where the rows are                                                                   | Rows |
