@@ -96,6 +96,9 @@ export interface IsolationOptions {
   readonly network?: IsolationNetwork
 }
 
+/** What a host with a `unshare` that exists but cannot create a user namespace reports, probe or switch. */
+const unshareRefusedReason = 'unshare cannot create a user namespace here (unprivileged user namespaces are restricted)'
+
 export interface IsolationNetwork {
   /** Command prefix that denies the network to the command after it. Absent or null: `denyNetworkWrapper` for this platform. */
   readonly denyWrapper?: ReadonlyArray<string> | null
@@ -264,18 +267,20 @@ export const makePluginHost = (options: PluginHostOptions) =>
         const spawnerHere = Option.getOrThrow(spawner)
         const allowUnenforced = network.allowUnenforced ?? false
         const configured = network.denyWrapper
-        const prefix =
-          configured === undefined || configured === null
-            ? yield* denyNetworkWrapper(host.platform).pipe(Effect.provideService(FileSystem.FileSystem, fs))
-            : Option.some(configured)
+        const unconfigured = configured === undefined || configured === null
+        // A host whose sandbox exists and still cannot run is rare and platform-specific: the GitHub runner restricts
+        // unprivileged user namespaces, so `unshare` fails there and macOS's `sandbox-exec` works. Tests that assert what
+        // such a host does set `MAOCODE_TEST_NETWORK_SANDBOX=refused` instead of wrapping a fake binary in every fixture.
+        if (unconfigured && (yield* host.env)['MAOCODE_TEST_NETWORK_SANDBOX'] === 'refused')
+          return { _tag: 'Unavailable', reason: unshareRefusedReason, allowUnenforced } satisfies NetworkDenial
+        const prefix = unconfigured ? yield* denyNetworkWrapper(host.platform).pipe(Effect.provideService(FileSystem.FileSystem, fs)) : Option.some(configured)
         const [program, ...rest] = Option.getOrElse(prefix, () => [])
         if (program === undefined)
           return {
             _tag: 'Unavailable',
-            reason:
-              configured === undefined || configured === null
-                ? `no network sandbox was found for ${host.platform} (sandbox-exec on macOS, unshare on Linux)`
-                : 'the configured denyWrapper is empty',
+            reason: unconfigured
+              ? `no network sandbox was found for ${host.platform} (sandbox-exec on macOS, unshare on Linux)`
+              : 'the configured denyWrapper is empty',
             allowUnenforced,
           } satisfies NetworkDenial
         if (path.isAbsolute(program) && !(yield* fs.exists(program).pipe(Effect.orElseSucceed(() => false))))
@@ -292,7 +297,7 @@ export const makePluginHost = (options: PluginHostOptions) =>
           if (!(Option.isSome(outcome) && Number(outcome.value) === 0))
             return {
               _tag: 'Unavailable',
-              reason: 'unshare cannot create a user namespace here (unprivileged user namespaces are restricted)',
+              reason: unshareRefusedReason,
               allowUnenforced,
             } satisfies NetworkDenial
         }
