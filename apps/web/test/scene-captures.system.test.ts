@@ -31,6 +31,11 @@ describe('the scene captures', () => {
         )
         const names = files.map(file => path.basename(file))
         assert.deepStrictEqual(names, [
+          'scene-budgets-empty-1280-dark.png',
+          'scene-budgets-loading-1280-dark.png',
+          'scene-budgets-error-1280-dark.png',
+          'scene-budgets-populated-1280-dark.png',
+          'scene-budgets-phone-390-dark.png',
           'scene-health-empty-1280-dark.png',
           'scene-health-loading-1280-dark.png',
           'scene-health-error-1280-dark.png',
@@ -84,7 +89,8 @@ describe('the scene captures', () => {
           assert.lengthOf(written, index.flatMap(entry => entry.scenes.scenes).length)
           if (capturing) for (const capture of written) assert.isTrue(yield* fs.exists(capture.file), `${capture.file} exists after writing it`)
         }),
-      120_000,
+      // One browser page and one wait per declared scene, over the in-memory build: 10 s each, for every plugin's scenes.
+      600_000,
     )
   })
 })

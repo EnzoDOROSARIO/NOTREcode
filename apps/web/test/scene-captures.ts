@@ -28,13 +28,19 @@ export const captureFile = (options: { readonly root: string; readonly scene: st
 /** The link a capture loads for one scene: the same deep link a person copies, at the capture's viewport and scheme. */
 export const captureLink = (scene: string, viewport: '1280' | '390') => Link.deepLink({ scene, viewport, scheme: captureScheme })
 
-/** Waits until the scene's own state is drawn: the loading scene is ready as it reads, every other scene as it answers. */
+/**
+ * Waits until the scene's own state is drawn: the loading scene is ready as it reads, every other scene as it answers.
+ *
+ * A loading scene is a scene whose read never settles, so what it has to show is the island mounted with nothing to
+ * draw yet — the frame's own `data-scene-mount` (`sandbox/mount.ts`), which every plugin's island sets once it mounted.
+ * A spinner is one way for a view to say it is waiting (Health draws one), never a rule the viewer can rely on.
+ */
 export const sceneReady = (page: Page, scene: { readonly state: string }) =>
   Effect.promise(async () => {
     const frame = page.locator('#scene-frame')
     await frame.waitFor({ state: 'attached', timeout: 0 })
     if (scene.state === 'loading') {
-      await page.locator('#scene-frame [role="status"]').first().waitFor({ state: 'attached', timeout: 0 })
+      await page.locator('#scene-frame[data-scene-mount="mounted"]').waitFor({ state: 'attached', timeout: 0 })
       return
     }
     await frame.locator('*').first().waitFor({ state: 'attached', timeout: 0 })

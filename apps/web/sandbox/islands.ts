@@ -1,7 +1,6 @@
-import type { Component } from '@effect/ui'
-import type { Schema } from 'effect'
-import type { IslandEvents } from '../src/web/effect-ui/island.ts'
-import type { KernelClient } from '../src/web/kernel-client.ts'
+import { Context, Effect, Layer, type Scope } from 'effect'
+import { IslandParams, mountIsland } from '../src/web/effect-ui/island.ts'
+import { KernelClient } from '../src/web/kernel-client.ts'
 
 /**
  * The viewer's one hand-written map: each scene-viewed plugin to the island its `plugins/<id>/ui/scenes.ts` declares
@@ -11,21 +10,41 @@ import type { KernelClient } from '../src/web/kernel-client.ts'
  * A plugin whose scenes exist but are absent here renders the scene's data and says its UI is not wired into the
  * viewer: an unfinished registration, never a blank page.
  */
-export interface SceneIsland {
-  /** The component and the events schema of the island (`effect-ui/island.ts`), loaded when a person opens a scene. */
-  readonly load: () => Promise<{
-    readonly component: Component.Mountable<{}, IslandEvents, KernelClient, never>
-    readonly events: Schema.Codec<IslandEvents>
-  }>
-  /** The params the view reads, `{}` for a view that names none. */
-  readonly props: Readonly<Record<string, string>>
+
+/** What a mount is handed: the frame's element, and the scene's fake kernel as the page's connection. */
+interface SceneDraw {
+  readonly element: Element
+  readonly client: Context.Service.Shape<typeof KernelClient>
 }
+
+/** One plugin's island, as the viewer mounts it. */
+export interface SceneIsland {
+  /**
+   * Loads the plugin's real island and mounts it into the frame's element, answering from the scene's fake kernel. The
+   * module loads here, so opening a scene is what costs a plugin's UI, and its events are dropped: a scene shows a
+   * state, it does not drive the page around it.
+   */
+  readonly draw: (scene: SceneDraw) => Effect.Effect<void, never, Scope.Scope>
+}
+
+/** The scene's fake kernel as the service a mounted component reads (`KernelClient`). */
+const kernelLayer = (client: Context.Service.Shape<typeof KernelClient>) => Layer.succeed(KernelClient, KernelClient.of(client))
 
 /** The islands the viewer draws, by plugin: a plugin it does not draw yet has no entry, and its scenes say so. */
 const drawn = {
   health: {
-    props: {},
-    load: () => import('../src/web/views/islands/health-component.ts').then(module => ({ component: module.Health, events: module.HealthEvents })),
+    draw: ({ element, client }: SceneDraw) =>
+      Effect.gen(function* () {
+        const module = yield* Effect.promise(() => import('../src/web/views/islands/health-component.ts'))
+        yield* mountIsland({ component: module.Health, events: module.HealthEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
+      }),
+  },
+  budgets: {
+    draw: ({ element, client }: SceneDraw) =>
+      Effect.gen(function* () {
+        const module = yield* Effect.promise(() => import('../src/web/views/budgets-component.ts'))
+        yield* mountIsland({ component: module.Budgets, events: module.BudgetsEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
+      }),
   },
 }
 

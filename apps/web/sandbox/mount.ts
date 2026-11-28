@@ -1,10 +1,8 @@
 import { BrowserHost } from '@effect/ui/html'
-import { Effect, Exit, Layer, Scope } from 'effect'
+import { Effect, Exit, Scope } from 'effect'
 import type { SceneReply } from '../../../tooling/ui-scenes/contracts.ts'
 import type { SceneIndexEntry } from '../../../tooling/ui-scenes/discovery.ts'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
-import { mountIsland } from '../src/web/effect-ui/island.ts'
-import { KernelClient } from '../src/web/kernel-client.ts'
 import { sceneIsland } from './islands.ts'
 import { Scenes } from './model.ts'
 
@@ -38,8 +36,8 @@ export interface MountSceneOptions {
 }
 
 /**
- * Draws one scene. The island module loads first, so a plugin wired to a missing component fails before anything is
- * mounted; the fake kernel then answers the scene and the mount runs in its own scope.
+ * Draws one scene: the fake kernel answers the scene, then the plugin's island loads and mounts in its own scope. A
+ * plugin wired to a component that fails to load or mount is one scene's failure, never the page's.
  */
 export const mountScene = async (options: MountSceneOptions): Promise<MountedScene> => {
   const island = sceneIsland(options.plugin)
@@ -60,21 +58,13 @@ export const mountScene = async (options: MountSceneOptions): Promise<MountedSce
       park: operation => state === 'loading' && replyOf(options.fixtures, operation) === undefined,
     }),
   )
-  const module = await island.load()
   const scope = await Effect.runPromise(Scope.make())
   options.element.setAttribute('data-scene-mount', 'mounting')
   try {
     // The browser host is what an island mount requires (its `Scope` and the page's renderer): one layer per mount keeps
     // a scene's replay independent of the page's own host.
     await Effect.runPromise(
-      mountIsland({
-        component: module.component,
-        events: module.events,
-        props: island.props,
-        element: options.element,
-        layer: Layer.succeed(KernelClient, KernelClient.of(kernel.client)),
-        onEvent: () => {},
-      }).pipe(Effect.provide(BrowserHost.layer()), Effect.provideService(Scope.Scope, scope)),
+      island.draw({ element: options.element, client: kernel.client }).pipe(Effect.provide(BrowserHost.layer()), Effect.provideService(Scope.Scope, scope)),
     )
   } catch (error) {
     // A mount that throws is one scene's failure, never a page: the frame says so and the rest of the viewer keeps working.

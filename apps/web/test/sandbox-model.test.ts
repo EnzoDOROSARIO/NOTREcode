@@ -40,15 +40,24 @@ describe('the viewer lists every declared scene', () => {
           health.scenes.map(scene => `${scene.state} ${scene.viewport}`),
           ['empty desktop', 'loading desktop', 'error desktop', 'populated desktop', 'phone phone'],
         )
-        assert.deepStrictEqual(Scenes.ids(index), ['health-empty', 'health-error', 'health-loading', 'health-phone', 'health-populated'])
+        // Every id one declaration declares, sorted: the same read a capture runner and a feature reference make.
+        assert.deepStrictEqual(Scenes.ids(index.filter(entry => entry.scenes.plugin === 'health')), [
+          'health-empty',
+          'health-error',
+          'health-loading',
+          'health-phone',
+          'health-populated',
+        ])
       }),
     )
 
     it.effect('an empty query opens the first listed scene, rather than a blank page', () =>
       Effect.gen(function* () {
         const index = yield* sandboxIndex()
-        assert.strictEqual(Scenes.forQuery(index, '')?.scene.id, 'health-empty')
-        assert.strictEqual(Scenes.forQuery(index, '?viewport=390')?.scene.id, 'health-empty')
+        const first = listedOf(index)[0]?.scenes[0]?.id
+        assert.isDefined(first, 'the index declares at least one scene')
+        assert.strictEqual(Scenes.forQuery(index, '')?.scene.id, first)
+        assert.strictEqual(Scenes.forQuery(index, '?viewport=390')?.scene.id, first)
       }),
     )
 
@@ -104,13 +113,14 @@ describe('the viewer lists every declared scene', () => {
     it.effect('filters by id, label or plugin, and a query nothing matches empties the list so the page can offer the way back', () =>
       Effect.gen(function* () {
         const listed = listedOf(yield* sandboxIndex())
+        // A phone scene is a viewport of a desktop scene, so 'phone' finds one per plugin that draws one.
         assert.deepStrictEqual(
-          Scenes.search(listed, 'phone').map(plugin => plugin.scenes.map(scene => scene.id)),
-          [['health-phone']],
+          Scenes.search(listed, 'phone').flatMap(plugin => plugin.scenes.map(scene => scene.id)),
+          listed.flatMap(plugin => plugin.scenes.filter(scene => scene.viewport === 'phone').map(scene => scene.id)),
         )
         assert.deepStrictEqual(
           Scenes.search(listed, 'health').flatMap(plugin => plugin.scenes),
-          listed.flatMap(plugin => plugin.scenes),
+          listed.filter(plugin => plugin.plugin === 'health').flatMap(plugin => plugin.scenes),
         )
         assert.deepStrictEqual(Scenes.search(listed, 'nonexistent-scene'), [])
         assert.deepStrictEqual(Scenes.search(listed, '  '), listed)
