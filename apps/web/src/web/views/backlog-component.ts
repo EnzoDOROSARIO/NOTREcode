@@ -666,7 +666,12 @@ export const BacklogNoDeps = BacklogDef.make({
     }).run(LoadBoard.make()),
   update: {
     Refresh: $ => ($.model.busy ? $ : $.run(LoadBoard.make(), ...($.model.selected === '' ? [] : [LoadItem.make({ id: $.model.selected })]))),
-    Loaded: ($, { columns, items }) => $.evolve({ available: 'on', columns, items, busy: false, error: '' }),
+    // A write reloads the board; an open sheet follows that reload, so the comment it just sent (or the status a move
+    // changed) is drawn without reopening the item.
+    Loaded: ($, { columns, items }) => {
+      const loaded = { available: 'on' as const, columns, items, busy: false, error: '' }
+      return $.model.selected === '' ? $.evolve(loaded) : $.evolve(loaded).run(LoadItem.make({ id: $.model.selected }))
+    },
     Off: $ => $.evolve({ available: 'off', busy: false }),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
     Enabled: $ => ($.model.busy ? $ : $.evolve({ busy: true }).run(EnableBacklog.make())),
@@ -686,7 +691,7 @@ export const BacklogNoDeps = BacklogDef.make({
       const comment = $.model.comment.trim()
       return comment === '' || $.model.selected === ''
         ? $
-        : $.evolve({ comment: '', busy: true }).run(CommentItem.make({ id: $.model.selected, body: comment }), LoadItem.make({ id: $.model.selected }))
+        : $.evolve({ comment: '', busy: true }).run(CommentItem.make({ id: $.model.selected, body: comment }))
     },
     Started: ($, { id }) => $.evolve({ busy: true }).run(StartItem.make({ id })),
     Reconciled: $ => $.evolve({ busy: true }).run(ReconcileBoard.make()),
