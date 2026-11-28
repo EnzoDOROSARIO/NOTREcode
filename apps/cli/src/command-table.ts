@@ -294,20 +294,6 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     remote: { localOnly: 'runs the trigger supervisor in this process; a server already runs it under `mao serve`' },
   },
   {
-    path: 'usage',
-    summary: 'Tokens and cost consumed, grouped by participant, thread or model, over an optional time range.',
-    target: ops('usage.report'),
-    json: 'UsageReport {groups: UsageGroup[]}',
-    remote: { via: 'remote' },
-  },
-  {
-    path: 'usage report',
-    summary: 'Tokens and cost consumed, grouped by participant, thread or model, over an optional time range.',
-    target: ops('usage.report'),
-    json: 'UsageReport {groups: UsageGroup[]}',
-    remote: { via: 'remote' },
-  },
-  {
     path: 'activity',
     summary:
       'One timeline of what happened recently: runs, guard decisions, traces, background failures, trigger fires, plugin generations and server sessions, newest first, with the kinds that could not be read or that you may not read.',

@@ -42,8 +42,6 @@ const shells = ['bash', 'zsh', 'fish'] as const
 const assistScopes = ['read', 'files', 'shell'] as const
 /** Mirrors `wakeSources` in `@maocode/triggers`. */
 const wakeSources = ['timer', 'cron', 'run', 'thread', 'process', 'tests', 'event', 'poll', 'script', 'pr', 'webhook'] as const
-/** Mirrors `UsageGroupBy` in `@maocode/observability`. */
-const usageGroupBys = ['participant', 'thread', 'model'] as const
 
 /** Global settings, accepted before or after any command. Their values are read from argv before parsing (`settings.ts`). */
 const jsonSetting = GlobalFlag.Setting('json')({
@@ -375,32 +373,6 @@ const drafts = (generated: Generated) =>
           ),
       ).pipe(described('drafts watch')),
     ]),
-  )
-
-const usageFlags = {
-  by: Flag.optional(Flag.Literals('by', usageGroupBys)).pipe(Flag.withDescription('Group by participant (default), thread or model.')),
-  since: Flag.optional(Flag.String('since')).pipe(
-    Flag.withDescription('Only calls since this moment: a duration (7d, 24h, 90m, 2w) or an ISO date such as 2026-11-01.'),
-  ),
-  ...remoteFlags,
-}
-
-const usageReport = (config: {
-  readonly by: Option.Option<(typeof usageGroupBys)[number]>
-  readonly since: Option.Option<string>
-  readonly remote: boolean
-  readonly remoteUrl: Option.Option<string>
-}) =>
-  run(
-    () => import('./commands/usage.ts'),
-    module => module.usage.report({ by: Option.getOrUndefined(config.by), since: Option.getOrUndefined(config.since), target: targetOf(config) }),
-  )
-
-// The handler comes before `withSubcommands` (same rule as `ops`): `mao usage` and `mao usage report` are one command.
-const usage = (generated: Generated) =>
-  Command.make('usage', usageFlags, usageReport).pipe(
-    described('usage'),
-    generatedCommands.withGenerated(generated, 'usage', [Command.make('report', usageFlags, usageReport).pipe(described('usage report'))]),
   )
 
 const serveInstall = Command.make(
@@ -2007,7 +1979,6 @@ const builders = [
   ['drop', (generated: Generated) => drop(generated)],
   ['wake', (generated: Generated) => generatedCommands.attach(generated, wake)],
   ['triggers', (generated: Generated) => triggers(generated)],
-  ['usage', (generated: Generated) => usage(generated)],
   ['activity', () => activityCommand],
   ['repl', (generated: Generated) => generatedCommands.attach(generated, repl)],
   ['tui', (generated: Generated) => generatedCommands.attach(generated, tui)],

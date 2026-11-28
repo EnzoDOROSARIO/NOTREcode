@@ -1,4 +1,4 @@
-import type { UsageGroup } from '@maocode/observability/contracts'
+import type { UsageGroup } from './contracts.ts'
 
 const dollars = (micros: number) => `$${(micros / 1_000_000).toFixed(4)}`
 

@@ -52,7 +52,6 @@ const coreCommands = {
   'trust.ts': 'keep: trust gates plugin loading itself',
   'tui.ts': 'keep: the TUI entry',
   'upgrade.ts': 'keep: upgrade must run without a kernel',
-  'usage.ts': 'moves to plugins/observability (plugin-first-cli observability batch)',
   'wake.ts': 'moves to plugins/triggers (plugin-first-cli streams batch)',
   'worker.ts': 'moves to plugins/compute (plugin-first-cli fleet/compute batch)',
   'workspaces.ts': 'moves to plugins/workspace-jj (plugin-first-cli workspaces batch)',

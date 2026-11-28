@@ -3835,6 +3835,9 @@ importers:
       '@maocode/activity':
         specifier: workspace:*
         version: link:../activity
+      '@maocode/cli-plugin':
+        specifier: workspace:*
+        version: link:../../packages/cli-plugin
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel

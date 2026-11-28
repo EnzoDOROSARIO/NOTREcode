@@ -22,7 +22,7 @@ import { titleOf } from './thread-title.ts'
 import { pickerLimit, pickerPreview, threadPicker } from './thread-picker.ts'
 import { type ReplCalls, firstTurnModel, freshInstall, turns, type TurnOutcome } from './turn.ts'
 import { turnRender } from './turn-render.ts'
-import { emptyUsageLine, usageLine } from './usage-lines.ts'
+import { emptyUsageLine, usageLine } from '@maocode/observability/usage-lines'
 import { rewindLines } from './rewind-lines.ts'
 
 /**
