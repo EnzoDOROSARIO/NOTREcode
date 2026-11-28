@@ -10,7 +10,8 @@ import { contribute, definePlugin, Kernel, KernelHandle } from '@maocode/kernel'
 import { Secrets } from '@maocode/models'
 import { RuntimeProfile } from '@maocode/runtime-contracts/profile'
 import { migrate } from '@maocode/storage-sqlite'
-import { Config, Effect, FileSystem, Option, Path, Ref, Schema, Scope } from 'effect'
+import { Clock, Config, Context, Effect, FileSystem, Layer, Option, Path, Ref, Schema, Scope } from 'effect'
+import { Digest, SecureRandom } from 'effect/crypto'
 import { HttpClient } from 'effect/http'
 import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
@@ -40,6 +41,18 @@ import {
 } from './contracts.ts'
 import { Logins } from './detect.ts'
 import { rankBy } from './strategies.ts'
+import { makeProvision } from './provision.ts'
+import {
+  accountsProvisionApprove,
+  accountsProvisionList,
+  accountsProvisionPlan,
+  accountsProvisionReceive,
+  accountsProvisionRevoke,
+  accountsProvisionSend,
+  provisionOperations,
+} from './provision-contracts.ts'
+import { provisionPolicy } from './provision-policy.ts'
+import { makeProvisionStore, provisionMigrations } from './provision-store.ts'
 import { makeStore, migrations } from './store.ts'
 import { makeUpdatePlans, updatePlanMigrations } from './update-plans.ts'
 import { subscriptionRoute } from './subscription-route.ts'
@@ -108,6 +121,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
     version: '0.1.0',
     operations: [
       ...accountsOperations,
+      ...provisionOperations,
       agentExternalAccount,
       agentExternalAccountFailed,
       agentExternalRateLimits,
@@ -123,7 +137,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
       const decoded = yield* Schema.decodeUnknownEffect(AiAccountsOptions)(options)
       const inventory = yield* makeVersionInventory(decoded)
       const sql = yield* SqlClient.SqlClient
-      yield* migrate({ plugin: 'ai-accounts', migrations: [...migrations, ...updatePlanMigrations, ...maintenanceMigrations] })
+      yield* migrate({ plugin: 'ai-accounts', migrations: [...migrations, ...updatePlanMigrations, ...maintenanceMigrations, ...provisionMigrations] })
       const store = makeStore(sql)
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
@@ -174,6 +188,17 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         secrets: yield* Effect.serviceOption(Secrets),
         http: yield* Effect.serviceOption(HttpClient.HttpClient),
         scope: yield* Scope.Scope,
+      })
+      // Provisioning reads the pairing registry and seals nothing yet: the crypto services are the ones the transport
+      // chunk will seal with, built once here so a receipt digest is the same on every run of this process.
+      const crypto = yield* Layer.build(Layer.mergeAll(Digest.layerWebCrypto, SecureRandom.layerWebCrypto))
+      const provision = makeProvision({
+        store: makeProvisionStore(sql),
+        accounts: store,
+        policy: provisionPolicy,
+        random: Context.get(crypto, SecureRandom.SecureRandom),
+        digest: Context.get(crypto, Digest.Digest),
+        now: Clock.currentTimeMillis,
       })
       if (decoded.refreshIntervalMs !== undefined) {
         const every = decoded.refreshIntervalMs
@@ -407,6 +432,12 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         contribute(accountsObserveRateLimits).impl({ name: 'sqlite', run: input => accounts.observeRateLimits(input) }),
         contribute(accountsRefresh).impl({ name: 'cli', run: input => accounts.refresh(input) }),
         contribute(accountsSelect).impl({ name: 'strategies', run: input => accounts.select(input) }),
+        contribute(accountsProvisionPlan).impl({ name: 'receipts', run: input => provision.plan(input) }),
+        contribute(accountsProvisionApprove).impl({ name: 'receipts', run: input => provision.approve(input) }),
+        contribute(accountsProvisionSend).impl({ name: 'receipts', run: input => provision.send(input) }),
+        contribute(accountsProvisionReceive).impl({ name: 'receipts', run: input => provision.receive(input) }),
+        contribute(accountsProvisionRevoke).impl({ name: 'receipts', run: input => provision.revoke(input) }),
+        contribute(accountsProvisionList).impl({ name: 'receipts', run: input => provision.list(input) }),
         ...strategies,
         ...agentIntegration,
         subscriptionRoute({ agents, list: accounts.list({ host: localHost }), status: accounts.status }),

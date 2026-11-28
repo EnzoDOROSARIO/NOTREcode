@@ -40,6 +40,12 @@ reference, resolved server-side.
 | `accounts.refresh`                                       | query            | Re-reads stale accounts (status, quota) through their CLIs, concurrently, one read per account at a time; returns the accounts with their readings.                                                                                                                                                                                                                                                                                                                                         |
 | `accounts.select`                                        | query            | Filters (kind, provider, host, labels, exclude), skips disabled/signed-out/exhausted accounts, ranks the rest, records the choice (round-robin, sticky).                                                                                                                                                                                                                                                                                                                                    |
 | `accounts.rank`                                          | query            | One `impl` per strategy, matched by name: `priority`, `most-remaining`, `round-robin`, `sticky`. Plugins add strategies with another matched impl.                                                                                                                                                                                                                                                                                                                                          |
+| `accounts.provision.plan`                                | mutation         | Plans putting one account on another enrolled machine: the credential kind, how the credential policy allows it, the destination, and a plan digest. Nothing leaves the machine; refused for a kind the policy may not copy, a target that is not a confirmed paired machine, or a copy that names no secret-store alias.                                                                                                                                                                   |
+| `accounts.provision.approve`                             | mutation         | The owner’s one approval, bound to the digest the plan answered. An agent, and a paired device calling with its own grant, are refused.                                                                                                                                                                                                                                                                                                                                                     |
+| `accounts.provision.send`                                | mutation         | Releases an approved plan for delivery, after re-reading the policy and the target’s enrollment. Without a provisioning transport loaded it refuses `transport`: nothing left the machine and the approval still stands.                                                                                                                                                                                                                                                                    |
+| `accounts.provision.receive`                             | mutation         | The target’s side: records that a credential arrived and puts it where the plan said. Refuses `transport` until the transport lands; never answers a secret value.                                                                                                                                                                                                                                                                                                                          |
+| `accounts.provision.revoke`                              | mutation         | Withdraws a plan, an approval or a sent delivery (`confirm: true`). A credential already received cannot be recalled, and the refusal says where to remove it.                                                                                                                                                                                                                                                                                                                              |
+| `accounts.provision.list`                                | query            | The receipts: account, machine, transfer, destination, state and who approved it, newest first. Owner only; never a credential or a secret value.                                                                                                                                                                                                                                                                                                                                           |
 | `agent.external.account`, `agent.external.accountFailed` | query / mutation | Registered here, defined by agent-runtimes: the account (and profile environment) a Claude Code / Codex / OpenCode / Copilot / Vibe turn runs as, and the refusal report that moves the next attempt to another account.                                                                                                                                                                                                                                                                    |
 | `agent.external.rateLimits`                              | mutation         | Registered here, defined by agent-runtimes: a turn's rate-limit report, recorded through `accounts.observeRateLimits`.                                                                                                                                                                                                                                                                                                                                                                      |
 
@@ -218,6 +224,31 @@ never more than the deadline in latency, and an account used for turns stays fre
 an idle period or a restart is blind: a spent account is found only by a refused turn, which costs a full CLI start too
 and delays the answer. Set `probeOnSelect: false` to route only on recorded readings.
 
+## Provisioning an account onto another machine
+
+A second machine of the same person should not be signed in by hand. Provisioning moves one account there, with one
+approval, under a credential policy that is data (`src/provision-policy.ts`, a Schema) and **denies by default**: a
+provider or a credential kind no row names may not travel at all.
+
+| Credential        | Provider                                                                  | Travels by | Why                                                                                                                                                                                      |
+| ----------------- | ------------------------------------------------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `api-key`         | `anthropic`, `openai`, `deepseek`, `openrouter`, `opencode-go`, `mistral` | `copy`     | A key the person pasted is theirs to copy, including the one a Vibe subscription uses                                                                                                    |
+| `cli-oauth-login` | `claude`, `codex`, `opencode`, `copilot`, `vibe`                          | `relay`    | Golden rule 7: a subscription is used only through its official CLI, whose terms forbid moving the login. The target signs in there itself; nothing of the login is read, copied or sent |
+
+A plan names the account, the enrolled machine (a **confirmed** paired device, by the id `devices.list` prints), the
+transfer, the destination (a `secret-store` alias for a copy; `cli-login` for a relay), and a lifetime (default 15 min,
+clamped to 1 min – 1 h). It answers a receipt and the SHA-256 digest of exactly those fields; `accounts.provision.approve`
+takes the digest, so what the owner read is what would be sent. Only the owner approves, sends or revokes: an agent is refused outright, and
+so is a paired device whose call carries a grant but not the owner flag.
+
+The lifecycle is `proposed → approved → sent → received`, with `revoked` and `expired` from any state that has not
+delivered (`src/provision-machine.ts`, XState). A receipt records the account, the machine’s name, the destination alias,
+the state and who approved it — never a key, a token, an envelope or a secret value, which is why the owner may list them.
+
+**Not in this build yet: the transport.** `accounts.provision.send` runs every check it can (approval, policy, still
+enrolled) and then refuses `transport`, so nothing leaves the machine and the approval stays valid until it expires;
+`accounts.provision.receive` answers the same. The sealed envelope and its delivery are the next chunk.
+
 ## Design decisions
 
 1. **Official CLI only, per-profile environment.** Ported from `@dshfiles/ai-accounts` (private homes per account,
@@ -260,6 +291,8 @@ and delays the answer. Set `probeOnSelect: false` to route only on recorded read
 
     Run the printed `vibe --setup` command and choose browser sign-in. An adopted profile can be signed in the same way;
     to keep it separate from an existing API-key profile, add a new account without `--profile-dir`.
+
+11. **The provisioning policy is data and denies by default.** The credential policy is a Schema-checked table, one row per provider and credential kind with the reason in the user’s words; a pair it does not name is refused, never defaulted to a copy, and a new provider arrives with a refusal until someone writes the row. Rows for subscription CLIs say `relay`: their terms forbid copying the login, and golden rule 7 keeps maocode from ever reading it.
 
 ## Tests
 

@@ -18,10 +18,12 @@
     "@maocode/models": "workspace:*",
     "@maocode/runtime-contracts": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
-    "effect": "catalog:"
+    "effect": "catalog:",
+    "xstate": "catalog:"
   },
   "devDependencies": {
     "@maocode/inbox": "workspace:*",
+    "@maocode/relay": "workspace:*",
     "@maocode/runs": "workspace:*",
     "@maocode/threads": "workspace:*"
   }

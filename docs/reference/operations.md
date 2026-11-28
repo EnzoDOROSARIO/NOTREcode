@@ -141,6 +141,87 @@ Records rate-limit windows an account's CLI reported on its own during a turn (C
 
 Schemas: [input](schemas/accounts.observeRateLimits.input.json) · [output](schemas/accounts.observeRateLimits.output.json)
 
+### `accounts.provision.approve`
+
+mutation · local
+
+The installation owner's one approval of a provisioning plan, bound to the digest the plan answered: a plan whose account, target, destination or lifetime changed is not what the owner read and is refused. An agent, and a paired device calling with its own grant, are refused. Runs only when the user asked.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `receipt` | `--receipt` | string | yes |  |
+| `digest` | `--digest` | string | yes |  |
+
+Schemas: [input](schemas/accounts.provision.approve.input.json) · [output](schemas/accounts.provision.approve.output.json)
+
+### `accounts.provision.list`
+
+query · local
+
+The provisioning receipts: which account was planned for which machine, how it would travel, where it would land, what state it reached and who approved it. Owner only — a receipt names accounts and machines. Never a credential or a secret value.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `state` | `--state` | proposed \| approved \| sent \| received \| revoked \| expired |  |  |
+| `limit` | `--limit` | integer |  | (1–200) |
+
+Schemas: [input](schemas/accounts.provision.list.input.json) · [output](schemas/accounts.provision.list.output.json)
+
+### `accounts.provision.plan`
+
+mutation · local
+
+Plans putting one AI account on another enrolled machine: which credential travels, how the credential policy allows it (a pasted API key is copied into the target secret store; a subscription CLI login is never copied, the target signs in again), where it lands, and for how long the plan waits. Nothing leaves this machine; `accounts.provision.approve` is the one approval. Runs only when the user asked.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `account` | `--account` | string | yes |  |
+| `transfer` | `--transfer` | copy \| relay | yes |  |
+| `target.kind` | `--target.kind` | device | yes |  |
+| `target.deviceId` | `--target.device-id` | string | yes |  |
+| `destination` | `--destination` | json | yes | JSON value. |
+| `ttlSeconds` | `--ttl-seconds` | integer |  | (60–3600) |
+
+Schemas: [input](schemas/accounts.provision.plan.input.json) · [output](schemas/accounts.provision.plan.output.json)
+
+### `accounts.provision.receive`
+
+mutation · local
+
+The target machine's side of a provisioning: records that the credential arrived and puts it where the plan said, answering only the secret reference it landed under. Nothing can arrive until a provisioning transport is loaded, so it refuses `transport` today and changes nothing. Never answers a secret value.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `receipt` | `--receipt` | string | yes |  |
+
+Schemas: [input](schemas/accounts.provision.receive.input.json) · [output](schemas/accounts.provision.receive.output.json)
+
+### `accounts.provision.revoke`
+
+mutation · local
+
+Withdraws a provisioning. A planned or approved one never leaves this machine; a sent one is dropped and its approval stops counting. Destructive: requires confirm: true. A credential already received somewhere cannot be recalled — remove it on that machine instead. Runs only when the user asked.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `receipt` | `--receipt` | string | yes |  |
+| `confirm` | `--yes` | boolean | yes | Set by --yes. |
+| `reason` | `--reason` | string |  |  |
+
+Schemas: [input](schemas/accounts.provision.revoke.input.json) · [output](schemas/accounts.provision.revoke.output.json)
+
+### `accounts.provision.send`
+
+mutation · local
+
+Releases one approved provisioning for delivery to its target, re-checking the credential policy, the approval and the target’s enrollment first. Without a provisioning transport loaded it refuses `transport` and nothing leaves this machine; the approval stays valid until the plan expires. Runs only when the user asked.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `receipt` | `--receipt` | string | yes |  |
+
+Schemas: [input](schemas/accounts.provision.send.input.json) · [output](schemas/accounts.provision.send.output.json)
+
 ### `accounts.quota`
 
 query · exposed · `mao accounts quota`

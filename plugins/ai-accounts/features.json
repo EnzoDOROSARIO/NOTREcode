@@ -292,6 +292,87 @@
           "test": "refuses a notice whose subject names no CLI: the action selects nothing rather than failing deeper"
         }
       ]
+    },
+    {
+      "id": "account-provisioning",
+      "title": "Put one account on another machine, with one approval",
+      "summary": "accounts.provision.plan/approve/send/receive/revoke/list move one account to another enrolled machine under a credential policy that is data and denies by default: a pasted API key is copied into the target secret store, while a subscription CLI login is never copied (golden rule 7) and the target signs in with its own CLI instead. A plan answers a digest, the owner approves exactly that digest, an agent never approves, and the receipt records the account, the machine, the destination and who approved it — never a credential. No transport ships yet: send refuses `transport` after every check, so nothing leaves the machine.",
+      "surfaces": ["agent", "mcp"],
+      "operations": [
+        "accounts.provision.plan",
+        "accounts.provision.approve",
+        "accounts.provision.send",
+        "accounts.provision.receive",
+        "accounts.provision.revoke",
+        "accounts.provision.list"
+      ],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/provision.test.ts",
+          "test": "refuses copying a subscription CLI login, and names the sign-in that replaces it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/provision.test.ts",
+          "test": "refuses a provider the policy does not name"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/provision.test.ts",
+          "test": "refuses a machine this installation did not enroll, before anything is recorded"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/provision.test.ts",
+          "test": "refuses a copy that names no secret store, and a relay that names one"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/provision.test.ts",
+          "test": "refuses an approval from anyone but the installation owner"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/provision.test.ts",
+          "test": "refuses an approval from an agent, so no agent ever sends a credential"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/provision.test.ts",
+          "test": "refuses an approval that names another digest than the plan answered"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/provision.test.ts",
+          "test": "refuses to send an approved plan, and leaves it approved"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/provision.test.ts",
+          "test": "refuses to send a plan that was never approved"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/provision.test.ts",
+          "test": "refuses to send for a machine revoked after the approval"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/provision.test.ts",
+          "test": "withdraws a plan, keeps why, and answers the same receipt after that"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/provision.test.ts",
+          "test": "shows the owner every receipt newest first, and refuses another participant"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/provision.test.ts",
+          "test": "refuses to send as anyone but the owner"
+        }
+      ]
     }
   ]
 }
