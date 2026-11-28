@@ -14,10 +14,12 @@
     "./seams": "./src/seams.ts",
     "./settings": "./src/settings-contracts.ts",
     "./thread-settings": "./src/thread-settings.ts",
-    "./turns": "./src/turn-summary-contracts.ts"
+    "./turns": "./src/turn-summary-contracts.ts",
+    "./cli/threads": "./src/cli/threads.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
+    "@maocode/cli-plugin": "workspace:*",
     "@maocode/docklayout": "workspace:*",
     "@maocode/events-bus": "workspace:*",
     "@maocode/instructions": "workspace:*",
@@ -33,5 +35,42 @@
     "@maocode/tools-core": "workspace:*",
     "effect": "catalog:",
     "xstate": "catalog:"
+  },
+  "maocode": {
+    "id": "agent-loop",
+    "cli": [
+      {
+        "path": [
+          "threads",
+          "steer"
+        ],
+        "summary": "Post a message the thread's running turn reads at its next model call, or with --now at once, interrupting the step in flight (- reads stdin).",
+        "module": "./cli/threads",
+        "export": "steerTurn",
+        "operations": [
+          "threads.get",
+          "runs.list",
+          "agent.steer"
+        ],
+        "json": "{runId, messageSeq, messageId, mode: 'next-step'|'now', delivered: 'next-step'|'new-run'}",
+        "complete": "thread"
+      },
+      {
+        "path": [
+          "threads",
+          "interrupt"
+        ],
+        "summary": "Stop the thread's running turn: a parked or paused one at once, a running one at its next step.",
+        "module": "./cli/threads",
+        "export": "interruptTurn",
+        "operations": [
+          "threads.get",
+          "runs.list",
+          "agent.interrupt"
+        ],
+        "json": "{runId, state}",
+        "complete": "thread"
+      }
+    ]
   }
 }

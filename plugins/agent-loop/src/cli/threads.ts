@@ -1,0 +1,86 @@
+import { Caller, type CallerShape, defineCliCommand, failure, Output, readInput, render } from '@maocode/cli-plugin'
+import { runsList } from '@maocode/runs/contracts'
+import { threadsGet } from '@maocode/threads/contracts'
+import { Effect, Schema } from 'effect'
+import { agentInterrupt, agentSteer, turnRunKind } from '../contracts.ts'
+
+const activeStates = ['queued', 'running', 'waitingApproval', 'paused'] as const
+
+/** The thread's turn that is still going (running, parked or paused), newest first. */
+const activeTurn = (caller: CallerShape, thread: string) =>
+  Effect.gen(function* () {
+    yield* caller.invoke(threadsGet, { thread })
+    const [run] = yield* caller.invoke(runsList, { threadId: thread, kind: turnRunKind, states: [...activeStates], limit: 1 })
+    return run
+  })
+
+const noActiveTurn = (thread: string, verb: string) =>
+  failure(
+    `thread ${thread} has no running turn to ${verb}`,
+    `\`mao chat ${thread} "<text>"\` starts a turn; \`mao threads send ${thread} "<text>"\` only posts; \`mao runs list --thread ${thread}\` shows its runs.`,
+    'not_found',
+  )
+
+/**
+ * Posts a message the thread's running turn reads at its next model call (`agent.steer`). Without a running turn it
+ * refuses instead of starting one, because a one-shot process would leave a new turn stranded when it exits.
+ */
+const steer = (options: { readonly thread: string; readonly text: string; readonly now: boolean }) =>
+  Effect.gen(function* () {
+    const caller = yield* Caller
+    const out = yield* Output
+    const text = (yield* readInput(options.text)).trim()
+    if (text.length === 0) return yield* failure('the message is empty', 'Pass the text as an argument, or - to read it from stdin.', 'invalid_value')
+    const run = yield* activeTurn(caller, options.thread)
+    if (run === undefined) return yield* noActiveTurn(options.thread, 'steer')
+    const mode = options.now ? ('now' as const) : ('next-step' as const)
+    const steered = yield* caller.invoke(agentSteer, { runId: run.runId, text, mode })
+    yield* render(
+      steered,
+      out.line(
+        steered.delivered === 'next-step'
+          ? mode === 'now'
+            ? `steered run ${steered.runId} (${run.state}) now: the step in flight stops and the next one starts with message seq ${steered.messageSeq}`
+            : `steered run ${steered.runId} (${run.state}): message seq ${steered.messageSeq} is read at its next model call`
+          : `the turn had ended; message seq ${steered.messageSeq} started run ${steered.runId}`,
+      ),
+    )
+    if (steered.delivered === 'new-run')
+      yield* out.status(`follow it with \`mao runs watch ${steered.runId}\`; \`mao runs resume ${steered.runId}\` continues it if this process ended first.`)
+  })
+
+/** Stops the thread's running turn (`agent.interrupt`): a parked or paused one at once, a running one at its next step. */
+const interrupt = (options: { readonly thread: string; readonly reason: string | undefined }) =>
+  Effect.gen(function* () {
+    const caller = yield* Caller
+    const out = yield* Output
+    const run = yield* activeTurn(caller, options.thread)
+    if (run === undefined) return yield* noActiveTurn(options.thread, 'interrupt')
+    const stopped = yield* caller.invoke(agentInterrupt, {
+      runId: run.runId,
+      reason: options.reason ?? 'interrupted from the CLI (mao threads interrupt)',
+    })
+    yield* render(stopped, out.line(`interrupted run ${stopped.runId}: ${stopped.state}`))
+  })
+
+export const steerTurn = defineCliCommand({
+  args: Schema.Struct({
+    thread: Schema.String.annotate({ description: 'Thread id.' }),
+    text: Schema.String.annotate({ description: 'The message text, or - to read it from stdin.' }),
+  }),
+  flags: Schema.Struct({
+    now: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description: 'Interrupt the model call (and an interruptible tool) in flight and start the next step with the message.',
+      }),
+    ),
+  }),
+  run: ({ args, flags }) => steer({ thread: args.thread, text: args.text, now: flags.now === true }),
+})
+
+export const interruptTurn = defineCliCommand({
+  args: Schema.Struct({ thread: Schema.String.annotate({ description: 'Thread id (default: $MAO_THREAD_ID).' }) }),
+  flags: Schema.Struct({ reason: Schema.optionalKey(Schema.String.annotate({ description: 'Why, recorded on the cancelled run.' })) }),
+  env: { thread: 'MAO_THREAD_ID' },
+  run: ({ args, flags }) => interrupt({ thread: args.thread, reason: flags.reason }),
+})

@@ -19,6 +19,7 @@ const typedFailure = <E>(operation: { readonly error?: Schema.Codec<E, unknown> 
 
 /** This process's kernel behind a `Caller`, for a command that can also run the same calls on a server. */
 export const callerOf = (kernel: KernelShape): Caller => ({
+  remote: false,
   invoke: (operation, input) => kernel.invoke(operation, input).pipe(Effect.mapError(cliErrors.renderError)),
   invokeTyped: (operation, input) =>
     kernel.invoke(operation, input).pipe(Effect.mapError(error => (isWireError(error) ? cliErrors.renderError(error) : error))),
@@ -48,6 +49,7 @@ export const withCaller = <A, E = never>(
         () =>
           Effect.flatMap(serverTarget({ url: target.url, server: target.server }), server =>
             use({
+              remote: true,
               invoke: (operation, input) => ServerCalls.rendered(server, operation, input),
               invokeTyped: (operation, input) => ServerCalls.wire(server, operation, input).pipe(Effect.mapError(error => typedFailure(operation, error))),
               invokeEncoded: (operationId, input) =>

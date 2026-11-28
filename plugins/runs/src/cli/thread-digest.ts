@@ -1,8 +1,8 @@
 import type { RunSummary } from '@maocode/runs/contracts'
 import type { Message, Thread } from '@maocode/threads/contracts'
+import { isoTime } from '@maocode/cli-plugin'
+import { type AuthorNames, messageText } from '@maocode/threads/cli/message-text'
 import { Option, Schema } from 'effect'
-import { formats } from './format.ts'
-import { type AuthorNames, messageText } from './message-text.ts'
 
 /**
  * A thread digest: who took part, one line per turn, tool and file counts, the final state and what needs attention.
@@ -255,8 +255,8 @@ export const digestMarkdown = (digest: ThreadDigest): string => {
     [
       `\`${thread.id}\``,
       `project ${thread.project ?? '(none)'}`,
-      `created ${formats.isoTime(thread.createdAt)}`,
-      `updated ${formats.isoTime(thread.updatedAt)}`,
+      `created ${isoTime(thread.createdAt)}`,
+      `updated ${isoTime(thread.updatedAt)}`,
       ...(thread.archived ? ['archived'] : []),
     ].join(' · '),
   ]
@@ -266,7 +266,7 @@ export const digestMarkdown = (digest: ThreadDigest): string => {
     run === null ? '- no run yet' : `- run \`${run.runId}\`: ${run.state}${run.reason === null ? '' : ` (${excerpt(run.reason)})`}`,
     state.lastSeq === null || state.lastAt === null
       ? '- no messages yet'
-      : `- ${plural(state.messages, 'message')}, last seq ${state.lastSeq} by ${state.lastAuthor ?? '?'} at ${formats.isoTime(state.lastAt)}`,
+      : `- ${plural(state.messages, 'message')}, last seq ${state.lastSeq} by ${state.lastAuthor ?? '?'} at ${isoTime(state.lastAt)}`,
     ...(digest.truncated ? ['- truncated: only the oldest messages were read'] : []),
   ]
   return [

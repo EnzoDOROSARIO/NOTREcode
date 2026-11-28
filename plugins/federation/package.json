@@ -9,11 +9,13 @@
     "./contracts": "./src/contracts.ts",
     "./identity": "./src/identity.ts",
     "./node": "./src/node.ts",
-    "./redaction": "./src/redaction.ts"
+    "./redaction": "./src/redaction.ts",
+    "./cli/threads": "./src/cli/threads.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
     "@maocode/agent-loop": "workspace:*",
+    "@maocode/cli-plugin": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/runs": "workspace:*",
@@ -21,5 +23,25 @@
     "@maocode/threads": "workspace:*",
     "@maocode/transport": "workspace:*",
     "effect": "catalog:"
+  },
+  "maocode": {
+    "id": "federation",
+    "cli": [
+      {
+        "path": [
+          "threads",
+          "remote",
+          "list"
+        ],
+        "summary": "Remote threads and their current hosts, from the capabilities this installation holds.",
+        "module": "./cli/threads",
+        "export": "listRemoteThreads",
+        "operations": [
+          "capabilities.list"
+        ],
+        "capabilities": [],
+        "json": "HeldCapability[]"
+      }
+    ]
   }
 }

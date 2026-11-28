@@ -8,19 +8,27 @@ const syntax = {
   args: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: true, $defs: {} },
   flags: { not: { type: 'null' }, $defs: {} },
 }
-const module = `const command = { syntax: () => (${JSON.stringify(syntax)}) }\nexport default command\nexport const status = command\n`
+/** A command module as a plugin ships it: the syntax its own Schema produces, and the arguments it fills from an env var. */
+const moduleOf = (env?: Readonly<Record<string, string>>) =>
+  `const command = { syntax: () => (${JSON.stringify(env === undefined ? syntax : { ...syntax, env })}) }\nexport default command\nexport const status = command\n`
 /** A screen as a plugin ships it: its own title and slash, which the manifest row must repeat. */
 const screenModule = (identity: { readonly id: string; readonly title: string; readonly slash: string; readonly operation: string }) =>
   `const spec = { id: ${JSON.stringify(identity.id)}, title: ${JSON.stringify(identity.title)}, slash: ${JSON.stringify(identity.slash)}, load: { operation: ${JSON.stringify(identity.operation)}, input: () => ({}) }, rows: () => [], actions: [] }\nexport default spec\n`
 
 /** A plugin package under `plugins/<name>`, as an installed workspace plugin ships it: a manifest field and its exports. */
-const writePlugin = (root: string, name: string, value: Schema.Json, screen?: { readonly title: string; readonly slash: string; readonly operation: string }) =>
+const writePlugin = (
+  root: string,
+  name: string,
+  value: Schema.Json,
+  screen?: { readonly title: string; readonly slash: string; readonly operation: string },
+  env?: Readonly<Record<string, string>>,
+) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const folder = path.join(root, 'plugins', name)
     yield* fs.makeDirectory(path.join(folder, 'src', 'cli'), { recursive: true })
-    yield* fs.writeFileString(path.join(folder, 'src', 'cli', 'hello.ts'), module)
+    yield* fs.writeFileString(path.join(folder, 'src', 'cli', 'hello.ts'), moduleOf(env))
     if (screen !== undefined) {
       yield* fs.makeDirectory(path.join(folder, 'src', 'tui'), { recursive: true })
       yield* fs.writeFileString(path.join(folder, 'src', 'tui', 'health.ts'), screenModule({ id: name, ...screen }))
@@ -48,15 +56,19 @@ const declaration = (overrides: Readonly<Record<string, Schema.Json>> = {}) => (
 })
 
 describe('the plugin surface tables', () => {
-  it.effect('are fresh: the checked-in files are exactly what the plugins declare', () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem
-      const path = yield* Path.Path
-      const root = yield* path.fromFileUrl(new URL('../../../', import.meta.url))
-      const generated = yield* renderPluginSurfaces(root)
-      for (const [index, file] of surfaceFiles.entries())
-        assert.equal(yield* fs.readFileString(path.join(root, file)), generated[index], `${file} is stale: run node --run regen -- --only plugin-surfaces`)
-    }).pipe(Effect.provide(NodeServices.layer)),
+  /** Regenerating imports every plugin's `./cli/*` and `./tui/*` module, so this runs in seconds, not milliseconds. */
+  it.effect(
+    'are fresh: the checked-in files are exactly what the plugins declare',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const root = yield* path.fromFileUrl(new URL('../../../', import.meta.url))
+        const generated = yield* renderPluginSurfaces(root)
+        for (const [index, file] of surfaceFiles.entries())
+          assert.equal(yield* fs.readFileString(path.join(root, file)), generated[index], `${file} is stale: run node --run regen -- --only plugin-surfaces`)
+      }).pipe(Effect.provide(NodeServices.layer)),
+    { timeout: 20_000 },
   )
 
   it.effect('collect a declared command into the index, its flag syntax and a lazy loader', () =>
@@ -160,6 +172,17 @@ describe('the plugin surface tables', () => {
       assert.isTrue(Exit.isFailure(exit))
       const message = Exit.isFailure(exit) ? Cause.pretty(exit.cause) : ''
       assert.isTrue(/./u.test(message), 'a bad module path fails the generation')
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('refuse an environment fallback that names no argument of the command, and list the arguments it has', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const scratch = yield* fs.makeTempDirectoryScoped()
+      yield* writePlugin(scratch, 'hello', { id: 'hello', cli: [declaration()] }, undefined, { threat: 'MAO_THREAD_ID' })
+      const exit = yield* Effect.exit(renderPluginSurfaces(scratch))
+      assert.isTrue(Exit.isFailure(exit), 'a mistyped argument name is a declaration error, not a silent default')
+      assert.include(Exit.isFailure(exit) ? Cause.pretty(exit.cause) : '', 'fills "threat" from MAO_THREAD_ID, but that is not one of its arguments (id)')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 })

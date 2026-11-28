@@ -8,11 +8,13 @@
     ".": "./src/index.ts",
     "./authoring": "./src/authoring.ts",
     "./contracts": "./src/contracts.ts",
-    "./scope": "./src/run-scope.ts"
+    "./scope": "./src/run-scope.ts",
+    "./cli/threads": "./src/cli/threads.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
     "@maocode/activity": "workspace:*",
+    "@maocode/cli-plugin": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/leftovers": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
@@ -22,5 +24,27 @@
   },
   "devDependencies": {
     "@maocode/kernel-test": "workspace:*"
+  },
+  "maocode": {
+    "id": "runs",
+    "cli": [
+      {
+        "path": [
+          "threads",
+          "digest"
+        ],
+        "summary": "A compact Markdown digest: participants, one line per turn, tool and file counts, final state, attention (no model call).",
+        "module": "./cli/threads",
+        "export": "digestThreadCommand",
+        "operations": [
+          "threads.get",
+          "messages.list",
+          "runs.list"
+        ],
+        "capabilities": [],
+        "json": "ThreadDigest {thread, participants[], turns[], tools[], files[], state{messages, lastSeq, lastAt, lastAuthor, run, unansweredCalls}, attention[], truncated}",
+        "complete": "thread"
+      }
+    ]
   }
 }

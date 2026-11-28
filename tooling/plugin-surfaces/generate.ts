@@ -8,7 +8,11 @@ const Package = Schema.Struct({
 })
 const packageJson = Schema.fromJsonString(Package)
 const pluginJson = Schema.fromJsonString(PluginManifest)
-const syntaxOf = Schema.decodeUnknownSync(Schema.Struct({ args: Schema.Json, flags: Schema.Json }))
+const syntaxOf = Schema.decodeUnknownSync(
+  Schema.Struct({ args: Schema.Json, flags: Schema.Json, env: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)) }),
+)
+/** An argument document's field names, so a manifest's `env` row names one that exists. */
+const argumentNamesOf = Schema.decodeUnknownSync(Schema.Struct({ properties: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)) }))
 /** The identity a screen module must share with its manifest row; the rows and actions are the module's own business. */
 const screenIdentity = Schema.Struct({ id: Schema.String, title: Schema.String, slash: Schema.String, load: Schema.Struct({ operation: Schema.String }) })
 
@@ -75,6 +79,12 @@ export const renderPluginSurfaces = Effect.fn('plugin surfaces generate')(functi
             message: `Export a defineCliCommand as ${name} from ${plugin.pkg.name}${command.module.slice(1)} for mao ${route}.`,
           })
         const syntax = syntaxOf(value.syntax())
+        const argumentNames = Object.keys(argumentNamesOf(syntax.args).properties ?? {})
+        for (const [argument, variable] of Object.entries(syntax.env ?? {}))
+          if (!argumentNames.includes(argument))
+            return yield* new InvalidSurface({
+              message: `mao ${route} fills "${argument}" from ${variable}, but that is not one of its arguments (${argumentNames.join(', ') || 'none'}).`,
+            })
         return {
           command,
           plugin: plugin.manifest.id,

@@ -1,7 +1,7 @@
 import type { CliSyntax } from '@maocode/cli-plugin'
 import type { ContributedValues } from './contributed.ts'
 import { type FieldSpec, fieldsOf } from '@maocode/mcp/schema-fields'
-import { Effect, Option, Schema } from 'effect'
+import { Config, Effect, Option, Schema } from 'effect'
 import { Argument, Flag } from 'effect/cli'
 import { cliErrors } from './errors.ts'
 import { flagOf } from './exposed/commands.ts'
@@ -27,8 +27,9 @@ const scalarArgument = (field: FieldSpec): Argument.Argument<unknown> => {
   }
 }
 
-const argumentOf = (field: FieldSpec): Argument.Argument<Schema.Json | undefined> => {
-  const scalar = Argument.withDescription(scalarArgument(field), field.description)
+const argumentOf = (field: FieldSpec, env: string | undefined): Argument.Argument<Schema.Json | undefined> => {
+  const described = Argument.withDescription(scalarArgument(field), field.description)
+  const scalar = env === undefined ? described : Argument.withFallbackConfig(Config.String(env))(described)
   if (field.repeated) return Argument.map(Argument.atLeast(scalar, field.required ? 1 : 0), values => jsonValue(values.length === 0 ? undefined : values))
   return field.required ? Argument.map(scalar, jsonValue) : Argument.map(Argument.optional(scalar), value => jsonValue(Option.getOrUndefined(value)))
 }
@@ -79,8 +80,10 @@ const inputOf = (fields: ReadonlyArray<FieldSpec>, values: Readonly<Record<strin
 export const parserFor = (syntax: CliSyntax) => {
   const args = fieldsOf(syntax.args, 'argument')
   const flags = fieldsOf(syntax.flags)
+  const env = syntax.env ?? {}
   return {
-    args: Object.fromEntries(args.map(field => [field.flag, argumentOf(field)])),
+    // An argument's environment fallback is declared per Schema field name; a field the row does not name has none.
+    args: Object.fromEntries(args.map(field => [field.flag, argumentOf(field, env[field.key.join('.')])])),
     flags: Object.fromEntries(flags.map(field => [field.flag, Flag.map(flagOf(field, [], false), jsonValue)])),
     input: (values: ContributedValues, usage: string) => Effect.all({ args: inputOf(args, values.args, usage), flags: inputOf(flags, values.flags, usage) }),
   }

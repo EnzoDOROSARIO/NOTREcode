@@ -8,7 +8,7 @@ import { Effect, FileSystem, Layer, Path, Result, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { makeParticipantsPlugin, participantsSet } from '../../../plugins/participants/src/index.ts'
 import { callerOf } from '../src/caller.ts'
-import { messageText } from '../src/message-text.ts'
+import { messageText } from '@maocode/threads/cli/message-text'
 import { recordOutput, runCliIn, scratch } from './harness.ts'
 import { remoteParity } from './parity.ts'
 

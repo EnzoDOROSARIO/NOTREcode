@@ -152,158 +152,6 @@ const ops = Command.make('ops', { kind: kindFlag }, config =>
   ]),
 )
 
-/** `MAO_THREAD_ID` / `MAO_RUN_ID` come from an agent turn's shell, so a nested call targets the turn without flags. */
-const threadArgument = Argument.String('thread').pipe(
-  Argument.withDescription('Thread id (default: $MAO_THREAD_ID).'),
-  Argument.withFallbackConfig(Config.String('MAO_THREAD_ID')),
-)
-/** Mirrors `messages.list`'s `order` literals; the contract stays the source of truth. */
-const messageOrders = ['asc', 'desc'] as const
-const messageTextArgument = Argument.String('text').pipe(Argument.withDescription('The message text, or - to read it from stdin.'))
-
-const threads = (generated: Generated) =>
-  Command.make('threads').pipe(
-    described('threads'),
-    generatedCommands.withGenerated(generated, 'threads', [
-      Command.make(
-        'new',
-        {
-          title: Argument.String('title').pipe(Argument.withDescription('Thread title.')),
-          project: Flag.optional(Flag.String('project')).pipe(
-            Flag.withDescription("The project to record: a path on the server for a remote call; default this directory, or the server's own project."),
-          ),
-          ...remoteFlags,
-        },
-        config =>
-          run(
-            () => import('./commands/threads.ts'),
-            module => module.threads.create(targetOf(config), config.title, Option.getOrUndefined(config.project)),
-          ),
-      ).pipe(described('threads new')),
-      Command.make('show', { thread: threadArgument, ...remoteFlags }, config =>
-        run(
-          () => import('./commands/threads.ts'),
-          module => module.threads.show(targetOf(config), config.thread),
-        ),
-      ).pipe(described('threads show')),
-      Command.make(
-        'import',
-        { source: Argument.String('file').pipe(Argument.withDescription('An export document, or - for stdin.')), ...remoteFlags },
-        config =>
-          run(
-            () => import('./commands/threads.ts'),
-            module => module.threads.import(targetOf(config), config.source),
-          ),
-      ).pipe(described('threads import')),
-      Command.make('remote').pipe(
-        described('threads remote'),
-        generatedCommands.withGenerated(generated, 'threads remote', [
-          Command.make('list', { ...remoteFlags }, config =>
-            run(
-              () => import('./commands/threads.ts'),
-              module => module.threads.remoteList(targetOf(config)),
-            ),
-          ).pipe(described('threads remote list')),
-        ]),
-      ),
-      Command.make(
-        'messages',
-        {
-          thread: threadArgument,
-          limit: Flag.optional(Flag.Int('limit')).pipe(Flag.withDescription('Messages per page (1–500, default 50).')),
-          cursor: Flag.optional(Flag.Int('cursor')).pipe(Flag.withDescription('The `next` of the previous page (a message seq).')),
-          order: Flag.optional(Flag.Literals('order', messageOrders)).pipe(Flag.withDescription('asc (oldest first, default) | desc (newest first).')),
-          ...remoteFlags,
-        },
-        config =>
-          run(
-            () => import('./commands/thread-messages.ts'),
-            module =>
-              module.threadMessages.messages(targetOf(config), {
-                thread: config.thread,
-                limit: Option.getOrUndefined(config.limit),
-                cursor: Option.getOrUndefined(config.cursor),
-                order: Option.getOrUndefined(config.order),
-              }),
-          ),
-      ).pipe(described('threads messages')),
-      Command.make(
-        'send',
-        {
-          thread: Argument.String('thread').pipe(Argument.withDescription('Thread id.')),
-          text: messageTextArgument,
-          ...remoteFlags,
-        },
-        config =>
-          run(
-            () => import('./commands/thread-messages.ts'),
-            module => module.threadMessages.send(targetOf(config), { thread: config.thread, text: config.text }),
-          ),
-      ).pipe(described('threads send')),
-      Command.make(
-        'tail',
-        {
-          thread: threadArgument,
-          cursor: Flag.optional(Flag.Int('cursor')).pipe(
-            Flag.withDescription('Start after this message seq (the last one you saw); default: the whole thread.'),
-          ),
-          pollMs: Flag.Int('poll-ms').pipe(
-            Flag.withDefault(1000),
-            Flag.withDescription('How often to read messages other processes posted, in milliseconds (default 1000).'),
-          ),
-          ...remoteFlags,
-        },
-        config =>
-          run(
-            () => import('./commands/thread-messages.ts'),
-            module =>
-              module.threadMessages.tail({
-                thread: config.thread,
-                cursor: Option.getOrUndefined(config.cursor),
-                pollMs: config.pollMs,
-                target: targetOf(config),
-              }),
-          ),
-      ).pipe(described('threads tail')),
-      Command.make(
-        'steer',
-        {
-          thread: Argument.String('thread').pipe(Argument.withDescription('Thread id.')),
-          text: messageTextArgument,
-          now: Flag.Boolean('now').pipe(
-            Flag.withDefault(false),
-            Flag.withDescription('Interrupt the model call (and an interruptible tool) in flight and start the next step with the message.'),
-          ),
-          ...remoteFlags,
-        },
-        config =>
-          run(
-            () => import('./commands/thread-messages.ts'),
-            module => module.threadMessages.steer(targetOf(config), { thread: config.thread, text: config.text, now: config.now }),
-          ),
-      ).pipe(described('threads steer')),
-      Command.make(
-        'interrupt',
-        {
-          thread: threadArgument,
-          reason: Flag.optional(Flag.String('reason')).pipe(Flag.withDescription('Why, recorded on the cancelled run.')),
-          ...remoteFlags,
-        },
-        config =>
-          run(
-            () => import('./commands/thread-messages.ts'),
-            module => module.threadMessages.interrupt(targetOf(config), { thread: config.thread, reason: Option.getOrUndefined(config.reason) }),
-          ),
-      ).pipe(described('threads interrupt')),
-      Command.make('digest', { thread: threadArgument, ...remoteFlags }, config =>
-        run(
-          () => import('./commands/thread-messages.ts'),
-          module => module.threadMessages.digest(targetOf(config), config.thread),
-        ),
-      ).pipe(described('threads digest')),
-    ]),
-  )
-
 const agentFlag = Flag.optional(Flag.String('agent')).pipe(Flag.withDescription('Agent id (default: the configured default agent).'))
 const modelFlag = Flag.optional(Flag.String('model')).pipe(
   Flag.withDescription('Model id, e.g. anthropic/claude-sonnet-4-5, or offline/default to try without an account.'),
@@ -947,6 +795,12 @@ const setup = Command.make(
           module => module.setup({ yes: config.yes, skip: config.skip, unskip: config.unskip }),
         ),
 ).pipe(described('setup'))
+
+/** `MAO_THREAD_ID` comes from an agent turn's shell, so a nested call targets the turn without a flag. */
+const threadArgument = Argument.String('thread').pipe(
+  Argument.withDescription('Thread id (default: $MAO_THREAD_ID).'),
+  Argument.withFallbackConfig(Config.String('MAO_THREAD_ID')),
+)
 
 const workspaces = (generated: Generated) =>
   Command.make('workspaces').pipe(
@@ -2289,7 +2143,6 @@ const triggers = (generated: Generated) =>
 const builders = [
   ['status', (generated: Generated) => generatedCommands.attach(generated, status)],
   ['ops', (generated: Generated) => generatedCommands.attach(generated, ops)],
-  ['threads', (generated: Generated) => threads(generated)],
   ['chat', (generated: Generated) => generatedCommands.attach(generated, chat)],
   ['runs', (generated: Generated) => runs(generated)],
   ['drafts', (generated: Generated) => drafts(generated)],

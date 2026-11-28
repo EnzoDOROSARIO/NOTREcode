@@ -2,6 +2,8 @@
 import type { CliCommand } from '@maocode/cli-plugin'
 
 export const contributedLoaders = new Map<string, () => Promise<CliCommand>>([
+  ['threads steer', () => import('@maocode/agent-loop/cli/threads').then(module => module.steerTurn)],
+  ['threads interrupt', () => import('@maocode/agent-loop/cli/threads').then(module => module.interruptTurn)],
   ['budgets', () => import('@maocode/budgets/cli/budgets').then(module => module.status)],
   ['budgets status', () => import('@maocode/budgets/cli/budgets').then(module => module.status)],
   ['budgets list', () => import('@maocode/budgets/cli/budgets').then(module => module.list)],
@@ -19,12 +21,20 @@ export const contributedLoaders = new Map<string, () => Promise<CliCommand>>([
   ['config export', () => import('@maocode/config/cli/config').then(module => module.exportConfig)],
   ['config import', () => import('@maocode/config/cli/config').then(module => module.importConfig)],
   ['config edit', () => import('@maocode/config/cli/config').then(module => module.edit)],
+  ['threads remote list', () => import('@maocode/federation/cli/threads').then(module => module.listRemoteThreads)],
   ['inbox', () => import('@maocode/inbox/cli/inbox').then(module => module.list)],
   ['inbox read', () => import('@maocode/inbox/cli/inbox').then(module => module.read)],
   ['memory note', () => import('@maocode/memory/cli/memory').then(module => module.note)],
   ['review list', () => import('@maocode/reviews/cli/review').then(module => module.list)],
   ['review comment', () => import('@maocode/reviews/cli/review').then(module => module.comment)],
   ['envelopes list', () => import('@maocode/reviews/cli/review').then(module => module.listEnvelopes)],
+  ['threads digest', () => import('@maocode/runs/cli/threads').then(module => module.digestThreadCommand)],
   ['sessions enable', () => import('@maocode/sessions/cli/sessions').then(module => module.enable)],
   ['skills show', () => import('@maocode/skills/cli/skills').then(module => module.show)],
+  ['threads messages', () => import('@maocode/threads/cli/messages').then(module => module.listMessages)],
+  ['threads send', () => import('@maocode/threads/cli/messages').then(module => module.sendMessage)],
+  ['threads tail', () => import('@maocode/threads/cli/messages').then(module => module.tailThread)],
+  ['threads new', () => import('@maocode/threads/cli/threads').then(module => module.newThread)],
+  ['threads show', () => import('@maocode/threads/cli/threads').then(module => module.showThread)],
+  ['threads import', () => import('@maocode/threads/cli/threads').then(module => module.importExport)],
 ])

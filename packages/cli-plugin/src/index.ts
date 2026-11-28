@@ -8,8 +8,10 @@ import type { Output } from './output.ts'
 export { Caller, type CallerShape } from './caller.ts'
 export { Confirm, type ConfirmOptions } from './confirm.ts'
 export { CliFailure, type ErrorCode, errorCodes, failure } from './errors.ts'
+export { isoTime } from './format.ts'
 export { readInput } from './input.ts'
 export { Output, type OutputShape, render, renderElement } from './output.ts'
+export { projectPath } from './project.ts'
 export { CliSettings, type CliSettingsShape } from './settings.ts'
 
 /**
@@ -24,6 +26,12 @@ export type CommandServices = Caller | Confirm | Output | PlatformServices
 export interface CliSyntax {
   readonly args: Schema.Json
   readonly flags: Schema.Json
+  /**
+   * Argument name (as its Schema field is spelled) → the environment variable that fills it when the caller omits it, so an
+   * agent turn's shell reaches its own thread without a flag (`thread` ← `MAO_THREAD_ID`). The CLI reads it while parsing,
+   * which keeps `mao threads show` refusing a missing thread exactly like a hand-written argument did.
+   */
+  readonly env?: Readonly<Record<string, string>>
 }
 
 export interface CliCommand {
@@ -40,12 +48,17 @@ const documentOf = (schema: Schema.Top): Schema.Json => {
 export const defineCliCommand = <A extends Schema.Struct.Fields, F extends Schema.Struct.Fields>(options: {
   readonly args: Schema.Struct<A> & Schema.Decoder<Schema.Struct<A>['Type']>
   readonly flags: Schema.Struct<F> & Schema.Decoder<Schema.Struct<F>['Type']>
+  /** An argument's Schema field name → the environment variable the CLI reads when the caller omits it. */
+  readonly env?: Readonly<Record<string, string>>
   readonly run: (input: {
     readonly args: Schema.Struct<A>['Type']
     readonly flags: Schema.Struct<F>['Type']
   }) => Effect.Effect<void, CliFailure, CommandServices>
 }): CliCommand => ({
-  syntax: () => ({ args: documentOf(options.args), flags: documentOf(options.flags) }),
+  syntax: () => {
+    const syntax = { args: documentOf(options.args), flags: documentOf(options.flags) }
+    return options.env === undefined ? syntax : { ...syntax, env: options.env }
+  },
   run: input =>
     Effect.gen(function* () {
       const args = yield* Schema.decodeUnknownEffect(options.args)(input.args)

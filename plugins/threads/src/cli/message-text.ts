@@ -1,8 +1,6 @@
 import type { Message, MessagePart } from '@maocode/threads/contracts'
+import { type CallerShape, type CliFailure, failure, isoTime } from '@maocode/cli-plugin'
 import { Effect, Result, Schema } from 'effect'
-import type { Caller } from './caller.ts'
-import { cliErrors, type CliFailure } from './errors.ts'
-import { formats } from './format.ts'
 
 /**
  * Extension kinds the loop writes as metadata only (`agent.step` carries `{ runId, step, promptThrough }`): the web and
@@ -57,7 +55,7 @@ const line = (message: Message, names?: AuthorNames): string =>
     .join(' ')}`
 
 /** Like `line`, with the time first: a tail is read as it happens. */
-const timedLine = (message: Message, names?: AuthorNames): string => `${formats.isoTime(message.at)}\t${line(message, names)}`
+const timedLine = (message: Message, names?: AuthorNames): string => `${isoTime(message.at)}\t${line(message, names)}`
 
 /** What `participants.resolve` answers that a label needs; the operation's own Schema already validated the shapes. */
 const ResolvedNames = Schema.Struct({
@@ -68,7 +66,7 @@ const ResolvedNames = Schema.Struct({
 const decodeNames = (output: Schema.Json) =>
   Schema.decodeUnknownEffect(ResolvedNames)(output).pipe(
     Effect.mapError(() =>
-      cliErrors.failure(
+      failure(
         'participants.resolve answered a shape the thread commands do not know',
         'Update the CLI or the participants plugin so their contracts match, then retry.',
       ),
@@ -97,7 +95,7 @@ const chunksOf = (ids: ReadonlyArray<string>): ReadonlyArray<ReadonlyArray<strin
  * The display names of a page's authors, in calls of at most 200 ids. A kernel without the participants plugin answers
  * the empty map, so commands print exactly what they printed before the plugin existed; any other failure is reported.
  */
-const authorNames = (caller: Caller, messages: ReadonlyArray<Message>): Effect.Effect<AuthorNames, CliFailure> =>
+const authorNames = (caller: CallerShape, messages: ReadonlyArray<Message>): Effect.Effect<AuthorNames, CliFailure> =>
   Effect.gen(function* () {
     const found = new Map<string, string>()
     const ids = uniqueIdsOf(messages)

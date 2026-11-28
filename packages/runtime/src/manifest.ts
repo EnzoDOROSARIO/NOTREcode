@@ -113,6 +113,15 @@ const TuiModule = Schema.String.check(
   Schema.isPattern(/^\.\/tui\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/u, { message: 'a plugin screen module is a "./tui/…" package export' }),
 )
 
+/**
+ * Where a command's positional arguments come from for completion: a fixed vocabulary, or the ids an exposed list
+ * operation answers. It is manifest data, so `mao __complete` never loads the command's module.
+ */
+const ArgumentCompletion = Schema.Union([
+  Schema.Literals(['operation', 'thread', 'run', 'agent', 'shell', 'chapter', 'group']),
+  Schema.Struct({ list: Schema.NonEmptyString, rows: Schema.optionalKey(Schema.NonEmptyString) }),
+])
+
 export const PluginCliCommand = Schema.Struct({
   path: Schema.NonEmptyArray(CommandWord),
   summary: Schema.NonEmptyString,
@@ -122,6 +131,10 @@ export const PluginCliCommand = Schema.Struct({
   capabilities: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
   json: Schema.NonEmptyString,
   replaces: Schema.optionalKey(OperationIds),
+  /** Live candidates for the first positional argument (`thread` ids for `threads show`). */
+  complete: Schema.optionalKey(ArgumentCompletion),
+  /** `false`: a command that streams or owns a process, so it is not offered as a REPL slash command. Default `true`. */
+  repl: Schema.optionalKey(Schema.Boolean),
   /**
    * `localOnly`: this command stays in this process, for this reason, and its help lists none of `--remote`,
    * `--remote-url`, `--server` (a command that opens the user's editor on this machine's file, say). Omitted, it reaches

@@ -7,10 +7,14 @@
   "exports": {
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
-    "./portable": "./src/portable.ts"
+    "./portable": "./src/portable.ts",
+    "./cli/message-text": "./src/cli/message-text.ts",
+    "./cli/messages": "./src/cli/messages.ts",
+    "./cli/threads": "./src/cli/threads.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
+    "@maocode/cli-plugin": "workspace:*",
     "@maocode/events-bus": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/leftovers": "workspace:*",
@@ -20,5 +24,113 @@
   },
   "devDependencies": {
     "@maocode/kernel-test": "workspace:*"
+  },
+  "maocode": {
+    "id": "threads",
+    "cli": [
+      {
+        "path": [
+          "threads",
+          "messages"
+        ],
+        "summary": "One page of a thread's messages, oldest first (--order desc: newest first); --cursor is the previous page's `next`.",
+        "module": "./cli/messages",
+        "export": "listMessages",
+        "operations": [
+          "messages.list"
+        ],
+        "capabilities": [],
+        "json": "{messages: Message[], next: number|null}",
+        "complete": "thread",
+        "replaces": [
+          "messages.list"
+        ]
+      },
+      {
+        "path": [
+          "threads",
+          "send"
+        ],
+        "summary": "Post a message to a thread as you without starting a turn (- reads the text from stdin).",
+        "module": "./cli/messages",
+        "export": "sendMessage",
+        "operations": [
+          "messages.send"
+        ],
+        "capabilities": [],
+        "json": "Message",
+        "complete": "thread",
+        "replaces": [
+          "messages.send"
+        ]
+      },
+      {
+        "path": [
+          "threads",
+          "tail"
+        ],
+        "summary": "Follow a thread: the messages after --cursor, then each new one as it is posted, until Ctrl-C.",
+        "module": "./cli/messages",
+        "export": "tailThread",
+        "operations": [
+          "threads.get",
+          "messages.watch"
+        ],
+        "capabilities": [],
+        "json": "JSONL: Message (its seq is the --cursor to resume from)",
+        "complete": "thread",
+        "repl": false
+      },
+      {
+        "path": [
+          "threads",
+          "new"
+        ],
+        "summary": "Create a thread and print its id.",
+        "module": "./cli/threads",
+        "export": "newThread",
+        "operations": [
+          "threads.create"
+        ],
+        "capabilities": [],
+        "json": "Thread",
+        "replaces": [
+          "threads.create"
+        ]
+      },
+      {
+        "path": [
+          "threads",
+          "show"
+        ],
+        "summary": "Show one thread and its newest messages (default: $MAO_THREAD_ID).",
+        "module": "./cli/threads",
+        "export": "showThread",
+        "operations": [
+          "threads.get",
+          "messages.list"
+        ],
+        "capabilities": [],
+        "json": "{thread: Thread, messages: Message[], next: number|null}",
+        "complete": "thread",
+        "replaces": [
+          "threads.get"
+        ]
+      },
+      {
+        "path": [
+          "threads",
+          "import"
+        ],
+        "summary": "Import an export document (file or - for stdin) as a new thread.",
+        "module": "./cli/threads",
+        "export": "importExport",
+        "operations": [
+          "threads.import"
+        ],
+        "capabilities": [],
+        "json": "Thread"
+      }
+    ]
   }
 }

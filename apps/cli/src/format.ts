@@ -1,3 +1,4 @@
+import { isoTime } from '@maocode/cli-plugin'
 import { Effect, Schema } from 'effect'
 
 const Json = Schema.fromJsonString(Schema.Unknown)
@@ -11,7 +12,5 @@ const compactJson = (value: unknown): Effect.Effect<string> => Effect.sync(() =>
 /** `JSON.parse` with a schema decode, so a malformed argv payload is a typed failure, not a defect. */
 const parseJsonPayload = (json: string): Effect.Effect<unknown, Schema.SchemaError> => parseJson(json)
 
-const isoTime = (millis: number): string => new Date(millis).toISOString()
-
-/** The command output formats, grouped so the module has one export. */
+/** The command output formats, grouped so the module has one export (`isoTime` is the CLI layer's, shared with plugins). */
 export const formats = { compactJson, isoTime, parseJsonPayload, prettyJson }

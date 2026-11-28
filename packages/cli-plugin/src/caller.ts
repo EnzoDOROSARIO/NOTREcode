@@ -4,6 +4,8 @@ import type { CliFailure } from './errors.ts'
 
 /** One unary call, wherever it runs: this process's kernel, or the installation's running `mao serve`. */
 export interface CallerShape {
+  /** Where these calls run: `false` for this process's kernel, `true` for the installation's `mao serve`. A command that fills an input from this machine (a project path from the current directory) reads it before naming one the other side must resolve. */
+  readonly remote: boolean
   readonly invoke: <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, input: I) => Effect.Effect<O, CliFailure>
   /**
    * The same call, keeping the operation's own typed error: a command that reacts to one failure (an install asking for

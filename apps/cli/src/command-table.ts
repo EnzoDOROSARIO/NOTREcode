@@ -26,16 +26,16 @@ export interface CommandEntry {
   readonly target: CommandTarget
   /** What stdout holds with `--json` (shape only; `mao ops describe <id>` has the exact schema). */
   readonly json: string
-  readonly complete?: ArgumentCompletion
+  readonly complete?: ArgumentCompletion | undefined
   /** Parsed but never listed (help, completion, guide). */
   readonly hidden?: boolean
   /** Long-running or process-owning commands cannot run as a REPL slash command. */
-  readonly repl?: false
+  readonly repl?: false | undefined
   /**
    * Exposed operations this hand-written command stands in for at another path, so no `mao <group> <verb>` is generated
    * for them (`wake` replaces `wake.me`). A hand-written command at the generated path overrides it without this.
    */
-  readonly replaces?: ReadonlyArray<string>
+  readonly replaces?: ReadonlyArray<string> | undefined
   /** Generated from an exposed operation (`exposed/plan.ts`), never written in this file. */
   readonly generated?: true
   /** The plugin owning this static command contribution. */
@@ -245,90 +245,6 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     target: ops('tools.list'),
     json: '{file, fresh, commands: [{path, operation, destructive, flags}], overridden: [{operation, by}]}',
     remote: { localOnly: 'lists the commands this CLI generates from its own cached manifest' },
-  },
-  {
-    // Not generated: a message line joins its parts with a marker per part kind (`[tool fs_read]`), which no `render`
-    // template expresses; the handler takes `--remote` instead.
-    path: 'threads messages',
-    summary: "One page of a thread's messages, oldest first (--order desc: newest first); --cursor is the previous page's `next`.",
-    target: ops('messages.list'),
-    replaces: ['messages.list'],
-    json: '{messages: Message[], next: number|null}',
-    complete: 'thread',
-    remote: { via: 'remote' },
-  },
-  {
-    path: 'threads send',
-    summary: 'Post a message to a thread as you without starting a turn (- reads the text from stdin).',
-    target: ops('messages.send'),
-    replaces: ['messages.send'],
-    json: 'Message',
-    complete: 'thread',
-    remote: { via: 'remote' },
-  },
-  {
-    path: 'threads tail',
-    summary: 'Follow a thread: the messages after --cursor, then each new one as it is posted, until Ctrl-C.',
-    target: ops('threads.get', 'messages.watch'),
-    json: 'JSONL: Message (its seq is the --cursor to resume from)',
-    complete: 'thread',
-    repl: false,
-    remote: { via: 'remote' },
-  },
-  {
-    path: 'threads steer',
-    summary: "Post a message the thread's running turn reads at its next model call, or with --now at once, interrupting the step in flight (- reads stdin).",
-    target: ops('threads.get', 'runs.list', 'agent.steer'),
-    json: "{runId, messageSeq, messageId, mode: 'next-step'|'now', delivered: 'next-step'|'new-run'}",
-    complete: 'thread',
-    remote: { via: 'remote' },
-  },
-  {
-    path: 'threads interrupt',
-    summary: "Stop the thread's running turn: a parked or paused one at once, a running one at its next step.",
-    target: ops('threads.get', 'runs.list', 'agent.interrupt'),
-    json: '{runId, state}',
-    complete: 'thread',
-    remote: { via: 'remote' },
-  },
-  {
-    path: 'threads digest',
-    summary: 'A compact Markdown digest: participants, one line per turn, tool and file counts, final state, attention (no model call).',
-    target: ops('threads.get', 'messages.list', 'runs.list'),
-    json: 'ThreadDigest {thread, participants[], turns[], tools[], files[], state{messages, lastSeq, lastAt, lastAuthor, run, unansweredCalls}, attention[], truncated}',
-    complete: 'thread',
-    remote: { via: 'remote' },
-  },
-  {
-    path: 'threads new',
-    summary: 'Create a thread and print its id.',
-    target: ops('threads.create'),
-    json: 'Thread',
-    replaces: ['threads.create'],
-    remote: { via: 'remote' },
-  },
-  {
-    path: 'threads show',
-    summary: 'Show one thread and its newest messages (default: $MAO_THREAD_ID).',
-    target: ops('threads.get', 'messages.list'),
-    replaces: ['threads.get'],
-    json: '{thread: Thread, messages: Message[], next: number|null}',
-    complete: 'thread',
-    remote: { via: 'remote' },
-  },
-  {
-    path: 'threads import',
-    summary: 'Import an export document (file or - for stdin) as a new thread.',
-    target: ops('threads.import'),
-    json: 'Thread',
-    remote: { via: 'remote' },
-  },
-  {
-    path: 'threads remote list',
-    summary: 'Remote threads and their current hosts, from the capabilities this installation holds.',
-    target: ops('capabilities.list'),
-    json: 'HeldCapability[]',
-    remote: { via: 'remote' },
   },
   {
     path: 'chat',
