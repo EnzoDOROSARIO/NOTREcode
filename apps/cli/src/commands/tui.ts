@@ -4,6 +4,7 @@ import { kernelConnection, mouseEnabled, parseArguments, processInput, runTui, u
 import { Config, Effect, Layer, Option, Redacted, Schema } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { cliErrors } from '../errors.ts'
+import { longLived } from '../long-lived.ts'
 import { Output } from '../output.ts'
 import { withCliRuntime } from '../runtime.ts'
 import { serversOf } from '../servers-config.ts'
@@ -143,5 +144,5 @@ export const tui = (options: TuiOptions) =>
       const participant = runtime.config.participant
       const connection = kernelConnection({ kernel, participant, invocation: () => localInvocation({ participant, project }) })
       return runTui({ connection, color: settings.color, mouse, input: processInput }).pipe(Effect.provide(terminalLayer))
-    })
+    }, longLived)
   })
