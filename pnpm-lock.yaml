@@ -1453,6 +1453,9 @@ importers:
       '@maocode/compute-ssh':
         specifier: workspace:*
         version: link:../../plugins/compute-ssh
+      '@maocode/decide':
+        specifier: workspace:*
+        version: link:../../plugins/decide
       '@maocode/delegation':
         specifier: workspace:*
         version: link:../../plugins/delegation
@@ -2824,6 +2827,33 @@ importers:
       '@maocode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
+
+  plugins/decide:
+    dependencies:
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@maocode/mcp':
+        specifier: workspace:*
+        version: link:../mcp
+      '@maocode/models':
+        specifier: workspace:*
+        version: link:../models
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
+
+  plugins/decide/test:
+    devDependencies:
+      '@maocode/decide':
+        specifier: workspace:*
+        version: link:..
+      '@maocode/models':
+        specifier: workspace:*
+        version: link:../../models
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
 
   plugins/delegation:
     dependencies:

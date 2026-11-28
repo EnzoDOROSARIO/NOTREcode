@@ -1,0 +1,140 @@
+import { assert, describe, it } from '@effect/vitest'
+import { contribute, type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { modelsPlugin, type ScriptedTurn, scriptedModels } from '@maocode/models'
+import { Effect, type Scope } from 'effect'
+import type { Prompt } from 'effect/ai'
+import { decideAsk, decidePlugin, type DecideOptions, readVerdict } from '../src/index.ts'
+
+const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'test' }
+
+const fakePrice = { inputPerMillion: 1_000_000, outputPerMillion: 1_000_000 }
+
+/** Every user text part the judge was handed, joined: what it reads, and what it must not read. */
+const promptText = (prompt: Prompt.Prompt) =>
+  prompt.content.flatMap(message => (message.role === 'user' ? message.content.flatMap(part => (part.type === 'text' ? [part.text] : [])) : [])).join('\n')
+
+const failing = (text: string): ScriptedTurn => ({ text: [text] })
+
+/** A kernel with a scripted judge model and the decision plugin; `turns` are answered in order, then repeated. */
+const withJudge = <A>(input: {
+  readonly turns: ReadonlyArray<ScriptedTurn>
+  readonly decide?: DecideOptions
+  readonly prompts: Array<Prompt.Prompt>
+  readonly use: (kernel: KernelShape) => Effect.Effect<A, unknown, Scope.Scope>
+}) =>
+  Effect.gen(function* () {
+    const kernel = yield* makeKernel([
+      modelsPlugin(),
+      scriptedModels({ provider: 'scripted', models: ['judge'], price: fakePrice, turns: input.turns, onPrompt: prompt => input.prompts.push(prompt) }),
+      decidePlugin(input.decide ?? { model: 'scripted/judge' }),
+    ])
+    return yield* Effect.scoped(input.use(kernel))
+  })
+
+describe('decide', () => {
+  it.effect('passes only when the judge answers a JSON verdict, and shows it the question, criteria and evidence', () => {
+    const prompts: Array<Prompt.Prompt> = []
+    return withJudge({
+      turns: [failing('{"verdict":"pass","reason":"the receipt is green on the current revision"}')],
+      prompts,
+      use: kernel =>
+        Effect.gen(function* () {
+          const outcome = yield* kernel
+            .invoke(decideAsk, {
+              question: 'is the work done?',
+              criteria: 'typecheck, lint and the touched tests pass',
+              evidence: 'checks.run receipt c0ffee: typecheck 0, lint 0, 41 tests passed',
+            })
+            .pipe(withInvocation(alice))
+          assert.deepInclude(outcome, {
+            verdict: 'pass',
+            reason: 'the receipt is green on the current revision',
+            decidedBy: 'decide/judge-turn',
+            model: 'scripted/judge',
+          })
+          assert.isAbove(outcome.costMicros, 0, 'a judged call is priced, so a plan can budget it')
+          const prompt = promptText(prompts[0]!)
+          assert.include(prompt, 'is the work done?')
+          assert.include(prompt, 'typecheck, lint and the touched tests pass')
+          assert.include(prompt, 'checks.run receipt c0ffee')
+        }),
+    })
+  })
+
+  it.effect('refuses prose instead of a verdict: an unreadable answer is never a pass', () => {
+    const prompts: Array<Prompt.Prompt> = []
+    return withJudge({
+      turns: [failing('looks fine to me, ship it')],
+      prompts,
+      use: kernel =>
+        Effect.gen(function* () {
+          const failure = yield* Effect.flip(kernel.invoke(decideAsk, { question: 'is it done?', criteria: 'the suite passes' }).pipe(withInvocation(alice)))
+          assert.strictEqual(failure._tag, 'DecideRefused')
+          assert.strictEqual(failure._tag === 'DecideRefused' ? failure.reason : '', 'unreadable')
+          assert.include(failure._tag === 'DecideRefused' ? failure.hint : '', 'plugins.builtin.decide.config.model')
+        }),
+    })
+  })
+
+  it.effect('refuses a verdict outside pass/fail', () => {
+    const prompts: Array<Prompt.Prompt> = []
+    return withJudge({
+      turns: [failing('{"verdict":"maybe"}')],
+      prompts,
+      use: kernel =>
+        Effect.gen(function* () {
+          const failure = yield* Effect.flip(kernel.invoke(decideAsk, { question: 'ok?', criteria: 'it builds' }).pipe(withInvocation(alice)))
+          assert.strictEqual(failure._tag, 'DecideRefused')
+          assert.strictEqual(failure._tag === 'DecideRefused' ? failure.reason : '', 'unknown-verdict')
+        }),
+    })
+  })
+
+  it.effect('a plugin replaces the judge by overriding decide/judge-turn, and no model is called', () => {
+    const prompts: Array<Prompt.Prompt> = []
+    return withJudge({
+      turns: [failing('{"verdict":"pass"}')],
+      prompts,
+      use: () =>
+        Effect.gen(function* () {
+          const kernel = yield* makeKernel([
+            modelsPlugin(),
+            scriptedModels({
+              provider: 'scripted',
+              models: ['judge'],
+              price: fakePrice,
+              turns: [failing('{"verdict":"pass"}')],
+              onPrompt: prompt => prompts.push(prompt),
+            }),
+            decidePlugin({ model: 'scripted/judge' }),
+            {
+              id: 'jev-test',
+              version: '0.1.0',
+              operations: [decideAsk],
+              setup: Effect.succeed([
+                contribute(decideAsk).impl({
+                  name: 'jev',
+                  strength: 'default',
+                  overrides: ['decide/judge-turn'],
+                  run: () =>
+                    Effect.succeed({ verdict: 'fail' as const, reason: 'the classifier scored 0.12', decidedBy: 'jev-test/jev', model: null, costMicros: 1 }),
+                }),
+              ]),
+            },
+          ])
+          const outcome = yield* kernel.invoke(decideAsk, { question: 'ok?', criteria: 'it builds' }).pipe(withInvocation(alice))
+          assert.deepInclude(outcome, { verdict: 'fail', decidedBy: 'jev-test/jev', model: null, costMicros: 1 })
+          assert.lengthOf(prompts, 0, 'the replacement adapter answers without a model call')
+        }),
+    })
+  })
+})
+
+describe('readVerdict', () => {
+  it('reads the one JSON object in an answer and reports everything else', () => {
+    assert.deepInclude(readVerdict('{"verdict":"PASS","reason":" green "}'), { _tag: 'Verdict', verdict: 'pass', reason: 'green' })
+    assert.deepInclude(readVerdict('  '), { _tag: 'Empty' })
+    assert.deepInclude(readVerdict('sure'), { _tag: 'Unreadable' })
+    assert.deepInclude(readVerdict('{"verdict":"perhaps"}'), { _tag: 'Unknown' })
+  })
+})
