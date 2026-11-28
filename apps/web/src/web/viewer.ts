@@ -5,4 +5,11 @@ import { Option } from 'effect'
  * dev/paired transport authenticated. Views that name another person (the thread list's creator label) compare against
  * it; `entry.ts` fills it once the connection exists, and it stays empty until then.
  */
-export const viewer = { participant: Option.none<string>() }
+export const viewer = {
+  participant: Option.none<string>(),
+  /**
+   * This page came from `mao serve` (`<meta name="maocode-served">`), so it is a client of another machine's
+   * installation: the first-run checklist is that installation's own shell work, not the browser's.
+   */
+  served: false,
+}

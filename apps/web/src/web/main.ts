@@ -39,13 +39,14 @@ import { installEvents, promptInstall } from './install.ts'
 import { showThread, ThreadPanel, type ThreadPanelModel } from './thread-panel.ts'
 import { type Layout, LayoutStore, Message as LayoutMessage, Params } from '@maocode/docklayout'
 import type { Panel } from '@maocode/docklayout'
-import { openPluginInstall, startThreadPage, ThreadPanelRequest } from './empty-actions.ts'
+import { EmptyActions, ThreadPanelRequest } from './empty-actions.ts'
 import { placeable } from './views/lazy-bundle.ts'
 import { Panels, registry, shellKinds, threadHeaderSlot, threadOf } from './layout.ts'
 import { Message as ThemeMessage, painted, Theme } from './views/theme.ts'
 import { Message as ProfilesMessage, ProfileLook, Profiles } from './views/profiles.ts'
 import { Shortcuts } from './views/shortcuts.ts'
 import { modeLabels, PageTheme } from './theme.ts'
+import { viewer } from './viewer.ts'
 
 /** The key the per-thread agent choices use for a thread that does not exist yet. */
 const newThreadChoiceKey = 'new'
@@ -194,7 +195,7 @@ const ShellBase = Bundle.compose({
     Bundle.withChild('settings', Bundles.Dialog, { args: { id: 'settings' }, onOut: Bundle.ignore }),
     Bundle.withChild('plugins', Plugins, {
       // Its empty list's "Install a plugin" opens the manager's Install form, which sits in the same Settings tab.
-      onOut: () => model => ({ model: openPluginInstall(model) }),
+      onOut: () => model => ({ model: EmptyActions.openPluginInstall(model) }),
     }),
     Bundle.withChild('onboarding', Onboarding, { memo: false }),
     // The `?` sheet: its own chunk, drawn over the page while open (`views/shortcuts.ts`).
@@ -202,12 +203,12 @@ const ShellBase = Bundle.compose({
     Bundle.withChild('usage', Usage, {
       // Its empty tables' "Start a thread" opens the new-thread page, as the sidebar's New thread does; Settings, which
       // may hold this view as a tab, closes over the page instead of covering it.
-      onOut: () => model => ({ model: startThreadPage(model) }),
+      onOut: () => model => ({ model: EmptyActions.startThreadPage(model) }),
     }),
     Bundle.withChild('traces', Traces, {
       // Its empty list's "Start a thread" is the same next action: a thread is what puts a trace in it.
       memo: false,
-      onOut: () => model => ({ model: startThreadPage(model) }),
+      onOut: () => model => ({ model: EmptyActions.startThreadPage(model) }),
     }),
     Bundle.withChild('budgets', Budgets),
     Bundle.withChild('backlog', Backlog),
@@ -1157,12 +1158,14 @@ const threadInputs = (model: Model, h: HtmlBuilder<Message>, item: ThreadPanelMo
     // The first-run checklist sits on the empty page until setup is done or skipped.
     // One placement of the checklist: only the current New thread tab draws it (two drew one slot twice and crashed),
     // so another New thread tab says how to start instead of looking broken.
-    onboarding: () =>
-      threadId !== ''
-        ? null
-        : model.currentPanel === '' || model.threads[model.currentPanel] === item
-          ? children.onboarding.view(model, h)
-          : h.p([h.Class(settingsNote)], ['Type below to start this thread.']),
+    // A served page never draws it: `mao serve` answers a browser on another machine, and every step it lists (`Trust
+    // this project`, `Connect a model`) is that machine's own shell work a viewer cannot complete (QA remote #6).
+    onboarding: () => {
+      if (!EmptyActions.showsOnboarding({ threadId, served: viewer.served })) return null
+      return model.currentPanel === '' || model.threads[model.currentPanel] === item
+        ? children.onboarding.view(model, h)
+        : h.p([h.Class(settingsNote)], ['Type below to start this thread.'])
+    },
     toolCard: (row: { readonly tool: string; readonly callId: string }) =>
       filled(shellSlots.toolCard(row.tool))
         ? at('timeline-card-slot', row.callId)(model, h, {

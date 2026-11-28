@@ -14,15 +14,25 @@ export interface EmptyActionPage {
   readonly settings: { readonly isOpen: boolean }
 }
 
-/** "Start a thread": the focused tab shows the new-thread page, and Settings closes over it instead of covering it. */
-export const startThreadPage = <Page extends EmptyActionPage>(model: Page) => ({
-  ...model,
-  threadPanelRequest: { threadId: '', title: '', newTab: false, panel: '' },
-  settings: { ...model.settings, isOpen: false },
-})
+/** What an empty view's one action does to the shell model. */
+export class EmptyActions {
+  /** "Start a thread": the focused tab shows the new-thread page, and Settings closes over it instead of covering it. */
+  static readonly startThreadPage = <Page extends EmptyActionPage>(model: Page) => ({
+    ...model,
+    threadPanelRequest: { threadId: '', title: '', newTab: false, panel: '' },
+    settings: { ...model.settings, isOpen: false },
+  })
 
-/** "Install a plugin": the plugin manager's Install form opens, which is what loads a plugin version in the first place. */
-export const openPluginInstall = <Page extends { readonly pluginManager: { readonly installOpen: boolean } }>(model: Page) => ({
-  ...model,
-  pluginManager: { ...model.pluginManager, installOpen: true },
-})
+  /** "Install a plugin": the plugin manager's Install form opens, which is what loads a plugin version in the first place. */
+  static readonly openPluginInstall = <Page extends { readonly pluginManager: { readonly installOpen: boolean } }>(model: Page) => ({
+    ...model,
+    pluginManager: { ...model.pluginManager, installOpen: true },
+  })
+
+  /**
+   * Whether the empty page draws the first-run checklist. Only the page that owns this installation does: `mao serve`
+   * answers a browser on another machine, and every step the card lists (`Trust this project`, `Connect a model`) is that
+   * machine's own shell work, which a viewer cannot complete (QA remote #6).
+   */
+  static readonly showsOnboarding = (options: { readonly threadId: string; readonly served: boolean }) => options.threadId === '' && !options.served
+}

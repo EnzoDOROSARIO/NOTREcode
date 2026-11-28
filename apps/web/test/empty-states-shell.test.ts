@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { openPluginInstall, startThreadPage } from '../src/web/empty-actions.ts'
+import { EmptyActions } from '../src/web/empty-actions.ts'
 import { Message as PluginsMessage } from '../src/web/views/plugins.ts'
 import { Message as TracesMessage } from '../src/web/views/traces.ts'
 import { Message as UsageMessage } from '../src/web/views/usage.ts'
@@ -29,14 +29,23 @@ describe('web: an empty view’s next action reaches the shell', () => {
     // Both sections emit `StartThread`; the shell places the same handler on each.
     assert.strictEqual(UsageMessage.StartThread()._tag, 'StartThread')
     assert.strictEqual(TracesMessage.StartThread()._tag, 'StartThread')
-    const next = startThreadPage(page())
+    const next = EmptyActions.startThreadPage(page())
     assert.deepStrictEqual(next.threadPanelRequest, { threadId: '', title: '', newTab: false, panel: '' }, 'the focused tab shows the new-thread page')
     assert.isFalse(next.settings.isOpen, 'Settings closes instead of covering the page it opened')
   })
 
+  it('the first-run checklist belongs to the page that owns the installation, never to a served one', () => {
+    // A served page answers a browser on another machine, and every step the card lists (`Trust this project`,
+    // `Connect a model`) is that machine's own shell work: QA remote #6 found both screenshots showing the wizard
+    // instead of the thread the visitor came to read.
+    assert.isFalse(EmptyActions.showsOnboarding({ threadId: '', served: true }), 'the server’s own page is a client, not the owner’s setup')
+    assert.isTrue(EmptyActions.showsOnboarding({ threadId: '', served: false }), 'the dev page runs this installation and keeps it')
+    assert.isFalse(EmptyActions.showsOnboarding({ threadId: 't1', served: false }), 'a thread page has its own timeline instead')
+  })
+
   it('Install a plugin from an empty Plugins list opens the plugin manager’s install form', () => {
     assert.strictEqual(PluginsMessage.Install()._tag, 'Install')
-    const next = openPluginInstall(page())
+    const next = EmptyActions.openPluginInstall(page())
     assert.isTrue(next.pluginManager.installOpen, 'the install form is what turns a version into a loaded plugin')
   })
 })

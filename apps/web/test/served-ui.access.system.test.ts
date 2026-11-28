@@ -216,6 +216,14 @@ describe('web: requesting access from the sign-in page', () => {
             assert.isFalse(page.url().includes('#login'), 'the code is out of the URL once the page signs in')
             const stored = yield* Effect.promise(() => page.evaluate(() => globalThis.localStorage.getItem('maocode.session') !== null))
             assert.isTrue(stored, 'the approved session is kept like a redeemed link')
+            // QA remote #6: the visitor lands on the thread list, not the serving machine's setup wizard. `Trust this
+            // project` and `Connect a model` are that machine's own shell work, which a browser cannot complete.
+            yield* Effect.promise(() => page.locator('[data-thread-empty="true"]').first().waitFor({ state: 'attached', timeout: 0 }))
+            assert.strictEqual(
+              yield* Effect.promise(() => page.locator('#onboarding').count()),
+              0,
+              'the first-run checklist belongs to the installation’s owner, never to a served page',
+            )
             yield* shoot(page, `served-${viewport.name}-access-02-approved.png`)
 
             // A second visit starts signed out: ask again, refuse it, and the page names the fallback.

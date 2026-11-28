@@ -19,6 +19,7 @@ const meta = (name: string): string => document.querySelector(`meta[name="${name
 
 /** The server serves its own build: no Vite meta tags, one login link, and the page connects to its own origin. */
 const served = meta('maocode-served') === '1'
+viewer.served = served
 
 const loginCodeOf = (hash: string): string => (hash.startsWith('#login=') ? hash.slice('#login='.length) : '')
 
