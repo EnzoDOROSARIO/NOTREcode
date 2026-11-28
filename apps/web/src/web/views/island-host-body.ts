@@ -92,10 +92,12 @@ export const hostedIsland = (options: {
   readonly id: string
   readonly panel: boolean
   readonly island: IslandModule<IslandEvents, KernelClient | IslandParams>
+  /** The URL parameters the plugin declared, decoded by the host (`pluginIslandBody`): the island reads them as params. */
+  readonly urlParams?: Readonly<Record<string, string>>
 }) => {
   const mount = islandMountWithParams(`PluginIsland:${options.id}`, () => Promise.resolve(options.island))
   const islandView = defineView<Model, Message, Params>((_model, params, h) =>
-    h.div([h.OnMount(mount({ params })), ...(options.panel ? [h.Class(panelPadding)] : [])], []),
+    h.div([h.OnMount(mount({ params: { ...options.urlParams, ...params } })), ...(options.panel ? [h.Class(panelPadding)] : [])], []),
   )
   const adapter = hosted({
     State: Schema.Struct({}),

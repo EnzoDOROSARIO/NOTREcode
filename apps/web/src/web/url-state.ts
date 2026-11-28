@@ -1,3 +1,4 @@
+import { PluginUrl } from '@maocode/web-plugin'
 import { Option, Schema } from 'effect'
 import type { Url } from 'foldkit/url'
 
@@ -167,6 +168,23 @@ export class PageUrl {
   /** Writes the whole state: the fields this state does not change keep the URL's own value. */
   static save(state: PageUrlState, mode: 'push' | 'replace' = 'replace'): void {
     PageUrl.write(PageUrl.patchOf(state), mode)
+  }
+
+  /**
+   * One plugin's own parameters (`IslandModule.urlParams`), decoded from this page's address bar: the host hands the
+   * values to the island through `IslandParams`, and `None` means the search cannot satisfy the declaration, so the
+   * plugin opens with its declared defaults.
+   */
+  static pluginValues(options: {
+    readonly plugin: string
+    readonly params: Schema.Struct<Schema.Struct.Fields>
+  }): Option.Option<Readonly<Record<string, unknown>>> {
+    return PluginUrl.read({ plugin: options.plugin, params: options.params, search: where()?.search ?? '' })
+  }
+
+  /** Writes a plugin's parameters, under its namespace, through the same patch as the page's own. */
+  static pluginWrite(options: { readonly plugin: string; readonly values: Readonly<Record<string, unknown>> }, mode: 'push' | 'replace' = 'replace'): void {
+    PageUrl.write(PluginUrl.patch(options), mode)
   }
 
   /**

@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Option } from 'effect'
+import { PluginUrl } from '@maocode/web-plugin'
+import { Effect, Option, Schema } from 'effect'
 import { PageUrl, type Timers } from '../src/web/url-state.ts'
 
 const stateOf = (overrides: Partial<typeof PageUrl.initial>) => ({ ...PageUrl.initial, ...overrides })
@@ -123,5 +124,41 @@ describe('the debounced search writer', () => {
     search.cancel()
     clock.advance(400)
     assert.deepStrictEqual(written, [])
+  })
+})
+
+describe('a plugin UI owns its own parameters', () => {
+  const health = PluginUrl.declare({
+    tab: Schema.Literals(['overview', 'usage']).pipe(Schema.withDecodingDefaultKey(Effect.succeed('overview'))),
+    item: Schema.String.pipe(Schema.withDecodingDefaultKey(Effect.succeed(''))),
+  })
+
+  it('namespaces them by plugin, so two plugins and the page never collide', () => {
+    assert.deepStrictEqual(PluginUrl.namesOf({ plugin: 'health', params: health }), ['p.health.tab', 'p.health.item'])
+    assert.deepStrictEqual(PluginUrl.namesOf({ plugin: 'activity', params: health }), ['p.activity.tab', 'p.activity.item'])
+  })
+
+  it('decodes the values the address bar carries, an absent one at its declared default', () => {
+    assert.deepStrictEqual(Option.getOrThrow(PluginUrl.read({ plugin: 'health', params: health, search: 'p.health.tab=usage&thread=t1' })), {
+      tab: 'usage',
+      item: '',
+    })
+    assert.deepStrictEqual(Option.getOrThrow(PluginUrl.read({ plugin: 'health', params: health, search: 'p.other.tab=usage' })), {
+      tab: 'overview',
+      item: '',
+    })
+  })
+
+  it('writes through the same patch, over the page parameters it does not own, and removes an emptied one', () => {
+    assert.deepStrictEqual(PluginUrl.patch({ plugin: 'health', values: { tab: 'usage' } }), { 'p.health.tab': 'usage' })
+    assert.deepStrictEqual(PluginUrl.patch({ plugin: 'health', values: { item: '' } }), { 'p.health.item': null })
+    assert.strictEqual(
+      PageUrl.patch('?as=alex&thread=t1', PluginUrl.patch({ plugin: 'health', values: { tab: 'usage' } })),
+      '?as=alex&thread=t1&p.health.tab=usage',
+    )
+  })
+
+  it('survives a page write, so the two views never drop each other', () => {
+    assert.strictEqual(PageUrl.patch('?p.health.tab=usage', PageUrl.patchOf(stateOf({ thread: 't1' }))), '?p.health.tab=usage&thread=t1')
   })
 })

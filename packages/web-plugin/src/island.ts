@@ -14,4 +14,12 @@ export type IslandEvents = typeof IslandEvents.Type
 export interface IslandModule<Events = IslandEvents, R = KernelClient | IslandParams> {
   readonly component: Component.Mountable<{}, Events, R, never>
   readonly events: Schema.Codec<Events>
+  /**
+   * The URL parameters this plugin's UI owns, declared with `PluginUrl.declare`: the host namespaces them
+   * (`p.<plugin>.<name>`), decodes them from the address bar and hands the values to the island through
+   * `IslandParams`, so a link to a plugin's view is shareable and a reload restores it.
+   */
+  readonly urlParams?: Schema.Struct<Schema.Struct.Fields>
 }
+
+export { PluginUrl } from './params.ts'
