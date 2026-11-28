@@ -46,6 +46,33 @@ const runtimeInfoFixture = definePlugin({
   setup: Effect.succeed([contribute(runtimeInfo).impl({ name: 'fixture', strength: 'default', run: () => Effect.succeed({ participant: { id: 'root' } }) })]),
 })
 
+/** The one field the plugin reads of `notifications.send`: the owner it tells. The rest is the inbox's business. */
+const notificationsSendProbe = defineOperation({
+  id: 'notifications.send',
+  kind: 'mutation',
+  input: Schema.Struct({}),
+  output: Schema.Void,
+})
+
+/** `notifications.send` as a counter: the subject is how often the plugin asks, not what the inbox does with it. */
+const sends = { count: 0 }
+
+const notificationsSendFixture = definePlugin({
+  id: 'notifications-send-fixture',
+  version: '1.0.0',
+  operations: [notificationsSendProbe],
+  setup: Effect.succeed([
+    contribute(notificationsSendProbe).impl({
+      name: 'fixture',
+      strength: 'default',
+      run: () =>
+        Effect.sync(() => {
+          sends.count += 1
+        }),
+    }),
+  ]),
+})
+
 const tokens = new Map([['root-token', { participant: person('root'), scope: {} }]])
 
 /** Two ends of an in-memory socket: what a relay channel or a page's in-memory pipe looks like to the frame protocol. */
@@ -219,6 +246,39 @@ describe('server clients', () => {
         const history = yield* eventually(kernel.invoke(serverHistory, {}), view => view.sessions.length === 2)
         assert.deepStrictEqual(history.sessions.map(session => session.id).sort(), ['a', 'b'])
         assert.lengthOf((yield* kernel.invoke(inboxList, {}).pipe(withInvocation(as('root')))).items, 1, 'the second session is not news')
+      }).pipe(Effect.scoped, Effect.provide(database)),
+    10_000,
+  )
+
+  it.live(
+    'notifies the owner once per (participant, host) pair, even when a dropped session reopens under the same id',
+    () =>
+      Effect.gen(function* () {
+        sends.count = 0
+        const registry = yield* makeConnectionRegistry()
+        const kernel = yield* makeKernel([threadsPlugin, runsPlugin(), runtimeInfoFixture, notificationsSendFixture, makeServerClientsPlugin()]).pipe(
+          Effect.provideService(ServerConnections, registry),
+        )
+        // An HTTP session's record is keyed by participant+address+client, so the idle window dropping it reopens the
+        // same id: the pair, not the session, is what the owner has already met (QA remote #7 saw it twice).
+        const open = () =>
+          registry.open({
+            id: 'http:local|100.77.226.15|mao',
+            transport: 'http',
+            participant: person('alice'),
+            remoteAddress: '100.77.226.15',
+            client: { kind: 'cli', name: 'mao', host: 'mac-1.home' },
+          })
+        const first = open()
+        yield* eventually(
+          Effect.sync(() => sends.count),
+          count => count === 1,
+        )
+        first.close()
+        open()
+        yield* eventually(kernel.invoke(serverHistory, {}), view => view.sessions.length === 1)
+        yield* eventually(kernel.invoke(serverClients, {}), view => view.clients.length === 1)
+        assert.strictEqual(sends.count, 1, 'one machine the owner has already met is not news')
       }).pipe(Effect.scoped, Effect.provide(database)),
     10_000,
   )

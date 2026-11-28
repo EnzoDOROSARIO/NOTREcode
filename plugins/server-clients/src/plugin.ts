@@ -146,10 +146,11 @@ const makeWriter = (options: {
   const opened = (record: SessionRecord) =>
     Effect.gen(function* () {
       yield* pruneIfDue(record.openedAt)
-      // Never-seen pairs only: the owner's own Mac reconnecting is not news, a leaked token on a new machine is.
+      // Never-seen pairs only, claimed before the notification so a reopened record (an idle HTTP session's own key) or a
+      // second transport cannot announce the same machine twice: a leaked token on a new machine is the news.
       if (!settings.notifyNewRemoteClient || !record.remote) return yield* store.insertOpened(storedOf(record))
-      const seen = yield* store.seenBefore({ participant: record.participant.id, host: hostOf(record), excludeId: record.id })
-      if (!seen) yield* notifyOwner(record)
+      const first = yield* store.claimPair({ participant: record.participant.id, host: hostOf(record), at: record.openedAt })
+      if (first) yield* notifyOwner(record)
       // Recorded last: the row is how a reader (and `server.history`) sees that this session was fully handled.
       yield* store.insertOpened(storedOf(record))
     })

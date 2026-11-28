@@ -36,6 +36,26 @@ const migrations: ReadonlyArray<Migration> = [
       }),
     ),
   },
+  {
+    id: '002-server-client-notices',
+    // The notification key is the pair, not a session: a browser or an idling CLI that reopens its record keeps the same
+    // id (an HTTP session's key) or a new one, and either way the owner already heard about that machine.
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.gen(function* () {
+        yield* sql`CREATE TABLE server_client_notices (
+          participant TEXT NOT NULL,
+          host TEXT NOT NULL,
+          notified_at INTEGER NOT NULL,
+          PRIMARY KEY (participant, host)
+        )`
+        // Sessions recorded before this table existed were announced by `seenBefore`, which read the session rows: seed
+        // the pairs already present so an upgrade never re-announces a machine the owner has met.
+        yield* sql`INSERT INTO server_client_notices (participant, host, notified_at)
+          SELECT participant, COALESCE(host, remote_address, ''), MIN(opened_at) FROM server_client_sessions
+          WHERE remote = 1 GROUP BY participant, COALESCE(host, remote_address, '')`
+      }),
+    ),
+  },
 ]
 
 /** A session as the transport announced it, flattened for the row. */
@@ -73,7 +93,6 @@ const HistoryRow = Schema.Struct({
 })
 type HistoryRow = typeof HistoryRow.Type
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(HistoryRow))
-const decodeSeen = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ seen: Schema.Number })))
 
 const storageFailure = (cause: { readonly message: string }) =>
   new ServerClientsStorageFailure({
@@ -156,22 +175,26 @@ export const makeSessionStore = Effect.fn('server clients store open')(function*
     ).pipe(Effect.map(rows => rows.map(historyOf)))
   }
 
-  /** Whether this participant already connected from this host (or address) before this session: the notification key. */
-  const seenBefore = (options: { readonly participant: string; readonly host: string; readonly excludeId: string }) =>
+  /**
+   * Claims the (participant, host) pair for one notification: true only for the first session to arrive from it, so the
+   * owner hears once per machine however many sessions, reconnects or restarts follow. One conditional insert, so two
+   * transports opening at once cannot both claim it.
+   */
+  const claimPair = (options: { readonly participant: string; readonly host: string; readonly at: number }) =>
     run(
-      Effect.flatMap(
-        sql`SELECT EXISTS(
-          SELECT 1 FROM server_client_sessions
-          WHERE participant = ${options.participant} AND COALESCE(host, remote_address, '') = ${options.host} AND id <> ${options.excludeId}
-        ) AS seen`,
-        decodeSeen,
+      Effect.map(
+        sql`INSERT INTO server_client_notices (participant, host, notified_at)
+          VALUES (${options.participant}, ${options.host}, ${options.at})
+          ON CONFLICT (participant, host) DO NOTHING
+          RETURNING participant`,
+        rows => rows.length > 0,
       ),
-    ).pipe(Effect.map(rows => (rows[0]?.seen ?? 0) !== 0))
+    )
 
   const prune = (olderThan: number) =>
     run(Effect.map(sql`DELETE FROM server_client_sessions WHERE closed_at IS NOT NULL AND opened_at < ${olderThan} RETURNING id`, rows => rows.length))
 
-  return { insertOpened, markClosed, closeDangling, history, seenBefore, prune }
+  return { insertOpened, markClosed, closeDangling, history, claimPair, prune }
 })
 
 export type SessionStore = Effect.Success<ReturnType<typeof makeSessionStore>>

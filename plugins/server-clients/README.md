@@ -46,8 +46,10 @@ mao server clients --remote-url <address>` instead of an empty list, so a local 
 
 ## Decision: notify once per new remote (participant, host)
 
-`socket` and `http` sessions whose address is not loopback (a relay channel always is) and whose `(participant, host)`
-pair never appeared in the table send the owner one inbox item through `notifications.send`: title `New remote client`,
+`socket` and `http` sessions whose address is not loopback (a relay channel always is) claim their
+`(participant, host)` pair in `server_client_notices` — one conditional insert, so only the first session to arrive from it
+wins — and the winner sends the owner one inbox item through `notifications.send`. The claim is the pair, never a session
+id, so a dropped idle HTTP record that reopens under the same id, a second transport, and a restart all stay quiet.: title `New remote client`,
 body `<client name or transport> on <host or address> as <participant>`, source `{ kind: 'server', id: <session id> }`.
 The default is **on** because it is rare (once per new machine), spends no tokens, money or machine time, and is the one
 signal that catches a leaked `server.tokens` secret used somewhere else; `notifyNewRemoteClient: false` turns it off.
