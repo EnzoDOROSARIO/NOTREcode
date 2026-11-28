@@ -49,6 +49,8 @@ const item = (id: string, removable = true, blocker: string | null = null): Left
   since: 1_000,
   removable,
   blocker,
+  owner: null,
+  ownerGone: false,
 })
 
 /** Kind `fixture`: two items, one blocked; its reaps land in a `Ref` so the test sees exactly which ids were asked for. */

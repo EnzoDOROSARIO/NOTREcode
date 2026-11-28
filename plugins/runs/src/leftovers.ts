@@ -32,6 +32,8 @@ const scan = (criteria: Criteria) =>
         since: run.updatedAt,
         removable: true,
         blocker: null,
+        owner: { thread: run.threadId, by: null, test: false, pid: null, since: run.createdAt },
+        ownerGone: false,
       }))
   }).pipe(Effect.withSpan('leftovers scan runs'), Effect.mapError(leftoverFailure))
 

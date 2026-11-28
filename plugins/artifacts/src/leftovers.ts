@@ -43,6 +43,8 @@ const scan = () =>
         since: artifact.expiresAt,
         removable: true,
         blocker: null,
+        owner: { thread: artifact.thread, by: artifact.createdBy, test: false, pid: null, since: artifact.createdAt },
+        ownerGone: false,
       }))
   }).pipe(Effect.withSpan('leftovers scan artifacts'), Effect.mapError(leftoverFailure))
 

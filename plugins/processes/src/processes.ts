@@ -1,6 +1,6 @@
-import { contribute, type Contribution, invoke } from '@maocode/kernel'
+import { contribute, type Contribution, CurrentInvocation, invoke } from '@maocode/kernel'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
-import { Cause, Duration, Effect, FileSystem, Path, Queue, Schema, Stream } from 'effect'
+import { Cause, Clock, Duration, Effect, FileSystem, Path, Queue, Schema, Stream } from 'effect'
 import {
   Process,
   processesFollow,
@@ -17,6 +17,7 @@ import {
   type RestartPolicy,
 } from './contracts.ts'
 import { scanOsc } from '@maocode/inbox/osc'
+import { leftoversDisown, leftoversOwn, ownerOf } from '@maocode/leftovers'
 import type { Attention } from './attention.ts'
 import { readLogFrom, readLogTail } from './log.ts'
 import { portEnvironment, type SupervisorClient } from './supervisor/client.ts'
@@ -144,6 +145,18 @@ export const processContributions = ({ client, followPollMs, attention }: Proces
               timeoutMs: startTimeoutMs,
             })
             if (attention !== undefined) yield* attention.track({ name: started.name, log: started.log })
+            // Who asked for it: the ledger is what lists this process once that owner is gone (leftovers kind `owned`).
+            const invocation = yield* CurrentInvocation
+            const at = yield* Clock.currentTimeMillis
+            yield* invoke(leftoversOwn, {
+              kind: 'process',
+              key: started.name,
+              title: started.name,
+              detail: `${started.command} in ${started.cwd}`,
+              owner: ownerOf({ invocation, test: false, at }),
+              pid: started.pid,
+              command: started.command,
+            }).pipe(Effect.ignore)
             return started
           }),
       }),
@@ -179,11 +192,16 @@ export const processContributions = ({ client, followPollMs, attention }: Proces
         name: 'supervisor',
         strength: 'default',
         run: input =>
-          client.call({
-            op: 'stop',
-            input: { name: input.name, timeoutMs: input.timeoutMs ?? defaultStopGraceMs },
-            output: Process,
-            timeoutMs: startTimeoutMs,
+          Effect.gen(function* () {
+            const stopped = yield* client.call({
+              op: 'stop',
+              input: { name: input.name, timeoutMs: input.timeoutMs ?? defaultStopGraceMs },
+              output: Process,
+              timeoutMs: startTimeoutMs,
+            })
+            // Nothing outlives its owner here any more: the record goes with the process it named.
+            yield* invoke(leftoversDisown, { id: `owned:process/${input.name}` }).pipe(Effect.ignore)
+            return stopped
           }),
       }),
 

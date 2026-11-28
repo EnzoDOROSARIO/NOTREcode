@@ -1,7 +1,8 @@
-import { contribute, CurrentInvocation, delegationChain, definePlugin, Kernel, KernelHandle, type Participant } from '@maocode/kernel'
+import { contribute, CurrentInvocation, delegationChain, definePlugin, Kernel, KernelHandle, type Participant, whenLoaded } from '@maocode/kernel'
+import { leftoverFailure, leftoversOwnerGone } from '@maocode/leftovers'
 import { type EventBusShape, EventBuses, EventTopic } from '@maocode/events-bus'
 import { migrate } from '@maocode/storage-sqlite'
-import { Clock, Effect, Semaphore, Stream } from 'effect'
+import { Clock, Effect, Option, Semaphore, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
   Message,
@@ -155,6 +156,34 @@ export const makePortableThreadsPlugin = (
             }),
         }),
         contribute(threadsGet).impl({ name: 'sqlite', strength: 'default', run: input => store.resolveThread(input.thread) }),
+        /**
+         * Whether the thread that owns a leftover still exists: `leftovers.list` asks this once per item, so a process or
+         * workspace whose thread was archived or purged reads as an orphan instead of a record nobody explains.
+         */
+        whenLoaded(
+          contribute(leftoversOwnerGone).impl({
+            name: 'threads',
+            match: { keys: ['thread'] },
+            run: owner =>
+              Effect.gen(function* () {
+                if (owner.thread === null) return { state: 'unknown' as const, reason: 'this owner names no thread' }
+                const thread = yield* store.resolveThread(owner.thread).pipe(
+                  Effect.map(Option.some),
+                  Effect.catchTag('ThreadNotFound', () => Effect.succeed(Option.none())),
+                )
+                if (Option.isNone(thread)) return { state: 'gone' as const, reason: `thread ${owner.thread} no longer exists` }
+                const archivedAt = thread.value.archivedAt
+                return archivedAt === null
+                  ? { state: 'live' as const, reason: `thread ${owner.thread} is open` }
+                  : { state: 'gone' as const, reason: `thread ${owner.thread} was archived on ${new Date(archivedAt).toISOString()}` }
+              }).pipe(
+                // A read that fails answers "unknown", never "gone": the preview keeps what it cannot judge.
+                Effect.catch(error =>
+                  Effect.succeed({ state: 'unknown' as const, reason: `thread ${owner.thread} could not be read: ${leftoverFailure(error).message}` }),
+                ),
+              ),
+          }),
+        ),
         contribute(threadsList).impl({
           name: 'sqlite',
           strength: 'default',

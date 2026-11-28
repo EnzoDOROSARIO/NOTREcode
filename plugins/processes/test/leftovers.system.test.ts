@@ -12,8 +12,16 @@ import { installation, nodeCommand, script, shutdown } from './harness.ts'
 
 const Lock = Schema.Struct({ pid: Schema.Number, startedAt: Schema.Number })
 
+/** One ledger row, narrowed to what this test checks. */
+const LedgerRecord = Schema.Struct({
+  id: Schema.String,
+  pid: Schema.NullOr(Schema.Number),
+  owner: Schema.Struct({ thread: Schema.NullOr(Schema.String), pid: Schema.NullOr(Schema.Number) }),
+})
+
 /** The plugin under test plus the leftovers kind it contributes, on one home. */
-const kernelWith = (home: string) => makeKernel([processesPlugin({ home }), leftoversPlugin({ kinds: ['process'] })]).pipe(Effect.provide(NodeServices.layer))
+const kernelWith = (home: string) =>
+  makeKernel([processesPlugin({ home }), leftoversPlugin({ kinds: ['process'], home })]).pipe(Effect.provide(NodeServices.layer))
 
 /** Reads until `done` accepts the value, or the deadline passes; the last read is always returned. */
 const waitUntil = <A, E, R>(read: Effect.Effect<A, E, R>, done: (value: A) => boolean, timeoutMs = 15_000): Effect.Effect<A, E, R> =>
@@ -59,6 +67,15 @@ describe('leftovers kind process', () => {
             assert.isNumber(started.pid)
             yield* Ref.set(orphanPid, started.pid)
 
+            // The start recorded who asked for it: the ledger is what lists it once that owner is gone.
+            const ledger = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(LedgerRecord)))(
+              yield* fs.readFileString(path.join(home, 'leftovers', 'owners.json')),
+            )
+            const owned = ledger.find(entry => entry.id === 'owned:process/orphan-me')
+            assert.isDefined(owned, 'processes.start writes an ownership record')
+            assert.strictEqual(owned?.owner.thread, null, 'no thread in this test: the owner is the calling participant')
+            assert.strictEqual(owned?.pid, started.pid)
+
             // SIGKILL the supervisor itself: its record stays on disk and its child (its own process group) keeps running.
             const lock = yield* fs.readFileString(path.join(home, 'processes', 'supervisor.lock'))
             const supervisor = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Lock))(lock)
@@ -101,6 +118,13 @@ describe('leftovers kind process', () => {
 
                 const after = yield* second.invoke(processesList, {})
                 assert.strictEqual(after.find(record => record.name === 'orphan-me')?.status, 'stopped')
+                const remaining = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(LedgerRecord)))(
+                  yield* fs.readFileString(path.join(home, 'leftovers', 'owners.json')),
+                )
+                assert.isUndefined(
+                  remaining.find(entry => entry.id === 'owned:process/orphan-me'),
+                  'stopping it drops the record',
+                )
                 assert.isTrue(yield* host.isAlive(ownPid), 'the test’s own child was never signalled')
                 assert.deepStrictEqual((yield* second.invoke(leftoversList, { kinds: ['process'] })).items, [])
               }),

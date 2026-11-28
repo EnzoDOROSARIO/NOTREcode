@@ -10,6 +10,7 @@
     "./exposures": "./src/exposures.ts"
   },
   "dependencies": {
+    "@maocode/host": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "effect": "catalog:"
   }

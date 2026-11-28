@@ -1,0 +1,205 @@
+import type { HostShape } from '@maocode/host'
+import { type InvokeError, Kernel } from '@maocode/kernel'
+import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
+import { Clock, Effect, type FileSystem, Option, type Path, Stream } from 'effect'
+import { type Leftover, leftoverFailure, type LeftoverOwner, type Outcome, type OwnedRecord, type OwnerState } from './contracts.ts'
+import { leftoversOwnerGone } from './contracts.ts'
+import type { Owners } from './owners.ts'
+
+/**
+ * The `owned` kind: what a starter recorded in the ledger, listed once the thread, run, test or person that owns it is
+ * gone. Removal is the only place this package ends a process or deletes a folder itself, so each record carries the proof
+ * it takes: a pid is signalled only while the live command line still contains the one recorded at start, and a folder is
+ * deleted only while it holds the marker file the starter wrote inside it. Every doubt is a refusal naming the record, and
+ * never a guess (executor rule 10).
+ *
+ * The services come from the plugin's setup rather than from each call: an operation implementation may only reach
+ * `Kernel`, so a missing `Host`, spawner or filesystem is a refusal with a recovery path, not a defect at call time.
+ */
+
+const dayMillis = 86_400_000
+const stopGraceMs = 2_000
+
+type Criteria = { readonly olderThanDays: number; readonly project: string | null }
+
+/** What the ledger needs to list and remove an owned record, resolved once when the plugin loads. */
+export interface OwnedDeps {
+  readonly owners: Owners
+  readonly home: string
+  readonly host: Option.Option<HostShape>
+  readonly spawner: Option.Option<Effect.Success<typeof ChildProcessSpawner.ChildProcessSpawner>>
+  readonly fs: Option.Option<FileSystem.FileSystem>
+  readonly path: Option.Option<Path.Path>
+}
+
+const missing = (what: string) => ({
+  removed: false,
+  message: `this installation cannot ${what}: provide Host, ChildProcessSpawner, FileSystem and Path (NodeServices.layer) to the kernel, then retry.`,
+})
+
+/** How the preview names an owner: the thread it serves, else the pid that started it, else the participant. */
+const ownerLabel = (owner: LeftoverOwner): string => {
+  if (owner.thread !== null) return `thread ${owner.thread}`
+  if (owner.pid !== null) return `pid ${owner.pid}${owner.test ? ' (a test run)' : ''}`
+  if (owner.by === null) return 'an unknown owner'
+  return `${owner.by.kind} ${owner.by.id}`
+}
+
+/** One record's owner: `unknown` whenever no plugin answers, so a doubt keeps the row out of the preview and removal. */
+const ownerStateOf = (owner: LeftoverOwner): Effect.Effect<OwnerState, InvokeError, Kernel> =>
+  Kernel.pipe(
+    Effect.flatMap(kernel => kernel.invoke(leftoversOwnerGone, owner)),
+    Effect.catchTag('ResolutionError', (error): Effect.Effect<OwnerState> =>
+      Effect.succeed({ state: 'unknown', reason: `no plugin can tell whether ${ownerLabel(owner)} is gone: ${error.message}` }),
+    ),
+    Effect.catch((error): Effect.Effect<OwnerState> => Effect.succeed({ state: 'unknown', reason: leftoverFailure(error).message })),
+  )
+
+/** What removal would do, said in the item's own line so the preview explains itself without a second read. */
+const removalOf = (record: OwnedRecord): string => {
+  if (record.pid !== null) return `removing stops pid ${record.pid} once its command line still matches the one recorded at start`
+  if (record.path !== null && record.marker !== null) return `removing deletes ${record.path} once its marker ${record.marker} still names this record`
+  return 'removing is refused: the record has neither a pid nor a marked folder to prove'
+}
+
+/** The records the ledger holds whose owner is gone, as leftovers of kind `owned`. */
+export const ownedScan = (deps: { readonly owners: Owners }) => (criteria: Criteria) =>
+  Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis
+    const cutoff = now - criteria.olderThanDays * dayMillis
+    const records = yield* deps.owners.list
+    const judged = yield* Effect.forEach(records, record => Effect.map(ownerStateOf(record.owner), state => ({ record, state })), { concurrency: 8 })
+    return judged
+      .filter(({ record, state }) => state.state === 'gone' && record.startedAt <= cutoff)
+      .map(({ record, state }): Leftover => ({
+        id: record.id,
+        kind: 'owned',
+        title: record.title,
+        detail: `${record.detail} — started by ${ownerLabel(record.owner)}, which is gone (${state.reason}); ${removalOf(record)}`,
+        owner: record.owner,
+        ownerGone: true,
+        since: record.startedAt,
+        removable: true,
+        blocker: null,
+      }))
+  }).pipe(Effect.withSpan('leftovers scan owned'), Effect.mapError(leftoverFailure))
+
+/** The command line the operating system reports for `pid`, or `None` when it no longer runs (or cannot be read). */
+const liveCommand = (spawner: Effect.Success<typeof ChildProcessSpawner.ChildProcessSpawner>, pid: number) =>
+  Effect.gen(function* () {
+    const output = yield* Effect.scoped(
+      Effect.gen(function* () {
+        const handle = yield* spawner.spawn(ChildProcess.make('ps', ['-p', String(pid), '-o', 'command='], { stdin: 'ignore', forceKillAfter: '2 seconds' }))
+        const [code, text] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout))], { concurrency: 'unbounded' })
+        return { code: Number(code), text: (text ?? '').trim() }
+      }),
+    ).pipe(Effect.option)
+    if (Option.isNone(output)) return Option.none<string>()
+    if (output.value.code !== 0 || output.value.text === '') return Option.none<string>()
+    return Option.some(output.value.text)
+  })
+
+/** Stops one pid this record started, and proves it is gone before answering `removed: true`. */
+const stopRecordedPid = (deps: OwnedDeps, record: { readonly pid: number; readonly command: string | null }) => {
+  if (Option.isNone(deps.host)) return Effect.succeed(missing(`stop pid ${record.pid}`))
+  if (Option.isNone(deps.spawner)) return Effect.succeed(missing(`read the command line of pid ${record.pid}`))
+  const host = deps.host.value
+  const spawner = deps.spawner.value
+  return Effect.gen(function* () {
+    if (!(yield* host.isAlive(record.pid))) return { removed: true, message: `Pid ${record.pid} already exited.` }
+    const live = yield* liveCommand(spawner, record.pid)
+    if (Option.isNone(live))
+      return {
+        removed: false,
+        message: `Pid ${record.pid} is alive but its command line cannot be read, so this record cannot prove it started it. Nothing was signalled.`,
+      }
+    const matches = record.command === null || live.value.includes(record.command) || record.command.includes(live.value)
+    if (!matches)
+      return {
+        removed: false,
+        message: `Pid ${record.pid} now runs \`${live.value}\`, not the recorded \`${record.command}\`: the pid was reused, so nothing was signalled.`,
+      }
+    yield* host.signalGroup({ pid: record.pid, signal: 'SIGTERM' })
+    const deadline = (yield* Clock.currentTimeMillis) + stopGraceMs
+    const wait = (): Effect.Effect<boolean> =>
+      Effect.gen(function* () {
+        if (!(yield* host.isAlive(record.pid))) return true
+        if ((yield* Clock.currentTimeMillis) >= deadline) return false
+        yield* Effect.sleep('50 millis')
+        return yield* wait()
+      })
+    if (!(yield* wait())) yield* host.signalGroup({ pid: record.pid, signal: 'SIGKILL' })
+    yield* Effect.sleep('50 millis')
+    if (yield* host.isAlive(record.pid)) return { removed: false, message: `Pid ${record.pid} ignored SIGTERM and SIGKILL; stop it yourself.` }
+    return { removed: true, message: 'Stopped.' }
+  }).pipe(
+    Effect.catch((error): Effect.Effect<{ removed: boolean; message: string }> =>
+      Effect.succeed({ removed: false, message: `Stopping pid ${record.pid} failed: ${leftoverFailure(error).message}` }),
+    ),
+  )
+}
+
+/** Deletes one folder this record started, and only while its marker still names the record. */
+const removeRecordedPath = (deps: OwnedDeps, record: { readonly id: string; readonly path: string; readonly marker: string }) => {
+  if (Option.isNone(deps.fs) || Option.isNone(deps.path)) return Effect.succeed(missing(`delete ${record.path}`))
+  const fs = deps.fs.value
+  const path = deps.path.value
+  return Effect.gen(function* () {
+    const root = path.resolve(record.path)
+    const exists = yield* fs.exists(root)
+    if (!exists) return { removed: true, message: `Already gone: ${root} did not exist.` }
+    const marker = yield* fs.readFileString(record.marker).pipe(
+      Effect.map(Option.some),
+      Effect.catch(() => Effect.succeed(Option.none<string>())),
+    )
+    if (Option.isNone(marker) || marker.value.trim() !== record.id)
+      return {
+        removed: false,
+        message: `${root} does not carry the marker this record wrote (${record.marker}), so it is not proven to be this record's own folder. Nothing was deleted.`,
+      }
+    yield* fs.remove(root, { recursive: true })
+    const gone = !(yield* fs.exists(root).pipe(Effect.orElseSucceed(() => true)))
+    return gone ? { removed: true, message: 'Deleted.' } : { removed: false, message: `${root} still exists after the delete; check its permissions.` }
+  }).pipe(
+    Effect.catch((error): Effect.Effect<{ removed: boolean; message: string }> =>
+      Effect.succeed({ removed: false, message: `Deleting ${record.path} failed: ${leftoverFailure(error).message}` }),
+    ),
+  )
+}
+
+/** Removes only the ids a fresh scan still lists as removable, and only once the record's own proof holds. */
+export const ownedReap = (deps: OwnedDeps) => (input: { readonly ids: ReadonlyArray<string> } & Criteria) =>
+  Effect.gen(function* () {
+    const fresh = yield* ownedScan(deps)(input)
+    const listed = new Set(fresh.map(item => item.id))
+    return yield* Effect.forEach(
+      input.ids,
+      id =>
+        Effect.gen(function* () {
+          if (!listed.has(id))
+            return {
+              id,
+              removed: false,
+              message: 'Not a current leftover: run leftovers.list again (a record whose owner is gone is listed after the grace period).',
+            }
+          const records = yield* deps.owners.list
+          const record = records.find(entry => entry.id === id)
+          if (record === undefined) return { id, removed: false, message: 'The ledger no longer holds this record: nothing was removed.' }
+          const state = yield* ownerStateOf(record.owner)
+          if (state.state !== 'gone') return { id, removed: false, message: `The owner is ${state.state} (${state.reason}): nothing was removed.` }
+          const proof =
+            record.pid !== null
+              ? yield* stopRecordedPid(deps, { pid: record.pid, command: record.command })
+              : record.path !== null && record.marker !== null
+                ? yield* removeRecordedPath(deps, { id: record.id, path: record.path, marker: record.marker })
+                : {
+                    removed: false,
+                    message: 'This record has neither a pid nor a marked folder: it cannot prove what to remove. Delete the leftover yourself.',
+                  }
+          if (!proof.removed) return { id, removed: false, message: proof.message }
+          yield* deps.owners.forget(id).pipe(Effect.ignore)
+          return { id, removed: true, message: proof.message }
+        }).pipe(Effect.catch((error): Effect.Effect<Outcome> => Effect.succeed({ id, removed: false, message: leftoverFailure(error).message }))),
+      { concurrency: 2 },
+    )
+  }).pipe(Effect.withSpan('leftovers reap owned'), Effect.mapError(leftoverFailure))

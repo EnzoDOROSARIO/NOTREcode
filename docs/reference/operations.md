@@ -3494,11 +3494,23 @@ Schemas: [input](schemas/invites.revoke.input.json) · [output](schemas/invites.
 
 ## leftovers
 
+### `leftovers.disown`
+
+mutation · local
+
+Internal seam: drops one ownership record, because its owner stopped what it started. A missing id answers `removed: false` and changes nothing.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `id` | `--id` | string | yes |  |
+
+Schemas: [input](schemas/leftovers.disown.input.json) · [output](schemas/leftovers.disown.output.json)
+
 ### `leftovers.list`
 
 query · exposed · `mao leftovers` · render: Text
 
-What the installation no longer needs and can remove: orphaned processes, thread workspaces whose thread is archived or gone, parked runs and expired artifacts, with the kinds that could not be read. The preview `leftovers.remove` takes ids from: it re-scans, so an id that disappeared is refused. Read-only.
+What the installation no longer needs and can remove: orphaned processes, thread workspaces whose thread is archived or gone, parked runs, expired artifacts, and anything a starter recorded as owned whose owner is gone (a server, a daemon, a background job, a scratch home), with the kinds that could not be read. The preview `leftovers.remove` takes ids from: it re-scans, so an id that disappeared is refused. Read-only.
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
@@ -3507,6 +3519,47 @@ What the installation no longer needs and can remove: orphaned processes, thread
 | `project` | `--project` | string |  | Only this project’s leftovers (its absolute path). |
 
 Schemas: [input](schemas/leftovers.list.input.json) · [output](schemas/leftovers.list.output.json)
+
+### `leftovers.own`
+
+mutation · local
+
+Internal seam: records that the caller started something that outlives it (a process, a server, a daemon, a background job, a thread workspace, a scratch home) under the thread, run, test or person that owns it. leftovers.list shows it once that owner is gone, and leftovers.remove takes its id. Idempotent per id; runs only when the user asked.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `kind` | `--kind` | process \| server \| daemon \| job \| workspace \| scratch | yes |  |
+| `key` | `--key` | string | yes |  |
+| `title` | `--title` | string | yes |  |
+| `detail` | `--detail` | string | yes |  |
+| `owner.thread` | `--owner.thread` | string | yes |  |
+| `owner.by` | `--owner.by` | json | yes | JSON value. |
+| `owner.test` | `--owner.test` | boolean | yes |  |
+| `owner.pid` | `--owner.pid` | integer | yes |  |
+| `owner.since` | `--owner.since` | integer | yes |  |
+| `pid` | `--pid` | integer |  |  |
+| `command` | `--command` | string |  |  |
+| `path` | `--path` | string |  |  |
+| `marker` | `--marker` | string |  |  |
+
+Schemas: [input](schemas/leftovers.own.input.json) · [output](schemas/leftovers.own.output.json)
+
+### `leftovers.ownerGone`
+
+query · local
+
+Internal seam: whether the owner recorded for a leftover is gone (an archived or purged thread, a dead test or CLI pid). Contributors match on `thread` or `pid`; an unanswered key is unknown, and its records stay. Read-only.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `thread` | `--thread` | string | yes |  |
+| `by.id` | `--by.id` | string | yes |  |
+| `by.kind` | `--by.kind` | string | yes |  |
+| `test` | `--test` | boolean | yes |  |
+| `pid` | `--pid` | integer | yes |  |
+| `since` | `--since` | integer | yes |  |
+
+Schemas: [input](schemas/leftovers.ownerGone.input.json) · [output](schemas/leftovers.ownerGone.output.json)
 
 ### `leftovers.reap`
 

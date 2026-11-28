@@ -1,11 +1,12 @@
 import { contributeUi } from '@maocode/docklayout/contracts'
 import { definePlugin, KernelHandle } from '@maocode/kernel'
-import { Config, Effect, Option } from 'effect'
+import { Config, Effect, FileSystem, Option, Path } from 'effect'
 import { makeAttention, pollAttention } from './attention.ts'
 import { processOperations } from './contracts.ts'
 import { processLeftovers } from './leftovers.ts'
 import { processContributions } from './processes.ts'
 import { makeSupervisorClient, type SupervisorClientOptions } from './supervisor/client.ts'
+import { makeOwners } from '@maocode/leftovers'
 import { processesPanel } from './ui-metadata.ts'
 
 const processUi = contributeUi({ plugin: 'processes', entries: [processesPanel] })
@@ -61,6 +62,8 @@ export const processesPlugin = (options: ProcessesOptions = {}) =>
     operations: processOperations,
     setup: Effect.gen(function* () {
       const home = yield* resolveHome(options.home)
+      // The ownership ledger the process kind reads for each record's owner (processes.start writes it).
+      const owners = makeOwners({ fs: yield* FileSystem.FileSystem, path: yield* Path.Path, home })
       const client = yield* makeSupervisorClient({
         home,
         requestTimeoutMs: options.requestTimeoutMs,
@@ -72,9 +75,9 @@ export const processesPlugin = (options: ProcessesOptions = {}) =>
       yield* client.attach.pipe(Effect.ignore)
       // Its leftover kind: contributed only when the leftovers plugin is in the generation too.
       if (options.terminalNotifications === false)
-        return [...(yield* processContributions({ client, followPollMs: options.followPollMs ?? 100 })), ...processLeftovers, processUi]
+        return [...(yield* processContributions({ client, followPollMs: options.followPollMs ?? 100 })), ...processLeftovers({ owners }), processUi]
       const attention = yield* makeAttention({ home })
       yield* Effect.forkScoped(pollAttention({ attention, handle: yield* KernelHandle, every: options.notifyPollMs ?? 1_000 }))
-      return [...(yield* processContributions({ client, followPollMs: options.followPollMs ?? 100, attention })), ...processLeftovers, processUi]
+      return [...(yield* processContributions({ client, followPollMs: options.followPollMs ?? 100, attention })), ...processLeftovers({ owners }), processUi]
     }),
   })

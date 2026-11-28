@@ -1,6 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernel, withInvocation } from '@maocode/kernel'
+import { leftoversPlugin } from '@maocode/leftovers'
+import { leftoversOwnerGone } from '@maocode/leftovers/contracts'
 import { Effect, FileSystem, Path } from 'effect'
 import { TestClock } from 'effect/testing'
 import { messagesList, threadsArchive, threadsGet, threadsList, threadsRename, threadsUnarchive } from '../src/contracts.ts'
@@ -58,6 +60,25 @@ describe('threads', () => {
       const kernel = yield* makeKernel([makePortableThreadsPlugin()])
       const thread = yield* createThread(kernel, { title: 'Hosted project', project })
       assert.strictEqual(thread.project, project)
+    }).pipe(Effect.provide(database), Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('answers the leftovers ownership seam: an archived or purged thread is gone, an open one is still live', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      // A home of its own: this test never records a ledger row, but the plugin resolves its home when it loads.
+      const home = path.join(yield* fs.makeTempDirectoryScoped(), 'home')
+      const kernel = yield* makeKernel([leftoversPlugin({ kinds: ['owned'], home }), makePortableThreadsPlugin()])
+      const live = yield* createThread(kernel, { title: 'Still open' })
+      const archived = yield* createThread(kernel, { title: 'Archived' })
+      yield* kernel.invoke(threadsArchive, { thread: archived.id })
+      const owner = (thread: string) => ({ thread, by: { id: 'alice', kind: 'human' as const }, test: false, pid: null, since: 1_000 })
+      assert.strictEqual((yield* kernel.invoke(leftoversOwnerGone, owner(live.id))).state, 'live')
+      const gone = yield* kernel.invoke(leftoversOwnerGone, owner(archived.id))
+      assert.isTrue(gone.state === 'gone' && gone.reason.includes('archived'), 'the reason names the archive that ended the owner')
+      const purged = yield* kernel.invoke(leftoversOwnerGone, owner('a-thread-that-was-purged'))
+      assert.isTrue(purged.state === 'gone' && purged.reason.includes('no longer exists'), 'a purged thread is gone too, and says so')
     }).pipe(Effect.provide(database), Effect.provide(NodeServices.layer)),
   )
 

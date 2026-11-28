@@ -168,7 +168,16 @@ const scanStale = (deps: { readonly jj: Jj; readonly fs: FileSystem.FileSystem; 
         Effect.gen(function* () {
           const inspection = yield* inspect(deps, project, entry)
           const base = { project, name: entry.name, root: entry.root }
-          const leftover = { id: `jj-workspace:${project}|${entry.name}`, kind: 'jj-workspace', title: entry.name, since: entry.at ?? null }
+          // A JJ workspace no thread record owns names no thread: its owner is the pid that made it (left unknown here).
+          const ownership = { thread: null, by: null, test: false, pid: null, since: entry.at ?? 0 }
+          const leftover = {
+            id: `jj-workspace:${project}|${entry.name}`,
+            kind: 'jj-workspace',
+            title: entry.name,
+            since: entry.at ?? null,
+            owner: ownership,
+            ownerGone: false,
+          }
           if (inspection._tag === 'Doubt') return { ...base, leftover: { ...leftover, detail: entry.root, removable: false, blocker: inspection.reason } }
           const held = inspection.held
           const ignored = inspection.ignored

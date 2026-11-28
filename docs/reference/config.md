@@ -433,12 +433,12 @@ Invitations into a thread: a browser link for one person or anyone, a viewer or 
 
 ## leftovers
 
-What the installation no longer needs: orphaned processes, thread workspaces of archived or purged threads, parked runs and expired artifacts. One preview, and a removal that only touches what the preview still shows; processes are stopped through processes.stop, never by pid.
+What the installation no longer needs: orphaned processes, thread workspaces of archived or purged threads, parked runs, expired artifacts, and anything a starter recorded as owned whose owner is gone. One preview, and a removal that only touches what the preview still shows; processes are stopped through processes.stop, never by pid, and an owned record is only removed on the proof it carries.
 
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
-| `leftovers.enabled` | boolean | `true` | installation, project | live |  | Load the leftovers plugin. What the installation no longer needs: orphaned processes, thread workspaces of archived or purged threads, parked runs and expired artifacts. One preview, and a removal that only touches what the preview still shows; processes are stopped through processes.stop, never by pid. |
-| `leftovers.kinds` | string[] |  | installation, project | live |  | The kinds to fan out over. Default `process`, `workspace`, `jj-workspace`, `run`, `artifact`. |
+| `leftovers.enabled` | boolean | `true` | installation, project | live |  | Load the leftovers plugin. What the installation no longer needs: orphaned processes, thread workspaces of archived or purged threads, parked runs, expired artifacts, and anything a starter recorded as owned whose owner is gone. One preview, and a removal that only touches what the preview still shows; processes are stopped through processes.stop, never by pid, and an owned record is only removed on the proof it carries. |
+| `leftovers.kinds` | string[] |  | installation, project | live |  | The kinds to fan out over. Default `process`, `workspace`, `jj-workspace`, `run`, `artifact`, `owned`. |
 | `leftovers.olderThanDays` | integer |  | installation, project | live |  | Grace period: a leftover younger than this many days is left alone. Default 7. |
 
 ## mcp
