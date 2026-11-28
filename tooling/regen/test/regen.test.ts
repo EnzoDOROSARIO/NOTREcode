@@ -102,6 +102,12 @@ describe('the generated list', () => {
     )
   })
 
+  it('includes generator implementations and dependency pins in every cache key', () => {
+    for (const entry of generated) {
+      for (const input of ['tooling/**/*.ts', 'package.json', 'pnpm-lock.yaml']) assert.include(cacheInputsOf(entry), input)
+    }
+  })
+
   it('hashes the files it owns, so a hand edit to a generated file reruns its generator instead of being trusted', () => {
     for (const entry of generated) for (const file of entry.paths) assert.include(cacheInputsOf(entry), file, `${entry.name} would trust a hand-edited ${file}`)
   })

@@ -7,6 +7,9 @@
  * seam moves where the registry comes from. A glob that matches too much only reruns the gate.
  */
 export const registryInputs: ReadonlyArray<string> = [
+  'package.json',
+  'pnpm-lock.yaml',
+  'pnpm-workspace.yaml',
   'apps/cli/src/**/*.ts',
   'plugins/*/package.json',
   'plugins/*/src/**/*.ts',

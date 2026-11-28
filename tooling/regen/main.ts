@@ -149,7 +149,12 @@ const check = (options: { readonly root: string; readonly checkout: string; read
       entry =>
         Effect.gen(function* () {
           const verified = yield* GateCache.runCached({
-            scope: { gate: `regen ${entry.name}`, root: options.root, globs: cacheInputsOf(entry), noCache: options.noCache },
+            scope: {
+              gate: `regen ${entry.name}`,
+              root: options.root,
+              globs: cacheInputsOf(entry),
+              noCache: options.noCache || options.root !== options.checkout,
+            },
             run: Effect.gen(function* () {
               const states = yield* readPaths({ root: options.root, paths: entry.paths })
               const conflicted = states.filter(state => state.conflicted).map(state => state.file)

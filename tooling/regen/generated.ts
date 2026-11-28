@@ -87,7 +87,7 @@ export const generatedPaths: ReadonlyArray<string> = generated.flatMap(entry => 
  * One generator's whole cache input set: what it reads, and the files it owns. Its own outputs are part of the hash so a
  * hand-edited or conflicted generated file reruns its generator instead of being trusted as current.
  */
-export const cacheInputsOf = (entry: Generated): ReadonlyArray<string> => [...entry.inputs, ...entry.paths]
+export const cacheInputsOf = (entry: Generated): ReadonlyArray<string> => [...entry.inputs, ...entry.paths, 'tooling/**/*.ts', 'package.json', 'pnpm-lock.yaml']
 
 /**
  * A line that opens a conflict section: git's diff3 (`<<<<<<<`, `=======`, `>>>>>>>`) and jj's diff and snapshot styles

@@ -86,6 +86,10 @@ const program = Effect.gen(function* () {
   const options = yield* parse((yield* (yield* Stdio.Stdio).args).filter(arg => arg !== ''))
   const text = yield* fs.readFileString(path.join(root, 'tsconfig.json'))
   const config = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({ include: Schema.Array(Schema.String) })))(text)
+  if (options.extra.length > 0) {
+    yield* typecheck(options.extra)
+    return
+  }
   const outcome = yield* GateCache.runCached({
     scope: { gate: 'typecheck', root, globs: typecheckInputs(config.include), noCache: options.noCache },
     run: typecheck(options.extra),
