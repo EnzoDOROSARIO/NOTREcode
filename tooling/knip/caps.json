@@ -29,6 +29,8 @@
   "packages/sdk types": 7,
   "packages/transport exports": 1,
   "packages/transport types": 3,
+  "packages/ui-control exports": 18,
+  "packages/ui-control types": 7,
   "plugins/acp exports": 1,
   "plugins/agent-loop dependencies": 2,
   "plugins/agent-loop exports": 51,
