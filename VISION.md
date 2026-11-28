@@ -116,7 +116,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 11. ✓ Attachments and images reach vision models. Files are stored by content.
 12. ◐ Rich previews in the conversation: HTML pages in a sandbox, diagrams, images, a view of deliverables, a whiteboard. HTML pages show as sandboxed cards; closed Mermaid fences render in chat without internet access and keep code when a diagram cannot render. missing: deliverables view and whiteboard.
 13. ✓ Saved prompt snippets.
-14. ○ Every composer supports `@` for files, threads and agents and `/` for commands, with autocomplete.
+14. ◐ Every composer supports `@` for files, threads and agents and `/` for commands, with autocomplete. The web and TUI composers both offer one ranked `@` list (the project's files, the other threads, the agents) and complete `/`; the token they insert is what the agent loop resolves. missing: the CLI REPL completes `/` only, and its `@path` inlines that file without offering threads or agents.
 15. ◐ A thread's local dev server opens to everyone who may read the thread, in one click: HTTP and WebSocket so hot reload works over the relay, an expiry per portal, a configurable maximum, extension, revoke, an audit trail, and the agent can open one for the owner. missing: the runtime does not load the portal yet, so no command, panel or browser view reaches it, and the two-installation browser proof has not run.
 16. ✗ A portal published at a public link (Amp's "Make Public For 1 h…7 d", through cloudflared or a Tailscale funnel) — deferred.
 
