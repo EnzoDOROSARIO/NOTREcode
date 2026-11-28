@@ -134,7 +134,22 @@ export type ServerFrame = typeof ServerFrame.Type
 export const decodeClientFrame = Schema.decodeUnknownEffect(Schema.fromJsonString(ClientFrame))
 export const decodeServerFrame = Schema.decodeUnknownEffect(Schema.fromJsonString(ServerFrame))
 export const encodeClientFrame = Schema.encodeSync(Schema.fromJsonString(ClientFrame))
-export const encodeServerFrame = Schema.encodeSync(Schema.fromJsonString(ServerFrame))
+
+/**
+ * Frame encoders over values the transport already holds. An Element's `output` is JSON text made once per element, so
+ * every subscriber of a shared stream sends the same payload bytes and only its own stream id and cursor differ.
+ */
+export const Frames = {
+  encodeElement: (options: { readonly id: string; readonly output: string; readonly cursor: string | undefined }): string =>
+    `{"_tag":"Element","id":${JSON.stringify(options.id)},"output":${options.output}${options.cursor === undefined ? '' : `,"cursor":${JSON.stringify(options.cursor)}`}}`,
+}
+
+export const encodeServerFrame = (frame: ServerFrame): string =>
+  frame._tag === 'Element'
+    ? Frames.encodeElement({ id: frame.id, output: JSON.stringify(frame.output) ?? 'null', cursor: frame.cursor })
+    : encodeServerFrameSchema(frame)
+
+const encodeServerFrameSchema = Schema.encodeSync(Schema.fromJsonString(ServerFrame))
 
 const decodeCursor = Schema.decodeUnknownOption(Schema.Struct({ cursor: Schema.String }))
 

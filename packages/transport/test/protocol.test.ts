@@ -9,6 +9,7 @@ import {
   decodeServerFrame,
   encodeClientFrame,
   encodeServerFrame,
+  Frames,
   Participant as ParticipantSchema,
   ProtocolRange,
   supportedProtocol,
@@ -29,6 +30,30 @@ describe('protocol', () => {
       })
       assert.isTrue(Schema.is(ParticipantSchema)(participant))
       assert.isFalse(Schema.is(ParticipantSchema)({ id: 'x', kind: 'ghost' }))
+    }),
+  )
+
+  it.effect('an Element frame built from its own payload bytes decodes as the frame the schema would have encoded', () =>
+    Effect.gen(function* () {
+      const outputs: ReadonlyArray<unknown> = [
+        { seq: 1, text: 'plain' },
+        { seq: 2, text: 'quote " and backslash \\ and newline \n and unicode \u00e9 \u{1f600}' },
+        [1, 'two', null],
+        'just a string',
+        42,
+        null,
+      ]
+      for (const output of outputs) {
+        const frame = { _tag: 'Element' as const, id: 'stream-1', output }
+        assert.deepStrictEqual(yield* decodeServerFrame(Frames.encodeElement({ id: frame.id, output: JSON.stringify(output), cursor: undefined })), frame)
+        assert.strictEqual(Frames.encodeElement({ id: frame.id, output: JSON.stringify(output), cursor: undefined }), encodeServerFrame(frame))
+      }
+      const withCursor = { _tag: 'Element' as const, id: 'stream-1', output: { seq: 7 }, cursor: '7' }
+      assert.deepStrictEqual(
+        yield* decodeServerFrame(Frames.encodeElement({ id: withCursor.id, output: JSON.stringify(withCursor.output), cursor: '7' })),
+        withCursor,
+      )
+      assert.strictEqual(Frames.encodeElement({ id: withCursor.id, output: JSON.stringify(withCursor.output), cursor: '7' }), encodeServerFrame(withCursor))
     }),
   )
 

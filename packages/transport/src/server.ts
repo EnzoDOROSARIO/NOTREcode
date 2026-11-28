@@ -10,14 +10,16 @@ import {
   Kernel,
   type KernelShape,
   OperationDenied,
+  OperationFailed,
   WireError,
 } from '@maocode/kernel'
-import { Cause, Deferred, Duration, Effect, FiberMap, Latch, Option, Queue, Schema, Stream } from 'effect'
+import { Cause, Deferred, Duration, Effect, FiberMap, Latch, Option, Queue, Ref, Schema, Stream } from 'effect'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { Socket } from 'effect/socket'
 import { Authenticate, type Authenticated } from './authenticate.ts'
 import { type ConnectionHandle, type ConnectionRegistry, httpClientKey, type SessionTransport, type TrackedCall } from './connections.ts'
 import { Unauthenticated } from './errors.ts'
+import { makeStreamHub, StreamConsumerLagged, streamKey, type StreamHubShape, type SharedElement } from './stream-hub.ts'
 import { ensureExposed, type Exposure } from './exposure.ts'
 import { contractFingerprint } from './contracts.ts'
 import {
@@ -28,6 +30,7 @@ import {
   Cursor,
   decodeClientFrame,
   encodeServerFrame,
+  Frames,
   flowControlVersion,
   legacyProtocol,
   negotiate,
@@ -260,25 +263,71 @@ const invoke = (dispatch: Dispatch, request: Request) =>
     ),
   )
 
+/** The authorization half of a subscription: the credential, the exposure, then the operation and its resumed input. */
+const prepare = (dispatch: Dispatch, request: Request, cursor: string | undefined) =>
+  exposed(dispatch, request.operation).pipe(
+    Effect.andThen(dispatch.kernel.operation(request.operation)),
+    Effect.flatMap((operation: AnyOperation) => Effect.map(inputAt(operation, request.input, cursor), input => ({ operation, input }))),
+  )
+
 // Provided on the whole stream: the kernel reads the invocation when the stream starts, not when it is built.
 // Each element leaves with the cursor its operation declares (`resume.cursor`), else the one in its own field.
-const stream = (dispatch: Dispatch, request: Request, cursor: string | undefined) =>
-  Stream.fromEffect(
-    exposed(dispatch, request.operation).pipe(
-      Effect.andThen(dispatch.kernel.operation(request.operation)),
-      Effect.flatMap((operation: AnyOperation) => Effect.map(inputAt(operation, request.input, cursor), input => ({ input }))),
-    ),
-  ).pipe(
+const elementsOf = (
+  dispatch: Dispatch,
+  request: Request,
+  prepared: { readonly operation: AnyOperation; readonly input: unknown },
+): Stream.Stream<SharedElement, WireError> =>
+  dispatch.kernel.streamEncodedElements(request.operation, prepared.input).pipe(
     // Each element arrives with the cursor the kernel took from its typed value (`resume.cursor`), so the transport
     // never decodes an element it just encoded. An operation with no resume contract keeps the older shape: the cursor
-    // in the element's own field.
-    Stream.flatMap(({ input }) =>
-      dispatch.kernel
-        .streamEncodedElements(request.operation, input)
-        .pipe(Stream.map(element => ({ output: element.output, cursor: element.cursor ?? Cursor.ofField(element.output) }))),
-    ),
+    // in the element's own field. The JSON is made here, once, so every subscriber's frame reuses those bytes.
+    Stream.map(element => {
+      const output = element.output
+      const cursor = element.cursor ?? Cursor.ofField(output)
+      return { output, cursor, encoded: JSON.stringify(output) ?? 'null' }
+    }),
     Stream.provideService(CurrentInvocation, invocationOf(dispatch, request)),
     stream => ownerStream(dispatch, grantStream(dispatch, stream)),
+  )
+
+const stream = (dispatch: Dispatch, request: Request, cursor: string | undefined) =>
+  Stream.unwrap(Effect.map(prepare(dispatch, request, cursor), prepared => elementsOf(dispatch, request, prepared)))
+
+/**
+ * The elements one subscriber receives. Authorization runs per subscriber whatever happens next. A read whose contract
+ * says fanout is then shared: the transport passes the hub a key covering everything an element may depend on — the
+ * operation, the resumed input, the caller, its scope, its owner flag and its grant — so subscribers share one run and
+ * one encoding only when they would have received the same elements anyway. Every other read keeps its own source,
+ * which is what a stream whose first element is a snapshot of what the subscriber must show needs.
+ */
+const sourceOf = (options: {
+  readonly dispatch: Dispatch
+  readonly request: Request
+  readonly cursor: string | undefined
+  readonly hub: StreamHubShape
+  /** Where this connection records the cursor its socket received, so the hub can resume the consumer from it. */
+  readonly delivered: Ref.Ref<string | undefined>
+}) =>
+  Stream.unwrap(
+    Effect.gen(function* () {
+      const prepared = yield* prepare(options.dispatch, options.request, options.cursor)
+      if (prepared.operation.fanout !== true) return elementsOf(options.dispatch, options.request, prepared)
+      const { participant, scope, owner } = options.dispatch.authenticated
+      const key = streamKey({
+        operation: options.request.operation,
+        input: prepared.input,
+        participant,
+        scope,
+        owner: owner === true,
+        grant: callerGrantOf(options.dispatch.authenticated),
+      })
+      return options.hub.subscribe({
+        key,
+        operationId: options.request.operation,
+        source: elementsOf(options.dispatch, options.request, prepared),
+        delivered: options.delivered,
+      })
+    }),
   )
 
 const isSocketClosed = (error: Socket.SocketError) => error.reason._tag === 'SocketCloseError'
@@ -371,6 +420,8 @@ const makeCreditGate = (initial: number): CreditGate => {
 interface Outgoing {
   readonly output: unknown
   readonly cursor: string | undefined
+  /** The output as JSON, made once per element so every subscriber's frame reuses it. */
+  readonly encoded: string
 }
 
 /**
@@ -380,14 +431,14 @@ interface Outgoing {
  * stream ends with `Lagged { cursor }` (the client resubscribes from it once it caught up, so a lag costs a re-read,
  * never memory); without a cursor the pump keeps waiting, so the operation's own source is backpressured.
  */
-const flowControlled = (options: {
-  readonly source: Stream.Stream<Outgoing, WireError>
+const flowControlled = <E>(options: {
+  readonly source: Stream.Stream<Outgoing, E>
   readonly gate: CreditGate
   readonly buffer: number
   readonly element: (outgoing: Outgoing) => Effect.Effect<void>
-}): Effect.Effect<{ readonly _tag: 'Completed' } | { readonly _tag: 'Lagged'; readonly cursor: string }, WireError> =>
+}): Effect.Effect<{ readonly _tag: 'Completed' } | { readonly _tag: 'Lagged'; readonly cursor: string }, E> =>
   Effect.gen(function* () {
-    const buffered = yield* Queue.bounded<Outgoing, WireError | Cause.Done>(options.buffer)
+    const buffered = yield* Queue.bounded<Outgoing, E | Cause.Done>(options.buffer)
     const lagged = yield* Deferred.make<string>()
     let lastSent: string | undefined
     /** The cursor to resume from when the consumer is behind and the stream can resume; `undefined` keeps waiting. */
@@ -436,6 +487,8 @@ const serveConnection = (options: {
   readonly protocol: ProtocolRange
   readonly streamBuffer: number
   readonly limits: ConnectionLimits
+  /** One per listening server: the encoded streams every connection of it shares, fanned out to their subscribers. */
+  readonly hub: StreamHubShape
   readonly connections?: ConnectionRegistry | undefined
   readonly remoteAddress?: string | undefined
   readonly transport?: SessionTransport | undefined
@@ -444,10 +497,9 @@ const serveConnection = (options: {
     const pull = yield* Socket.readerString(options.socket)
     const writer = yield* options.socket.writer
     // A frame for a peer that already left has nowhere to go; the closed socket ends this connection right after.
-    const send = (frame: ServerFrame) =>
-      writer
-        .write(encodeServerFrame(frame))
-        .pipe(Effect.catchTag('SocketError', error => Effect.logDebug('frame dropped on a closed connection', error.reason._tag)))
+    const sendText = (text: string) =>
+      writer.write(text).pipe(Effect.catchTag('SocketError', error => Effect.logDebug('frame dropped on a closed connection', error.reason._tag)))
+    const send = (frame: ServerFrame) => sendText(encodeServerFrame(frame))
 
     const opening = yield* pull.pipe(
       Effect.timeoutOrElse({ duration: options.helloTimeout, orElse: () => Effect.fail(helloTimedOut) }),
@@ -529,23 +581,51 @@ const serveConnection = (options: {
       correlationId: frame.correlationId ?? `${options.connectionId}:${frame.id}`,
     })
     const fail = (id: string) => (error: WireError) => send({ _tag: 'Failure', id, error })
+    // One payload per element, whatever the connection: the id and cursor are this subscriber's own.
     const element =
-      (id: string) =>
-      ({ output, cursor }: { readonly output: unknown; readonly cursor: string | undefined }) =>
-        send({ _tag: 'Element', id, output, cursor })
+      (id: string, delivered: Ref.Ref<string | undefined>) =>
+      ({ encoded, cursor }: SharedElement) =>
+        sendText(Frames.encodeElement({ id, output: encoded, cursor })).pipe(
+          // What this consumer actually received: the hub resumes it here if it falls behind, so a lag costs a re-read.
+          Effect.andThen(cursor === undefined ? Effect.void : Ref.set(delivered, cursor)),
+        )
     const gates = new Map<string, CreditGate>()
+    /** Where a consumer the hub had to drop resumes, or a failure when its socket received nothing to resume from. */
+    const lagged = (frame: Extract<ClientFrame, { readonly _tag: 'Stream' }>, error: StreamConsumerLagged): Effect.Effect<ServerFrame> =>
+      error.cursor === null
+        ? Effect.succeed({
+            _tag: 'Failure',
+            id: frame.id,
+            error: new OperationFailed({
+              operationId: frame.operation,
+              error: { message: 'this subscriber fell behind the shared stream before it received an element' },
+              hint: 'Subscribe again: the first subscribe on this connection starts a shorter request, so it keeps up.',
+            }),
+          })
+        : Effect.succeed({ _tag: 'Lagged', id: frame.id, cursor: error.cursor })
     const streamed = (frame: Extract<ClientFrame, { readonly _tag: 'Stream' }>) => {
-      const source = stream(dispatch, requestOf(frame), frame.cursor)
+      const request = requestOf(frame)
       const credit = frame.credit
-      if (!flow || credit === undefined) return source.pipe(Stream.runForEach(element(frame.id)), Effect.as<ServerFrame>({ _tag: 'Complete', id: frame.id }))
-      const gate = makeCreditGate(credit)
-      gates.set(frame.id, gate)
-      return flowControlled({ source, gate, buffer: options.streamBuffer, element: element(frame.id) }).pipe(
-        Effect.map((ended): ServerFrame =>
-          ended._tag === 'Lagged' ? { _tag: 'Lagged', id: frame.id, cursor: ended.cursor } : { _tag: 'Complete', id: frame.id },
-        ),
-        Effect.ensuring(Effect.sync(() => gates.get(frame.id) === gate && gates.delete(frame.id))),
-      )
+      const gate = !flow || credit === undefined ? undefined : makeCreditGate(credit)
+      if (gate !== undefined) gates.set(frame.id, gate)
+      return Effect.gen(function* () {
+        const delivered = yield* Ref.make<string | undefined>(undefined)
+        // A legacy client cannot resume a dropped stream, so it keeps its own source and its own backpressure.
+        if (gate === undefined)
+          return yield* stream(dispatch, request, frame.cursor).pipe(
+            Stream.runForEach(element(frame.id, delivered)),
+            Effect.as<ServerFrame>({ _tag: 'Complete', id: frame.id }),
+          )
+        const source = sourceOf({ dispatch, request, cursor: frame.cursor, hub: options.hub, delivered })
+        const ended = flowControlled({ source, gate, buffer: options.streamBuffer, element: element(frame.id, delivered) }).pipe(
+          Effect.map((result): ServerFrame =>
+            result._tag === 'Lagged' ? { _tag: 'Lagged', id: frame.id, cursor: result.cursor } : { _tag: 'Complete', id: frame.id },
+          ),
+        )
+        return yield* Effect.catchTag(ended, 'StreamConsumerLagged', error => lagged(frame, error)).pipe(
+          Effect.ensuring(Effect.sync(() => gates.get(frame.id) === gate && gates.delete(frame.id))),
+        )
+      })
     }
     const handle = (frame: ClientFrame) => {
       switch (frame._tag) {
@@ -625,6 +705,9 @@ export const serveSocket = Effect.fn('transport socket serve')(function* (option
 }) {
   const kernel = yield* Kernel
   const authenticate = yield* Authenticate
+  const streamBuffer = options.streamBuffer ?? defaultStreamBuffer
+  // One socket on its own: it shares its streams with nobody, but the path stays the same as a listening server's.
+  const hub = yield* makeStreamHub({ buffer: streamBuffer })
   yield* serveConnection({
     socket: options.socket,
     connectionId: options.connectionId,
@@ -633,8 +716,9 @@ export const serveSocket = Effect.fn('transport socket serve')(function* (option
     exposure: options.expose,
     helloTimeout: options.helloTimeout ?? Duration.seconds(10),
     protocol: options.protocol ?? supportedProtocol,
-    streamBuffer: options.streamBuffer ?? defaultStreamBuffer,
+    streamBuffer,
     limits: limitsOf(options),
+    hub,
     connections: options.connections,
     remoteAddress: options.remoteAddress,
     transport: options.transport,
@@ -730,6 +814,9 @@ export const makeTransportApp = Effect.fn('transport app')(function* (options: T
   const kernel = yield* Kernel
   const authenticate = yield* Authenticate
   const helloTimeout = options.helloTimeout ?? Duration.seconds(10)
+  const streamBuffer = options.streamBuffer ?? defaultStreamBuffer
+  // Every connection of this server shares one hub, so N watchers of one stream read it once.
+  const hub = yield* makeStreamHub({ buffer: streamBuffer })
   let nextConnection = 0
   return Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest
@@ -755,8 +842,9 @@ export const makeTransportApp = Effect.fn('transport app')(function* (options: T
       exposure: options.expose,
       helloTimeout,
       protocol: options.protocol ?? supportedProtocol,
-      streamBuffer: options.streamBuffer ?? defaultStreamBuffer,
+      streamBuffer,
       limits: limitsOf(options),
+      hub,
       connections: options.connections,
       remoteAddress: Option.getOrUndefined(request.remoteAddress),
       transport: 'websocket',

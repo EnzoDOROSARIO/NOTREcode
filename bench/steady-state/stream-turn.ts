@@ -63,7 +63,7 @@ const failed = (what: string) => (error: unknown) =>
  * the SDK's string address every element is the encoded JSON of that, so the tag inside the delivery is what tells a
  * streamed delta from a tool call.
  */
-const deliveredTag = (element: Schema.Json): string | undefined => {
+export const deliveredTag = (element: Schema.Json): string | undefined => {
   if (typeof element !== 'object' || element === null || Array.isArray(element) || !('_tag' in element)) return undefined
   if (element._tag !== 'Delivery') return typeof element._tag === 'string' ? element._tag : undefined
   const event = element.event

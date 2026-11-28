@@ -53,6 +53,25 @@ for the older shape, an operation whose output carries its own `cursor` field an
 `streamEncoded` keeps its shape for every existing caller (`sdk/local.ts`, `runtime/profiles.ts`, the SDK's
 `streamEncoded`), now defined as that stream mapped to `.output`.
 
+### 3. One run per stream (fanout)
+
+N clients watching one live stream each encoded and produced it for themselves, so every extra watcher cost CPU per
+chunk. `packages/transport/src/stream-hub.ts` keys a hub per read — operation, resumed input, caller, scope, owner flag
+and grant — and runs one encoded source per key, while `serveConnection` still authorizes each subscriber before it
+attaches. An element's JSON is made once per element (`SharedElement.encoded`) and every subscriber's frame reuses those
+bytes; only the id and the cursor are each subscriber's own.
+
+Only `fanout: true` shares a run. A subscriber that attaches mid-run starts on the next element, so a stream whose first
+element is a snapshot of what the subscriber must show would lose it: `agent.events` is progress only and opts in, and
+every other operation keeps a source of its own. A legacy client, which cannot resume a dropped stream, also keeps its
+own source and its own backpressure.
+
+A consumer the hub has to drop is failed with `StreamConsumerLagged`, carrying the cursor the connection last sent it
+(`Ref.set(delivered, …)` in `element`), which the server maps to `Lagged { cursor }` so the client resubscribes from
+there; a consumer that received nothing gets a `Failure` with a hint instead. With the flow buffer and the hub buffer
+the same size, the flow gate fills first in practice, so that hub path is defensive: it is correct, and no test drives
+it as a branch.
+
 ## Compatibility
 
 | Reader | Server today | Server with this change |
@@ -80,7 +99,9 @@ recordings hold.
    (`latestMessages`, because `messages.list`'s cursor is the far end of a page, not its start).
 6. `apps/web/src/web/views/thread-view.ts` — open with `tail`, page earlier with `messages.list`.
 7. Tests: `plugins/threads/test/open-page.test.ts` (new), `packages/kernel/test/{codecs.test.ts (new),boundary.test.ts}`,
-   `apps/web/test/thread-view.test.ts`.
+   `apps/web/test/thread-view.test.ts`, `apps/tui/test/messages-older.test.ts`.
+8. `packages/transport/src/{server.ts,stream-hub.ts (new)}` and `packages/kernel/src/operation.ts` — one run per
+   stream for an operation that says `fanout: true`; `bench/steady-state/stream-fanout.ts` measures it.
 
 ## Proof
 

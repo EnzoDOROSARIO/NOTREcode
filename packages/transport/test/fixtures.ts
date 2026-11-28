@@ -70,6 +70,33 @@ export const flood = defineOperation({
 /** A finite fast stream with no cursor at all: it cannot resume, so a slow consumer must backpressure it. */
 export const burst = defineOperation({ id: 'test.burst', kind: 'stream', input: Schema.Struct({ count: Schema.Int }), output: Schema.Number })
 
+/**
+ * A live feed two subscribers may watch at once: its contract says the transport may run it once and fan it out, which
+ * a test proves by counting runs. Every run announces itself, so a test waits on that instead of sleeping.
+ */
+export const sharedFeed = defineOperation({ id: 'test.shared.feed', kind: 'subscription', input: Schema.Struct({}), output: Schema.Number, fanout: true })
+
+/** The same live feed without the fanout contract: each subscriber gets a run of its own. */
+export const ownFeed = defineOperation({ id: 'test.own.feed', kind: 'subscription', input: Schema.Struct({}), output: Schema.Number })
+
+interface Feed {
+  readonly bus: PubSub.PubSub<number>
+  readonly runs: Ref.Ref<number>
+  /** Resolved by the first run of the source: a subscriber is attached by then. */
+  readonly started: Deferred.Deferred<void>
+}
+
+/** One run of a feed: counted, announced, then the live elements of the bus it subscribed to. */
+const liveFeed = (feed: Feed) =>
+  Stream.unwrap(
+    Effect.gen(function* () {
+      const subscription = yield* PubSub.subscribe(feed.bus)
+      yield* Ref.update(feed.runs, runs => runs + 1)
+      yield* Deferred.succeed(feed.started, undefined)
+      return Stream.fromSubscription(subscription)
+    }),
+  )
+
 /** Signals the transport tests wait on instead of sleeping. */
 export const makeFixtures = Effect.gen(function* () {
   const hangStarted = yield* Deferred.make<void>()
@@ -85,6 +112,15 @@ export const makeFixtures = Effect.gen(function* () {
   /** One entry each time a flood source ends (a lag or a cancel interrupts it). */
   // audit-justified unbounded-queue: test signal, one entry per ended subscription
   const floodEnded = yield* Queue.unbounded<void>()
+  const feed = Effect.gen(function* () {
+    return {
+      bus: yield* PubSub.unbounded<number>(),
+      runs: yield* Ref.make(0),
+      started: yield* Deferred.make<void>(),
+    }
+  })
+  const shared = yield* feed
+  const own = yield* feed
 
   const watch = (cursor: string | undefined) =>
     Stream.unwrap(
@@ -112,7 +148,7 @@ export const makeFixtures = Effect.gen(function* () {
   const plugin = definePlugin({
     id: 'transport-fixtures',
     version: '1.0.0',
-    operations: [whoami, itemsGet, secretRead, hang, ticks, logAppend, logWatch, seqAppend, seqWatch, flood, burst],
+    operations: [whoami, itemsGet, secretRead, hang, ticks, logAppend, logWatch, seqAppend, seqWatch, flood, burst, sharedFeed, ownFeed],
     setup: Effect.succeed([
       contribute(whoami).impl({
         name: 'impl',
@@ -188,9 +224,11 @@ export const makeFixtures = Effect.gen(function* () {
             Stream.tap(() => Ref.update(pulled, count => count + 1)),
           ),
       }),
+      contribute(sharedFeed).impl({ name: 'impl', run: () => liveFeed(shared) }),
+      contribute(ownFeed).impl({ name: 'impl', run: () => liveFeed(own) }),
     ]),
   })
-  return { plugin, hangStarted, invokeCancelled, streamCancelled, secretReads, pulled, floodEnded }
+  return { plugin, hangStarted, invokeCancelled, streamCancelled, secretReads, pulled, floodEnded, shared, own }
 })
 
 export const extraPlugin = definePlugin({ id: 'extra', version: '1.0.0', setup: Effect.succeed([]) })

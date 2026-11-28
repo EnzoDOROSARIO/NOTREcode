@@ -225,6 +225,9 @@ export const agentEvents = defineOperation({
     after: Schema.optionalKey(Count),
   }),
   output: AgentEventsOutput,
+  // Progress only, never the state a subscriber must reconstruct: one shared run per (thread, run) serves every
+  // watcher, each of which sees the events from the moment it subscribed, as it did with a source of its own.
+  fanout: true,
 })
 
 const ToolRef = Schema.Struct({ operationId: Schema.String, toolName: Schema.String })

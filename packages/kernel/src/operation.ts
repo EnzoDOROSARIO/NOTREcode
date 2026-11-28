@@ -23,6 +23,13 @@ export interface OperationDef<I, O, E, K extends Kind> {
   readonly matchKey?: (input: I) => string
   readonly onGenerationChange?: 'keep' | 'restart'
   /**
+   * A live stream the transport may run and encode once for every subscriber that asks for the same thing, fanning
+   * the elements out to all of them. A subscriber that attaches while it runs starts on the next element, so only a
+   * stream whose late subscriber sees the same thing with or without the part it missed opts in: a feed of live
+   * deltas, never a stream whose first element is a snapshot of what the subscriber must show.
+   */
+  readonly fanout?: boolean
+  /**
    * Resume contract for streams: `cursor` reads the position an element represents, `from` returns the input that
    * continues after a position. With it, a restart on a new generation (and a transport reconnect) resumes from the
    * last delivered element instead of replaying from the original input.
