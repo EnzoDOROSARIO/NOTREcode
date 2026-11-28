@@ -11,8 +11,12 @@ import { Deferred, Effect, Fiber, FileSystem, type Scope, Stream } from 'effect'
 import { agentExternalAccount, sessionMarkerKind } from '../src/index.ts'
 import { scratch, session, type RuntimeMode } from './harness.ts'
 
-/** One fake Copilot process per turn, in the thread workspace: the claims are process spawning, its JSON stream, runs. */
-const spawns = (count: number) => 4_000 + count * 2_000
+/**
+ * One fake Copilot process per turn, in the thread workspace: the claims are process spawning, its JSON stream, runs.
+ * The budget covers a shared worker under load, not the turn itself: each test boots a kernel and a SQLite database
+ * before its CLI answers, and the same file runs a turn in well under a second on an idle machine.
+ */
+const spawns = (count: number) => 15_000 + count * 5_000
 
 /** Every test needs the real platform for temp directories and SQLite, plus the fake CLI processes. */
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout: number) =>
