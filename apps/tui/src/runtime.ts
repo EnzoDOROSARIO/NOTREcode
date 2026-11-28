@@ -32,6 +32,13 @@ export interface TuiOptions {
   readonly theme?: Theme
   /** Every frame drawn, with the model it shows and the bytes written (tests, recordings, startup measurement). */
   readonly onFrame?: (frame: Frame, model: Model, bytes: string) => Effect.Effect<void>
+  /**
+   * Every message the loop queues, with where it came from: `input` for what the user did (keys, pastes, clicks, a
+   * resize, the input closing), `generated` for what an operation or a subscription answered. A recording writes the
+   * two as different records (`ui-input` against `witness`), so a replay injects the first and checks the second
+   * instead of dispatching an answer twice (`@maocode/replay`).
+   */
+  readonly onMessage?: (msg: Msg, origin: 'input' | 'generated') => Effect.Effect<void>
   /** Called after the OSC 52 bytes for a copied selection were written (tests, recordings). */
   readonly onCopy?: (text: string) => Effect.Effect<void>
 }
@@ -51,7 +58,13 @@ export const runTui = (options: TuiOptions): Effect.Effect<void, never, Terminal
       const theme = options.theme ?? (options.color === 'none' ? monoTheme : themeFor({ scheme: 'dark', depth: options.color }))
       // Bounded: a flood of deltas makes producers wait for the loop (which drains everything per frame) instead of growing memory.
       const inbox = yield* Queue.bounded<Msg>(4096)
-      const emit = (msg: Msg) => Effect.asVoid(Queue.offer(inbox, msg))
+      /** Queues one message, reporting its origin first so a recording writes it ahead of what it triggers. */
+      const offer = (origin: 'input' | 'generated') => (msg: Msg) =>
+        options.onMessage === undefined
+          ? Effect.asVoid(Queue.offer(inbox, msg))
+          : Effect.andThen(options.onMessage(msg, origin), Effect.asVoid(Queue.offer(inbox, msg)))
+      const emit = offer('generated')
+      const emitUser = offer('input')
 
       const columns = yield* terminal.columns
       const rows = yield* terminal.rows
@@ -64,22 +77,22 @@ export const runTui = (options: TuiOptions): Effect.Effect<void, never, Terminal
       if (options.input !== undefined) {
         const decodeRaw = makeRawDecoder()
         yield* options.input.pipe(
-          Stream.runForEach(chunk => Effect.forEach(decodeRaw.push(chunk), event => emit({ _tag: 'Input', event }), { discard: true })),
-          Effect.andThen(emit({ _tag: 'InputEnded' })),
+          Stream.runForEach(chunk => Effect.forEach(decodeRaw.push(chunk), event => emitUser({ _tag: 'Input', event }), { discard: true })),
+          Effect.andThen(emitUser({ _tag: 'InputEnded' })),
           Effect.forkScoped,
         )
       } else {
         const decode = makeInputDecoder()
         const input = yield* terminal.readInput
         yield* Stream.fromQueue(input).pipe(
-          Stream.runForEach(entry => Effect.forEach(decode(entry), event => emit({ _tag: 'Input', event }), { discard: true })),
-          Effect.andThen(emit({ _tag: 'InputEnded' })),
+          Stream.runForEach(entry => Effect.forEach(decode(entry), event => emitUser({ _tag: 'Input', event }), { discard: true })),
+          Effect.andThen(emitUser({ _tag: 'InputEnded' })),
           Effect.forkScoped,
         )
       }
       const sizes = yield* terminal.size
       yield* Stream.fromQueue(sizes).pipe(
-        Stream.runForEach(size => (size.columns > 0 && size.rows > 0 ? emit({ _tag: 'Resized', width: size.columns, height: size.rows }) : Effect.void)),
+        Stream.runForEach(size => (size.columns > 0 && size.rows > 0 ? emitUser({ _tag: 'Resized', width: size.columns, height: size.rows }) : Effect.void)),
         Effect.forkScoped,
       )
 

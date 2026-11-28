@@ -651,6 +651,9 @@ importers:
       '@maocode/portals':
         specifier: workspace:*
         version: link:../../plugins/portals
+      '@maocode/replay':
+        specifier: workspace:*
+        version: link:../../packages/replay
       '@maocode/reviews':
         specifier: workspace:*
         version: link:../../plugins/reviews

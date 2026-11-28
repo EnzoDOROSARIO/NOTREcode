@@ -1,0 +1,304 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { agentEvents, agentInterrupt, agentRun, agentsList, agentSteer } from '@maocode/agent-loop/contracts'
+import { agentContext } from '@maocode/agent-loop/context'
+import { budgetsStatus } from '@maocode/budgets/contracts'
+import { goalsGet } from '@maocode/goals/contracts'
+import { inboxCounts, inboxList, inboxWatch } from '@maocode/inbox/contracts'
+import type { AnyOperation } from '@maocode/kernel'
+import { Archive, Codec, type Projector, type ReplayRecord } from '@maocode/replay'
+import { reviewsList } from '@maocode/reviews/contracts'
+import { runsList, runsWatch } from '@maocode/runs/contracts'
+import { localConnection } from '@maocode/sdk'
+import { modelsList } from '@maocode/models/contracts'
+import { messagesSend, messagesWatch, threadsCreate, threadsList, threadsSearch, threadsWatch } from '@maocode/threads/contracts'
+import { questionsList } from '@maocode/agent-loop'
+import { Deferred, Effect, FileSystem, Path, Schema, Stream } from 'effect'
+import * as Terminal from 'effect/Terminal'
+import { TuiReplayDivergence } from '../src/replay/divergence.ts'
+import { tuiReplay, type TuiReplayRun } from '../src/replay/player.ts'
+import { startTuiRecording } from '../src/replay/recorder.ts'
+import { runTui } from '../src/runtime.ts'
+import { demoPlugin, makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
+
+/**
+ * A session recorded through the real loop (`runTui`, a real kernel, a real SQLite home) and replayed through the TUI's
+ * own update, view and writer, with every answer served from `@maocode/replay`'s strict scheduler. The frames are what a
+ * terminal received: the cells as text and the bytes the loop wrote, so "byte-identical" is a real comparison.
+ *
+ * The archive and its declared frames are fixtures: `MAOCODE_REPLAY_FIXTURES=1` records the session again and rewrites
+ * them (ids and timestamps differ between recordings, so a regeneration is a new fixture, not a diff).
+ */
+
+const artifacts = `${import.meta.dirname}/__replay__`
+const archiveFixture = `${artifacts}/tui-session.maoreplay`
+const framesFixture = `${artifacts}/tui-session.frames.txt`
+const regenerate = process.env['MAOCODE_REPLAY_FIXTURES'] === '1'
+
+/** One typed character, as the TUI records it: the mutation test changes which one the user pressed. */
+const CharKey = Schema.Struct({
+  _tag: Schema.Literal('Input'),
+  event: Schema.Struct({ _tag: Schema.Literal('Key'), key: Schema.Struct({ id: Schema.Literal('char'), text: Schema.String }) }),
+})
+
+/** The operations a TUI session calls, for the player to decode recorded answers through. */
+const tuiOperations: ReadonlyArray<AnyOperation> = [
+  threadsCreate,
+  threadsList,
+  threadsSearch,
+  threadsWatch,
+  messagesSend,
+  messagesWatch,
+  agentRun,
+  agentSteer,
+  agentInterrupt,
+  agentEvents,
+  agentContext,
+  agentsList,
+  modelsList,
+  questionsList,
+  runsList,
+  runsWatch,
+  inboxCounts,
+  inboxList,
+  inboxWatch,
+  budgetsStatus,
+  goalsGet,
+  reviewsList,
+]
+
+/**
+ * Which payloads a capture may write whole. A field the projector does not name is not redacted into a marker — the call
+ * is left unrecorded and the footer says why, because a replay comparing the real input against a marker would diverge.
+ */
+const projectors: ReadonlyArray<Projector> = [
+  { operations: ['threads.create'], fields: ['title'] },
+  { operations: ['threads.list'], fields: ['limit', 'project', 'includeArchived'] },
+  { operations: ['threads.watch'], fields: ['project', 'includeArchived'] },
+  { operations: ['messages.send'], fields: ['thread', 'parts'] },
+  { operations: ['messages.watch'], fields: ['thread', 'cursor'] },
+  { operations: ['agent.run'], fields: ['threadId', 'wait', 'agent', 'model'] },
+  { operations: ['agent.events'], fields: ['threadId', 'runId', 'after'] },
+  { operations: ['agent.context'], fields: ['threadId', 'agent', 'model'] },
+  { operations: ['runs.list'], fields: ['states', 'kind', 'threadId', 'project', 'limit'] },
+  { operations: ['runs.watch'], fields: ['runId', 'after', 'threadId'] },
+  { operations: ['inbox.counts'], fields: [] },
+  { operations: ['inbox.watch'], fields: ['after', 'status'] },
+  { operations: ['budgets.status'], fields: ['id', 'thread'] },
+  { operations: ['goals.get'], fields: ['id', 'threadId'] },
+  { operations: ['reviews.list'], fields: ['status', 'threadId', 'runId', 'limit'] },
+  { operations: ['questions.list'], fields: ['status', 'threadId', 'limit'] },
+  { operations: ['agents.list'], fields: [] },
+  { operations: ['models.list'], fields: [] },
+  { operations: ['inbox.list'], fields: ['status', 'kind', 'limit', 'after'] },
+  { operations: ['threads.search'], fields: ['query', 'limit'] },
+]
+
+/** The status line adds up the open thread's context; a frame never depends on a read still in flight. */
+const settled = (seen: Seen) => seen.model.run === null
+
+const writeFixture = (name: string, text: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    yield* fs.makeDirectory(path.dirname(name), { recursive: true })
+    yield* fs.writeFileString(name, text)
+  })
+
+const readFixture = (name: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    return yield* fs.readFileString(name)
+  })
+
+/** The frames a run drew, as one file: each frame's own cells, separated so a diff names the boundary that moved. */
+const framesText = (run: TuiReplayRun): string => run.frames.map(frame => `--- frame ${frame.index} ${frame.width}x${frame.height}\n${frame.text}`).join('\n\n')
+
+const recordSession = Effect.gen(function* () {
+  const home = yield* scratchHome({
+    plugins: { builtin: { 'agent-loop': { config: { agents: [{ id: 'default', tools: [], approvalMode: 'ask' }] } } } },
+  })
+  const gate = yield* Deferred.make<void>()
+  const live = localConnection({
+    home,
+    project: null,
+    capabilities: ['models', 'agent-loop'],
+    plugins: [demoPlugin(gate)],
+    scripted: [{ text: ['Hello ', 'from the agent.'] }],
+  })
+  yield* Effect.addFinalizer(() => live.close)
+  const term = yield* makeTestTerminal({ columns: 80, rows: 24 })
+  const frames = yield* makeFrames
+  const recording = yield* startTuiRecording({
+    size: { columns: 80, rows: 24 },
+    projectors,
+    producer: { name: 'mao tui', revision: 'test' },
+    seed: 7,
+  })
+  yield* runTui({
+    // Every input below is raw stdin bytes, so the session goes through the TUI's own decoder.
+    connection: recording.connection(live),
+    color: '256',
+    input: Stream.fromQueue(term.rawInput),
+    onMessage: recording.onMessage,
+    onFrame: (frame, model, bytes) => Effect.andThen(recording.onFrame(frame, model, bytes), frames.onFrame(frame, model)),
+  }).pipe(Effect.provideService(Terminal.Terminal, term.terminal), Effect.forkScoped)
+
+  yield* frames.until(seen => seen.model.connection === 'ready' && seen.text.includes('no threads yet'))
+  yield* term.bytes('Say hello')
+  yield* term.bytes('\r')
+  yield* frames.until(seen => seen.text.includes('Hello from the agent.') && settled(seen), { timeoutMs: 20_000 })
+
+  // A resize mid-session: the frame after it is 120x40, and nothing from the 80x24 frames may leak into it.
+  yield* term.resize(120, 40)
+  yield* frames.until(seen => seen.model.width === 120 && seen.text.includes('Hello from the agent.'))
+
+  // A click on the sidebar's first row, as a real SGR mouse report: the fold resolves it against the frame it drew.
+  // Opening a thread resets its context, so a context object that is not the one before the click is the reload the
+  // click caused — waiting on "a context exists" would pass on the frame the click has not reached yet.
+  const before = (yield* frames.latest)?.model.context
+  yield* term.bytes('\u001b[<0;2;1M')
+  // Selecting reads the thread's context, budget, goal, review and questions: all of them land before the archive ends.
+  yield* frames.until(seen => seen.model.selected !== null && seen.model.context !== null && seen.model.context !== before)
+  // The archive must not end in the middle of a call: the recording knows what is still in flight.
+  yield* recording.settled({ timeoutMs: 15_000 })
+
+  const recorded = yield* recording.frames
+  const outcome = yield* recording.finish({ durationMillis: 0 })
+  assert.strictEqual(outcome.kind, 'written', 'the capture finished')
+  if (outcome.kind !== 'written') return yield* Effect.die(new Error('the capture was refused'))
+  return { bytes: outcome.bytes, gaps: yield* recording.gaps, lastFrame: recorded.at(-1)?.text ?? '' }
+})
+
+describe('replay', () => {
+  it.layer(NodeServices.layer)(it => {
+    it.effect(
+      'records a real session, and replays it to the same frames twice',
+      () =>
+        Effect.gen(function* () {
+          const recorded = yield* recordSession
+          assert.strictEqual(
+            recorded.gaps.map(gap => `${gap.operation}.${gap.field}:${gap.reason}`).join(', '),
+            '',
+            'every operation the session called is recordable',
+          )
+          if (regenerate) yield* writeFixture(archiveFixture, recorded.bytes)
+
+          const replay = yield* tuiReplay({ archive: recorded.bytes, operations: tuiOperations })
+          const first = yield* replay.run()
+          const second = yield* replay.run()
+
+          assert.deepStrictEqual(first.transcript, second.transcript, 'the command transcript is the same twice')
+          assert.deepStrictEqual(first.produced, second.produced, 'the answered messages are the same twice')
+          assert.deepStrictEqual(
+            first.frames.map(frame => frame.bytes),
+            second.frames.map(frame => frame.bytes),
+            'the frames are byte-identical twice',
+          )
+          assert.strictEqual(first.frames.length, second.frames.length)
+          // The pilot's own boundary: the replay reaches the frame the recording ended on, which is the cross-check that
+          // the fold and the loop agree on a settled session.
+          assert.include(first.frames.at(-1)?.text ?? '', 'Hello from the agent.', 'the replay shows what the recording showed')
+          if (regenerate) yield* writeFixture(framesFixture, framesText(first))
+        }),
+      60_000,
+    )
+
+    it.effect(
+      'the committed archive replays to its declared frames',
+      () =>
+        Effect.gen(function* () {
+          const archive = yield* readFixture(archiveFixture)
+          const declared = yield* readFixture(framesFixture)
+          const replay = yield* tuiReplay({ archive, operations: tuiOperations })
+          const run = yield* replay.run()
+          assert.strictEqual(framesText(run), declared, 'the replay reached every declared cell frame')
+          // 80x24 first, 120x40 after the resize, and the click landed on the thread the frame drew: opening the thread
+          // reloads its context, which is the second `ContextLoaded` the fold produces.
+          assert.isTrue(run.frames.some(frame => frame.width === 80 && frame.height === 24))
+          assert.isTrue(run.frames.some(frame => frame.width === 120 && frame.height === 40))
+          assert.strictEqual(run.produced.filter(tag => tag === 'ContextLoaded').length, 2, 'the click reopened the thread')
+          assert.isTrue(run.transcript.includes('CreateThread'), 'the typed message created the thread')
+        }),
+      30_000,
+    )
+
+    it.effect(
+      'seeking back re-folds to the frames the full run drew',
+      () =>
+        Effect.gen(function* () {
+          const archive = yield* readFixture(archiveFixture)
+          const replay = yield* tuiReplay({ archive, operations: tuiOperations })
+          const full = yield* replay.run()
+          // A user-visible boundary is a recorded input: folding up to just before one ends on the frame the full run
+          // drew there, which is the equality a seek has to keep.
+          const inputs = replay.records.filter(record => record.kind === 'ui-input')
+          const boundary = inputs[Math.floor(inputs.length / 2)]
+          assert.isDefined(boundary, 'the fixture records inputs')
+          if (boundary === undefined) return yield* Effect.die(new Error('the fixture records no input'))
+          const stop = boundary.seq - 1
+          const seeked = yield* replay.run(stop)
+          assert.deepStrictEqual(
+            seeked.frames.map(frame => frame.bytes),
+            full.frames.slice(0, seeked.frames.length).map(frame => frame.bytes),
+            'a re-fold up to a seq equals the frames a full run drew to there',
+          )
+          assert.isBelow(seeked.frames.length, full.frames.length)
+          // And the backward step is a fresh fold, not a live effect reversed: asking again gives the same frames.
+          const again = yield* replay.run(stop)
+          assert.deepStrictEqual(again.frames, seeked.frames)
+        }),
+      30_000,
+    )
+
+    it.effect(
+      'a mutated record stops the replay with its seq and field path',
+      () =>
+        Effect.gen(function* () {
+          const archive = yield* readFixture(archiveFixture)
+          const lines = yield* Codec.decodeArchive(archive)
+          const records = Archive.recordsOf(lines)
+          const inputs = records.filter((record): record is Extract<ReplayRecord, { readonly kind: 'ui-input' }> => record.kind === 'ui-input')
+          // Same shape, another character: the title the typed text produces no longer matches the recorded call, which is
+          // the drift a strict player has to name rather than replay over.
+          const typed = inputs.find(record => Schema.is(CharKey)(record.input))
+          assert.isDefined(typed, 'the fixture types a character')
+          if (typed === undefined) return yield* Effect.die(new Error('no typed character in the fixture'))
+          const mutated: Schema.Json = { _tag: 'Input', event: { _tag: 'Key', key: { id: 'char', text: 'X' } } }
+          const changed = Codec.encodeArchive(lines.map(line => (line.kind === 'ui-input' && line.seq === typed.seq ? { ...line, input: mutated } : line)))
+          const replay = yield* tuiReplay({ archive: changed, operations: tuiOperations })
+          const outcome = yield* replay.run().pipe(Effect.result)
+          assert.strictEqual(outcome._tag, 'Failure', 'the replay stopped instead of replaying over a changed action')
+          if (outcome._tag === 'Failure') {
+            const divergence = outcome.failure
+            assert.isTrue(Schema.is(TuiReplayDivergence)(divergence), 'the failure is the player divergence, not a crash')
+            if (Schema.is(TuiReplayDivergence)(divergence)) {
+              assert.strictEqual(divergence.path, 'input.title', 'the divergence names the field that differs')
+              assert.strictEqual(divergence.operation, 'threads.create')
+              const call = records.find(record => record.kind === 'call' && record.operation === 'threads.create')
+              assert.strictEqual(divergence.seq, call?.seq, 'and the record the recording holds')
+            }
+          }
+        }),
+      30_000,
+    )
+
+    it.effect(
+      'the archive carries no home path, no secret and no payload it did not declare',
+      () =>
+        Effect.gen(function* () {
+          const archive = yield* readFixture(archiveFixture)
+          assert.notInclude(archive, '/Users/', 'no absolute path')
+          assert.notInclude(archive, 'maocode-tui-', 'no scratch home')
+          assert.notInclude(archive, 'Bearer', 'no credential header')
+          const decode = yield* Codec.decodeArchive(archive)
+          const manifest = Archive.manifestOf(decode)
+          assert.strictEqual(manifest?.surface, 'tui')
+          assert.strictEqual(Archive.footerOf(decode)?.status, 'complete', 'the fixture was recorded whole')
+          const kinds = new Set(Archive.recordsOf(decode).map(record => record.kind))
+          assert.isTrue(kinds.has('ui-input') && kinds.has('witness') && kinds.has('call') && kinds.has('result'), 'inputs and answers are both declared')
+        }),
+      30_000,
+    )
+  })
+})
