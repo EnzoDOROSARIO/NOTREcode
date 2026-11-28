@@ -95,8 +95,8 @@ export type Target =
   | { readonly _tag: 'Item'; readonly index: number }
   /** A button of the approval or review card: the key it stands for (`a`, `r`, `c`, `x`, `esc`). */
   | { readonly _tag: 'CardKey'; readonly key: string }
-  /** A row of the open overlay's list, or of the slash completion list. */
-  | { readonly _tag: 'Row'; readonly list: 'overlay' | 'slash'; readonly index: number }
+  /** A row of the open overlay's list, of the slash completion list, or of the composer's `@` menu. */
+  | { readonly _tag: 'Row'; readonly list: 'overlay' | 'slash' | 'mention'; readonly index: number }
   /** Inside the open overlay, not on a row. A press anywhere else closes it. */
   | { readonly _tag: 'Overlay' }
   /** The header row of a composer paste block: a click expands or collapses it. */
@@ -155,6 +155,18 @@ export interface Model {
   readonly composer: Field
   /** The slash completion list under a composer holding `/word`: its selection, and whether Esc dismissed it. */
   readonly slash: { readonly index: number; readonly dismissed: boolean }
+  /**
+   * The composer's `@` menu (`mentions.ts`): its selection, whether Esc dismissed it, the workspace paths read for the
+   * query being typed, and what could not be listed. Threads and agents come from the model, only paths are read.
+   */
+  readonly mentions: {
+    readonly index: number
+    readonly dismissed: boolean
+    /** The target the loaded `files` answer for, `null` before the first read: rows from another query never draw. */
+    readonly query: string | null
+    readonly files: ReadonlyArray<string>
+    readonly error: string
+  }
   readonly timeline: { readonly scroll: number; readonly selected: number | null; readonly follow: boolean; readonly expanded: ReadonlyArray<string> }
   /** The transcript text selection (a mouse drag), or null. */
   readonly selection: Selection | null
@@ -201,6 +213,7 @@ const initialModel = (options: { readonly width: number; readonly height: number
   focus: 'composer',
   composer: emptyField,
   slash: { index: 0, dismissed: false },
+  mentions: { index: 0, dismissed: false, query: null, files: [], error: '' },
   timeline: { scroll: 0, selected: null, follow: false, expanded: [] },
   selection: null,
   pastes: [],
@@ -249,6 +262,8 @@ export type Msg =
   | { readonly _tag: 'AgentsLoaded'; readonly agents: ReadonlyArray<AgentInfo> }
   | { readonly _tag: 'ModelsLoaded'; readonly models: ReadonlyArray<ModelInfo> }
   | { readonly _tag: 'ToolsLoaded'; readonly tools: ReadonlyArray<ToolDescriptor> }
+  /** The paths `fs.mentions` offered for the `@` query being typed, or why it could not list them. */
+  | { readonly _tag: 'MentionsLoaded'; readonly thread: string | null; readonly query: string; readonly files: ReadonlyArray<string>; readonly error: string }
   /** The kernel swapped a plugin generation: what this TUI reads from the catalog may have changed. */
   | { readonly _tag: 'Generation'; readonly id: number }
   | { readonly _tag: 'InboxChanged' }
@@ -292,6 +307,8 @@ export type Command =
   | { readonly _tag: 'LoadAgents' }
   | { readonly _tag: 'LoadModels' }
   | { readonly _tag: 'LoadTools' }
+  /** The workspace paths a composer's `@` menu offers for one query. */
+  | { readonly _tag: 'LoadMentions'; readonly thread: string | null; readonly query: string }
   | { readonly _tag: 'LoadInbox' }
   | { readonly _tag: 'LoadInboxItems' }
   | { readonly _tag: 'MarkRead'; readonly id: string }

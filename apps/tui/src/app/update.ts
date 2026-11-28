@@ -9,6 +9,7 @@ import { editField, insert } from './field.ts'
 import { type HelpPage, KeyHelp } from './key-help.ts'
 import { Layout } from './layout.ts'
 import { Lists, type PaletteAction, type PickerAction } from './lists.ts'
+import { type MentionRow, MentionsMenu } from './mentions.ts'
 import {
   type AffordanceAction,
   type Command,
@@ -355,16 +356,41 @@ const updateSlash = (model: Model, key: KeyPress): Next | undefined => {
   return undefined
 }
 
-/** The composer after an edit: the slash list starts over, and the operations load when a `/` starts it. */
+/** Enter (or a click) on a mention row: the token replaces what was typed, and the menu closes behind it. */
+const pickMention = (model: Model, row: MentionRow): Next => {
+  const text = MentionsMenu.insert(model, row)
+  return stay({ ...model, composer: { text, caret: text.length }, mentions: { ...model.mentions, index: 0 } })
+}
+
+/** Keys while the `@` menu shows: arrows and tab move, enter picks, esc hides it (the text stays). Others edit. */
+const updateMention = (model: Model, key: KeyPress): Next | undefined => {
+  if (key.id === 'escape') return stay({ ...model, mentions: { ...model.mentions, dismissed: true } })
+  const rows = MentionsMenu.rows(model)
+  const delta = key.id === 'up' || key.id === 'shift+tab' ? -1 : key.id === 'down' || key.id === 'tab' ? 1 : 0
+  if (delta !== 0) return stay({ ...model, mentions: { ...model.mentions, index: moveIndex(model.mentions.index, delta, rows.length) } })
+  if (key.id === 'return') {
+    const row = rows[model.mentions.index]
+    return row === undefined ? undefined : pickMention(model, row)
+  }
+  return undefined
+}
+
+/**
+ * The composer after an edit: the slash list and the `@` menu start over, Esc stays dismissed while the same mention is
+ * being typed, and the read each list needs runs when its word starts.
+ */
 const editComposer = (model: Model, composer: Field): Next => {
   const next: Model = {
     ...model,
     composer,
     pastes: Pastes.keep(composer.text, model.pastes),
     slash: { index: 0, dismissed: model.slash.dismissed && composer.text.startsWith('/') },
+    mentions: { ...model.mentions, index: 0, dismissed: model.mentions.dismissed && MentionsMenu.queryOf(composer.text) !== null },
   }
   const entering = Slash.queryOf(model.composer.text) === null && Slash.queryOf(composer.text) !== null
-  return entering && model.tools === null && !model.unavailable.includes('tools') ? run(next, { _tag: 'LoadTools' }) : stay(next)
+  if (entering && model.tools === null && !model.unavailable.includes('tools')) return run(next, { _tag: 'LoadTools' })
+  const read = MentionsMenu.ask(next)
+  return read === undefined ? stay(next) : run(next, read)
 }
 
 /**
@@ -771,6 +797,8 @@ const updateKey = (model: Model, key: KeyPress): Next => {
   if (key.id === 'escape' && cleared.selection !== null) return stay({ ...cleared, selection: null })
   const slash = Slash.isOpen(cleared) ? updateSlash(cleared, key) : undefined
   if (slash !== undefined) return slash
+  const mention = MentionsMenu.isOpen(cleared) ? updateMention(cleared, key) : undefined
+  if (mention !== undefined) return mention
   const global = globalKey(cleared, key)
   if (global !== undefined) return global
   switch (cleared.focus) {
@@ -899,6 +927,15 @@ const updatePointer = (model: Model, action: Extract<Msg, { _tag: 'Pointer' }>['
     if (target?._tag === 'Overlay') return overlay._tag === 'Help' ? stay({ ...model, overlay: { _tag: 'None' } }) : stay(model)
     // A press outside the overlay closes it, as Esc does.
     return stay({ ...model, overlay: { _tag: 'None' } })
+  }
+  if (MentionsMenu.isOpen(model)) {
+    const rows = MentionsMenu.rows(model)
+    const index = Math.min(Math.max(0, model.mentions.index + wheel), Math.max(0, rows.length - 1))
+    if (wheel !== 0 && target?._tag === 'Row' && target.list === 'mention') return stay({ ...model, mentions: { ...model.mentions, index } })
+    if (action === 'press' && target?._tag === 'Row' && target.list === 'mention') {
+      const row = rows[Math.min(target.index, Math.max(0, rows.length - 1))]
+      return row === undefined ? stay(model) : pickMention({ ...model, mentions: { ...model.mentions, index: target.index } }, row)
+    }
   }
   if (Slash.isOpen(model)) {
     const length = Slash.rows(model).length
@@ -1099,6 +1136,9 @@ const update = (model: Model, msg: Msg): Next => {
       return stay({ ...model, models: msg.models })
     case 'ToolsLoaded':
       return stay({ ...model, tools: msg.tools })
+    case 'MentionsLoaded':
+      // A read answers for the query it was asked for: a newer query never shows an older read's paths.
+      return stay(msg.thread === model.selected ? { ...model, mentions: { ...model.mentions, query: msg.query, files: msg.files, error: msg.error } } : model)
     case 'InboxChanged':
       return run(
         model,

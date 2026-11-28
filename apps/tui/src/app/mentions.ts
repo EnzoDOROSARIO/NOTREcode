@@ -1,0 +1,115 @@
+import { type Mention, Mentions } from '@maocode/agent-loop/mention-tokens'
+import { rankByLabel } from './fuzzy.ts'
+import type { Command, Model } from './model.ts'
+
+/** A row of the composer's `@` menu: a file in the thread's workspace, another thread, or an agent to delegate to. */
+export interface MentionRow {
+  readonly key: string
+  readonly kind: Mention['kind']
+  /** What the row draws: the path, the title, the agent id. */
+  readonly label: string
+  /** The row's second half: the file's directory, or what the thread or the agent is. */
+  readonly detail: string
+  /** What the inserted token points at. */
+  readonly target: string
+}
+
+/** Rows per kind: a menu, not a listing. `fs.mentions` ranks the paths itself. */
+const perKind = 6
+
+/** Rows the menu draws at once, past which it scrolls. */
+const maxRows = 14
+
+const kinds: ReadonlyArray<Mention['kind']> = ['file', 'thread', 'agent']
+
+/** The kind a typed `file:` prefix names, so `@thread:` lists threads and nothing else. */
+const typedKind = (query: string): Mention['kind'] | null => {
+  const named = /^(file|thread|agent):/u.exec(query)?.[1]
+  return kinds.find(kind => kind === named) ?? null
+}
+
+/** The directory a path sits in, for the row's second line; the workspace root when it sits at the top. */
+const directoryOf = (file: string) => (file.includes('/') ? file.slice(0, file.lastIndexOf('/')) : 'workspace root')
+
+/**
+ * The rows for what follows the `@`: a bare `@` offers files, then the other threads, then the agents, and a typed
+ * `file:` (or `thread:`, `agent:`) narrows the list to that kind. The loaded paths count only for the query they were
+ * read for, so a slow read never answers for what the person is typing now.
+ */
+const rows = (model: Model): ReadonlyArray<MentionRow> => {
+  const query = Mentions.queryOf(model.composer.text)
+  if (query === null) return []
+  const kind = typedKind(query)
+  const typed = Mentions.targetOf(query).trim()
+  const fileRows: ReadonlyArray<MentionRow> =
+    (kind === null || kind === 'file') && model.mentions.query === typed
+      ? model.mentions.files.slice(0, perKind).map(file => ({
+          key: `mention:file:${file}`,
+          kind: 'file',
+          label: file,
+          detail: directoryOf(file),
+          target: file,
+        }))
+      : []
+  const threadRows: ReadonlyArray<MentionRow> =
+    kind === null || kind === 'thread'
+      ? rankByLabel(
+          model.threads.filter(thread => thread.id !== model.selected),
+          typed,
+          thread => thread.title,
+          thread => `${thread.title} ${thread.id}`,
+        )
+          .slice(0, perKind)
+          .map(thread => ({ key: `mention:thread:${thread.id}`, kind: 'thread', label: thread.title, detail: 'thread', target: thread.id }))
+      : []
+  const agentRows: ReadonlyArray<MentionRow> =
+    kind === null || kind === 'agent'
+      ? rankByLabel(
+          model.agents,
+          typed,
+          agent => agent.id,
+          agent => `${agent.id} ${agent.description}`,
+        )
+          .slice(0, perKind)
+          .map(agent => ({
+            key: `mention:agent:${agent.id}`,
+            kind: 'agent',
+            label: agent.id,
+            detail: agent.description === '' ? 'agent' : agent.description,
+            target: agent.id,
+          }))
+      : []
+  const byKind = { file: fileRows, thread: threadRows, agent: agentRows } satisfies Readonly<Record<Mention['kind'], ReadonlyArray<MentionRow>>>
+  const offered = kind === null ? [...fileRows, ...threadRows, ...agentRows] : byKind[kind]
+  return offered.slice(0, maxRows)
+}
+
+/** Whether the menu shows: the composer holds a mention being typed, it has focus, nothing covers it, Esc has not hidden it. */
+const isOpen = (model: Model) =>
+  model.overlay._tag === 'None' && model.focus === 'composer' && !model.mentions.dismissed && Mentions.queryOf(model.composer.text) !== null
+
+/** The composer text with the mention being typed replaced by the picked row's token and a space after it. */
+const insert = (model: Model, row: MentionRow): string =>
+  Mentions.replace({ text: model.composer.text, mention: { kind: row.kind, target: row.target }, tail: ' ' })
+
+/**
+ * The read the rows need: the workspace paths for what is being typed. Threads and agents are already in the model, so a
+ * typed `@thread:` or `@agent:` asks for nothing, and no read runs twice for the same query.
+ */
+const ask = (model: Model): Command | undefined => {
+  const query = Mentions.queryOf(model.composer.text)
+  if (query === null) return undefined
+  const kind = typedKind(query)
+  if (kind !== null && kind !== 'file') return undefined
+  const typed = Mentions.targetOf(query).trim()
+  return typed === model.mentions.query ? undefined : { _tag: 'LoadMentions', thread: model.selected, query: typed }
+}
+
+/** The composer's `@` menu: its rows, whether it shows, what it inserts, and the read it asks for. */
+export class MentionsMenu {
+  static readonly rows = rows
+  static readonly isOpen = isOpen
+  static readonly insert = insert
+  static readonly ask = ask
+  static readonly queryOf = Mentions.queryOf
+}

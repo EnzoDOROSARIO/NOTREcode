@@ -10,6 +10,7 @@ import { reviewsAccept, reviewsList, reviewsReject, reviewsRequestChanges } from
 import { runsApprove, runsGet, runsList, runsReject, runsWatch } from '@maocode/runs/contracts'
 import { type Connection, errorHint, OperationDenied, ResolutionError } from '@maocode/sdk/client'
 import { messagesSend, messagesWatch, threadsCreate, threadsSearch, threadsWatch } from '@maocode/threads/contracts'
+import { fsMentions } from '@maocode/tools-core/contracts'
 import { Cause, Effect, Option, Schema, Stream } from 'effect'
 import { type Command, type Feature, type Msg, type QuestionCard, type Subscription, TuiModel } from './model.ts'
 import { ScreenRegistry } from './screens/index.ts'
@@ -146,6 +147,15 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
       return Effect.flatMap(connection.invoke(modelsList, {}), models => emit({ _tag: 'ModelsLoaded', models }))
     case 'LoadTools':
       return Effect.flatMap(connection.invoke(toolsList, {}), result => emit({ _tag: 'ToolsLoaded', tools: result.tools }))
+    case 'LoadMentions':
+      // A menu that cannot list paths still opens: the row that failed says why, exactly as the web composer does.
+      return connection.invoke(fsMentions, { query: command.query, limit: 30 }).pipe(
+        Effect.map(listed => ({ _tag: 'MentionsLoaded', thread: command.thread, query: command.query, files: listed.paths, error: '' }) as const),
+        Effect.catch(error =>
+          Effect.succeed({ _tag: 'MentionsLoaded', thread: command.thread, query: command.query, files: [], error: describe(error) } as const),
+        ),
+        Effect.flatMap(emit),
+      )
     case 'LoadInbox':
       return Effect.flatMap(connection.invoke(inboxCounts, {}), counts => emit({ _tag: 'InboxLoaded', counts }))
     case 'LoadInboxItems':

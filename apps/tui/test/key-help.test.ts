@@ -166,6 +166,14 @@ describe('the footer hints of the context the user is in', () => {
     assert.strictEqual(listed.focus, listing.focus, 'an arrow keeps the composer’s focus on the list')
   })
 
+  it('the @ menu says how to pick a row and how to leave it, and Enter inserts rather than sends', () => {
+    const listing = base({ composer: { text: 'see @', caret: 5 } })
+    assert.strictEqual(KeyHelp.context(listing), 'mention')
+    assert.deepStrictEqual(texts(KeyHelp.footer(listing, 80)), ['esc hide', 'enter insert', '↑↓ pick', 'tab next'])
+    const inserted = press(listing, 'return')
+    assert.strictEqual(inserted.composer.text, 'see @thread:t2 ', 'Enter inserts the active row instead of sending')
+  })
+
   it('a parked approval card offers approve, reject and later, and its keys act', () => {
     const parked = base({
       focus: 'card',
@@ -230,6 +238,7 @@ describe('a hint only names a key its context takes', () => {
     ['card', base({ focus: 'card', review })],
     ['card', base({ focus: 'card', question: question(['a.ts']) })],
     ['slash', base({ composer: { text: '/mo', caret: 3 } })],
+    ['mention', base({ composer: { text: 'see @sr', caret: 8 } })],
     ['overlay', base({ overlay: { _tag: 'Palette', query: { text: '', caret: 0 }, index: 0 } })],
     ['overlay', base({ overlay: { _tag: 'Picker', query: { text: '', caret: 0 }, index: 0 } })],
     ['overlay', base({ overlay: { _tag: 'Inbox', index: 0 } })],

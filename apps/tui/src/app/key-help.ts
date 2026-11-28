@@ -3,6 +3,7 @@ import type { Model } from './model.ts'
 import { ScreenRegistry } from './screens/index.ts'
 import { ScreenSpecs } from './screens/spec.ts'
 import { Text } from '../render/text.ts'
+import { MentionsMenu } from './mentions.ts'
 import { Slash } from './slash.ts'
 
 /**
@@ -15,7 +16,7 @@ interface KeyHint {
 }
 
 /** What the keys act on now: the overlay or list on top, the card the thread waits on, else the focused panel. */
-export type KeyContext = 'overlay' | 'slash' | 'card' | 'composer' | 'timeline' | 'sidebar'
+export type KeyContext = 'overlay' | 'slash' | 'mention' | 'card' | 'composer' | 'timeline' | 'sidebar'
 
 /**
  * The help overlay's pages: the keys of what is happening now, the keys of the whole context, then every key. `a` is
@@ -199,10 +200,11 @@ const overlayHints = (model: Model): ReadonlyArray<KeyHint> => {
   }
 }
 
-/** The context the keys act in: the overlay owns the keys, else the open slash list, else the focused panel. */
+/** The context the keys act in: the overlay owns the keys, else an open completion list, else the focused panel. */
 const contextOf = (model: Model): KeyContext => {
   if (model.overlay._tag !== 'None') return 'overlay'
   if (Slash.isOpen(model)) return 'slash'
+  if (MentionsMenu.isOpen(model)) return 'mention'
   if (model.focus === 'card') return 'card'
   return model.focus
 }
@@ -220,6 +222,8 @@ const hintsOf = (model: Model, context: KeyContext = contextOf(model)): Readonly
       return overlayHints(model)
     case 'slash':
       return [hint(keys.escape, 'hide'), hint(keys.enter, 'run'), hint(keys.upDown, 'pick'), hint(keys.tab, 'next')]
+    case 'mention':
+      return [hint(keys.escape, 'hide'), hint(keys.enter, 'insert'), hint(keys.upDown, 'pick'), hint(keys.tab, 'next')]
     case 'card':
       return cardHints(model)
     case 'composer':

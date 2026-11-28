@@ -14,6 +14,7 @@ import type { AffordanceAction, Field, Model, Overlay, Target } from './model.ts
 import { Results, type ResultRow } from './result-content.ts'
 import { ScreenRegistry } from './screens/index.ts'
 import { ScreenSpecs } from './screens/spec.ts'
+import { MentionsMenu } from './mentions.ts'
 import { Slash } from './slash.ts'
 import type { Theme, ThemeRole } from './theme.ts'
 import type { Item } from './timeline.ts'
@@ -434,14 +435,20 @@ const overlayRect = (model: Model, wanted: { readonly width: number; readonly he
   return { x: Math.floor((model.width - width) / 2), y: Math.max(1, Math.floor((model.height - 1 - height) / 3)), width, height }
 }
 
-const drawList = <Action>(
+/** A drawn row: what a list needs, so the palette's rows and the `@` menu's own shape both fit. */
+interface ListRow {
+  readonly label: string
+  readonly detail: string
+}
+
+const drawList = <Entry extends ListRow>(
   screen: Screen,
   rect: Rect,
-  rows: ReadonlyArray<Row<Action>>,
+  rows: ReadonlyArray<Entry>,
   index: number,
   theme: Theme,
   hits: Array<Hit>,
-  list: 'overlay' | 'slash' = 'overlay',
+  list: 'overlay' | 'slash' | 'mention' = 'overlay',
 ) => {
   const visible = rect.height
   const start = Math.max(0, index - visible + 1)
@@ -665,6 +672,21 @@ const drawSlash = (screen: Screen, composer: Rect, model: Model, theme: Theme, h
   drawList(screen, { x: rect.x + 1, y: rect.y + 1, width: rect.width - 2, height: rect.height - 2 }, rows, model.slash.index, theme, hits, 'slash')
 }
 
+/**
+ * The composer's `@` menu, drawn where the slash list sits: the files of the thread's workspace, the other threads and
+ * the agents, the active row marked. The border says how many rows there are, or what could not be listed.
+ */
+const drawMentions = (screen: Screen, composer: Rect, model: Model, theme: Theme, hits: Array<Hit>) => {
+  if (!MentionsMenu.isOpen(model)) return
+  const rows = MentionsMenu.rows(model)
+  const height = Math.min(Math.max(1, rows.length), 8, Math.max(1, composer.y - 2)) + 2
+  const rect: Rect = { x: composer.x, y: composer.y - height, width: Math.min(composer.width, 78), height }
+  overlayBox(screen, rect, theme, hits)
+  const title = model.mentions.error === '' ? `mentions ${rows.length}` : `mentions · ${model.mentions.error}`
+  Canvas.box(screen, rect, theme.focusBorder, title)
+  drawList(screen, { x: rect.x + 1, y: rect.y + 1, width: rect.width - 2, height: rect.height - 2 }, rows, model.mentions.index, theme, hits, 'mention')
+}
+
 /** The whole frame for a model: pure, so a test renders any state at any size without a terminal. */
 export const view = (model: Model, theme: Theme): Frame => {
   const screen = Canvas.create(model.width, model.height)
@@ -679,6 +701,7 @@ export const view = (model: Model, theme: Theme): Frame => {
   drawTimeline(screen, layout.timeline, model, theme, hits)
   const composerCursor = drawComposer(screen, layout.composer, model, theme, hits)
   drawSlash(screen, layout.composer, model, theme, hits)
+  drawMentions(screen, layout.composer, model, theme, hits)
   drawStatus(screen, layout.status, model, theme, hits)
   const overlay = drawOverlay(screen, model, theme, hits)
   // An overlay owns the screen: the frame it sits on steps back instead of showing through around it.
