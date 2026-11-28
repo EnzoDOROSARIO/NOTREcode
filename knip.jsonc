@@ -42,7 +42,13 @@
     "packages/runtime": {
       // `ui/*.js` are page modules the runtime registers by path (`{ _tag: 'Module', path }`) and serves through ui.module;
       // `test/fixtures/*.ts` are processes tests spawn (the heap-capped trust boot).
+      // `src/plugin-api-child.ts` is build input, not a module anything imports: `apps/cli/build.ts` bundles it into
+      // dist/isolation/plugin-api.mjs for an isolated plugin child, so it lives under `ignore` below.
       "entry": ["bench/*.ts", "ui/*.js", "test/fixtures/*.ts"],
+    },
+    "packages/plugin-host": {
+      // `src/isolation/isolate-runner.ts` is a process entry: the host spawns it by path (`node --permission <runner>`).
+      "entry": ["bench/*.ts", "src/isolation/isolate-runner.ts"],
     },
     "plugins/*": {
       // bench/*.ts and scripts/*.ts run with node; smoke.ts and test/smoke.ts are opt-in real-CLI checks the
@@ -101,5 +107,7 @@
     "apps/web/src/web/ui/parts.ts": ["types"],
   },
   // Lint rule fixtures are data: check-fixtures.ts feeds each file to oxlint and nothing imports them.
-  "ignore": ["tooling/antislop/*/fixtures/**"],
+  // `packages/runtime/src/plugin-api-child.ts` is build input: `apps/cli/build.ts` bundles it into
+  // dist/isolation/plugin-api.mjs, which an isolated plugin child loads by path, so no module in the tree imports it.
+  "ignore": ["tooling/antislop/*/fixtures/**", "packages/runtime/src/plugin-api-child.ts"],
 }

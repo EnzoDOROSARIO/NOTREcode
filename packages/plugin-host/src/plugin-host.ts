@@ -24,6 +24,7 @@ import { BridgeFault, IsolatedSpec } from './isolation/protocol.ts'
 import { makeDefectMeter } from './defect-meter.ts'
 import { type EntryStatus, type FileHashes, type HistoryEntry, isPluginFile, makePluginHistory, type PluginSource } from './history.ts'
 import { type PluginApiChildModule, PluginApiShimFailed } from './plugin-api.ts'
+import { findNearbyFile } from './bundle-files.ts'
 
 export interface PluginHostOptions {
   readonly kernel: KernelShape
@@ -222,7 +223,18 @@ export const makePluginHost = (options: PluginHostOptions) =>
           reason: 'isolated plugins need a process spawner, and this host has none; provide NodeServices.layer to the host',
         })
       const isolation = options.isolation ?? {}
-      const runner = yield* Effect.orDie(path.fromFileUrl(new URL('./isolation/isolate-runner.ts', import.meta.url)))
+      // A checkout runs the source; a bundle ships `dist/isolation/isolate-runner.mjs` beside itself (see apps/cli/build.ts).
+      const runner = yield* Effect.gen(function* () {
+        const source = yield* findNearbyFile(fs, path, 'isolation/isolate-runner.ts')
+        if (source !== undefined) return source
+        const bundled = yield* findNearbyFile(fs, path, 'isolation/isolate-runner.mjs')
+        if (bundled !== undefined) return bundled
+        return yield* new PluginLoadFailed({
+          reason:
+            'the isolated plugin runner is missing: no isolation/isolate-runner.ts (a checkout) or isolation/isolate-runner.mjs (a build) was found beside this program, so a plugin cannot be started in its own process',
+          hint: 'Rebuild the CLI (`node apps/cli/build.ts`), which writes the runner beside the bundle; or run maocode from a checkout.',
+        })
+      })
       const runtimeRoots = isolation.runtimeRoots ?? (yield* defaultRuntimeRoots(runner))
       isolationSettings = {
         spawner: spawner.value,
@@ -310,9 +322,10 @@ export const makePluginHost = (options: PluginHostOptions) =>
         )
         // The child reads the plugin API shims written next to its source, so its imports resolve the same modules.
         const settings = yield* settingsForIsolation
-        const childSettings = { ...settings, runtimeRoots: [...settings.runtimeRoots, ...shimRoots] }
-        // Node checks permissions against real paths (macOS temp directories live under the /var -> /private/var link).
+        // Node checks permissions against real paths (macOS temp directories live under the /var -> /private/var link), so
+        // the shim roots are resolved like the plugin's own: an installation home under /tmp is otherwise read as denied.
         const real = (file: string) => fs.realPath(file).pipe(Effect.orElseSucceed(() => file))
+        const childSettings = { ...settings, runtimeRoots: [...settings.runtimeRoots, ...(yield* Effect.forEach(shimRoots, real))] }
         const root = yield* real(path.resolve(path.dirname(request.file), spec.root))
         const grant = { ...spec.grant, read: yield* Effect.forEach(spec.grant.read, real), write: yield* Effect.forEach(spec.grant.write, real) }
         const entryUrl = (yield* Effect.orDie(path.toFileUrl(path.resolve(root, spec.entry)))).href

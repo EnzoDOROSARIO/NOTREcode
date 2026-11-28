@@ -1,5 +1,12 @@
-import { type PluginApiChildModule, type PluginApiModule, PluginApiShimFailed, pluginApiRegistry, writePluginApiShims } from '@maocode/plugin-host'
-import { Effect, Option } from 'effect'
+import {
+  findNearbyFile,
+  type PluginApiChildModule,
+  type PluginApiModule,
+  PluginApiShimFailed,
+  pluginApiRegistry,
+  writePluginApiShims,
+} from '@maocode/plugin-host'
+import { Effect, FileSystem, Option, Path } from 'effect'
 
 /**
  * The modules this process can hand a plugin file. The host registers them, not this module: a module list here would put
@@ -18,6 +25,19 @@ export const registerPluginApiModules = (modules: PluginApiModules): void => {
 
 /** The module's file, when this process has one: a bundle has no file to hand a child (its plugins run in-process). */
 const urlOf = (specifier: string) => Effect.try(() => import.meta.resolve(specifier)).pipe(Effect.option, Effect.map(Option.getOrUndefined))
+
+/**
+ * The module a bundle's isolated child loads the plugin API from: `dist/isolation/plugin-api.mjs`, written by the CLI
+ * build beside the bundle. A bundle inlines its modules, so it has no per-package file to name; this one file answers
+ * every specifier from a map. Absent in a checkout (where the per-package files are what the child reads).
+ */
+const bundledApiUrl = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const file = yield* findNearbyFile(fs, path, 'isolation/plugin-api.mjs')
+  if (file === undefined) return undefined
+  return (yield* path.toFileUrl(file)).href
+}).pipe(Effect.orElseSucceed((): string | undefined => undefined))
 
 /**
  * Makes one plugin source directory able to import the public API: registers the modules this process runs (so a shim
@@ -42,5 +62,9 @@ export const preparePluginApiSource = (directory: string) =>
     const children: ReadonlyArray<PluginApiChildModule> = yield* Effect.forEach(publicModules, module =>
       Effect.map(urlOf(module.specifier), url => ({ specifier: module.specifier, url })),
     )
+    if (children.every(child => child.url === undefined)) {
+      const bundled = yield* bundledApiUrl
+      if (bundled !== undefined) return children.map(child => ({ specifier: child.specifier, url: bundled }))
+    }
     return children
   })

@@ -1,7 +1,7 @@
 import { makeKernel, type Plugin } from '@maocode/kernel'
 import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { Effect, FileSystem, Path } from 'effect'
-import { makePluginHost, type IsolationGrant, type IsolationOptions } from '../src/index.ts'
+import { makePluginHost, type IsolationGrant, type IsolationOptions, type PluginApiChildModule, PluginApiShimFailed } from '../src/index.ts'
 import { basePlugin } from './fixtures.ts'
 
 /**
@@ -98,14 +98,29 @@ export const isolatedWorkspace = (options: {
   readonly source?: (options: { readonly id: string; readonly fixtures: string }) => string
   /** The plugins that never reload; defaults to `basePlugin`. */
   readonly base?: ReadonlyArray<Plugin>
+  /**
+   * A directory the workspace is reached through (a symlink to where it really lives). The child's `--allow-fs-read` roots
+   * must be real paths, so a workspace only reachable under another spelling is the case that proves it.
+   */
+  readonly reachableThrough?: string | undefined
+  /** Where the workspace really lives. Default: beside this package, where maocode's packages resolve anyway. */
+  readonly directory?: string | undefined
+  /** Writes the plugin API shims beside the plugin, as the CLI does: what an outside-the-repo workspace needs. */
+  readonly prepareSource?:
+    | ((directory: string) => Effect.Effect<ReadonlyArray<PluginApiChildModule>, PluginApiShimFailed, FileSystem.FileSystem | Path.Path>)
+    | undefined
 }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const root = path.join(import.meta.dirname, '..', '.runtime', `${Date.now()}-${Math.random().toString(36).slice(2)}`)
+    const real = options.directory ?? path.join(import.meta.dirname, '..', '.runtime', `${Date.now()}-${Math.random().toString(36).slice(2)}`)
+    yield* fs.makeDirectory(path.join(real, 'installed', 'content'), { recursive: true })
+    const link = options.reachableThrough
+    if (link !== undefined) yield* fs.symlink(real, link)
+    const root = link ?? real
     const source = path.join(root, 'installed')
-    yield* fs.makeDirectory(path.join(source, 'content'), { recursive: true })
-    yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(root, { recursive: true })))
+    yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(real, { recursive: true })))
+    if (link !== undefined) yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(link, { recursive: true })))
     const fixtures = (yield* path.toFileUrl(path.join(import.meta.dirname, 'fixtures.ts'))).href
     yield* fs.writeFileString(path.join(source, 'content', 'plugin.ts'), (options.source ?? isolatedSource)({ id: options.id, fixtures }))
     const writeShim = (grant: IsolationGrant) =>
@@ -116,12 +131,13 @@ export const isolatedWorkspace = (options: {
     yield* writeShim(options.grant)
     const base = options.base ?? [basePlugin]
     const kernel = yield* makeKernel(base)
-    const host = yield* makePluginHost({
+    const hostOptions = {
       kernel,
       sources: [{ name: 'installed', directory: source }],
       historyDirectory: path.join(root, 'history'),
       base,
       ...(options.isolation === undefined ? {} : { isolation: options.isolation }),
-    })
+    }
+    const host = yield* makePluginHost(options.prepareSource === undefined ? hostOptions : { ...hostOptions, prepareSource: options.prepareSource })
     return { kernel, host, writeShim, owner: (hash: string) => `${options.id}@1.0.0+${hash.slice(0, 12)}` }
   })

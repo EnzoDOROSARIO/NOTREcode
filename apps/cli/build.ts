@@ -115,6 +115,24 @@ const buildCli = Effect.fn('cli build')(function* () {
   const bundle = yield* fs.stat(path.join(dist, 'mao.mjs'))
   yield* Console.log(`dist/mao.mjs\t${(Number(bundle.size) / 1024).toFixed(0)} KiB\tbuild ${buildId}`)
 
+  // An isolated plugin child runs `node <runner>`: a bundle has no source tree to point at, so it ships the two files that
+  // child needs beside itself. `plugin-api.mjs` is the one module the child reads the plugin API from (a bundle inlined the
+  // packages, so there is no per-package file), and every bare import stays external so the child resolves them from the
+  // installation the runner is imported from, never a second copy inlined here.
+  yield* Effect.promise(() =>
+    build({
+      input: {
+        'isolate-runner': 'packages/plugin-host/src/isolation/isolate-runner.ts',
+        'plugin-api': 'packages/runtime/src/plugin-api-child.ts',
+      },
+      platform: 'node',
+      external: [...bundleExternals, /^[^./]/u],
+      logLevel: 'warn',
+      output: { dir: path.join(dist, 'isolation'), entryFileNames: '[name].mjs', format: 'esm', minify: true },
+    }),
+  )
+  yield* Console.log(`dist/isolation/\tisolate-runner.mjs, plugin-api.mjs\tisolated plugin child`)
+
   // The bundle is current while the checkout still points at the commit it was built from, so the build records that
   // commit beside it: a launcher compares two files instead of walking thousands of them on every `mao` call. A tarball
   // export has no Git metadata; the line says so and a launcher keeps running the sources.

@@ -112,9 +112,23 @@ const registerPluginApi = (args: ReadonlyArray<string>) =>
     for (const module of modules) {
       const url = module.url
       if (url === undefined) continue
-      registry[module.specifier] = () => import(url)
+      // A checkout names each package's own file. A bundle names one file that answers every specifier (`load`), because it
+      // inlined the packages and has no per-package file to point at.
+      registry[module.specifier] = async () => {
+        const loaded = await import(url)
+        // A bundled file answers every specifier itself; a checkout's module file is the module.
+        if ('load' in loaded && typeof loaded.load === 'function') return loaded.load(module.specifier)
+        return loaded
+      }
     }
   })
+
+/** What a rejected `import` says, with the code Node attached (`ERR_MODULE_NOT_FOUND`, `ERR_ACCESS_DENIED`). */
+const describeImportError = (error: unknown) => {
+  if (!(error instanceof Error)) return String(error)
+  const code = error instanceof Error && 'code' in error && typeof error.code === 'string' ? `${error.code}: ` : ''
+  return `${code}${error.message}`
+}
 
 const main = Effect.gen(function* () {
   const stdio = yield* Stdio.Stdio
@@ -306,7 +320,12 @@ const main = Effect.gen(function* () {
   const init = (frame: Extract<HostFrame, { t: 'init' }>) =>
     Effect.gen(function* () {
       pluginId = frame.id
-      const module: { readonly default?: unknown; readonly contracts?: unknown } = yield* Effect.tryPromise(() => import(frame.entry))
+      // `unknown` from a rejected import is all a person gets: name the error and its message, the file, and the node flags
+      // the host chose, because a denied read and a missing package read the same through `Effect.tryPromise`.
+      const module: { readonly default?: unknown; readonly contracts?: unknown } = yield* Effect.tryPromise({
+        try: () => import(frame.entry),
+        catch: error => new BridgeFault({ reason: `${frame.entry}: ${describeImportError(error)}` }),
+      })
       const plugin = module.default
       if (!isPlugin(plugin)) return yield* Effect.fail(new BridgeFault({ reason: `${frame.entry}: the default export must be a plugin (definePlugin)` }))
       const contracts = Array.isArray(module.contracts) ? module.contracts.filter(isOperation) : []

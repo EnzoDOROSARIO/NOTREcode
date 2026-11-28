@@ -283,16 +283,20 @@ export const makeIsolatedPlugin = (options: {
       switch (frame.t) {
         case 'ready':
           return Effect.asVoid(Deferred.succeed(ready, frame))
-        case 'setup-failed':
+        case 'setup-failed': {
+          // The child's own stderr names what a JSON frame cannot (an import error, a denied path): without it the person
+          // reads "An error occurred in Effect.tryPromise" and has nothing to act on.
+          const log = stderr.text()
           return Effect.asVoid(
             Deferred.fail(
               ready,
               fault(
-                `its setup failed in isolation: ${frame.message}`,
+                `its setup failed in isolation: ${frame.message}${log === '' ? '' : `\n${log}`}`,
                 `Fix ${plugin}'s setup; isolated plugins get Kernel, Secrets, PluginControl.settingsOf and the Node platform services, limited by their grant.`,
               ),
             ),
           )
+        }
         case 'done':
           return Effect.asVoid(
             Option.match(Option.fromNullishOr(pending.get(frame.id)), { onNone: () => Effect.void, onSome: each => Deferred.succeed(each, frame.exit) }),
