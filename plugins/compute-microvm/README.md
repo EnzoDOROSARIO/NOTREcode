@@ -78,7 +78,7 @@ isolation and whether it can fork.
         "hosts": [
           {
             "name": "pi",
-            "target": "raspberrypi@raspberrypi.local",
+            "target": "pi@worker-c.example",
             "kernelImage": "/var/lib/maocode/vmlinux",
             "rootfsImage": "/var/lib/maocode/rootfs.ext4",
             "image": "ghcr.io/me/mao-worker:1",

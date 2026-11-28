@@ -88,7 +88,7 @@ running the tests; test writes never change the cache. Run directories and the t
 state is the cache under `${XDG_CACHE_HOME:-$HOME/.cache}/maocode/test-remote` on the worker. If its archive becomes
 unreadable, remove the `modules-*.tar` archive in that directory while no run is active and retry.
 
-[Recorded CachyOS runs](artifacts/fleet-remote-tests.txt) show the cold system run, warm acceptance 13 run and teardown.
+[Recorded Linux runs](artifacts/fleet-remote-tests.txt) show the cold system run, warm acceptance 13 run and teardown.
 
 ## How a check works
 

@@ -25,7 +25,7 @@ ever holding a `server.tokens` value.
   owner's explicit action. A viewer role needs a read-only exposure group this installation does not have yet, so v1
   signs the owner in only and `web.approveAccess { as: "viewer" }` refuses with that reason.
 - `web.servers` / `web.open <name>`: the servers this installation signs into (`plugins.builtin.web-app.config.servers`), and
-  a fresh link minted by asking that server (`mao web open cachyos`). A stored token stays server-side.
+  a fresh link minted by asking that server (`mao web open worker-a`). A stored token stays server-side.
 - `web.guestLogin` / `web.guestSessions` / `web.guestRevoke` are the `invites` plugin's plumbing, Internal (no group, no
   tool): an invitation's link signs in numbered guests (`guest:<inviteId>:<n>`), each session carrying the `@guest`
   ceiling, so a browser joiner reaches only the one thread its invitation shared and only that operation family.
@@ -54,7 +54,7 @@ is minted with a warning that the page shows as a warning bar, because the sessi
 
 ```sh
 mao config set server.expose '["@default","@ui"]'
-mao web login --origin https://cachyos.example.ts.net:3000
+mao web login --origin https://worker-a.example.ts.net:3000
 mao web sessions
 mao web revoke <id> --confirm
 mao web requests                     # who asks; compare the two-word match code

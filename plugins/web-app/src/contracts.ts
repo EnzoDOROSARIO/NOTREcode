@@ -30,9 +30,9 @@ export const WebUrl = Schema.String.check(
   Schema.makeFilter(value => {
     try {
       const url = new URL(value)
-      return url.protocol === 'http:' || url.protocol === 'https:' || 'an http(s) URL, like https://cachyos.tail1234.ts.net:3000'
+      return url.protocol === 'http:' || url.protocol === 'https:' || 'an http(s) URL, like https://worker-a.tail1234.ts.net:3000'
     } catch {
-      return 'an http(s) URL, like https://cachyos.tail1234.ts.net:3000'
+      return 'an http(s) URL, like https://worker-a.tail1234.ts.net:3000'
     }
   }),
 )
@@ -216,7 +216,7 @@ export const webLogin = defineOperation({
     ttlSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 30, maximum: 3_600 }))),
     /** How long the session it trades for lives. Default `sessionDays` (30). */
     sessionDays: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 365 }))),
-    /** The origin the browser reaches (`https://cachyos.tail1234.ts.net:3000`). Default `publicUrl`, the bound address. */
+    /** The origin the browser reaches (`https://worker-a.tail1234.ts.net:3000`). Default `publicUrl`, the bound address. */
     origin: Schema.optionalKey(WebUrl),
   }),
   output: Schema.Struct({

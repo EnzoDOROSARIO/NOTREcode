@@ -155,7 +155,7 @@ HTTP client and platform services once.
 `@maocode/runtime` hosts federation as a built-in when the installation file sets `federation.enabled`:
 
 ```json
-{ "server": { "port": 7340 }, "federation": { "enabled": true, "publicUrl": "http://192.168.1.44:7340" } }
+{ "server": { "port": 7340 }, "federation": { "enabled": true, "publicUrl": "http://192.168.1.10:7340" } }
 ```
 
 It ensures the installation key (created on first boot, in `data/maocode.sqlite`), loads `federationPlugin`, and in the

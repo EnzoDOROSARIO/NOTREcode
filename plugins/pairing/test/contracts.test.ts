@@ -42,7 +42,7 @@ const fakeMethodPlugin = definePlugin({
           method: 'fake',
           expiresAt: 1_000,
           present: [{ kind: 'code' as const, value: 'K7QM-2XFD' }],
-          reach: [{ _tag: 'Lan' as const, url: 'ws://192.168.1.44:5123' }],
+          reach: [{ _tag: 'Lan' as const, url: 'ws://192.168.1.10:5123' }],
         }),
     }),
     contribute(pairingAccept).impl({

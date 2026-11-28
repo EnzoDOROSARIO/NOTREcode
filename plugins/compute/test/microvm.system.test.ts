@@ -73,7 +73,7 @@ const workerMain = Effect.flatMap(Path.Path, path => path.fromFileUrl(new URL(im
  * asks for with `set -m`: a process on a remote host is not a child of ssh, and `Shell.run` kills the ssh client's
  * process group when it returns, so a guest left in that group dies with the client. `dash`, Ubuntu's `/bin/sh`, refuses
  * job control without a terminal (`set: can't access tty; job control turned off`), so the guest stays in ssh's group and
- * never enrolls — the GitHub runner's `worker vm-1 did not join within 30000 ms`. bash, on macOS and CachyOS, moves the
+ * never enrolls — the GitHub runner's `worker vm-1 did not join within 30000 ms`. bash, on macOS and Linux, moves the
  * job into its own group. Measured by starting one `sleep` the way the fake host starts a guest and reading both ids back.
  */
 const guestProcessGroup = Effect.gen(function* () {

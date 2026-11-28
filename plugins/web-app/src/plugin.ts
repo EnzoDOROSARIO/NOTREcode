@@ -154,12 +154,12 @@ const resolveOrigin = (
       catch: cause =>
         failure(
           `the origin ${origin} is not a URL: ${cause instanceof Error ? cause.message : String(cause)}`,
-          'Pass an http(s) URL, like https://cachyos.tail1234.ts.net:3000.',
+          'Pass an http(s) URL, like https://worker-a.tail1234.ts.net:3000.',
         ),
     })
     const accepted = (warnings: ReadonlyArray<string>) => ({ origin: url.origin, warnings })
     if (url.protocol !== 'http:' && url.protocol !== 'https:')
-      return yield* failure(`the origin ${origin} is not an http(s) URL`, 'Pass an http(s) URL, like https://cachyos.tail1234.ts.net:3000.')
+      return yield* failure(`the origin ${origin} is not an http(s) URL`, 'Pass an http(s) URL, like https://worker-a.tail1234.ts.net:3000.')
     if (url.protocol === 'https:') return accepted([])
     if (loopback(url.hostname) || tailnet(url.hostname)) return accepted([])
     if (namedInsecureOrigin(url, allowInsecureOrigins)) return accepted([insecureWarning(url)])

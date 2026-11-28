@@ -1,6 +1,6 @@
 ---
 name: quality-session
-description: Run a real-user quality session on maocode — choose a surface (CLI, web, TUI, remote) and a host (this Mac, the CachyOS box over ssh or a DSH remote thread, or this Mac against a CachyOS server), set up a scratch home that never touches ~/.maocode or the live :7340 server, drive the app like someone who just installed it, and turn what breaks into a ranked report plus the cheapest failing-first fixes. Use when enough user-facing changes landed since the last report, before a release or milestone, or when asked to QA, dogfood, hunt UX bugs, test the app as a new user, or write a QA report.
+description: Run a real-user quality session on maocode — choose a surface (CLI, web, TUI, remote) and a host (this Mac, the Linux box over ssh or a DSH remote thread, or this Mac against a Linux server), set up a scratch home that never touches ~/.maocode or the live :7340 server, drive the app like someone who just installed it, and turn what breaks into a ranked report plus the cheapest failing-first fixes. Use when enough user-facing changes landed since the last report, before a release or milestone, or when asked to QA, dogfood, hunt UX bugs, test the app as a new user, or write a QA report.
 ---
 
 # Quality session
@@ -42,10 +42,10 @@ sessions, or in parallel by handing each to an executor.
 
 | Surface | What the person does                                       | Hosts that falsify it                    |
 | ------- | ---------------------------------------------------------- | ---------------------------------------- |
-| CLI     | installs, `--help`, setup, threads, plugins, doctor, serve | macOS, CachyOS                           |
-| Web     | first message, palette, settings, plugins, phone at 390    | macOS, CachyOS                           |
-| TUI     | panes, overlays, keys, palette, resize, reconnect          | macOS, CachyOS (tmux)                    |
-| Remote  | this Mac against a `mao serve` on the CachyOS box          | macOS client, CachyOS server             |
+| CLI     | installs, `--help`, setup, threads, plugins, doctor, serve | macOS, Linux                           |
+| Web     | first message, palette, settings, plugins, phone at 390    | macOS, Linux                           |
+| TUI     | panes, overlays, keys, palette, resize, reconnect          | macOS, Linux (tmux)                    |
+| Remote  | this Mac against a `mao serve` on the Linux box          | macOS client, Linux server             |
 
 Rotate surfaces the commits touched: re-running one surface on one host mostly re-finds known findings, so change the
 host or the account state (no model, no organization, no plugins) to reach new ones.
@@ -53,7 +53,7 @@ host or the account state (no model, no organization, no plugins) to reach new o
 ## 3. Isolate first, then drive
 
 Three rules, no exceptions: scratch `MAOCODE_HOME`, own project directory, own ports. Never `~/.maocode`, never the
-live `mao serve` on 7340. Recipes per host, including the CachyOS tmpfs limit and the pairing commands:
+live `mao serve` on 7340. Recipes per host, including the Linux box's tmpfs limit and the pairing commands:
 [references/setup.md](references/setup.md).
 
 How to drive each surface — bundle build, offline model, tmux `capture-pane`, Playwright at 1280 and 390, `curl` for

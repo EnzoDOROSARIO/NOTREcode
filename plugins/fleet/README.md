@@ -25,7 +25,7 @@ floor, delta workspace sync, and rescheduling after `kill -9`).
 `tests.plan`, `tests.run` and `fleet.run` resolve their workspace from tools-core's **`workspace.root`** operation when
 `workspace` is not passed, so a per-thread JJ workspace (or any workspace plugin) is what gets snapshotted and run in.
 `fleet.run` and `fleet.exec` are the exception: a command with no `workspace` sends **no snapshot** and runs in an empty
-run directory on the worker, because the coordinator's cwd can be the installation home itself (the 2026-11-26 CachyOS
+run directory on the worker, because the coordinator's cwd can be the installation home itself (the 2026-11-26 Linux
 trial shipped `data/maocode.sqlite` that way). Pass `workspace` to send a project explicitly.
 Path-taking mutations say they run only when the user asked, as the kernel contract requires.
 

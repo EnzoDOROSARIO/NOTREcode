@@ -176,13 +176,13 @@ describe('web app sessions', () => {
         'http://localhost:3000',
         'http://127.0.0.1:3000',
         'http://100.64.0.7:3000',
-        'http://cachyos.tail1234.ts.net:3000',
-        'https://cachyos.example.com',
+        'http://worker-a.tail1234.ts.net:3000',
+        'https://worker-a.example.com',
       ]) {
         const minted = yield* login(kernel, { origin })
         assert.isTrue(minted.link.startsWith(`${origin}/#login=`), `${origin} is an acceptable origin`)
       }
-      const refused = yield* Effect.flip(login(kernel, { origin: 'http://192.168.1.44:3000' }))
+      const refused = yield* Effect.flip(login(kernel, { origin: 'http://192.168.1.10:3000' }))
       assert.strictEqual(refused._tag, 'WebFailure')
       if (refused._tag !== 'WebFailure') return
       assert.include(refused.hint, 'allowInsecureOrigins')
@@ -194,14 +194,14 @@ describe('web app sessions', () => {
     'an origin allowInsecureOrigins names mints a link, with the warning bar the page shows',
     ({ kernel }) =>
       Effect.gen(function* () {
-        const minted = yield* login(kernel, { origin: 'http://192.168.1.44:3000' })
-        assert.isTrue(minted.link.startsWith('http://192.168.1.44:3000/#login='))
+        const minted = yield* login(kernel, { origin: 'http://192.168.1.10:3000' })
+        assert.isTrue(minted.link.startsWith('http://192.168.1.10:3000/#login='))
         assert.isTrue(
           minted.warnings.some(warning => warning.includes('plain HTTP')),
           minted.warnings.join(' '),
         )
       }),
-    { allowInsecureOrigins: ['192.168.1.44:3000'] },
+    { allowInsecureOrigins: ['192.168.1.10:3000'] },
   )
 
   scenario(

@@ -25,15 +25,15 @@ ls -la ~/.maocode | head -3; pgrep -af 'mao.mjs serve' | head
 | Host | Reach it | Notes |
 | ---- | -------- | ----- |
 | macOS | this machine | `/usr/bin/time -p` for timings; Playwright chromium is already installed |
-| CachyOS, ssh | `ssh astahmer@cachyos-x8664-alex` | **`/tmp` is a small tmpfs**: keep worktrees, scratch homes and `node_modules` under `$HOME` (`mktemp -d -p "$HOME" qa-fresh.XXXXXX`) |
-| CachyOS, DSH remote thread | a DSH agent thread running on that box | how the Linux session ran: it needs neither the Mac's disk nor a tunnel, and hands back the report |
-| Mac → CachyOS server | Tailscale (`ssh` + `http://100.117.188.61:7397`) | both ends on the same commit; the server binds its tailnet address |
+| Linux, ssh | `ssh user@worker-a.example` | **`/tmp` is a small tmpfs**: keep worktrees, scratch homes and `node_modules` under `$HOME` (`mktemp -d -p "$HOME" qa-fresh.XXXXXX`) |
+| Linux, DSH remote thread | a DSH agent thread running on that box | how the Linux session ran: it needs neither the Mac's disk nor a tunnel, and hands back the report |
+| Mac → Linux server | Tailscale (`ssh` + `http://100.64.0.5:7397`) | both ends on the same commit; the server binds its tailnet address |
 
-On CachyOS the checkout is git: `git -C ~/dev/maocode worktree add ~/qa-wt origin/main`, then the same
+On Linux the checkout is git: `git -C ~/dev/maocode worktree add ~/qa-wt origin/main`, then the same
 `pnpm install --frozen-lockfile` and build. `/usr/bin/time` does not exist there; time a spawn in Python reading
 `/proc/<pid>/status` (`VmHWM` for peak RSS) and say so in the report.
 
-The CachyOS box also runs the repo's remote test harness (`pnpm run test:remote -- system`, worker `cachyos`), which is
+The Linux box also runs the repo's remote test harness (`pnpm run test:remote -- system`, worker `worker-a`), which is
 the fastest way to tell whether a Linux-only failure is the product or your scratch state.
 
 ## The remote pair
@@ -57,7 +57,7 @@ kill <pid>                                   # the pid `mao serve` printed, plus
                                              # `server run` daemon it left behind
 rm -rf "$MAOCODE_HOME" <scratch project>     # and the worktree: jj workspace forget <name>
 security delete-generic-password -s <the scratch home's service>   # `mao doctor` names it: `maocode-<hash>`, never `maocode`
-git -C ~/dev/maocode worktree remove --force ~/qa-wt # CachyOS side
+git -C ~/dev/maocode worktree remove --force ~/qa-wt # Linux side
 ```
 
 Then confirm the live installation again: `mao status` on `~/.maocode` unchanged, `pgrep -af 'mao.mjs serve'` still only

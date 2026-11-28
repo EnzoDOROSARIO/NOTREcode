@@ -156,10 +156,10 @@ describe('microvm rootless Firecracker', () => {
       slots: 1,
       tools: ['node'],
       labels: [],
-      rootless: { relay: ['/opt/node', '/opt/relay.mjs'], coordinator: 'tcp:192.168.1.44:7341', tapAddress: '172.30.0.1', port: 7341 },
+      rootless: { relay: ['/opt/node', '/opt/relay.mjs'], coordinator: 'tcp:192.168.1.10:7341', tapAddress: '172.30.0.1', port: 7341 },
       restore: null,
     })
-    assert.include(start, `exec '/opt/node' '/opt/relay.mjs' --listen unix:"$PWD"/relay.sock --connect 'tcp:192.168.1.44:7341'`)
+    assert.include(start, `exec '/opt/node' '/opt/relay.mjs' --listen unix:"$PWD"/relay.sock --connect 'tcp:192.168.1.10:7341'`)
     assert.include(start, 'exec unshare --user --map-root-user --net /bin/sh -c')
     assert.include(start, `--listen tcp:172.30.0.1:7341 --connect unix:"$PWD"/relay.sock`)
     assert.notInclude(start, 'sudo -n ip')

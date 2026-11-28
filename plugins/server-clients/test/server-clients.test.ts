@@ -262,10 +262,10 @@ describe('server clients', () => {
         // same id: the pair, not the session, is what the owner has already met (QA remote #7 saw it twice).
         const open = () =>
           registry.open({
-            id: 'http:local|100.77.226.15|mao',
+            id: 'http:local|100.64.0.9|mao',
             transport: 'http',
             participant: person('alice'),
-            remoteAddress: '100.77.226.15',
+            remoteAddress: '100.64.0.9',
             client: { kind: 'cli', name: 'mao', host: 'mac-1.home' },
           })
         const first = open()

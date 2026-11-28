@@ -11,7 +11,7 @@ const insecure = () =>
   bootFailureView({
     error: new Error('crypto.subtle is unavailable; browsers expose it only in secure contexts'),
     secureContext: false,
-    origin: 'http://100.117.188.61:7340',
+    origin: 'http://100.64.0.5:7340',
   })
 
 describe('boot failure', () => {
@@ -26,7 +26,7 @@ describe('boot failure', () => {
   })
 
   it('reads the port from the origin it opened on', () => {
-    const view = bootFailureView({ error: 'boom', secureContext: false, origin: 'http://192.168.1.44:9000' })
+    const view = bootFailureView({ error: 'boom', secureContext: false, origin: 'http://192.168.1.10:9000' })
     const steps = view.steps.join('\n')
     assert.include(steps, 'tailscale serve --bg 9000')
     assert.include(steps, 'ssh -N -L 9000:127.0.0.1:9000')

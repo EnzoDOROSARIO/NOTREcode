@@ -112,7 +112,7 @@ const related = (path: Path.Path, base: string, target: string) => {
 
 /**
  * Refuses a snapshot whose root is the installation home, sits inside it, or contains it. It fails closed: the guard
- * would rather stop a run than copy `data/maocode.sqlite` to another machine (the 2026-11-26 CachyOS trial did exactly
+ * would rather stop a run than copy `data/maocode.sqlite` to another machine (the 2026-11-26 Linux trial did exactly
  * that). A root outside the home is normal; both sides are compared on their real path so a symlink cannot slip past.
  */
 const refuseSharedHome = Effect.fn('snapshot home guard')(function* (root: string, options: SnapshotOptions) {

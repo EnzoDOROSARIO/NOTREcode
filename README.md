@@ -153,8 +153,8 @@ measurements, not measured Blacksmith performance.
 3. Dispatch `ci` and check that jobs start on Blacksmith. If a job queues indefinitely, verify the app can access
    `astahmer/maocode` and that the variable matches the runner label. Delete `CI_RUNNER` to return to `ubuntu-latest`.
 
-For the CachyOS VPS fallback, run the [official-runner installer](deploy/ci-runner/install.sh) in **disposable Ubuntu
-24.04 x86_64 guests**, not on the CachyOS host. The workload expects Ubuntu system libraries. Install Git, curl, Node.js
+For the Linux VPS fallback, run the [official-runner installer](deploy/ci-runner/install.sh) in **disposable Ubuntu
+24.04 x86_64 guests**, not on the Linux host. The workload expects Ubuntu system libraries. Install Git, curl, Node.js
 24/npm and Python 3 in each guest. Run the installer with `--help` to obtain the `gh api` command; run that command on a
 trusted admin machine, then use `sudo bash deploy/ci-runner/install.sh --install` in the guest and paste the short-lived
 token at the hidden prompt. The installer does not call `gh` or store the token. It runs the service as a dedicated user

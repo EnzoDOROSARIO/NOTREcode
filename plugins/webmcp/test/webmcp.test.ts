@@ -41,32 +41,32 @@ describe('origins', () => {
     assert.isTrue(originAllowed({ origin: 'http://localhost', patterns: loopback }), 'the default port is a port')
     assert.isFalse(originAllowed({ origin: 'https://127.0.0.1:5173', patterns: loopback }), 'another scheme')
     assert.isFalse(originAllowed({ origin: 'http://127.0.0.1.evil.test:5173', patterns: loopback }), 'a longer host')
-    assert.isFalse(originAllowed({ origin: 'http://192.168.1.44:3080', patterns: loopback }), 'a LAN origin needs an opt-in unless this installation serves it')
-    assert.isTrue(originAllowed({ origin: 'http://192.168.1.44:3080', patterns: [...loopback, 'http://192.168.1.44:3080'] }))
+    assert.isFalse(originAllowed({ origin: 'http://192.168.1.10:3080', patterns: loopback }), 'a LAN origin needs an opt-in unless this installation serves it')
+    assert.isTrue(originAllowed({ origin: 'http://192.168.1.10:3080', patterns: [...loopback, 'http://192.168.1.10:3080'] }))
     assert.isFalse(originAllowed({ origin: 'null', patterns: loopback }), 'an opaque origin')
   })
 })
 
 describe('served origins', () => {
-  const lan = { address: '192.168.1.44', family: 'IPv4', internal: false } as const
+  const lan = { address: '192.168.1.10', family: 'IPv4', internal: false } as const
   const tailscale = { address: '100.101.102.103', family: 'IPv4', internal: false } as const
   const loop = { address: '127.0.0.1', family: 'IPv4', internal: true } as const
 
   it('names the transport’s own address, whatever a `mao serve` page is served from', () => {
-    assert.deepStrictEqual(servedOriginPatterns({ host: '192.168.1.44', port: 7340, publicUrl: undefined, addresses: [lan] }), ['http://192.168.1.44:7340'])
+    assert.deepStrictEqual(servedOriginPatterns({ host: '192.168.1.10', port: 7340, publicUrl: undefined, addresses: [lan] }), ['http://192.168.1.10:7340'])
     assert.deepStrictEqual(servedOriginPatterns({ host: '127.0.0.1', port: 7340, publicUrl: undefined, addresses: [] }), ['http://127.0.0.1:7340'])
     assert.deepStrictEqual(servedOriginPatterns({ host: '::1', port: 7340, publicUrl: undefined, addresses: [] }), ['http://[::1]:7340'])
   })
 
   it('names every LAN address a wildcard bind is reachable at, and skips internal interfaces', () => {
     const patterns = servedOriginPatterns({ host: '0.0.0.0', port: 7340, publicUrl: undefined, addresses: [lan, loop, tailscale] })
-    assert.deepStrictEqual(patterns, ['http://192.168.1.44:7340', 'http://100.101.102.103:7340'])
-    assert.deepStrictEqual(servedOriginPatterns({ host: '::', port: 7340, publicUrl: undefined, addresses: [lan] }), ['http://192.168.1.44:7340'])
+    assert.deepStrictEqual(patterns, ['http://192.168.1.10:7340', 'http://100.101.102.103:7340'])
+    assert.deepStrictEqual(servedOriginPatterns({ host: '::', port: 7340, publicUrl: undefined, addresses: [lan] }), ['http://192.168.1.10:7340'])
   })
 
   it('adds the federation public URL, and nothing when the port is picked at runtime', () => {
     assert.deepStrictEqual(servedOriginPatterns({ host: '0.0.0.0', port: 7340, publicUrl: 'https://mao.example.com', addresses: [lan] }), [
-      'http://192.168.1.44:7340',
+      'http://192.168.1.10:7340',
       'https://mao.example.com',
     ])
     assert.deepStrictEqual(
@@ -118,7 +118,7 @@ describe('webmcp.page', () => {
       const kernel = yield* makeKernel([makeWebMcpPlugin()])
       const local = yield* kernel.invoke(webmcpPage, { origin: 'http://127.0.0.1:5173' })
       assert.deepStrictEqual(local, { allowed: true, reason: '', operations: true, pageActions: true, surface: {}, origins: defaultOrigins })
-      const lan = yield* kernel.invoke(webmcpPage, { origin: 'http://192.168.1.44:3080' })
+      const lan = yield* kernel.invoke(webmcpPage, { origin: 'http://192.168.1.10:3080' })
       assert.isFalse(lan.allowed)
       assert.include(lan.reason, 'webmcp.origins')
       assert.deepStrictEqual(lan.origins, defaultOrigins)
@@ -143,12 +143,12 @@ describe('webmcp.page', () => {
 
   it.effect('allows an origin this installation serves, without webmcp.origins', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([makeWebMcpPlugin(), configFixture({ 'server.host': '192.168.1.44', 'server.port': 7340 })])
-      const own = yield* kernel.invoke(webmcpPage, { origin: 'http://192.168.1.44:7340' })
+      const kernel = yield* makeKernel([makeWebMcpPlugin(), configFixture({ 'server.host': '192.168.1.10', 'server.port': 7340 })])
+      const own = yield* kernel.invoke(webmcpPage, { origin: 'http://192.168.1.10:7340' })
       assert.isTrue(own.allowed, 'the installation serves this address, so its pages are ours')
-      assert.isTrue(own.origins.includes('http://192.168.1.44:7340'), `served origins: ${own.origins.join(', ')}`)
+      assert.isTrue(own.origins.includes('http://192.168.1.10:7340'), `served origins: ${own.origins.join(', ')}`)
       assert.isFalse((yield* kernel.invoke(webmcpPage, { origin: 'http://192.168.1.99:7340' })).allowed, 'another machine’s LAN address is foreign')
-      assert.isFalse((yield* kernel.invoke(webmcpPage, { origin: 'http://192.168.1.44:9999' })).allowed, 'another port is not served here')
+      assert.isFalse((yield* kernel.invoke(webmcpPage, { origin: 'http://192.168.1.10:9999' })).allowed, 'another port is not served here')
     }).pipe(Effect.scoped),
   )
 
@@ -157,13 +157,13 @@ describe('webmcp.page', () => {
       const base = yield* Host
       const addresses = [
         { address: '127.0.0.1', family: 'IPv4' as const, internal: true },
-        { address: '192.168.1.44', family: 'IPv4' as const, internal: false },
+        { address: '192.168.1.10', family: 'IPv4' as const, internal: false },
         { address: '10.8.0.2', family: 'IPv4' as const, internal: false },
       ]
       const kernel = yield* makeKernel([makeWebMcpPlugin(), configFixture({ 'server.host': '0.0.0.0', 'server.port': 3080 })]).pipe(
         Effect.provideService(Host, { ...base, networkAddresses: Effect.succeed(addresses) }),
       )
-      for (const origin of ['http://192.168.1.44:3080', 'http://10.8.0.2:3080']) assert.isTrue((yield* kernel.invoke(webmcpPage, { origin })).allowed, origin)
+      for (const origin of ['http://192.168.1.10:3080', 'http://10.8.0.2:3080']) assert.isTrue((yield* kernel.invoke(webmcpPage, { origin })).allowed, origin)
       assert.isFalse((yield* kernel.invoke(webmcpPage, { origin: 'http://192.168.1.99:3080' })).allowed, 'a LAN address this machine does not hold')
     }).pipe(Effect.scoped),
   )
@@ -172,9 +172,9 @@ describe('webmcp.page', () => {
     Effect.gen(function* () {
       const kernel = yield* makeKernel([
         makeWebMcpPlugin({ origins: ['https://mao.example.com'] }),
-        configFixture({ 'server.host': '192.168.1.44', 'server.port': 7340 }),
+        configFixture({ 'server.host': '192.168.1.10', 'server.port': 7340 }),
       ])
-      assert.isFalse((yield* kernel.invoke(webmcpPage, { origin: 'http://192.168.1.44:7340' })).allowed, 'an explicit list is the whole list')
+      assert.isFalse((yield* kernel.invoke(webmcpPage, { origin: 'http://192.168.1.10:7340' })).allowed, 'an explicit list is the whole list')
     }).pipe(Effect.scoped),
   )
 

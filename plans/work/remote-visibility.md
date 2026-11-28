@@ -2,7 +2,7 @@
 
 # Plan: see who uses this installation remotely (`server.clients`)
 
-User (2026-11-26): "is there any way to know when someone is running mao stuff remotely? … can CachyOS see what mao
+User (2026-11-26): "is there any way to know when someone is running mao stuff remotely? … can Linux see what mao
 runs are ongoing etc in a UI?" Base: `main@origin` 6725efb2. Planner workspace: `agent-p-remote-vis` (read-only).
 
 ## 1. Goal and evidence

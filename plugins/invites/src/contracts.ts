@@ -88,9 +88,9 @@ const WebUrl = Schema.String.check(
   Schema.makeFilter(value => {
     try {
       const url = new URL(value)
-      return url.protocol === 'http:' || url.protocol === 'https:' || 'an http(s) URL, like https://cachyos.tail1234.ts.net:3000'
+      return url.protocol === 'http:' || url.protocol === 'https:' || 'an http(s) URL, like https://worker-a.tail1234.ts.net:3000'
     } catch {
-      return 'an http(s) URL, like https://cachyos.tail1234.ts.net:3000'
+      return 'an http(s) URL, like https://worker-a.tail1234.ts.net:3000'
     }
   }),
 )

@@ -40,9 +40,9 @@ jj -R <repo> workspace add --name <agent> --revision main@origin <repo-parent>/a
 4. Show each new test failing before the fix.
 5. At the end: the plan's done commands, `node --run typecheck` (0 errors in your files), `pnpm exec oxlint <your files>`,
    `pnpm exec oxfmt <your files>`.
-6. On the Mac, run `system` and `acceptance` on CachyOS via `pnpm run test:remote -- <project> [file filters]`;
+6. On the Mac, run `system` and `acceptance` on Linux via `pnpm run test:remote -- <project> [file filters]`;
    keep unit tests and fast checks local. Use one file alone to rerun a timeout. See the
-   [worker setup](../../../../verification/README.md#run-heavy-tests-on-cachyos); if remote execution is unavailable,
+   [worker setup](../../../../verification/README.md#run-heavy-tests-on-a-remote-worker); if remote execution is unavailable,
    report the blocker rather than silently running the heavy project locally.
 7. Look a command or a flag up in the CLI instead of guessing: `mao --help` is the everyday menu, `mao help <group>` one
    group, `mao --help --all` every hand-written and generated command, `mao ops list --json` the registry.

@@ -227,7 +227,7 @@ jobs:
 
       # The GitHub runner forbids unprivileged user namespaces, so `unshare` exists there and cannot create one: an
       # untrusted plugin not granted `net` is refused rather than loaded unwrapped. State that verdict for the suite only
-      # where the probe fails, so a laptop and CachyOS keep the real sandbox and the isolation tests keep both branches.
+      # where the probe fails, so a laptop and Linux keep the real sandbox and the isolation tests keep both branches.
       - name: State whether this host can run the network sandbox
         run: |
           if unshare --user --map-root-user --net true 2>/dev/null; then
@@ -362,7 +362,7 @@ jobs:
 
       # The GitHub runner forbids unprivileged user namespaces, so `unshare` exists there and cannot create one: an
       # untrusted plugin not granted `net` is refused rather than loaded unwrapped. State that verdict for the suite only
-      # where the probe fails, so a laptop and CachyOS keep the real sandbox and the isolation tests keep both branches.
+      # where the probe fails, so a laptop and Linux keep the real sandbox and the isolation tests keep both branches.
       - name: State whether this host can run the network sandbox
         run: |
           if unshare --user --map-root-user --net true 2>/dev/null; then

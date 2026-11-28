@@ -2,7 +2,7 @@
 
 # Plan: `mao serve` serves the web UI (login links, live remote threads, server switcher)
 
-User (2026-11-26, after the CachyOS trial): "no way to just have the usual mao web view on the remote machine? … reuse
+User (2026-11-26, after the Linux trial): "no way to just have the usual mao web view on the remote machine? … reuse
 our web UI to see threads running locally that were initiated from a remote." Base `main@origin` 65d861bc
 (planner workspace `agent-p-serve-web`, read/build only). Companion: `.tmp/plans/remote-visibility.md` (B1 landed as
 ac20fd99; A, B2, C, D pending).
@@ -59,14 +59,14 @@ ac20fd99; A, B2, C, D pending).
    "From where" (client name/host) comes from remote-visibility: chunk F below adds `server.threadOrigins` there.
    Remote-visibility chunk D's chip/panel is a plugin module in `statusbar.items`, so it appears in the served UI with no
    extra work; its system test may run against this served mode.
-6. **Reverse direction (Mac UI → CachyOS threads): navigate, don't multiplex.** Picked over federation: `mao share` is
+6. **Reverse direction (Mac UI → Linux threads): navigate, don't multiplex.** Picked over federation: `mao share` is
    per-thread capability exchange between owners (ops `send,list,watch`, no runs, no settings) — the wrong grain for
    one person's two machines. Picked over an in-page multi-server client: every view assumes one `KernelClient`.
    Mechanism: config `plugins.builtin.web.config.servers: [{ name, url, token: "secret:ALIAS" }]`; `web.servers`
    (query, `@admin`, names+urls only) and `web.open {server}` (mutation, `@admin`): the Mac **server** calls
    `<url>/invoke/web.login` with the resolved secret and returns the remote's login link; the browser navigates there.
    The secret never reaches a browser; the link must have the configured origin and `http(s):` (else fail: a hostile
-   remote could answer `javascript:`). CLI: `mao web open cachyos`; UI: Settings › Servers island (needs a main.ts hunk).
+   remote could answer `javascript:`). CLI: `mao web open worker-a`; UI: Settings › Servers island (needs a main.ts hunk).
 
 ## 3. Contracts (chunk A writes `plugins/web-app/src/contracts.ts`; all strings bounded)
 
@@ -218,7 +218,7 @@ Amend rv-A: `Handle.started` also takes `correlationId`; registry gains `session
 Then in `plugins/server-clients`: `contribute(threadsCreate).observe` → on success, `sessionOf(CurrentInvocation.correlationId)`
 → row `server_thread_origins(thread PK, client_kind, client_name, host, remote_address, at)`; op `server.threadOrigins
 { threads: String[] ≤100 }` → `{ origins: [{ thread, client, host, address }] }`, `@admin` (B0-style own commit with
-remote-coverage assertion). Row label becomes `mac · cachyos-x8664` (`creator · host`). Test: create via a registry
+remote-coverage assertion). Row label becomes `mac · worker-a` (`creator · host`). Test: create via a registry
 session with `host: 'mbp'` → origin row; in-process create → none.
 
 ## 5. Do not touch
@@ -233,7 +233,7 @@ except as listed in F, and other chunks' files.
    `apps/web/test/served-ui.system.test.ts` → pass (rerun alone on a timeout).
 2. `node --run typecheck` 0 errors; `node --run lint` no ratchet increase; `node --run fmt:check`; `node --run lint:unused`;
    `apps/web/test/bundle-budget.test.ts` still green (login page and session are dynamic imports).
-3. Live: `node apps/cli/build.ts --targets linux-x64` → `ls -l dist/mao-linux-x64` ≤ baseline + 2 MiB; on CachyOS
+3. Live: `node apps/cli/build.ts --targets linux-x64` → `ls -l dist/mao-linux-x64` ≤ baseline + 2 MiB; on Linux
    `mao serve` prints a `#login=` link; the Mac browser opens it and sees a thread the Mac CLI created with `--remote-url`.
 
 ## 7. Traps

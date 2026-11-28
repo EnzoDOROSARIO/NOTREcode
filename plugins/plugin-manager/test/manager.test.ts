@@ -33,7 +33,7 @@ const failureTag = <A, E extends { readonly _tag: string }, R>(effect: Effect.Ef
  * Installs the fixture plugin, trusted by default, as the other suites do: these tests claim the manager's plumbing, not
  * the isolation tier (which has its own tests). Untrusted, the plugin loads in an isolated child, and a GitHub runner
  * cannot create the network namespace that child needs (`unshare` fails: unprivileged user namespaces are restricted), so
- * the install fails there while passing on macOS and CachyOS; the network-sandbox step is the one test that installs
+ * the install fails there while passing on macOS and Linux; the network-sandbox step is the one test that installs
  * untrusted, from the unenforced config such a machine is already in. The failure is printed in full: its message and
  * hint are the only text that says why (a shim that never got written, an isolated child that never started), and a bare
  * rethrow buries them in the effect runtime's frames.

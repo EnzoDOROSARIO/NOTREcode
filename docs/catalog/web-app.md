@@ -17,7 +17,7 @@ is the one that needs `@ui`.
 2. **Come back later**: the browser keeps a revocable session (30 days by default); mint another link with `mao web login`
    when it expires, and end one early with `mao web revoke <id> --yes` — its very next call is refused.
 3. **Sign into another machine**: list the servers this installation knows (`mao web servers`) and mint a link from the
-   remote one (`mao web open cachyos`). The stored token never reaches the browser.
+   remote one (`mao web open worker-a`). The stored token never reaches the browser.
 4. **Ask the owner instead of copying a link**: on the sign-in page, Request access (optionally with a name) shows a
    two-word match code and waits. The owner compares the code in `mao web requests`, the web notification bell, the
    TUI inbox (`a` / `d`) or an opt-in desktop notification, and approves or denies; approval signs the browser in on its next poll. A request expires after five

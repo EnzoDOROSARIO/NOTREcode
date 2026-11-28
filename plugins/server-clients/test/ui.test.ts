@@ -113,7 +113,7 @@ const openRemoteSessions = (registry: Effect.Success<ReturnType<typeof makeConne
     id: 'relay-b',
     transport: 'relay',
     participant: { id: 'bob', kind: 'human' },
-    client: { kind: 'cli', name: 'mao', host: 'cachyos', user: 'bob' },
+    client: { kind: 'cli', name: 'mao', host: 'worker-a', user: 'bob' },
     remoteAddress: 'relay:did:b',
   })
   registry.open({ id: 'web', transport: 'websocket', participant: { id: 'owner', kind: 'human' }, remoteAddress: '127.0.0.1' })

@@ -96,7 +96,7 @@ describe('mao serve install', () => {
   it('health: probes an address this machine can open, even for a wildcard bind', () => {
     assert.strictEqual(serveUnit.healthUrlFor({ host: '0.0.0.0', port: 7340 }), 'http://127.0.0.1:7340/health')
     assert.strictEqual(serveUnit.healthUrlFor({ host: '::', port: 7340 }), 'http://[::1]:7340/health')
-    assert.strictEqual(serveUnit.healthUrlFor({ host: '100.117.188.61', port: 7340 }), 'http://100.117.188.61:7340/health')
+    assert.strictEqual(serveUnit.healthUrlFor({ host: '100.64.0.5', port: 7340 }), 'http://100.64.0.5:7340/health')
   })
 
   it('started: a unit that is not active fails with the journal command, not "started"', () => {
@@ -155,7 +155,7 @@ describe('mao serve install', () => {
         const loopback = yield* installed('127.0.0.1')
         assert.isTrue(loopback.success, loopback.output)
         assert.notInclude(loopback.stderr, 'server.tokens is empty')
-        const tailnet = yield* installed('100.117.188.61')
+        const tailnet = yield* installed('100.64.0.5')
         assert.isTrue(tailnet.success, tailnet.output)
         assert.notInclude(tailnet.stderr, 'server.tokens is empty')
         assert.match(tailnet.stdout, /(?:unit|agent): wrote/u)

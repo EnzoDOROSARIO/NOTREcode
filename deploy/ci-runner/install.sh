@@ -10,7 +10,7 @@ archive=actions-runner-linux-x64-$version.tar.gz
 
 case "${1:---help}" in
   --help)
-    printf 'Run in a fresh, disposable Ubuntu 24.04 x86_64 guest on the CachyOS VPS.\n'
+    printf 'Run in a fresh, disposable Ubuntu 24.04 x86_64 guest on the Linux VPS.\n'
     printf 'On a trusted admin machine, copy and run this command to get a short-lived registration token:\n\n'
     printf '  gh api --method POST repos/%s/actions/runners/registration-token --jq .token\n\n' "$repo"
     printf 'Then run: sudo bash deploy/ci-runner/install.sh --install\n'
@@ -29,7 +29,7 @@ fi
 # shellcheck disable=SC1091
 source /etc/os-release
 if [[ $ID != ubuntu || $VERSION_ID != 24.04 || $(uname -m) != x86_64 ]]; then
-  printf 'Use a disposable Ubuntu 24.04 x86_64 guest on the CachyOS VPS. Do not run on the host.\n' >&2
+  printf 'Use a disposable Ubuntu 24.04 x86_64 guest on the Linux VPS. Do not run on the host.\n' >&2
   exit 1
 fi
 if [[ -e $runner_root || -L $runner_root ]] || id "$runner_user" &>/dev/null; then

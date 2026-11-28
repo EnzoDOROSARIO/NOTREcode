@@ -1,6 +1,6 @@
 # self-improve — close the loop: session evidence, triggers, validated proposals
 
-Base: `main@origin` = `3f9fdcd49` (`docs(verification): use CachyOS fleet for heavy executor checks`). Read-only plan;
+Base: `main@origin` = `3f9fdcd49` (`docs(verification): use Linux fleet for heavy executor checks`). Read-only plan;
 this file is the only write. Anchors are `main@origin`. User (2026-11-27): "We need a self-improve SKILL or loop for maocode."
 
 ## 1. Inventory: what works, what is a stub (read against the code)
