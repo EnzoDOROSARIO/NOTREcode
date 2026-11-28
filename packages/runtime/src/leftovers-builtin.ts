@@ -11,9 +11,9 @@ const Kind = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]*$/))
 
 /** What `plugins.builtin.leftovers.config` holds. */
 const LeftoversConfig = Schema.Struct({
-  /** The kinds to fan out over. Default `process`, `workspace`, `jj-workspace`, `run`, `artifact`. */
+  /** The kinds to fan out over. Default `process`, `workspace`, `jj-workspace`, `run`, `artifact`, `owned`. */
   kinds: Schema.optionalKey(Schema.Array(Kind)).annotate({
-    description: 'The kinds to fan out over. Default `process`, `workspace`, `jj-workspace`, `run`, `artifact`.',
+    description: 'The kinds to fan out over. Default `process`, `workspace`, `jj-workspace`, `run`, `artifact`, `owned`.',
   }),
   /** Grace period: a leftover younger than this many days is left alone. Default 7. */
   olderThanDays: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
@@ -30,7 +30,7 @@ export const leftoversBuiltin = (): BuiltinPlugin =>
   builtin({
     id: 'leftovers',
     description:
-      'What the installation no longer needs: orphaned processes, thread workspaces of archived or purged threads, parked runs and expired artifacts. One preview, and a removal that only touches what the preview still shows; processes are stopped through processes.stop, never by pid.',
+      'What the installation no longer needs: orphaned processes, thread workspaces of archived or purged threads, parked runs, expired artifacts, and anything a starter recorded as owned whose owner is gone. One preview, and a removal that only touches what the preview still shows; processes are stopped through processes.stop, never by pid, and an owned record is only removed on the proof it carries.',
     enabledByDefault: true,
     config: LeftoversConfig,
     manifest: { capabilities: { operations: ['leftovers.list', 'leftovers.remove'], permissions: ['fs'] } },

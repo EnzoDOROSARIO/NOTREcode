@@ -17,6 +17,7 @@ workspace       ok          0
 jj-workspace    ok          0
 run             ok          0
 artifact        ok          0
+owned           ok          0
 
 $ mao leftovers --older-than-days 0
 workspace:<id1>	thread workspace thread-<id1>
@@ -25,4 +26,5 @@ workspace       ok          1
 jj-workspace    ok          0
 run             ok          0
 artifact        ok          0
+owned           ok          0
   its thread <id1> was archived on <time>; removing forgets the workspace and deletes <project>-threads/thread-<id1>

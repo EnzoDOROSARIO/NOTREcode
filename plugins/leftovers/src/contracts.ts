@@ -201,7 +201,7 @@ export const leftoversDisown = defineOperation({
   id: 'leftovers.disown',
   kind: 'mutation',
   description:
-    'Internal seam: drops one ownership record, because its owner stopped what it started. A missing id answers `removed: false` and changes nothing.',
+    'Internal seam: drops one ownership record, because its owner stopped what it started. A missing id answers `removed: false` and changes nothing. A starter calls it when it stops something; runs only when the user asked.',
   input: Schema.Struct({ id: LeftoverId }),
   output: Schema.Struct({ id: LeftoverId, removed: Schema.Boolean }),
   error: LeftoverFailure,

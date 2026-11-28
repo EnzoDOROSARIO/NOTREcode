@@ -64,12 +64,13 @@ describe('the leftovers built-in', () => {
             const started = Option.getOrThrow(body?.init({}) ?? Option.none())
             const [loaded] = yield* Effect.forEach(started.commands, command => command.effect)
             assert.deepInclude(loaded, { _tag: 'Loaded' })
-            // The runs and artifacts built-ins are on by default: their kinds answer `ok`, the others `unavailable`.
+            // The ownership ledger and the runs and artifacts built-ins are on by default: their kinds answer `ok` (the
+            // ledger has no record of this run), the others `unavailable`.
             const report = JSON.parse(JSON.stringify(loaded))
-            assert.lengthOf(report.report.kinds, 5)
+            assert.lengthOf(report.report.kinds, 6)
             assert.deepStrictEqual(
               report.report.kinds.map((kind: { readonly kind: string }) => kind.kind),
-              ['process', 'workspace', 'jj-workspace', 'run', 'artifact'],
+              ['process', 'workspace', 'jj-workspace', 'run', 'artifact', 'owned'],
             )
           }),
         })

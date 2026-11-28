@@ -3496,9 +3496,9 @@ Schemas: [input](schemas/invites.revoke.input.json) · [output](schemas/invites.
 
 ### `leftovers.disown`
 
-mutation · local
+mutation · internal: plugin seam: a starter drops the record it wrote once it stops what it started
 
-Internal seam: drops one ownership record, because its owner stopped what it started. A missing id answers `removed: false` and changes nothing.
+Internal seam: drops one ownership record, because its owner stopped what it started. A missing id answers `removed: false` and changes nothing. A starter calls it when it stops something; runs only when the user asked.
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
@@ -3522,7 +3522,7 @@ Schemas: [input](schemas/leftovers.list.input.json) · [output](schemas/leftover
 
 ### `leftovers.own`
 
-mutation · local
+mutation · internal: plugin seam: a starter records what it leaves running, under its owner
 
 Internal seam: records that the caller started something that outlives it (a process, a server, a daemon, a background job, a thread workspace, a scratch home) under the thread, run, test or person that owns it. leftovers.list shows it once that owner is gone, and leftovers.remove takes its id. Idempotent per id; runs only when the user asked.
 
@@ -3546,7 +3546,7 @@ Schemas: [input](schemas/leftovers.own.input.json) · [output](schemas/leftovers
 
 ### `leftovers.ownerGone`
 
-query · local
+query · internal: plugin seam: threads and this plugin answer whether a recorded owner is gone
 
 Internal seam: whether the owner recorded for a leftover is gone (an archived or purged thread, a dead test or CLI pid). Contributors match on `thread` or `pid`; an unanswered key is unknown, and its records stay. Read-only.
 

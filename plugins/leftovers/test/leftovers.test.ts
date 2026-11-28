@@ -141,7 +141,15 @@ describe('leftovers', () => {
     Effect.gen(function* () {
       const reaped = yield* Ref.make<ReadonlyArray<string>>([])
       const kernel = yield* withKernel(reaped)
-      assert.deepStrictEqual(yield* exposedIds(kernel), ['Tool:leftovers.list', 'Tool:leftovers.remove', 'Internal:leftovers.scan', 'Internal:leftovers.reap'])
+      assert.deepStrictEqual(yield* exposedIds(kernel), [
+        'Tool:leftovers.list',
+        'Tool:leftovers.remove',
+        'Internal:leftovers.scan',
+        'Internal:leftovers.reap',
+        'Internal:leftovers.own',
+        'Internal:leftovers.disown',
+        'Internal:leftovers.ownerGone',
+      ])
       const remove = (yield* kernel.invoke(toolsExposed, {})).find(entry => entry._tag === 'Tool' && entry.operation === 'leftovers.remove')
       assert.deepInclude(remove, { destructive: true })
     }).pipe(Effect.scoped),

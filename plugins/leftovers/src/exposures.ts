@@ -53,6 +53,9 @@ export const leftoversExposureEntries = [
   },
   { _tag: 'Internal', operation: 'leftovers.scan', reason: 'plugin seam: each owner lists the leftovers of its own kind' },
   { _tag: 'Internal', operation: 'leftovers.reap', reason: 'plugin seam: each owner removes only ids a fresh scan still lists' },
+  { _tag: 'Internal', operation: 'leftovers.own', reason: 'plugin seam: a starter records what it leaves running, under its owner' },
+  { _tag: 'Internal', operation: 'leftovers.disown', reason: 'plugin seam: a starter drops the record it wrote once it stops what it started' },
+  { _tag: 'Internal', operation: 'leftovers.ownerGone', reason: 'plugin seam: threads and this plugin answer whether a recorded owner is gone' },
 ] as const satisfies ReadonlyArray<LeftoverExposureEntry>
 
 /** `Settings › Leftovers`: a page module in this package's own `ui/` folder, served through `ui.module`. */

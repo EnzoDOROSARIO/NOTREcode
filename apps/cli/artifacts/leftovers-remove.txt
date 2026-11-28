@@ -12,6 +12,7 @@ workspace       ok          0
 jj-workspace    ok          0
 run             ok          0
 artifact        ok          0
+owned           ok          0
 
 $ mao workspaces list
 no thread workspaces yet; `mao chat new "<text>" --workspace` creates one with its thread.
