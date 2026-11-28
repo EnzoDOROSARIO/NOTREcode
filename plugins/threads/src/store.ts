@@ -316,7 +316,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
               return yield* Effect.fail(
                 new ThreadNotFound({
                   thread: resolution.prefix,
-                  hint: `pass at least ${minIdPrefix} characters the thread id, or the whole id \`mao threads list --all\` prints`,
+                  hint: `pass at least ${minIdPrefix} characters of the thread id, or the whole id that \`mao threads list --all\` prints`,
                 }),
               )
             case 'Ambiguous':

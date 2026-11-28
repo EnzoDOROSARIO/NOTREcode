@@ -159,4 +159,14 @@ describe('a thread id read accepts the prefix a list prints', () => {
       assert.include(missing._tag === 'ThreadNotFound' ? missing.hint : '', 'mao threads list --all')
     }).pipe(Effect.provide(database)),
   )
+
+  it.live('a prefix shorter than the minimum says how many characters to pass', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([threadsPlugin])
+      yield* createThread(kernel, { title: 'Prefix me' })
+      const tooShort = yield* Effect.flip(kernel.invoke(threadsGet, { thread: 'abc' }))
+      const hint = tooShort._tag === 'ThreadNotFound' ? tooShort.hint : ''
+      assert.match(hint, /at least 8 characters of the thread id/u)
+    }).pipe(Effect.provide(database)),
+  )
 })
