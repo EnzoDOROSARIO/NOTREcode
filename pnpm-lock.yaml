@@ -5158,6 +5158,9 @@ importers:
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../packages/kernel
+      '@maocode/leftovers':
+        specifier: workspace:*
+        version: link:../plugins/leftovers
       '@maocode/sdk':
         specifier: workspace:*
         version: link:../packages/sdk

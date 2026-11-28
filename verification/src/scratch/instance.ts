@@ -1,4 +1,5 @@
 import { Host } from '@maocode/host'
+import { makeOwners } from '@maocode/leftovers'
 import { Deferred, Effect, FileSystem, Option, Path, Runtime, Schedule, Schema, Stream } from 'effect'
 import { FetchHttpClient, HttpClient } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -124,6 +125,71 @@ const sealedEnvironment = (state: Pick<ScratchState, 'home' | 'user' | 'scriptFi
 
 const stateFile = (dir: string) => Effect.map(Path.Path, path => path.join(dir, 'state.json'))
 
+/** `owned:scratch/<dir>`: the leftover id an abandoned scratch home is listed under. */
+const scratchOwnershipId = (dir: string) => `owned:scratch/${dir}`
+
+/** The marker inside a scratch home carrying that id: the ledger deletes a folder only while it holds one. */
+const scratchMarkerFile = (dir: string) => `${dir}/owner`
+
+/** The installation ledger a scratch home is recorded in: `MAOCODE_HOME`, else `$HOME/.maocode`, else none. */
+const ledgerHome = Effect.gen(function* () {
+  const env = yield* (yield* Host).env
+  const explicit = env['MAOCODE_HOME']
+  if (explicit !== undefined && explicit !== '') return Option.some(explicit)
+  const home = env['HOME']
+  return home === undefined || home === '' ? Option.none<string>() : Option.some(`${home}/.maocode`)
+})
+
+/**
+ * Records the scratch home in the installation's ownership ledger, under the pid of this verifier: an instance nobody
+ * took down (a crashed run, a killed shell) then shows up in `mao leftovers` as an owned scratch directory carrying its
+ * marker, instead of sitting in the temporary folder unnoticed. Removal deletes the folder only while that marker still
+ * names the record, and a start that cannot record still runs: an unrecorded instance beats one that never came up, so
+ * the failure is logged instead of raised.
+ */
+const recordOwnership = (state: { readonly dir: string; readonly devPid: number; readonly home?: string }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const host = yield* Host
+    const resolved = state.home === undefined ? yield* ledgerHome : Option.some(state.home)
+    if (Option.isNone(resolved)) return Option.none<string>()
+    const owners = makeOwners({ fs, path, home: resolved.value })
+    const id = scratchOwnershipId(state.dir)
+    const marker = scratchMarkerFile(state.dir)
+    yield* fs.writeFileString(marker, `${id}\n`)
+    yield* owners.record({
+      kind: 'scratch',
+      key: state.dir,
+      title: `scratch instance ${path.basename(state.dir)}`,
+      detail: `a verification scratch maocode instance at ${state.dir} (dev process group ${state.devPid})`,
+      owner: { thread: null, by: { id: 'verification', kind: 'service' }, test: true, pid: host.pid, since: Date.now() },
+      pid: null,
+      command: null,
+      path: state.dir,
+      marker,
+    })
+    return Option.some(id)
+  }).pipe(
+    Effect.catchCause(cause =>
+      Effect.as(
+        Effect.logWarning('scratch: the instance could not be recorded in the ownership ledger; leftovers will not name it', { cause: String(cause) }),
+        Option.none<string>(),
+      ),
+    ),
+  )
+
+/** Drops the record of a scratch home this command took down, so a clean teardown leaves nothing in the ledger. */
+const disown = (dir: string, home?: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const resolved = home === undefined ? yield* ledgerHome : Option.some(home)
+    if (Option.isNone(resolved)) return
+    const owners = makeOwners({ fs, path, home: resolved.value })
+    yield* owners.forget(scratchOwnershipId(dir))
+  }).pipe(Effect.ignore)
+
 const readState = (dir: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -247,6 +313,8 @@ const up = Effect.fn('scratch up')(function* (options: {
   yield* fs
     .writeFileString(yield* stateFile(dir), `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 })
     .pipe(Effect.mapError(platformError('could not write the state file')))
+  // Recorded after the state exists, so a ledger row always names an instance that came up; `down` drops it again.
+  yield* recordOwnership({ dir, devPid: state.devPid })
   return state
 })
 
@@ -314,6 +382,8 @@ const down = Effect.fn('scratch down')(function* (options: { readonly dir: strin
     .pipe(Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: running => !running }), Effect.timeoutOption('15 seconds'), Effect.map(Option.isSome))
   if (!stopped) yield* host.signalGroup({ pid: state.devPid, signal: 'SIGKILL' }).pipe(Effect.ignore)
   yield* fs.remove(state.dir, { recursive: true }).pipe(Effect.mapError(platformError(`could not remove ${state.dir}`)))
+  // Nothing outlives its owner here any more: the ledger row goes with the directory it named.
+  yield* disown(state.dir)
   const left = yield* leftovers(state.dir)
   const report: DownReport = { dir: state.dir, signalled: alive, killed: !stopped, removed: !(yield* fs.exists(state.dir)), leftovers: left }
   if (left.length > 0 || !report.removed)
@@ -367,6 +437,10 @@ export class Scratch {
   static readonly down = down
   static readonly doctor = doctor
   static readonly leftovers = leftovers
+  static readonly scratchOwnershipId = scratchOwnershipId
+  static readonly scratchMarkerFile = scratchMarkerFile
+  static readonly recordOwnership = recordOwnership
+  static readonly disown = disown
   static readonly parseProcesses = parseProcesses
   static readonly strayProcesses = strayProcesses
 }
