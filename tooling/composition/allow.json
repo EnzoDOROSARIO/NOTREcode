@@ -115,5 +115,57 @@
       "specifier": "@maocode/observability/usage-lines",
       "reason": "The REPL prints the usage line every turn, through the observability plugin's line formatter."
     }
+  ],
+  "runtimeStatic": [
+    {
+      "file": "packages/runtime/src/config-store-sqlite.ts",
+      "specifier": "@maocode/storage-sqlite",
+      "reason": "The SQLite config store runs the storage plugin's own migrations (`migrate`), so the store the boot picks is built from that plugin's layer."
+    },
+    {
+      "file": "packages/runtime/src/config.ts",
+      "specifier": "@maocode/federation/redaction",
+      "reason": "A config value a federation mount exposes is redacted while the profile is decoded, before any plugin loads: the helper is pure and belongs in a contract module."
+    },
+    {
+      "file": "packages/runtime/src/doctor-plugin.ts",
+      "specifier": "@maocode/observability/health",
+      "reason": "The doctor contributes an implementation for `health.list`, so it names the operation definition; that definition lives in `health`, not `contracts`."
+    },
+    {
+      "file": "packages/runtime/src/profiles.ts",
+      "specifier": "@maocode/events-bus",
+      "reason": "The boot composes the root services as one Layer, before any plugin: the event bus's layer is part of that composition."
+    },
+    {
+      "file": "packages/runtime/src/profiles.ts",
+      "specifier": "@maocode/observability/decisions-sql",
+      "reason": "Same composition: the decision ring the kernel writes is the observability plugin's SQL-backed layer."
+    },
+    {
+      "file": "packages/runtime/src/profiles.ts",
+      "specifier": "@maocode/observability/health",
+      "reason": "Same composition: the health registry every plugin reports to."
+    },
+    {
+      "file": "packages/runtime/src/profiles.ts",
+      "specifier": "@maocode/observability/usage-store-sql",
+      "reason": "Same composition: the usage store the runtime passes to the built-ins."
+    },
+    {
+      "file": "packages/runtime/src/profiles.ts",
+      "specifier": "@maocode/relay/carrier",
+      "reason": "Same composition: the carrier the relay built-in uses to host its channels."
+    },
+    {
+      "file": "packages/runtime/src/profiles.ts",
+      "specifier": "@maocode/storage-sqlite/platform",
+      "reason": "Same composition: the SQLite platform layer everything above is provided with."
+    },
+    {
+      "file": "packages/runtime/src/share-links-mount.ts",
+      "specifier": "@maocode/share-links/page",
+      "reason": "The `/share/<token>` route renders the share page with the share-links plugin's renderer; the route is transport, the logic is `shareLinks.open`."
+    }
   ]
 }

@@ -15,8 +15,9 @@ It classifies every `@maocode` specifier `apps/cli/src` and `packages/runtime/sr
 dynamic) into one of five kinds:
 
 1. `type-only`: the clause binds nothing at runtime, so it loads nothing.
-2. `contract`: a published contract surface — a `packages/*` library's API, or a plugin's `contracts`/`settings`/`schemas`
-   subpath. The subpaths are `contractSubpaths` in `imports.ts`.
+2. `contract`: a published contract surface — a `packages/*` library's API, or a plugin's `contracts`/`settings`/`schemas`/
+   `config` subpath. The subpaths are `contractSubpaths` in `imports.ts`; `config` is the settings Schema a boot decodes,
+   with the services and errors a composition root wires from it, so no plugin is constructed there.
 3. `built-in registry`: a `/builtin` or `/builtins` subpath: registry entries, not an implementation.
 4. `runtime`: a plugin's implementation — its root entry or any subpath that is not a contract.
 5. `test-kit`: a package `apps/cli` declares in `devDependencies`.
@@ -32,7 +33,9 @@ one lazy chunk.
 
 ## The boundary
 
-`test/boundary.test.ts` fails when `apps/cli/src` imports a plugin's runtime code that `allow.json` does not review. An
+`test/boundary.test.ts` fails when `apps/cli/src` imports a plugin's runtime code that `allow.json` does not review, and
+when `packages/runtime/src` grows a static plugin import outside `allow.json`'s `runtimeStatic` list — the edges a boot
+pays for before any plugin loads. An
 entry names the file, the specifier (`@maocode/mcp/render`), and the reason it stays; omitting the specifier reviews every
 specifier of that file, which is how the generated command loader table is covered. An entry matching nothing fails too,
 so a moved import does not leave a stale decision behind.

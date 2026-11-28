@@ -28,8 +28,9 @@ export type ImportKind = 'type-only' | 'contract' | 'runtime' | 'test-kit' | 'bu
 
 /**
  * The subpaths that carry no plugin implementation, and that anything may import statically: an operation's Schema, the
- * settings registry, the exposure lists. A plugin's root entry and every other subpath (`cli/*`, `seal`, `platform`,
- * `render`, …) are its runtime code.
+ * settings registry, the exposure lists, and `config` — the settings Schema a boot decodes, with the services and errors a
+ * composition root wires from it. A plugin's root entry and every other subpath (`cli/*`, `seal`, `platform`, `render`, …)
+ * are its runtime code.
  */
 const contractSubpaths: ReadonlySet<string> = new Set([
   'contracts',
@@ -42,6 +43,7 @@ const contractSubpaths: ReadonlySet<string> = new Set([
   'manifest',
   'cli-settings',
   'settings-contracts',
+  'config',
 ])
 
 /** The subpaths that list built-in registry entries: data and lazy loaders, not an implementation anything imports. */
@@ -94,10 +96,12 @@ const AllowedRuntimeImport = Schema.Struct({
 })
 type AllowedRuntimeImport = typeof AllowedRuntimeImport.Type
 
-/** `allow.json`: the distribution manifest the boundary answers to, and the runtime imports reviewed so far. */
+/** `allow.json`: the distribution manifest the boundary answers to, the runtime imports reviewed so far, and the ones that stay module edges. */
 export const RuntimeAllowlist = Schema.Struct({
   manifest: Schema.String,
   imports: Schema.Array(AllowedRuntimeImport),
+  /** The plugin imports the core cannot defer: its boot composes the root services as a Layer before any plugin loads. */
+  runtimeStatic: Schema.Array(AllowedRuntimeImport),
 })
 export type RuntimeAllowlist = typeof RuntimeAllowlist.Type
 

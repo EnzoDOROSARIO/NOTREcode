@@ -163,6 +163,31 @@ describe('composition boundary', () => {
     30_000,
   )
 
+  // reason: parses the runtime's 99 sources once more, for the imports a boot cannot defer
+  it.effect(
+    'the core keeps only the plugin imports its own layer composition needs, and reviews each of them',
+    () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path
+        const root = path.resolve(yield* path.fromFileUrl(new URL('../../../', import.meta.url)))
+        const allow = yield* CompositionWorkspace.allowlist(root)
+        const context = yield* CompositionWorkspace.context(root)
+        const files = yield* CompositionWorkspace.runtimeSources(root)
+        // A static import is a module edge the importer evaluates: only the boot's own Layer composition may keep one.
+        const statics = files
+          .flatMap(file => CompositionImports.classified({ file, context }))
+          .filter(entry => entry.kind === 'runtime' && !entry.dynamic)
+          .map(entry => `${entry.from} ${entry.specifier}`)
+        assert.deepStrictEqual(
+          statics,
+          allow.runtimeStatic.map(entry => `${entry.file} ${entry.specifier}`),
+          'defer the import with loadPlugin(...), move the module to a contract subpath, or review it in tooling/composition/allow.json with its reason',
+        )
+        assert.isBelow(statics.length, 20, 'a boot that statically imports every plugin is the problem, not a reviewed exception')
+      }).pipe(Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
   // reason: parses the runtime's 99 sources and imports the generated loader table once
   it.effect(
     'the core names a plugin package through the generated loader table, never with its own specifier',

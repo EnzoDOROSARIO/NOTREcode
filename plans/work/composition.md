@@ -62,7 +62,7 @@ The five kinds are the ones chunk 1 asked for, and the rules live in `tooling/co
 1. `type-only`: the clause binds nothing at runtime (`import type`, or every named specifier written `type`).
 2. `contract`: a published contract surface — a `packages/*` library's API, or a plugin subpath in `contractSubpaths`
    (`contracts`, `settings`, `schemas`, `options`, `exposure(s)`, `vocabulary`, `manifest`, `cli-settings`,
-   `settings-contracts`).
+   `settings-contracts`, `config`).
 3. `built-in registry`: a `/builtin` or `/builtins` subpath: registry entries, not an implementation.
 4. `runtime`: a plugin's implementation — its root entry or any subpath outside that list.
 5. `test-kit`: a package `apps/cli` declares in `devDependencies`.
@@ -72,15 +72,17 @@ The five kinds are the ones chunk 1 asked for, and the rules live in `tooling/co
 1. `apps/cli/src`: 299 `@maocode` specifiers, 52 packages, 123 files — 32 type-only, 184 contract, 4 built-in registry,
    79 runtime code, 0 test kit. The type-only and contract imports are what a composition host is supposed to write; the
    79 runtime imports are the gap, and 60 of them are one generated table.
-2. `packages/runtime/src`: 265 specifiers, 83 packages, 99 files — 13 type-only, 139 contract, 113 runtime code, 0 test
-   kit. Of those 113, **94 are already dynamic loads** (`await import('@maocode/<plugin>')` inside a built-in entry's
-   `load`): the plugin is loaded by package name, only when the entry is enabled. 19 are static module edges.
-3. The shipped bundle is not the import list: 387 chunks, 1 873 modules, 8.8 MiB, of which 872 modules from 90 `plugins/*`
-   packages and 212 from 14 `packages/*` libraries. The release ships essentially every plugin, but lazily.
+2. `packages/runtime/src`: 261 specifiers, 83 packages, 100 files — 13 type-only, 148 contract, 100 runtime code, 0 test
+   kit. Of those 100, **90 are dynamic loads**: 70 rows of the generated loader table, 20 subpath loads. The 10 that stay
+   static are the boot's own Layer composition, each reviewed.
+3. The shipped bundle is not the import list: 437 chunks, 1 875 modules, 8.8 MiB after chunk 4's loader table (387 and
+   1 873 before it: the table costs 50 chunk files and 0.5% of the bytes, and the entry chunk is byte-identical), of which
+   873 modules come from 90 `plugins/*` packages and 213 from 14 `packages/*` libraries.
 4. The entry chunk a bare `mao` evaluates is 3 modules, 1.1 KiB (`main.ts`, `version.ts`, `host/process-name`), and the
    boot after it is 125 ms for `mao --help` on the built Node bundle. The composition problem is therefore not the core's
    size: it is that `apps/cli` names 52 packages in `package.json` and `packages/runtime` 82, while the binary ships 90
-   plugin ownership units — and that 38 imports still make a plugin's code a module edge rather than a loader row.
+   plugin ownership units — and that 29 imports still make a plugin's code a module edge rather than a loader row
+   (19 in the CLI, 10 in the core).
 
 ### By package
 
@@ -146,42 +148,42 @@ The generated table below is `node tooling/composition/inventory.ts --markdown`,
 `apps/cli/src`: 79 imports of a plugin's runtime code from 18 files, 79 reviewed in `tooling/composition/allow.json`.
 19 of them are static module edges; the other 60 are rows of the generated per-command loader table.
 
-`packages/runtime/src`: 113 imports of a plugin's runtime code, 19 static module edges and 94 dynamic loads. The dynamic
-ones are the built-in entries' own `await import('@maocode/<plugin>')`, which is the shape chunk 2 asked for; the static
-edges are what chunk 4 removes (or reclassifies: a `config` subpath is a settings Schema, which is a contract surface).
+`packages/runtime/src`: 100 imports of a plugin's runtime code, 10 static module edges and 90 dynamic loads. The 70
+package roots are rows of the generated loader table (above); the 20 subpath loads (`/exposures`, `/notification`, …) are
+written where they are used. The 10 static edges are the boot's own Layer composition plus three helpers, each reviewed
+in `tooling/composition/allow.json` under `runtimeStatic`, with the reason it stays and what would remove it:
 
-  packages/runtime/src/builtins.ts:48 @maocode/relay/config
-  packages/runtime/src/carrier-iroh-builtin.ts:1 @maocode/carrier-iroh/config
-  packages/runtime/src/carrier-lan-builtin.ts:1 @maocode/carrier-lan/config
-  packages/runtime/src/config-store-sqlite.ts:1 @maocode/storage-sqlite
-  packages/runtime/src/config.ts:8 @maocode/federation/redaction
-  packages/runtime/src/decide-builtin.ts:1 @maocode/decide/config
-  packages/runtime/src/doctor-plugin.ts:3 @maocode/observability/health
-  packages/runtime/src/members-builtin.ts:2 @maocode/members/config
-  packages/runtime/src/profiles.ts:1 @maocode/events-bus
-  packages/runtime/src/profiles.ts:3 @maocode/observability/decisions-sql
-  packages/runtime/src/profiles.ts:4 @maocode/observability/health
-  packages/runtime/src/profiles.ts:5 @maocode/observability/usage-store-sql
-  packages/runtime/src/profiles.ts:6 @maocode/relay/carrier
-  packages/runtime/src/profiles.ts:7 @maocode/relay/config
-  packages/runtime/src/profiles.ts:8 @maocode/relay/config
-  packages/runtime/src/profiles.ts:11 @maocode/storage-sqlite/platform
-  packages/runtime/src/relay-builtin.ts:1 @maocode/relay/config
-  packages/runtime/src/share-links-mount.ts:2 @maocode/share-links/page
-  packages/runtime/src/web-tools-builtin.ts:2 @maocode/web-tools/config
+    packages/runtime/src/config-store-sqlite.ts @maocode/storage-sqlite
+    packages/runtime/src/config.ts @maocode/federation/redaction
+    packages/runtime/src/doctor-plugin.ts @maocode/observability/health
+    packages/runtime/src/profiles.ts @maocode/events-bus
+    packages/runtime/src/profiles.ts @maocode/observability/decisions-sql
+    packages/runtime/src/profiles.ts @maocode/observability/health
+    packages/runtime/src/profiles.ts @maocode/observability/usage-store-sql
+    packages/runtime/src/profiles.ts @maocode/relay/carrier
+    packages/runtime/src/profiles.ts @maocode/storage-sqlite/platform
+    packages/runtime/src/share-links-mount.ts @maocode/share-links/page
+
+The eight `*/config` edges between them are gone: a settings Schema is a contract surface, so `config` joins the
+contract subpaths. `apps/cli/src` is unchanged at 79 reviewed imports (19 static, 60 generated rows); its remaining 19 are
+pure formatters a plugin publishes (`mcp/render`, `/kebab`, `/schema-fields`, `/cli-naming`, `inbox/lines`,
+`observability/usage-lines`, `memory/redaction`) plus `drop/seal`, `runs/scope`, `agent-loop/context|modes`,
+`plugin-manager` and `storage-sqlite/platform`. Moving the formatters into a `packages/*` library is what would take the
+CLI to zero; that move is a follow-up, not a one-line import change.
+
 ### Import graph (rolldown build of apps/cli/src/main.ts)
 
 | scope | chunks | modules | bytes |
 | --- | ---: | ---: | ---: |
 | entry chunk | 1 | 3 | 1.1 KiB |
 | entry + static imports | 1 | 3 | 1.1 KiB |
-| release | 387 | 1873 | 8.8 MiB |
+| release | 437 | 1875 | 8.8 MiB |
 ### Where the release graph comes from
 
 | owner | packages | modules | rendered bytes |
 | --- | ---: | ---: | ---: |
-| plugins/* | 90 | 872 | 5.4 MiB |
-| packages/* | 14 | 212 | 811.5 KiB |
+| plugins/* | 90 | 873 | 5.5 MiB |
+| packages/* | 14 | 213 | 816.0 KiB |
 | node_modules | 1 | 611 | 11.0 MiB |
 | apps/cli | 1 | 119 | 1.3 MiB |
 | apps/tui | 1 | 59 | 326.3 KiB |
@@ -274,7 +276,10 @@ behaviour is identical.
 
 ### Gate
 
-`tooling/composition/test/boundary.test.ts` (5 tests) is the guard: the real tree, the classification fixtures, and the
-distribution the allowlist names (its default profile against the registry, its package list against the workspace). `packages/runtime/test/builtins.test.ts` (10 tests) pins the enabled-by-default id list the registry resolves; main
-already carries `tui` (`582fc4b0`) and `starters` in it, so the list needed no change once the distribution listed both.
-The drift check makes the pair self-enforcing: a built-in declared without its distribution entry throws at import.
+`tooling/composition/test/boundary.test.ts` (7 tests) is the guard: the classification fixtures; the real tree (no CLI import
+of a plugin's runtime code without a review, no stale review); the distribution the allowlist names (its default profile
+against the registry, its package list against the workspace); the generated loader table (no source writes a plugin's
+package root, every row is a shipped package); and the core's static edges (exactly the reviewed `runtimeStatic` list).
+`packages/runtime/test/builtins.test.ts` (10 tests) pins the enabled-by-default id list the registry resolves; main already
+carries `tui` (`582fc4b0`) and `starters`, so the list needed no change once the distribution listed both. The drift check
+makes the pair self-enforcing: a built-in declared without its distribution entry throws at import.
