@@ -288,6 +288,8 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "trust.grant",
   "trust.revoke",
   "trust.status",
+  "tui.call",
+  "tui.tools",
   "turns.summary",
   "turns.timing",
   "ui.contributions",
@@ -515,6 +517,7 @@ export type Config = { readonly path: string; readonly keys: ReadonlyArray<strin
 export type DirectoriesItem = { readonly name: string; readonly directory: string; readonly exists: boolean }
 export type Loads = { readonly config: Config | null; readonly files: ReadonlyArray<string>; readonly large: ReadonlyArray<string>; readonly plugins: ReadonlyArray<string>; readonly directories: ReadonlyArray<DirectoriesItem>; readonly hooks: ReadonlyArray<string> }
 export type TrustGrantOutput = { readonly project: string; readonly status: "trusted" | "untrusted" | "changed"; readonly source: "store" | "default" | "environment" | "nothing-to-load" | "none"; readonly fingerprint: string; readonly trustedFingerprint: string | null; readonly reaskOnChange: boolean; readonly loads: Loads; readonly hint: string | null }
+export type Terminal = { readonly pairing: string; readonly participant: string }
 export type TurnsSummaryInput = { readonly threadId: string; readonly runId?: string; readonly limit?: number }
 export type Builtin = { readonly _tag: "Builtin"; readonly id: string }
 export type Module = { readonly _tag: "Module"; readonly path: string }
@@ -811,6 +814,8 @@ export interface ExposedOperations {
   readonly "trust.grant": { readonly kind: "mutation"; readonly input: { readonly project?: string; readonly confirm: boolean }; readonly output: TrustGrantOutput }
   readonly "trust.revoke": { readonly kind: "mutation"; readonly input: { readonly project?: string; readonly confirm: true }; readonly output: TrustGrantOutput }
   readonly "trust.status": { readonly kind: "query"; readonly input: { readonly project?: string }; readonly output: TrustGrantOutput }
+  readonly "tui.call": { readonly kind: "mutation"; readonly input: { readonly pairing: string; readonly action: string; readonly input?: { readonly [key: string]: unknown } }; readonly output: { readonly terminal: Terminal; readonly action: string; readonly text: string; readonly structuredContent?: unknown } }
+  readonly "tui.tools": { readonly kind: "query"; readonly input: { readonly pairing: string }; readonly output: { readonly terminal: Terminal; readonly tools: ReadonlyArray<{ readonly name: string; readonly title: string; readonly description: string; readonly readOnly: boolean; readonly consequential: boolean; readonly inputSchema?: unknown }> } }
   readonly "turns.summary": { readonly kind: "query"; readonly input: TurnsSummaryInput; readonly output: { readonly turns: ReadonlyArray<{ readonly runId: string; readonly threadId: string; readonly state: string; readonly startedAt: number | "Infinity" | "-Infinity" | "NaN"; readonly durationMs: number | null; readonly line: string; readonly source: "model" | "counts"; readonly counts: { readonly commands: number; readonly failedCommands: number; readonly edited: ReadonlyArray<string>; readonly read: ReadonlyArray<string>; readonly searches: number; readonly otherCalls: number; readonly failedCalls: number } }> } }
   readonly "turns.timing": { readonly kind: "query"; readonly input: TurnsSummaryInput; readonly output: { readonly calls: ReadonlyArray<{ readonly callId: string; readonly runId: string; readonly tool: string; readonly step: number; readonly startedAt: number | "Infinity" | "-Infinity" | "NaN" | null; readonly endedAt: number | "Infinity" | "-Infinity" | "NaN" | null; readonly durationMs: number | null; readonly isError: boolean | null }> } }
   readonly "ui.contributions": { readonly kind: "query"; readonly input: { readonly slot?: string }; readonly output: ReadonlyArray<{ readonly _tag: "PanelKind"; readonly plugin: string; readonly id: string; readonly title: string; readonly icon?: string; readonly multiple?: boolean; readonly source: Builtin | Module | Island | Frame } | { readonly _tag: "SlotItem"; readonly plugin: string; readonly slot: string; readonly id: string; readonly title?: string; readonly icon?: string; readonly before?: ReadonlyArray<string>; readonly after?: ReadonlyArray<string>; readonly rank?: number | "Infinity" | "-Infinity" | "NaN"; readonly source: Builtin | Module | Island | Frame }> }

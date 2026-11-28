@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { localConnection } from '@maocode/sdk'
-import { tuiPairOp } from '@maocode/tui-mcp/contracts'
+import { tuiCallOp, tuiPairOp, tuiToolsOp } from '@maocode/tui-mcp/contracts'
 import { Effect, FileSystem, Path } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
@@ -79,6 +79,58 @@ describe('the terminal pairing', () => {
         }).pipe(Effect.scoped),
       // The plugin host watches a directory and loads a real module, and the runtime boots once: the wait is on the
       // generation and the frame, never on a sleep.
+      30_000,
+    )
+  })
+})
+
+describe('an agent driving the paired terminal', () => {
+  it.layer(NodeServices.layer)(it => {
+    it.effect(
+      'lists the terminal’s actions, reads the frame, opens a screen for real, and refuses what a person decides',
+      () =>
+        Effect.gen(function* () {
+          const home = yield* scratchHome({})
+          const connection = localConnection({ home, project: null, pluginLoad: 'off', capabilities: [] })
+          yield* Effect.addFinalizer(() => connection.close)
+
+          const term = yield* makeTestTerminal({ columns: 100, rows: 30 })
+          const frames = yield* makeFrames
+          yield* runTui({ connection, color: 'none', onFrame: frames.onFrame }).pipe(Effect.provideService(Terminal.Terminal, term.terminal), Effect.forkScoped)
+
+          const paired = yield* frames.until(seen => seen.model.connection === 'ready' && seen.model.pairing !== null)
+          const lease = paired.model.pairing
+          if (lease === null) return yield* Effect.die('the terminal paired no lease')
+
+          const listed = yield* connection.invoke(tuiToolsOp, { pairing: lease.id })
+          assert.deepStrictEqual(
+            listed.tools.map(tool => tool.name),
+            ['tui.screen.open', 'tui.thread.select', 'tui.frame.read', 'tui.composer.type', 'tui.palette.run'],
+          )
+          assert.isTrue(listed.tools.every(tool => typeof tool.inputSchema === 'object'))
+
+          // The frame is what the person sees, id and all: reading it is the read-only action.
+          const read = yield* connection.invoke(tuiCallOp, { pairing: lease.id, action: 'tui.frame.read', input: {} })
+          assert.include(read.text, 'local', 'the status line names the connection')
+          assert.include(read.text, lease.id.slice(0, 8), 'and the lease a caller has to name')
+
+          // A real change: the screen opens in the running terminal, and the frame the agent gets is the one it drew.
+          const opened = yield* connection.invoke(tuiCallOp, { pairing: lease.id, action: 'tui.screen.open', input: { screen: 'health' } })
+          assert.include(opened.text, 'Health')
+          const drawn = yield* frames.until(seen => seen.model.overlay._tag === 'Screen' && seen.model.overlay.id === 'health')
+          assert.strictEqual(drawn.model.overlay._tag, 'Screen')
+
+          const composed = yield* connection.invoke(tuiCallOp, { pairing: lease.id, action: 'tui.composer.type', input: { text: 'summarize the diff' } })
+          assert.include(composed.text, 'summarize the diff')
+          const typed = yield* frames.until(seen => seen.model.composer.text === 'summarize the diff')
+          assert.isNull(typed.model.run, 'typing never sends')
+
+          // A person decides: the channel refuses the row, and the terminal's own registry refuses it too.
+          const decided = yield* Effect.flip(connection.invoke(tuiCallOp, { pairing: lease.id, action: 'tui.palette.run', input: { action: 'approve' } }))
+          assert.include(decided.message, 'approve decides')
+          const unknown = yield* Effect.flip(connection.invoke(tuiCallOp, { pairing: lease.id, action: 'tui.screen.open', input: { screen: 'nope' } }))
+          assert.include(unknown.message, 'unknown screen nope')
+        }).pipe(Effect.scoped),
       30_000,
     )
   })

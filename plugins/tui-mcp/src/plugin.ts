@@ -1,13 +1,46 @@
-import { contribute, definePlugin } from '@maocode/kernel'
+import { contribute, definePlugin, whenLoaded } from '@maocode/kernel'
+import { exposeTools } from '@maocode/mcp/contracts'
 import { Effect, Schema } from 'effect'
 import { makeTuiChannel } from './channel.ts'
-import { operations, TuiMcpOptions, TuiUnavailable, tuiPairOp } from './contracts.ts'
+import { operations, TuiMcpOptions, TuiUnavailable, tuiCallOp, tuiPairOp, tuiToolsOp } from './contracts.ts'
 
 /**
- * The server half of the terminal channel: the lease a running `mao tui` opens on its own authenticated connection. The
- * terminal half — the action registry, the poll loop and the frame it answers with — lives in `apps/tui`, so this plugin
- * costs a call it never gets when no terminal is open.
+ * The server half of the terminal channel: the lease a running `mao tui` opens on its own authenticated connection, the
+ * actions it lists and the call that runs one. The terminal half — the action registry, the poll loop and the frame it
+ * answers with — lives in `apps/tui`, so this plugin costs a call it never gets when no terminal is open.
+ *
+ * One declaration per verb serves every channel: the agent tool, the MCP tool, the generated `mao tui` command and the
+ * palette action all read these entries, so a terminal is as reachable from a CLI as from an agent.
  */
+const exposures = exposeTools({
+  name: 'tui',
+  entries: [
+    {
+      _tag: 'Tool',
+      operation: tuiToolsOp.id,
+      title: 'The actions a paired terminal offers',
+      cli: { capabilities: [] },
+      render: {
+        _tag: 'Table',
+        rows: 'tools',
+        columns: [
+          { label: 'ACTION', value: '{name}' },
+          { label: 'WHAT', value: '{description|default:(no description)}' },
+        ],
+        empty: 'the terminal offers no action',
+        after: ['{terminal.participant} · pairing {terminal.pairing}'],
+      },
+    },
+    {
+      _tag: 'Tool',
+      operation: tuiCallOp.id,
+      title: 'Run one action of a paired terminal',
+      cli: { positional: ['action'], capabilities: [] },
+      render: { _tag: 'Text', lines: ['{text}'] },
+    },
+  ],
+})
+
 export const makeTuiMcpPlugin = (options: TuiMcpOptions = {}) =>
   definePlugin({
     id: 'tui',
@@ -18,6 +51,9 @@ export const makeTuiMcpPlugin = (options: TuiMcpOptions = {}) =>
       const channel = makeTuiChannel()
       const pairing = settings.pairing ?? true
       return [
+        whenLoaded(exposures),
+        contribute(tuiToolsOp).impl({ name: 'pairing', run: channel.tools }),
+        contribute(tuiCallOp).impl({ name: 'pairing', run: channel.call }),
         contribute(tuiPairOp).impl({
           name: 'pairing',
           run: input =>
@@ -26,7 +62,7 @@ export const makeTuiMcpPlugin = (options: TuiMcpOptions = {}) =>
               : Effect.fail(
                   new TuiUnavailable({
                     message: 'Pairing a terminal is off for this installation.',
-                    hint: 'Turn it on with `mao config set plugins.builtin.tui.config.pairing true`.',
+                    hint: 'Turn it on with `mao config set tui.pairing true`.',
                   }),
                 ),
         }),

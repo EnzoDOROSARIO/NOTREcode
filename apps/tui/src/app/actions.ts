@@ -46,7 +46,7 @@ interface TuiReadAction extends TuiActionFields {
   readonly read: (frame: Frame) => string
 }
 
-type TuiAction = TuiDispatchAction | TuiReadAction
+export type TuiAction = TuiDispatchAction | TuiReadAction
 
 /** The palette rows a person answers with: deciding a parked call, or ending the session. */
 const humanOnly: ReadonlySet<string> = new Set(['approve', 'reject', 'steer-now', 'interrupt', 'quit', 'pairing'])

@@ -399,12 +399,15 @@ const editComposer = (model: Model, composer: Field): Next => {
   return read === undefined ? stay(next) : run(next, read)
 }
 
+/** What a palette row prefills for one required field: a number, a switch, a string, an empty list or an empty object. */
+type SkeletonValue = string | number | boolean | ReadonlyArray<never> | Record<string, never>
+
 /**
  * The operation's input as JSON to edit, prefilled from its schema with the fields the CLI flags and the web form come
  * from (`@maocode/mcp/schema-fields`): each required field with an empty value of its type, the destructive opt-in set.
  */
 const inputSkeleton = (tool: ToolDescriptor, thread: string | null) => {
-  const empty = (field: FieldSpec): unknown =>
+  const empty = (field: FieldSpec): SkeletonValue =>
     field.confirm
       ? true
       : field.repeated
@@ -418,7 +421,7 @@ const inputSkeleton = (tool: ToolDescriptor, thread: string | null) => {
               : ''
   const skeleton = fieldsOf(tool.inputSchema)
     .filter(field => field.required && field.key.length === 1)
-    .reduce<Record<string, unknown>>(
+    .reduce<Record<string, SkeletonValue>>(
       (input, field) => ({ ...input, [field.key[0] ?? '']: field.key[0] === 'threadId' && thread !== null ? thread : empty(field) }),
       {},
     )

@@ -251,6 +251,8 @@ export const adminOperations: ReadonlyArray<string> = [
   'page.call',
   // A terminal pairing reads a person’s screen and drives their composer: never a default, @ui or guest credential.
   'tui.pair',
+  'tui.tools',
+  'tui.call',
   'plugins.revert',
   // Forgetting the versions that were rejected rewrites the plugin history the next boot reads.
   'plugins.forget',

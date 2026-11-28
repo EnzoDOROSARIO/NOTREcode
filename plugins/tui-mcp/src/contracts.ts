@@ -4,14 +4,33 @@ import { Schema } from 'effect'
 /**
  * The terminal channel: a running `mao tui` pairs itself over its own authenticated connection, and the calls that
  * follow reach the terminal's own actions — the ones `apps/tui/src/app/actions.ts` declares for the palette, the keys
- * and now an agent alike. `@maocode/webmcp` does the same for a web page. Schema-only, so the terminal and a client read
- * it without loading the plugin.
+ * and now an agent alike. `@maocode/webmcp` does the same for a web page. Schema-only, so the terminal, the CLI and an
+ * agent read it without loading the plugin.
  */
 
 const Identifier = Schema.String.check(Schema.isPattern(/^[a-f0-9-]{36}$/u))
 
-/** The exact pairing id shown in the terminal's status line; never a title, a pid, a tty or a port. */
-const PairingId = Identifier.annotate({ description: 'Exact pairing id shown in the terminal’s status line. Pair the terminal first.' })
+/**
+ * The pairing id shown in the terminal's status line, or the eight characters it shows; never a title, a pid, a tty or a
+ * port. A prefix resolves only while exactly one live lease carries it, so two terminals cannot answer for each other.
+ */
+const PairingId = Schema.String.check(Schema.isPattern(/^[a-f0-9-]{8,36}$/u)).annotate({
+  description: 'The pairing id in the terminal’s status line, or its first 8 characters. Pair the terminal first.',
+})
+
+/** One action a paired terminal listed, as it declared itself. */
+export const TuiActionTool = Schema.Struct({
+  name: Schema.String,
+  title: Schema.String,
+  description: Schema.String,
+  readOnly: Schema.Boolean,
+  consequential: Schema.Boolean,
+  inputSchema: Schema.optionalKey(Schema.Json),
+})
+export type TuiActionTool = typeof TuiActionTool.Type
+
+/** The terminal a call went through: its participant and the lease it answered on. */
+const TuiTarget = Schema.Struct({ pairing: Schema.String, participant: Schema.String })
 
 /** Why the terminal channel could not reach a terminal or one of its actions; `hint` says what to change. */
 export class TuiUnavailable extends Schema.TaggedError<TuiUnavailable>()('TuiUnavailable', {
@@ -19,26 +38,77 @@ export class TuiUnavailable extends Schema.TaggedError<TuiUnavailable>()('TuiUna
   hint: Schema.String,
 }) {}
 
+const Dispatch = Schema.Union([
+  Schema.TaggedStruct('List', {}),
+  Schema.TaggedStruct('Call', { action: Schema.String, input: Schema.Json }),
+  Schema.TaggedStruct('Check', {}),
+])
+export type TuiDispatch = typeof Dispatch.Type
+
+const Answer = Schema.Union([
+  Schema.TaggedStruct('Listed', { tools: Schema.Array(TuiActionTool).check(Schema.isMaxLength(64)) }),
+  Schema.TaggedStruct('Called', { text: Schema.String, structuredContent: Schema.optionalKey(Schema.Json) }),
+  Schema.TaggedStruct('Checked', {}),
+  Schema.TaggedStruct('Refused', { message: Schema.String }),
+])
+export type TuiAnswer = typeof Answer.Type
+
 /**
- * The private control plane of one `mao tui`: it opens a lease on the connection that runs it, keeps it for five
- * minutes, and the terminal revokes it on exit. Only that exact connection can close its own lease, and a lease ends
- * with the connection, the revocation, the expiry or a new plugin generation. Never contributed to the tool or CLI
+ * The private control plane of one `mao tui`: it opens a lease on the connection that runs it, polls that lease for what
+ * an agent asked, claims one request at a time and answers it. Only that exact connection may do any of it, and the lease
+ * ends with the connection, a revocation, the expiry or a new plugin generation. Never contributed to the tool or CLI
  * catalog: pairing is how a terminal becomes reachable, not a command a person runs.
  */
 export const tuiPairOp = defineOperation({
   id: 'tui.pair',
   kind: 'mutation',
   description:
-    'Manages a short-lived pairing with a running terminal on the authenticated connection. Only that exact connection can open or revoke its pairing, and only a person’s own terminal pairs.',
-  input: Schema.Union([Schema.TaggedStruct('Open', {}), Schema.TaggedStruct('Close', { pairing: PairingId })]),
+    'Manages a short-lived pairing with a running terminal on the authenticated connection. Only that exact connection can open, poll, claim, finish or revoke its pairing, and only a person’s own terminal pairs.',
+  input: Schema.Union([
+    Schema.TaggedStruct('Open', {}),
+    Schema.TaggedStruct('Close', { pairing: PairingId }),
+    Schema.TaggedStruct('Poll', { pairing: PairingId }),
+    Schema.TaggedStruct('Claim', { pairing: PairingId, ticket: Identifier }),
+    Schema.TaggedStruct('Finish', { pairing: PairingId, ticket: Identifier, answer: Answer }),
+  ]),
   output: Schema.Union([
     Schema.TaggedStruct('Opened', { pairing: PairingId, expiresAt: Schema.Number, participant: Schema.String }),
+    Schema.TaggedStruct('Offered', { ticket: Identifier }),
+    Schema.TaggedStruct('Claimed', { dispatch: Dispatch }),
+    Schema.TaggedStruct('Idle', {}),
     Schema.TaggedStruct('Done', {}),
   ]),
   error: TuiUnavailable,
 })
 
-export type TuiPairOp = typeof tuiPairOp
+export const tuiToolsOp = defineOperation({
+  id: 'tui.tools',
+  kind: 'query',
+  description:
+    'The actions a running terminal offers a paired agent: open a screen, select a thread, read the visible frame, type into the composer, run a palette row. Requires the exact id shown in the paired terminal’s status line, on a session with the same principal and grant. Read-only.',
+  input: Schema.Struct({ pairing: PairingId }),
+  output: Schema.Struct({ terminal: TuiTarget, tools: Schema.Array(TuiActionTool).check(Schema.isMaxLength(64)) }),
+  error: TuiUnavailable,
+})
+
+export const tuiCallOp = defineOperation({
+  id: 'tui.call',
+  kind: 'mutation',
+  description:
+    'Runs one action of a paired terminal: `tui.screen.open`, `tui.thread.select`, `tui.frame.read`, `tui.composer.type` or `tui.palette.run` (`tui.tools` lists them with their input Schema). It runs exactly as the person’s own key would, and a decision — approve, reject, the send, the interrupt, quitting — is refused: a person answers those. Runs only when the user asked.',
+  input: Schema.Struct({
+    pairing: PairingId,
+    action: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(128)).annotate({ description: 'The action name, as `tui.tools` lists it.' }),
+    input: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json).annotate({ description: 'The action input as a JSON object; `{}` when omitted.' })),
+  }),
+  output: Schema.Struct({
+    terminal: TuiTarget,
+    action: Schema.String,
+    text: Schema.String,
+    structuredContent: Schema.optionalKey(Schema.Json),
+  }),
+  error: TuiUnavailable,
+})
 
 /** `plugins.builtin.tui.config`: the switch a person flips to keep this installation's terminals unpaired. */
 export const TuiMcpOptions = Schema.Struct({
@@ -50,4 +120,8 @@ export const TuiMcpOptions = Schema.Struct({
 })
 export type TuiMcpOptions = typeof TuiMcpOptions.Type
 
-export const operations = [tuiPairOp] as const
+export type TuiPairOp = typeof tuiPairOp
+export type TuiToolsOp = typeof tuiToolsOp
+export type TuiCallOp = typeof tuiCallOp
+
+export const operations = [tuiPairOp, tuiToolsOp, tuiCallOp] as const

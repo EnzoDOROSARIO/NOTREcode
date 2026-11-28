@@ -1,5 +1,5 @@
 import type { Connection } from '@maocode/sdk/client'
-import { Effect, Fiber, Queue, Stream } from 'effect'
+import { Deferred, Effect, Fiber, Queue, type Schema, Stream } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import type * as Commands from './app/commands.ts'
 import { Layout } from './app/layout.ts'
@@ -7,9 +7,12 @@ import { step } from './app/loop.ts'
 import { type Model, type Msg, TuiModel } from './app/model.ts'
 import { MODEL_VERSION } from './app/model-version.ts'
 import { type Copy, Selection } from './app/selection.ts'
+import { type TuiAction, TuiActions } from './app/actions.ts'
 import { monoTheme, themeFor, type Theme } from './app/theme.ts'
 import type { Next } from './app/update.ts'
+import { type ActionOutcome, pairingLoop } from './pairing.ts'
 import { type Frame, type Hit, view } from './app/view.ts'
+import { Canvas } from './render/screen.ts'
 import { attemptSwap, type HotCandidate, type Running, reasonOf } from './hot/swap.ts'
 import { makeInputDecoder } from './input/keys.ts'
 import { makeRawDecoder } from './input/raw.ts'
@@ -57,7 +60,18 @@ export interface TuiOptions {
 }
 
 /** What wakes the loop: a message the app answers, or a code candidate waiting to be validated and swapped in. */
-type Signal = { readonly _tag: 'Message'; readonly msg: Msg } | { readonly _tag: 'Hot'; readonly candidate: HotCandidate }
+/** One action a paired agent asked for, answered once the loop applied it to the model it holds. */
+interface ActionRequest {
+  readonly action: TuiAction
+  readonly input: Schema.Json
+  readonly reply: Deferred.Deferred<ActionOutcome>
+}
+
+type Signal =
+  | { readonly _tag: 'Message'; readonly msg: Msg }
+  | { readonly _tag: 'Hot'; readonly candidate: HotCandidate }
+  /** An action a paired agent asked for: it wakes the loop the way a key does, because it runs the same update. */
+  | { readonly _tag: 'Action'; readonly request: ActionRequest }
 
 /**
  * The full-screen TUI: an Elm-style loop over `effect/Terminal`. Input, resizes, kernel answers and subscription events
@@ -267,10 +281,59 @@ export const runTui = (options: TuiOptions): Effect.Effect<void, never, Terminal
       const hotSignal: Effect.Effect<Signal> =
         hotCandidates === undefined ? Effect.never : Queue.take(hotCandidates).pipe(Effect.map(candidate => ({ _tag: 'Hot' as const, candidate })))
 
+      const requests = yield* Queue.bounded<ActionRequest>(4)
+      /**
+       * The action a request names, applied exactly as the person's own key would be: the registry decides the Messages,
+       * the loop's own `applyMessage` runs them, and the answer is the frame it drew afterwards.
+       */
+      const answerRequest = (request: ActionRequest) =>
+        Effect.gen(function* () {
+          const action = request.action
+          if (action.kind === 'read') {
+            yield* Deferred.succeed(request.reply, { text: action.read(serving.view(model, theme)) })
+            return
+          }
+          const messages = action.messages(request.input, model)
+          if (typeof messages === 'string') {
+            yield* Deferred.succeed(request.reply, { reason: messages })
+            return
+          }
+          yield* Effect.forEach(messages, applyMessage, { discard: true })
+          const drawn = yield* render()
+          yield* Deferred.succeed(request.reply, { text: Canvas.toPlainText(drawn.frame.screen) })
+        })
+
+      /**
+       * Asks the loop to run one action and waits for what it shows: the pairing fiber owns the connection, never the
+       * model, so the sequencing stays the loop's own.
+       */
+      const ask = (request: { readonly action: TuiAction; readonly input: Schema.Json }) =>
+        Effect.gen(function* () {
+          const reply = yield* Deferred.make<ActionOutcome>()
+          yield* Queue.offer(requests, { action: request.action, input: request.input, reply })
+          return yield* Deferred.await(reply)
+        })
+
+      /** One poll fiber per live lease: a new lease (a generation, a re-pair) replaces the one before it. */
+      let paired: { readonly pairing: string; readonly fiber: Fiber.Fiber<void> } | undefined
+      const reconcilePairing = () =>
+        Effect.gen(function* () {
+          const pairing = model.pairing?.id
+          if (pairing === paired?.pairing) return
+          if (paired !== undefined) yield* Fiber.interrupt(paired.fiber)
+          paired = undefined
+          if (pairing === undefined) return
+          const fiber = yield* Effect.forkScoped(pairingLoop({ connection, pairing, ask, describe: () => TuiActions.describe() }))
+          paired = { pairing, fiber }
+        })
+
       yield* Effect.forkScoped(runCommand(connection, { _tag: 'Connect' }, emit))
 
       while (!model.quit) {
-        const signal = yield* Effect.raceFirst(Queue.take(inbox).pipe(Effect.map(msg => ({ _tag: 'Message' as const, msg }))), hotSignal)
+        const signal = yield* Effect.raceFirst(
+          Effect.raceFirst(Queue.take(inbox).pipe(Effect.map(msg => ({ _tag: 'Message' as const, msg }))), hotSignal),
+          Queue.take(requests).pipe(Effect.map(request => ({ _tag: 'Action' as const, request }))),
+        )
         // A swap happens between batches only: the code serving the batch finishes it before the new code reads the
         // model, and the newest candidate is the one that runs.
         const candidates = signal._tag === 'Hot' ? [signal.candidate] : []
@@ -279,8 +342,11 @@ export const runTui = (options: TuiOptions): Effect.Effect<void, never, Terminal
 
         const batch = signal._tag === 'Message' ? [signal.msg, ...(yield* ready(inbox))] : yield* ready(inbox)
         yield* Effect.forEach(batch, applyMessage, { discard: true })
+        const asked = signal._tag === 'Action' ? [signal.request, ...(yield* ready(requests))] : yield* ready(requests)
+        for (const request of asked) yield* answerRequest(request)
         if (model.quit) break
         yield* reconcile(subscriptionStream)
+        yield* reconcilePairing()
         yield* draw()
       }
       // A lease dies with the terminal that opened it: revoked explicitly so the kernel forgets it now, not in five

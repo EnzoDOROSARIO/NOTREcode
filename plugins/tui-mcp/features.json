@@ -1,0 +1,87 @@
+{
+  "plugin": "tui",
+  "features": [
+    {
+      "id": "pairing",
+      "title": "A running terminal pairs itself, and every call re-checks who it is",
+      "summary": "`mao tui` opens a lease on its own authenticated connection (`tui.pair`) and shows its id in the status line; a press revokes it. Only the connection that opened it can poll or revoke it, only a person's own terminal may open one, and the lease ends with the connection, a revocation, an expiry of five minutes and a new plugin generation. Exposure keeps all three operations on @admin, so a default, @ui or guest credential never reaches a terminal.",
+      "surfaces": ["cli", "agent"],
+      "operations": ["tui.pair"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/tui-mcp/test/pairing.test.ts",
+          "test": "pairs a person’s own terminal with a random id, and only that connection can revoke it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tui-mcp/test/pairing.test.ts",
+          "test": "ends after five minutes and on a new plugin generation"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tui-mcp/test/pairing.test.ts",
+          "test": "refuses an agent: an agent asks to drive a terminal, it never becomes one"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/tui/test/pairing.test.ts",
+          "test": "shows its lease in the status line, replaces it after a plugin generation, and revokes it from the palette"
+        }
+      ]
+    },
+    {
+      "id": "actions",
+      "title": "An agent lists the terminal’s actions and reads what it shows",
+      "summary": "The terminal's own actions — open a screen, select a thread, read the visible frame, type into the composer, run a palette row — are declared once in `apps/tui/src/app/actions.ts`, and `tui.tools` lists them while `tui.call` runs one through the same update a key press runs. The frame an action answers with is what the person sees, read-only and bounded, and a call re-checks the live session, the exposure and the grant on the way in and after the terminal answered.",
+      "surfaces": ["cli", "agent"],
+      "operations": ["tui.tools", "tui.call"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "apps/tui/test/actions.test.ts",
+          "test": "opens a screen this connection offers, and refuses an id it does not"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/tui/test/actions.test.ts",
+          "test": "reads the frame the person sees, and refuses an input that does not match its schema"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tui-mcp/test/pairing.test.ts",
+          "test": "runs one action and answers with what the terminal showed"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/tui/test/pairing.test.ts",
+          "test": "lists the terminal’s actions, reads the frame, opens a screen for real, and refuses what a person decides"
+        }
+      ]
+    },
+    {
+      "id": "decisions-stay-human",
+      "title": "A decision stays with the person at the terminal",
+      "summary": "Approving, rejecting, sending, interrupting and quitting are refused by the channel and by the registry: the kernel's own `approval` flag plus the names that decide or send, so a terminal that declares `tui.approve` smuggles nothing. The composer types but never sends; the screen the agent reads is the frame, never a draft or a model field the view does not draw.",
+      "surfaces": ["agent"],
+      "operations": ["tui.tools", "tui.call"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/tui-mcp/test/pairing.test.ts",
+          "test": "refuses a decision, its own control plane, and a caller whose principal differs"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tui-mcp/test/pairing.test.ts",
+          "test": "lists the actions the terminal declares, minus every one that decides"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/tui/test/actions.test.ts",
+          "test": "runs a palette row a person could pick, and refuses the ones that decide"
+        }
+      ]
+    }
+  ]
+}

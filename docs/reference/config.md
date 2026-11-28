@@ -935,6 +935,15 @@ Wake anything on anything: triggers (source + filter + action) over timers, runs
 | `triggers.supervise` | boolean |  | installation, project | live |  | `mao serve` runs the trigger supervisor (`triggers.run`) for as long as it serves. Default true. |
 | `triggers.webhooks` | object |  | installation, project | live |  | `POST <path><trigger id>` on the server profile delivers to webhook triggers. Default enabled at `/hooks/`. |
 
+## tui
+
+Terminal channel: a running `mao tui` pairs itself, and an agent drives its screens, threads, composer and palette actions through the terminal’s own registry.
+
+| Key | Type | Default | Scopes | Applies | Env | Description |
+| --- | ---- | ------- | ------ | ------- | --- | ----------- |
+| `tui.enabled` | boolean | `true` | installation, project | live |  | Load the tui plugin. Terminal channel: a running `mao tui` pairs itself, and an agent drives its screens, threads, composer and palette actions through the terminal’s own registry. |
+| `tui.pairing` | boolean |  | installation, project | live |  | Let a running `mao tui` pair itself, so an agent can inspect and drive its screens, threads, composer and palette actions. Default true. |
+
 ## usage
 
 usage.record and usage.report over SQLite.

@@ -3,14 +3,16 @@ import {
   CallerSession,
   type CallerSessionShape,
   CurrentInvocation,
+  defineOperation,
+  definePlugin,
   type Invocation,
   makeKernel as makeBareKernel,
   OperationDenied,
   type Participant,
 } from '@maocode/kernel'
-import { Effect } from 'effect'
+import { Effect, Fiber, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
-import { tuiPairOp } from '../src/contracts.ts'
+import { tuiCallOp, tuiPairOp, tuiToolsOp } from '../src/contracts.ts'
 import { Policies } from '../src/policy.ts'
 import { makeTuiMcpPlugin } from '../src/plugin.ts'
 
@@ -27,6 +29,17 @@ const person = (id = owner.id, onBehalfOf?: Participant): Invocation => ({
   correlationId: `corr-${id}`,
 })
 const agent = (id = 'agent:default'): Invocation => ({ participant: { id, kind: 'agent' }, scope: {}, correlationId: `corr-${id}` })
+
+/** A plugin that declares a decision the way the kernel's own `runs.approve` does: `approval: true`. */
+const decisionFixture = definePlugin({
+  id: 'tui-decision-fixture',
+  version: '1.0.0',
+  operations: [defineOperation({ id: 'runs.approve', kind: 'mutation', approval: true, input: Schema.Struct({}), output: Schema.Struct({}) })],
+  setup: Effect.succeed([]),
+})
+
+/** A kernel with only this plugin, plus a declared decision for the refusals that read the kernel's list. */
+const makeKernelWithDecisions = (options: Parameters<typeof makeTuiMcpPlugin>[0] = {}) => makeBareKernel([makeTuiMcpPlugin(options), decisionFixture])
 
 /** A kernel with only this plugin: pairing needs nothing else. */
 const makeKernel = (options: Parameters<typeof makeTuiMcpPlugin>[0] = {}) => makeBareKernel([makeTuiMcpPlugin(options)])
@@ -158,12 +171,136 @@ describe('tui.pair', () => {
     }).pipe(Effect.scoped),
   )
 
+  it.effect('names a lease by the eight characters its status line shows', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel()
+      const mine = connection(exact())
+      const opened = yield* pair(kernel, { _tag: 'Open' }, person(), mine)
+      if (opened._tag !== 'Opened') return yield* Effect.die('fixture failed to pair')
+      yield* pair(kernel, { _tag: 'Close', pairing: opened.pairing.slice(0, 8) }, person(), mine)
+      const gone = yield* Effect.flip(pair(kernel, { _tag: 'Close', pairing: opened.pairing.slice(0, 8) }, person(), mine))
+      assert.include(gone.message, 'missing, revoked, expired')
+      // An eight-character prefix is what the chip shows; one that names no live lease is refused like a revoked id.
+      const nothing = yield* Effect.flip(pair(kernel, { _tag: 'Close', pairing: '00000000' }, person(), mine))
+      assert.include(nothing.message, 'missing, revoked, expired')
+    }).pipe(Effect.scoped),
+  )
+
   it.effect('refuses when pairing is off for this installation', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernel({ pairing: false })
       const refused = yield* Effect.flip(pair(kernel, { _tag: 'Open' }, person()))
       assert.include(refused.message, 'off for this installation')
-      assert.include(refused.hint, 'plugins.builtin.tui.config.pairing')
+      assert.include(refused.hint, 'tui.pairing')
     }).pipe(Effect.scoped),
   )
 })
+
+describe('tui.tools and tui.call', () => {
+  it.effect('lists the actions the terminal declares, minus every one that decides', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithDecisions()
+      // One principal, one grant: the caller and the terminal are the same person, reached from two sessions.
+      const grant = new Set([...exact(), tuiCallOp.id, tuiToolsOp.id])
+      const terminal = connection(grant)
+      const caller = connection(grant)
+      const opened = yield* pair(kernel, { _tag: 'Open' }, person(), terminal)
+      if (opened._tag !== 'Opened') return yield* Effect.die('fixture failed to pair')
+      const listing = yield* kernel
+        .invoke(tuiToolsOp, { pairing: opened.pairing.slice(0, 8) })
+        .pipe(Effect.provideService(CurrentInvocation, person()), Effect.provideService(CallerSession, caller), Effect.forkScoped)
+      const offered = yield* pair(kernel, { _tag: 'Poll', pairing: opened.pairing }, person(), terminal)
+      if (offered._tag !== 'Offered') return yield* Effect.die('the terminal was not offered the list')
+      const claimed = yield* pair(kernel, { _tag: 'Claim', pairing: opened.pairing, ticket: offered.ticket }, person(), terminal)
+      assert.strictEqual(claimed._tag, 'Claimed')
+      yield* pair(
+        kernel,
+        {
+          _tag: 'Finish',
+          pairing: opened.pairing,
+          ticket: offered.ticket,
+          answer: {
+            _tag: 'Listed',
+            tools: [
+              { name: 'tui.frame.read', title: 'Read the frame', description: 'What the person sees.', readOnly: true, consequential: false },
+              { name: 'tui.screen.open', title: 'Open a screen', description: 'Opens one.', readOnly: false, consequential: true },
+              { name: 'tui.approve', title: 'Approve', description: 'Decides a gate.', readOnly: false, consequential: true },
+              { name: 'runs.approve', title: 'Approve a run', description: 'Decides a gate.', readOnly: false, consequential: true },
+            ],
+          },
+        },
+        person(),
+        terminal,
+      )
+      const answered = yield* Fiber.join(listing)
+      assert.strictEqual(answered.terminal.pairing, opened.pairing, 'the prefix answers with the full id')
+      assert.deepStrictEqual(
+        answered.tools.map(tool => tool.name),
+        ['tui.frame.read', 'tui.screen.open'],
+        'a terminal that lists a decision smuggles nothing: the kernel flag and the name both filter',
+      )
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('runs one action and answers with what the terminal showed', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithDecisions()
+      // One principal, one grant: the caller and the terminal are the same person, reached from two sessions.
+      const grant = new Set([...exact(), tuiCallOp.id, tuiToolsOp.id])
+      const terminal = connection(grant)
+      const caller = connection(grant)
+      const opened = yield* pair(kernel, { _tag: 'Open' }, person(), terminal)
+      if (opened._tag !== 'Opened') return yield* Effect.die('fixture failed to pair')
+      const calling = yield* kernel
+        .invoke(tuiCallOp, { pairing: opened.pairing.slice(0, 8), action: 'tui.frame.read', input: {} })
+        .pipe(Effect.provideService(CurrentInvocation, person()), Effect.provideService(CallerSession, caller), Effect.forkScoped)
+      const offered = yield* pair(kernel, { _tag: 'Poll', pairing: opened.pairing }, person(), terminal)
+      if (offered._tag !== 'Offered') return yield* Effect.die('the terminal was not offered the call')
+      yield* pair(kernel, { _tag: 'Claim', pairing: opened.pairing, ticket: offered.ticket }, person(), terminal)
+      yield* pair(
+        kernel,
+        { _tag: 'Finish', pairing: opened.pairing, ticket: offered.ticket, answer: { _tag: 'Called', text: ' local  ● idle ' } },
+        person(),
+        terminal,
+      )
+      const answered = yield* Fiber.join(calling)
+      assert.strictEqual(answered.action, 'tui.frame.read')
+      assert.include(answered.text, 'idle')
+      assert.strictEqual(answered.terminal.pairing, opened.pairing)
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('refuses a decision, its own control plane, and a caller whose principal differs', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithDecisions()
+      const grant = new Set([...exact(), tuiCallOp.id])
+      const terminal = connection(grant)
+      const caller = connection(grant)
+      const opened = yield* pair(kernel, { _tag: 'Open' }, person(), terminal)
+      if (opened._tag !== 'Opened') return yield* Effect.die('fixture failed to pair')
+      const refused = (action: string, session: CallerSessionShape = caller, who = person()) =>
+        Effect.flip(
+          kernel
+            .invoke(tuiCallOp, { pairing: opened.pairing, action, input: {} })
+            .pipe(Effect.provideService(CurrentInvocation, who), Effect.provideService(CallerSession, session)),
+        )
+      assert.include((yield* refused('runs.approve')).message, 'A person must decide')
+      assert.include((yield* refused('tui.approve')).message, 'A person must decide')
+      assert.include((yield* refused('tui.send')).message, 'A person must decide')
+      assert.include((yield* refused('tui.pair')).message, 'control plane')
+      // Another principal, and a credential that no longer grants the channel, are both refused before any terminal is asked.
+      const stranger = connection(grant)
+      assert.include((yield* refused('tui.frame.read', stranger, person('someone-else'))).message, 'not the principal authenticated')
+      assert.include((yield* refused('tui.frame.read', connection(new Set(['page.call'])))).message, 'no longer grants the terminal channel')
+      assert.include((yield* refuseAgainst(kernel, person(), connection(new Set([tuiCallOp.id])), crypto.randomUUID())).message, 'missing, revoked, expired')
+    }).pipe(Effect.scoped),
+  )
+})
+
+/** A call against a lease that does not exist: the caller is never even offered a terminal. */
+const refuseAgainst = (kernel: Effect.Success<ReturnType<typeof makeKernel>>, who: Invocation, session: CallerSessionShape, pairing: string) =>
+  Effect.flip(
+    kernel
+      .invoke(tuiCallOp, { pairing, action: 'tui.frame.read', input: {} })
+      .pipe(Effect.provideService(CurrentInvocation, who), Effect.provideService(CallerSession, session)),
+  )

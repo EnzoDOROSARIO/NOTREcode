@@ -1151,6 +1151,8 @@
 | Command | What | Calls | `--json` |
 | ------- | ---- | ----- | -------- |
 | `mao tui` | The full-screen terminal UI: threads, the timeline, approvals, the palette of every exposed operation. `cli.defaultInterface: tui` makes bare `mao` open it. | Full-screen terminal UI over the kernel operations | not applicable (interactive) |
+| `mao tui call` (generated) | Run one action of a paired terminal | `tui.call` | the operation's encoded output (`mao ops describe tui.call` has its schema) |
+| `mao tui tools` (generated) | The actions a paired terminal offers | `tui.tools` | the operation's encoded output (`mao ops describe tui.tools` has its schema) |
 
 ## turns
 
