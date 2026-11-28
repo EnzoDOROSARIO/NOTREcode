@@ -21,7 +21,49 @@ const regen = (args: ReadonlyArray<string>) =>
     }),
   )
 
+describe('typecheck cache', () => {
+  it.live(
+    'does not skip compiler flags after a green default run',
+    () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path
+        const host = yield* Host
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+        const repo = path.resolve(import.meta.dirname, '..', '..', '..')
+        const main = path.join(repo, 'tooling', 'typecheck', 'main.ts')
+        const run = (args: ReadonlyArray<string>) =>
+          Effect.scoped(
+            Effect.gen(function* () {
+              const handle = yield* spawner.spawn(ChildProcess.make(host.execPath, [main, ...args], { cwd: repo, stdin: 'ignore' }))
+              const output = yield* Effect.all([Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))], {
+                concurrency: 2,
+              })
+              return { code: yield* handle.exitCode, output: output.join('') }
+            }),
+          )
+        const first = yield* run([])
+        assert.strictEqual(first.code, 0, first.output)
+        const flagged = yield* run(['--', '--definitely-invalid-flag'])
+        assert.strictEqual(flagged.code, 1, flagged.output)
+        assert.include(flagged.output, 'TS5023')
+      }).pipe(Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+})
+
 describe('regen', () => {
+  it.live('never reuses scratch-only fingerprints for checks run from the checkout', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-regen-cache-' })
+      const first = yield* regen(['--root', scratch, '--only', 'pnpm-lock', '--check'])
+      const second = yield* regen(['--root', scratch, '--only', 'pnpm-lock', '--check'])
+      assert.strictEqual(first.code, 0, first.output)
+      assert.strictEqual(second.code, 0, second.output)
+      assert.notInclude(second.output, 'skipped')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   // A full registry collection boots the real `mao` ten times: seconds, not the 2 s a pure test gets.
   it.live(
     'replaces a file holding jj conflict markers with the page generated from source',
