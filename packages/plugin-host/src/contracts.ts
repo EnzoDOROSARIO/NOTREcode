@@ -65,6 +65,19 @@ export const pluginsHistory = defineOperation({
   output: Schema.Array(HistoryEntry),
 })
 
+/** How many entries `plugins.forget` dropped, and how many versions the history still holds. */
+export const ForgottenVersions = Schema.Struct({ forgotten: Schema.Number, kept: Schema.Number })
+export type ForgottenVersions = typeof ForgottenVersions.Type
+
+export const pluginsForget = defineOperation({
+  id: 'plugins.forget',
+  kind: 'mutation',
+  description:
+    'Forget the plugin versions that were rejected: content that never served, so nothing can revert to it. Runs only when the user asked. The versions that served stay, and so does any content a revert refuses.',
+  input: Schema.Struct({}),
+  output: ForgottenVersions,
+})
+
 export const pluginsRevert = defineOperation({
   id: 'plugins.revert',
   kind: 'mutation',

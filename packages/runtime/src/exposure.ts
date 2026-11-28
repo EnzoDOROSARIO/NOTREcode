@@ -250,6 +250,8 @@ export const adminOperations: ReadonlyArray<string> = [
   'page.tools',
   'page.call',
   'plugins.revert',
+  // Forgetting the versions that were rejected rewrites the plugin history the next boot reads.
+  'plugins.forget',
   'plugins.install',
   'plugins.create',
   // A backup holds the whole installation; a restore replaces it.

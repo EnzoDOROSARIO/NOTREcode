@@ -195,9 +195,20 @@ export const doctorPlugin = definePlugin({
       const reverted = history.filter(entry => entry.status === 'reverted')
       const latest = history.at(-1)
       const serving = latest === undefined ? 'no plugin file was tried' : `entry ${latest.id} serves`
-      const hint = '`mao plugins history`, then `mao plugins revert <id>` or fix the plugin.'
-      if (rejected.length > 0) return fail('plugins', `${rejected.length} plugin version(s) failed to load; ${serving}`, hint)
-      if (reverted.length > 0) return warn('plugins', `${reverted.length} plugin version(s) were reverted; ${serving}`, hint)
+      // A rejected version never served, so there is no version to go back to: the file is what to fix, or the version to
+      // forget. `plugins.forget` exists because neither `plugins revert` nor `plugins remove` can clear such an entry.
+      if (rejected.length > 0)
+        return fail(
+          'plugins',
+          `${rejected.length} plugin version(s) failed to load; ${serving}`,
+          '`mao plugins history` names the file that failed: fix it and the next reload loads it, or drop the versions that never served with `mao plugins forget`.',
+        )
+      if (reverted.length > 0)
+        return warn(
+          'plugins',
+          `${reverted.length} plugin version(s) were reverted; ${serving}`,
+          '`mao plugins history`, then `mao plugins revert <id>` or fix the plugin.',
+        )
       return ok(
         'plugins',
         history.length === 0 ? 'no plugin file to try: nothing failed to load' : `${history.length} plugin version(s) tried, none failed; ${serving}`,

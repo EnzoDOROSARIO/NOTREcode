@@ -159,6 +159,29 @@ export const makePluginHistory = (options: { readonly root: string; readonly sou
         return orphans.length
       }).pipe(Effect.withSpan('plugin-history prune'))
 
+    /**
+     * Drops the entries that can never be tried again: a `rejected` attempt whose plugin files are all gone (the install
+     * rolled its shim back, or the file was deleted) is a failure nobody can fix, and counting it kept `mao doctor` red
+     * forever with one more entry per later attempt. A `reverted` entry stays, and so does anything holding refused
+     * content: `plugins.revert` restores a reverted version's files from its blobs, and a condemned version must stay
+     * condemned.
+     */
+    const forgetGone = (entries: ReadonlyArray<HistoryEntry>) =>
+      Effect.gen(function* () {
+        const gone = yield* Effect.forEach(entries, entry =>
+          Effect.gen(function* () {
+            if (entry.status !== 'rejected' || Object.keys(entry.refused ?? {}).length > 0) return false
+            const present = yield* Effect.forEach(
+              Object.keys(entry.files),
+              key => Option.match(fileOf(key), { onNone: () => Effect.succeed(false), onSome: file => fs.exists(file) }),
+              { concurrency: 'unbounded' },
+            )
+            return !present.some(Boolean)
+          }),
+        )
+        return entries.filter((_, index) => gone[index] !== true)
+      })
+
     /** Appends `entry`, optionally settling the entry it supersedes, in one write, then applies the retention limit. */
     const commit = (change: { readonly append: NewEntry; readonly settle?: { readonly id: number; readonly patch: Partial<NewEntry> } }) =>
       Effect.gen(function* () {
@@ -167,13 +190,27 @@ export const makePluginHistory = (options: { readonly root: string; readonly sou
         const settle = change.settle
         const settled = settle === undefined ? entries : entries.map(entry => (entry.id === settle.id ? { ...entry, ...settle.patch } : entry))
         const all = [...settled, created]
-        const kept = retainedEntries(all, options.limit ?? defaultHistoryLimit)
+        const kept = yield* forgetGone(retainedEntries(all, options.limit ?? defaultHistoryLimit))
         yield* write(kept)
         if (kept.length < all.length) yield* collectBlobs(kept)
         return created
       })
 
     const find = (id: number) => Effect.map(read, entries => Option.fromNullishOr(entries.find(entry => entry.id === id)))
+
+    /**
+     * Drops every entry that never served (status `rejected`) and the blobs only those used. A version that failed to load
+     * an installation never adopted is history's record of a mistyped install, not something anyone can fix or revert to:
+     * left in, it keeps `doctor` red forever and grows with each attempt.
+     */
+    const forgetRejected = Effect.gen(function* () {
+      const entries = yield* read
+      const kept = entries.filter(entry => entry.status !== 'rejected')
+      if (kept.length === entries.length) return { forgotten: 0, kept: kept.length }
+      yield* write(kept)
+      yield* collectBlobs(kept)
+      return { forgotten: entries.length - kept.length, kept: kept.length }
+    })
 
     /** Every refused (file key, content hash) pair across the history. */
     const refusals = Effect.map(read, entries => {
@@ -184,5 +221,5 @@ export const makePluginHistory = (options: { readonly root: string; readonly sou
       return refused
     })
 
-    return { read, snapshot, restore, commit, find, refusals, manifestOf, store, fileOf, setSources, available }
+    return { read, snapshot, restore, commit, find, forgetRejected, refusals, manifestOf, store, fileOf, setSources, available }
   })

@@ -18,7 +18,7 @@ import {
 } from 'effect'
 import { denyNetworkWrapper, Host, unshareName } from '@maocode/host'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { type PluginEvent, pluginsHistory, pluginsOutcomes, pluginsRevert, type ReloadOutcome, RevertUnavailable } from './contracts.ts'
+import { type PluginEvent, pluginsForget, pluginsHistory, pluginsOutcomes, pluginsRevert, type ReloadOutcome, RevertUnavailable } from './contracts.ts'
 import { type IsolationSettings, makeIsolatedPlugin, type NetworkDenial } from './isolation/isolated-plugin.ts'
 import { BridgeFault, IsolatedSpec } from './isolation/protocol.ts'
 import { makeDefectMeter } from './defect-meter.ts'
@@ -418,10 +418,12 @@ export const makePluginHost = (options: PluginHostOptions) =>
     const systemPlugin: Plugin = definePlugin({
       id: 'plugin-host',
       version: '1.0.0',
-      operations: [pluginsHistory, pluginsRevert, pluginsOutcomes],
+      operations: [pluginsHistory, pluginsForget, pluginsRevert, pluginsOutcomes],
       setup: Effect.sync(() => [
         // Read under the lock so a caller never sees a swap whose history entry is not written yet.
         contribute(pluginsHistory).impl({ name: 'disk', run: () => Effect.orDie(lockedHistory) }),
+        // Writes history.json, so it takes the same lock a load does: a prune never interleaves with a commit.
+        contribute(pluginsForget).impl({ name: 'disk', run: () => lock.withPermit(Effect.orDie(history.forgetRejected)) }),
         contribute(pluginsRevert).impl({ name: 'disk', run: input => revert(input) }),
         contribute(pluginsOutcomes).impl({ name: 'events', run: () => Stream.fromPubSub(recent) }),
       ]),

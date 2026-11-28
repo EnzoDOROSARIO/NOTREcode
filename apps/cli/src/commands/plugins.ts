@@ -1,4 +1,4 @@
-import { pluginsRevert } from '@maocode/plugin-host'
+import { pluginsForget, pluginsRevert } from '@maocode/plugin-host'
 import {
   type FileChange,
   type GenerationChange,
@@ -68,6 +68,20 @@ export const runPluginsRevert = (options: { readonly id: string; readonly restor
       }),
     )
   })
+
+export const runPluginsForget = (target: RemoteTarget) =>
+  withCaller(target, pluginHostProfile, caller =>
+    Effect.gen(function* () {
+      const out = yield* Output
+      const result = yield* caller.invoke(pluginsForget, {})
+      yield* render(
+        result,
+        result.forgotten === 0
+          ? out.line('no rejected plugin version to forget')
+          : out.line(`forgot ${result.forgotten} rejected plugin version(s); ${result.kept} version(s) left`),
+      )
+    }),
+  )
 
 const glyphs: Readonly<Record<PluginSummary['status'], string>> = {
   enabled: '●',
@@ -323,6 +337,9 @@ const remove = (options: { readonly id: string; readonly yes: boolean; readonly 
   managedRemoteChange(options.target, caller =>
     Effect.gen(function* () {
       const out = yield* Output
+      // Ask whether the plugin exists before asking to confirm: a failed install rolls its files back, and answering
+      // "removing hello needs a confirmation" for something `plugins list` does not show was two answers that disagreed.
+      yield* caller.invoke(pluginsInfo, { id: options.id })
       const accepted = yield* confirm({
         yes: options.yes,
         question: `Remove ${options.id}? Its files, lock entry and settings are deleted.`,

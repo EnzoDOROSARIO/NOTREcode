@@ -4752,6 +4752,14 @@ Enable a plugin in the installation (default) or project config and load it live
 
 Schemas: [input](schemas/plugins.enable.input.json) · [output](schemas/plugins.enable.output.json)
 
+### `plugins.forget`
+
+mutation · local · `mao plugins forget`
+
+Forget the plugin versions that were rejected: content that never served, so nothing can revert to it. Runs only when the user asked. The versions that served stay, and so does any content a revert refuses.
+
+Schemas: [input](schemas/plugins.forget.input.json) · [output](schemas/plugins.forget.output.json)
+
 ### `plugins.history`
 
 query · exposed · `mao plugins history` · render: Text

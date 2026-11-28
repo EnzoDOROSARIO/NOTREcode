@@ -1,6 +1,7 @@
 export {
   Kept,
   PluginEvent,
+  pluginsForget,
   pluginsHistory,
   pluginsOutcomes,
   pluginsRevert,

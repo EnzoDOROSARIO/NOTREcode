@@ -432,6 +432,13 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     remote: { via: 'remote' },
   },
   {
+    path: 'plugins forget',
+    summary: 'Forget the plugin versions that never served, so a failed load stops failing `mao doctor`.',
+    target: ops('plugins.forget'),
+    json: '{forgotten, kept}',
+    remote: { via: 'remote' },
+  },
+  {
     path: 'plugins list',
     summary: 'Every plugin (built-in, installed, hot) with its status, version, source and what it exposes; a query filters.',
     target: ops('plugins.list'),

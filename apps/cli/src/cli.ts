@@ -806,12 +806,9 @@ const plugins = (generated: Generated) =>
             module => module.runPluginsRevert({ id: config.id, restoreFiles: config.restoreFiles, target: targetOf(config) }),
           ),
       ).pipe(described('plugins revert')),
-      Command.make('forget', { ...remoteFlags }, config =>
-        run(
-          pluginsModule,
-          module => module.runPluginsForget(targetOf(config)),
-        ),
-      ).pipe(described('plugins forget')),
+      Command.make('forget', { ...remoteFlags }, config => run(pluginsModule, module => module.runPluginsForget(targetOf(config)))).pipe(
+        described('plugins forget'),
+      ),
       ...pluginManagerCommands,
     ]),
   )
