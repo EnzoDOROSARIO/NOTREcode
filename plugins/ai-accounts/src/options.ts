@@ -72,6 +72,16 @@ export const AiAccountsOptions = Schema.Struct({
     description:
       'How long the plan `harness.updatePlan` prints stays usable for `harness.update`: an approval does not linger while the machine changes under it. Default: 10 minutes.',
   }),
+  /**
+   * Look for harness CLI releases in the background every this many milliseconds and notify the installation's owner of
+   * each one (`harness.update-available`), with an Update action that plans and runs after the person confirms. Off by
+   * default: it spends registry requests and a version probe per CLI. Off in tests too: no interval configured, no
+   * schedule, and the pass itself is driven directly by name.
+   */
+  updateCheckIntervalMs: Schema.optionalKey(Millis).annotate({
+    description:
+      'Look for harness CLI releases in the background every this many milliseconds and notify the installation owner of each new one, with an Update action that plans and runs only after the person confirms. Off by default, and off in tests: no interval, no schedule. Registry metadata is untrusted and cached for `versionCacheTtlMs`.',
+  }),
   /** Override a CLI binary (and leading args) per kind. */
   cli: Schema.optionalKey(
     Schema.Struct({

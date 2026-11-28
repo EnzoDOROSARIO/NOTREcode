@@ -376,6 +376,7 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
       const inbox = await import('@maocode/inbox')
       const web = await import('@maocode/web-app/notification')
       const budgets = await import('@maocode/budgets/notification')
+      const harness = await import('@maocode/ai-accounts/notification')
       const desktop = config.desktopNotifications
       const webPush = config.webPush
       const options = {
@@ -389,6 +390,7 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
           { kind: web.webAccessRequestKind, owner: { ...web.webAccessProducer, installation: null } },
           { kind: budgets.budgetsThresholdKind, owner: { ...budgets.budgetsProducer, installation: null } },
           { kind: budgets.budgetsExceededKind, owner: { ...budgets.budgetsProducer, installation: null } },
+          { kind: harness.harnessUpdateAvailableKind, owner: { ...harness.harnessUpdateProducer, installation: null } },
         ],
       }
       const center = inbox.makeInboxPlugin(options)

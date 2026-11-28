@@ -110,6 +110,12 @@ export class InboxActions {
       ? []
       : (item.notification?.actions.filter(action => action.confirmation === undefined && action.fields.length === 0) ?? [])
 
+  /** The actions that ask for a confirmation first: no field to fill, and `inbox.act` refuses the click without `confirm`. */
+  static readonly confirmed = (item: InboxItem, now: number): ReadonlyArray<NotificationAction> =>
+    item.resolvedAt !== null || (item.expiresAt !== null && now >= item.expiresAt)
+      ? []
+      : (item.notification?.actions.filter(action => action.confirmation !== undefined && action.fields.length === 0) ?? [])
+
   /** The operation and input one press of `actionId` sends, or undefined when the item no longer offers it. */
   static readonly call = (item: InboxItem, actionId: string, now: number) => {
     const notice = item.notification
@@ -117,6 +123,15 @@ export class InboxActions {
     const action = InboxActions.oneClick(item, now).find(candidate => candidate.id === actionId)
     if (action === undefined) return undefined
     return { id: item.id, eventId: notice.eventId, action: action.id }
+  }
+
+  /** The same reference for a confirmed action, marked confirmed: the caller shows the descriptor's prompt before this. */
+  static readonly callConfirmed = (item: InboxItem, actionId: string, now: number) => {
+    const notice = item.notification
+    if (notice === null) return undefined
+    const action = InboxActions.confirmed(item, now).find(candidate => candidate.id === actionId)
+    if (action === undefined) return undefined
+    return { id: item.id, eventId: notice.eventId, action: action.id, confirm: true }
   }
 }
 

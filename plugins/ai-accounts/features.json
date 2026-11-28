@@ -267,6 +267,31 @@
           "test": "keeps an approved plan where the next process finds it, and prunes the stale ones"
         }
       ]
+    },
+    {
+      "id": "harness-update-notice",
+      "title": "A notice when a harness CLI release is out, one press from updating it",
+      "summary": "An opt-in background check (ai-accounts.updateCheckIntervalMs, off by default and off in tests) previews an update the way harness.updatePlan does and publishes one neutral harness.update-available notice per CLI and release to the installation owner, deduped by CLI and version. The card's Update action runs harness.updateNow, which plans and then runs the plan after the person confirms, and the notice closes when the update proved its version. A CLI maocode cannot install — Nix, brew, a manual install — never gets a notice: the panel keeps its row with the step a person runs instead, so no card leads to a dead button.",
+      "surfaces": ["server"],
+      "operations": ["harness.updateNow"],
+      "settings": ["ai-accounts.updateCheckIntervalMs", "ai-accounts.versionCacheTtlMs"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/ai-accounts/test/harness-update-notify.system.test.ts",
+          "test": "publishes one owner notice per CLI and release, plans then runs on its Update action, and closes it"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/ai-accounts/test/harness-update-notify.system.test.ts",
+          "test": "offers nothing for a CLI maocode cannot install, so no card leads to a dead button"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/ai-accounts/test/harness-update-notify.system.test.ts",
+          "test": "refuses a notice whose subject names no CLI: the action selects nothing rather than failing deeper"
+        }
+      ]
     }
   ]
 }

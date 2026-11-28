@@ -4,6 +4,17 @@ import { Schema } from 'effect'
 export const VersionProvider = Schema.Literals(['claude', 'codex', 'opencode', 'copilot', 'vibe', 'gemini', 'cursor'])
 export const InstallOwner = Schema.Literals(['npm', 'brew', 'nix', 'binary', 'manual'])
 
+/** How a CLI is named on a screen. A provider id alone reads as a package name; these are the products people install. */
+export const providerLabels = {
+  claude: 'Claude Code',
+  codex: 'Codex',
+  opencode: 'OpenCode',
+  copilot: 'GitHub Copilot CLI',
+  vibe: 'Mistral Vibe',
+  gemini: 'Gemini CLI',
+  cursor: 'Cursor Agent',
+} satisfies Record<typeof VersionProvider.Type, string>
+
 export const VersionRow = Schema.Struct({
   provider: VersionProvider,
   executable: Schema.String,

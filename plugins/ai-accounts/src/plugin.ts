@@ -43,6 +43,7 @@ import { rankBy } from './strategies.ts'
 import { makeStore, migrations } from './store.ts'
 import { makeUpdatePlans, updatePlanMigrations } from './update-plans.ts'
 import { subscriptionRoute } from './subscription-route.ts'
+import { closeHarnessUpdateNotices, scheduledHarnessUpdateCheck } from './update-check.ts'
 import { harnessVersions } from './version-contract.ts'
 import { makeVersionInventory } from './version-inventory.ts'
 import { harnessUpdate, harnessUpdateNow, harnessUpdatePlan } from './version-update-contract.ts'
@@ -141,6 +142,14 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         // Sleep first: a boot never pays for process starts.
         yield* Effect.forkScoped(Effect.forever(Effect.andThen(Effect.sleep(every), sweep)))
       }
+      if (decoded.updateCheckIntervalMs !== undefined) {
+        const every = decoded.updateCheckIntervalMs
+        const handle = yield* KernelHandle
+        // Ready first: the check reads this plugin's own plan, and a pass that ran before it registered would find none.
+        const look = Effect.flatMap(handle.ready, kernel => Effect.provideService(scheduledHarnessUpdateCheck, Kernel, kernel))
+        // Sleep first, like the account sweep: a boot never pays for registry requests and version probes.
+        yield* Effect.forkScoped(Effect.forever(Effect.andThen(Effect.sleep(every), look)))
+      }
       const agents = decoded.agents ?? defaultAgents
       const remoteTurns = decoded.remoteTurns ?? false
 
@@ -175,8 +184,8 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         contribute(harnessVersionTargets).impl({ name: 'runtime-targets', run: () => Effect.succeed([]) }),
         contribute(harnessVersions).impl({ name: 'local-inventory', run: input => inventory.read({ refresh: input.refresh }) }),
         contribute(harnessUpdatePlan).impl({ name: 'local-installer', run: input => update.plan(input) }),
-        contribute(harnessUpdateNow).impl({ name: 'local-installer', run: input => update.updateNow(input) }),
-        contribute(harnessUpdate).impl({ name: 'local-installer', run: input => update.run(input) }),
+        contribute(harnessUpdateNow).impl({ name: 'local-installer', run: input => update.updateNow(input).pipe(Effect.tap(closeHarnessUpdateNotices)) }),
+        contribute(harnessUpdate).impl({ name: 'local-installer', run: input => update.run(input).pipe(Effect.tap(closeHarnessUpdateNotices)) }),
         contribute(accountsRank).impl({ name: 'priority', match: { keys: ['priority'] }, run: input => Effect.succeed(rankBy.priority(input.candidates)) }),
         contribute(accountsRank).impl({
           name: 'most-remaining',
