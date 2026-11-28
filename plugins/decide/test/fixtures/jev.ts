@@ -1,5 +1,5 @@
 import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
-import { Deferred, Effect, Layer } from 'effect'
+import { Deferred, Effect, Layer, Stream } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 
 /** The bearer key every test resolves: the fixture asserts it arrives, and no ledger record may hold it. */
@@ -43,6 +43,11 @@ export const jevSite = Effect.gen(function* () {
             return HttpServerResponse.text('{"error":"bad key"}', { status: 401, contentType: 'application/json' })
           case '/jev/garbage':
             return HttpServerResponse.text('{"answers":{}}', { contentType: 'application/json' })
+          case '/jev/slow-body':
+            return HttpServerResponse.stream(
+              Stream.encodeText(Stream.concat(Stream.succeed('{'), Stream.fromEffect(Deferred.await(release)).pipe(Stream.map(() => '}')))),
+              { contentType: 'application/json' },
+            )
           case '/jev/slow':
             yield* Deferred.await(release)
             return HttpServerResponse.text(JSON.stringify(answer(0.92)), { contentType: 'application/json' })

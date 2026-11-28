@@ -202,15 +202,6 @@ export const makeJevClassifier = (options: { readonly config: JevConfig; readonl
           return { _tag: 'Classified' as const, ...cached, cached: true }
         }
 
-        const now = yield* Clock.currentTimeMillis
-        while (spent.length > 0 && now - (spent[0] ?? 0) >= settings.budgetWindowMillis) spent.shift()
-        if (spent.length >= settings.budgetCalls)
-          return yield* abstained(startedAt, address, {
-            reason: 'budget',
-            message: `decide.jev has spent its ${settings.budgetCalls} call(s) for the last ${Math.round(settings.budgetWindowMillis / 60_000)} minute(s)`,
-            hint: 'Raise `plugins.builtin.decide.config.jev.budget.calls`, or wait for the window to move; the judge turn decides meanwhile.',
-          })
-
         const resolved = yield* options.resolveSecret(settings.credential).pipe(
           Effect.match({
             onFailure: error => ({
@@ -224,6 +215,15 @@ export const makeJevClassifier = (options: { readonly config: JevConfig; readonl
         if (resolved._tag === 'Missing')
           return yield* abstained(startedAt, address, { reason: 'missing-secret', message: resolved.message, hint: resolved.hint })
 
+        const now = yield* Clock.currentTimeMillis
+        while (spent.length > 0 && now - (spent[0] ?? 0) >= settings.budgetWindowMillis) spent.shift()
+        if (spent.length >= settings.budgetCalls)
+          return yield* abstained(startedAt, address, {
+            reason: 'budget',
+            message: `decide.jev has spent its ${settings.budgetCalls} call(s) for the last ${Math.round(settings.budgetWindowMillis / 60_000)} minute(s)`,
+            hint: 'Raise `plugins.builtin.decide.config.jev.budget.calls`, or wait for the window to move; the judge turn decides meanwhile.',
+          })
+        spent.push(now)
         const client = yield* HttpClient.HttpClient
         const request = HttpClientRequest.post(settings.endpoint).pipe(
           HttpClientRequest.bearerToken(Redacted.value(resolved.key)),
@@ -233,7 +233,6 @@ export const makeJevClassifier = (options: { readonly config: JevConfig; readonl
             questions: { verdict: { type: 'noul', instructions: input.question, criteria: { true: input.criteria, false: falseCriteria } } },
           }),
         )
-        spent.push(now)
         /**
          * A socket that never answers must not hold the caller past its timeout, and Effect runs `fetch` in an
          * uninterruptible promise: the timer aborts the request itself, so the call abstains at the timeout whether or
@@ -257,14 +256,17 @@ export const makeJevClassifier = (options: { readonly config: JevConfig; readonl
                 input,
                 init?.signal == null ? { ...init, signal: controller.signal } : { ...init, signal: AbortSignal.any([init.signal, controller.signal]) },
               )
-            return yield* client.execute(request).pipe(
-              Effect.provideService(FetchHttpClient.Fetch, fetchThrough),
-              Effect.catchTag('HttpClientError', () => Effect.fail(unavailable(timedOut ? 'timeout' : 'transport'))),
-              Effect.match({
-                onFailure: (failure: Unavailable) => ({ _tag: 'Unreachable' as const, failure }),
-                onSuccess: (response: HttpClientResponse.HttpClientResponse) => ({ _tag: 'Answered' as const, response }),
-              }),
+            const response = yield* client
+              .execute(request)
+              .pipe(Effect.provideService(FetchHttpClient.Fetch, fetchThrough), Effect.match({ onFailure: () => null, onSuccess: value => value }))
+            if (response === null) return { _tag: 'Unreachable' as const, failure: unavailable(timedOut ? 'timeout' : 'transport') }
+            if (response.status < 200 || response.status >= 300) return { _tag: 'Status' as const, status: response.status }
+            const answer = yield* HttpClientResponse.schemaBodyJson(JevAnswer)(response).pipe(
+              Effect.match({ onFailure: () => null, onSuccess: value => value }),
             )
+            if (answer === null && timedOut) return { _tag: 'Unreachable' as const, failure: unavailable('timeout') }
+            if (answer === null) return { _tag: 'Unreadable' as const }
+            return { _tag: 'Read' as const, value: answer }
           }),
         )
         if (sent._tag === 'Unreachable')
@@ -284,31 +286,28 @@ export const makeJevClassifier = (options: { readonly config: JevConfig; readonl
                 },
           )
 
-        if (sent.response.status < 200 || sent.response.status >= 300)
+        if (sent._tag === 'Status')
           return yield* abstained(startedAt, address, {
             reason: 'status',
-            message: `Jev answered HTTP ${sent.response.status}`,
-            hint: rejectedHint(sent.response.status),
+            message: `Jev answered HTTP ${sent.status}`,
+            hint: rejectedHint(sent.status),
           })
 
-        const answer = yield* HttpClientResponse.schemaBodyJson(JevAnswer)(sent.response).pipe(
-          Effect.match({ onFailure: () => ({ _tag: 'Unreadable' as const }), onSuccess: value => ({ _tag: 'Read' as const, value }) }),
-        )
-        if (answer._tag === 'Unreadable')
+        if (sent._tag === 'Unreadable')
           return yield* abstained(startedAt, address, {
             reason: 'unreadable',
             message: 'Jev answered something this client cannot read',
             hint: 'The endpoint changed its answer shape: check `plugins.builtin.decide.config.jev.endpoint`, or turn `decide.jev.enabled` off; the judge turn decides meanwhile.',
           })
 
-        const probability = answer.value.answers.verdict.noul
+        const probability = sent.value.answers.verdict.noul
         const verdict = probability >= settings.threshold ? 'pass' : 'fail'
         const reason = `Jev scored the evidence ${probability.toFixed(2)} against the criteria: ${verdict === 'pass' ? 'at or above' : 'below'} the ${settings.threshold} threshold`
         const classified = { verdict, probability, reason } as const
         remember(address, classified)
         const at = yield* Clock.currentTimeMillis
-        const inputTokens = answer.value.usage?.input_tokens ?? null
-        const outputTokens = answer.value.usage?.output_tokens ?? null
+        const inputTokens = sent.value.usage?.input_tokens ?? null
+        const outputTokens = sent.value.usage?.output_tokens ?? null
         const durationMillis = Math.max(0, Math.round(at - startedAt))
         record({
           at,
@@ -327,7 +326,7 @@ export const makeJevClassifier = (options: { readonly config: JevConfig; readonl
           'decide.jev.outcome': 'verdict',
           'decide.jev.verdict': verdict,
           'decide.jev.probability': probability,
-          'decide.jev.model': answer.value.model ?? settings.model,
+          'decide.jev.model': sent.value.model ?? settings.model,
           'decide.jev.duration_ms': durationMillis,
           'decide.jev.input': address,
         })

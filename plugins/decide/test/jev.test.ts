@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
 import { modelsPlugin, type ScriptedTurn, scriptedModels } from '@maocode/models'
-import { Effect, Redacted, type Scope } from 'effect'
+import { Deferred, Effect, Fiber, Redacted, type Scope } from 'effect'
 import type { Prompt } from 'effect/ai'
 import { FetchHttpClient } from 'effect/http'
 import { decideAsk, decidePlugin, type DecideOptions, makeJevClassifier, type ResolveSecret } from '../src/index.ts'
@@ -96,6 +96,17 @@ describe('Jev classifier', () => {
     }),
   )
 
+  live('times out when headers arrive but the body stalls', () =>
+    Effect.gen(function* () {
+      const server = yield* jevSite
+      const classifier = yield* makeJevClassifier({ config: { endpoint: `${server.baseUrl}/jev/slow-body`, timeoutMillis: 100 }, resolveSecret: resolveKey })
+      const attempt = yield* classifier.ask(asked).pipe(Effect.provide(FetchHttpClient.layer), Effect.timeoutOption('500 millis'))
+      yield* server.release
+      assert.strictEqual(attempt._tag, 'Some')
+      if (attempt._tag === 'Some') assert.strictEqual(attempt.value._tag === 'Abstained' ? attempt.value.reason : '', 'timeout')
+    }),
+  )
+
   live('abstains with the recovery hint when the key is missing, and never calls out', () =>
     Effect.gen(function* () {
       const server = yield* jevSite
@@ -138,6 +149,33 @@ describe('Jev classifier', () => {
       const unreadable = yield* garbage.ask(asked).pipe(Effect.provide(FetchHttpClient.layer))
       assert.strictEqual(unreadable._tag === 'Abstained' ? unreadable.reason : '', 'unreadable')
       assert.include(unreadable._tag === 'Abstained' ? unreadable.hint : '', 'decide.config.jev.endpoint')
+    }),
+  )
+
+  live('enforces the budget when secret resolution overlaps', () =>
+    Effect.gen(function* () {
+      const server = yield* jevSite
+      const gate = yield* Deferred.make<void>()
+      const ready = yield* Deferred.make<void>()
+      let count = 0
+      const resolveSecret: ResolveSecret = () =>
+        Effect.gen(function* () {
+          count++
+          if (count === 2) yield* Deferred.succeed(ready, undefined)
+          yield* Deferred.await(gate)
+          return Redacted.make(testKey)
+        })
+      const classifier = yield* makeJevClassifier({ config: { endpoint: `${server.baseUrl}/jev/pass`, budget: { calls: 1 } }, resolveSecret })
+      const running = yield* Effect.forkChild(
+        Effect.all([classifier.ask({ ...asked, evidence: 'first' }), classifier.ask({ ...asked, evidence: 'second' })], { concurrency: 'unbounded' }).pipe(
+          Effect.provide(FetchHttpClient.layer),
+        ),
+      )
+      yield* Deferred.await(ready)
+      yield* Deferred.succeed(gate, undefined)
+      const results = yield* Fiber.join(running)
+      assert.lengthOf(server.requests, 1)
+      assert.strictEqual(results.filter(result => result._tag === 'Abstained' && result.reason === 'budget').length, 1)
     }),
   )
 
