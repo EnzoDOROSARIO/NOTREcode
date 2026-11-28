@@ -21,6 +21,12 @@ describe('exposure groups the web UI depends on', () => {
       assert.isFalse(mayCall(['@default', '@ui', guestExposure], operation))
     }
   })
+  it('requires @admin to pair a terminal: it reads a screen and drives its composer', () => {
+    for (const operation of ['tui.pair']) {
+      assert.isTrue(mayCall(['@admin'], operation))
+      assert.isFalse(mayCall(['@default', '@ui', guestExposure], operation))
+    }
+  })
   it('serves traces to @admin only: a stored span carries tool inputs, paths and payloads', () => {
     const plain = exposureOf(['@default'])
     const admin = exposureOf(['@admin'])

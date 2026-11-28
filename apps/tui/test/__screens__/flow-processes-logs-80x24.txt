@@ -21,4 +21,4 @@
 │ └──────────────────────────────────────────────────────────────────────────┘─┐
 │                      ││                                                      │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- local  ● idle  default                   esc back · ↑↓ scroll · pgup pgdn page
+ local  ● idle  default  pair <lease>    esc back · ↑↓ scroll · pgup pgdn page

@@ -21,4 +21,4 @@
 │                      │┌─ new thread · enter sends ───────────────────────────┐
 │                      ││                                                      │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- local  ● idle  default             esc close · ↑↓ move · tab section · s Start
+ local  ● idle  default  pair <lease>        esc close · ↑↓ move · tab section

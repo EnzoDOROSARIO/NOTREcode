@@ -54,7 +54,7 @@ describe('TUI code swap', () => {
         Effect.gen(function* () {
           const home = yield* scratchHome({})
           const tui = yield* open(home)
-          yield* tui.frames.until(seen => seen.model.connection === 'ready')
+          yield* tui.frames.until(seen => seen.model.connection === 'ready' && seen.model.pairing !== null)
           yield* tui.term.type('hello wor')
           yield* tui.frames.until(seen => seen.model.composer.text === 'hello wor' && seen.text.includes('hello wor'))
 
@@ -73,7 +73,7 @@ describe('TUI code swap', () => {
         Effect.gen(function* () {
           const home = yield* scratchHome({})
           const tui = yield* open(home)
-          yield* tui.frames.until(seen => seen.model.connection === 'ready')
+          yield* tui.frames.until(seen => seen.model.connection === 'ready' && seen.model.pairing !== null)
           yield* tui.term.type('hello wor')
           yield* tui.frames.until(seen => seen.model.composer.text === 'hello wor' && seen.text.includes('hello wor'))
 
@@ -101,7 +101,7 @@ describe('TUI code swap', () => {
         Effect.gen(function* () {
           const home = yield* scratchHome({})
           const tui = yield* open(home)
-          yield* tui.frames.until(seen => seen.model.connection === 'ready')
+          yield* tui.frames.until(seen => seen.model.connection === 'ready' && seen.model.pairing !== null)
           yield* tui.connection.invokeEncoded('threads.create', { title: 'carried' })
           yield* tui.frames.until(seen => seen.text.includes('carried'))
           yield* tui.term.press('shift+tab', 'shift+tab', 'return')
@@ -128,7 +128,7 @@ describe('TUI code swap', () => {
         Effect.gen(function* () {
           const home = yield* scratchHome({})
           const tui = yield* open(home)
-          yield* tui.frames.until(seen => seen.model.connection === 'ready')
+          yield* tui.frames.until(seen => seen.model.connection === 'ready' && seen.model.pairing !== null)
           yield* tui.term.type('hello wor')
           yield* tui.frames.until(seen => seen.model.composer.text === 'hello wor')
 

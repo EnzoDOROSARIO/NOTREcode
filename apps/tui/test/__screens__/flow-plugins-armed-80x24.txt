@@ -1,5 +1,5 @@
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
-│/┌─ Plugins · enabled · 70 ─────────────────────────────────────────────────┐ │
+│/┌─ Plugins · enabled · 72 ─────────────────────────────────────────────────┐ │
 │ │   ● threads              builtin · 0.3.0 · 21 ops                        │ │
 │ │   ● runs                 builtin · 0.2.0 · 25 ops                        │ │
 │ │   ○ inbox                builtin · no version · 3 ops                    │ │
@@ -21,4 +21,4 @@
 │ │ press x again to run it · any other key cancels                          │─┐
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- local  ● idle  default                     any key cancels · x again to run it
+ local  ● idle  default  pair <lease>      any key cancels · x again to run it

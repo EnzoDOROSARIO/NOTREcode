@@ -49,7 +49,7 @@ interface TuiReadAction extends TuiActionFields {
 type TuiAction = TuiDispatchAction | TuiReadAction
 
 /** The palette rows a person answers with: deciding a parked call, or ending the session. */
-const humanOnly: ReadonlySet<string> = new Set(['approve', 'reject', 'steer-now', 'interrupt', 'quit'])
+const humanOnly: ReadonlySet<string> = new Set(['approve', 'reject', 'steer-now', 'interrupt', 'quit', 'pairing'])
 
 const asJson = Schema.decodeUnknownOption(Schema.Json)
 

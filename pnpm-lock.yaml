@@ -709,6 +709,9 @@ importers:
       '@maocode/tools-core':
         specifier: workspace:*
         version: link:../../plugins/tools-core
+      '@maocode/tui-mcp':
+        specifier: workspace:*
+        version: link:../../plugins/tui-mcp
       effect:
         specifier: 'catalog:'
         version: 4.1.5
@@ -1630,6 +1633,9 @@ importers:
       '@maocode/triggers':
         specifier: workspace:*
         version: link:../../plugins/triggers
+      '@maocode/tui-mcp':
+        specifier: workspace:*
+        version: link:../../plugins/tui-mcp
       '@maocode/web-app':
         specifier: workspace:*
         version: link:../../plugins/web-app
@@ -5112,6 +5118,15 @@ importers:
       '@maocode/triggers':
         specifier: workspace:*
         version: link:..
+
+  plugins/tui-mcp:
+    dependencies:
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
 
   plugins/watchtower:
     dependencies:

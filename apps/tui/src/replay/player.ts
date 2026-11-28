@@ -180,6 +180,8 @@ const play = (input: {
      */
     const expectWitness = (msg: Msg): Effect.Effect<void, TuiReplayDivergence> =>
       Effect.gen(function* () {
+        // A lease is live state, like a generation: the replay answers one itself and the recording declares none.
+        if (msg._tag === 'Paired' || msg._tag === 'PairEnded') return
         produced.push(msg._tag)
         const at = remainingWitnesses.findIndex(witness => witness.kind === 'witness' && witness.message === msg._tag)
         if (at === -1)

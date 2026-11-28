@@ -86,7 +86,7 @@ export type Overlay =
     }
 
 /** What a status-line chip or a panel header opens: the inbox, the agent and model picker, the mode form, the connection details, the thread list. */
-export type AffordanceAction = 'inbox' | 'picker' | 'mode' | 'connection' | 'threads'
+export type AffordanceAction = 'inbox' | 'picker' | 'mode' | 'connection' | 'threads' | 'pairing'
 
 /** What a mouse event lands on; the view records one per drawn region, row and button (`Frame.hits`). */
 export type Target =
@@ -122,7 +122,7 @@ export interface QuestionCard {
 }
 
 /** Features whose plugin the connection does not offer; the UI hides them instead of failing (degrade gracefully). */
-export type Feature = 'inbox' | 'budgets' | 'goals' | 'reviews' | 'models' | 'agents' | 'tools' | 'search' | 'context' | 'questions'
+export type Feature = 'inbox' | 'budgets' | 'goals' | 'reviews' | 'models' | 'agents' | 'tools' | 'search' | 'context' | 'questions' | 'pairing'
 
 export interface Model {
   readonly width: number
@@ -133,6 +133,11 @@ export interface Model {
   readonly error: string
   /** A short transient line in the status bar ("approved", "steer queued"). */
   readonly notice: string
+  /**
+   * The pairing an agent reaches this terminal through, or null: the id the status line shows and when the lease ends.
+   * It goes away with the connection, a revocation and a new plugin generation.
+   */
+  readonly pairing: { readonly id: string; readonly expiresAt: number } | null
   readonly me: string
   readonly threads: ReadonlyArray<Thread>
   readonly sidebar: { readonly index: number; readonly searching: boolean; readonly query: Field; readonly hits: ReadonlyArray<ThreadSearchHit> }
@@ -195,6 +200,7 @@ const initialModel = (options: { readonly width: number; readonly height: number
   channel: options.channel,
   error: '',
   notice: '',
+  pairing: null,
   me: '',
   threads: [],
   sidebar: { index: 0, searching: false, query: emptyField, hits: [] },
@@ -299,6 +305,10 @@ export type Msg =
   | { readonly _tag: 'ComposerType'; readonly text: string }
   /** A paired agent ran one palette row by its key, the same as choosing it. */
   | { readonly _tag: 'PaletteRun'; readonly key: string }
+  /** The terminal channel answered with a lease: the status line shows its id until it ends. */
+  | { readonly _tag: 'Paired'; readonly pairing: string; readonly expiresAt: number }
+  /** Pairing failed, or the terminal revoked its own lease: the notice says why and the chip goes away. */
+  | { readonly _tag: 'PairEnded'; readonly message: string }
 
 /** What `update` asks the runtime to do. Each runs one or more kernel operations and answers with messages. */
 export type Command =
@@ -347,6 +357,9 @@ export type Command =
       readonly patch?: boolean | undefined
     }
   | { readonly _tag: 'Invoke'; readonly operation: string; readonly input: string; readonly render?: RenderSpec | undefined }
+  /** Opens the pairing this terminal offers: a random lease, five minutes, revocable from the status line. */
+  | { readonly _tag: 'PairOpen' }
+  | { readonly _tag: 'PairClose'; readonly pairing: string }
 
 /** A long-lived kernel stream the model wants open; the runtime diffs the set by key after every update. */
 export type Subscription =

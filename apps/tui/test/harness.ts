@@ -9,6 +9,7 @@ import { darkTheme } from '../src/app/theme.ts'
 import type { Frame } from '../src/app/view.ts'
 import { view } from '../src/app/view.ts'
 import { makeRawDecoder } from '../src/input/raw.ts'
+import { maskLease } from '../src/replay/frames.ts'
 import { Canvas } from '../src/render/screen.ts'
 import { Text } from '../src/render/text.ts'
 
@@ -73,6 +74,8 @@ export const makeTestTerminal = (size: { readonly columns: number; readonly rows
     }
   })
 
+export { maskLease }
+
 export interface Seen {
   readonly text: string
   readonly model: Model
@@ -92,16 +95,22 @@ const frameWaitMs = 8_000
 export const makeFrames = Effect.gen(function* () {
   const ref = yield* SubscriptionRef.make<Seen | null>(null)
   return {
-    onFrame: (frame: Frame, model: Model) => SubscriptionRef.set(ref, { text: Canvas.toPlainText(frame.screen), model, frame }),
+    onFrame: (frame: Frame, model: Model) => SubscriptionRef.set(ref, { text: maskLease(Canvas.toPlainText(frame.screen)), model, frame }),
     /** Not a speed assertion: a frame that never comes fails with the last frame drawn instead of a bare test timeout. */
     until: (predicate: (seen: Seen) => boolean, options?: { readonly timeoutMs?: number }) =>
       Effect.raceFirst(
-        SubscriptionRef.changes(ref).pipe(
-          Stream.filter((seen): seen is Seen => seen !== null && predicate(seen)),
-          Stream.runHead,
-          Effect.flatMap(Effect.fromOption),
-          Effect.orDie,
-        ),
+        // The frame on screen counts: a message the loop already drew before this wait started would otherwise never be
+        // seen, and `SubscriptionRef.changes` reports what comes next only.
+        Effect.gen(function* () {
+          const current = yield* SubscriptionRef.get(ref)
+          if (current !== null && predicate(current)) return current
+          return yield* SubscriptionRef.changes(ref).pipe(
+            Stream.filter((seen): seen is Seen => seen !== null && predicate(seen)),
+            Stream.runHead,
+            Effect.flatMap(Effect.fromOption),
+            Effect.orDie,
+          )
+        }),
         realSleep(options?.timeoutMs ?? frameWaitMs).pipe(
           Effect.andThen(SubscriptionRef.get(ref)),
           Effect.flatMap(seen => Effect.die(new Error(`no matching frame; last frame:\n${seen?.text ?? '(none)'}`))),

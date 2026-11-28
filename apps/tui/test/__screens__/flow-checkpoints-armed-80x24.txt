@@ -21,4 +21,4 @@
 │                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
 │                      ││                                                      │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- local  ● idle  default  ctx 1%             any key cancels · r again to run it
+ local  ● idle  default  ctx 1%  pair <lease>                  any key cancels

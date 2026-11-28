@@ -160,8 +160,14 @@ describe('the terminal scene browser', () => {
         yield* Queue.offerAll(chunks, ['\r'])
         const opened = yield* frameMatching(
           frames,
-          seen => seen.model.overlay._tag === 'Screen' && seen.model.overlay.id === 'health' && seen.text.includes('✗ usage.record · 3×'),
-          'the health screen from the populated scene',
+          seen =>
+            seen.model.overlay._tag === 'Screen' &&
+            seen.model.overlay.id === 'health' &&
+            seen.text.includes('✗ usage.record · 3×') &&
+            // The lease the terminal opened on its own connection: the preview runs the real loop, so its status line is the
+            // one the snapshot holds, not the frame drawn before the pairing answered.
+            seen.text.includes('pair <lease>'),
+          'the health screen from the populated scene, its lease in the status line',
         )
         // The viewer and the `/health` snapshot test draw the same frame from the same scene: one scene, one real screen.
         const snapshot = yield* fs.readFileString(path.join(root, 'apps/tui/test/__screens__/screen-health-80x24.txt'))

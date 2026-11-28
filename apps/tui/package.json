@@ -35,6 +35,7 @@
     "@maocode/team": "workspace:*",
     "@maocode/threads": "workspace:*",
     "@maocode/tools-core": "workspace:*",
+    "@maocode/tui-mcp": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {

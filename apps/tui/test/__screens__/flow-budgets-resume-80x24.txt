@@ -21,4 +21,4 @@
 │ └──────────────────────────────────────────────────────────────────────────┘─┐
 │                      ││                                                      │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- local  ● idle  default  budget 150%      esc back · ↑↓ scroll · pgup pgdn page
+ local  ● idle  default  budget 150%  pair <lease>        esc back · ↑↓ scroll

@@ -65,6 +65,7 @@ import { invitesBuiltin } from './invites-builtin.ts'
 import { dropBuiltin } from './drop-builtin.ts'
 import { spacesBuiltin } from './spaces-builtin.ts'
 import { webmcpBuiltin } from './webmcp-builtin.ts'
+import { tuiBuiltin } from './tui-builtin.ts'
 import { dshCompatBuiltin } from './dsh-compat-builtin.ts'
 import { DshPortsRuntime } from './dsh-ports-builtins.ts'
 import { healthBuiltin, tracingBuiltin } from './observability-builtin.ts'
@@ -649,6 +650,8 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
   layoutBuiltin(),
   // After the layout: the web UI's WebMCP tools (the page half loads only in a browser that has WebMCP).
   webmcpBuiltin(),
+  // After WebMCP: the terminal channel pairs a running `mao tui` the way WebMCP pairs a page.
+  tuiBuiltin(),
   webBuiltin(),
   // Not the theme's `web`: the served UI is its own built-in, so an installation can serve the page (`web-app`) without
   // changing the UI's theme, and `plugins.builtin.web-app.config` holds the link and server settings.

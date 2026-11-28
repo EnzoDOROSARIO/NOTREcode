@@ -414,6 +414,8 @@ const drawStatus = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits
   // An unread row, or one nobody has seen yet: the badge shows at 0 too, because something is waiting to be opened.
   if (model.inbox !== null && (model.inbox.unread > 0 || (model.inbox.unseen ?? 0) > 0))
     chip(` ✉ ${model.inbox.unread}${model.inbox.needsYou > 0 ? ` !${model.inbox.needsYou}` : ''} `, clickable(theme.badge), 'inbox')
+  // The lease an agent drives this terminal through: its id is what `tui.call` names, and a press revokes it.
+  if (model.pairing !== null) chip(` pair ${model.pairing.id.slice(0, 8)} `, clickable(theme.statusKey), 'pairing')
   if (model.notice !== '') chip(` ${model.notice} `, bar(theme.accent), null)
   // The keys of what the user is doing now, right-aligned in what the facts left; the whole groups only, never a cut key.
   const room = rect.x + rect.width - column - 2

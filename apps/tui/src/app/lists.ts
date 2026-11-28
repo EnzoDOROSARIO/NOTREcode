@@ -16,6 +16,7 @@ export type PaletteAction =
   | { readonly _tag: 'Interrupt' }
   | { readonly _tag: 'SteerNow' }
   | { readonly _tag: 'Branches'; readonly tool: ToolDescriptor; readonly thread: string }
+  | { readonly _tag: 'Pairing' }
   | { readonly _tag: 'Help' }
   | { readonly _tag: 'Quit' }
   | { readonly _tag: 'Screen'; readonly id: string }
@@ -60,6 +61,9 @@ const paletteRows = (model: Model, query: string): ReadonlyArray<Row<PaletteActi
       detail: 'threads.tree',
       action: { _tag: 'Branches', tool: tree, thread: model.selected },
     })
+  // The lease an agent drives this terminal through, and the one key that revokes it (the chip does the same).
+  if (model.pairing !== null)
+    actions.push({ key: 'pairing', label: 'Revoke the terminal pairing', detail: 'an agent loses access', action: { _tag: 'Pairing' } })
   actions.push({ key: 'help', label: 'Keys', detail: 'f1', action: { _tag: 'Help' } })
   actions.push({ key: 'quit', label: 'Quit', detail: 'ctrl+q', action: { _tag: 'Quit' } })
   const screenRows: ReadonlyArray<Row<PaletteAction>> = ScreenRegistry.entries(model).map(screen => ({

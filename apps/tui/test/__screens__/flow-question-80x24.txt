@@ -21,4 +21,4 @@
 │                      │┌─ steer · enter next step · meta+enter now ───────────┐
 │                      ││                                                      │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- local  ▶ step 1  default  ctx 0.2%            1-9 pick · enter send · tab type
+ local  ▶ step 1  default  ctx 0.2%  pair <lease>        1-9 pick · enter send

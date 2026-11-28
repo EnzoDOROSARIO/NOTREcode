@@ -21,4 +21,4 @@
 │                      │┌─ new thread · enter sends ───────────────────────────┐
 │                      ││                                                      │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- local  ● idle  default                     any key cancels · R again to run it
+ local  ● idle  default  pair <lease>      any key cancels · R again to run it

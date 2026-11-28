@@ -11,6 +11,7 @@ import { runsApprove, runsGet, runsList, runsReject, runsWatch } from '@maocode/
 import { type Connection, errorHint, OperationDenied, ResolutionError } from '@maocode/sdk/client'
 import { messagesSend, messagesWatch, threadsCreate, threadsSearch, threadsWatch } from '@maocode/threads/contracts'
 import { fsMentions } from '@maocode/tools-core/contracts'
+import { tuiPairOp } from '@maocode/tui-mcp/contracts'
 import { Cause, Effect, Option, Schema, Stream } from 'effect'
 import { type Command, type Feature, type Msg, type QuestionCard, type Subscription, TuiModel } from './model.ts'
 import { ScreenRegistry } from './screens/index.ts'
@@ -217,6 +218,19 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
         const answer = { id: command.id, selected: [...command.selected] }
         yield* connection.invokeEncoded('questions.answer', command.custom === '' ? answer : { ...answer, custom: command.custom })
         yield* emit({ _tag: 'QuestionAnswered', thread: command.thread })
+      })
+    case 'PairOpen':
+      return Effect.gen(function* () {
+        const opened = yield* connection.invoke(tuiPairOp, { _tag: 'Open' }).pipe(Effect.result)
+        if (opened._tag === 'Failure') return yield* emit(failure(opened.failure, featureOf(command)))
+        if (opened.success._tag !== 'Opened') return yield* emit({ _tag: 'PairEnded', message: 'the terminal channel answered no lease' })
+        yield* emit({ _tag: 'Paired', pairing: opened.success.pairing, expiresAt: opened.success.expiresAt })
+      })
+    // The notice is written by the answer, so the status line never claims a lease is gone before the kernel says so.
+    case 'PairClose':
+      return Effect.gen(function* () {
+        const closed = yield* connection.invoke(tuiPairOp, { _tag: 'Close', pairing: command.pairing }).pipe(Effect.timeout('2 seconds'), Effect.result)
+        yield* emit({ _tag: 'PairEnded', message: closed._tag === 'Failure' ? describe(closed.failure) : 'pairing revoked' })
       })
     case 'LoadScreenSpec':
       return Effect.gen(function* () {

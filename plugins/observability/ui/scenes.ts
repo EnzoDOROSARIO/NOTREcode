@@ -69,6 +69,15 @@ const doctor = {
 
 const list = (entries: ReadonlyArray<ReturnType<typeof failure>>) => ({ ok: true as const, output: { entries } })
 
+/**
+ * The terminal pairs itself on connect, so every scene answers that lease too, with a fixed id: the frame masks the id
+ * of a lease, and a capture that showed a random one could never be reproduced.
+ */
+const lease = {
+  ok: true as const,
+  output: { _tag: 'Opened' as const, pairing: '11111111-2222-3333-4444-555555555555', expiresAt: now + 300_000, participant: 'owner' },
+}
+
 export default defineScenes({
   plugin: 'health',
   scenes: [
@@ -77,15 +86,27 @@ export default defineScenes({
       label: 'No background failure',
       state: 'empty',
       viewport: 'desktop',
-      fixtures: [{ operation: 'health.list', reply: list([]) }],
+      fixtures: [
+        { operation: 'health.list', reply: list([]) },
+        { operation: 'tui.pair', reply: lease },
+      ],
     },
-    { id: 'health-loading', label: 'Reading the background failures', state: 'loading', viewport: 'desktop', fixtures: [] },
+    {
+      id: 'health-loading',
+      label: 'Reading the background failures',
+      state: 'loading',
+      viewport: 'desktop',
+      fixtures: [{ operation: 'tui.pair', reply: lease }],
+    },
     {
       id: 'health-error',
       label: 'The read failed',
       state: 'error',
       viewport: 'desktop',
-      fixtures: [{ operation: 'health.list', reply: { ok: false, error: 'HealthStoreError: database is locked — check the SQLite file' } }],
+      fixtures: [
+        { operation: 'health.list', reply: { ok: false, error: 'HealthStoreError: database is locked — check the SQLite file' } },
+        { operation: 'tui.pair', reply: lease },
+      ],
     },
     {
       id: 'health-populated',
@@ -95,6 +116,7 @@ export default defineScenes({
       fixtures: [
         { operation: 'health.list', reply: list([usage, inbox]) },
         { operation: 'installation.doctor', reply: { ok: true, output: doctor } },
+        { operation: 'tui.pair', reply: lease },
       ],
     },
     {
@@ -102,7 +124,10 @@ export default defineScenes({
       label: 'Background failures on a phone',
       state: 'phone',
       viewport: 'phone',
-      fixtures: [{ operation: 'health.list', reply: list([usage, inbox]) }],
+      fixtures: [
+        { operation: 'health.list', reply: list([usage, inbox]) },
+        { operation: 'tui.pair', reply: lease },
+      ],
     },
   ],
 })

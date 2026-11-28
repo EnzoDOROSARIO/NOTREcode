@@ -17,7 +17,7 @@ import type { Frame } from '../app/view.ts'
 import { Canvas } from '../render/screen.ts'
 import { recordingConnection } from './connection.ts'
 import { ReplayDefect } from './divergence.ts'
-import type { TuiFrame } from './frames.ts'
+import { maskLease, type TuiFrame } from './frames.ts'
 import { isInjected } from './messages.ts'
 import { makeRecordWriter } from './writer.ts'
 
@@ -28,10 +28,10 @@ import { makeRecordWriter } from './writer.ts'
  * frame seam writes one `render` boundary per frame drawn. Nothing about the session changes: same loop, same kernel,
  * same screen.
  *
- * Two things a recording deliberately does not declare: a plugin generation, because the replay connection has no
- * generation stream (a generation is live state, not a recorded answer), and the cells of a frame, because a payload is
- * never a place for what the session showed — the expected frames live in a fixture next to the archive
- * (plan 3.3.3).
+ * Three things a recording deliberately does not declare: a plugin generation, because the replay connection has no
+ * generation stream (a generation is live state, not a recorded answer); the terminal's own lease, for the same reason,
+ * so its chip and its messages stay out of the archive; and the cells of a frame, because a payload is never a place for
+ * what the session showed — the expected frames live in a fixture next to the archive (plan 3.3.3).
  */
 
 type TuiMessageOrigin = 'input' | 'generated'
@@ -117,8 +117,8 @@ export const startTuiRecording = (options: TuiRecordingOptions): Effect.Effect<T
             else yield* capture.gap({ operation: 'tui.input', field: msg._tag, reason: 'not-recordable' })
             return
           }
-          // A generation is live-only: the replay connection has no generation stream to serve it from.
-          if (msg._tag === 'Generation') return
+          // A generation and a terminal lease are live-only: nothing in the archive answers them, so nothing expects them.
+          if (msg._tag === 'Generation' || msg._tag === 'Paired' || msg._tag === 'PairEnded') return
           yield* sink.writer.witness(msg._tag)
         }),
       onFrame: (frame, _model, bytes) =>
@@ -127,7 +127,7 @@ export const startTuiRecording = (options: TuiRecordingOptions): Effect.Effect<T
           const index = (yield* Ref.get(frames)).length
           yield* Ref.update(frames, drawn => [
             ...drawn,
-            { index, width: frame.screen.width, height: frame.screen.height, text: Canvas.toPlainText(frame.screen), bytes },
+            { index, width: frame.screen.width, height: frame.screen.height, text: maskLease(Canvas.toPlainText(frame.screen)), bytes },
           ])
           yield* sink.writer.render(index)
         }),

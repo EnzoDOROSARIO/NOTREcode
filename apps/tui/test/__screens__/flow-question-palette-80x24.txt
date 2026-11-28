@@ -1,24 +1,24 @@
 ┌─ threads 1 ──────────┐┌─ Ask me one thing ───────────────────────────────────┐
 │/┌─ palette ────────────────────────────────────────────────────────────────┐ │
 │●│ ›                                                                        │ │
-│ │ › New thread            ctrl+n                                           │ │
-│ │   Choose agent or model ctrl+o                                           │ │
-│ │   Search threads        ctrl+f                                           │ │
-│ │   Toggle sidebar        ctrl+b                                           │ │
-│ │   Interrupt run         ctrl+c                                           │ │
-│ │   Keys                  f1                                               │ │
-│ │   Quit                  ctrl+q                                           │ │
-│ │   Open Health           /health · health.list                            │ │
-│ │   Open Checkpoints      /checkpoints · checkpoints.list                  │ │
-│ │   Open Workspaces       /workspaces · workspaces.list                    │ │
-│ │   Open Processes        /processes · processes.list                      │ │
-│ │   Open Usage            /usage · usage.report                            │ │
-│ │   Open Plugins          /plugins · plugins.list                          │ │
-│ │   Open Portals          /portals · portals.list                          │ │
-│ │   Open Accounts         /accounts · accounts.list                        │ │
+│ │ › New thread                  ctrl+n                                     │ │
+│ │   Choose agent or model       ctrl+o                                     │ │
+│ │   Search threads              ctrl+f                                     │ │
+│ │   Toggle sidebar              ctrl+b                                     │ │
+│ │   Interrupt run               ctrl+c                                     │ │
+│ │   Revoke the terminal pairing an agent loses access                      │ │
+│ │   Keys                        f1                                         │ │
+│ │   Quit                        ctrl+q                                     │ │
+│ │   Open Health                 /health · health.list                      │ │
+│ │   Open Checkpoints            /checkpoints · checkpoints.list            │ │
+│ │   Open Workspaces             /workspaces · workspaces.list              │ │
+│ │   Open Processes              /processes · processes.list                │ │
+│ │   Open Usage                  /usage · usage.report                      │ │
+│ │   Open Plugins                /plugins · plugins.list                    │ │
+│ │   Open Portals                /portals · portals.list                    │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      │└──────────────────────────────────────────────────────┘
 │                      │┌─ steer · enter next step · meta+enter now ───────────┐
 │                      ││                                                      │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- local  ▶ step 2  default  ctx 0.2%                       esc close · enter run
+ local  ▶ step 2  default  ctx 0.2%  pair <lease>        esc close · enter run

@@ -196,11 +196,24 @@ export const archiveConnection = (options: ArchiveConnectionOptions): Effect.Eff
         ),
       )
 
+    /**
+     * The lease a replay hands its terminal. A recording does not declare one (it is live state, like a generation), so
+     * the connection answers a fixed lease, decoded through `tui.pair`'s own output Schema: the chip the captured
+     * frames show is the one this run draws.
+     */
+    const replayLease: Schema.Json = {
+      _tag: 'Opened',
+      pairing: '11111111-2222-3333-4444-555555555555',
+      expiresAt: 1_766_000_000_000,
+      participant: 'owner',
+    }
+
     const connection: Connection = {
       channel: 'remote',
       participant: Effect.succeed(options.participant),
       invoke: <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, input: NoInfer<I>) =>
         Effect.gen(function* () {
+          if (operation.id === 'tui.pair') return yield* decodeAs(operation.id, operation.output, replayLease)
           const record = yield* claim(operation.id, operation.input, input)
           const answer = options.records.filter(isAnswerRecord).find(candidate => candidate.call === record.call)
           if (answer === undefined) return yield* unanswered(record)
@@ -242,18 +255,22 @@ export const archiveConnection = (options: ArchiveConnectionOptions): Effect.Eff
           }),
         ),
       invokeEncoded: (operationId, input) =>
-        Effect.gen(function* () {
-          const operation = known.get(operationId)
-          if (operation === undefined)
-            return yield* stop(diverged({ kind: 'unexpected', operation: operationId, path: 'operation', expected: 'a known operation', actual: operationId }))
-          const claimed = yield* claim(operationId, operation.input, input)
-          const answer = options.records.filter(isAnswerRecord).find(record => record.call === claimed.call)
-          if (answer === undefined) return yield* unanswered(claimed)
-          yield* markRead(answer.seq)
-          if (answer.kind === 'fail')
-            return yield* Effect.fail(contractDrift(operationId, 'a recorded failure cannot be decoded without the operation contract'))
-          return answer.output
-        }),
+        operationId === 'tui.pair'
+          ? Effect.succeed(replayLease)
+          : Effect.gen(function* () {
+              const operation = known.get(operationId)
+              if (operation === undefined)
+                return yield* stop(
+                  diverged({ kind: 'unexpected', operation: operationId, path: 'operation', expected: 'a known operation', actual: operationId }),
+                )
+              const claimed = yield* claim(operationId, operation.input, input)
+              const answer = options.records.filter(isAnswerRecord).find(record => record.call === claimed.call)
+              if (answer === undefined) return yield* unanswered(claimed)
+              yield* markRead(answer.seq)
+              if (answer.kind === 'fail')
+                return yield* Effect.fail(contractDrift(operationId, 'a recorded failure cannot be decoded without the operation contract'))
+              return answer.output
+            }),
       streamEncoded: (operationId, input) =>
         Stream.unwrap(
           Effect.gen(function* () {

@@ -283,5 +283,8 @@ export const runTui = (options: TuiOptions): Effect.Effect<void, never, Terminal
         yield* reconcile(subscriptionStream)
         yield* draw()
       }
+      // A lease dies with the terminal that opened it: revoked explicitly so the kernel forgets it now, not in five
+      // minutes, and quietly, because an exit never waits on the network.
+      if (model.pairing !== null) yield* runCommand(connection, { _tag: 'PairClose', pairing: model.pairing.id }, emit)
     }),
   )

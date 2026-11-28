@@ -21,4 +21,4 @@
 │                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
 │                      ││                                                      │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- local  ● idle  default  ctx 1%      esc close · ↑↓ move · tab section · d Diff
+ local  ● idle  default  ctx 1%  pair <lease>              esc close · ↑↓ move

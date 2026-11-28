@@ -93,6 +93,7 @@
     "@maocode/tools-core": "workspace:*",
     "@maocode/transport": "workspace:*",
     "@maocode/triggers": "workspace:*",
+    "@maocode/tui-mcp": "workspace:*",
     "@maocode/web-app": "workspace:*",
     "@maocode/web-tools": "workspace:*",
     "@maocode/webmcp": "workspace:*",

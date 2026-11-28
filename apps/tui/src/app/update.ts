@@ -193,6 +193,10 @@ const reject = (model: Model): Next =>
 const interrupt = (model: Model): Next =>
   model.run === null ? stay(model) : run({ ...model, notice: 'interrupting' }, { _tag: 'Interrupt', runId: model.run.runId })
 
+/** The person's own switch: the chip, the palette row and nothing else revoke a lease, and the kernel forgets it at once. */
+const revokePairing = (model: Model): Next =>
+  model.pairing === null ? run(model, { _tag: 'PairOpen' }) : run({ ...model, pairing: null }, { _tag: 'PairClose', pairing: model.pairing.id })
+
 const openPalette = (model: Model): Next => {
   const next: Model = { ...model, overlay: { _tag: 'Palette', query: emptyField, index: 0 } }
   return model.tools === null && !model.unavailable.includes('tools') ? run(next, { _tag: 'LoadTools' }) : stay(next)
@@ -266,6 +270,8 @@ const runPalette = (model: Model, action: PaletteAction): Next => {
       return openHelp(closed)
     case 'Screen':
       return openScreen(closed, action.id)
+    case 'Pairing':
+      return revokePairing(closed)
     case 'Quit':
       return stay({ ...closed, quit: true })
     case 'OpenThread':
@@ -896,6 +902,8 @@ const runAffordance = (model: Model, action: AffordanceAction): Next => {
       return operationAffordance(model, 'runtime.info', false)
     case 'threads':
       return stay({ ...model, focus: 'sidebar', showSidebar: Layout.of(model).sidebar === null ? true : model.showSidebar })
+    case 'pairing':
+      return revokePairing(model)
   }
 }
 
@@ -1019,8 +1027,12 @@ const update = (model: Model, msg: Msg): Next => {
       return stay({ ...model, width: msg.width, height: msg.height })
     case 'InputEnded':
       return stay({ ...model, quit: true })
-    case 'Connected':
-      return run({ ...model, connection: 'ready', me: msg.me, error: '' }, { _tag: 'LoadInbox' }, { _tag: 'LoadBudget', thread: model.selected })
+    case 'Connected': {
+      // A terminal that can pair shows its lease from the first frame; a server without the plugin hides it like a
+      // missing feature, so nothing retries a channel this connection does not expose.
+      const paired = model.pairing !== null || model.unavailable.includes('pairing') ? [] : [{ _tag: 'PairOpen' } as const]
+      return run({ ...model, connection: 'ready', me: msg.me, error: '' }, { _tag: 'LoadInbox' }, { _tag: 'LoadBudget', thread: model.selected }, ...paired)
+    }
     case 'ConnectFailed':
       return stay({ ...model, connection: 'failed', error: msg.message })
     case 'ScreenOpen':
@@ -1035,13 +1047,19 @@ const update = (model: Model, msg: Msg): Next => {
       const row = Lists.palette(model, '').find(entry => entry.key === msg.key)
       return row === undefined ? stay({ ...model, notice: `unknown palette row ${msg.key}` }) : runPalette(model, row.action)
     }
+    case 'Paired':
+      return stay({ ...model, pairing: { id: msg.pairing, expiresAt: msg.expiresAt } })
+    case 'PairEnded':
+      return stay({ ...model, pairing: null, notice: msg.message })
     case 'Generation': {
       /**
        * A plugin generation changed: every catalog read is stale, nothing the user owns is. The draft, the timeline's
        * scroll, the open palette and the selected thread stay as they are; the reads that were done run again.
        */
-      const next: Model = { ...model, unavailable: [], tools: null }
+      // A new generation ends every lease: the pairing is reopened when this terminal had one.
+      const next: Model = { ...model, unavailable: [], tools: null, pairing: null }
       const commands: Array<Command> = []
+      if (model.pairing !== null) commands.push({ _tag: 'PairOpen' })
       if (model.tools !== null || model.overlay._tag === 'Palette') commands.push({ _tag: 'LoadTools' })
       if (model.agents.length > 0) commands.push({ _tag: 'LoadAgents' })
       if (model.models.length > 0) commands.push({ _tag: 'LoadModels' })

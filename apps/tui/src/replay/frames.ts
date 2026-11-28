@@ -8,6 +8,12 @@ import type { ColorDepth } from '../render/style.ts'
  * One drawn frame as a replay declares it: the cells as plain text (what a terminal shows) and the bytes the loop wrote
  * to draw it (a diff against the frame before, which is what makes a replay byte-identical rather than merely equal).
  */
+/**
+ * A lease id is random, so a frame that shows one cannot be compared byte for byte with a later run: a capture keeps the
+ * chip and masks the id, and a test that needs the id itself reads it from the model.
+ */
+export const maskLease = (text: string): string => text.replace(/pair [0-9a-f]{8}/gu, 'pair <lease>')
+
 export interface TuiFrame {
   readonly index: number
   readonly width: number

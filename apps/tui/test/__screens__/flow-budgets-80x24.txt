@@ -21,4 +21,4 @@
 │                      │┌─ new thread · enter sends ───────────────────────────┐
 │                      ││                                                      │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- local  ● idle  default  budget 150%          esc close · ↑↓ move · tab section
+ local  ● idle  default  budget 150%  pair <lease>         esc close · ↑↓ move

@@ -10,6 +10,7 @@ import type { Projector } from '@maocode/replay'
 import { reviewsList } from '@maocode/reviews/contracts'
 import { runsList, runsWatch } from '@maocode/runs/contracts'
 import { messagesSend, messagesWatch, threadsCreate, threadsList, threadsSearch, threadsWatch } from '@maocode/threads/contracts'
+import { tuiPairOp } from '@maocode/tui-mcp/contracts'
 
 /**
  * What a TUI session calls and what a capture may write, in one place: recording (`mao replay record`), the replay
@@ -41,6 +42,8 @@ export const tuiReplayOperations: ReadonlyArray<AnyOperation> = [
   budgetsStatus,
   goalsGet,
   reviewsList,
+  // The terminal's own lease: recorded so a replay shows the chip the session had, and answered from the archive.
+  tuiPairOp,
 ]
 
 /**
@@ -68,4 +71,6 @@ export const tuiReplayProjectors: ReadonlyArray<Projector> = [
   { operations: ['models.list'], fields: [] },
   { operations: ['inbox.list'], fields: ['status', 'kind', 'limit', 'after'] },
   { operations: ['threads.search'], fields: ['query', 'limit'] },
+  // A lease input is a tag and an id: the id names the lease the recording held, and carries no payload.
+  { operations: ['tui.pair'], fields: ['_tag', 'pairing'] },
 ]
