@@ -7,6 +7,7 @@ import { Button } from 'foldkit-mixins-ui'
 import { icon } from '../icons.ts'
 import { placeable } from './lazy-bundle.ts'
 import { ButtonStyles } from '../ui/button.ts'
+import { PageUrl } from '../url-state.ts'
 
 /**
  * The shell's side of the board: an `open` flag and the two messages that move it, because the board is an Effect UI
@@ -47,7 +48,8 @@ const board = Bundle.lazy(
     name: 'Backlog',
     Model,
     Message,
-    init: () => ({ model: { open: false }, commands: [] }),
+    // The URL says whether the board was open, so a reload or a shared link reopens it.
+    init: () => ({ model: { open: PageUrl.read().board }, commands: [] }),
     // Closed: draw nothing and load no chunk. Open: this chunk loads, and its island mounts on the next render.
     while: defineView<Model, Message>((model, h) => {
       if (model.open) loadBoard()

@@ -4,6 +4,7 @@ import { defineView } from 'foldkit/submodel'
 import type { Bundle } from 'foldkit-bundle'
 import { islandMount } from '../effect-ui/island.ts'
 import type { KernelClient } from '../kernel-client.ts'
+import { PageUrl } from '../url-state.ts'
 import { type Model, Message } from './backlog.ts'
 
 /**
@@ -19,8 +20,15 @@ const BacklogIsland = islandMount('BacklogIsland', {
 
 const update = (model: Model, message: Message) =>
   Message.match<Update.Return<Model, Message, KernelClient>>(message, {
-    Opened: () => ({ model: { ...model, open: true } }),
-    Closed: () => ({ model: { ...model, open: false } }),
+    // Opening is a place worth coming back to; closing refines it, so Back does not reopen a board the user shut.
+    Opened: () => {
+      PageUrl.write({ board: '1' }, 'push')
+      return { model: { ...model, open: true } }
+    },
+    Closed: () => {
+      PageUrl.write({ board: null }, 'replace')
+      return { model: { ...model, open: false } }
+    },
   })
 
 /**

@@ -1,5 +1,5 @@
 import type { Layout, LayoutDocument, Panel } from '@maocode/docklayout'
-import { type UrlPatch } from './ui/url.ts'
+import type { PageUrlState } from './url-state.ts'
 
 /** The thread a thread panel shows (`''` is the new-thread page). */
 const threadOf = (panel: Pick<Panel, 'params'>): string => {
@@ -52,14 +52,13 @@ const openThreadTab = (
 }
 
 /**
- * A link's state applied to a restored layout: `?thread=` focuses a tab already showing that thread or opens one for
- * it, `?panel=` focuses a named tab (a shared link's hint, since panel ids are per device). A returned document is a
+ * A link's state applied to a restored layout: `thread` focuses a tab already showing that thread or opens one for
+ * it, `panel` focuses a named tab (a shared link's hint, since panel ids are per device). A returned document is a
  * copy; the same document comes back untouched when the URL names neither.
  */
-export const applyThreadUrl = (document: LayoutDocument, search: string): LayoutDocument => {
-  const params = new URLSearchParams(search)
-  const threadId = params.get('thread') ?? ''
-  const panelId = params.get('panel') ?? ''
+export const applyThreadUrl = (document: LayoutDocument, url: Pick<PageUrlState, 'thread' | 'panel'>): LayoutDocument => {
+  const threadId = url.thread
+  const panelId = url.panel
   if (threadId === '' && panelId === '') return document
   if (threadId !== '') {
     const open = Object.values(document.layout.panels).find(panel => panel.kind === 'thread' && threadOf(panel) === threadId)
@@ -71,14 +70,14 @@ export const applyThreadUrl = (document: LayoutDocument, search: string): Layout
 }
 
 /**
- * What the address bar should carry for a layout: the focused thread (none on the new-thread page) and its panel id,
- * which a reload or a shared link reads back through `applyThreadUrl`.
+ * What the address bar carries for a layout: the focused thread (none on the new-thread page) and its panel id, which
+ * a reload or a shared link reads back through `applyThreadUrl`.
  */
-export const threadUrlPatch = (document: LayoutDocument): UrlPatch => {
+export const threadUrlOf = (document: LayoutDocument): Pick<PageUrlState, 'thread' | 'panel'> => {
   const layout = document.layout
   const focusedId = layout.active === null ? undefined : layout.groups[layout.active]?.active
   const panel = focusedId === undefined ? undefined : layout.panels[focusedId]
-  if (panel === undefined) return { thread: null, panel: null }
+  if (panel === undefined) return { thread: '', panel: '' }
   const threadId = panel.kind === 'thread' ? threadOf(panel) : ''
-  return { thread: threadId === '' ? null : threadId, panel: panel.id }
+  return { thread: threadId, panel: panel.id }
 }

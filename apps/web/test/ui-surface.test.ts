@@ -1,4 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
+import { pageUrl } from './fixtures/url.ts'
 import { Module, Surface } from 'foldkit-surface'
 import { App, threadsApplication, uiModule } from '../src/web/main.ts'
 
@@ -15,7 +16,7 @@ describe('web UI contributions', () => {
   })
 
   it('the shell Surface projects its own fields', () => {
-    const model = { ...threadsApplication.init().model, status: 'connected' }
+    const model = { ...threadsApplication.init(pageUrl()).model, status: 'connected' }
     assert.deepStrictEqual(Surface.read(App.surface('Shell', { model: ({ model: root }) => ({ status: root.status }) }), model), {
       status: 'connected',
     })

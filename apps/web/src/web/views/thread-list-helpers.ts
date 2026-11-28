@@ -1,6 +1,7 @@
 import type { AgentEvent } from '@maocode/agent-loop/contracts'
 import type { Thread } from '@maocode/threads/contracts'
 import { Option } from 'effect'
+import type { ThreadFilter, ThreadSort } from '../url-state.ts'
 
 /**
  * Whether an agent event should make the sidebar read its first page again. A thread is created before its run starts,
@@ -48,12 +49,33 @@ export interface ThreadProjectGroup {
   readonly collapsed: boolean
 }
 
+/** The rows in the order the list's `sort` asks for: newest first, oldest first, or by title. */
+const orderThreads = (threads: ReadonlyArray<Thread>, sort: ThreadSort): ReadonlyArray<Thread> =>
+  [...threads].sort(
+    sort === 'oldest'
+      ? (left, right) => left.updatedAt - right.updatedAt
+      : sort === 'title'
+        ? (left, right) => left.title.localeCompare(right.title)
+        : (left, right) => right.updatedAt - left.updatedAt,
+  )
+
+/**
+ * The threads the list draws for its `filter`: every unarchived one, the ones carrying unread rows, or the archived
+ * ones. An archived thread is read-only, so it is never in the other two.
+ */
+const drawnThreads = (threads: ReadonlyArray<Thread>, filter: ThreadFilter, unread: ReadonlyArray<{ readonly thread: string | null }>): ReadonlyArray<Thread> =>
+  filter === 'archived'
+    ? threads.filter(thread => thread.archivedAt !== null)
+    : filter === 'unread'
+      ? threads.filter(thread => thread.archivedAt === null && unread.some(row => row.thread === thread.id))
+      : threads.filter(thread => thread.archivedAt === null)
+
 /**
  * Threads by project, named projects in name order and the projectless group last (QA C: web threads carry
  * `project: null`, so one group holds them until the create path records a project). A collapsed key hides only its
- * own rows; threads stay newest first inside a group.
+ * own rows; rows are drawn in the order `sort` names inside a group.
  */
-const projectGroups = (threads: ReadonlyArray<Thread>, collapsed: ReadonlyArray<string>): ReadonlyArray<ThreadProjectGroup> => {
+const projectGroups = (threads: ReadonlyArray<Thread>, collapsed: ReadonlyArray<string>, sort: ThreadSort = 'recent'): ReadonlyArray<ThreadProjectGroup> => {
   const byKey = new Map<string, Array<Thread>>()
   for (const thread of threads) {
     const key = projectKey(thread)
@@ -65,7 +87,7 @@ const projectGroups = (threads: ReadonlyArray<Thread>, collapsed: ReadonlyArray<
     .map(([key, items]) => ({
       key,
       label: projectLabel(key === '' ? null : key),
-      threads: [...items].sort((left, right) => right.updatedAt - left.updatedAt),
+      threads: orderThreads(items, sort),
       collapsed: collapsed.includes(key),
     }))
     .sort((left, right) => (left.key === '' ? 1 : right.key === '' ? -1 : left.key.localeCompare(right.key)))
@@ -85,6 +107,8 @@ export class ThreadRow {
   static readonly refreshesOn = refreshesOn
   static readonly unreadCount = unreadCount
   static readonly creator = creator
+  static readonly orderThreads = orderThreads
+  static readonly drawnThreads = drawnThreads
   static readonly projectGroups = projectGroups
   static readonly projectLabel = projectLabel
   static readonly archiveToast = archiveToast

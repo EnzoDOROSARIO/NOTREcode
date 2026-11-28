@@ -21,6 +21,7 @@ import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
+import { BoardFilter, PageUrl } from '../url-state.ts'
 
 /**
  * The kanban board as an Effect UI island (`effect-ui/island.ts`): columns from `backlog.list`, drag or ←/→ to move, an
@@ -45,6 +46,8 @@ export const BacklogMessage = UiSchema.TaggedEnum({
   Commented: {},
   Started: { id: Schema.String },
   Reconciled: {},
+  /** The board's filter, from its select: every card, or the ones a person has to answer. */
+  Filtered: { filter: BoardFilter },
   Enabled: {},
   AcceptConfirmed: {},
   AcceptCancelled: {},
@@ -319,6 +322,8 @@ const BacklogModel = Schema.Struct({
   available: Schema.Literals(['loading', 'off', 'on']),
   columns: Schema.Array(Column),
   items: Schema.Array(Item),
+  /** Which cards are drawn: every one, or only the ones a person has to answer. The URL is its home (`boardFilter`). */
+  filter: BoardFilter,
   /** The item the sheet shows; '' when closed. */
   selected: Schema.String,
   detail: Schema.NullOr(ItemDetail),
@@ -430,7 +435,7 @@ const card = ({ h, model }: Board, item: Item) =>
   )
 
 const column = (board: Board, shown: Column) => {
-  const items = board.model.items.filter(item => item.status === shown.id)
+  const items = board.model.items.filter(item => item.status === shown.id && (board.model.filter === 'all' || item.attention !== 'none'))
   return board.h.section
     .key(shown.id)
     .attr('id', `backlog-column-${shown.id}`)
@@ -599,6 +604,24 @@ const board = (context: Board) =>
                 .attr('id', 'backlog-reconcile')
                 .class(buttonClasses.secondarySm)
                 .children('Reconcile'),
+              // What the board draws: every card, or the ones a person has to answer. Its value is the URL's
+              // `boardFilter`, so a shared link opens the same view of the board.
+              context.h.select
+                .attr('id', 'backlog-filter')
+                .class(styles.input)
+                .attr('aria-label', 'Show cards')
+                .value(context.model.filter)
+                .on('change', ({ value }) => BacklogMessage.Filtered({ filter: value === 'attention' ? 'attention' : 'all' }))
+                .children(
+                  context.h.option
+                    .attr('value', 'all')
+                    .selected(context.model.filter === 'all')
+                    .children('All cards'),
+                  context.h.option
+                    .attr('value', 'attention')
+                    .selected(context.model.filter === 'attention')
+                    .children('Needs attention'),
+                ),
             ]
           : []),
         Button(context.h, { props: { type: 'button' }, onPress: BacklogMessage.Close() })
@@ -655,6 +678,7 @@ export const BacklogNoDeps = BacklogDef.make({
       available: 'loading',
       columns: [],
       items: [],
+      filter: PageUrl.read().boardFilter,
       selected: '',
       detail: null,
       dragging: '',
@@ -676,6 +700,10 @@ export const BacklogNoDeps = BacklogDef.make({
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
     Enabled: $ => ($.model.busy ? $ : $.evolve({ busy: true }).run(EnableBacklog.make())),
     Selected: ($, { id }) => $.evolve({ selected: id, detail: null, comment: '' }).run(LoadItem.make({ id })),
+    Filtered: ($, { filter }) => {
+      PageUrl.write({ boardFilter: filter === 'all' ? null : filter })
+      return $.evolve({ filter })
+    },
     ClosedSheet: $ => $.evolve({ selected: '', detail: null }),
     LoadedDetail: ($, { detail }) => (detail.item.id === $.model.selected ? $.evolve({ detail }) : $),
     Moved: ($, { id, status }) => step($, moveOrConfirm($.model, id, status)),

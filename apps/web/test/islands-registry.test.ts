@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { Command, Component, UiSchema } from '@effect/ui'
+import { pageUrl } from './fixtures/url.ts'
 import { Html } from '@effect/ui/html'
 import { assert, describe, it } from '@effect/vitest'
 import { Message as LayoutMessage } from '@maocode/docklayout'
@@ -63,7 +64,7 @@ const everything = {
 
 /** The shell with one thread tab focused on `threadId`. */
 const withThread = (threadId: string) => {
-  const shell = threadsApplication.init().model
+  const shell = threadsApplication.init(pageUrl()).model
   const panel = ThreadPanel.init().model
   return { ...shell, currentPanel: 'p1', threads: { p1: { ...panel, threadView: { ...panel.threadView, threadId } } } }
 }

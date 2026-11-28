@@ -1,4 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
+import { pageUrl } from './fixtures/url.ts'
 import { WebMcpBridge } from '@maocode/webmcp/bridge'
 import { Effect } from 'effect'
 import { App, threadsApplication } from '../src/web/main.ts'
@@ -24,7 +25,7 @@ const everything: PaletteQuery = {
 
 /** The shell with one thread tab focused, its message box holding `draft`. */
 const withThread = (draft: string) => {
-  const shell = threadsApplication.init().model
+  const shell = threadsApplication.init(pageUrl()).model
   const panel = ThreadPanel.init().model
   return { ...shell, currentPanel: 'p1', threads: { p1: { ...panel, threadView: { ...panel.threadView, threadId: 't1', draft } } } }
 }

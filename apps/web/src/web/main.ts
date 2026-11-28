@@ -38,7 +38,7 @@ import { ButtonStyles } from './ui/button.ts'
 import { scopedId, withIdScope } from './id-scope.ts'
 import { installEvents, promptInstall } from './install.ts'
 import { showThread, ThreadPanel, type ThreadPanelModel } from './thread-panel.ts'
-import { type Layout, LayoutStore, Message as LayoutMessage, Params } from '@maocode/docklayout'
+import { type Layout, type LayoutDocument, LayoutStore, Message as LayoutMessage, Params } from '@maocode/docklayout'
 import type { Panel } from '@maocode/docklayout'
 import { EmptyActions, ThreadPanelRequest } from './empty-actions.ts'
 import { placeable } from './views/lazy-bundle.ts'
@@ -48,6 +48,11 @@ import { Message as ProfilesMessage, ProfileLook, Profiles } from './views/profi
 import { Shortcuts } from './views/shortcuts.ts'
 import { modeLabels, PageTheme } from './theme.ts'
 import { viewer } from './viewer.ts'
+import type { Url } from 'foldkit/url'
+import { openUrl, UrlRequest } from 'foldkit/navigation'
+import { LayoutDocumentShape } from '@maocode/docklayout'
+import { applyThreadUrl, threadUrlOf } from './layout-url.ts'
+import { PageUrl, State as PageUrlSchema, type PageUrlState, ThreadFilter, ThreadSort } from './url-state.ts'
 
 /** The key the per-thread agent choices use for a thread that does not exist yet. */
 const newThreadChoiceKey = 'new'
@@ -143,6 +148,10 @@ const ShellBase = Bundle.compose({
       LoadedShellActions: {},
       FinishedPageRun: { error: Schema.String },
       MovedFocus: {},
+      /** The browser landed on another URL (Back, Forward, a pasted link, a reload): the URL is what the page shows. */
+      ChangedUrl: { state: PageUrlSchema },
+      /** A link the page was asked to open: the page follows an internal one, and loads an external one. */
+      RequestedUrl: { request: UrlRequest },
       RequestedThreadPanel: { request: ThreadPanelRequest },
       RequestedDraftPanel: { request: DraftPanelRequest },
       SyncedThreadPanels: {},
@@ -301,6 +310,8 @@ const ShellSurface = App.surface('Shell', {
     Shell.Message.LoadedShellActions,
     Shell.Message.FinishedPageRun,
     Shell.Message.MovedFocus,
+    Shell.Message.ChangedUrl,
+    Shell.Message.RequestedUrl,
   ],
 })
 const ThreadPanelsSurface = App.surface('ThreadPanels', {
@@ -529,6 +540,22 @@ const OpenedIslandPanel = Command.define('OpenedIslandPanel', {
     Effect.succeed(ShellBase.Message.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind, params }) })),
 })
 
+/** Hands the list the URL's search, sort and filter: the address bar is their home, so Back/Forward moves them. */
+const ThreadListUrlState = Command.define('ThreadListUrlState', {
+  args: { q: Schema.String, sort: ThreadSort, filter: ThreadFilter },
+  messages: [Shell.Message.GotThreadListMessage],
+  execute: ({ q, sort, filter }: { readonly q: string; readonly sort: typeof ThreadSort.Type; readonly filter: typeof ThreadFilter.Type }) =>
+    Effect.succeed(Shell.Message.GotThreadListMessage({ message: ThreadListMessage.UrlState({ q, sort, filter }) })),
+})
+
+/** Focuses the thread and panel a URL names, in the layout the page already holds. */
+const AppliedUrlLayout = Command.define('AppliedUrlLayout', {
+  args: { document: LayoutDocumentShape },
+  messages: [Shell.Message.GotPanelsMessage],
+  execute: ({ document }: { readonly document: typeof LayoutDocumentShape.Type }) =>
+    Effect.succeed(Shell.Message.GotPanelsMessage({ message: LayoutMessage.AppliedDocument({ document }) })),
+})
+
 /** Settings as a panel (one at most): opened from the dialog's "Open as tab", focused when it is already a tab. */
 const OpenSettingsPanel = Command.define('OpenSettingsPanel', {
   messages: [Shell.Message.GotPanelsMessage],
@@ -544,6 +571,41 @@ const openSettings = (model: Model) => {
     return { model, commands: [OpenSettingsPanel(), LoadSettings(), LoadPluginManager()] }
   const opened = children.settings.helpers.open()(model)
   return { model: opened.model, commands: [...(opened.commands ?? []), LoadSettings(), LoadPluginManager()] }
+}
+
+/** A URL the page was asked to open in a new browsing context (an external link). */
+const OpenedUrl = Command.define('OpenedUrl', {
+  args: { href: Schema.String },
+  messages: [Shell.Message.MovedFocus],
+  execute: ({ href }: { readonly href: string }) => openUrl(href).pipe(Effect.as(Shell.Message.MovedFocus())),
+})
+
+/** Whether Settings is showing: its dialog, or the layout tab it became ("Open as tab"). */
+const settingsShowing = (model: Model): boolean =>
+  Surface.read(SettingsSurface, model).settings.isOpen || Object.values(model.panels.layout.panels).some(panel => panel.kind === shellKinds.settings)
+
+/**
+ * A URL the browser landed on (Back, Forward, a pasted link, a reload) becomes the page's state: the focused thread and
+ * panel through the layout, the Settings section through its dialog or its tab, and the list's search, sort and filter
+ * through its own Message. Nothing here writes the URL back — the URL is what the page follows.
+ */
+const appliedUrl = (model: Model, state: PageUrlState) => {
+  const document: LayoutDocument = { version: 2, layout: model.panels.layout, states: model.panels.stored }
+  const shown = threadUrlOf(document)
+  const commands: Array<Command.Command<Message, never, LayoutStore | KernelClient>> = [
+    ThreadListUrlState({ q: state.q, sort: state.sort, filter: state.filter }),
+  ]
+  if (shown.thread !== state.thread || shown.panel !== state.panel) commands.push(AppliedUrlLayout({ document: applyThreadUrl(document, state) }))
+  if (state.settings === '') {
+    if (!settingsShowing(model)) return { model: { ...model, settingsTab: 'general' }, commands }
+    const closed = children.settings.helpers.close()(model)
+    return { model: { ...closed.model, settingsTab: 'general' }, commands: [...commands, ...(closed.commands ?? [])] }
+  }
+  if (!settingsShowing(model)) {
+    const opened = openSettings({ ...model, settingsTab: state.settings })
+    return { model: opened.model, commands: [...commands, ...opened.commands] }
+  }
+  return { model: { ...model, settingsTab: state.settings }, commands }
 }
 
 const MoveFocus = Command.define('MoveFocus', {
@@ -672,6 +734,16 @@ const ownSubscriptions = Subscription.make<Model, Message, KernelClient>()(entry
     {
       modelToDependencies: model => ({ due: threadSyncDue(model) }),
       dependenciesToStream: ({ due }) => (due === '' ? Stream.empty : Stream.make(Shell.Message.SyncedThreadPanels())),
+    },
+  ),
+  // Settings shows: the URL says which section, so a link opens Settings there and a reload restores it. Closing
+  // Settings (Escape, the backdrop, its close button) removes the parameter from the same place.
+  settingsUrl: entry(
+    { showing: Schema.Boolean, section: Schema.String },
+    {
+      modelToDependencies: model => ({ showing: settingsShowing(model), section: model.settingsTab }),
+      dependenciesToStream: ({ showing, section }) =>
+        Stream.fromEffect(Effect.sync(() => PageUrl.write({ settings: showing ? section : null }, showing ? 'push' : 'replace'))).pipe(Stream.drain),
     },
   ),
   // A palette approval, rejection or interrupt runs once, from the Model: the update never runs Effects itself.
@@ -1664,9 +1736,13 @@ const closePalette = (model: Model) => ({
 })
 
 /** The Foldkit runtime config the shell's assembly builds: children placed, their Messages routed through one update. */
-export const threadsApplication = placements.runtime({
-  Model: Shell.Model,
-  initial: {
+/**
+ * The page's first state: the shell's seed, then Settings on the section the URL names (the thread and panel a link
+ * carries are applied by the layout store's load). With routing, Foldkit hands this function the boot URL.
+ */
+const startedAt = (url: Url) => {
+  const state = PageUrl.decodeUrl(url)
+  const started = placements.initial({
     status: 'connecting',
     webmcpRequested: false,
     webmcpPairing: null,
@@ -1688,11 +1764,28 @@ export const threadsApplication = placements.runtime({
     enabledPlugins: [],
     settingsExpanded: false,
     threadTitles: [],
+    ...(state.settings === '' ? {} : { settingsTab: state.settings }),
+  })
+  if (state.settings === '') return started
+  const opened = openSettings(started.model)
+  return { model: opened.model, commands: [...(started.commands ?? []), ...opened.commands] }
+}
+
+export const threadsApplication = placements.runtime({
+  Model: Shell.Model,
+  initial: startedAt,
+  routing: {
+    onUrlRequest: (request: typeof UrlRequest.Type) => Shell.Message.RequestedUrl({ request }),
+    onUrlChange: (url: Url) => Shell.Message.ChangedUrl({ state: PageUrl.decodeUrl(url) }),
   },
   update: placements.update((model, message) =>
     Match.valueTags(message, {
       ReceivedStatus: ({ status }) => ({ model: { ...model, status, ...(status === 'connected' ? {} : { webmcpRequested: false, webmcpPairing: null }) } }),
       ReceivedThreadTitles: ({ threads }) => ({ model: { ...model, threadTitles: threads } }),
+      // The browser landed on another URL: Back, Forward, a reload, a link. The page follows the address bar.
+      ChangedUrl: ({ state }) => appliedUrl(model, state),
+      RequestedUrl: ({ request }) =>
+        request._tag === 'External' ? { model, commands: [OpenedUrl({ href: request.href })] } : appliedUrl(model, PageUrl.decodeUrl(request.url)),
       WebMcpPairRequested: () => ({ model: { ...model, webmcpRequested: true, webmcpError: '' } }),
       WebMcpPaired: pairing => ({
         model: model.webmcpRequested ? { ...model, webmcpPairing: { id: pairing.id, origin: pairing.origin, participant: pairing.participant } } : model,
