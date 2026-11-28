@@ -14,7 +14,10 @@ const layoutOf = (model: Model) => {
   const frame = PanePolicy.resolve({ size, intent, focus: model.focus, composerHeight: rows + 2 })
   const wanted = starterHeight(starterTasks(model))
   const spare = Math.max(0, frame.composer.y - 1)
-  const starters: Rect | null = frame.composer.height > 0 && wanted > 0 && wanted <= spare ? { x: frame.composer.x, y: frame.composer.y - wanted, width: frame.composer.width, height: wanted } : null
+  const starters: Rect | null =
+    frame.composer.height > 0 && wanted > 0 && wanted <= spare
+      ? { x: frame.composer.x, y: frame.composer.y - wanted, width: frame.composer.width, height: wanted }
+      : null
   return { ...frame, starters, timeline: starters === null ? frame.timeline : { ...frame.timeline, height: starters.y } }
 }
 
