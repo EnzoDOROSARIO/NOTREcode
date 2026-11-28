@@ -3,6 +3,7 @@ import { defineMessageUnion } from 'foldkit/message'
 import { defineView } from 'foldkit/submodel'
 import { Bundle } from 'foldkit-bundle'
 import { placeable } from './lazy-bundle.ts'
+import { settingsNote, settingsPanel } from '../design/common.ts'
 
 /**
  * The shell's side of Settings › Usage: an empty Model and one message, because the view is an Effect UI island that
@@ -32,16 +33,19 @@ export interface Inputs {
  */
 let loadUsage: () => void = () => {}
 
+/** The panel's shape while its chunk loads: the section and its one busy line, so Settings › Usage is never a blank box. */
+const usageLoading = defineView<Model, Message, Inputs>((_model, _inputs, h) => {
+  loadUsage()
+  return h.section([h.Id('usage'), h.Class(settingsPanel)], [h.p([h.Class(settingsNote), h.AriaBusy(true)], ['Reading usage…'])])
+})
+
 const usage = Bundle.lazy(
   {
     name: 'Usage',
     Model,
     Message,
     init: () => ({ model: {}, commands: [] }),
-    while: defineView<Model, Message, Inputs>((_model, _inputs, h) => {
-      loadUsage()
-      return h.div([], [])
-    }),
+    while: usageLoading,
   },
   () => import('./usage-body.ts').then(chunk => chunk.body),
 )
