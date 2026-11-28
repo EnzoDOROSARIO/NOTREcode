@@ -11,17 +11,23 @@ const CliManifest = Schema.fromJsonString(
   }),
 )
 
-/** Every source of `apps/cli/src`: the imports of a file are all this check needs. */
-const cliSources = (root: string): Effect.Effect<ReadonlyArray<SourceFile>, unknown, FileSystem.FileSystem | Path.Path> =>
+/** One directory of sources, each path repository-relative: the imports of a file are all this check needs. */
+const sourcesIn = (root: string, directory: string): Effect.Effect<ReadonlyArray<SourceFile>, unknown, FileSystem.FileSystem | Path.Path> =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const directory = path.join(root, 'apps/cli/src')
-    const names = (yield* fs.glob('**/*.ts', { root: directory })).toSorted()
+    const absolute = path.join(root, directory)
+    const names = (yield* fs.glob('**/*.ts', { root: absolute })).toSorted()
     return yield* Effect.forEach(names, name =>
-      Effect.map(fs.readFileString(path.join(directory, name)), text => ({ path: `apps/cli/src/${name}`, text }) satisfies SourceFile),
+      Effect.map(fs.readFileString(path.join(absolute, name)), text => ({ path: `${directory}/${name}`, text }) satisfies SourceFile),
     )
   })
+
+/** Every source of `apps/cli/src`: the client the distribution has to keep thin. */
+const cliSources = (root: string) => sourcesIn(root, 'apps/cli/src')
+
+/** Every source of `packages/runtime/src`: the core that assembles the built-ins. */
+const runtimeSources = (root: string) => sourcesIn(root, 'packages/runtime/src')
 
 /** Every plugin package of the workspace: `plugins/*`, by package name. A directory without a manifest is not a package. */
 const pluginPackages = (root: string): Effect.Effect<ReadonlyArray<PluginPackage>, unknown, FileSystem.FileSystem | Path.Path> =>
@@ -69,6 +75,7 @@ const allowlist = (root: string): Effect.Effect<RuntimeAllowlist, unknown, FileS
 /** The composition workspace: what the inventory prints and the boundary test refuses on. */
 export class CompositionWorkspace {
   static readonly sources = cliSources
+  static readonly runtimeSources = runtimeSources
   static readonly packages = pluginPackages
   static readonly context = context
   static readonly allowlist = allowlist

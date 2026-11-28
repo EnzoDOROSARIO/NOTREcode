@@ -69,18 +69,18 @@ The five kinds are the ones chunk 1 asked for, and the rules live in `tooling/co
 
 ### Headline
 
-1. 298 `@maocode` specifiers, 52 packages, 121 files: 31 type-only, 184 contract, 4 built-in registry, 79 runtime code,
-   0 test kit. The type-only and contract imports are what a composition host is supposed to write; the 79 runtime
-   imports are the gap.
-2. 79 runtime imports from 18 files: 62 are the generated per-command loader table (`contributed-loaders.gen.ts`), the
-   other 17 are 22 reviewed (file, specifier) pairs in `tooling/composition/allow.json`, each with its reason. Nothing
-   the CLI imports statically is a plugin's runtime code except those 17 files.
-3. The shipped bundle is not the import list: 384 chunks, 1 854 modules, 8.7 MiB, of which 859 modules from 89 `plugins/*`
-   packages and 210 from 14 `packages/*` libraries. The release ships essentially every plugin, but lazily.
-4. The entry chunk a bare `mao` evaluates is 3 modules, 1.1 KiB (`main.ts`, `version.ts`, `host/process-name`). The
-   composition problem is therefore not the core's size: it is that `apps/cli` names 53 packages in `package.json` and
-   `packages/runtime` names 81, while the binary ships 89 plugin ownership units. Chunk 2 and 3 move that naming into a
-   distribution (a profile and a package list); chunk 4 measures the boot.
+1. `apps/cli/src`: 299 `@maocode` specifiers, 52 packages, 123 files — 32 type-only, 184 contract, 4 built-in registry,
+   79 runtime code, 0 test kit. The type-only and contract imports are what a composition host is supposed to write; the
+   79 runtime imports are the gap, and 60 of them are one generated table.
+2. `packages/runtime/src`: 265 specifiers, 83 packages, 99 files — 13 type-only, 139 contract, 113 runtime code, 0 test
+   kit. Of those 113, **94 are already dynamic loads** (`await import('@maocode/<plugin>')` inside a built-in entry's
+   `load`): the plugin is loaded by package name, only when the entry is enabled. 19 are static module edges.
+3. The shipped bundle is not the import list: 387 chunks, 1 873 modules, 8.8 MiB, of which 872 modules from 90 `plugins/*`
+   packages and 212 from 14 `packages/*` libraries. The release ships essentially every plugin, but lazily.
+4. The entry chunk a bare `mao` evaluates is 3 modules, 1.1 KiB (`main.ts`, `version.ts`, `host/process-name`), and the
+   boot after it is 125 ms for `mao --help` on the built Node bundle. The composition problem is therefore not the core's
+   size: it is that `apps/cli` names 52 packages in `package.json` and `packages/runtime` 82, while the binary ships 90
+   plugin ownership units — and that 38 imports still make a plugin's code a module edge rather than a loader row.
 
 ### By package
 
@@ -111,10 +111,10 @@ The generated table below is `node tooling/composition/inventory.ts --markdown`,
 | @maocode/inbox | 6 | 0 | 3 | 0 | 3 | 0 |
 | @maocode/instructions | 1 | 0 | 1 | 0 | 0 | 0 |
 | @maocode/integration-queue | 1 | 0 | 1 | 0 | 0 | 0 |
-| @maocode/kernel | 22 | 9 | 13 | 0 | 0 | 0 |
+| @maocode/kernel | 24 | 10 | 14 | 0 | 0 | 0 |
 | @maocode/mcp | 18 | 3 | 5 | 0 | 10 | 0 |
 | @maocode/memory | 3 | 0 | 1 | 0 | 2 | 0 |
-| @maocode/models | 6 | 2 | 4 | 0 | 0 | 0 |
+| @maocode/models | 5 | 2 | 3 | 0 | 0 | 0 |
 | @maocode/observability | 7 | 1 | 3 | 0 | 3 | 0 |
 | @maocode/pairing | 2 | 0 | 1 | 0 | 1 | 0 |
 | @maocode/plugin-host | 1 | 0 | 1 | 0 | 0 | 0 |
@@ -140,29 +140,55 @@ The generated table below is `node tooling/composition/inventory.ts --markdown`,
 | @maocode/web-app | 4 | 0 | 4 | 0 | 0 | 0 |
 | @maocode/webmcp | 2 | 0 | 2 | 0 | 0 | 0 |
 | @maocode/workspace-jj | 3 | 0 | 3 | 0 | 0 | 0 |
-| total | 298 | 31 | 184 | 4 | 79 | 0 |
+| total | 299 | 32 | 184 | 4 | 79 | 0 |
 ### Plugin runtime code
 
-79 imports of a plugin's runtime code from 18 files: 79 reviewed in tooling/composition/allow.json, 0 new.
+`apps/cli/src`: 79 imports of a plugin's runtime code from 18 files, 79 reviewed in `tooling/composition/allow.json`.
+19 of them are static module edges; the other 60 are rows of the generated per-command loader table.
+
+`packages/runtime/src`: 113 imports of a plugin's runtime code, 19 static module edges and 94 dynamic loads. The dynamic
+ones are the built-in entries' own `await import('@maocode/<plugin>')`, which is the shape chunk 2 asked for; the static
+edges are what chunk 4 removes (or reclassifies: a `config` subpath is a settings Schema, which is a contract surface).
+
+  packages/runtime/src/builtins.ts:48 @maocode/relay/config
+  packages/runtime/src/carrier-iroh-builtin.ts:1 @maocode/carrier-iroh/config
+  packages/runtime/src/carrier-lan-builtin.ts:1 @maocode/carrier-lan/config
+  packages/runtime/src/config-store-sqlite.ts:1 @maocode/storage-sqlite
+  packages/runtime/src/config.ts:8 @maocode/federation/redaction
+  packages/runtime/src/decide-builtin.ts:1 @maocode/decide/config
+  packages/runtime/src/doctor-plugin.ts:3 @maocode/observability/health
+  packages/runtime/src/members-builtin.ts:2 @maocode/members/config
+  packages/runtime/src/profiles.ts:1 @maocode/events-bus
+  packages/runtime/src/profiles.ts:3 @maocode/observability/decisions-sql
+  packages/runtime/src/profiles.ts:4 @maocode/observability/health
+  packages/runtime/src/profiles.ts:5 @maocode/observability/usage-store-sql
+  packages/runtime/src/profiles.ts:6 @maocode/relay/carrier
+  packages/runtime/src/profiles.ts:7 @maocode/relay/config
+  packages/runtime/src/profiles.ts:8 @maocode/relay/config
+  packages/runtime/src/profiles.ts:11 @maocode/storage-sqlite/platform
+  packages/runtime/src/relay-builtin.ts:1 @maocode/relay/config
+  packages/runtime/src/share-links-mount.ts:2 @maocode/share-links/page
+  packages/runtime/src/web-tools-builtin.ts:2 @maocode/web-tools/config
 ### Import graph (rolldown build of apps/cli/src/main.ts)
 
 | scope | chunks | modules | bytes |
 | --- | ---: | ---: | ---: |
 | entry chunk | 1 | 3 | 1.1 KiB |
 | entry + static imports | 1 | 3 | 1.1 KiB |
-| release | 384 | 1854 | 8.7 MiB |
+| release | 387 | 1873 | 8.8 MiB |
 ### Where the release graph comes from
 
 | owner | packages | modules | rendered bytes |
 | --- | ---: | ---: | ---: |
-| plugins/* | 89 | 859 | 5.4 MiB |
-| packages/* | 14 | 210 | 804.9 KiB |
+| plugins/* | 90 | 872 | 5.4 MiB |
+| packages/* | 14 | 212 | 811.5 KiB |
 | node_modules | 1 | 611 | 11.0 MiB |
-| apps/cli | 1 | 117 | 1.3 MiB |
-| apps/tui | 1 | 57 | 308.7 KiB |
+| apps/cli | 1 | 119 | 1.3 MiB |
+| apps/tui | 1 | 59 | 326.3 KiB |
 ### Distribution packages
 
-packages/runtime/distribution.json lists 89 plugin packages; this bundle contains 89, the same set.
+packages/runtime/distribution.json lists 90 plugin packages; this bundle contains 90, the same set.
+
 ### The runtime imports `allow.json` reviews
 
 Every pair below is a plugin's runtime code that `apps/cli/src` imports today. The reasons are in

@@ -11,7 +11,8 @@ inventory).
     node tooling/composition/inventory.ts --markdown    # the tables of plans/work/composition.md
     node tooling/composition/inventory.ts --no-graph    # skip the bundle
 
-It classifies every `@maocode` specifier `apps/cli/src` writes (static, re-exported and dynamic) into one of five kinds:
+It classifies every `@maocode` specifier `apps/cli/src` and `packages/runtime/src` write (static, re-exported and
+dynamic) into one of five kinds:
 
 1. `type-only`: the clause binds nothing at runtime, so it loads nothing.
 2. `contract`: a published contract surface — a `packages/*` library's API, or a plugin's `contracts`/`settings`/`schemas`
@@ -19,6 +20,10 @@ It classifies every `@maocode` specifier `apps/cli/src` writes (static, re-expor
 3. `built-in registry`: a `/builtin` or `/builtins` subpath: registry entries, not an implementation.
 4. `runtime`: a plugin's implementation — its root entry or any subpath that is not a contract.
 5. `test-kit`: a package `apps/cli` declares in `devDependencies`.
+
+For a plugin's runtime code it also splits the two shapes apart, because only one of them is a dependency at the module
+level: a **static** import is an edge its importer always evaluates, a **dynamic** one is a row of a loader table and a
+lazy chunk. Both scopes print their static edges, which is the list a distribution has to shrink.
 
 Then it bundles `apps/cli/src/main.ts` exactly as `apps/cli/build.ts` does (same externals, same module split) and reports
 the entry chunk, what the entry imports statically, and the whole release. The classification says what the source

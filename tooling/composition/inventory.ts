@@ -10,8 +10,9 @@ import { CompositionWorkspace } from './workspace.ts'
 /**
  * `node tooling/composition/inventory.ts [--markdown] [--no-graph]`.
  *
- * What `apps/cli/src` imports from each `@maocode` package, classified as the composition plan asks: type-only, contract,
- * runtime code, test kit, or built-in registry. Then the size of the graph those imports build: the reviewed CLI imports
+ * What `apps/cli/src` and `packages/runtime/src` import from each `@maocode` package, classified as the composition plan
+ * asks: type-only, contract, runtime code, test kit, or built-in registry — and, for runtime code, whether the import is a
+ * static module edge or a row of a loader table. Then the size of the graph those imports build: the reviewed imports
  * are one thing, the release bundle is another, and the plan's target — a core that assembles plugins from a distribution
  * manifest — has to be argued on the second.
  *
@@ -22,8 +23,9 @@ import { CompositionWorkspace } from './workspace.ts'
 
 const usage = `node tooling/composition/inventory.ts [--markdown] [--no-graph]
 
-Prints the CLI's @maocode imports by kind and package, the runtime imports allow.json reviews, and the import graph of
-the CLI's entry chunk from a rolldown build.
+Prints the @maocode imports of apps/cli/src and packages/runtime/src by kind and package, whether each plugin runtime
+import is a static module edge or a dynamic load, the runtime imports allow.json reviews, and the import graph of the
+CLI's entry chunk from a rolldown build.
 --markdown  print markdown tables instead of aligned text (for plans/work/composition.md)
 --no-graph  skip the bundle: the classification tables only`
 
@@ -155,6 +157,12 @@ const parse = (args: ReadonlyArray<string>): Arguments => ({
   graph: !args.includes('--no-graph'),
 })
 
+/** The two source trees a distribution keeps thin: the client, and the core that assembles the built-ins. */
+const scopes = [
+  { directory: 'apps/cli/src', sources: CompositionWorkspace.sources },
+  { directory: 'packages/runtime/src', sources: CompositionWorkspace.runtimeSources },
+]
+
 const program = Effect.gen(function* () {
   const path = yield* Path.Path
   const root = path.resolve(import.meta.dirname, '../..')
@@ -166,24 +174,33 @@ const program = Effect.gen(function* () {
     return yield* Effect.fail(new Error(`unknown argument ${unknown.join(' ')}`))
   }
 
-  const [files, context, allow] = yield* Effect.all([
-    CompositionWorkspace.sources(root),
-    CompositionWorkspace.context(root),
-    CompositionWorkspace.allowlist(root),
-  ])
-  const imports = files.flatMap(file => CompositionImports.classified({ file, context }))
-  const crossings = CompositionImports.cross({ files, context })
-  const unreviewed = crossings.filter(crossing => !CompositionImports.allowed(crossing, allow.imports))
+  const [context, allow] = yield* Effect.all([CompositionWorkspace.context(root), CompositionWorkspace.allowlist(root)])
   const heading = (title: string) => (options.markdown ? `### ${title}\n` : `\n${title}\n${'-'.repeat(title.length)}`)
 
+  // Both directories a distribution has to keep thin, and for each the split that decides what a boot pays: a static
+  // import is a module edge its importer always evaluates, a dynamic one is a row of a loader table.
+  for (const scope of scopes) {
+    const files = yield* scope.sources(root)
+    const imports = files.flatMap(file => CompositionImports.classified({ file, context }))
+    const runtime = imports.filter(entry => entry.kind === 'runtime')
+    const staticEdges = runtime.filter(entry => !entry.dynamic)
+    yield* Console.log(
+      `${scope.directory} imports ${imports.length} specifiers of ${new Set(imports.map(entry => entry.packageName)).size} @maocode packages from ${files.length} files`,
+    )
+    yield* Console.log(heading(`By package (${scope.directory})`))
+    yield* Console.log(packageTable({ imports, markdown: options.markdown }))
+    yield* Console.log(heading(`Plugin runtime code (${scope.directory})`))
+    yield* Console.log(
+      `${runtime.length} imports of a plugin's runtime code: ${staticEdges.length} static module edges, ${runtime.length - staticEdges.length} dynamic loads.`,
+    )
+    yield* Effect.forEach(staticEdges, edge => Console.log(`  ${edge.from}:${edge.line} ${edge.specifier}`))
+  }
+
+  const crossings = CompositionImports.cross({ files: yield* CompositionWorkspace.sources(root), context })
+  const unreviewed = crossings.filter(crossing => !CompositionImports.allowed(crossing, allow.imports))
+  yield* Console.log(heading('Reviewed runtime imports'))
   yield* Console.log(
-    `apps/cli imports ${imports.length} specifiers of ${new Set(imports.map(entry => entry.packageName)).size} @maocode packages from ${files.length} files`,
-  )
-  yield* Console.log(heading('By package'))
-  yield* Console.log(packageTable({ imports, markdown: options.markdown }))
-  yield* Console.log(heading('Plugin runtime code'))
-  yield* Console.log(
-    `${crossings.length} imports of a plugin's runtime code from ${new Set(crossings.map(crossing => crossing.from)).size} files: ${crossings.length - unreviewed.length} reviewed in tooling/composition/allow.json, ${unreviewed.length} new.`,
+    `apps/cli/src: ${crossings.length} imports of a plugin's runtime code from ${new Set(crossings.map(crossing => crossing.from)).size} files: ${crossings.length - unreviewed.length} reviewed in tooling/composition/allow.json, ${unreviewed.length} new.`,
   )
   if (unreviewed.length > 0) yield* Effect.forEach(unreviewed, crossing => Console.log(`  ${CompositionImports.describe(crossing)}`))
   if (!options.graph) return
