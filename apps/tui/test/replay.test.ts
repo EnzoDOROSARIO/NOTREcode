@@ -1,23 +1,13 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { agentEvents, agentInterrupt, agentRun, agentsList, agentSteer } from '@maocode/agent-loop/contracts'
-import { agentContext } from '@maocode/agent-loop/context'
-import { budgetsStatus } from '@maocode/budgets/contracts'
-import { goalsGet } from '@maocode/goals/contracts'
-import { inboxCounts, inboxList, inboxWatch } from '@maocode/inbox/contracts'
-import type { AnyOperation } from '@maocode/kernel'
-import { Archive, Codec, type Projector, type ReplayRecord } from '@maocode/replay'
-import { reviewsList } from '@maocode/reviews/contracts'
-import { runsList, runsWatch } from '@maocode/runs/contracts'
+import { Archive, Codec, type ReplayRecord } from '@maocode/replay'
 import { localConnection } from '@maocode/sdk'
-import { modelsList } from '@maocode/models/contracts'
-import { messagesSend, messagesWatch, threadsCreate, threadsList, threadsSearch, threadsWatch } from '@maocode/threads/contracts'
-import { questionsList } from '@maocode/agent-loop'
 import { Deferred, Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { TuiReplayDivergence } from '../src/replay/divergence.ts'
 import { tuiReplay, type TuiReplayRun } from '../src/replay/player.ts'
 import { startTuiRecording } from '../src/replay/recorder.ts'
+import { tuiReplayOperations as tuiOperations, tuiReplayProjectors as projectors } from '../src/replay/scene.ts'
 import { runTui } from '../src/runtime.ts'
 import { demoPlugin, makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
 
@@ -50,59 +40,6 @@ const PastedText = Schema.Struct({
 /** The text of a recorded input that was a paste, or nothing when that input was a key, a click or a resize. */
 const pastedTextOf = (record: ReplayRecord): string | undefined =>
   record.kind === 'ui-input' && Schema.is(PastedText)(record.input) ? record.input.event.text : undefined
-
-/** The operations a TUI session calls, for the player to decode recorded answers through. */
-const tuiOperations: ReadonlyArray<AnyOperation> = [
-  threadsCreate,
-  threadsList,
-  threadsSearch,
-  threadsWatch,
-  messagesSend,
-  messagesWatch,
-  agentRun,
-  agentSteer,
-  agentInterrupt,
-  agentEvents,
-  agentContext,
-  agentsList,
-  modelsList,
-  questionsList,
-  runsList,
-  runsWatch,
-  inboxCounts,
-  inboxList,
-  inboxWatch,
-  budgetsStatus,
-  goalsGet,
-  reviewsList,
-]
-
-/**
- * Which payloads a capture may write whole. A field the projector does not name is not redacted into a marker — the call
- * is left unrecorded and the footer says why, because a replay comparing the real input against a marker would diverge.
- */
-const projectors: ReadonlyArray<Projector> = [
-  { operations: ['threads.create'], fields: ['title'] },
-  { operations: ['threads.list'], fields: ['limit', 'project', 'includeArchived'] },
-  { operations: ['threads.watch'], fields: ['project', 'includeArchived'] },
-  { operations: ['messages.send'], fields: ['thread', 'parts'] },
-  { operations: ['messages.watch'], fields: ['thread', 'cursor'] },
-  { operations: ['agent.run'], fields: ['threadId', 'wait', 'agent', 'model'] },
-  { operations: ['agent.events'], fields: ['threadId', 'runId', 'after'] },
-  { operations: ['agent.context'], fields: ['threadId', 'agent', 'model'] },
-  { operations: ['runs.list'], fields: ['states', 'kind', 'threadId', 'project', 'limit'] },
-  { operations: ['runs.watch'], fields: ['runId', 'after', 'threadId'] },
-  { operations: ['inbox.counts'], fields: [] },
-  { operations: ['inbox.watch'], fields: ['after', 'status'] },
-  { operations: ['budgets.status'], fields: ['id', 'thread'] },
-  { operations: ['goals.get'], fields: ['id', 'threadId'] },
-  { operations: ['reviews.list'], fields: ['status', 'threadId', 'runId', 'limit'] },
-  { operations: ['questions.list'], fields: ['status', 'threadId', 'limit'] },
-  { operations: ['agents.list'], fields: [] },
-  { operations: ['models.list'], fields: [] },
-  { operations: ['inbox.list'], fields: ['status', 'kind', 'limit', 'after'] },
-  { operations: ['threads.search'], fields: ['query', 'limit'] },
-]
 
 /** The status line adds up the open thread's context; a frame never depends on a read still in flight. */
 const settled = (seen: Seen) => seen.model.run === null

@@ -1986,6 +1986,52 @@ const tui = Command.make(
 ).pipe(described('tui'))
 
 /**
+ * `mao replay`: keep a session (`record`) and open one (`play`). Both are local by construction — a recording holds the
+ * answers a session got, so nothing in the player may call a kernel — which is why neither takes the remote flags.
+ */
+const replay = Command.make('replay').pipe(
+  described('replay'),
+  Command.withSubcommands([
+    Command.make(
+      'record',
+      {
+        out: Flag.optional(Flag.String('out')).pipe(Flag.withDescription('The file to write (default: <home>/replays/<timestamp>.maoreplay).')),
+        color: Flag.optional(Flag.Literals('color', tuiColors)).pipe(Flag.withDescription('Color depth of the recorded session (default: auto).')),
+        mouse: Flag.optional(Flag.Boolean('mouse')).pipe(Flag.withDescription('Mouse reporting in the recorded session (default on).')),
+      },
+      config =>
+        run(
+          () => import('./commands/replay.ts'),
+          module =>
+            module.replay.record({
+              out: Option.getOrUndefined(config.out),
+              color: Option.getOrUndefined(config.color),
+              mouse: Option.getOrUndefined(config.mouse),
+            }),
+        ),
+    ).pipe(described('replay record')),
+    Command.make(
+      'play',
+      {
+        file: Argument.String('file').pipe(Argument.withDescription('A `.maoreplay` written by `mao replay record`.')),
+        color: Flag.optional(Flag.Literals('color', tuiColors)).pipe(Flag.withDescription('Color depth of the player (default: auto).')),
+        frameMs: Flag.optional(Flag.Int('frame-ms')).pipe(Flag.withDescription('How long one frame stays while playing, in milliseconds (default 500).')),
+      },
+      config =>
+        run(
+          () => import('./commands/replay.ts'),
+          module =>
+            module.replay.play({
+              file: config.file,
+              color: Option.getOrUndefined(config.color),
+              frameMillis: Option.getOrUndefined(config.frameMs),
+            }),
+        ),
+    ).pipe(described('replay play')),
+  ]),
+)
+
+/**
  * `mao -r` / `mao --resume` with no id asks for the picker. An Effect CLI flag always reads a value, so the argv rewrites
  * the bare flag to `--resume=`: the empty string is the picker request, and no thread id is ever empty.
  */
@@ -2254,6 +2300,7 @@ const builders = [
   ['activity', () => activityCommand],
   ['repl', (generated: Generated) => generatedCommands.attach(generated, repl)],
   ['tui', () => tui],
+  ['replay', () => replay],
   ['guide', (generated: Generated) => generatedCommands.attach(generated, guide)],
   ['completions', (generated: Generated) => generatedCommands.attach(generated, completions)],
   ['serve', (generated: Generated) => generatedCommands.attach(generated, serve)],

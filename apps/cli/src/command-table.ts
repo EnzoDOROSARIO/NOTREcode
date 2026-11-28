@@ -91,6 +91,7 @@ export const commandGroups: Readonly<Record<string, string>> = {
   checkpoints: 'Rewind points taken at every agent turn start: list them, see what changed, rewind files and conversation.',
   portals: 'A thread’s local dev server, opened to the people who may read the thread: list, open, close, extend, link, ticket, attach.',
   processes: 'Long-running processes (dev servers, watchers) under a supervisor that survives restarts.',
+  replay: 'Record a session to a .maoreplay and play one back offline, with no kernel, socket or file reached.',
   code: 'Code intelligence: language-server diagnostics.',
   mcp: 'MCP: serve the exposed tools to MCP clients, and use MCP servers as operations.',
   tools: 'Tools exposed to agents and MCP clients: list, search, describe or call one.',
@@ -152,6 +153,28 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     json: 'not applicable (interactive)',
     repl: false,
     remote: { localOnly: "the REPL is this machine's editor over its own runtime" },
+  },
+  {
+    path: 'replay',
+    summary:
+      'Record a session and play one back offline: `replay record` runs the full-screen TUI and writes a scrubbed `.maoreplay`, `replay play` opens one in the player (play/pause, step, jump).',
+    target: local('replay record/play: the TUI recorder and the offline player'),
+    json: 'not applicable (interactive)',
+    repl: false,
+  },
+  {
+    path: 'replay record',
+    summary: 'Run the full-screen TUI with the session recorded: every call, answer, input and frame, scrubbed by the projectors.',
+    target: local('TUI recording (a .maoreplay file)'),
+    json: 'not applicable (interactive)',
+    repl: false,
+  },
+  {
+    path: 'replay play',
+    summary: 'Open a .maoreplay in the TUI player: the recorded frames, drawn offline, with play/pause, step and jump.',
+    target: local('TUI replay player (no kernel, no socket)'),
+    json: 'not applicable (interactive)',
+    repl: false,
   },
   {
     path: 'tui',
