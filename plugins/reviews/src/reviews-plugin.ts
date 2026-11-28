@@ -305,10 +305,30 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
       const isReviewerThread = (threadId: string) => Effect.map(store.list({ limit: 1, reviewerThread: threadId }), rows => rows.length > 0)
 
       /**
-       * Once the run is parked on the review's event: the timeline card, the inbox row and, in the agent modes, the
-       * reviewer's turn. Waiting for the park means no decision can arrive before the run listens for it.
+       * What opening a review says on its own: the timeline card, and a human's inbox row. Awaited by `reviews.open`, so
+       * it lands before the gate returns: forked from there, it was cut whenever the command that parks the turn closed
+       * its runtime as soon as the run reported `waiting`, and a loaded machine lost the card and the row that way.
        */
       const announce = (draft: Review, startedBy: { readonly id: string; readonly kind: string }) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          yield* kernel.invoke(messagesSend, {
+            thread: draft.threadId,
+            parts: [{ _tag: 'Extension', kind: reviewPartKind, data: { reviewId: draft.id, status: draft.status, round: draft.round } }],
+          })
+          if (draft.mode === 'human') return yield* startedBy.kind === 'human' ? notify(draft, startedBy) : Effect.void
+        }).pipe(
+          Effect.catchCause(cause =>
+            Effect.logWarning(`review ${draft.id}: announcing it failed; reviews.list still shows it, and \`mao review\` decides it`, cause),
+          ),
+          Effect.withSpan('review announce', { attributes: { reviewId: draft.id } }),
+        )
+
+      /**
+       * The agent modes hand the parked run to a reviewer: waiting for the park means no decision can arrive before the
+       * run listens for it.
+       */
+      const beginReview = (draft: Review) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const event = reviewEvent(draft.id)
@@ -316,19 +336,17 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
             Stream.filter(entry => entry.event._tag === 'Lifecycle' && entry.event.state === 'waiting' && entry.event.pendingWait?.event === event),
             Stream.runHead,
           )
-          yield* kernel.invoke(messagesSend, {
-            thread: draft.threadId,
-            parts: [{ _tag: 'Extension', kind: reviewPartKind, data: { reviewId: draft.id, status: draft.status, round: draft.round } }],
-          })
-          if (draft.mode === 'human') return yield* startedBy.kind === 'human' ? notify(draft, startedBy) : Effect.void
           const started = yield* startReviewer(draft)
           yield* store.update(draft.id, review => Effect.succeed({ ...review, reviewer: started }))
         }).pipe(
           Effect.timeout('1 hour'),
           Effect.catchCause(cause =>
-            Effect.logWarning(`review ${draft.id}: announcing it failed; decide it with \`mao review\` (reviews.accept / requestChanges / reject)`, cause),
+            Effect.logWarning(
+              `review ${draft.id}: starting the reviewer failed; decide it with \`mao review\` (reviews.accept / requestChanges / reject)`,
+              cause,
+            ),
           ),
-          Effect.withSpan('review announce', { attributes: { reviewId: draft.id } }),
+          Effect.withSpan('review begin', { attributes: { reviewId: draft.id } }),
         )
 
       const open = (input: typeof reviewsOpen.input.Type) =>
@@ -363,7 +381,8 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
             integration: null,
           }
           yield* store.save(draft)
-          yield* Effect.forkIn(announce(draft, input.startedBy), forkScope)
+          yield* announce(draft, input.startedBy)
+          if (draft.mode !== 'human') yield* Effect.forkIn(beginReview(draft), forkScope)
           return { _tag: 'Gated', reviewId: id, event: reviewEvent(id) } satisfies GateOutcome
         }).pipe(
           Effect.catch(error =>
