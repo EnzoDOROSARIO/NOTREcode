@@ -4,16 +4,20 @@ import { Effect, FileSystem, Layer, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { migrate, transaction } from '../src/index.ts'
 import { node } from '../src/node.ts'
+import type { SqliteSynchronous } from '../src/settings.ts'
 
 /** A fresh database file per test. */
-const database = Layer.unwrap(
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const directory = yield* fs.makeTempDirectoryScoped()
-    return node({ filename: path.join(directory, 'test.db') })
-  }),
-).pipe(Layer.provide(NodeServices.layer))
+const databaseWith = (synchronous?: SqliteSynchronous) =>
+  Layer.unwrap(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const directory = yield* fs.makeTempDirectoryScoped()
+      return node({ filename: path.join(directory, 'test.db'), synchronous })
+    }),
+  ).pipe(Layer.provide(NodeServices.layer))
+
+const database = databaseWith()
 
 const notes = {
   plugin: 'notes',
@@ -32,6 +36,24 @@ const notes = {
 }
 
 describe('storage-sqlite', () => {
+  it.live('a file database commits in WAL mode without a log sync per commit (synchronous = NORMAL)', () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const [journal] = yield* sql<{ readonly journal_mode: string }>`PRAGMA journal_mode`
+      const [sync] = yield* sql<{ readonly synchronous: number }>`PRAGMA synchronous`
+      assert.strictEqual(journal?.journal_mode, 'wal')
+      assert.strictEqual(sync?.synchronous, 1)
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.live('synchronous: full syncs every commit (synchronous = FULL)', () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const [sync] = yield* sql<{ readonly synchronous: number }>`PRAGMA synchronous`
+      assert.strictEqual(sync?.synchronous, 2)
+    }).pipe(Effect.provide(databaseWith('full'))),
+  )
+
   it.live('migrations apply once, in order, and are recorded per plugin', () =>
     Effect.gen(function* () {
       assert.deepStrictEqual(yield* migrate(notes), ['001-notes', '002-tags'])

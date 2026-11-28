@@ -175,6 +175,7 @@ const holdRestartKeys = (options: {
     dataDir: keep.has('dataDir') ? running.dataDir : next.dataDir,
     sqlite: keep.has('sqlite') || keep.has('dataDir') ? running.sqlite : next.sqlite,
     participant: keep.has('participant') ? running.participant : next.participant,
+    storage: keep.has('storage') ? running.storage : next.storage,
     planCacheCapacity: running.planCacheCapacity,
     plugins: {
       ...next.plugins,

@@ -450,7 +450,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       }
 
       // Storage is provided to the kernel layer, so one connection lives exactly as long as the runtime.
-      const storage = (options.sqlite ?? (filename => platformSqlite({ filename })))(config.sqlite)
+      const storage = (options.sqlite ?? (filename => platformSqlite({ filename, synchronous: config.storage?.sqlite?.synchronous })))(config.sqlite)
       // One connection registry per serving process: the transport reports sessions and their in-flight calls to it and
       // the server-clients plugin reads and persists them. A profile that serves nothing pays no tracking.
       const connections =

@@ -1,9 +1,11 @@
 import { Effect, Layer } from 'effect'
 import type { SqlClient } from 'effect/sql'
+import type { SqliteSynchronous } from './settings.ts'
 
 interface SqliteDriverOptions {
   readonly filename: string
   readonly readonly?: boolean
+  readonly synchronous?: SqliteSynchronous | undefined
 }
 
 /**

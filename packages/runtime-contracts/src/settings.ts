@@ -101,6 +101,13 @@ export const runtimeSettings: Readonly<Record<string, RuntimeSetting>> = {
       hint: 'Stop the process, move the file if you want to keep it, then start again.',
     },
   },
+  storage: {
+    apply: 'restart',
+    restart: {
+      reason: 'the database connection is opened once, with its sync mode, and shared by every generation',
+      hint: 'Restart `mao serve` or the web app; one-shot `mao` commands use it at once.',
+    },
+  },
   secrets: live,
   planCacheCapacity: {
     apply: 'restart',

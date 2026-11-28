@@ -4,6 +4,7 @@ import { MicrovmComputeOptions } from '@maocode/compute-microvm/options'
 import { HetznerComputeOptions } from '@maocode/compute-hetzner/options'
 import { SshComputeOptions } from '@maocode/compute-ssh/options'
 import { EventBusSettings } from '@maocode/events-bus/settings'
+import { StorageSettings } from '@maocode/storage-sqlite/settings'
 import { RedactionSettings } from '@maocode/federation/redaction'
 import { localParticipant, type Participant } from '@maocode/kernel'
 import { ApprovalMode, approvalModes, ApprovalModes } from '@maocode/runtime-contracts/approvals'
@@ -250,11 +251,25 @@ export const InstallationConfigFile = Schema.Struct({
   secrets: Schema.optionalKey(Schema.Record(Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_]+$/)), Schema.NonEmptyString)),
   /** Live-update fan-out (`@maocode/events-bus`): `backend: sqlite` lets every process on this home see every change. */
   events: Schema.optionalKey(EventBusSettings),
+  /** The database connection: `storage.sqlite.synchronous` (`normal` by default, `full` syncs every commit). */
+  storage: Schema.optionalKey(StorageSettings),
 })
 export type InstallationConfigFile = typeof InstallationConfigFile.Type
 
 /** Keys a project file may not set: they decide who the installation is, where data lives, who may connect, and where credentials come from. */
-const installationOnly = ['participant', 'dataDir', 'sqlite', 'planCacheCapacity', 'server', 'secrets', 'fleet', 'federation', 'trust', 'events'] as const
+const installationOnly = [
+  'participant',
+  'dataDir',
+  'sqlite',
+  'planCacheCapacity',
+  'server',
+  'secrets',
+  'fleet',
+  'federation',
+  'trust',
+  'events',
+  'storage',
+] as const
 
 export const PluginSourceConfig = Schema.Struct({ name: Schema.String, directory: Schema.String })
 
@@ -298,6 +313,7 @@ export const MaocodeConfig = Schema.Struct({
   secrets: Schema.Record(Schema.String, Schema.String),
   /** Absent: the in-process bus with its defaults. */
   events: Schema.optional(EventBusSettings),
+  storage: Schema.optional(StorageSettings),
   /** The user profile laid over the installation; absent when none is selected. */
   profile: Schema.optionalKey(ActiveProfile),
 })
@@ -420,6 +436,7 @@ export const mergeConfig = (options: {
     approvals: { mode: strictness(projectMode) < strictness(installationMode) ? projectMode : installationMode },
     secrets: { ...installation.secrets },
     events: installation.events,
+    storage: installation.storage,
   }
 }
 

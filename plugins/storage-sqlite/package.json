@@ -9,7 +9,8 @@
     "./node": "./src/node.ts",
     "./bun": "./src/bun.ts",
     "./platform": "./src/platform.ts",
-    "./durable-object": "./src/durable-object.ts"
+    "./durable-object": "./src/durable-object.ts",
+    "./settings": "./src/settings.ts"
   },
   "dependencies": {
     "@cloudflare/workers-types": "catalog:",
