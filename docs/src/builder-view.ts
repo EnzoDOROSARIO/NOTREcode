@@ -29,10 +29,11 @@ const show = (value: JsonValue) => (value === null ? 'plugin default' : JSON.str
  */
 export const mountBuilder = (root: HTMLElement, data: BuilderData) => {
   const catalog = data.catalog
+  // `mao setup --web` opens this page with its one-use bootstrap in the fragment: keep it for the exchange, then drop it
+  // from the address bar, because the fragment never leaves the browser and a capability does not belong in history.
+  const bootstrap = /^#([0-9a-f]{48})$/u.exec(location.hash)?.[1]
+  if (bootstrap !== undefined) history.replaceState(null, '', location.pathname)
   let state: BuilderState = ProfileBuilder.stateFromHash(catalog, location.hash)
-  // `mao setup --web` opens this page with ?token=…: keep it for the API, drop it from the address bar.
-  const setupToken = new URLSearchParams(location.search).get('token')
-  if (setupToken !== null) history.replaceState(null, '', `${location.pathname}${location.hash}`)
   let renderToken = 0
 
   const setState = (next: BuilderState) => {
@@ -240,10 +241,10 @@ export const mountBuilder = (root: HTMLElement, data: BuilderData) => {
   }
 
   const setup =
-    setupToken === null
+    bootstrap === undefined
       ? undefined
       : setupPanel({
-          token: setupToken,
+          bootstrap,
           catalog,
           state: () => state,
           name: () => (ProfileBuilder.profileNamePattern.test(nameInput.value) ? nameInput.value : 'my-setup'),
@@ -313,9 +314,10 @@ const valueOf = (value: unknown) => (value === null || value === undefined ? 'de
 /**
  * The apply flow `mao setup --web` adds to the page: Check (the installation answers, start from what it sets) →
  * Preset (the builder) → Review (the server previews the result against the current config) → Apply (refused when
- * the config changed since the review) → Done. Every call carries the token the command printed.
+ * the config changed since the review) → Done. The fragment's bootstrap is traded once for the session cookie and the
+ * CSRF token every later call repeats.
  */
-const setupPanel = (options: { readonly token: string; readonly catalog: CatalogData; readonly state: () => BuilderState; readonly name: () => string }) => {
+const setupPanel = (options: { readonly bootstrap: string; readonly catalog: CatalogData; readonly state: () => BuilderState; readonly name: () => string }) => {
   const steps = element(
     'ol',
     { className: 'mao-steps', attributes: { 'data-setup-steps': '' } },
@@ -339,10 +341,29 @@ const setupPanel = (options: { readonly token: string; readonly catalog: Catalog
     }
     steps.dataset['current'] = step
   }
+  /** The session the exchange answers: the cookie the browser keeps, and the CSRF token every call repeats. */
+  let opened: { readonly status: number; readonly payload: unknown; readonly csrf: string | undefined } | undefined
+  const exchange = async () => {
+    if (opened !== undefined) return opened
+    const response = await fetch('/api/setup/session', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ bootstrap: options.bootstrap }),
+    })
+    const payload: unknown = await response.json().catch(() => ({}))
+    const record = isRecord(payload) ? payload : {}
+    opened = { status: response.status, payload: record, csrf: typeof record['csrf'] === 'string' ? record['csrf'] : undefined }
+    return opened
+  }
   const call = async (method: 'GET' | 'POST', route: string, body?: unknown) => {
+    const session = await exchange()
+    // A refused exchange is the answer: the session it would have created does not exist, and its hint says why.
+    if (session.csrf === undefined) return { status: session.status, payload: isRecord(session.payload) ? session.payload : {} }
     const response = await fetch(`/api/setup/${route}`, {
       method,
-      headers: { 'x-maocode-setup-token': options.token, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+      credentials: 'same-origin',
+      headers: { 'x-maocode-csrf': session.csrf, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     })
     const payload: unknown = await response.json().catch(() => ({}))

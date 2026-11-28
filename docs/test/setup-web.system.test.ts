@@ -2,10 +2,16 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Host } from '@maocode/host'
 import { chromium, type Page } from '@playwright/test'
-import { Deferred, Effect, FileSystem, Path, Schema, Stream } from 'effect'
+import { Deferred, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 const repo = `${import.meta.dirname}/../..`
+/**
+ * The page `mao setup --web` answers with: the setup app when this checkout built `apps/setup/dist`, the docs builder
+ * while it has none (`apps/cli/src/commands/setup-web.ts`). The walk below drives the builder's markup, so a built setup
+ * app leaves it one shell answer to check instead of a page to walk.
+ */
+const servesSetupApp = (fs: FileSystem.FileSystem, path: Path.Path) => fs.exists(path.join(repo, 'apps', 'setup', 'dist', 'index.html'))
 const screenshots = globalThis.process?.env['MAOCODE_SCREENSHOTS'] === '1'
 const artifacts = `${import.meta.dirname}/../artifacts`
 const shoot = (page: Page, name: string) =>
@@ -53,20 +59,49 @@ const setupWeb = Effect.gen(function* () {
     Effect.flatMap(child.exitCode, code => Effect.die(new Error(`mao setup --web exited ${code}`))),
   )
   const parsed = new URL(printed)
-  return { url: printed, base: parsed.origin, token: parsed.searchParams.get('token') ?? '', home }
+  return { url: printed, base: parsed.origin, bootstrap: parsed.hash.replace(/^#/u, ''), home }
 })
 
-const Body = Schema.Record(Schema.String, Schema.Json)
-const api = (options: { readonly base: string; readonly token: string; readonly route: string; readonly body?: unknown; readonly origin?: string }) =>
+/** Trades the printed fragment for the session cookie plus the CSRF token every later call needs. */
+const setupSession = (server: { readonly base: string; readonly bootstrap: string }) =>
   Effect.promise(async () => {
-    const response = await fetch(`${options.base}/api/setup/${options.route}`, {
-      method: options.body === undefined ? 'GET' : 'POST',
-      headers: {
-        'x-maocode-setup-token': options.token,
-        ...(options.body === undefined ? {} : { 'content-type': 'application/json', origin: options.origin ?? options.base }),
-      },
-      ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
+    const response = await fetch(`${server.base}/api/setup/session`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: server.base },
+      body: JSON.stringify({ bootstrap: server.bootstrap }),
     })
+    const body = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Json))(await response.json())
+    const cookie = (response.headers.getSetCookie()[0] ?? '').split(';')[0] ?? ''
+    return { status: response.status, body, cookie, csrf: typeof body['csrf'] === 'string' ? body['csrf'] : '' }
+  })
+
+interface SetupSession {
+  readonly cookie: string
+  readonly csrf: string
+}
+
+const Body = Schema.Record(Schema.String, Schema.Json)
+const api = (options: {
+  readonly base: string
+  readonly route: string
+  readonly session?: SetupSession
+  readonly body?: unknown
+  readonly origin?: string
+}) =>
+  Effect.promise(async () => {
+    const session = options.session
+    const headers = new Headers()
+    if (session !== undefined) {
+      headers.set('cookie', session.cookie)
+      headers.set('x-maocode-csrf', session.csrf)
+    }
+    const request: RequestInit = { method: options.body === undefined ? 'GET' : 'POST', headers }
+    if (options.body !== undefined) {
+      headers.set('content-type', 'application/json')
+      headers.set('origin', options.origin ?? options.base)
+      request.body = JSON.stringify(options.body)
+    }
+    const response = await fetch(`${options.base}/api/setup/${options.route}`, request)
     return { status: response.status, body: Schema.decodeUnknownSync(Body)(await response.json()) }
   })
 
@@ -88,30 +123,41 @@ describe('mao setup --web', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const server = yield* setupWeb
+        // 401 is the bridge saying "no session"; 403 is a session it has, used wrongly (another Origin, another CSRF).
+        const noSession = yield* api({ ...server, route: 'state' })
+        assert.strictEqual(noSession.status, 401)
+        assert.strictEqual(noSession.body['error'], 'no setup session')
 
-        const noToken = yield* api({ ...server, token: 'nope', route: 'state' })
-        assert.strictEqual(noToken.status, 403)
-        const foreign = yield* api({ ...server, route: 'review', body: { target: 'installation', document: exportOf([]) }, origin: 'http://evil.example' })
+        const opened = yield* setupSession(server)
+        assert.strictEqual(opened.status, 200, JSON.stringify(opened.body))
+        const session: SetupSession = { cookie: opened.cookie, csrf: opened.csrf }
+
+        const wrongCsrf = yield* api({ ...server, session: { ...session, csrf: 'nope' }, route: 'state' })
+        assert.strictEqual(wrongCsrf.status, 403)
+        assert.strictEqual(wrongCsrf.body['error'], 'missing or wrong CSRF token')
+        const foreign = yield* api({ ...server, session, route: 'review', body: { target: 'installation', document: exportOf([]) }, origin: 'http://evil.example' })
         assert.strictEqual(foreign.status, 403)
         assert.strictEqual(foreign.body['error'], 'refused Origin http://evil.example')
 
         const reviewed = yield* api({
           ...server,
+          session,
           route: 'review',
           body: { target: 'installation', document: exportOf([{ key: 'backlog.enabled', value: true }]) },
         })
         assert.strictEqual(reviewed.status, 200, JSON.stringify(reviewed.body))
         assert.include(JSON.stringify(reviewed.body['preview']), '"key":"backlog.enabled"')
         assert.notInclude(yield* fs.readFileString(`${server.home}/config.json`).pipe(Effect.orElseSucceed(() => '')), 'backlog', 'a review writes nothing')
-        const applied = yield* api({ ...server, route: 'apply', body: { planId: reviewed.body['planId'] } })
+        const applied = yield* api({ ...server, session, route: 'apply', body: { planId: reviewed.body['planId'] } })
         assert.strictEqual(applied.status, 200, JSON.stringify(applied.body))
         assert.deepStrictEqual(JSON.parse(yield* fs.readFileString(`${server.home}/config.json`)), { plugins: { builtin: { backlog: { enabled: true } } } })
-        const replay = yield* api({ ...server, route: 'apply', body: { planId: reviewed.body['planId'] } })
+        const replay = yield* api({ ...server, session, route: 'apply', body: { planId: reviewed.body['planId'] } })
         assert.strictEqual(replay.status, 404, 'a plan applies once')
 
         // Drift: the config changes between Review and Apply, so the reviewed diff is no longer what would be written.
         const stale = yield* api({
           ...server,
+          session,
           route: 'review',
           body: { target: 'installation', document: exportOf([{ key: 'goals.defaultMaxRounds', value: 40 }]) },
         })
@@ -120,15 +166,15 @@ describe('mao setup --web', () => {
           `${server.home}/config.json`,
           JSON.stringify({ plugins: { builtin: { backlog: { enabled: true }, goals: { config: { defaultMaxRounds: 12 } } } } }),
         )
-        const drifted = yield* api({ ...server, route: 'apply', body: { planId: stale.body['planId'] } })
+        const drifted = yield* api({ ...server, session, route: 'apply', body: { planId: stale.body['planId'] } })
         assert.strictEqual(drifted.status, 409, JSON.stringify(drifted.body))
         assert.strictEqual(drifted.body['error'], 'the configuration changed since you reviewed it')
         assert.include(yield* fs.readFileString(`${server.home}/config.json`), '"defaultMaxRounds":12', 'nothing was written')
 
         const profile = { format: 'maocode.profile', version: 1, name: 'alex', config: { plugins: { builtin: { tracing: { enabled: true } } } } }
-        const profileReview = yield* api({ ...server, route: 'review', body: { target: 'profile', document: profile, use: true } })
+        const profileReview = yield* api({ ...server, session, route: 'review', body: { target: 'profile', document: profile, use: true } })
         assert.strictEqual(profileReview.status, 200, JSON.stringify(profileReview.body))
-        const profileApplied = yield* api({ ...server, route: 'apply', body: { planId: profileReview.body['planId'] } })
+        const profileApplied = yield* api({ ...server, session, route: 'apply', body: { planId: profileReview.body['planId'] } })
         assert.strictEqual(profileApplied.status, 200, JSON.stringify(profileApplied.body))
         const written = Schema.decodeUnknownSync(Schema.Struct({ file: Schema.String }))(profileApplied.body['applied'])
         assert.include(yield* fs.readFileString(written.file), '"name": "alex"')
@@ -137,14 +183,34 @@ describe('mao setup --web', () => {
     120_000,
   )
 
-  // Builds the site when it is missing, then one `mao setup --web` per viewport driven through Chromium.
+  // Builds the site when its build is missing or older than the builder's sources, then one `mao setup --web` per
+  // viewport driven through Chromium.
   it.live(
     'the page walks Check → Preset → Review → Apply → Done and the installation ends up with the choice',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        if (!(yield* fs.exists(path.join(repo, 'docs', 'site', 'dist', 'builder', 'index.html')))) yield* node([`${repo}/docs/src/main.ts`, 'build'])
+        if (yield* servesSetupApp(fs, path)) {
+          const server = yield* setupWeb
+          const shell = yield* Effect.promise(() => fetch(`${server.base}/`))
+          assert.strictEqual(shell.status, 200, 'the setup app answers this checkout at /')
+          assert.include(yield* Effect.promise(() => shell.text()), '<div id="setup">')
+          return
+        }
+        const modifiedAt = (file: string) =>
+          fs.stat(file).pipe(
+            Effect.map(info => Option.getOrUndefined(info.mtime)?.getTime() ?? 0),
+            Effect.orElseSucceed(() => 0),
+          )
+        const [builtAt, editedAt] = yield* Effect.all(
+          [
+            modifiedAt(path.join(repo, 'docs', 'site', 'dist', 'builder', 'index.html')),
+            modifiedAt(path.join(repo, 'docs', 'src', 'builder-view.ts')),
+          ],
+          { concurrency: 2 },
+        )
+        if (builtAt === 0 || editedAt > builtAt) yield* node([`${repo}/docs/src/main.ts`, 'build'])
         const browser = yield* Effect.acquireRelease(
           Effect.promise(() => chromium.launch()),
           launched => Effect.promise(() => launched.close()),
