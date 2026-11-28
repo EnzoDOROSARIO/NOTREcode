@@ -135,7 +135,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 11. ◐ Offline-first: local agents and cached data stay usable when disconnected. Local use works; nothing requires or tests it.
 12. ✗ Merging offline multiplayer edits (deferred; the design must keep it possible).
 13. ✓ A read-only link shares a thread with anyone, live or as a snapshot, with an optional passphrase, expiry, revocation and view counts.
-14. ○ Review a thread's changes in one diff:
+14. ✓ Review a thread's changes in one diff: `reviews.threadDiff` reads the thread workspace's whole change set against the base it branched from, grouped by file with hunks, numbers, renames and binary markers, the totals and the line comments anchored on it, and a thread with no workspace says so instead of reporting an empty change; `reviews.threadComment` anchors a comment to file:line with no review open, refuses a line the diff does not show, and the comment rides the next message a person sends to the thread. The web Review panel draws the file tree over a unified or split diff, `n` and `N` walk the selected file's hunks and any line opens its own comment input, at 1280 px and at 390 px where one panel is one column; the TUI `/review` screen lists the changed files by directory and opens the whole change set in the diff pager, where `n` and `N` jump hunks; `mao threads changes <thread>` prints the grouped list. missing: marking files as viewed, filtering by turn, changed-image previews and landing from the end of the turn, which keep their own lines below.
 15. Mark files as viewed.
 16. Filter by turn.
 17. Preview changed images.
