@@ -36,6 +36,18 @@ describe('web: backlog board', () => {
               yield* Effect.promise(() => page.locator('#plugin-toggle-backlog').click())
               yield* seeAttached(page, '#plugin-list li[data-plugin="backlog"][data-status="enabled"]')
               yield* Effect.promise(() => page.keyboard.press('Escape'))
+              // The rail foot lays its controls out at one size: a Board launcher keeping the wide ghost chrome (92x40 at
+              // x=-15 inside the 60 px rail) had its label clipped and sat on the Notifications row.
+              yield* Effect.promise(() => page.locator('#open-board').waitFor({ state: 'visible', timeout: 5_000 }))
+              const sizes = yield* Effect.promise(async () => ({
+                board: await page.locator('#open-board').boundingBox(),
+                sibling: await page.locator('[data-rail-foot] button[title="Notifications"]').boundingBox(),
+                rail: await page.locator('[data-rail-foot]').boundingBox(),
+              }))
+              if (sizes.board === null || sizes.sibling === null || sizes.rail === null)
+                throw new Error('the rail foot did not lay out the Board launcher, a neighbour and the rail itself')
+              assert.strictEqual(sizes.board.width, sizes.sibling.width, 'the Board launcher is as wide as the rail’s other controls')
+              assert.isAtLeast(sizes.board.x, sizes.rail.x, 'the Board launcher starts inside the rail')
             }
             yield* openMenu(page, viewport)
             yield* click(page, 'button', 'Board')

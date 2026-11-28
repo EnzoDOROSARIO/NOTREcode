@@ -999,7 +999,9 @@ const appControls = (model: Model, h: HtmlBuilder<Message>, compact: boolean): R
   const width = compact ? styles.railButton : styles.settingsButton
   return [
     // The Board only while the backlog plugin is on: turning it on is a Settings › Plugins switch.
-    shell.enabledPlugins.includes('backlog') ? boardLauncher(h, Shell.Message.GotBacklogMessage({ message: BacklogMessage.Opened() })) : null,
+    shell.enabledPlugins.includes('backlog')
+      ? boardLauncher(h, Shell.Message.GotBacklogMessage({ message: BacklogMessage.Opened() }), { style: button, width })
+      : null,
     shell.installable
       ? Button.view(
           {
