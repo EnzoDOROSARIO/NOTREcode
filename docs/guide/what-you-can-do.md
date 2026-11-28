@@ -34,6 +34,18 @@ with its switches, operations and settings; [Commands](../reference/commands.md)
    its OpenAI-compatible gateway (`models.accounts` with `"provider": "opencode-go"`, then `--model
    opencode-go/<model>`). `models.fallbacks` decides what runs when one fails. Details: [models](../catalog/models.md).
 
+## Show a session that is not live
+
+1. `mao replay record` runs the full-screen TUI with the session written to a `.maoreplay`: every call, answer, input
+   and frame, scrubbed by the TUI's projectors, so a field no projector names is left out and reported instead of
+   guessed.
+2. `mao replay play <file>` opens that file offline: `space` plays, the arrows step, `home`/`end` jump. The web app opens
+   the same file at `/?replay=<url>` (or a bare `/?replay` to pick one) and draws it in the real thread view, with
+   play/pause, step, seek and speed, under a banner that says it is a replay.
+3. For a bug report: record the session, then press `Copy` in the web player to put the archive on the clipboard, or
+   attach the `.maoreplay` file itself. A recording holds no home path, no secret and no payload a projector did not
+   declare, so it is safe to attach and it opens without this machine's kernel.
+
 ## Let the agent ask you a question
 
 1. An agent asks with `questions.ask` (question, options, optional HTML preview, timeout) and the turn waits for the

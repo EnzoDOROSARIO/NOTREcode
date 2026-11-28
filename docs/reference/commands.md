@@ -820,6 +820,14 @@
 | ------- | ---- | ----- | -------- |
 | `mao repl` | Open the interactive REPL even when stdin is not a terminal (line mode). | `threads.create` `threads.get` `threads.list` `messages.send` `agent.run` `agent.events` `runs.watch` `runs.get` `runs.approve` `runs.reject` `agent.interrupt` `context.compact` `agents.list` `models.list` `runtime.info` | not applicable (interactive) |
 
+## replay
+
+| Command | What | Calls | `--json` |
+| ------- | ---- | ----- | -------- |
+| `mao replay` | Record a session and play one back offline: `replay record` runs the full-screen TUI and writes a scrubbed `.maoreplay`, `replay play` opens one in the player (play/pause, step, jump). | replay record/play: the TUI recorder and the offline player | not applicable (interactive) |
+| `mao replay play` | Open a .maoreplay in the TUI player: the recorded frames, drawn offline, with play/pause, step and jump. | TUI replay player (no kernel, no socket) | not applicable (interactive) |
+| `mao replay record` | Run the full-screen TUI with the session recorded: every call, answer, input and frame, scrubbed by the projectors. | TUI recording (a .maoreplay file) | not applicable (interactive) |
+
 ## review
 
 | Command | What | Calls | `--json` |
