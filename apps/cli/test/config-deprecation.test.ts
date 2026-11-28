@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { DiffEntry } from '@maocode/config/contracts'
-import { deprecationLines } from '../src/commands/config.ts'
+import { deprecationLines } from '@maocode/config/cli/config'
 
 const entry = (deprecated: DiffEntry['deprecated']): DiffEntry => {
   const base = {

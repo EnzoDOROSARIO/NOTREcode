@@ -7,9 +7,11 @@
   "exports": {
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
-    "./builtin": "./src/builtin.ts"
+    "./builtin": "./src/builtin.ts",
+    "./cli/config": "./src/cli/config.ts"
   },
   "dependencies": {
+    "@maocode/cli-plugin": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/runtime": "workspace:*",
@@ -17,5 +19,182 @@
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:"
+  },
+  "maocode": {
+    "id": "config",
+    "cli": [
+      {
+        "path": [
+          "config",
+          "get"
+        ],
+        "summary": "Effective settings with where each value comes from (default, installation, project, thread, env); one key shows every layer.",
+        "module": "./cli/config",
+        "export": "get",
+        "operations": [
+          "config.get"
+        ],
+        "capabilities": [
+          "config"
+        ],
+        "json": "{settings: EffectiveSetting[]} (one key: EffectiveSetting {key, value, source, default, modified, layers, apply, note})",
+        "replaces": [
+          "config.get"
+        ]
+      },
+      {
+        "path": [
+          "config",
+          "set"
+        ],
+        "summary": "Write one setting at a scope (installation by default), validated first; says whether it applies live or at the next start.",
+        "module": "./cli/config",
+        "export": "set",
+        "operations": [
+          "config.set"
+        ],
+        "capabilities": [
+          "config"
+        ],
+        "json": "SetResult {key, scope, location, previous, value, apply, restartRequired, effective, note}",
+        "replaces": [
+          "config.set"
+        ]
+      },
+      {
+        "path": [
+          "config",
+          "unset"
+        ],
+        "summary": "Remove one setting from a scope so it inherits its default again.",
+        "module": "./cli/config",
+        "export": "unset",
+        "operations": [
+          "config.unset"
+        ],
+        "capabilities": [
+          "config"
+        ],
+        "json": "SetResult",
+        "replaces": [
+          "config.unset"
+        ]
+      },
+      {
+        "path": [
+          "config",
+          "diff"
+        ],
+        "summary": "Everything that differs from the defaults, grouped by plugin, with its source.",
+        "module": "./cli/config",
+        "export": "diff",
+        "operations": [
+          "config.diff"
+        ],
+        "capabilities": [
+          "config"
+        ],
+        "json": "{groups: [{plugin, settings: DiffEntry[]}], count}",
+        "replaces": [
+          "config.diff"
+        ]
+      },
+      {
+        "path": [
+          "config",
+          "search"
+        ],
+        "summary": "Find settings by key, plugin or description; --modified (or @modified) keeps non-defaults only.",
+        "module": "./cli/config",
+        "export": "search",
+        "operations": [
+          "config.search"
+        ],
+        "capabilities": [
+          "config"
+        ],
+        "json": "{hits: [{setting: EffectiveSetting, score}], total}",
+        "replaces": [
+          "config.search"
+        ]
+      },
+      {
+        "path": [
+          "config",
+          "schema"
+        ],
+        "summary": "The settings registry: every plugin's settings with JSON Schema, default, scopes, live or restart.",
+        "module": "./cli/config",
+        "export": "schema",
+        "operations": [
+          "config.schema"
+        ],
+        "capabilities": [
+          "config"
+        ],
+        "json": "{plugins: [{id, description, settings: SettingInfo[]}]}",
+        "replaces": [
+          "config.schema"
+        ]
+      },
+      {
+        "path": [
+          "config",
+          "export"
+        ],
+        "summary": "A versioned, shareable document of the non-defaults (all, --plugin or --key); secrets only as secret:ALIAS references; --share for a mao1. string.",
+        "module": "./cli/config",
+        "export": "exportConfig",
+        "operations": [
+          "config.export"
+        ],
+        "capabilities": [
+          "config"
+        ],
+        "json": "ConfigExport {format, version, exportedAt, selection, settings, plugins, secrets} (JSON in every mode; --share: the string)",
+        "replaces": [
+          "config.export"
+        ]
+      },
+      {
+        "path": [
+          "config",
+          "import"
+        ],
+        "summary": "Preview an export (file, mao1. string or -) as a diff; --apply writes it after asking (--yes skips), --replace unsets what it does not name.",
+        "module": "./cli/config",
+        "export": "importConfig",
+        "operations": [
+          "config.import"
+        ],
+        "capabilities": [
+          "config"
+        ],
+        "json": "ImportResult {applied, mode, changes, unknownPlugins, missingSecrets, restartRequired, hint}",
+        "replaces": [
+          "config.import"
+        ]
+      },
+      {
+        "path": [
+          "config",
+          "edit"
+        ],
+        "summary": "Open a scope's config file in $VISUAL/$EDITOR; the edit is validated before it replaces the file.",
+        "module": "./cli/config",
+        "export": "edit",
+        "operations": [
+          "config.location",
+          "config.write"
+        ],
+        "capabilities": [
+          "config"
+        ],
+        "json": "WriteResult {scope, location, changes, restartRequired}",
+        "remote": {
+          "localOnly": "opens $EDITOR on a local file"
+        }
+      }
+    ]
   }
 }
