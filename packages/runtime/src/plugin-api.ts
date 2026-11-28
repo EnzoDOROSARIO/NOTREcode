@@ -8,6 +8,10 @@ import {
 } from '@maocode/plugin-host'
 import { Effect, FileSystem, Option, Path } from 'effect'
 
+/* oxlint-disable antislop/no-export-bag -- this module is the plugin API seam: a host entry registers, a plugin file's
+   shims read, and an isolated child is handed the same list. The decision is pure so a test can name it without a
+   runtime, and moving `preparePluginApiSource` into a service would put the seam behind a layer every boot pays for. */
+
 /**
  * The modules this process can hand a plugin file. The host registers them, not this module: a module list here would put
  * every one of them in the chunk graph of every client that boots a runtime, and the thin terminal clients must not carry
@@ -40,6 +44,15 @@ const bundledApiUrl = Effect.gen(function* () {
 }).pipe(Effect.orElseSucceed((): string | undefined => undefined))
 
 /**
+ * What an isolated child registers: a build ships one file that answers every specifier, a checkout names each package's
+ * own file. The build's file wins even when a partial installation resolves a few of the package files — a child given
+ * only those leaves every other import of the plugin dead ("… is not provided by this maocode process"), which made the
+ * plugin read as broken and `--grant trusted` the only way past it.
+ */
+export const childModulesFor = (options: { readonly children: ReadonlyArray<PluginApiChildModule>; readonly bundled: string | undefined }) =>
+  options.bundled === undefined ? options.children : options.children.map(child => ({ specifier: child.specifier, url: options.bundled }))
+
+/**
  * Makes one plugin source directory able to import the public API: registers the modules this process runs (so a shim
  * re-exports these very instances, not a second copy of Effect or the kernel) and writes the `node_modules` shims next
  * to the plugin files. Answers what an isolated child imports to register the same instances.
@@ -62,9 +75,5 @@ export const preparePluginApiSource = (directory: string) =>
     const children: ReadonlyArray<PluginApiChildModule> = yield* Effect.forEach(publicModules, module =>
       Effect.map(urlOf(module.specifier), url => ({ specifier: module.specifier, url })),
     )
-    if (children.every(child => child.url === undefined)) {
-      const bundled = yield* bundledApiUrl
-      if (bundled !== undefined) return children.map(child => ({ specifier: child.specifier, url: bundled }))
-    }
-    return children
+    return childModulesFor({ children, bundled: yield* bundledApiUrl })
   })
