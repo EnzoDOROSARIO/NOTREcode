@@ -3,6 +3,7 @@ import type { HtmlBuilder } from 'foldkit/html'
 import { defineView } from 'foldkit/submodel'
 import type { Bundle } from 'foldkit-bundle'
 import { islandMount } from '../effect-ui/island.ts'
+import { css } from '../design/css.ts'
 import { shellChannel } from '../effect-ui/shell-channel.ts'
 import type { KernelClient } from '../kernel-client.ts'
 import { type Inputs, Message, type Model, SelectedThread, StartedThread, ArchivedThread, type ThreadListOut } from './thread-list.ts'
@@ -27,12 +28,18 @@ const update = (model: Model, message: Message) =>
   })
 
 /**
+ * The list fills the panel it is drawn in, as its Foldkit view did: its root carries `flex: 1`, so the host between it
+ * and the panel has to pass the column on instead of shrinking to the rows' height.
+ */
+const host = css.class({ display: 'flex', flex: 1, flexDirection: 'column', minHeight: 0, minWidth: 0 })
+
+/**
  * The host the island draws into. The shell's facts are published here, where the layout knows them, because a root's
  * props are fixed at mount (`plans/30-effect-ui.md` phase 3).
  */
 const view = defineView<Model, Message, Inputs>((_model, inputs, h: HtmlBuilder<Message>) => {
   shellChannel.publish({ activeThreadId: inputs.activeId, openThreadIds: [...inputs.openIds] })
-  return h.div([h.Id('thread-list-island'), h.OnMount(ThreadListIsland({}))], [])
+  return h.div([h.Id('thread-list-island'), h.Class(host), h.OnMount(ThreadListIsland({}))], [])
 })
 
 export const body: Bundle.Body<Model, Message, void, ThreadListOut, KernelClient, Inputs> = { update, view }

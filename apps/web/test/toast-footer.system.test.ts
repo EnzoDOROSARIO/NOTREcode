@@ -30,6 +30,14 @@ const box = (page: Page, selector: string) =>
     return found
   })
 
+/** Waits until no animation runs on the element: an entry's transform moves the box it is measured in. */
+const settled = (page: Page, selector: string) =>
+  Effect.promise(() =>
+    page.waitForFunction(target => (document.querySelector(target)?.getAnimations() ?? []).every(animation => animation.playState === 'finished'), selector, {
+      timeout: 5_000,
+    }),
+  )
+
 /** Archives the one thread from its row menu, which raises the toast with Undo. */
 const archive = (page: Page) =>
   Effect.gen(function* () {
@@ -67,6 +75,9 @@ describe('the archive toast keeps clear of the sidebar footer', () => {
             // The footer holds its status item at the list's last pixel, the toast's corner once there is one.
             yield* seeAttached(page, statusItem)
             yield* archive(page)
+            // The toast slides in with `rise` (a few pixels sideways), so its box is off until that entry finishes: the
+            // assertion is about where the toast rests, not where the animation starts.
+            yield* settled(page, '#toast')
             const footer = yield* box(page, statusItem)
             const toast = yield* box(page, '#toast')
             assert.strictEqual(overlap(toast, footer), 0, `the toast is clear of the footer item at ${JSON.stringify(footer)}`)

@@ -65,7 +65,10 @@ describe('the thread list pages and searches', () => {
   it.effect('replaces the first page, appends the next one without duplicates, and reads the clock after each', () =>
     Effect.gen(function* () {
       const s = yield* loaded([thread('a', 2), thread('b', 1)], 'cursor-1')
-      assert.deepStrictEqual(s.model.threads.map(entry => entry.id), ['a', 'b'])
+      assert.deepStrictEqual(
+        s.model.threads.map(entry => entry.id),
+        ['a', 'b'],
+      )
       assert.strictEqual(s.model.next, 'cursor-1')
       s.send(ThreadListMessage.ReachedEnd())
         .expectExact(LoadThreadsPage.make({ cursor: 'cursor-1', append: true }))
@@ -74,7 +77,10 @@ describe('the thread list pages and searches', () => {
         .expectExact(ReadClock.make())
         .resolve(ReadClock, ThreadListMessage.Ticked({ now: 11_000 }))
         .check(current => {
-          assert.deepStrictEqual(current.model.threads.map(entry => entry.id), ['a', 'b', 'c'])
+          assert.deepStrictEqual(
+            current.model.threads.map(entry => entry.id),
+            ['a', 'b', 'c'],
+          )
           assert.strictEqual(current.model.next, null)
           assert.strictEqual(current.model.loadingMore, false)
         })
@@ -98,10 +104,7 @@ describe('the thread list pages and searches', () => {
           assert.strictEqual(current.model.query, 'Say hi')
           assert.strictEqual(current.model.searching, true)
         })
-        .resolve(
-          SearchThreads,
-          ThreadListMessage.FoundHits({ hits: [{ thread: thread('a', 2), snippet: 'Say hi', matches: 1 }] }),
-        )
+        .resolve(SearchThreads, ThreadListMessage.FoundHits({ hits: [{ thread: thread('a', 2), snippet: 'Say hi', matches: 1 }] }))
         .check(current => {
           assert.strictEqual(current.model.hits.length, 1)
           assert.strictEqual(current.model.searching, false)
@@ -110,7 +113,10 @@ describe('the thread list pages and searches', () => {
         .check(current => {
           assert.strictEqual(current.model.query, '')
           assert.deepStrictEqual(current.model.hits, [])
-          assert.deepStrictEqual(current.model.threads.map(entry => entry.id), ['a'])
+          assert.deepStrictEqual(
+            current.model.threads.map(entry => entry.id),
+            ['a'],
+          )
         })
     }),
   )
@@ -137,7 +143,10 @@ describe('the thread list tells the shell what was picked', () => {
         .emitted(ThreadListEvents.Archived({ threadId: 'a' }))
         .expectExact(ExpireToast.make({ id: 1 }))
         .check(current => {
-          assert.deepStrictEqual(current.model.threads.map(entry => entry.id), ['b'])
+          assert.deepStrictEqual(
+            current.model.threads.map(entry => entry.id),
+            ['b'],
+          )
           assert.deepStrictEqual(current.model.toast, { id: 1, message: 'Archived “a”', unarchive: 'a' })
         })
         .resolve(ExpireToast, ThreadListMessage.ToastExpired({ id: 1 }))
@@ -229,4 +238,3 @@ describe('the thread list rows', () => {
     }),
   )
 })
-

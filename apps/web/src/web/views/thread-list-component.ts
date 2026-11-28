@@ -3,7 +3,17 @@ import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { agentEvents } from '@maocode/agent-loop/contracts'
 import { InboxEvent, inboxMarkRead, inboxWatch } from '@maocode/inbox/contracts'
-import { Thread, ThreadSearchHit, threadsArchive, threadsFork, threadsList, threadsRename, threadsSearch, threadsUnarchive, threadsWatch } from '@maocode/threads/contracts'
+import {
+  Thread,
+  ThreadSearchHit,
+  threadsArchive,
+  threadsFork,
+  threadsList,
+  threadsRename,
+  threadsSearch,
+  threadsUnarchive,
+  threadsWatch,
+} from '@maocode/threads/contracts'
 import { Clock, Duration, Effect, Option, Queue, Schema, Stream } from 'effect'
 import { classes, inlineError, srOnly, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
@@ -122,7 +132,10 @@ export class SearchThreads extends Command.Service<SearchThreads>()('thread-list
 }
 
 /** Viewing a thread reads its inbox rows: `inbox.markRead`, so every other client's badge clears too. */
-export class MarkRead extends Command.Service<MarkRead>()('thread-list-island/MarkRead', { args: { ids: Schema.Array(Schema.String) }, success: ThreadListMessage }) {
+export class MarkRead extends Command.Service<MarkRead>()('thread-list-island/MarkRead', {
+  args: { ids: Schema.Array(Schema.String) },
+  success: ThreadListMessage,
+}) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
@@ -138,7 +151,10 @@ export class MarkRead extends Command.Service<MarkRead>()('thread-list-island/Ma
   )
 }
 
-class ArchiveThread extends Command.Service<ArchiveThread>()('thread-list-island/ArchiveThread', { args: { threadId: Schema.String }, success: ThreadListMessage }) {
+class ArchiveThread extends Command.Service<ArchiveThread>()('thread-list-island/ArchiveThread', {
+  args: { threadId: Schema.String },
+  success: ThreadListMessage,
+}) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
@@ -151,7 +167,10 @@ class ArchiveThread extends Command.Service<ArchiveThread>()('thread-list-island
   )
 }
 
-class UnarchiveThread extends Command.Service<UnarchiveThread>()('thread-list-island/UnarchiveThread', { args: { threadId: Schema.String }, success: ThreadListMessage }) {
+class UnarchiveThread extends Command.Service<UnarchiveThread>()('thread-list-island/UnarchiveThread', {
+  args: { threadId: Schema.String },
+  success: ThreadListMessage,
+}) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
@@ -202,9 +221,7 @@ export class ExpireToast extends Command.Service<ExpireToast>()('thread-list-isl
 
 /** The row ages are drawn against a ticking clock, so the view stays pure. */
 export class ReadClock extends Command.Service<ReadClock>()('thread-list-island/ReadClock', { args: {}, success: ThreadListMessage }) {
-  static readonly layer = this.toLayer(
-    Effect.succeed(() => Effect.map(Clock.currentTimeMillis, now => ThreadListMessage.Ticked({ now }))),
-  )
+  static readonly layer = this.toLayer(Effect.succeed(() => Effect.map(Clock.currentTimeMillis, now => ThreadListMessage.Ticked({ now }))))
 }
 
 /** The sentinel after the last row: reaching it loads the next page with the cursor `threads.list` returned. */
@@ -652,12 +669,16 @@ export const ThreadListNoDeps = ThreadListDef.make({
 
     /** The row's `⋯` menu: Rename (inline), Fork, Archive, Open to the side. */
     const rowMenu = (thread: Thread) =>
-      h.div.attr('role', 'menu').attr('aria-label', `Actions for ${thread.title}`).class(styles.menu).children(
-        menuItem('Rename', ThreadListMessage.BeganRename({ threadId: thread.id, title: thread.title })),
-        menuItem('Fork', ThreadListMessage.ForkThread({ threadId: thread.id })),
-        menuItem('Archive', ThreadListMessage.ArchiveThread({ threadId: thread.id })),
-        menuItem('Open to the side', ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: true })),
-      )
+      h.div
+        .attr('role', 'menu')
+        .attr('aria-label', `Actions for ${thread.title}`)
+        .class(styles.menu)
+        .children(
+          menuItem('Rename', ThreadListMessage.BeganRename({ threadId: thread.id, title: thread.title })),
+          menuItem('Fork', ThreadListMessage.ForkThread({ threadId: thread.id })),
+          menuItem('Archive', ThreadListMessage.ArchiveThread({ threadId: thread.id })),
+          menuItem('Open to the side', ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: true })),
+        )
 
     const rowBody = (thread: Thread) => {
       if (model.renaming?.threadId === thread.id)
@@ -695,16 +716,13 @@ export const ThreadListNoDeps = ThreadListDef.make({
           .attr('aria-current', thread.id === model.activeThreadId ? 'page' : undefined)
           .on('click', ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: false }))
           .on('dblclick', ThreadListMessage.BeganRename({ threadId: thread.id, title: thread.title }))
-          .on(
-            'pointerdown',
-            ({ button }) => (button === 1 ? ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: true }) : undefined),
+          .on('pointerdown', ({ button }) =>
+            button === 1 ? ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: true }) : undefined,
           )
           .on(
             'keydown',
             ({ key, meta, ctrl }) =>
-              key === 'Enter' && (meta || ctrl)
-                ? ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: true })
-                : undefined,
+              key === 'Enter' && (meta || ctrl) ? ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: true }) : undefined,
             { preventDefault: true },
           )
           .children(
@@ -726,11 +744,7 @@ export const ThreadListNoDeps = ThreadListDef.make({
         .attr('data-active', thread.id === model.activeThreadId ? 'true' : 'false')
         .attr('data-open', model.menu === thread.id ? 'true' : 'false')
         .attr('data-thread', thread.id)
-        .on(
-          'keydown',
-          ({ key }) => (key === 'Escape' && model.menu === thread.id ? ThreadListMessage.ClosedRowMenu() : undefined),
-          { preventDefault: true },
-        )
+        .on('keydown', ({ key }) => (key === 'Escape' && model.menu === thread.id ? ThreadListMessage.ClosedRowMenu() : undefined), { preventDefault: true })
         .children(
           h.div.class(styles.rowMain).children(
             ...rowBody(thread),
@@ -739,7 +753,7 @@ export const ThreadListNoDeps = ThreadListDef.make({
               : [
                   h.button
                     .attr('type', 'button')
-                    .class(classes(styles.rowActions, buttonClasses.ghostXs))
+                    .class(styles.rowActions)
                     .attr('aria-label', `Thread actions for ${thread.title}`)
                     .attr('aria-haspopup', 'menu')
                     .attr('aria-expanded', model.menu === thread.id ? 'true' : 'false')
@@ -761,10 +775,12 @@ export const ThreadListNoDeps = ThreadListDef.make({
             .class(styles.hitSelect)
             .on('click', ThreadListMessage.Selected({ threadId: hit.thread.id, title: hit.thread.title, newTab: false }))
             .children(
-              h.span.class(styles.hitTitleRow).children(
-                h.span.class(classes(styles.title, truncate)).children(hit.thread.title),
-                h.span.class(styles.age).children(Format.relativeTime({ now: model.now, at: hit.thread.updatedAt })),
-              ),
+              h.span
+                .class(styles.hitTitleRow)
+                .children(
+                  h.span.class(classes(styles.title, truncate)).children(hit.thread.title),
+                  h.span.class(styles.age).children(Format.relativeTime({ now: model.now, at: hit.thread.updatedAt })),
+                ),
               h.span.class(classes(styles.snippet, truncate)).children(hit.snippet),
             ),
         )
@@ -779,16 +795,26 @@ export const ThreadListNoDeps = ThreadListDef.make({
           h.button
             .attr('type', 'button')
             .attr('id', `project-${key}`)
-            .class(classes(styles.groupHeader, buttonClasses.ghostXs))
+            .class(styles.groupHeader)
             .attr('aria-expanded', group.collapsed ? 'false' : 'true')
             .attr('aria-controls', `project-rows-${key}`)
             .on('click', ThreadListMessage.ToggledProject({ project: group.key }))
             .children(
               h.span.class(classes(iconMasks.chevron, group.collapsed ? false : styles.groupChevronOpen)).attr('aria-hidden', 'true'),
-              h.span.class(classes(styles.groupLabel, truncate)).attr('title', group.key === '' ? undefined : group.key).children(group.label),
+              h.span
+                .class(classes(styles.groupLabel, truncate))
+                .attr('title', group.key === '' ? undefined : group.key)
+                .children(group.label),
               h.span.class(styles.groupCount).children(String(group.threads.length)),
             ),
-          ...(group.collapsed ? [] : [h.ul.attr('id', `project-rows-${key}`).class(styles.threads).children(...group.threads.map(row))]),
+          ...(group.collapsed
+            ? []
+            : [
+                h.ul
+                  .attr('id', `project-rows-${key}`)
+                  .class(styles.threads)
+                  .children(...group.threads.map(row)),
+              ]),
         )
     }
 
@@ -797,7 +823,10 @@ export const ThreadListNoDeps = ThreadListDef.make({
       if (searchActive)
         return model.hits.length === 0
           ? h.div.attr('id', 'threads-empty-block').children(
-              h.p.attr('id', 'threads-empty').class(styles.empty).children(model.searching ? 'Searching…' : 'No threads found.'),
+              h.p
+                .attr('id', 'threads-empty')
+                .class(styles.empty)
+                .children(model.searching ? 'Searching…' : 'No threads found.'),
               // The search found nothing: the one next action is to drop the query and see every thread again.
               ...(model.searching
                 ? []
@@ -808,22 +837,30 @@ export const ThreadListNoDeps = ThreadListDef.make({
                       .children('Clear search'),
                   ]),
             )
-          : h.ul.attr('id', 'threads').class(styles.groups).attr('aria-label', 'Search results').children(...model.hits.map(hitRow))
+          : h.ul
+              .attr('id', 'threads')
+              .class(styles.groups)
+              .attr('aria-label', 'Search results')
+              .children(...model.hits.map(hitRow))
       const threads = [...model.threads].filter(thread => thread.archivedAt === null)
       const groups = ThreadRow.projectGroups(threads, model.collapsed)
-      return h.ul.attr('id', 'threads').class(styles.groups).attr('aria-label', 'Threads').children(
-        ...groups.map(projectSection),
-        ...(model.next === null
-          ? []
-          : [
-              h.li
-                .attr('id', 'threads-more')
-                .class(styles.sentinel)
-                .attr('aria-hidden', 'true')
-                .onMount(ReachedEnd({}).pipe(Mount.map(() => ThreadListMessage.ReachedEnd())))
-                .children(h.span.children(model.loadingMore ? 'Loading…' : ''), h.span.class(srOnly).children('Load more threads')),
-            ]),
-      )
+      return h.ul
+        .attr('id', 'threads')
+        .class(styles.groups)
+        .attr('aria-label', 'Threads')
+        .children(
+          ...groups.map(projectSection),
+          ...(model.next === null
+            ? []
+            : [
+                h.li
+                  .attr('id', 'threads-more')
+                  .class(styles.sentinel)
+                  .attr('aria-hidden', 'true')
+                  .onMount(ReachedEnd({}).pipe(Mount.map(() => ThreadListMessage.ReachedEnd())))
+                  .children(h.span.children(model.loadingMore ? 'Loading…' : ''), h.span.class(srOnly).children('Load more threads')),
+              ]),
+        )
     }
 
     /** No toast, nothing drawn: an empty `#toast` box would still take a corner over the list. */
@@ -852,29 +889,32 @@ export const ThreadListNoDeps = ThreadListDef.make({
       ]
     }
 
-    return h.div.attr('id', 'thread-list').class(styles.list).children(
-      h.div.class(styles.searchBox).children(
-        h.span.class(styles.searchIcon).children(h.span.class(iconMasks.search).attr('aria-hidden', 'true')),
-        h.input
-          .attr('id', 'thread-search')
-          .class(styles.search)
-          .attr('type', 'search')
-          .attr('aria-label', 'Search threads')
-          .attr('placeholder', 'Search')
-          .value(model.query)
-          .on('input', ({ value }) => ThreadListMessage.TypedQuery({ value }))
-          .on('keydown', ({ key }) => (key === 'Escape' ? ThreadListMessage.ClearedQuery() : undefined), { preventDefault: true }),
-      ),
-      Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.StartedNew() })
-        .attr('id', 'new-thread')
-        .class(classes(buttonClasses.ghost, styles.newThread))
-        .children(h.span.class(iconMasks.plus).attr('aria-hidden', 'true'), 'New thread'),
-      model.error === ''
-        ? h.p.attr('id', 'thread-list-error').children('')
-        : h.p.attr('id', 'thread-list-error').class(inlineError).attr('role', 'alert').children(model.error),
-      listView(),
-      ...toastView(),
-    )
+    return h.div
+      .attr('id', 'thread-list')
+      .class(styles.list)
+      .children(
+        h.div.class(styles.searchBox).children(
+          h.span.class(styles.searchIcon).children(h.span.class(iconMasks.search).attr('aria-hidden', 'true')),
+          h.input
+            .attr('id', 'thread-search')
+            .class(styles.search)
+            .attr('type', 'search')
+            .attr('aria-label', 'Search threads')
+            .attr('placeholder', 'Search')
+            .value(model.query)
+            .on('input', ({ value }) => ThreadListMessage.TypedQuery({ value }))
+            .on('keydown', ({ key }) => (key === 'Escape' ? ThreadListMessage.ClearedQuery() : undefined), { preventDefault: true }),
+        ),
+        Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.StartedNew() })
+          .attr('id', 'new-thread')
+          .class(classes(buttonClasses.ghost, styles.newThread))
+          .children(h.span.class(iconMasks.plus).attr('aria-hidden', 'true'), 'New thread'),
+        model.error === ''
+          ? h.p.attr('id', 'thread-list-error').children('')
+          : h.p.attr('id', 'thread-list-error').class(inlineError).attr('role', 'alert').children(model.error),
+        listView(),
+        ...toastView(),
+      )
   },
 })
 
