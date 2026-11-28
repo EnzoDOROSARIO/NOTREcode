@@ -36,6 +36,29 @@ A classifier, a rules engine or a dedicated judge model is such an adapter (the 
 `~/dev/dshfiles/plugins` is the reference). The operation, its callers and its refusals stay the same, and `decidedBy`
 names whatever answered so a verdict is traceable.
 
+## Jev, the built-in second opinion
+
+`decide.jev` turns TypeSafe's Jev classifier (`POST /v1/systemone`, the wire shape `@dshfiles/jev` speaks) on for
+this installation. It is off by default because it spends one API call per uncached verdict on the owner's key, and
+it is an `around` contribution, not a replacement: Jev answers first, and **abstains** — so the judge turn decides,
+exactly as it would without the classifier — on a missing key, a timeout, a refused status, an answer the client
+cannot read, or a spent budget. `decidedBy` says which of the two answered (`decide/jev` or `decide/judge-turn`).
+
+1. `decide.jev.enabled` — `false` by default.
+2. `decide.jev.credential` — a `secret:ALIAS` reference, `secret:DSH_JEV_MEMORY` by default, so the key dshfiles
+   already keeps answers here too (or `mao secrets set DSH_JEV_MEMORY`). Resolved server-side, once per call.
+3. `decide.jev.endpoint` — `https://api.typesafe.ai/v1/systemone`; `decide.jev.model` — `jev-latest`.
+4. `decide.jev.timeoutMillis` — the whole call, 4 000 by default. The request is aborted at that bound, so a socket
+   that never answers cannot hold the caller.
+5. `decide.jev.threshold` — the probability at or above which the criteria hold (0.5). `decide.jev.cacheEntries` —
+   verdicts kept by input hash per generation, 256 by default, `0` to cache nothing. A cache hit sends no request.
+6. `decide.jev.budget` — `calls` per rolling `windowMillis` for this installation (500 per day by default), so an
+   opt-in classifier cannot run away on a shared key.
+
+Every call leaves one `jev classify` span and one record in the adapter's audit ledger — when it finished, how long it
+took, the verdict, Jev's probability, the tokens the endpoint reported and a content address of the inputs. The key,
+the question, the criteria and the text are never recorded.
+
 ## Settings
 
 1. `decide.model`: the model the default judge uses when the call names none.

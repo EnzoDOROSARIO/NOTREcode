@@ -265,6 +265,7 @@ The decision seam: decide.ask returns a pass/fail verdict with a reason, judged 
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
 | `decide.enabled` | boolean | `true` | installation, project | live |  | Load the decide plugin. The decision seam: decide.ask returns a pass/fail verdict with a reason, judged by a separate model turn by default. |
+| `decide.jev` | object |  | installation, project | live |  | Ask TypeSafe’s Jev classifier before the default judge turn: an opt-in second opinion that abstains (the judge turn decides) on a missing key, a timeout, an error or a spent budget. Off by default; it spends one API call per uncached verdict. |
 | `decide.maxOutputTokens` | integer |  | installation, project | live |  | Output tokens one verdict may spend. Default 1000. |
 | `decide.model` | string |  | installation, project | live |  | The model `decide.ask` judges with when its input names none. |
 

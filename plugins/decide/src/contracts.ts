@@ -17,9 +17,9 @@ import { Schema } from 'effect'
  */
 
 /** What a judge may answer. Anything else is a refusal (`DecideRefused`), never a silent pass. */
-export const decideVerdicts = ['pass', 'fail'] as const
-export const DecideVerdict = Schema.Literals(decideVerdicts)
-export type DecideVerdict = typeof DecideVerdict.Type
+const decideVerdicts = ['pass', 'fail'] as const
+const DecideVerdict = Schema.Literals(decideVerdicts)
+type DecideVerdict = typeof DecideVerdict.Type
 
 /** A sentence, not a filler: a criterion, a reason and a question each carry a few words. */
 const Statement = (maxLength: number) => Schema.Trimmed.check(Schema.isMinLength(1), Schema.isMaxLength(maxLength))
@@ -39,8 +39,8 @@ export class DecideRefused extends Schema.TaggedError<DecideRefused>()('DecideRe
   hint: Schema.String,
 }) {}
 
-export const DecideError = Schema.Union([DecideNotConfigured, DecideRefused, ModelError])
-export type DecideError = typeof DecideError.Type
+const DecideError = Schema.Union([DecideNotConfigured, DecideRefused, ModelError])
+type DecideError = typeof DecideError.Type
 
 export const DecideOutcome = Schema.Struct({
   verdict: DecideVerdict,

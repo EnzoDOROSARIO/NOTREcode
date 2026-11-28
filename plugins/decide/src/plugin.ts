@@ -1,9 +1,12 @@
 import { contribute, definePlugin, Kernel, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { modelsInvoke, modelsRecommend } from '@maocode/models'
-import { Effect, Stream } from 'effect'
+import { Context, Effect, Layer, Schema, Stream } from 'effect'
+import { FetchHttpClient, type HttpClient } from 'effect/http'
+import { JevConfig } from './config.ts'
 import { DecideNotConfigured, DecideRefused, decideAsk, type DecideOutcome, operations } from './contracts.ts'
 import { decideExposures } from './exposures.ts'
+import { makeJevClassifier, type JevClassifier, type ResolveSecret } from './jev.ts'
 import { judgePrompt, judgeSystem, readVerdict } from './rules.ts'
 
 /** The decision plugin's settings (`plugins.builtin.decide.config`); every field is optional. */
@@ -12,9 +15,48 @@ export interface DecideOptions {
   readonly model?: string
   /** Output tokens one verdict may spend. Default 1_000: a verdict is a JSON line, not an essay. */
   readonly maxOutputTokens?: number
+  /** TypeSafe's Jev classifier as a second opinion before the judge turn; off unless `enabled`. */
+  readonly jev?: JevConfig | undefined
+  /** Resolves the Jev key's `secret:ALIAS` server-side; the runtime passes its Secrets service. */
+  readonly resolveSecret?: ResolveSecret | undefined
+  /** HTTP for the Jev endpoint. Default: the platform `fetch`. */
+  readonly http?: Layer.Layer<HttpClient.HttpClient> | undefined
 }
 
 const defaultMaxOutputTokens = 1_000
+
+/** No secret store was wired: a Jev call abstains with the hint instead of reading a key from nowhere. */
+const noSecretStore: ResolveSecret = ref =>
+  Effect.fail({
+    message: `${ref} cannot be resolved: this installation wired no secret store for the decide plugin`,
+    hint: 'Export MAOCODE_SECRET_DSH_JEV_MEMORY in the server environment, or turn `decide.jev.enabled` off.',
+  })
+
+/**
+ * The Jev adapter, as an `around` on the seam: a classified verdict when it answers, and the judge turn it wraps when it
+ * abstains (no key, a timeout, a refused status, an unreadable answer, a spent budget). Either way the caller gets the
+ * same `DecideOutcome`, and `decidedBy` names which of the two answered.
+ */
+const jevContribution = (classifier: JevClassifier, context: Context.Context<HttpClient.HttpClient>) =>
+  contribute(decideAsk).around({
+    name: 'jev',
+    band: 'default',
+    wrap: next => input =>
+      classifier.ask(input).pipe(
+        Effect.provideContext(context),
+        Effect.flatMap(attempt =>
+          attempt._tag === 'Classified'
+            ? Effect.succeed({
+                verdict: attempt.verdict,
+                reason: attempt.reason,
+                decidedBy: 'decide/jev',
+                model: null,
+                costMicros: 0,
+              } satisfies DecideOutcome)
+            : next(input),
+        ),
+      ),
+  })
 
 /** What this plugin contributes: the default judge implementation and the seam's exposure. */
 const decideEntriesOf = (options: DecideOptions) => {
@@ -106,5 +148,13 @@ export const decidePlugin = (options: DecideOptions = {}) =>
     id: 'decide',
     version: '0.1.0',
     operations,
-    setup: Effect.succeed(decideEntriesOf(options)),
+    setup: Effect.gen(function* () {
+      const entries = decideEntriesOf(options)
+      // The seam stays bare unless the owner turned the classifier on: no around, no HTTP layer, no cache.
+      if (options.jev?.enabled !== true) return entries
+      const config = yield* Schema.decodeUnknownEffect(JevConfig)(options.jev)
+      const context = yield* Layer.build(options.http ?? FetchHttpClient.layer)
+      const classifier = yield* makeJevClassifier({ config, resolveSecret: options.resolveSecret ?? noSecretStore })
+      return [...entries, jevContribution(classifier, context)]
+    }),
   })
