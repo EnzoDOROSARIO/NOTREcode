@@ -6,6 +6,8 @@ import { runsPlugin } from '@maocode/runs'
 import { threadsPlugin } from '@maocode/threads'
 import { contribute, defineOperation, definePlugin, type Invocation, Kernel, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
 import { makeServerClientsPlugin, serverActivity, serverClients, ServerConnections, serverHistory } from '@maocode/server-clients'
+import { serverClientNotificationKinds } from '@maocode/server-clients/notification'
+import { notifyPublish, PublishReceipt } from '@maocode/runtime-contracts/notifications'
 import { node } from '@maocode/storage-sqlite/node'
 import { ClientFrame, ServerFrame, layerStaticTokens, makeConnectionRegistry, serveSocket } from '@maocode/transport'
 import type { Participant } from '@maocode/kernel'
@@ -46,28 +48,21 @@ const runtimeInfoFixture = definePlugin({
   setup: Effect.succeed([contribute(runtimeInfo).impl({ name: 'fixture', strength: 'default', run: () => Effect.succeed({ participant: { id: 'root' } }) })]),
 })
 
-/** The one field the plugin reads of `notifications.send`: the owner it tells. The rest is the inbox's business. */
-const notificationsSendProbe = defineOperation({
-  id: 'notifications.send',
-  kind: 'mutation',
-  input: Schema.Struct({}),
-  output: Schema.Void,
-})
+/** The neutral publish path as a counter: the subject is how often the plugin asks, not what a center does with it. */
+const publishes = { count: 0 }
 
-/** `notifications.send` as a counter: the subject is how often the plugin asks, not what the inbox does with it. */
-const sends = { count: 0 }
-
-const notificationsSendFixture = definePlugin({
-  id: 'notifications-send-fixture',
+const captureFixture = definePlugin({
+  id: 'notification-receiver-fixture',
   version: '1.0.0',
-  operations: [notificationsSendProbe],
+  operations: [notifyPublish],
   setup: Effect.succeed([
-    contribute(notificationsSendProbe).impl({
-      name: 'fixture',
+    contribute(notifyPublish).impl({
+      name: 'capture',
       strength: 'default',
       run: () =>
         Effect.sync(() => {
-          sends.count += 1
+          publishes.count += 1
+          return PublishReceipt.make({ _tag: 'Accepted' })
         }),
     }),
   ]),
@@ -221,9 +216,13 @@ describe('server clients', () => {
     () =>
       Effect.gen(function* () {
         const registry = yield* makeConnectionRegistry()
-        const kernel = yield* makeKernel([threadsPlugin, runsPlugin(), runtimeInfoFixture, makeInboxPlugin(), makeServerClientsPlugin()]).pipe(
-          Effect.provideService(ServerConnections, registry),
-        )
+        const kernel = yield* makeKernel([
+          threadsPlugin,
+          runsPlugin(),
+          runtimeInfoFixture,
+          makeInboxPlugin({ notificationKinds: [...serverClientNotificationKinds] }),
+          makeServerClientsPlugin(),
+        ]).pipe(Effect.provideService(ServerConnections, registry))
         const first = registry.open({
           id: 'a',
           transport: 'relay',
@@ -233,7 +232,7 @@ describe('server clients', () => {
         })
         const inbox = yield* eventually(kernel.invoke(inboxList, {}).pipe(withInvocation(as('root'))), view => view.items.length === 1)
         assert.deepInclude(inbox.items[0], { title: 'New remote client', body: 'safari on mac as alice' })
-        assert.deepStrictEqual(inbox.items[0]?.source, { kind: 'server', id: 'a' })
+        assert.deepStrictEqual(inbox.items[0]?.notification?.subject, { kind: 'server', id: 'a' })
 
         first.close()
         registry.open({
@@ -254,9 +253,9 @@ describe('server clients', () => {
     'notifies the owner once per (participant, host) pair, even when a dropped session reopens under the same id',
     () =>
       Effect.gen(function* () {
-        sends.count = 0
+        publishes.count = 0
         const registry = yield* makeConnectionRegistry()
-        const kernel = yield* makeKernel([threadsPlugin, runsPlugin(), runtimeInfoFixture, notificationsSendFixture, makeServerClientsPlugin()]).pipe(
+        const kernel = yield* makeKernel([threadsPlugin, runsPlugin(), runtimeInfoFixture, captureFixture, makeServerClientsPlugin()]).pipe(
           Effect.provideService(ServerConnections, registry),
         )
         // An HTTP session's record is keyed by participant+address+client, so the idle window dropping it reopens the
@@ -271,14 +270,14 @@ describe('server clients', () => {
           })
         const first = open()
         yield* eventually(
-          Effect.sync(() => sends.count),
+          Effect.sync(() => publishes.count),
           count => count === 1,
         )
         first.close()
         open()
         yield* eventually(kernel.invoke(serverHistory, {}), view => view.sessions.length === 1)
         yield* eventually(kernel.invoke(serverClients, {}), view => view.clients.length === 1)
-        assert.strictEqual(sends.count, 1, 'one machine the owner has already met is not news')
+        assert.strictEqual(publishes.count, 1, 'one machine the owner has already met is not news')
       }).pipe(Effect.scoped, Effect.provide(database)),
     10_000,
   )
@@ -292,7 +291,7 @@ describe('server clients', () => {
           threadsPlugin,
           runsPlugin(),
           runtimeInfoFixture,
-          makeInboxPlugin(),
+          makeInboxPlugin({ notificationKinds: [...serverClientNotificationKinds] }),
           makeServerClientsPlugin({ notifyNewRemoteClient: false }),
         ]).pipe(Effect.provideService(ServerConnections, registry))
         registry.open({ id: 'remote', transport: 'relay', participant: person('alice'), remoteAddress: 'relay:did:a', client: { kind: 'web', host: 'mac' } })
@@ -308,9 +307,13 @@ describe('server clients', () => {
     () =>
       Effect.gen(function* () {
         const registry = yield* makeConnectionRegistry()
-        const kernel = yield* makeKernel([threadsPlugin, runsPlugin(), runtimeInfoFixture, makeInboxPlugin(), makeServerClientsPlugin()]).pipe(
-          Effect.provideService(ServerConnections, registry),
-        )
+        const kernel = yield* makeKernel([
+          threadsPlugin,
+          runsPlugin(),
+          runtimeInfoFixture,
+          makeInboxPlugin({ notificationKinds: [...serverClientNotificationKinds] }),
+          makeServerClientsPlugin(),
+        ]).pipe(Effect.provideService(ServerConnections, registry))
         registry.open({ id: 'loopback', transport: 'http', participant: person('alice'), remoteAddress: '127.0.0.1' })
         yield* eventually(kernel.invoke(serverHistory, {}), view => view.sessions.length === 1)
         assert.lengthOf((yield* kernel.invoke(inboxList, {}).pipe(withInvocation(as('root')))).items, 0, 'loopback is not remote')

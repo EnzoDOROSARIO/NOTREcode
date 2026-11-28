@@ -13,6 +13,7 @@
     "@maocode/kernel-test": "workspace:*",
     "@maocode/runs": "workspace:*",
     "@maocode/runtime": "workspace:*",
+    "@maocode/runtime-contracts": "workspace:*",
     "@maocode/server-clients": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
     "@maocode/threads": "workspace:*",

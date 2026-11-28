@@ -1,12 +1,13 @@
 import { contributeUi } from '@maocode/docklayout/contracts'
 import { serveUiFolder } from '@maocode/docklayout/serve-ui'
-import { contribute, CurrentInvocation, definePlugin, KernelHandle, type KernelHandleShape, whenLoaded } from '@maocode/kernel'
+import { contribute, CurrentInvocation, definePlugin, Kernel, KernelHandle, type KernelHandleShape, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import type { ConnectionRegistry, SessionRecord } from '@maocode/transport'
 import { Clock, Duration, Effect, Option, Path, Queue, Ref, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { sessionActivity } from './activity.ts'
 import { type ClientSession, notServingHint, operations, serverActivity, serverClients, serverHistory, turnOperations } from './contracts.ts'
+import { publishNewRemoteClient } from './notification.ts'
 import { ServerConnections } from './registry-service.ts'
 import { ServerClientsOptions, type ServerClientsSettings, settingsOf } from './settings.ts'
 import { makeSessionStore, type SessionStore, type StoredSession } from './store.ts'
@@ -126,12 +127,12 @@ const makeWriter = (options: {
       if (Option.isNone(owner)) return yield* Effect.logDebug(`server clients: no runtime.info, so no new-client notification for ${record.id}`)
       const host = hostOf(record) === '' ? 'an unknown address' : hostOf(record)
       const kernel = yield* handle.current
-      yield* kernel.invokeEncoded('notifications.send', {
-        participant: { id: owner.value, kind: 'human', installation: null },
+      yield* publishNewRemoteClient({
+        owner: owner.value,
+        sessionId: record.id,
         title: 'New remote client',
-        body: `${record.client?.name ?? record.transport} on ${host} as ${record.participant.id}`.slice(0, 2_000),
-        source: { kind: 'server', id: record.id },
-      })
+        body: `${record.client?.name ?? record.transport} on ${host} as ${record.participant.id}`,
+      }).pipe(Effect.provideService(Kernel, kernel))
     }).pipe(Effect.catchCause(cause => Effect.logDebug(`server clients: no inbox notification for ${record.id} (load the inbox plugin to get one)`, cause)))
 
   /** Retention needs no timer: the first session open after an hour prunes closed rows older than `historyDays`. */
