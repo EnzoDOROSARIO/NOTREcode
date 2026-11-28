@@ -63,6 +63,12 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * loads it with the composer, and the rows, the grammar (`plugins/agent-loop/src/mention-tokens.ts`) and the keys of the
  * list live in that chunk. Tried first, measured: the rows and menu lazy while the Model kept them (66 056); the grammar
  * still imported by the page (65 594). The seam costs the page 164 B gz.
+ *
+ * Not raised on 2026-11-28 (x-thread-diff2, `node apps/web/src/bundle-size.ts`, same Mac) when the Review panel landed:
+ * its body is a lazy island (`views/islands/review-component.ts`, 5 419 B gz), so the registry entry was the whole eager
+ * cost and put the page 35 B over (entry 64 908 / initial 320 035). The seam paid itself back in the same commit: every
+ * panel's glyph goes through one `sm` helper (15 entries, −60 B gz) and the panel's module exports its island shape
+ * directly (−11 B gz), so the page is 64 837 / 319 964 — under both numbers, neither moved.
  */
 export const webBudgets = { entryGzipBytes: 65_000, initialGzipBytes: 320_000 } as const
 

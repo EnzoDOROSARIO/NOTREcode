@@ -1,7 +1,13 @@
 import type { Html, HtmlBuilder } from 'foldkit/html'
-import { icon } from '../icons.ts'
+import { icon, type IconName } from '../icons.ts'
 import type { IslandEvents, IslandModule, IslandParams } from './island.ts'
 import type { KernelClient } from '../kernel-client.ts'
+
+/** A panel's header glyph: every entry draws the same 20 px icon, so the size stays in one place. */
+const sm =
+  (name: IconName) =>
+  <Message>(h: HtmlBuilder<Message>) =>
+    icon(name, h, 'sm')
 
 /**
  * The web views that are an Effect UI island (`effect-ui/island.ts`) without their own Foldkit `Bundle.lazy`: a view
@@ -35,14 +41,14 @@ export const islands: ReadonlyArray<IslandEntry> = [
   {
     id: 'workspaces',
     label: 'Workspaces',
-    icon: h => icon('panel', h, 'sm'),
+    icon: sm('panel'),
     place: 'panel',
     load: () => import('../views/islands/workspaces-component.ts').then(module => ({ component: module.Workspaces, events: module.WorkspacesEvents })),
   },
   {
     id: 'health',
     label: 'Health',
-    icon: h => icon('check', h, 'sm'),
+    icon: sm('check'),
     // Things you configure, so a Settings tab: each island gets its own host slot (`island:<id>`), or two Settings tabs in
     // one dialog collide on Foldkit's `h.submodel` slotId.
     place: 'settings',
@@ -51,14 +57,14 @@ export const islands: ReadonlyArray<IslandEntry> = [
   {
     id: 'backup',
     label: 'Backup',
-    icon: h => icon('install', h, 'sm'),
+    icon: sm('install'),
     place: 'settings',
     load: () => import('../views/islands/backup-component.ts').then(module => ({ component: module.Backup, events: module.BackupEvents })),
   },
   {
     id: 'activity',
     label: 'Activity',
-    icon: h => icon('clock', h, 'sm'),
+    icon: sm('clock'),
     place: 'panel',
     load: () => import('../views/islands/activity-component.ts').then(module => ({ component: module.Activity, events: module.ActivityEvents })),
   },
@@ -66,7 +72,7 @@ export const islands: ReadonlyArray<IslandEntry> = [
     id: 'invite',
     label: 'Invite people to this thread',
     paletteLabel: 'Invite people to this thread',
-    icon: h => icon('users', h, 'sm'),
+    icon: sm('users'),
     place: 'panel',
     // One invitation list per thread: the panel reads its thread from `IslandParams`, so two threads' panels stay apart.
     params: ['threadId'],
@@ -75,16 +81,25 @@ export const islands: ReadonlyArray<IslandEntry> = [
   {
     id: 'checkpoints',
     label: 'Checkpoints',
-    icon: h => icon('clock', h, 'sm'),
+    icon: sm('clock'),
     place: 'panel',
     // One checkpoint list per thread: the panel reads its thread from `IslandParams`, so two threads' panels stay apart.
     params: ['threadId'],
     load: () => import('../views/islands/checkpoints-component.ts').then(module => ({ component: module.Checkpoints, events: module.CheckpointsEvents })),
   },
   {
+    id: 'review',
+    label: 'Review',
+    icon: sm('branch'),
+    place: 'panel',
+    // One change set per thread: the panel reads its thread from `IslandParams`, so two threads' panels stay apart.
+    params: ['threadId'],
+    load: () => import('../views/islands/review-component.ts'),
+  },
+  {
     id: 'portals',
     label: 'Portals',
-    icon: h => icon('expand', h, 'sm'),
+    icon: sm('expand'),
     place: 'panel',
     // One portal list per thread: the panel reads its thread from `IslandParams`, so two threads' panels stay apart.
     params: ['threadId'],
@@ -93,14 +108,14 @@ export const islands: ReadonlyArray<IslandEntry> = [
   {
     id: 'members',
     label: 'Members',
-    icon: h => icon('users', h, 'sm'),
+    icon: sm('users'),
     place: 'settings',
     load: () => import('../views/islands/members-component.ts').then(module => ({ component: module.Members, events: module.MembersEvents })),
   },
   {
     id: 'team',
     label: 'Team',
-    icon: h => icon('users', h, 'sm'),
+    icon: sm('users'),
     place: 'panel',
     // One roster and one feed for the installation: the panel needs no param, and two panels keep their own owner filter.
     load: () => import('../views/islands/team-component.ts').then(module => ({ component: module.Team, events: module.TeamEvents })),
@@ -108,28 +123,28 @@ export const islands: ReadonlyArray<IslandEntry> = [
   {
     id: 'skills',
     label: 'Skills',
-    icon: h => icon('check', h, 'sm'),
+    icon: sm('check'),
     place: 'settings',
     load: () => import('../views/islands/skills-component.ts').then(module => ({ component: module.Skills, events: module.SkillsEvents })),
   },
   {
     id: 'memory',
     label: 'Memory',
-    icon: h => icon('chat', h, 'sm'),
+    icon: sm('chat'),
     place: 'settings',
     load: () => import('../views/islands/memory-component.ts').then(module => ({ component: module.Memory, events: module.MemoryEvents })),
   },
   {
     id: 'instructions',
     label: 'Instructions',
-    icon: h => icon('plan', h, 'sm'),
+    icon: sm('plan'),
     place: 'settings',
     load: () => import('../views/islands/instructions-component.ts').then(module => ({ component: module.Instructions, events: module.InstructionsEvents })),
   },
   {
     id: 'notification-inbox',
     label: 'Notifications',
-    icon: h => icon('bell', h, 'sm'),
+    icon: sm('bell'),
     place: 'panel',
     load: () =>
       import('../views/islands/notification-inbox.ts').then(module => ({ component: module.NotificationInbox, events: module.NotificationInboxEvents })),
@@ -137,7 +152,7 @@ export const islands: ReadonlyArray<IslandEntry> = [
   {
     id: 'access-requests',
     label: 'Access requests',
-    icon: h => icon('users', h, 'sm'),
+    icon: sm('users'),
     place: 'panel',
     load: () => import('../views/islands/access-component.ts').then(module => ({ component: module.AccessRequests, events: module.AccessRequestsEvents })),
   },

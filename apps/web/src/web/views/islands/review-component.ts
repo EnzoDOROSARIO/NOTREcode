@@ -1,0 +1,694 @@
+import { Command, Component, UiSchema } from '@effect/ui'
+import { Html } from '@effect/ui/html'
+import { Button } from '@effect/ui-kit'
+import { type DiffFile, type DiffLine } from '@maocode/reviews/contracts'
+import { ThreadDiff, reviewsThreadComment, reviewsThreadDiff } from '@maocode/reviews/thread-diff'
+import { Effect, Schema } from 'effect'
+import { classes, inlineError, settingsNote, settingsPanel, truncate } from '../../design/common.ts'
+import { css } from '../../design/css.ts'
+import { IslandEvents, IslandParams } from '../../effect-ui/island.ts'
+import { describeError } from '../../errors.ts'
+import { KernelClient } from '../../kernel-client.ts'
+import { buttonClasses } from '../../ui/button-classes.ts'
+
+/**
+ * The Review panel (`plans/ui-parity.md`): one thread's whole change set — `reviews.threadDiff` against the base its
+ * workspace branched from — as a file tree over a diff, with a line comment input on every line
+ * (`reviews.threadComment`). An Effect UI island whose `threadId` is a panel param (`IslandParams`), so two threads'
+ * panels read their own change set.
+ *
+ * `n` and `N` walk the selected file's hunks, scoped to the panel: the section handles the keydown of anything focused
+ * inside it, which is this runtime's form of Foldkit's `OnKeyDownPreventDefault` (`views/thread-list-body.ts`). Split is
+ * a wide-screen reading — the toggle is not drawn under 768 px (DESIGN.md, "Phone"), where one panel is one column — and
+ * a split row drawn at 390 px (a window narrowed after the toggle) folds its read-only aside away, leaving one column
+ * with the line a comment anchors on.
+ */
+
+/** The side a comment anchors on: `old` for a deleted line, `new` for anything else. */
+const Side = Schema.Literals(['new', 'old'])
+type Side = typeof Side.Type
+
+/** The comment input the model holds open: one line of one file, so two lines never share an editor. */
+const Editor = Schema.Struct({ file: Schema.String, line: Schema.Int, side: Side })
+type Editor = typeof Editor.Type
+
+const ReviewMessage = UiSchema.TaggedEnum({
+  Loaded: { diff: ThreadDiff },
+  /** The panel was opened without a thread (`threadId` absent): its one note says what to open. */
+  Missing: {},
+  SelectedFile: { path: Schema.String },
+  ToggledLayout: { layout: Schema.Literals(['unified', 'split']) },
+  /** `n` moves forward, `N` backward; the hunk index wraps inside the selected file. */
+  MovedHunk: { delta: Schema.Int },
+  OpenedEditor: { file: Schema.String, line: Schema.Int, side: Side },
+  ClosedEditor: {},
+  DraftedComment: { body: Schema.String },
+  SubmittedComment: {},
+  Commented: {},
+  Failed: { message: Schema.String },
+})
+
+/** `reviews.threadDiff`: the thread's change set, its totals and the comments already anchored on it. */
+class LoadThreadDiff extends Command.Service<LoadThreadDiff>()('review-island/LoadThreadDiff', {
+  args: {},
+  success: ReviewMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      const params = yield* IslandParams
+      const threadId = params['threadId'] ?? ''
+      return () =>
+        threadId === ''
+          ? Effect.succeed(ReviewMessage.Missing())
+          : client.invoke(reviewsThreadDiff, { threadId }).pipe(
+              Effect.match({
+                onSuccess: diff => ReviewMessage.Loaded({ diff }),
+                onFailure: error => ReviewMessage.Failed({ message: describeError(error) }),
+              }),
+            )
+    }),
+  )
+}
+
+/** `reviews.threadComment`: a line comment on the change set; it rides the next message a person sends to the thread. */
+class Comment extends Command.Service<Comment>()('review-island/Comment', {
+  args: {
+    threadId: Schema.String,
+    file: Schema.String,
+    line: Schema.Int,
+    side: Side,
+    body: Schema.String,
+  },
+  success: ReviewMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return (input: { readonly threadId: string; readonly file: string; readonly line: number; readonly side: Side; readonly body: string }) =>
+        client
+          .invoke(reviewsThreadComment, { threadId: input.threadId, file: input.file, line: input.line, side: input.side, body: input.body })
+          .pipe(Effect.match({ onSuccess: () => ReviewMessage.Commented(), onFailure: error => ReviewMessage.Failed({ message: describeError(error) }) }))
+    }),
+  )
+}
+
+/** A file row of the tree: a list row (32 px, 44 on a phone), its selection carried by the fill. */
+const fileBase = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: 1,
+  width: '100%',
+  minWidth: 0,
+  minHeight: '32px',
+  paddingBlock: 0.25,
+  paddingInline: 0.75,
+  borderWidth: '1px',
+  borderStyle: 'solid',
+  borderColor: 'transparent',
+  borderRadius: 'sm',
+  backgroundColor: 'transparent',
+  color: 'fg',
+  fontFamily: 'mono',
+  fontSize: 'xs',
+  textAlign: 'left',
+  cursor: 'pointer',
+  phone: { minHeight: '44px' },
+  _hover: { backgroundColor: 'bg-hover' },
+} as const
+
+/** One diff line: a control that opens its comment input, so it is a target at both densities. */
+const lineBase = {
+  display: 'flex',
+  alignItems: 'flex-start',
+  gap: 0.5,
+  width: '100%',
+  minWidth: 0,
+  paddingBlock: 0.25,
+  paddingInline: 0.5,
+  borderWidth: '1px',
+  borderStyle: 'solid',
+  borderColor: 'transparent',
+  borderRadius: 'xs',
+  backgroundColor: 'transparent',
+  color: 'fg',
+  fontFamily: 'mono',
+  fontSize: 'xs',
+  lineHeight: 'code',
+  textAlign: 'left',
+  cursor: 'pointer',
+  phone: { minHeight: '44px' },
+  _hover: { backgroundColor: 'bg-hover' },
+} as const
+
+/** The other revision's cell of a split row: the same line, read-only, and out of the way on a phone. */
+const asideBase = {
+  display: 'none',
+  alignItems: 'flex-start',
+  gap: 0.5,
+  minWidth: 0,
+  paddingBlock: 0.25,
+  paddingInline: 0.5,
+  color: 'fg-muted',
+  fontFamily: 'mono',
+  fontSize: 'xs',
+  lineHeight: 'code',
+  wide: { display: 'flex' },
+} as const
+
+const styles = {
+  header: css.class({
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'baseline',
+    gap: 1.5,
+    color: 'fg-muted',
+    fontFamily: 'mono',
+    fontSize: 'xs',
+    fontVariantNumeric: 'tabular-nums',
+  }),
+  totals: css.class({ color: 'fg', fontSize: 'sm' }),
+  added: css.class({ color: 'success-ink' }),
+  removed: css.class({ color: 'danger-ink' }),
+  base: css.class({ color: 'fg-subtle' }),
+  columns: css.class({
+    display: 'grid',
+    gridTemplateColumns: '1fr',
+    gap: 2,
+    minWidth: 0,
+    wide: { gridTemplateColumns: 'minmax(160px, 240px) 1fr' },
+  }),
+  tree: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, margin: 0, padding: 0, minWidth: 0, listStyle: 'none' }),
+  /** A folder's own list: one step in from its label, so `src/lib/app.ts` reads as three levels. */
+  treeIn: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 0.25,
+    margin: 0,
+    padding: 0,
+    paddingLeft: 1.5,
+    minWidth: 0,
+    listStyle: 'none',
+  }),
+  folder: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0 }),
+  folderName: css.class({ color: 'fg-muted', fontFamily: 'mono', fontSize: 'xs', paddingBlock: 0.25, paddingInline: 0.75, overflowWrap: 'anywhere' }),
+  file: css.class(fileBase),
+  fileOn: css.class(fileBase, { backgroundColor: 'bg-muted', borderColor: 'border' }),
+  letter: css.class({ flex: 'none', width: '16px', fontWeight: 'medium' }),
+  letterAdded: css.class({ color: 'success-ink' }),
+  letterModified: css.class({ color: 'warning-ink' }),
+  letterDeleted: css.class({ color: 'danger-ink' }),
+  letterRenamed: css.class({ color: 'accent-ink' }),
+  path: css.class({ flex: '1 1 auto', minWidth: 0, color: 'fg' }),
+  counts: css.class({ flex: 'none', color: 'fg-subtle', fontVariantNumeric: 'tabular-nums' }),
+  binary: css.class({ flex: 'none', color: 'fg-subtle' }),
+  diff: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5, minWidth: 0 }),
+  fileHead: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, minWidth: 0 }),
+  fileTitle: css.class({ flex: '1 1 160px', minWidth: 0, fontFamily: 'mono', fontSize: 'sm', overflowWrap: 'anywhere' }),
+  // Split is a wide-screen reading: a phone draws one column, so the toggle says nothing there (DESIGN.md, "Phone").
+  layouts: css.class({ display: 'flex', flex: 'none', gap: 0.5, phone: { display: 'none' } }),
+  hunks: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5, minWidth: 0 }),
+  hunk: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 0.25,
+    minWidth: 0,
+    borderLeftWidth: '2px',
+    borderLeftStyle: 'solid',
+    borderLeftColor: 'border',
+    paddingLeft: 0.5,
+  }),
+  hunkOn: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 0.25,
+    minWidth: 0,
+    borderLeftWidth: '2px',
+    borderLeftStyle: 'solid',
+    borderLeftColor: 'accent',
+    paddingLeft: 0.5,
+  }),
+  hunkHead: css.class({
+    margin: 0,
+    paddingBlock: 0.5,
+    paddingInline: 0.75,
+    backgroundColor: 'bg-code',
+    borderRadius: 'xs',
+    color: 'fg-muted',
+    fontFamily: 'mono',
+    fontSize: 'xs',
+    overflowWrap: 'anywhere',
+  }),
+  hunkHeadOn: css.class({
+    margin: 0,
+    paddingBlock: 0.5,
+    paddingInline: 0.75,
+    backgroundColor: 'accent-subtle',
+    borderRadius: 'xs',
+    color: 'fg',
+    fontFamily: 'mono',
+    fontSize: 'xs',
+    overflowWrap: 'anywhere',
+  }),
+  line: css.class(lineBase),
+  lineAdded: css.class(lineBase, { backgroundColor: 'success-subtle' }),
+  lineDeleted: css.class(lineBase, { backgroundColor: 'danger-subtle' }),
+  lineOn: css.class(lineBase, { borderColor: 'accent' }),
+  splitRow: css.class({ display: 'grid', gridTemplateColumns: '1fr', gap: 0.5, minWidth: 0, wide: { gridTemplateColumns: '1fr 1fr' } }),
+  aside: css.class(asideBase),
+  gutter: css.class({ flex: 'none', width: '32px', color: 'fg-subtle', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }),
+  sign: css.class({ flex: 'none', width: '8px', color: 'fg-muted' }),
+  text: css.class({ flex: '1 1 auto', minWidth: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }),
+  empty: css.class({ flex: '1 1 auto', minWidth: 0 }),
+  editor: css.class({
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 1,
+    marginTop: 0.25,
+    paddingBlock: 0.5,
+    paddingInline: 0.75,
+    backgroundColor: 'bg-muted',
+    borderRadius: 'sm',
+  }),
+  input: css.class({
+    flex: '1 1 160px',
+    minWidth: 0,
+    minHeight: '32px',
+    paddingInline: 1,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border-strong',
+    borderRadius: 'sm',
+    backgroundColor: 'bg',
+    color: 'fg',
+    fontFamily: 'sans',
+    fontSize: 'sm',
+    phone: { minHeight: '44px' },
+  }),
+  comment: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 0.25,
+    marginTop: 0.25,
+    marginLeft: 1.5,
+    paddingBlock: 0.5,
+    paddingInline: 0.75,
+    backgroundColor: 'bg-raised',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'sm',
+    fontSize: 'xs',
+  }),
+  commentHead: css.class({ color: 'fg-muted', fontVariantNumeric: 'tabular-nums' }),
+  commentBody: css.class({ margin: 0, color: 'fg', fontSize: 'sm', overflowWrap: 'anywhere' }),
+}
+
+/** The letter a reviewer scans the tree by, per file status. */
+const letter = { added: 'A', modified: 'M', deleted: 'D', renamed: 'R' } satisfies Record<DiffFile['status'], string>
+const letterStyle = {
+  added: styles.letterAdded,
+  modified: styles.letterModified,
+  deleted: styles.letterDeleted,
+  renamed: styles.letterRenamed,
+} satisfies Record<DiffFile['status'], string>
+/** One diff line's tone: an added line reads green, a deleted one red, a context line the page's text. */
+const lineStyle = { context: styles.line, add: styles.lineAdded, delete: styles.lineDeleted } satisfies Record<DiffLine['kind'], string>
+const sign = { context: ' ', add: '+', delete: '-' } satisfies Record<DiffLine['kind'], string>
+
+const ReviewModel = Schema.Struct({
+  threadId: Schema.String,
+  diff: Schema.NullOr(ThreadDiff),
+  /** The file the diff below shows; `''` until the first read lands. */
+  file: Schema.String,
+  layout: Schema.Literals(['unified', 'split']),
+  /** The hunk the keys move inside the selected file. */
+  hunk: Schema.Int,
+  editing: Schema.NullOr(Editor),
+  draft: Schema.String,
+  note: Schema.String,
+  error: Schema.String,
+  busy: Schema.Boolean,
+})
+
+type ReviewModel = typeof ReviewModel.Type
+type FileRow = typeof DiffFile.Type
+type LineRow = typeof DiffLine.Type
+type CommentRow = ThreadDiff['comments'][number]
+
+const ReviewDef = Html.component({ name: 'Review', model: ReviewModel, message: ReviewMessage, events: IslandEvents })
+
+/** A directory of the file tree: its subdirectories by name, and the files that sit directly in it. */
+interface Folder {
+  readonly folders: Map<string, Folder>
+  readonly files: Array<FileRow>
+}
+
+const emptyFolder = (): Folder => ({ folders: new Map(), files: [] })
+
+/** The tree of one change set, built from the files' paths: `src/lib/app.ts` sits two folders down. */
+const folderOf = (files: ReadonlyArray<FileRow>): Folder => {
+  const root = emptyFolder()
+  for (const file of files) {
+    const parts = file.path.split('/')
+    let folder = root
+    for (const part of parts.slice(0, -1)) {
+      const known = folder.folders.get(part)
+      if (known !== undefined) {
+        folder = known
+        continue
+      }
+      const next = emptyFolder()
+      folder.folders.set(part, next)
+      folder = next
+    }
+    folder.files.push(file)
+  }
+  return root
+}
+
+/** The line a comment on this row anchors on, and the side it names: a deleted line is `old`, anything else `new`. */
+const sideOf = (line: LineRow): Side => (line.kind === 'delete' ? 'old' : 'new')
+
+/** The line number a comment on this row carries: the old number for a deleted line, the new one otherwise. */
+const numberOf = (line: LineRow): number => (sideOf(line) === 'old' ? (line.oldLine ?? 0) : (line.newLine ?? 0))
+
+/** The line's number on one side, or null when that side has no line here (an added line has no old number). */
+const numberOn = (line: LineRow, side: Side): number | null => (side === 'new' ? line.newLine : line.oldLine)
+
+/** True when this row's own line is on `side`: a context line is on both. */
+const onSide = (line: LineRow, side: Side): boolean => numberOn(line, side) !== null
+
+/** The comments of one file that anchor nowhere in its current hunks: they stay readable, under the file they name. */
+const strandedComments = (diff: ThreadDiff, file: FileRow): ReadonlyArray<CommentRow> =>
+  diff.comments.filter(
+    comment =>
+      comment.file === file.path &&
+      !file.hunks.some(hunk => hunk.lines.some(line => (comment.side === 'new' ? line.newLine === comment.line : line.oldLine === comment.line))),
+  )
+
+const commentsOn = (diff: ThreadDiff, file: FileRow, line: LineRow): ReadonlyArray<CommentRow> =>
+  diff.comments.filter(comment => comment.file === file.path && comment.side === sideOf(line) && comment.line === numberOf(line))
+
+const isEditing = (model: ReviewModel, file: FileRow, line: LineRow): boolean =>
+  model.editing !== null && model.editing.file === file.path && model.editing.line === numberOf(line) && model.editing.side === sideOf(line)
+
+/** One comment under its line: who wrote it, and whether it reached the agent yet. */
+const commentView = ReviewDef.fragment((h, comment: CommentRow) =>
+  h.div
+    .attr('data-comment', comment.id)
+    .attr('data-delivered', String(comment.delivered))
+    .class(styles.comment)
+    .children(
+      h.span.class(styles.commentHead).children(`${comment.author} · ${comment.delivered ? 'sent' : 'pending'}`),
+      h.p.class(styles.commentBody).children(comment.body),
+    ),
+)
+
+/** The one-line input a clicked line opens: Comment (or Enter) posts it, Escape closes it without a write. */
+const editorView = ReviewDef.fragment((h, model: ReviewModel) =>
+  h.form
+    .attr('data-review-editor', '')
+    .class(styles.editor)
+    .on('submit', () => ReviewMessage.SubmittedComment())
+    .on('keydown', ({ key }) => (key === 'Escape' ? ReviewMessage.ClosedEditor() : undefined), { preventDefault: true })
+    .children(
+      h.input
+        .attr('id', 'review-line-comment')
+        .attr('type', 'text')
+        .attr('aria-label', 'Comment on this line')
+        .attr('autocomplete', 'off')
+        .class(styles.input)
+        .value(model.draft)
+        .on('input', ({ value }) => ReviewMessage.DraftedComment({ body: value })),
+      Button(h, { props: { type: 'button', disabled: model.busy || model.draft.trim() === '' }, onPress: ReviewMessage.SubmittedComment() })
+        .attr('id', 'review-line-comment-add')
+        .class(buttonClasses.primarySm)
+        .children('Comment'),
+      Button(h, { props: { type: 'button' }, onPress: ReviewMessage.ClosedEditor() })
+        .attr('id', 'review-line-comment-cancel')
+        .class(buttonClasses.ghostSm)
+        .children('Cancel'),
+    ),
+)
+
+/** The comment input and the comments of one line, drawn under that line. */
+const lineFoot = ReviewDef.fragment((h, model: ReviewModel, file: FileRow, line: LineRow, diff: ThreadDiff) =>
+  h.div
+    .class(styles.folder)
+    .children(isEditing(model, file, line) ? editorView(h, model) : [], ...commentsOn(diff, file, line).map(comment => commentView(h, comment))),
+)
+
+/** One line as a control: the number it anchors on, its sign, and its text, clickable to comment on it. */
+const lineButton = ReviewDef.fragment((h, model: ReviewModel, file: FileRow, line: LineRow) => {
+  const side = sideOf(line)
+  const number = numberOf(line)
+  return h.button
+    .attr('type', 'button')
+    .attr('data-line', String(number))
+    .attr('data-side', side)
+    .attr('data-kind', line.kind)
+    .attr('data-editing', String(isEditing(model, file, line)))
+    .attr('aria-label', `${side} line ${number} of ${file.path}`)
+    .class(isEditing(model, file, line) ? styles.lineOn : lineStyle[line.kind])
+    .on('click', () => ReviewMessage.OpenedEditor({ file: file.path, line: number, side }))
+    .children(
+      h.span.class(styles.gutter).children(String(number)),
+      h.span.class(styles.sign).children(sign[line.kind]),
+      h.span.class(styles.text).children(line.text === '' ? ' ' : line.text),
+    )
+})
+
+/** The other revision's cell of a split row: the same line, read-only (a phone folds it away). */
+const asideView = ReviewDef.fragment((h, line: LineRow, side: Side) => {
+  const number = numberOn(line, side)
+  if (number === null) return h.div.class(styles.aside).children(h.span.class(styles.empty).children(' '))
+  return h.div
+    .attr('data-aside', side)
+    .class(styles.aside)
+    .children(h.span.class(styles.gutter).children(String(number)), h.span.class(styles.text).children(line.text === '' ? ' ' : line.text))
+})
+
+/** One row of a hunk: the line alone when unified, the two revisions side by side when split. */
+const rowView = ReviewDef.fragment((h, model: ReviewModel, file: FileRow, line: LineRow, diff: ThreadDiff) =>
+  h.div
+    .class(styles.folder)
+    .children(
+      model.layout === 'unified'
+        ? lineButton(h, model, file, line)
+        : h.div
+            .class(styles.splitRow)
+            .children(
+              ...(onSide(line, 'old') ? [sideOf(line) === 'old' ? lineButton(h, model, file, line) : asideView(h, line, 'old')] : []),
+              ...(onSide(line, 'new') ? [sideOf(line) === 'new' ? lineButton(h, model, file, line) : asideView(h, line, 'new')] : []),
+            ),
+      lineFoot(h, model, file, line, diff),
+    ),
+)
+
+/** One hunk: its header, its rows, and the mark that says which hunk `n` and `N` are on. */
+const hunkView = ReviewDef.fragment((h, model: ReviewModel, file: FileRow, hunk: FileRow['hunks'][number], index: number, diff: ThreadDiff) => {
+  const active = index === model.hunk
+  return h.div
+    .attr('data-hunk', String(index))
+    .attr('data-active', String(active))
+    .class(active ? styles.hunkOn : styles.hunk)
+    .children(h.p.class(active ? styles.hunkHeadOn : styles.hunkHead).children(hunk.header), ...hunk.lines.map(line => rowView(h, model, file, line, diff)))
+})
+
+/** One file in the tree: its status letter, its path, its line counts and its binary marker. */
+const fileRow = ReviewDef.fragment((h, model: ReviewModel, file: FileRow) =>
+  h.li.key(file.path).children(
+    h.button
+      .attr('type', 'button')
+      .attr('data-file', file.path)
+      .attr('data-selected', String(model.file === file.path))
+      .attr('data-binary', String(file.binary))
+      .attr('aria-current', model.file === file.path ? 'true' : 'false')
+      .class(model.file === file.path ? styles.fileOn : styles.file)
+      .on('click', () => ReviewMessage.SelectedFile({ path: file.path }))
+      .children(
+        h.span.attr('data-file-status', letter[file.status]).class(classes(styles.letter, letterStyle[file.status])).children(letter[file.status]),
+        h.span.class(classes(styles.path, truncate)).children(file.path),
+        h.span.class(styles.counts).children(`+${file.additions} -${file.deletions}`),
+        ...(file.binary ? [h.span.class(styles.binary).children('bin')] : []),
+      ),
+  ),
+)
+
+/** A folder's list holds the lists of its folders, so its own type is named here: an inferred one would be circular. */
+type FolderList = Html.Element<typeof ReviewMessage.Type, never, Html.EventsOf<'ul'>, HTMLUListElement, 'ul'>
+
+/** One level of the tree: its folders (each a nested list) first, then the files that sit in it. */
+const folderView = ReviewDef.fragment((h, model: ReviewModel, folder: Folder, prefix: string): FolderList =>
+  h.ul.class(prefix === '' ? styles.tree : styles.treeIn).children(
+    ...[...folder.folders.entries()]
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([name, child]) => {
+        const path = prefix === '' ? name : `${prefix}/${name}`
+        return h.li
+          .key(path)
+          .attr('data-dir', path)
+          .class(styles.folder)
+          .children(h.span.class(styles.folderName).children(`${name}/`), folderView(h, model, child, path))
+      }),
+    ...[...folder.files].sort((left, right) => left.path.localeCompare(right.path)).map(file => fileRow(h, model, file)),
+  ),
+)
+
+/** The diff of the selected file: a unified/split toggle, then its hunks in the order `n` walks them. */
+const diffView = ReviewDef.fragment((h, model: ReviewModel, diff: ThreadDiff, file: FileRow) =>
+  h.div
+    .attr('data-review-diff', file.path)
+    .attr('data-layout', model.layout)
+    .class(styles.diff)
+    .children(
+      h.div.class(styles.fileHead).children(
+        h.span.class(styles.fileTitle).children(file.status === 'renamed' && file.oldPath !== null ? `${file.oldPath} → ${file.path}` : file.path),
+        h.span.class(styles.counts).children(`+${file.additions} -${file.deletions}`),
+        ...(file.binary ? [h.span.class(styles.binary).children('bin')] : []),
+        // A phone draws the toggle's absence: one column is the only reading of a diff at 390 px.
+        h.div
+          .attr('data-review-layout-toggle', '')
+          .class(styles.layouts)
+          .children(
+            Button(h, { props: { type: 'button' }, onPress: ReviewMessage.ToggledLayout({ layout: 'unified' }) })
+              .attr('data-review-layout', 'unified')
+              .attr('aria-pressed', String(model.layout === 'unified'))
+              .class(model.layout === 'unified' ? buttonClasses.secondarySm : buttonClasses.ghostSm)
+              .children('Unified'),
+            Button(h, { props: { type: 'button' }, onPress: ReviewMessage.ToggledLayout({ layout: 'split' }) })
+              .attr('data-review-layout', 'split')
+              .attr('aria-pressed', String(model.layout === 'split'))
+              .class(model.layout === 'split' ? buttonClasses.secondarySm : buttonClasses.ghostSm)
+              .children('Split'),
+          ),
+      ),
+      file.hunks.length === 0
+        ? h.p
+            .attr('data-review-no-hunks', '')
+            .class(classes(styles.folderName, truncate))
+            .children(file.binary ? 'Binary file: no line to comment on.' : 'No line change in this file.')
+        : h.div
+            .attr('data-review-hunks', '')
+            .attr('role', 'group')
+            .attr('aria-label', 'Diff hunks')
+            .attr('tabindex', '0')
+            .class(styles.hunks)
+            .children(...file.hunks.map((hunk, index) => hunkView(h, model, file, hunk, index, diff))),
+      ...strandedComments(diff, file).map(comment => commentView(h, comment)),
+    ),
+)
+
+/** The totals of the whole change set, and the base revision the workspace is read against. */
+const headerView = ReviewDef.fragment((h, diff: ThreadDiff) =>
+  h.div
+    .attr('id', 'review-header')
+    .attr('data-review-stats', '')
+    .class(styles.header)
+    .children(
+      h.span.class(styles.totals).children(`${diff.stats.files} file${diff.stats.files === 1 ? '' : 's'}`),
+      h.span.class(styles.added).children(`+${diff.stats.additions}`),
+      h.span.class(styles.removed).children(`-${diff.stats.deletions}`),
+      ...(diff.stats.binary === 0 ? [] : [h.span.class(styles.binary).children(`${diff.stats.binary} binary`)]),
+      h.span.class(styles.base).children(diff.base === '' ? 'no base' : `base ${diff.base.slice(0, 12)}`),
+      ...(diff.truncated ? [h.span.class(styles.binary).children('truncated')] : []),
+      ...(diff.repos.length === 0 ? [] : [h.span.class(styles.base).children(`${diff.repos.length} repositories`)]),
+    ),
+)
+
+/** The panel's one line for a state without a diff: no thread, or a workspace the change set cannot be read from. */
+const noteView = ReviewDef.fragment((h, id: string, text: string) => h.p.attr('data-review-note', id).class(settingsNote).children(text))
+
+const ReviewNoDeps = ReviewDef.make({
+  init: $ =>
+    $.set({ threadId: '', diff: null, file: '', layout: 'unified', hunk: 0, editing: null, draft: '', note: '', error: '', busy: false }).run(
+      LoadThreadDiff.make(),
+    ),
+  update: {
+    Loaded: ($, { diff }) => {
+      const file = diff.files.some(known => known.path === $.model.file) ? $.model.file : (diff.files[0]?.path ?? '')
+      return $.evolve({ threadId: diff.threadId, diff, file, hunk: 0, editing: null, draft: '', note: '', error: '', busy: false })
+    },
+    Missing: $ => $.evolve({ diff: null, note: 'Open a thread to review its change set.', error: '', busy: false }),
+    SelectedFile: ($, { path }) => $.evolve({ file: path, hunk: 0, editing: null, draft: '' }),
+    ToggledLayout: ($, { layout }) => $.evolve({ layout }),
+    MovedHunk: ($, { delta }) => {
+      const count = $.model.diff?.files.find(file => file.path === $.model.file)?.hunks.length ?? 0
+      return count === 0 ? $.evolve({}) : $.evolve({ hunk: ((($.model.hunk + delta) % count) + count) % count })
+    },
+    OpenedEditor: ($, { file, line, side }) => $.evolve({ editing: { file, line, side }, draft: '', error: '' }),
+    ClosedEditor: $ => $.evolve({ editing: null, draft: '' }),
+    DraftedComment: ($, { body }) => $.evolve({ draft: body }),
+    SubmittedComment: $ => {
+      const editing = $.model.editing
+      const body = $.model.draft.trim()
+      // Enter and the button both reach this message, and a write already in flight owns the line until it answers.
+      if (editing === null || body === '' || $.model.busy) return $.evolve({})
+      const comment = Comment.make({ threadId: $.model.threadId, file: editing.file, line: editing.line, side: editing.side, body })
+      return $.evolve({ busy: true, error: '' }).run(comment)
+    },
+    Commented: $ => $.evolve({ busy: false, editing: null, draft: '' }).run(LoadThreadDiff.make()),
+    Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
+  },
+  view: (h, model) => {
+    const key = { 'data-review-panel': '' }
+    const diff = model.diff
+    if (diff === null)
+      return h.section
+        .attrs(key)
+        .class(settingsPanel)
+        .children(
+          model.error !== ''
+            ? h.p.attr('data-review-error', '').attr('role', 'alert').class(inlineError).children(model.error)
+            : model.note === ''
+              ? []
+              : noteView(h, 'no-thread', model.note),
+        )
+    // A thread without a workspace has no change set at all: the note says what would give it one, and nothing else.
+    if (diff.source === 'none')
+      return h.section
+        .attrs(key)
+        .class(settingsPanel)
+        .children(noteView(h, 'none', diff.note ?? 'This thread has no change set yet.'))
+    const shown = diff.files.find(file => file.path === model.file) ?? diff.files[0]
+    return (
+      h.section
+        .attrs(key)
+        .attr('aria-busy', String(model.busy))
+        // `n` and `N` are the panel's, never the page's: the section takes the keydown of anything focused inside it.
+        .on(
+          'keydown',
+          ({ key, shift, editable }) =>
+            editable || (key !== 'n' && key !== 'N') ? undefined : ReviewMessage.MovedHunk({ delta: key === 'N' || shift ? -1 : 1 }),
+          { preventDefault: true },
+        )
+        .class(settingsPanel)
+        .children(
+          model.error === ''
+            ? h.p.attr('data-review-error', '')
+            : h.p.attr('data-review-error', '').attr('role', 'alert').class(inlineError).children(model.error),
+          headerView(h, diff),
+          h.div
+            .attr('data-review-body', '')
+            .class(styles.columns)
+            .children(
+              h.nav
+                .attr('data-review-tree', '')
+                .attr('aria-label', 'Changed files')
+                .class(styles.folder)
+                .children(folderView(h, model, folderOf(diff.files), '')),
+              shown === undefined ? noteView(h, 'no-file', 'No changed file.') : diffView(h, model, diff, shown),
+            ),
+        )
+    )
+  },
+})
+
+/** What the panel tells the shell: the one upward event an island has (`effect-ui/island.ts`). */
+export const events = IslandEvents
+
+/** Review on Effect UI: its Commands read and write through the page's connection, provided by the island. */
+export const component = ReviewNoDeps.pipe(Component.provide([LoadThreadDiff.layer, Comment.layer]))

@@ -45,7 +45,7 @@ const outlines = {
   tab: ['M3 7h18v12H3z', 'M3 7l2-3h6l2 3'],
 } as const
 
-type IconName = keyof typeof outlines
+export type IconName = keyof typeof outlines
 
 const iconSizes = {
   md: css.class({ flex: 'none', width: '18px', height: '18px' }),
