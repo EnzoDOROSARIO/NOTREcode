@@ -984,6 +984,8 @@ const update = (model: Model, msg: Msg): Next => {
           ...model,
           run: null,
           pending: null,
+          // A turn that completed proves the failure the banner names is over; a failed turn keeps it.
+          error: msg.state === 'completed' ? '' : model.error,
           notice: '',
           lastRun: { state: msg.state, reason: msg.reason },
           focus: model.focus === 'card' ? 'composer' : model.focus,

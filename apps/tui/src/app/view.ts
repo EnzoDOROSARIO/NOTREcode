@@ -101,6 +101,7 @@ const timelineLines = (model: Model, width: number, theme: Theme): ReadonlyArray
   const items = Update.items(model)
   const lines: Array<TimelineLine> = []
   let previousSpeaker = ''
+  let previousAnswer = ''
   items.forEach((item, index) => {
     const selected = model.focus === 'timeline' && model.timeline.selected === index
     const mark = selected ? '›' : ' '
@@ -135,6 +136,13 @@ const timelineLines = (model: Model, width: number, theme: Theme): ReadonlyArray
           lines.push({ spans: [{ text: `${mark}${speaker}`, style: theme.agent }], item: index })
         }
         previousSpeaker = speaker
+        // A model with nothing reachable answers every turn with the same words (the offline fallback): the paragraph is
+        // drawn once, and each repeat keeps one row so the timeline still selects and clicks it.
+        if (item.text !== '' && !item.live && item.text === previousAnswer) {
+          lines.push({ spans: [{ text: `${mark}  ↳ the same answer as above`, style: theme.faint }], item: index })
+          return
+        }
+        previousAnswer = item.text
         const body = markdownLines(item.text + (item.live ? '▍' : ''), Math.max(1, width - 3), theme)
         for (const line of body)
           lines.push({ spans: [{ text: '  ', style: theme.text }, ...line.spans], ...(line.fill === undefined ? {} : { fill: line.fill }), item: index })
