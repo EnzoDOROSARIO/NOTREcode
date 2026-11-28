@@ -64,6 +64,10 @@ const processReaders = [
   'bench/perf-hunt/prompt-estimate.ts',
   'bench/perf-hunt/surface-estimate.ts',
   'bench/perf-hunt/tool-schemas.ts',
+  // The agent-browser spike's two hand-run entry scripts print a table and set the exit code for a failing run before any
+  // Effect runtime exists in the process; everything they measure runs through Effect services.
+  'poc/agent-browser/bench.ts',
+  'poc/agent-browser/tasks.ts',
 ]
 
 const sourceFile = /\.(?:[cm]?[jt]s|tsx)$/u
