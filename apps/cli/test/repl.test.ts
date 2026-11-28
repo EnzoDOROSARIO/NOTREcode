@@ -169,14 +169,14 @@ describe.concurrent('mao repl (line mode, scripted terminal)', () => {
 
 describe('mao repl on a fresh install', () => {
   live(
-    'the first message answers through the offline demo, with one line naming mao setup, never AgentModelMissing',
+    'the first message answers through the offline demo, whose answer names mao setup, never AgentModelMissing',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
         const result = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['repl'], lines: ['hello'] })
         assert.isTrue(result.success, result.output)
-        assert.include(result.stderr, 'No model yet: `mao setup` connects one; the offline demo answers meanwhile.')
         assert.include(result.stdout, 'offline fallback answering')
+        assert.include(result.stdout, 'Run `mao setup`')
         assert.notInclude(result.output, 'AgentModelMissing')
       }),
     20_000,

@@ -4,6 +4,7 @@ import { contribute, definePlugin, errorHints, Kernel, Verdict, withInvocation }
 import { agent, human } from '@maocode/kernel-test/invocation'
 import { fsRead } from '@maocode/tools-core/contracts'
 import type { ModelRequest } from '@maocode/models/contracts'
+import { offlineReply } from '@maocode/models'
 import { usageReport } from '@maocode/observability'
 import { runsApprove, runsGet, runsReject } from '@maocode/runs'
 import { Runtime } from '@maocode/runtime'
@@ -350,7 +351,9 @@ describe('agent loop', () => {
     15_000,
   )
 
-  live('with nothing usable, a turn naming no model fails with AgentModelMissing', () =>
+  // The fallback is the loop's, not one channel's: a turn that names no model and finds none usable answers through
+  // the offline demo, whose reply says how to connect an account, instead of failing with AgentModelMissing.
+  live('with nothing usable, a turn naming no model answers through the offline demo', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
       yield* session(
@@ -358,8 +361,11 @@ describe('agent loop', () => {
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const threadId = yield* startThread('hi')
-          const noModel = yield* Effect.flip(kernel.invoke(agentRun, { threadId }))
-          assert.strictEqual(noModel._tag, 'AgentModelMissing')
+          const run = yield* kernel.invoke(agentRun, { threadId, wait: true })
+          assert.strictEqual(run.state, 'completed')
+          const answer = (yield* messagesOf(threadId)).at(-1)?.parts.find(part => part._tag === 'Text')
+          assert.strictEqual(answer?._tag === 'Text' ? answer.text : '', offlineReply)
+          assert.include(offlineReply, 'Run `mao setup`')
         }),
       )
     }),

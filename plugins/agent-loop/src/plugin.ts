@@ -103,9 +103,10 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
       const decoded = yield* Schema.decodeUnknownEffect(AgentLoopSettings)(options)
       const settings = resolveSettings(decoded)
       /**
-       * A turn naming no model, on an agent with no default, starts on the model `models.recommend` calls usable: callers
-       * (the CLI's first turn) leave the model out exactly when it says one is. The offline demo never stands in silently,
-       * and a kernel without `models.recommend` keeps the AgentModelMissing hint.
+       * A turn naming no model, on an agent with no default, starts on what `models.recommend` names: the cheapest
+       * usable model, else the offline demo, whose answer says how to connect an account. The choice lives here so every
+       * channel (CLI, REPL, TUI, web, MCP) answers a first message the same way; a kernel without `models.recommend`
+       * keeps the AgentModelMissing hint, the one case nothing can answer.
        */
       const recommendedModel = (missing: AgentModelMissing) =>
         Effect.gen(function* () {
@@ -117,7 +118,6 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
                 Effect.fail<AgentModelMissing | ResolutionError>(error.kind === 'UnknownOperation' || error.kind === 'MissingImpl' ? missing : error),
               ),
             )
-          if (!recommendation.usable || recommendation.recommended.startsWith('offline/')) return yield* missing
           return recommendation.recommended
         })
       const modelFor = (agent: ResolvedAgent, requested: string | undefined) => {

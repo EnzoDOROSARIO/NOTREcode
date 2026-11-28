@@ -3,8 +3,9 @@ import { Effect } from 'effect'
 import { resolveSettings } from '../src/settings.ts'
 
 /**
- * A fresh installation with no model account: the first `mao -p hi` fails with `AgentModelMissing`. The hint is the one
- * place that failure can guide a newcomer, so it names the setup step and the setting, not the config schema.
+ * A fresh installation with no model account: a turn answers through the offline demo (see the agent loop's own test),
+ * so `AgentModelMissing` is what a kernel without `models.recommend` leaves. The hint is the one place that failure can
+ * guide a newcomer, so it names the setup step and the setting, not the config schema.
  */
 describe('a run with no model', () => {
   it.effect('says which command connects a model', () =>

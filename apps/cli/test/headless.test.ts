@@ -393,12 +393,11 @@ describe('mao -p with an external agent', () => {
   )
 
   /**
-   * The fresh-install line belongs to the native loop: it says the offline demo stands in for the model this
-   * installation lacks. A turn an external runtime answers brings its own account, so `-p` warned about a missing model
-   * on every turn of a machine whose default agent is Codex, while the native loop still has to warn.
+   * A turn an external runtime answers brings its own account, so nothing in it may fall back to the offline demo, even
+   * on a machine whose installation has no model of its own.
    */
   live(
-    'names no missing model when the default agent is a runtime, and still warns when the native loop has none',
+    'a runtime agent answers on its own account, never through the offline demo',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -406,27 +405,23 @@ describe('mao -p with an external agent', () => {
         const runtime = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['-p', 'reply with the word ok', '--yes'] })
         assert.isTrue(runtime.success, runtime.output)
         assert.include(runtime.stdout, 'prompt:reply with the word ok')
-        assert.notInclude(runtime.stderr, 'No model yet')
-        const native = yield* scratch
-        const fresh = yield* runCliIn({ home: native.home, project: native.project, args: ['-p', 'hi'] })
-        assert.isTrue(fresh.success, fresh.output)
-        assert.include(fresh.stderr, 'No model yet')
+        assert.notInclude(runtime.output, 'offline fallback')
       }),
-    // Two CLI boots, each with a real child process (the fake Codex CLI), like the two tests above.
+    // One CLI boot with a real child process (the fake Codex CLI), like the tests above.
     30_000,
   )
 })
 
 describe('mao -p on a fresh install', () => {
   live(
-    'answers from the offline demo with one line naming mao setup, instead of AgentModelMissing',
+    'answers from the offline demo, whose answer names mao setup, instead of AgentModelMissing',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
         const result = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['-p', 'hi'] })
         assert.isTrue(result.success, result.output)
-        assert.include(result.stderr, 'No model yet: `mao setup` connects one; the offline demo answers meanwhile.')
         assert.include(result.stdout, 'offline fallback answering')
+        assert.include(result.stdout, 'Run `mao setup`')
         assert.notInclude(result.output, 'AgentModelMissing')
       }),
     20_000,

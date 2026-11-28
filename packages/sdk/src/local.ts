@@ -5,7 +5,7 @@ import { instructionsPlugin } from '@maocode/instructions'
 import { CurrentInvocation, Kernel, type Plugin, withInvocation } from '@maocode/kernel'
 import { memoryPlugin } from '@maocode/memory'
 import { pluginManagerBuiltin } from '@maocode/plugin-manager/builtin'
-import { ModelsSettings, modelsPlugins, scriptedModels, type ScriptedStep } from '@maocode/models'
+import { ModelsSettings, modelsPlugins, offlineModels, scriptedModels, type ScriptedStep } from '@maocode/models'
 import { builtin, builtinPlugins, type BuiltinPlugin, localInvocation, Runtime, runtimeLayer, type RuntimeServices } from '@maocode/runtime'
 import { registerPluginApiModules } from '@maocode/runtime/plugin-api'
 import { ConfigProvider, Context, Effect, type FileSystem, Layer, ManagedRuntime, type Path, Schema, Stream } from 'effect'
@@ -70,7 +70,12 @@ const capabilityBuiltins = (options: LocalOptions): ReadonlyArray<BuiltinPlugin>
       description: 'Language-model access and provider plugins; accounts come from plugins.builtin.models.config.accounts.',
       enabledByDefault: enabled.has('models'),
       config: ModelsSettings,
-      plugins: config => [...modelsPlugins(config, FetchHttpClient.layer), ...(scripted === undefined ? [] : [scriptedModels({ turns: scripted })])],
+      // The offline fallback is what a first message answers with before any account exists; every channel loads it.
+      plugins: config => [
+        ...modelsPlugins(config, FetchHttpClient.layer),
+        ...(scripted === undefined ? [] : [scriptedModels({ turns: scripted })]),
+        offlineModels(),
+      ],
     }),
     builtin({
       id: 'agent-loop',

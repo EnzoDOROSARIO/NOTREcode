@@ -44,7 +44,6 @@ export const cliBuiltins = (options: CliBuiltinsOptions): ReadonlyArray<BuiltinP
       scriptedTurns: options.scriptedTurns,
       scriptedModel: options.scriptedModel,
       autoWorkspace: options.autoWorkspace,
-      offlineModels: true,
       // The turn's context variables (`MAO_THREAD_ID`, `MAO_CLI`, …) so a nested `mao` call targets the same run.
       toolsPlugins: async () => [(await import('./context-env.ts')).contextEnvPlugin({ project: options.project })],
     }),

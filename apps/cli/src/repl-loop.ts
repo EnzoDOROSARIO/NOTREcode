@@ -20,7 +20,7 @@ import { Output } from './output.ts'
 import type { CliRequirements } from './runtime.ts'
 import { titleOf } from './thread-title.ts'
 import { pickerLimit, pickerPreview, threadPicker } from './thread-picker.ts'
-import { type ReplCalls, firstTurnModel, freshInstall, turns, type TurnOutcome } from './turn.ts'
+import { type ReplCalls, turns, type TurnOutcome } from './turn.ts'
 import { turnRender } from './turn-render.ts'
 import { emptyUsageLine, usageLine } from '@maocode/observability/usage-lines'
 import { rewindLines } from './rewind-lines.ts'
@@ -178,8 +178,6 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
       const followed = yield* Ref.make<ReadonlySet<string>>(new Set())
       const opened = (thread: { readonly id: string; readonly project: string | null }, runId: string | null = null) =>
         options.onThread?.({ threadId: thread.id, project: thread.project ?? options.project, runId }) ?? Effect.void
-      // Nothing configured yet: every turn runs on the offline demo, and the banner says how to connect a real model.
-      const turnModel = yield* firstTurnModel(calls, options.options.model, options.options.agent)
       /** The last messages of a thread: what a resume prints before the prompt, and `/switch` prints too. */
       const showHistory = (thread: { readonly id: string; readonly title: string }) =>
         Effect.gen(function* () {
@@ -456,7 +454,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
               threadId,
               start,
               agent: current.agent,
-              model: current.model ?? turnModel.model,
+              model: current.model,
               decide: () => Effect.succeed('park' as const),
               emit: turnRender.textRenderer(transcript.push),
               onRun: runId =>
@@ -869,7 +867,6 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
         )
 
       const initial = yield* Ref.get(session)
-      if (turnModel.offline) yield* out.status(freshInstall.hint)
       yield* out.status(
         `maocode REPL · ${initial.threadId === null ? 'new thread with your first message' : `thread ${initial.threadId}`} · /help for commands · Ctrl-D to leave`,
       )

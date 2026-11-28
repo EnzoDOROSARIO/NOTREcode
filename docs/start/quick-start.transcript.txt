@@ -46,7 +46,6 @@ $ mao setup
     operation: server.ownerToken {}
 setup almost done: connect a model (mao accounts adopt, or mao setup on a terminal); the offline demo answers until then
 $ mao -p "What does this project do?"
-No model yet: `mao setup` connects one; the offline demo answers meanwhile.
 No model account is set up yet, so this is the offline fallback answering. Run `mao setup` to adopt a Claude Code, Codex, OpenCode or Copilot login or add an API key, then ask again.
 [run completed]
 run <id>: completed

@@ -60,8 +60,6 @@ export interface CapabilityBuiltinsOptions {
   readonly scriptedModelIds?: ReadonlyArray<string>
   /** The id those models answer as when a file names one (`scripted/alt`): the model a scripted turn that names none starts on. */
   readonly scriptedModel?: string | undefined
-  /** Answer a model call with the offline fallback when no account exists: a fresh installation's own how-to. Default false. */
-  readonly offlineModels?: boolean
   /** `mao chat new --workspace`: provision each new thread's JJ workspace in `threads.create`. */
   readonly autoWorkspace?: boolean
   /** Plugins the `tools` entry loads beside the file and shell tools: the CLI's turn context variables. */
@@ -94,7 +92,8 @@ const modelsEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
               ),
             ]),
         // The fallback a fresh installation answers with until an account exists: free, no network, says how to add one.
-        ...(options.offlineModels === true ? [offlineModels()] : []),
+        // Loaded everywhere (CLI, TUI, web) so a first message answers through the agent loop's own fallback choice.
+        offlineModels(),
       ]
     },
   })

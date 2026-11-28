@@ -12,7 +12,7 @@ import type { RemoteTarget } from '../remote-flags.ts'
 import { ServerCalls, serverTarget } from '../remote.ts'
 import { withCliRuntime, withCoreRuntime } from '../runtime.ts'
 import { titleOf } from '../thread-title.ts'
-import { firstTurnModel, freshInstall, type ReplCalls, turns } from '../turn.ts'
+import { type ReplCalls, turns } from '../turn.ts'
 import { turnRender } from '../turn-render.ts'
 
 export interface ChatOptions {
@@ -75,16 +75,13 @@ const chatTurn = (options: ChatOptions, calls: ReplCalls, project: string, threa
     }
 
     if (expanded.attached.length > 0) yield* out.status(`[attached ${expanded.attached.join(', ')}]`)
-    // Nothing configured yet: the offline demo answers, and one line says how to connect a real model.
-    const turnModel = yield* firstTurnModel(calls, options.model, options.agent)
-    if (turnModel.offline) yield* out.status(freshInstall.hint)
     const transcript = turns.transcript()
     const outcome = yield* turns.run({
       kernel: calls,
       threadId,
       start: { _tag: 'message', parts: expanded.parts, attachments: expanded.attachments },
       agent: options.agent,
-      model: turnModel.model,
+      model: options.model,
       decide: turnRender.oneShotDecide({ yes: options.yes, interactive: true }),
       emit: turnRender.textRenderer(transcript.push),
     })
