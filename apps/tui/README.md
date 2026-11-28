@@ -1,6 +1,6 @@
 # @maocode/tui
 
-The full-screen terminal UI: sidebar threads with search, a timeline with Markdown and code blocks, compact tool rows that expand, inline approval and review cards, a composer that sends or steers, an agent/model picker, a palette listing every exposed operation, an inbox badge and a status line with the run state and budget. It is one more channel: every read and write is a kernel operation through an SDK `Connection`, so the same TUI drives the local runtime or a remote server.
+The full-screen terminal UI: sidebar threads with search, a timeline with Markdown and code blocks, compact tool rows that expand, inline approval and review cards, a composer that sends or steers, an agent/model picker, a palette listing every exposed operation, a `/review` screen listing a thread's changed files with its whole change set in the diff pager, an inbox badge and a status line with the run state and budget. It is one more channel: every read and write is a kernel operation through an SDK `Connection`, so the same TUI drives the local runtime or a remote server.
 
 ```sh
 node apps/tui/src/main.ts                                    # local runtime (this project, ~/.maocode)
@@ -256,6 +256,6 @@ Tests wait on frames (`makeFrames().until(predicate)`: a `SubscriptionRef` of dr
 
 1. Real terminals are not in CI: iTerm2, Ghostty, kitty, tmux, Windows Terminal and an SSH session were not driven (plans/17-verification-debt.md T-TUI1); Esc, clicks, the wheel, shift+drag selection and restoring the modes after quit / SIGTERM are checked by hand there (T-TUI4). The renderer only emits CUP, SGR, ED 2 and DEC private modes 1049/25/2004/2026/1000/1006, which all of them support.
 2. Grapheme width is a table (CJK, Hangul, emoji ranges, VS16), not the full East Asian Width data; rare symbols may be measured one column off (T-TUI2).
-3. No scrollback search, no copy mode beyond the drag selection above, no image rendering, no diff view for edits (the web has none either); the review card shows counts, not the diff.
+3. No scrollback search, no copy mode beyond the drag selection above, no image rendering; the review card shows counts, not the diff, and the `/review` screen reads the thread's whole change set, not one file or one turn.
 4. Quitting while this process drives a run (after `runs.approve` locally) leaves the run to boot recovery (`runs.recover`) instead of interrupting it first as the CLI's Ctrl-C does.
 5. The palette runs an operation with a JSON input line; flags generated from the input Schema (as `mao` does) would be friendlier.

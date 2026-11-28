@@ -9,7 +9,8 @@
     "./contracts": "./src/contracts.ts",
     "./notification": "./src/notification.ts",
     "./settings": "./src/settings.ts",
-    "./cli/review": "./src/cli/review.ts"
+    "./cli/review": "./src/cli/review.ts",
+    "./tui/review": "./src/tui/review.ts"
   },
   "dependencies": {
     "@maocode/cli-plugin": "workspace:*",
@@ -75,6 +76,18 @@
         "json": "Envelope[]",
         "replaces": [
           "envelopes.list"
+        ]
+      }
+    ],
+    "tui": [
+      {
+        "screen": "review",
+        "title": "Review",
+        "slash": "review",
+        "module": "./tui/review",
+        "operations": [
+          "reviews.threadDiff",
+          "reviews.threadComment"
         ]
       }
     ]

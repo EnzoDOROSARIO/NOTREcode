@@ -114,6 +114,11 @@
           "kind": "system",
           "file": "plugins/reviews/test/thread-diff.system.test.ts",
           "test": "a thread with no workspace says so instead of reporting an empty change set"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/tui/test/screen-review.test.ts",
+          "test": "lists the changed files by directory and opens the whole change set in the diff pager"
         }
       ]
     },

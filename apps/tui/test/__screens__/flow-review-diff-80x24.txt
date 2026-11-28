@@ -1,0 +1,24 @@
+┌─ threads 1 ──────────┐┌─ Review the parser ──────────────────────────────────┐
+│/┌─ reviews.threadDiff ─────────────────────────────────────────────────────┐ │
+│●│ 3 files, +3 −2                                                           │ │
+│ │ base abcdef012345                                                        │ │
+│ │                                                                          │ │
+│ │ feature.txt:2  pending  name it better                                   │ │
+│ │                                                                          │ │
+│ │ #--- a/feature.txt                                                       │ │
+│ │ #+++ b/feature.txt                                                       │ │
+│ │ @@ -0,0 +1,2 @@                                                          │ │
+│ │ +first                                                                   │ │
+│ │ +second                                                                  │ │
+│ │ #--- a/README.md                                                         │ │
+│ │ #+++ b/README.md                                                         │ │
+│ │ @@ -1,2 +1,2 @@                                                          │ │
+│ │  base                                                                    │ │
+│ │ -before                                                                  │ │
+│ │ +after                                                                   │ │
+│ │ #--- a/kept.txt                                                          │ │
+│ │ ↑↓ scroll · n/N hunk · c copy · [esc] close                              │─┘
+│ └──────────────────────────────────────────────────────────────────────────┘─┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  ctx 0.9%  pair <lease>           esc back · ↑↓ scroll

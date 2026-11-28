@@ -7,6 +7,7 @@
 │ │   threads.rename                 Rename a thread.                        │ │
 │ │   New thread                     ctrl+n                                  │ │
 │ │   Search threads                 ctrl+f                                  │ │
+│ │   Open Review                    /review · reviews.threadDiff            │ │
 │ │   Fix the flaky watcher test     thread                                  │ │
 │ │   team.feed                      The threads of every teammate this ins… │ │
 │ │   Budget alerts for nightly runs thread                                  │ │
@@ -14,7 +15,6 @@
 │ │   Why is startup slow on Linux?  thread                                  │ │
 │ │   Port the inbox to the TUI      thread                                  │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
-│                      ││ fs.edit changes the workspace and the approval       │
 │                      ││ mode is ask.                                         │
 │                      ││ [a] approve  [r] reject  [esc] later                 │
 │                      │└──────────────────────────────────────────────────────┘
