@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { click, fill, openMenu, openSession, platform, press, seeAttached, seeText, seeVisible, type Viewport } from './dev-session.ts'
+import { click, fill, openMenu, openSession, platform, press, seeAttached, seeText, seeVisible, settingsTab, type Viewport } from './dev-session.ts'
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -31,7 +31,7 @@ describe('web: backlog board', () => {
               yield* seeAttached(page, '#open-settings')
               assert.strictEqual(yield* Effect.promise(() => page.locator('#open-board').count()), 0, 'no Board while the backlog is off')
               yield* click(page, 'button', 'Settings')
-              yield* click(page, 'tab', 'Plugins')
+              yield* settingsTab(page, 'Plugins')
               yield* fill(page, '#plugin-search', 'backlog')
               yield* Effect.promise(() => page.locator('#plugin-toggle-backlog').click())
               yield* seeAttached(page, '#plugin-list li[data-plugin="backlog"][data-status="enabled"]')
@@ -55,6 +55,21 @@ describe('web: backlog board', () => {
             // whole board out of the layout (the board was in the DOM and invisible).
             yield* seeVisible(page, '#backlog')
             yield* seeVisible(page, '#backlog-column-todo')
+            yield* Effect.promise(async () => {
+              await page.goBack()
+              await page.locator('#backlog').waitFor({ state: 'hidden', timeout: 5000 })
+              await page.goForward()
+              await page.locator('#backlog').waitFor({ state: 'visible', timeout: 5000 })
+              await page.evaluate(() => {
+                const url = new URL(location.href)
+                url.searchParams.set('boardFilter', 'attention')
+                history.pushState(null, '', url)
+              })
+              await page.goBack()
+              await page.goForward()
+              await page.waitForFunction(() => document.querySelector<HTMLSelectElement>('#backlog-filter')?.value === 'attention', { timeout: 5000 })
+            })
+            yield* Effect.promise(() => page.selectOption('#backlog-filter', 'all'))
             yield* fill(page, '#backlog-new', title)
             yield* press(page, '#backlog-new', 'Enter')
             yield* seeAttached(page, cardIn('todo', title))

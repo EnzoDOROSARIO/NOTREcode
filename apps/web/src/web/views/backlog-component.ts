@@ -48,6 +48,7 @@ export const BacklogMessage = UiSchema.TaggedEnum({
   Reconciled: {},
   /** The board's filter, from its select: every card, or the ones a person has to answer. */
   Filtered: { filter: BoardFilter },
+  UrlFilterChanged: { filter: BoardFilter },
   Enabled: {},
   AcceptConfirmed: {},
   AcceptCancelled: {},
@@ -704,6 +705,7 @@ export const BacklogNoDeps = BacklogDef.make({
       PageUrl.write({ boardFilter: filter === 'all' ? null : filter })
       return $.evolve({ filter })
     },
+    UrlFilterChanged: ($, { filter }) => $.evolve({ filter }),
     ClosedSheet: $ => $.evolve({ selected: '', detail: null }),
     LoadedDetail: ($, { detail }) => (detail.item.id === $.model.selected ? $.evolve({ detail }) : $),
     Moved: ($, { id, status }) => step($, moveOrConfirm($.model, id, status)),
@@ -733,6 +735,14 @@ export const BacklogNoDeps = BacklogDef.make({
     AddFocused: $ => $,
   },
   subscriptions: () => [
+    Subscription.make(
+      'boardUrl',
+      typeof window === 'undefined'
+        ? Stream.empty
+        : Stream.fromEventListener<PopStateEvent>(window, 'popstate').pipe(
+            Stream.map(() => BacklogMessage.UrlFilterChanged({ filter: PageUrl.read().boardFilter })),
+          ),
+    ),
     // Runs, reviews and syncs move items on the server: the watch is the signal to read the board again.
     Subscription.make(
       'boardChanges',

@@ -604,7 +604,8 @@ const writeThreadUrl = (state: Pick<PageUrlState, 'thread' | 'panel'>): void => 
  * panel through the layout, the Settings section through its dialog or its tab, and the list's search, sort and filter
  * through its own Message. Nothing here writes the URL back — the URL is what the page follows.
  */
-const appliedUrl = (model: Model, state: PageUrlState) => {
+const appliedUrl = (previous: Model, state: PageUrlState) => {
+  const model = { ...previous, backlog: { ...previous.backlog, open: state.board } }
   const shown = focusedUrlState(model)
   const commands: Array<Command.Command<Message, never, LayoutStore | KernelClient>> = [
     ThreadListUrlState({ q: state.q, sort: state.sort, filter: state.filter }),
