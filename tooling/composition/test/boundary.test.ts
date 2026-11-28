@@ -1,0 +1,164 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { Effect, FileSystem, Path, Schema } from 'effect'
+import { builtinPlugins } from '../../../packages/runtime/src/builtins.ts'
+import { UserProfileFile } from '../../../packages/runtime/src/config.ts'
+import { CompositionImports, type ImportKind, type PluginPackage } from '../imports.ts'
+import { CompositionWorkspace } from '../workspace.ts'
+
+/** A distribution is an envelope, not a new format: shipped plugin packages, and a default profile in the profile format. */
+const DistributionFile = Schema.Struct({
+  format: Schema.Literal('maocode.distribution'),
+  version: Schema.Literal(1),
+  packages: Schema.Array(Schema.String),
+  profile: Schema.Json,
+})
+
+const plugin = (directory: string, name: string): PluginPackage => ({ directory, name })
+
+/** Two plugins and one test kit: enough for every kind, and no workspace read in the fixture tests. */
+const context = {
+  plugins: [plugin('plugins/threads', '@maocode/threads'), plugin('plugins/drop', '@maocode/drop')],
+  testKits: new Set(['@maocode/kernel-test']),
+}
+
+/** The kinds of one fixture file, one per line, so the fixture reads like the table it asserts. */
+const kindsOf = (text: string): ReadonlyArray<ImportKind> =>
+  CompositionImports.classified({ file: { path: 'apps/cli/src/fixture.ts', text }, context }).map(entry => entry.kind)
+
+describe('composition boundary', () => {
+  it('classifies a type clause, a contract subpath, a plugin entry, a test kit and a built-in registry', () => {
+    const text = [
+      "import { a } from '@maocode/threads'",
+      "import type { B } from '@maocode/threads'",
+      "import { type C } from '@maocode/threads/contracts'",
+      "import { D } from '@maocode/threads/contracts'",
+      "import { E } from '@maocode/drop/settings'",
+      "import type { F } from '@maocode/drop'",
+      "import { G } from '@maocode/plugin-manager/builtin'",
+      "import { H } from '@maocode/kernel-test'",
+      "export { I } from '@maocode/threads'",
+      "export type { J } from '@maocode/threads/contracts'",
+      "const k = await import('@maocode/threads')",
+      "import { l } from '@maocode/kernel'",
+    ].join('\n')
+    assert.deepStrictEqual(kindsOf(text), [
+      'runtime',
+      'type-only',
+      'type-only',
+      'contract',
+      'contract',
+      'type-only',
+      'built-in registry',
+      'test-kit',
+      'runtime',
+      'type-only',
+      'runtime',
+      'contract',
+    ])
+  })
+
+  it('reads a dynamic import, and neither a comment nor a plain string', () => {
+    const text = [
+      "// import { a } from '@maocode/threads'",
+      "const b = '@maocode/threads/cli/threads'",
+      "const c = await import('@maocode/threads/cli/threads')",
+    ].join('\n')
+    const found = CompositionImports.of({ path: 'apps/cli/src/fixture.ts', text })
+    assert.deepStrictEqual(
+      found.map(entry => `${entry.line}:${entry.specifier}:${entry.dynamic}`),
+      ['3:@maocode/threads/cli/threads:true'],
+    )
+  })
+
+  it('reports only a plugin’s runtime code as a crossing, and an exact specifier or a whole file reviews it', () => {
+    const text = ["import { a } from '@maocode/threads/contracts'", "import { b } from '@maocode/threads'", "const c = await import('@maocode/threads')"].join(
+      '\n',
+    )
+    const crossings = CompositionImports.cross({ files: [{ path: 'apps/cli/src/fixture.ts', text }], context })
+    assert.deepStrictEqual(crossings.map(CompositionImports.describe), [
+      'apps/cli/src/fixture.ts:2 imports @maocode/threads (plugins/threads runtime code)',
+      'apps/cli/src/fixture.ts:3 imports @maocode/threads (plugins/threads runtime code, dynamically)',
+    ])
+    assert.isFalse(CompositionImports.allowed(crossings[0]!, []))
+    assert.isTrue(
+      CompositionImports.allowed(crossings[0]!, [{ file: 'apps/cli/src/fixture.ts', specifier: '@maocode/threads', reason: 'fixture' }]),
+      'an exact pair matches',
+    )
+    assert.isTrue(
+      CompositionImports.allowed(crossings[0]!, [{ file: 'apps/cli/src/fixture.ts', reason: 'fixture' }]),
+      'a file entry covers every specifier it writes',
+    )
+    assert.isFalse(
+      CompositionImports.allowed(crossings[1]!, [{ file: 'apps/cli/src/other.ts', specifier: '@maocode/threads', reason: 'fixture' }]),
+      'another file does not gain the same import',
+    )
+  })
+
+  // reason: reads and parses every CLI source (121 files) and, on the same run, the workspace's plugin manifests
+  it.effect(
+    'the CLI imports no plugin runtime code its allowlist does not review',
+    () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path
+        const root = path.resolve(yield* path.fromFileUrl(new URL('../../../', import.meta.url)))
+        const [files, context, allow] = yield* Effect.all([
+          CompositionWorkspace.sources(root),
+          CompositionWorkspace.context(root),
+          CompositionWorkspace.allowlist(root),
+        ])
+        // A scan that read nothing would pass whichever way the CLI imports: say what it covered.
+        assert.isAbove(context.plugins.length, 40, 'the workspace lists its plugin packages')
+        assert.isAbove(files.length, 100, 'the scan reads every CLI source')
+        const crossings = CompositionImports.cross({ files, context })
+        assert.isAbove(crossings.length, 40, 'the CLI does read plugin code today; the allowlist is where that shows')
+        assert.deepStrictEqual(
+          crossings.filter(crossing => !CompositionImports.allowed(crossing, allow.imports)).map(CompositionImports.describe),
+          [],
+          'move plugin code behind the distribution, or review the import in tooling/composition/allow.json with its reason',
+        )
+        // An entry that matches nothing is a decision nobody revisited: the reviewed import moved or went away.
+        const stale = allow.imports.filter(
+          entry => !crossings.some(crossing => crossing.from === entry.file && (entry.specifier === undefined || entry.specifier === crossing.specifier)),
+        )
+        assert.deepStrictEqual(stale, [], 'drop the allowlist entries that no longer match an import')
+      }).pipe(Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
+  // reason: reads the workspace manifests and imports the runtime's registry (every built-in entry module) once
+  it.effect(
+    'the distribution names the shipped plugin packages, and the registry reads its built-in set from its default profile',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const root = path.resolve(yield* path.fromFileUrl(new URL('../../../', import.meta.url)))
+        const allow = yield* CompositionWorkspace.allowlist(root)
+        const context = yield* CompositionWorkspace.context(root)
+        const distribution = yield* fs
+          .readFileString(path.join(root, allow.manifest))
+          .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(DistributionFile))))
+        // The defaults a distribution ships are a profile: the same document a person writes, not a format of our own.
+        const profile = yield* Schema.decodeUnknownEffect(UserProfileFile)(distribution.profile)
+        const ids = Object.keys(profile.config?.plugins?.builtin ?? {})
+        assert.isAbove(ids.length, 40, 'the default profile names the built-in set the release ships')
+        assert.strictEqual(new Set(ids).size, ids.length, 'a built-in id appears once')
+        // The registry reads that profile: the same ids, in the same order, and no entry the profile does not name.
+        assert.deepStrictEqual(
+          builtinPlugins.map(entry => entry.id),
+          ids,
+        )
+        // The plugin packages a build ships: a minimal list of names, each a plugin of this workspace, none twice.
+        const plugins = new Set(context.plugins.map(plugin => plugin.name))
+        assert.isAbove(distribution.packages.length, 40, 'the distribution lists the plugin packages a release ships')
+        assert.strictEqual(new Set(distribution.packages).size, distribution.packages.length, 'a package appears once')
+        assert.deepStrictEqual(
+          distribution.packages.filter(name => !plugins.has(name)),
+          [],
+          'every shipped package is a workspace plugin',
+        )
+      }).pipe(Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+})

@@ -1,0 +1,227 @@
+# Composition: a small CLI core that assembles plugins from a distribution
+
+The agreed plan (`.tmp/plans/composition.md` at `main@origin` `1bb2820e`), plus the inventory chunk 1 asked for: the
+`## Measured inventory` section at the end is this checkout's measurement, and the rules it applies live in
+`tooling/composition/imports.ts`. The body below is the plan as agreed.
+
+## Context and goal
+Make the CLI a small composition host, not the owner of a closed universe of plugins. Preserve the current release and its performance; distinguish package dependencies, code bundled, code loaded, and services actually started. Main’s `apps/cli/src/main.ts` eagerly imports host process naming and version, uses a version fast path, and dynamically imports start, supervisor, and boot-failure paths. `apps/cli/package.json` declares many built-ins; `packages/runtime/package.json` declares the built-in universe and kernel-test as a dev dependency. The existing runtime registry is the composition root, not proof that all plugins start on every command. The prior forge study identifies boot work, rather than bundle bytes alone, as dominant. Independence audit reports no cross-plugin src imports.
+
+## Split assessment
+These are candidate boundaries, not a claim every listed package currently conflates all these concerns; verify concrete operations and existing contracts before moving code. Only split in response to a real alternate implementation.
+
+| Domain | Candidate port and adapters; plausible alternative provider | Cost | Now? |
+|---|---|---|---|
+| Storage | storage transaction/query contract + sqlite adapter; enterprise PostgreSQL or in-memory test provider | High: migrations, transactions, concurrency and durability semantics | Yes: define semantics first; implement second adapter only with user |
+| Secrets | secret store/vault port + OS/vault adapters; enterprise external secrets manager | Medium: authorization, rotation and redaction | Yes when external vault integration is funded; preserve current separation between secret-stores and secret-vaults |
+| Transport | session/message transport port + local and remote carriers; deployment provider building custom network | High: delivery, ordering, auth and lifecycle | No speculative split; carrier-lan and carrier-iroh already exist; check whether a port is missing |
+| Agent runtimes | runtime execution/session port + provider adapters; team using alternate CLI or hosted agent | Medium/high: streaming, cancellation, capabilities | Yes if existing package hardcodes providers; validate with two real adapters |
+| AI accounts | credential/account contract + provider auth implementations; provider vendor | Medium: auth lifecycle, token handling | Defer until alternate provider cannot register independently |
+| Threads | thread persistence port + local backend; hosted collaboration provider | High: ordering and consistency, migrations | Defer until hosted requirement |
+| Web app | shell/service contracts + separately registered feature UI contributions; downstream branded distribution | High: routes, assets, compatibility | Defer pending second shell; do not split visual components merely for size |
+| Observability | event/export contract + console/OTLP exporters; operator with external telemetry backend | Medium: bounded payloads and redaction | Worth evaluating existing export seam; split only if real second exporter |
+| Notifications | routing policy vs OS delivery adapters; headless or mobile distributor | Low/medium | Already separate notification-routing and notification-os; preserve rather than duplicate |
+| Fleet | scheduling/host discovery ports + provider adapters; private infrastructure operator | High: identity and reconciliation | Defer until another scheduler is required |
+
+A port is versioned, owns lifecycle/errors/capabilities, and is tested with an actual alternate or minimal conforming adapter. Do not create interface plugins for concepts without a realistic second implementer. Security-sensitive ports must specify ownership, secrets and access control.
+
+## Target
+Distribution manifest is data: schema version, plugin ids, exact versions or lock references, entrypoints, dependency closure and default profile. A tiny CLI (kernel, host, cli-plugin, transport, plugin-host and their real transitive dependencies) takes an injected resolver and manifest; runtime boot becomes distribution-neutral. Release distribution embeds its manifest and lazy chunks at forge time; source checkout resolves pinned workspace plugins; third parties supply their own lock/manifest and adapters. Explicit resolution must validate identity, version and dependencies; reject missing or incompatible plugins before executing arbitrary entrypoints. No ambient plugin scan is necessary.
+
+Today dependency declarations serve multiple purposes and must be classified, not bulk-deleted: runtime registry imports built-in implementations; CLI production commands and startup still have runtime imports, type-only imports support contracts, and test imports belong in dev dependencies/test kit. `main.ts` itself still has a dynamic processes supervisor implementation import and host process naming; moving the supervisor behind a distribution-owned loader must retain the binary's special supervisor behavior and LKG recovery. Do a file-by-file static/dynamic/type/test inventory against main before migrating; package.json alone cannot establish which purpose each declaration serves.
+
+Maintain lazy import boundaries and the version fast path. Forge records manifest fingerprint, selected profile, dependency closure, command-to-plugin metadata and artifact hashes. F5 per-command sets select the complete transitive dependency closure, while help, unknown commands, config-selected plugins and lifecycle hooks retain correct discovery semantics; fall back to full profile when closure is unknown, never silently omit plugins. Don't import every module merely to learn command metadata. Binary size, loaded bytes, cold/warm startup, RSS and command correctness must all be compared against current release on emi; graph size alone is not a performance proof.
+
+## Measurement status
+No current-vs-prototype graph measurement is claimed: emi-wsl is reachable and `apps/cli/node_modules/.bin/rolldown` exists, but a comparable prototype and its bundle graph were not produced in this run. Do not infer a saving from manifest dependency counts. On emi only, pin both source trees to the same main revision, use identical rolldown settings, platform and externals, generate metafiles for the existing entry and a prototype manifest-injected entry; report total input modules/bytes, entry chunk bytes and lazy chunk bytes separately, including shared dependencies. Record commands, tool versions, commit and raw metafiles. Then benchmark identical command workloads and peak RSS. A graph-only prototype must preserve entry semantics and avoid falsely treating externalized dependencies as eliminated.
+
+## Ordered implementation chunks
+Each chunk owns distinct files; establish exact paths in the initial inventory and coordinate generated files before implementation.
+
+1. **Inventory and guard**: add a standalone architecture test under `apps/cli/test/architecture/` and its fixture files only. Parse TypeScript imports, exports, `import()` and `require`; reject plugin runtime code in `apps/cli/src` except explicitly distribution-owned manifest/loader path, permit explicitly `import type` and approved contract subpaths. Resolve aliases and package exports; test negative static, dynamic and re-export cases, plus type-only positive. Initially report existing violations as migration inventory; make blocking when chunk 3 removes them. No broad allowlist of whole plugin packages.
+2. **Manifest and resolver**: new distribution package files only. Define schema, lock, explicit resolver and closure validation; test duplicate IDs, incompatible versions, missing dependencies, custom distribution and malicious/untrusted entries. Manifest is not authorization to run untrusted code.
+3. **Composition migration**: existing CLI/runtime source and their package manifests only; move built-in registry and runtime imports to distribution-owned loader, separate type/test dependencies, keep command behavior and supervisor/LKG paths. Flip guard to blocking in chunk 1's test configuration via a separately owned CI configuration file. Prove custom distribution substitutes one real adapter without core edits.
+4. **Forge/F5**: forge/build files and benchmark files only. Embed distribution manifest and lazy graph, generate command closure and forge fingerprints, measure against baseline. Validate help, plugins, custom profile, dynamic discovery and failure fallback. Reject performance regression against a recorded agreed baseline, not invented thresholds.
+5. **Pilot adapter**: storage or agent-runtime contract and adapter files only, selected after consumer inventory; add substitution/unsupported capability tests and migration compatibility. Avoid simultaneously changing composition core.
+
+## Acceptance and open decisions
+1. Release, checkout and third-party distributions boot with the same contract; missing and incompatible plugins fail clearly. CLI imports guard catches runtime imports and allows types.
+2. Existing commands, version, supervisor, LKG, help, plugin lifecycle and profiles retain behavior; minimal adapter substitution is tested.
+3. Emi artifacts demonstrate graph comparison and startup/RSS results; no performance claim until measurements exist.
+4. Owner must choose first actual alternative provider and performance regression budget before approving implementation. No UI change or data migration is implied by the composition plan.
+
+## Measured inventory
+
+Chunk 1 of this plan: what `apps/cli/src` imports from each `@maocode` package, and what the release bundle actually
+builds. Measured by `node tooling/composition/inventory.ts --markdown` on this checkout (`main@origin` `1bb2820e`,
+2026-11-28, Apple M4): 121 CLI sources parsed with oxc, then a rolldown build of `apps/cli/src/main.ts` with
+`apps/cli/build.ts`'s externals and module split. Rerun it instead of quoting these numbers.
+
+The five kinds are the ones chunk 1 asked for, and the rules live in `tooling/composition/imports.ts`:
+
+1. `type-only`: the clause binds nothing at runtime (`import type`, or every named specifier written `type`).
+2. `contract`: a published contract surface — a `packages/*` library's API, or a plugin subpath in `contractSubpaths`
+   (`contracts`, `settings`, `schemas`, `options`, `exposure(s)`, `vocabulary`, `manifest`, `cli-settings`,
+   `settings-contracts`).
+3. `built-in registry`: a `/builtin` or `/builtins` subpath: registry entries, not an implementation.
+4. `runtime`: a plugin's implementation — its root entry or any subpath outside that list.
+5. `test-kit`: a package `apps/cli` declares in `devDependencies`.
+
+### Headline
+
+1. 298 `@maocode` specifiers, 52 packages, 121 files: 31 type-only, 184 contract, 4 built-in registry, 79 runtime code,
+   0 test kit. The type-only and contract imports are what a composition host is supposed to write; the 79 runtime
+   imports are the gap.
+2. 79 runtime imports from 18 files: 62 are the generated per-command loader table (`contributed-loaders.gen.ts`), the
+   other 17 are 22 reviewed (file, specifier) pairs in `tooling/composition/allow.json`, each with its reason. Nothing
+   the CLI imports statically is a plugin's runtime code except those 17 files.
+3. The shipped bundle is not the import list: 384 chunks, 1 854 modules, 8.7 MiB, of which 859 modules from 89 `plugins/*`
+   packages and 210 from 14 `packages/*` libraries. The release ships essentially every plugin, but lazily.
+4. The entry chunk a bare `mao` evaluates is 3 modules, 1.1 KiB (`main.ts`, `version.ts`, `host/process-name`). The
+   composition problem is therefore not the core's size: it is that `apps/cli` names 53 packages in `package.json` and
+   `packages/runtime` names 81, while the binary ships 89 plugin ownership units. Chunk 2 and 3 move that naming into a
+   distribution (a profile and a package list); chunk 4 measures the boot.
+
+### By package
+
+The generated table below is `node tooling/composition/inventory.ts --markdown`, verbatim.
+
+| package | imports | type-only | contract | built-in registry | runtime | test-kit |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| @maocode/acp | 2 | 1 | 0 | 0 | 1 | 0 |
+| @maocode/activity | 3 | 0 | 3 | 0 | 0 | 0 |
+| @maocode/agent-loop | 11 | 0 | 6 | 0 | 5 | 0 |
+| @maocode/artifacts | 1 | 0 | 1 | 0 | 0 | 0 |
+| @maocode/assist | 5 | 0 | 1 | 0 | 4 | 0 |
+| @maocode/budgets | 9 | 0 | 1 | 0 | 8 | 0 |
+| @maocode/capability-builtins | 2 | 0 | 1 | 1 | 0 | 0 |
+| @maocode/checkpoints | 4 | 1 | 3 | 0 | 0 | 0 |
+| @maocode/cli-plugin | 18 | 9 | 9 | 0 | 0 | 0 |
+| @maocode/code-intel | 1 | 0 | 1 | 0 | 0 | 0 |
+| @maocode/compute | 6 | 0 | 1 | 0 | 5 | 0 |
+| @maocode/compute-microvm | 1 | 0 | 1 | 0 | 0 | 0 |
+| @maocode/config | 13 | 0 | 3 | 1 | 9 | 0 |
+| @maocode/delegation | 1 | 0 | 1 | 0 | 0 | 0 |
+| @maocode/drafts | 2 | 0 | 2 | 0 | 0 | 0 |
+| @maocode/drop | 4 | 0 | 3 | 0 | 1 | 0 |
+| @maocode/federation | 4 | 0 | 3 | 0 | 1 | 0 |
+| @maocode/fleet | 5 | 0 | 1 | 0 | 4 | 0 |
+| @maocode/handoff | 2 | 0 | 2 | 0 | 0 | 0 |
+| @maocode/host | 21 | 0 | 21 | 0 | 0 | 0 |
+| @maocode/inbox | 6 | 0 | 3 | 0 | 3 | 0 |
+| @maocode/instructions | 1 | 0 | 1 | 0 | 0 | 0 |
+| @maocode/integration-queue | 1 | 0 | 1 | 0 | 0 | 0 |
+| @maocode/kernel | 22 | 9 | 13 | 0 | 0 | 0 |
+| @maocode/mcp | 18 | 3 | 5 | 0 | 10 | 0 |
+| @maocode/memory | 3 | 0 | 1 | 0 | 2 | 0 |
+| @maocode/models | 6 | 2 | 4 | 0 | 0 | 0 |
+| @maocode/observability | 7 | 1 | 3 | 0 | 3 | 0 |
+| @maocode/pairing | 2 | 0 | 1 | 0 | 1 | 0 |
+| @maocode/plugin-host | 1 | 0 | 1 | 0 | 0 | 0 |
+| @maocode/plugin-manager | 6 | 0 | 3 | 2 | 1 | 0 |
+| @maocode/portals | 2 | 0 | 2 | 0 | 0 | 0 |
+| @maocode/processes | 3 | 0 | 2 | 0 | 1 | 0 |
+| @maocode/prompt-stash | 1 | 0 | 1 | 0 | 0 | 0 |
+| @maocode/relay | 7 | 0 | 1 | 0 | 6 | 0 |
+| @maocode/reviews | 4 | 0 | 1 | 0 | 3 | 0 |
+| @maocode/runs | 8 | 0 | 6 | 0 | 2 | 0 |
+| @maocode/runtime | 26 | 1 | 25 | 0 | 0 | 0 |
+| @maocode/runtime-contracts | 8 | 0 | 8 | 0 | 0 | 0 |
+| @maocode/sdk | 5 | 1 | 4 | 0 | 0 | 0 |
+| @maocode/sessions | 3 | 0 | 2 | 0 | 1 | 0 |
+| @maocode/skills | 2 | 0 | 1 | 0 | 1 | 0 |
+| @maocode/storage-sqlite | 1 | 0 | 0 | 0 | 1 | 0 |
+| @maocode/threads | 14 | 2 | 6 | 0 | 6 | 0 |
+| @maocode/tools-core | 5 | 0 | 5 | 0 | 0 | 0 |
+| @maocode/transport | 5 | 0 | 5 | 0 | 0 | 0 |
+| @maocode/triggers | 2 | 0 | 2 | 0 | 0 | 0 |
+| @maocode/tui | 4 | 1 | 3 | 0 | 0 | 0 |
+| @maocode/watchtower | 1 | 0 | 1 | 0 | 0 | 0 |
+| @maocode/web-app | 4 | 0 | 4 | 0 | 0 | 0 |
+| @maocode/webmcp | 2 | 0 | 2 | 0 | 0 | 0 |
+| @maocode/workspace-jj | 3 | 0 | 3 | 0 | 0 | 0 |
+| total | 298 | 31 | 184 | 4 | 79 | 0 |
+### Plugin runtime code
+
+79 imports of a plugin's runtime code from 18 files: 79 reviewed in tooling/composition/allow.json, 0 new.
+### Import graph (rolldown build of apps/cli/src/main.ts)
+
+| scope | chunks | modules | bytes |
+| --- | ---: | ---: | ---: |
+| entry chunk | 1 | 3 | 1.1 KiB |
+| entry + static imports | 1 | 3 | 1.1 KiB |
+| release | 384 | 1854 | 8.7 MiB |
+### Where the release graph comes from
+
+| owner | packages | modules | rendered bytes |
+| --- | ---: | ---: | ---: |
+| plugins/* | 89 | 859 | 5.4 MiB |
+| packages/* | 14 | 210 | 804.9 KiB |
+| node_modules | 1 | 611 | 11.0 MiB |
+| apps/cli | 1 | 117 | 1.3 MiB |
+| apps/tui | 1 | 57 | 308.7 KiB |
+### Distribution packages
+
+packages/runtime/distribution.json lists 89 plugin packages; this bundle contains 89, the same set.
+### The runtime imports `allow.json` reviews
+
+Every pair below is a plugin's runtime code that `apps/cli/src` imports today. The reasons are in
+`tooling/composition/allow.json`; the boundary test (`tooling/composition/test/boundary.test.ts`) fails on a new one, and
+fails on an entry that no longer matches an import, so this list cannot rot silently.
+
+| file | specifier |
+| --- | --- |
+| `apps/cli/src/commands/acp.ts` | `@maocode/acp` |
+| `apps/cli/src/commands/activity.ts` | `@maocode/mcp/render` |
+| `apps/cli/src/commands/drop.ts` | `@maocode/drop/seal` |
+| `apps/cli/src/commands/logs.ts` | `@maocode/memory/redaction` |
+| `apps/cli/src/commands/mcp.ts` | `@maocode/mcp` |
+| `apps/cli/src/commands/secrets.ts` | `@maocode/mcp/render` |
+| `apps/cli/src/commands/setup.ts` | `@maocode/plugin-manager` |
+| `apps/cli/src/context-env.ts` | `@maocode/runs/scope` |
+| `apps/cli/src/contributed-loaders.gen.ts` | every specifier: the generated loader table |
+| `apps/cli/src/contributed-parser.ts` | `@maocode/mcp/schema-fields` |
+| `apps/cli/src/errors.ts` | `@maocode/mcp/kebab` |
+| `apps/cli/src/exposed/call.ts` | `@maocode/mcp/render` |
+| `apps/cli/src/exposed/manifest.ts` | `@maocode/mcp/cli-naming`, `@maocode/mcp/render` |
+| `apps/cli/src/exposed/plan.ts` | `@maocode/mcp/kebab`, `@maocode/mcp/schema-fields` |
+| `apps/cli/src/lkg/data.ts` | `@maocode/storage-sqlite/platform` |
+| `apps/cli/src/main.ts` | `@maocode/processes/supervisor/daemon` |
+| `apps/cli/src/registry.ts` | `@maocode/agent-loop/context`, `@maocode/agent-loop/modes` |
+| `apps/cli/src/repl-loop.ts` | `@maocode/agent-loop/modes`, `@maocode/inbox/lines`, `@maocode/observability/usage-lines` |
+
+Two patterns in that list are worth naming for chunk 3, because they are helpers, not plugins: `@maocode/mcp/render`,
+`/kebab`, `/schema-fields`, `/cli-naming` (9 imports, four files) are pure functions over a Schema or a string that the
+CLI's own output path needs, and `@maocode/drop/seal` seals a drop with no server. Each could move into a `packages/*`
+library, which removes a plugin's code from the CLI's static graph without a manifest.
+
+### The distribution
+
+`packages/runtime/distribution.json` is the data chunk 3 asked for, and it invents no format: a distribution is the set of
+plugin packages a build ships, plus a default profile — which is what the profile feature already is. The two are kept
+apart in the file:
+
+1. `packages`: 89 `@maocode/*` plugin package names, the minimal list of what this build ships or makes installable. The
+   inventory compares it with the bundle's own plugin packages on every run (89 listed, 89 contained, the same set), so
+   the list cannot claim a set the binary does not contain nor leave one out.
+2. `profile`: a `maocode.profile` document, decoded with `UserProfileFile` from `packages/runtime/src/config.ts` — the
+   format `mao --profile` reads. Its `plugins.builtin` record names the 67 built-in ids in boot order, each with no
+   setting, so a built-in keeps its own default and nothing is duplicated. (The profile code already reads that record's
+   keys as the built-in ids a profile switches: `ActiveProfile.builtinIds`.)
+
+`packages/runtime/src/builtins.ts` still declares each entry (id, config Schema, lazy loader) and now reads the set and
+their order from that profile: `fromDistribution` maps the declared entries onto it and throws when the two disagree, so
+an edited profile cannot quietly drop a built-in or name one that has no entry. Making this profile the defaults a fresh
+installation starts from — layering it under installation, profile and project — is chunk 3's job; this chunk only makes
+the registry read it.
+
+The distribution also models what the runtime registry deliberately is not: the CLI profile appends three more entries
+(`plugin-manager`, the capability built-ins, and `config` last), which belong to their own packages. In chunk 3 those
+become distribution entries rather than static imports.
+
+### Gate
+
+`tooling/composition/test/boundary.test.ts` (5 tests) is the guard: the real tree, the classification fixtures, and the
+distribution the allowlist names (its default profile against the registry, its package list against the workspace). `packages/runtime/test/builtins.test.ts` is red on `main@origin` before this chunk — it
+expects 41 built-in ids and the registry resolves 42 (`tui` is enabled by default) — so the registry change was validated
+by comparing the resolved id list with the pristine one instead: 67 declared, same order, same 42 enabled.

@@ -1,0 +1,75 @@
+import { Effect, FileSystem, Path, Schema } from 'effect'
+import { type CompositionContext, type PluginPackage, type RuntimeAllowlist, RuntimeAllowlist as AllowlistSchema, type SourceFile } from './imports.ts'
+
+/** A plugin's manifest, as this check needs it: the package name its imports are written with. */
+const PluginManifest = Schema.fromJsonString(Schema.Struct({ name: Schema.String }))
+
+/** The CLI's own manifest: what it declares as a dev dependency is a test kit, never something `src/` may load. */
+const CliManifest = Schema.fromJsonString(
+  Schema.Struct({
+    devDependencies: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  }),
+)
+
+/** Every source of `apps/cli/src`: the imports of a file are all this check needs. */
+const cliSources = (root: string): Effect.Effect<ReadonlyArray<SourceFile>, unknown, FileSystem.FileSystem | Path.Path> =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const directory = path.join(root, 'apps/cli/src')
+    const names = (yield* fs.glob('**/*.ts', { root: directory })).toSorted()
+    return yield* Effect.forEach(names, name =>
+      Effect.map(fs.readFileString(path.join(directory, name)), text => ({ path: `apps/cli/src/${name}`, text }) satisfies SourceFile),
+    )
+  })
+
+/** Every plugin package of the workspace: `plugins/*`, by package name. A directory without a manifest is not a package. */
+const pluginPackages = (root: string): Effect.Effect<ReadonlyArray<PluginPackage>, unknown, FileSystem.FileSystem | Path.Path> =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const directories = (yield* fs.readDirectory(path.join(root, 'plugins'))).toSorted()
+    const packages = yield* Effect.forEach(directories, directory =>
+      Effect.gen(function* () {
+        const file = path.join(root, 'plugins', directory, 'package.json')
+        if (!(yield* fs.exists(file))) return undefined
+        const manifest = yield* fs.readFileString(file).pipe(Effect.flatMap(Schema.decodeUnknownEffect(PluginManifest)))
+        return { directory: `plugins/${directory}`, name: manifest.name } satisfies PluginPackage
+      }),
+    )
+    return packages.filter((entry): entry is PluginPackage => entry !== undefined)
+  })
+
+/** The packages `apps/cli` declares as dev dependencies: its test kit, which no `src/` module may import. */
+const testKits = (root: string): Effect.Effect<ReadonlySet<string>, unknown, FileSystem.FileSystem | Path.Path> =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const manifest = yield* fs.readFileString(path.join(root, 'apps/cli/package.json')).pipe(Effect.flatMap(Schema.decodeUnknownEffect(CliManifest)))
+    return new Set(Object.keys(manifest.devDependencies ?? {}))
+  })
+
+/** The workspace as this check reads it: the plugin packages, and the CLI's dev dependencies. */
+const context = (root: string): Effect.Effect<CompositionContext, unknown, FileSystem.FileSystem | Path.Path> =>
+  Effect.gen(function* () {
+    const [plugins, kits] = yield* Effect.all([pluginPackages(root), testKits(root)])
+    return { plugins, testKits: kits }
+  })
+
+/** `tooling/composition/allow.json`: the reviewed runtime imports, and the distribution manifest they answer to. */
+const allowlist = (root: string): Effect.Effect<RuntimeAllowlist, unknown, FileSystem.FileSystem | Path.Path> =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    return yield* fs
+      .readFileString(path.join(root, 'tooling/composition/allow.json'))
+      .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(AllowlistSchema))))
+  })
+
+/** The composition workspace: what the inventory prints and the boundary test refuses on. */
+export class CompositionWorkspace {
+  static readonly sources = cliSources
+  static readonly packages = pluginPackages
+  static readonly context = context
+  static readonly allowlist = allowlist
+}

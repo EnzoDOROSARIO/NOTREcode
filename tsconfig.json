@@ -26,6 +26,7 @@
     "tooling/lint-ratchet",
     "tooling/agents-md",
     "tooling/agent-workspace",
+    "tooling/composition",
     "tooling/gate-cache",
     "tooling/land",
     "tooling/regen",

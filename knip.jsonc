@@ -25,6 +25,8 @@
         "tooling/plugin-surfaces/main.ts",
         // `node tooling/cli-exposed-snapshot/main.ts` regenerates the exposed operations `mao --help` lists before a boot.
         "tooling/cli-exposed-snapshot/main.ts",
+        // `node tooling/composition/inventory.ts` prints the CLI's @maocode imports by kind, and its bundle's graph.
+        "tooling/composition/inventory.ts",
       ],
       "project": ["bench/**/*.{ts,mjs}", "tooling/**/*.{ts,mjs}", "*.ts"],
       // tooling/lint-ratchet spawns node_modules/.bin/oxlint by path.

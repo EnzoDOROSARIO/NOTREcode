@@ -1,0 +1,55 @@
+# composition
+
+The CLI is meant to be a small composition host: it assembles plugins from a distribution manifest instead of importing
+each plugin's package. This directory measures how far `apps/cli/src` is from that, and refuses the imports that make the
+gap wider. The plan is `plans/work/composition.md` (the versioned copy of `.tmp/plans/composition.md` with the measured
+inventory).
+
+## The inventory
+
+    node tooling/composition/inventory.ts              # aligned tables
+    node tooling/composition/inventory.ts --markdown    # the tables of plans/work/composition.md
+    node tooling/composition/inventory.ts --no-graph    # skip the bundle
+
+It classifies every `@maocode` specifier `apps/cli/src` writes (static, re-exported and dynamic) into one of five kinds:
+
+1. `type-only`: the clause binds nothing at runtime, so it loads nothing.
+2. `contract`: a published contract surface — a `packages/*` library's API, or a plugin's `contracts`/`settings`/`schemas`
+   subpath. The subpaths are `contractSubpaths` in `imports.ts`.
+3. `built-in registry`: a `/builtin` or `/builtins` subpath: registry entries, not an implementation.
+4. `runtime`: a plugin's implementation — its root entry or any subpath that is not a contract.
+5. `test-kit`: a package `apps/cli` declares in `devDependencies`.
+
+Then it bundles `apps/cli/src/main.ts` exactly as `apps/cli/build.ts` does (same externals, same module split) and reports
+the entry chunk, what the entry imports statically, and the whole release. The classification says what the source
+imports; the bundle says what the binary ships. They differ on purpose: a dynamic import is one row of a loader table and
+one lazy chunk.
+
+## The boundary
+
+`test/boundary.test.ts` fails when `apps/cli/src` imports a plugin's runtime code that `allow.json` does not review. An
+entry names the file, the specifier (`@maocode/mcp/render`), and the reason it stays; omitting the specifier reviews every
+specifier of that file, which is how the generated command loader table is covered. An entry matching nothing fails too,
+so a moved import does not leave a stale decision behind.
+
+`allow.json` also names the distribution (`packages/runtime/distribution.json`), and the test loads it.
+
+## The distribution
+
+A distribution is not a new format. It is two things, and the file keeps them separate:
+
+1. `packages`: the plugin packages this build ships or makes installable, a minimal list of names. The inventory compares
+   it with the bundle's own plugin packages, so the list cannot claim a set the binary does not contain or leave one out.
+2. `profile`: the default profile, a `maocode.profile` document — the format `mao --profile` reads and
+   `packages/runtime/src/config.ts` defines. Its `plugins.builtin` record names the built-in set (a profile already
+   treats that record's keys as the built-in ids it switches), each entry keeping its own default.
+
+`packages/runtime/src/builtins.ts` declares the built-in entries and reads that profile: the record's order is the boot
+order, and a manifest whose ids disagree with the declared entries throws at load instead of dropping a built-in silently.
+Turning this profile into the defaults a fresh installation starts from is chunk 3's job, not this chunk's.
+
+Run it on its own:
+
+    pnpm exec vitest run --project unit --maxWorkers=2 tooling/composition/test/boundary.test.ts
+
+The scan parses 121 CLI sources plus the workspace's plugin manifests, so the real-tree test sets its own budget.

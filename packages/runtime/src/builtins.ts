@@ -6,7 +6,7 @@ import type { DecisionRing, UsageStore } from '@maocode/observability'
 import { Effect, type FileSystem, type Path, Duration, Option, Redacted, Schema } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import type { SqlClient } from 'effect/sql'
-import { invalidConfig, type MaocodeConfig, participantKinds, RuntimeConfig, SecretRef } from './config.ts'
+import { invalidConfig, type MaocodeConfig, participantKinds, RuntimeConfig, SecretRef, UserProfileFile } from './config.ts'
 import { resolveSetting } from './config-resolve.ts'
 import type { ConfigStore } from './config-store.ts'
 import type { LiveConfig } from './live-config.ts'
@@ -75,6 +75,10 @@ import { activityBuiltin } from './activity-builtin.ts'
 import { keepAwakeBuiltin } from './keep-awake-builtin.ts'
 import { startersBuiltin } from './starters-builtin.ts'
 import { leftoversBuiltin } from './leftovers-builtin.ts'
+// A distribution is data (plans/work/composition.md): the plugin packages a build ships, and a default profile in the
+// format `mao --profile` reads. This file declares the built-in entries; that profile names the set, and its record's
+// order is the boot order.
+import distribution from '../distribution.json' with { type: 'json' }
 
 /** What every generation's plugin setups may use. A built-in needing another root service adds it here and to the profile. */
 export type RuntimeServices =
@@ -349,10 +353,11 @@ const threadsOptions = (config: ThreadsConfigShape) =>
       }
 
 /**
- * The plugins a runtime loads unless config says otherwise. Later steps (models, tools, agent loop, …) append an
- * entry here or pass `builtins: [...builtinPlugins, entry]` to a profile; no code path changes.
+ * The plugins a runtime loads unless config says otherwise, as `distribution.json` orders them. Later steps (models,
+ * tools, agent loop, …) append an entry here or pass `builtins: [...builtinPlugins, entry]` to a profile; no code path
+ * changes.
  */
-export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
+const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
   builtin({
     id: 'threads',
     description: 'Threads, messages and presence.',
@@ -684,6 +689,42 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
   // plugin host contribute (the last one from this built-in, since the host has no package of its own).
   activityBuiltin(),
 ]
+
+/**
+ * The distribution's default profile, decoded with the profiles Schema itself: a distribution reuses `maocode.profile`
+ * instead of inventing a format, so the defaults a build ships and the profile a person writes are one document. Its
+ * `plugins.builtin` record names the built-in set, and its key order is the registry's order.
+ */
+const distributionProfile = Schema.decodeUnknownSync(UserProfileFile)(distribution.profile)
+
+/** The built-in ids the distribution's profile names, in order. */
+const distributedBuiltinIds = Object.keys(distributionProfile.config?.plugins?.builtin ?? {})
+
+/**
+ * The registry the distribution's default profile names: every declared entry it lists, in that order. The two disagreeing
+ * is a broken distribution, not a quiet boot — an entry the manifest omits would disappear from every runtime, and an id
+ * it names that no entry declares has no code to load.
+ */
+const fromDistribution = (declared: ReadonlyArray<BuiltinPlugin>): ReadonlyArray<BuiltinPlugin> => {
+  const byId = new Map(declared.map(entry => [entry.id, entry]))
+  const listed = new Set(distributedBuiltinIds)
+  const undeclared = distributedBuiltinIds.filter(id => !byId.has(id))
+  const unlisted = declared.filter(entry => !listed.has(entry.id)).map(entry => entry.id)
+  if (undeclared.length > 0 || unlisted.length > 0)
+    throw new Error(
+      `packages/runtime/distribution.json disagrees with the built-in entries this package declares: ${[
+        ...undeclared.map(id => `${id} is listed but not declared`),
+        ...unlisted.map(id => `${id} is declared but not listed`),
+      ].join('; ')}`,
+    )
+  return distributedBuiltinIds.flatMap(id => {
+    const entry = byId.get(id)
+    return entry === undefined ? [] : [entry]
+  })
+}
+
+/** The built-in entries this package ships, in the order the distribution's default profile lists them. */
+export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = fromDistribution(declaredBuiltins)
 
 /**
  * The enabled built-ins' plugins, in list order. Unknown ids and invalid plugin configs fail with a recovery hint; an id
