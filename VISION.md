@@ -372,7 +372,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 6. ○ Plugin evals with cost measurement and recorded HTTP and model traffic.
 7. ◐ Startup budgets: a cold start under 200 ms holds. A warm start under 50 ms and idle memory under 50 MB hold only with the compiled binary. Hot reload under 500 ms is not measured.
 8. ✓ Crash-schedule property tests and fault injection for runs.
-9. ◐ Heavy suites run on a second machine: `pnpm run test:remote -- system|acceptance` sends a workspace to the fleet's CachyOS worker, runs the suite there and comes back with each failure's own transcript, and a generated-command test was proved red then green on a fresh CachyOS clone. missing: real two-machine measurements, and a remote run from a machine with no SSH bootstrap.
+9. ◐ Heavy suites run on a second machine: `pnpm run test:remote -- system|acceptance` sends a workspace to the worker named by `MAOCODE_TEST_REMOTE_WORKER` (default `cachyos`), runs the suite there and comes back with each failure's own transcript, and a generated-command test was proved red then green on a fresh CachyOS clone. A macOS worker passes the same way once GNU tar and flock are on its PATH. missing: real two-machine measurements.
 10. ◐ While iterating, tests and lint run only on what changed. The full set runs before landing. Tests can already be picked by what imports the changed files; lint still runs on everything.
 11. ○ User-facing text follows one vocabulary and never names internal plugins or ids. Styling uses only design tokens. Both are checked automatically.
 12. ○ Every UI feature has a screenshot, checked automatically.

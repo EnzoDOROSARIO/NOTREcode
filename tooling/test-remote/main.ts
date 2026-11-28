@@ -7,10 +7,10 @@ import { ChildProcess } from 'effect/process'
 import { build } from 'rolldown'
 import { fleetAwaitWorker, fleetDrain, fleetEnroll, fleetPlugin, makeCoordinator } from '../../plugins/fleet/src/index.ts'
 import { RemoteTestFailure, runOnWorker } from './runner.ts'
+import { parseWorkerId } from './worker.ts'
 
 const usage = 'Usage: pnpm run test:remote -- <system|acceptance> [file filters]'
 const sshHint = 'Check BatchMode SSH and reverse forwarding, then check the worker setup in verification/README.md.'
-const workerId = 'cachyos'
 
 const gitIgnoredInventory = Effect.fn('remote tests inventory')(function* (root: string) {
   const listing = yield* ChildProcess.make('jj', ['file', 'list', '-T', 'if(file_type == "file", path ++ "\\0")'], { cwd: root, stderr: 'inherit' })
@@ -23,7 +23,7 @@ const gitIgnoredInventory = Effect.fn('remote tests inventory')(function* (root:
 })
 
 // ssh transports only the worker bootstrap and the loopback tunnel. The workspace and tests travel through fleet.
-const bootstrap = (port: string) =>
+const bootstrap = (input: { readonly port: string; readonly workerId: string }) =>
   [
     'set -eu',
     'umask 077',
@@ -34,7 +34,7 @@ const bootstrap = (port: string) =>
     'home=$(mktemp -d /tmp/maocode-test-remote.XXXXXXXX)',
     `case "$home" in /tmp/maocode-test-remote.????????) trap 'rm -rf -- "$home"' EXIT;; *) exit 1;; esac`,
     'cat > "$home/worker.mjs"',
-    `node "$home/worker.mjs" --url ws://127.0.0.1:${port} --id ${workerId} --labels heavy-tests --tools node,pnpm --slots 2 --home "$home"`,
+    `node "$home/worker.mjs" --url ws://127.0.0.1:${input.port} --id ${input.workerId} --labels heavy-tests --tools node,pnpm --slots 2 --home "$home"`,
   ].join('\n')
 
 const program = Effect.gen(function* () {
@@ -47,6 +47,12 @@ const program = Effect.gen(function* () {
   const target = yield* Config.String('MAOCODE_TEST_REMOTE_SSH').pipe(Config.withDefault('astahmer@cachyos-x8664-alex'))
   if (!/^(?:[\w.-]+@)?[a-z0-9][\w.-]*$/iu.test(target))
     return yield* new RemoteTestFailure({ message: 'invalid MAOCODE_TEST_REMOTE_SSH', hint: 'Use an SSH alias or user@host.' })
+  const workerId = parseWorkerId(yield* Config.String('MAOCODE_TEST_REMOTE_WORKER').pipe(Config.withDefault('')))
+  if (workerId === undefined)
+    return yield* new RemoteTestFailure({
+      message: 'invalid MAOCODE_TEST_REMOTE_WORKER',
+      hint: 'Use a short worker name, such as cachyos or m1-perso.',
+    })
 
   const path = yield* Path.Path
   const fs = yield* FileSystem.FileSystem
@@ -82,7 +88,7 @@ const program = Effect.gen(function* () {
       `127.0.0.1:${port}:127.0.0.1:${port}`,
       '--',
       target,
-      bootstrap(port),
+      bootstrap({ port, workerId }),
     ],
     { stdin: Stream.make(new TextEncoder().encode(`${enrollment.token}\n`), source), stdout: 'inherit', stderr: 'inherit', forceKillAfter: '2 seconds' },
   )
