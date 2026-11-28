@@ -1,9 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
-import * as NodeServices from '@effect/platform-node/NodeServices'
 import { CallerGrant, contribute, definePlugin, type Invocation, Kernel, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
 import { toolsExposed } from '@maocode/mcp/contracts'
-import { node } from '@maocode/storage-sqlite/node'
-import { Effect, FileSystem, Layer, Path } from 'effect'
+import { temporaryDatabase } from '@maocode/kernel-test/database'
+import { Effect } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
 import {
@@ -21,13 +20,7 @@ import { notificationRoutingPlugin, type NotificationRoutingOptions } from '../s
 import { makePreferencesStore, PreferenceRules, type Principal, type RuleInput, type RuleRecord } from '../src/preferences-store.ts'
 
 /** A fresh SQLite file per test: preferences are rows, and no test may see another's. */
-const temporaryFile = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
-  return path.join(yield* fs.makeTempDirectoryScoped(), 'routing.db')
-}).pipe(Effect.provide(NodeServices.layer))
-
-const database = Layer.unwrap(Effect.map(temporaryFile, filename => node({ filename })))
+const database = temporaryDatabase('routing.db')
 
 /** Reads the marks a plugin contributes with exposeTools, so the adapter's own exposure load without the MCP plugin. */
 const exposureBase = definePlugin({

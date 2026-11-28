@@ -18,6 +18,7 @@
     "yjs": "13.6.33"
   },
   "devDependencies": {
-    "@effect/platform-node": "catalog:"
+    "@effect/platform-node": "catalog:",
+    "@maocode/kernel-test": "workspace:*"
   }
 }

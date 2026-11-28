@@ -1,19 +1,12 @@
-import * as NodeServices from '@effect/platform-node/NodeServices'
 import { CurrentInvocation, type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
-import { node } from '@maocode/storage-sqlite/node'
+import { temporaryDatabase } from '@maocode/kernel-test/database'
 import { threadsPlugin } from '@maocode/threads'
 import { type MessagePart, messagesSend, threadsCreate } from '@maocode/threads/contracts'
-import { Effect, FileSystem, Layer, Path, Queue, Stream } from 'effect'
+import { Effect, Queue, Stream } from 'effect'
 import { type MembersPluginOptions, makeMembersPlugin } from '../src/plugin.ts'
 
-const temporaryFile = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
-  return path.join(yield* fs.makeTempDirectoryScoped(), 'members.db')
-}).pipe(Effect.provide(NodeServices.layer))
-
 /** A fresh SQLite file per test. */
-export const database = Layer.unwrap(Effect.map(temporaryFile, filename => node({ filename })))
+export const database = temporaryDatabase('members.db')
 
 const as = (id: string): Invocation => ({ participant: { id, kind: 'human' }, scope: {}, correlationId: `corr-${id}` })
 

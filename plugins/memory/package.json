@@ -11,11 +11,13 @@
     "./cli/memory": "./src/cli/memory.ts"
   },
   "dependencies": {
-    "@effect/platform-node": "catalog:",
     "@maocode/cli-plugin": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
     "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@maocode/kernel-test": "workspace:*"
   },
   "maocode": {
     "id": "memory",

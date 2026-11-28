@@ -5,11 +5,10 @@
   "license": "MIT",
   "type": "module",
   "devDependencies": {
-    "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@maocode/kernel": "workspace:*",
+    "@maocode/kernel-test": "workspace:*",
     "@maocode/notification-routing": "workspace:*",
-    "@maocode/storage-sqlite": "workspace:*",
     "effect": "catalog:"
   }
 }

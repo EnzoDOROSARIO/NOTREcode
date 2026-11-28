@@ -19,5 +19,8 @@
     "@maocode/threads": "workspace:*",
     "effect": "catalog:",
     "xstate": "catalog:"
+  },
+  "devDependencies": {
+    "@maocode/kernel-test": "workspace:*"
   }
 }

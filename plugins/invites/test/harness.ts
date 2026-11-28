@@ -1,12 +1,11 @@
-import * as NodeServices from '@effect/platform-node/NodeServices'
 import { type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { temporaryDatabase } from '@maocode/kernel-test/database'
 import { makeMembersPlugin } from '@maocode/members'
 import { makeParticipantsPlugin } from '@maocode/participants'
-import { node } from '@maocode/storage-sqlite/node'
 import { threadsPlugin } from '@maocode/threads'
 import { type MessagePart, messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { webAppPlugin, webRedeem } from '@maocode/web-app'
-import { Effect, Exit, FileSystem, Layer, Path, Schema } from 'effect'
+import { Effect, Exit, Schema } from 'effect'
 import type { SqlClient } from 'effect/sql'
 import { type InvitesPluginOptions, invitesCreate, invitesList, invitesRevoke, makeInvitesPlugin } from '../src/index.ts'
 
@@ -16,14 +15,8 @@ import { type InvitesPluginOptions, invitesCreate, invitesList, invitesRevoke, m
  * may invite, what a redeemed guest reaches, and what a revoke removes, against the same code the runtime loads.
  */
 
-const temporaryFile = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
-  return path.join(yield* fs.makeTempDirectoryScoped(), 'invites.db')
-}).pipe(Effect.provide(NodeServices.layer))
-
 /** A fresh SQLite file per test. */
-export const database = Layer.unwrap(Effect.map(temporaryFile, filename => node({ filename })))
+export const database = temporaryDatabase('invites.db')
 
 export const as = (id: string): Invocation => ({ participant: { id, kind: 'human' }, scope: {}, correlationId: `corr-${id}` })
 

@@ -16,5 +16,8 @@
     "@maocode/storage-sqlite": "workspace:*",
     "effect": "catalog:",
     "xstate": "catalog:"
+  },
+  "devDependencies": {
+    "@maocode/kernel-test": "workspace:*"
   }
 }

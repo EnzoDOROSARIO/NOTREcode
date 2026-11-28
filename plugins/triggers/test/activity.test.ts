@@ -3,22 +3,13 @@ import { assert, describe, it } from '@effect/vitest'
 import { activityPlugin } from '@maocode/activity'
 import { activityList } from '@maocode/activity/contracts'
 import { contribute, CurrentInvocation, defineOperation, definePlugin, makeKernel } from '@maocode/kernel'
-import { node } from '@maocode/storage-sqlite/node'
-import { Clock, Effect, FileSystem, Layer, Path, Schema } from 'effect'
+import { temporaryDatabase } from '@maocode/kernel-test/database'
+import { Clock, Effect, Layer, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
 import { hmacHex, macLayer, triggersCreate, triggersPlugin, triggersWebhook } from '../src/index.ts'
 
 /** A fresh SQLite file per test, from a temp directory the scope removes. */
-const database = Layer.unwrap(
-  Effect.map(
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem
-      const path = yield* Path.Path
-      return path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-activity-triggers-' }), 'maocode.sqlite')
-    }).pipe(Effect.provide(NodeServices.layer)),
-    filename => node({ filename }),
-  ),
-)
+const database = temporaryDatabase('maocode.sqlite')
 
 /** What a fire's action ran: the one side effect the harness needs, so `fired` means the action really succeeded. */
 const fixtureRecord = defineOperation({

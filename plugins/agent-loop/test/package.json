@@ -10,6 +10,7 @@
     "@maocode/docklayout": "workspace:*",
     "@maocode/goals": "workspace:*",
     "@maocode/inbox": "workspace:*",
+    "@maocode/kernel-test": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/references": "workspace:*",
     "@maocode/runs": "workspace:*",

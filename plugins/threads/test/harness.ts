@@ -1,21 +1,15 @@
-import * as NodeServices from '@effect/platform-node/NodeServices'
 import { CurrentInvocation, type Invocation, type KernelShape, withInvocation } from '@maocode/kernel'
+import { temporaryDatabase, temporaryDatabaseFile } from '@maocode/kernel-test/database'
 import { node } from '@maocode/storage-sqlite/node'
-import { Effect, FileSystem, Layer, Path, Queue, Stream } from 'effect'
+import { Effect, Layer, Queue, Stream } from 'effect'
 import { type MessagePart, type MessagesEvent, messagesSend, messagesWatch, type ThreadsEvent, threadsCreate, threadsWatch } from '../src/contracts.ts'
 
-const temporaryFile = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
-  return path.join(yield* fs.makeTempDirectoryScoped(), 'threads.db')
-}).pipe(Effect.provide(NodeServices.layer))
-
 /** A fresh SQLite file per test. */
-export const database = Layer.unwrap(Effect.map(temporaryFile, filename => node({ filename })))
+export const database = temporaryDatabase('threads.db')
 
 /** Two independent connections to one fresh file, as two processes sharing a database would have. */
 export const twoConnections = Effect.gen(function* () {
-  const filename = yield* temporaryFile
+  const filename = yield* temporaryDatabaseFile('threads.db')
   return [yield* Layer.build(node({ filename })), yield* Layer.build(node({ filename }))] as const
 })
 

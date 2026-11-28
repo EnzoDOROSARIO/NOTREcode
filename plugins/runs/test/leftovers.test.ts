@@ -3,23 +3,14 @@ import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@maocode/kernel'
 import { leftoversPlugin } from '@maocode/leftovers'
 import { leftoversList, leftoversRemove } from '@maocode/leftovers/contracts'
-import { node } from '@maocode/storage-sqlite/node'
-import { Effect, FileSystem, Layer, Path } from 'effect'
+import { temporaryDatabase } from '@maocode/kernel-test/database'
+import { Effect, Layer } from 'effect'
 import { TestClock } from 'effect/testing'
 import { runsGet, runsPlugin, runsStart } from '../src/index.ts'
 import { approvalPlugin } from './fixtures.ts'
 
 /** A fresh SQLite file per test, from a temp directory the scope removes. */
-const database = Layer.unwrap(
-  Effect.map(
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem
-      const path = yield* Path.Path
-      return path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-leftovers-runs-' }), 'runs.sqlite')
-    }).pipe(Effect.provide(NodeServices.layer)),
-    filename => node({ filename }),
-  ),
-)
+const database = temporaryDatabase('runs.sqlite')
 
 /** Acceptance by a person never arrives; the run parks there, which is what the leftovers kind lists. */
 // The timer fiber polls the journal; one day between polls keeps the 8-day test clock adjustment to a handful of

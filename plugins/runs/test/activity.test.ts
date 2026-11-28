@@ -3,22 +3,13 @@ import { assert, describe, it } from '@effect/vitest'
 import { activityPlugin } from '@maocode/activity'
 import { activityList } from '@maocode/activity/contracts'
 import { definePlugin, makeKernel } from '@maocode/kernel'
-import { node } from '@maocode/storage-sqlite/node'
-import { Duration, Effect, FileSystem, Layer, Path, Schema } from 'effect'
+import { temporaryDatabase } from '@maocode/kernel-test/database'
+import { Duration, Effect, Layer, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
 import { awaitTimer, runKind, runsCancel, runsPlugin, runsStart } from '../src/index.ts'
 
 /** A fresh SQLite file per test, from a temp directory the scope removes. */
-const database = Layer.unwrap(
-  Effect.map(
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem
-      const path = yield* Path.Path
-      return path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-activity-runs-' }), 'runs.sqlite')
-    }).pipe(Effect.provide(NodeServices.layer)),
-    filename => node({ filename }),
-  ),
-)
+const database = temporaryDatabase('runs.sqlite')
 
 const OkOutput = Schema.Struct({ done: Schema.Boolean })
 

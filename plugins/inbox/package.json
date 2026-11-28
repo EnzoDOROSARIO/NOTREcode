@@ -24,6 +24,9 @@
     "@maocode/threads": "workspace:*",
     "effect": "catalog:"
   },
+  "devDependencies": {
+    "@maocode/kernel-test": "workspace:*"
+  },
   "maocode": {
     "id": "inbox",
     "cli": [

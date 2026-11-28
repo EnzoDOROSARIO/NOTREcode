@@ -1,21 +1,15 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { definePlugin, type Invocation, Kernel, type KernelShape, withInvocation } from '@maocode/kernel'
+import { temporaryDatabase } from '@maocode/kernel-test/database'
 import { runKind, runsStart } from '@maocode/runs'
-import { node } from '@maocode/storage-sqlite/node'
 import { type Message, messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { fsRead, fsWrite } from '@maocode/tools-core/contracts'
 import { ShellJobs, Workspace } from '@maocode/tools-core'
 import { Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
-const temporaryFile = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
-  return path.join(yield* fs.makeTempDirectoryScoped(), 'checkpoints.db')
-}).pipe(Effect.provide(NodeServices.layer))
-
 /** A fresh SQLite file per test. */
-const database = Layer.unwrap(Effect.map(temporaryFile, filename => node({ filename })))
+const database = temporaryDatabase('checkpoints.db')
 
 /** Services for a test whose installation root is a real temp directory. */
 export const servicesAt = (root: string) => Layer.mergeAll(NodeServices.layer, database, Workspace.layer(root), ShellJobs.layer)

@@ -1,17 +1,10 @@
-import * as NodeServices from '@effect/platform-node/NodeServices'
 import { type Invocation, type KernelShape, withInvocation } from '@maocode/kernel'
-import { node } from '@maocode/storage-sqlite/node'
-import { Effect, FileSystem, Layer, Path } from 'effect'
+import { temporaryDatabase } from '@maocode/kernel-test/database'
+import { Effect } from 'effect'
 import { type NoteScope, memoryNote } from '../src/contracts.ts'
 
-const temporaryFile = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
-  return path.join(yield* fs.makeTempDirectoryScoped(), 'memory.db')
-}).pipe(Effect.provide(NodeServices.layer))
-
 /** A fresh SQLite file per test. */
-export const database = Layer.unwrap(Effect.map(temporaryFile, filename => node({ filename })))
+export const database = temporaryDatabase('memory.db')
 
 export const alice = (project: string, thread?: string): Invocation => ({
   participant: { id: 'alice', kind: 'human' },

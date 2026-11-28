@@ -1,8 +1,7 @@
-import * as NodeServices from '@effect/platform-node/NodeServices'
 import { draftsGet, draftsPlugin, draftsUpdate } from '@maocode/drafts'
 import { type Invocation, type KernelShape, withInvocation } from '@maocode/kernel'
-import { node } from '@maocode/storage-sqlite/node'
-import { Effect, FileSystem, Layer, Path, Result } from 'effect'
+import { temporaryDatabase } from '@maocode/kernel-test/database'
+import { Effect, Result } from 'effect'
 import { Base64 } from 'effect/encoding'
 import * as Y from 'yjs'
 import {
@@ -25,13 +24,7 @@ import {
 } from '../src/index.ts'
 
 /** A fresh SQLite file per test, scoped to the test that created it. */
-const temporaryDatabaseFile = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
-  return path.join(yield* fs.makeTempDirectoryScoped(), 'spaces.db')
-}).pipe(Effect.provide(NodeServices.layer))
-
-export const database = Layer.unwrap(Effect.map(temporaryDatabaseFile, (filename: string) => node({ filename })))
+export const database = temporaryDatabase('spaces.db')
 
 /** The plugins a page body needs: drafts owns the document, spaces owns the tree and the history. */
 export const plugins = (options: Parameters<typeof makeSpacesPlugin>[0] = {}) => [draftsPlugin, makeSpacesPlugin(options)]

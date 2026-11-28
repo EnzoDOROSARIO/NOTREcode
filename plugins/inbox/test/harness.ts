@@ -1,19 +1,12 @@
-import * as NodeServices from '@effect/platform-node/NodeServices'
 import { CurrentInvocation, definePlugin, type Invocation, type KernelShape, withInvocation } from '@maocode/kernel'
+import { temporaryDatabase } from '@maocode/kernel-test/database'
 import { awaitApproval, runKind, runsApprove, runsStart } from '@maocode/runs'
-import { node } from '@maocode/storage-sqlite/node'
 import { type MessagePart, messagesSend, type MessagesEvent, messagesWatch, type ParticipantRef, threadsCreate } from '@maocode/threads/contracts'
-import { Effect, FileSystem, Layer, Path, Queue, Schema, Stream } from 'effect'
+import { Effect, Queue, Schema, Stream } from 'effect'
 import { type AttentionKind, type InboxEvent, inboxCounts, inboxList, inboxWatch, notificationsSend } from '../src/contracts.ts'
 
-const temporaryFile = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
-  return path.join(yield* fs.makeTempDirectoryScoped(), 'inbox.db')
-}).pipe(Effect.provide(NodeServices.layer))
-
 /** A fresh SQLite file per test. */
-export const database = Layer.unwrap(Effect.map(temporaryFile, filename => node({ filename })))
+export const database = temporaryDatabase('inbox.db')
 
 export const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'corr-alice' }
 export const bob: Invocation = { participant: { id: 'bob', kind: 'human' }, scope: {}, correlationId: 'corr-bob' }

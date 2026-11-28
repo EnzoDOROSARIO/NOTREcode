@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { type Invocation, makeKernel } from '@maocode/kernel'
-import { node } from '@maocode/storage-sqlite/node'
+import { temporaryDatabase } from '@maocode/kernel-test/database'
 import { threadsPlugin } from '@maocode/threads'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
 import { Effect, FileSystem, Layer, Path } from 'effect'
@@ -8,14 +8,8 @@ import { workspaceJjPlugin } from '../src/index.ts'
 import { makeGit } from '../src/git.ts'
 import { makeJj } from '../src/jj.ts'
 
-const temporaryFile = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
-  return path.join(yield* fs.makeTempDirectoryScoped(), 'workspaces.db')
-}).pipe(Effect.provide(NodeServices.layer))
-
 /** A fresh SQLite file per test. */
-const database = Layer.unwrap(Effect.map(temporaryFile, filename => node({ filename })))
+const database = temporaryDatabase('workspaces.db')
 
 /** JJ has no identity on a fresh machine: the child processes get one explicitly instead of touching the user's config. */
 const jjEnvironment = { JJ_USER: 'Maocode Test', JJ_EMAIL: 'test@maocode.local' }

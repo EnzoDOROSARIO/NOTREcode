@@ -13,7 +13,7 @@ import { Deferred, Effect, Fiber, FileSystem, Layer, Option, Path, Schema, type 
 import { SqlClient } from 'effect/sql'
 import { inboxPlugin } from '@maocode/inbox'
 import { inboxList } from '@maocode/inbox/contracts'
-import { node } from '@maocode/storage-sqlite/node'
+import { temporaryDatabase } from '@maocode/kernel-test/database'
 import { threadsCreate } from '@maocode/threads/contracts'
 import { questionOperations, questionsAnswer, questionsAsk, questionsGet, questionsList, type QuestionsOptions } from '../src/question-contracts.ts'
 import { questionContributions } from '../src/questions.ts'
@@ -30,13 +30,7 @@ const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: 
 const claude: Invocation = { participant: { id: 'claude', kind: 'agent' }, scope: {}, correlationId: 'corr-claude' }
 
 /** A fresh SQLite file per test. */
-const database = Layer.unwrap(
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    return node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'questions.db') })
-  }).pipe(Effect.provide(NodeServices.layer)),
-)
+const database = temporaryDatabase('questions.db')
 
 const createThread = (kernel: KernelShape) => kernel.invoke(threadsCreate, { title: 'Pick a database' }).pipe(withInvocation(alice))
 

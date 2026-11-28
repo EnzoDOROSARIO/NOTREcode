@@ -30,6 +30,7 @@
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@foldkit/vite-plugin": "catalog:",
+    "@maocode/kernel-test": "workspace:*",
     "@playwright/test": "catalog:",
     "vite": "catalog:",
     "yumcss": "catalog:"

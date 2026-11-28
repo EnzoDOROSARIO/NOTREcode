@@ -9,9 +9,11 @@
     "./contracts": "./src/contracts.ts"
   },
   "dependencies": {
-    "@effect/platform-node": "catalog:",
     "@maocode/kernel": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
     "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@maocode/kernel-test": "workspace:*"
   }
 }
