@@ -304,11 +304,22 @@ const inspect = Effect.gen(function* () {
   const where = yield* locate
   const cached = yield* read(where.file)
   const key = yield* signature(where)
-  return { file: where.file, fresh: Option.isSome(cached) && cached.value.key === key, operations: yield* cachedOperations(cached) }
+  return {
+    file: where.file,
+    fresh: Option.isSome(cached) && cached.value.key === key,
+    fromSnapshot: Option.isNone(cached),
+    operations: yield* cachedOperations(cached),
+  }
 })
 
 export interface ManifestInspection {
   readonly fresh: boolean
+  /**
+   * The list came from the built-in snapshot, not from this project's own manifest: it says what a default installation
+   * exposes, so it may name a command this project lacks and lack one this project's config enables. Readers that list
+   * commands use it; a reader that decides whether a typed word is a command must not (`./load.ts`, `cli.ts`).
+   */
+  readonly fromSnapshot: boolean
   readonly operations: ReadonlyArray<ExposedOperation>
 }
 

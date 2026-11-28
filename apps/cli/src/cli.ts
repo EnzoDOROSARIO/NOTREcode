@@ -4,7 +4,7 @@ import { commandEntry, commandGroups, describeCommand, visibleCommands } from '.
 import { contributedRoots } from './contributed-index.ts'
 import { contributedTree } from './contributed.ts'
 import { type Generated, generatedCommands } from './exposed/commands.ts'
-import { generatedFor, leadingSettings } from './exposed/load.ts'
+import { generatedFor, leadingSettings, needsCurrent } from './exposed/load.ts'
 import { isKnownCommand, mistypedCommand } from './obvious-command.ts'
 import { cliErrors, type CliFailure, type ErrorCode, errorCodes } from './errors.ts'
 import { remoteFlags, targetOf } from './remote-flags.ts'
@@ -2611,7 +2611,9 @@ const cachedGenerated = Effect.gen(function* () {
   const { exposedManifest } = yield* Effect.promise(() => import('./exposed/manifest.ts'))
   const { exposedPlan } = yield* Effect.promise(() => import('./exposed/plan.ts'))
   const manifest = yield* exposedManifest.inspect
-  return { paths: exposedPlan.paths(manifest.operations), current: manifest.fresh, manifest }
+  // The built-in snapshot lists a default installation's commands, so it lacks the group a project's config enables
+  // (`dsh`, from `dsh-compat`). Only this project's own manifest may condemn a word: a snapshot-sourced list judges none.
+  return { paths: manifest.fromSnapshot ? [] : exposedPlan.paths(manifest.operations), current: manifest.fresh, manifest }
 }).pipe(Effect.orElseSucceed(() => ({ paths: [], current: false, manifest: undefined })))
 
 /**
@@ -2659,7 +2661,12 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
     const cached = yield* refuseMistypedCommand({ args, generated: cachedGenerated })
     const generated = yield* generatedFor.args(args, cached?.manifest)
     // The cache was cold or stale above; the boot (when it happened) built the current table, so judge the words again.
-    yield* refuseMistypedCommand({ args, generated: Effect.succeed({ paths: generatedPathsOf(generated), current: true }) })
+    // An argv that booted nothing (`--help`) still reads the built-in snapshot, which is no project's own table.
+    const fromSnapshot = cached?.manifest?.fromSnapshot === true && !needsCurrent(args)
+    yield* refuseMistypedCommand({
+      args,
+      generated: Effect.succeed({ paths: fromSnapshot ? [] : generatedPathsOf(generated), current: true }),
+    })
     const only = rootWord(args, generated)
     if (args[0] === '__complete') {
       const words = args[1] === '--' ? args.slice(2) : args.slice(1)

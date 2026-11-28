@@ -68,4 +68,24 @@ describe('mao dsh policies', () => {
       }),
     60_000,
   )
+
+  // `mao --help` lists the built-in snapshot when a project has no manifest of its own; that snapshot holds what a
+  // default installation exposes, so it cannot know a group this project's config enables. Judging words against it
+  // refused `mao dsh …` as "unknown command" (the closest snapshot root was `ps`). The snapshot lists; it never condemns.
+  live('never refuses a command this project enables because the built-in snapshot lacks it', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const dirs = yield* scratch
+      yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ plugins: { builtin: { 'dsh-compat': { enabled: true } } } }))
+      const mao = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+      // A word no table holds is still refused before any boot, naming the command that was meant.
+      const typo = yield* mao(['thrads', '--help'])
+      assert.isFalse(typo.success)
+      assert.include(typo.failure?.hint ?? '', 'Did you mean mao threads?')
+      // A word this project enables is not a typo, even while this project has no manifest yet.
+      const enabled = yield* mao(['dsh', '--help'])
+      assert.isTrue(enabled.success, `${enabled.failure?.message ?? ''} ${enabled.failure?.hint ?? ''}`)
+    }),
+  )
 })
