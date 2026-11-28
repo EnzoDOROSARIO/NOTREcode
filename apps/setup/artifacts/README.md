@@ -15,5 +15,9 @@ sideways at either width.
 `08-finished` is the page after the session ends: the bridge stops, so the tab says so instead of pretending to be
 connected.
 
+The flow itself is also walked by `docs/test/setup-web.system.test.ts`: it builds this app when the checkout has no
+`dist`, starts `mao setup --web` with no `--page` (so the default that prefers it is what it proves), and drives welcome →
+built-ins → key → review → done in Chromium at 1280 and at 390, without the screenshots.
+
 These are viewport captures, not full pages: the picker lists 79 built-ins, and a full-page shot of it would be tens of
 thousands of pixels tall and unreadable. The filter screenshot is what a reader uses there.

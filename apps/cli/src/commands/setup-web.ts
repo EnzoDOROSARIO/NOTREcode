@@ -14,9 +14,10 @@ import { makeSetupBridge, type SetupBridge, type SetupRefusal } from './setup-br
 
 /**
  * `mao setup --web`: the local setup app (`apps/setup/dist`, embedded in a release binary) served on 127.0.0.1, with the
- * docs profile builder (`docs/site/dist/builder/`) as the fallback while a checkout has no setup app. Only this server
- * answers `/api/setup/*`, through the kernel (`config.import`, `profiles.import`, `profiles.use`), so the page changes
- * exactly what the CLI and agents would.
+ * docs profile builder (`docs/site/dist/builder/`) as the fallback while a checkout has no setup app. `--page` picks one
+ * of the two explicitly, and the choice is a refusal with a build command when the page it names is not built; only the
+ * default is lenient. Only this server answers `/api/setup/*`, through the kernel (`config.import`, `profiles.import`,
+ * `profiles.use`), so the page changes exactly what the CLI and agents would.
  *
  * The URL it prints carries its one-use bootstrap token in the fragment, which the browser never sends in a request: the
  * page trades it for an `HttpOnly; SameSite=Strict` session cookie plus a CSRF token (`./setup-bridge.ts`), and the
@@ -194,8 +195,11 @@ const openBrowser = Effect.fn('setup web browser open')(function* (url: string) 
   return Option.isSome(code) && code.value === 0
 })
 
+/** The page `mao setup --web` serves: the setup app, or the docs profile builder. */
+export type SetupPage = 'builder' | 'app'
+
 /** Serve the setup page with its API until it finishes, expires or is interrupted (Ctrl+C). */
-export const setupWeb = (options: { readonly port: number }) =>
+export const setupWeb = (options: { readonly port: number; readonly page: SetupPage | undefined }) =>
   withCliRuntime(({ kernel }) =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -204,9 +208,24 @@ export const setupWeb = (options: { readonly port: number }) =>
         const out = yield* Output
         const site = path.resolve(yield* path.fromFileUrl(new URL('../../../../docs/site/dist', import.meta.url)))
         const built = yield* fs.exists(path.join(site, 'builder', 'index.html'))
-        const setupApp = yield* loadSetupAssets({
-          directory: path.resolve(yield* path.fromFileUrl(new URL('../../../setup/dist', import.meta.url))),
-        }).pipe(Effect.mapError(error => cliErrors.failure(error.message, error.hint)))
+        const app = Option.getOrUndefined(
+          yield* loadSetupAssets({
+            directory: path.resolve(yield* path.fromFileUrl(new URL('../../../setup/dist', import.meta.url))),
+          }).pipe(Effect.mapError(error => cliErrors.failure(error.message, error.hint))),
+        )
+        // The default stays the setup app when a checkout or a binary has one; naming a page is a promise this command keeps
+        // or refuses, so a walk that asks for the builder never gets the setup app instead.
+        const page: SetupPage = options.page ?? (app === undefined ? 'builder' : 'app')
+        if (page === 'app' && app === undefined)
+          return yield* cliErrors.failure(
+            'the setup app is not built',
+            'Run `node apps/setup/src/build.ts` in the maocode checkout, then `mao setup --web --page app` again; `--page builder` serves the docs profile builder instead.',
+          )
+        if (page === 'builder' && !built)
+          return yield* cliErrors.failure(
+            'the docs profile builder is not built',
+            'Run `node --run docs:build` in the maocode checkout, then `mao setup --web --page builder` again; without the flag, the setup app is served when apps/setup/dist exists.',
+          )
         const plans = new Map<string, Plan>()
         const finish = yield* Deferred.make<void>()
         const server = yield* makeNodeHttpServer({ port: options.port, host: '127.0.0.1' })
@@ -226,13 +245,12 @@ export const setupWeb = (options: { readonly port: number }) =>
             if (request.method !== 'GET') return refused(405, 'only GET', 'The setup page is static; its API lives under /api/setup/.')
             const file = servedFile(request.url)
             if (file === undefined) return refused(400, 'bad path', 'Open the URL mao setup --web printed.')
-            if (Option.isSome(setupApp)) {
-              const bytes = setupApp.value.files.get(file)
+            if (page === 'app' && app !== undefined) {
+              const bytes = app.files.get(file)
               if (bytes === undefined) return refused(404, `not found: ${file}`, 'Follow the links on the setup page.')
               return answer(HttpServerResponse.uint8Array(bytes, { contentType: servedContentType(file) }))
             }
             if (pathname === '/' || pathname === '') return answer(HttpServerResponse.redirect('/builder/', { status: 302 }))
-            if (!built) return refused(404, 'the docs site is not built', 'Run `pnpm run docs:build` in the maocode checkout, then `mao setup --web` again.')
             const bytes = yield* Effect.option(fs.readFile(path.join(site, file.substring(1))))
             if (Option.isNone(bytes)) return refused(404, `not found: ${file}`, 'Follow the links on the setup page.')
             return answer(HttpServerResponse.uint8Array(bytes.value, { contentType: servedContentType(file) }))
@@ -247,7 +265,6 @@ export const setupWeb = (options: { readonly port: number }) =>
         )
         const url = `${address}/#${bridge.bootstrap()}`
         yield* out.line(`setup: ${url}`)
-        if (!built && Option.isNone(setupApp)) yield* out.status('the docs site is not built yet: run `pnpm run docs:build`, then reload the page')
         if (yield* openBrowser(address)) yield* out.status('opened it in your browser (MAOCODE_OPEN=0 skips that); Ctrl+C stops the server')
         else yield* out.status('open the URL above in a browser; Ctrl+C stops the server')
         const remaining = Math.max(0, bridge.expiresAt - Date.now())

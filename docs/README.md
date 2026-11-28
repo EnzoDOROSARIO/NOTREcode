@@ -54,9 +54,11 @@ empty environment) and read files.
 3. **`mao setup --web`** serves the same page on `127.0.0.1` with a one-time bootstrap token and adds an apply flow:
    Check (the installation answers; start from what it already sets) → Preset → Review (the server previews the result
    against the current config through `config.import` or `profiles.import`) → Apply → Done. Apply refuses a plan when
-   the config changed since its review, and a plan applies once. The fragment's token is traded once for an `HttpOnly`
-   session cookie plus a CSRF token; the API checks the Host (loopback only), the Origin, the session and the CSRF
-   token, and answers 401 with no session where it answers 403 for a session used wrongly; see
+   the config changed since its review, and a plan applies once. A checkout that built the setup app (`apps/setup/dist`)
+   serves that page instead, and `--page builder|app` says which page to serve: naming one is a promise, refused with its
+   build command when it is missing, and only the default prefers the setup app. The fragment's token is traded once for
+   an `HttpOnly` session cookie plus a CSRF token; the API checks the Host (loopback only), the Origin, the session and
+   the CSRF token, and answers 401 with no session where it answers 403 for a session used wrongly; see
    [apps/cli/artifacts/setup-web.txt](../apps/cli/artifacts/setup-web.txt).
 
 ## Design decisions
@@ -111,8 +113,9 @@ empty environment) and read files.
    `mao profiles import`.
 7. `setup-web.system.test.ts`: `mao setup --web` answers 401 to a call with no session and 403 to a session with another
    Origin or another CSRF token, previews without writing, applies once, refuses a drifted plan with 409 and writes
-   nothing, saves and uses a profile; then Chromium walks Check → Preset → Review → Apply → Done on both viewports and
-   the installation config holds the choice.
+   nothing, saves and uses a profile; then Chromium walks Check → Preset → Review → Apply → Done on both viewports of
+   the docs builder (`--page builder`, built first, whether or not the checkout also has a setup app), and walks the
+   setup app (`apps/setup`, built first) from its welcome step to done, whose `/` is the setup app by default.
 8. `apps/cli/test/setup-web.test.ts`: the request guard (Host, Origin, POST without Origin, session and CSRF token).
 9. `guide/hello-plugin/test/hello.test.ts`, `hello-plugin.system.test.ts`, `hello-panel.test.ts`: the executable guide.
 10. `command-mentions.test.ts`, and the `docs:check` gate it feeds: every `mao …` an Overview, Start, Guides or catalog
@@ -134,7 +137,7 @@ Screenshots (`MAOCODE_SCREENSHOTS=1`): [artifacts/](artifacts/) `{desktop,phone}
 1. No short GIF/webm clips yet: the catalog shows the existing screenshots and recordings. Playwright can record video
    of the browser tests (`recordVideo`); converting to small GIFs needs ffmpeg, which is not wired.
 2. Deploy, per-branch previews and versioned docs stay `CANDIDATE` ([plans/19-docs-site.md](../plans/19-docs-site.md)).
-3. `mao setup --web` serves `docs/site/dist` from the checkout: an installed `mao` without the checkout has no page to
-   serve until the site ships with the CLI (it answers with the `docs:build` hint).
+3. `mao setup --web --page builder` serves `docs/site/dist` from the checkout: an installed `mao` without the checkout
+   has no page to serve until the site ships with the CLI (the command answers with the `docs:build` hint).
 4. Feature-level descriptions (where it lives, how to try it, one screenshot per feature, as dshfiles' `features.json`
    does) are VISION 2.12; the catalog has them per plugin only.

@@ -51,7 +51,8 @@ mao setup
 ```
 
 `mao setup --yes` runs the same steps unattended, adopting the logins it finds and setting the default agent;
-`mao setup --web` serves the profile builder in a browser. `mao doctor` reports what is configured afterwards, and
+`mao setup --web` serves the setup page in a browser (the setup app, or the docs profile builder when this checkout has
+none; `--page builder|app` says which). `mao doctor` reports what is configured afterwards, and
 `mao accounts list` shows the accounts a turn can run on.
 
 ## 3. Ask a question

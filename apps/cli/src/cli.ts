@@ -925,7 +925,10 @@ const setup = Command.make(
     unskip: Flag.String('unskip').pipe(Flag.atLeast(0), Flag.withDescription('Offer a skipped step again (`<plugin>/<id>`, repeatable).')),
     web: Flag.Boolean('web').pipe(
       Flag.withDefault(false),
-      Flag.withDescription('Serve the profile builder on 127.0.0.1 with a one-time token: pick plugins and settings, review the diff, apply.'),
+      Flag.withDescription('Serve the setup page on 127.0.0.1 with a one-time token: check, pick plugins and settings, review the diff, apply.'),
+    ),
+    page: Flag.optional(Flag.Literals('page', ['builder', 'app'] as const)).pipe(
+      Flag.withDescription('With --web: builder serves the docs profile builder, app the setup app; without it the setup app is served when it is built.'),
     ),
     port: Flag.Int('port').pipe(Flag.withDefault(0), Flag.withDescription('With --web: the port to bind (0 picks a free one).')),
   },
@@ -933,7 +936,7 @@ const setup = Command.make(
     config.web
       ? run(
           () => import('./commands/setup-web.ts'),
-          module => module.setupWeb({ port: config.port }),
+          module => module.setupWeb({ port: config.port, page: Option.getOrUndefined(config.page) }),
         )
       : run(
           () => import('./commands/setup.ts'),

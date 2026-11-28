@@ -7,11 +7,10 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 const repo = `${import.meta.dirname}/../..`
 /**
- * The page `mao setup --web` answers with: the setup app when this checkout built `apps/setup/dist`, the docs builder
- * while it has none (`apps/cli/src/commands/setup-web.ts`). The walk below drives the builder's markup, so a built setup
- * app leaves it one shell answer to check instead of a page to walk.
+ * `mao setup --web` serves two pages and `--page` picks one: the docs profile builder (`docs/site/dist/builder/`) or the
+ * setup app (`apps/setup/dist`, the default when this checkout built one). Each walk below names its page, so a build
+ * sitting in the checkout never replaces the page a test asked for.
  */
-const servesSetupApp = (fs: FileSystem.FileSystem, path: Path.Path) => fs.exists(path.join(repo, 'apps', 'setup', 'dist', 'index.html'))
 const screenshots = globalThis.process?.env['MAOCODE_SCREENSHOTS'] === '1'
 const artifacts = `${import.meta.dirname}/../artifacts`
 const shoot = (page: Page, name: string) =>
@@ -32,35 +31,83 @@ const node = (args: ReadonlyArray<string>) =>
     }),
   )
 
-/** `mao setup --web --port 0` on a fresh installation, killed with the scope: the printed URL and the home it writes. */
-const setupWeb = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem
-  const host = yield* Host
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-  const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-setup-web-' })
-  const child = yield* spawner.spawn(
-    ChildProcess.make(host.execPath, [`${repo}/apps/cli/src/main.ts`, 'setup', '--web', '--port', '0'], {
-      cwd: home,
-      stdin: 'ignore',
-      env: { MAOCODE_HOME: home, HOME: home, NO_COLOR: '1', MAOCODE_OPEN: '0' },
-      extendEnv: false,
-    }),
+/** The page to ask for. A walk names its page; `undefined` asks for the default (`apps/setup/dist` when it was built). */
+type SetupPage = 'builder' | 'app'
+
+/** When a file was last written, or 0 when it does not exist. */
+const modifiedAt = (file: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    return yield* fs.stat(file).pipe(
+      Effect.map(info => Option.getOrUndefined(info.mtime)?.getTime() ?? 0),
+      Effect.orElseSucceed(() => 0),
+    )
+  })
+
+/**
+ * The docs site the builder page lives in, built when the page is missing or older than the builder's sources; the
+ * catalog projection it generates is what the setup app copies in, so this also gives the setup app its entries.
+ */
+const ensureDocsBuilt = Effect.gen(function* () {
+  const path = yield* Path.Path
+  const [builtAt, editedAt, projectionAt] = yield* Effect.all(
+    [
+      modifiedAt(path.join(repo, 'docs', 'site', 'dist', 'builder', 'index.html')),
+      modifiedAt(path.join(repo, 'docs', 'src', 'builder-view.ts')),
+      modifiedAt(path.join(repo, 'docs', 'site', 'src', 'generated', 'catalog-projection.json')),
+    ],
+    { concurrency: 3 },
   )
-  yield* Effect.addFinalizer(() => Effect.ignore(child.kill({ killSignal: 'SIGTERM' })))
-  const url = yield* Deferred.make<string>()
-  yield* Effect.forkScoped(
-    Stream.runForEach(Stream.splitLines(Stream.decodeText(child.stdout)), line => {
-      const found = /^setup: (http:\/\/\S+)/u.exec(line)?.[1]
-      return found === undefined ? Effect.void : Deferred.succeed(url, found)
-    }),
-  )
-  const printed = yield* Effect.raceFirst(
-    Deferred.await(url),
-    Effect.flatMap(child.exitCode, code => Effect.die(new Error(`mao setup --web exited ${code}`))),
-  )
-  const parsed = new URL(printed)
-  return { url: printed, base: parsed.origin, bootstrap: parsed.hash.replace(/^#/u, ''), home }
+  if (builtAt === 0 || projectionAt === 0 || editedAt > builtAt) yield* node([`${repo}/docs/src/main.ts`, 'build'])
 })
+
+/** `apps/setup/dist`, built when it is missing or older than the app's sources and the catalog it copies in. */
+const ensureSetupAppBuilt = Effect.gen(function* () {
+  const path = yield* Path.Path
+  const directory = path.join(repo, 'apps', 'setup')
+  const builtAt = yield* modifiedAt(path.join(directory, 'dist', 'index.html'))
+  const catalogAt = yield* modifiedAt(path.join(directory, 'dist', 'catalog.json'))
+  const sources = yield* Effect.all(
+    ['index.html', 'src/main.ts', 'src/wizard.ts', 'src/paint.ts', 'src/bridge-client.ts', 'src/vite-config.ts', 'src/build.ts'].map(source =>
+      modifiedAt(path.join(directory, source)),
+    ),
+    { concurrency: 7 },
+  )
+  const projectionAt = yield* modifiedAt(path.join(repo, 'docs', 'site', 'src', 'generated', 'catalog-projection.json'))
+  const stale = builtAt === 0 || catalogAt === 0 || catalogAt < projectionAt || sources.some(source => source > builtAt)
+  if (stale) yield* node([`${directory}/src/build.ts`])
+})
+
+/** `mao setup --web --port 0` on a fresh installation, killed with the scope: the printed URL and the home it writes. */
+const setupWeb = (page?: SetupPage) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const host = yield* Host
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-setup-web-' })
+    const child = yield* spawner.spawn(
+      ChildProcess.make(host.execPath, [`${repo}/apps/cli/src/main.ts`, 'setup', '--web', '--port', '0', ...(page === undefined ? [] : ['--page', page])], {
+        cwd: home,
+        stdin: 'ignore',
+        env: { MAOCODE_HOME: home, HOME: home, NO_COLOR: '1', MAOCODE_OPEN: '0' },
+        extendEnv: false,
+      }),
+    )
+    yield* Effect.addFinalizer(() => Effect.ignore(child.kill({ killSignal: 'SIGTERM' })))
+    const url = yield* Deferred.make<string>()
+    yield* Effect.forkScoped(
+      Stream.runForEach(Stream.splitLines(Stream.decodeText(child.stdout)), line => {
+        const found = /^setup: (http:\/\/\S+)/u.exec(line)?.[1]
+        return found === undefined ? Effect.void : Deferred.succeed(url, found)
+      }),
+    )
+    const printed = yield* Effect.raceFirst(
+      Deferred.await(url),
+      Effect.flatMap(child.exitCode, code => Effect.die(new Error(`mao setup --web exited ${code}`))),
+    )
+    const parsed = new URL(printed)
+    return { url: printed, base: parsed.origin, bootstrap: parsed.hash.replace(/^#/u, ''), home }
+  })
 
 /** Trades the printed fragment for the session cookie plus the CSRF token every later call needs. */
 const setupSession = (server: { readonly base: string; readonly bootstrap: string }) =>
@@ -122,7 +169,8 @@ describe('mao setup --web', () => {
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
-        const server = yield* setupWeb
+        // No `--page`: this test only calls the API, so it asks for neither page.
+        const server = yield* setupWeb()
         // 401 is the bridge saying "no session"; 403 is a session it has, used wrongly (another Origin, another CSRF).
         const noSession = yield* api({ ...server, route: 'state' })
         assert.strictEqual(noSession.status, 401)
@@ -183,34 +231,15 @@ describe('mao setup --web', () => {
     120_000,
   )
 
-  // Builds the site when its build is missing or older than the builder's sources, then one `mao setup --web` per
-  // viewport driven through Chromium.
+  // Builds the site when its build is missing or older than the builder's sources, then one `mao setup --web --page
+  // builder` per viewport driven through Chromium: the walk names the builder, so an `apps/setup/dist` sitting in the
+  // checkout cannot replace the page it drives.
   it.live(
-    'the page walks Check → Preset → Review → Apply → Done and the installation ends up with the choice',
+    'the builder page walks Check → Preset → Review → Apply → Done and the installation ends up with the choice',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
-        const path = yield* Path.Path
-        if (yield* servesSetupApp(fs, path)) {
-          const server = yield* setupWeb
-          const shell = yield* Effect.promise(() => fetch(`${server.base}/`))
-          assert.strictEqual(shell.status, 200, 'the setup app answers this checkout at /')
-          assert.include(yield* Effect.promise(() => shell.text()), '<div id="setup">')
-          return
-        }
-        const modifiedAt = (file: string) =>
-          fs.stat(file).pipe(
-            Effect.map(info => Option.getOrUndefined(info.mtime)?.getTime() ?? 0),
-            Effect.orElseSucceed(() => 0),
-          )
-        const [builtAt, editedAt] = yield* Effect.all(
-          [
-            modifiedAt(path.join(repo, 'docs', 'site', 'dist', 'builder', 'index.html')),
-            modifiedAt(path.join(repo, 'docs', 'src', 'builder-view.ts')),
-          ],
-          { concurrency: 2 },
-        )
-        if (builtAt === 0 || editedAt > builtAt) yield* node([`${repo}/docs/src/main.ts`, 'build'])
+        yield* ensureDocsBuilt
         const browser = yield* Effect.acquireRelease(
           Effect.promise(() => chromium.launch()),
           launched => Effect.promise(() => launched.close()),
@@ -219,7 +248,7 @@ describe('mao setup --web', () => {
           { name: 'desktop', viewport: { width: 1280, height: 860 }, plugin: 'backlog' },
           { name: 'phone', viewport: { width: 390, height: 844 }, plugin: 'prompt-stash' },
         ] as const) {
-          const server = yield* setupWeb
+          const server = yield* setupWeb('builder')
           const context = yield* Effect.promise(() => browser.newContext({ viewport: each.viewport }))
           const page = yield* Effect.promise(() => context.newPage())
           const errors: Array<string> = []
@@ -245,5 +274,63 @@ describe('mao setup --web', () => {
         }
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     300_000,
+  )
+
+  // The second page `mao setup --web` serves: `apps/setup`, built here when the checkout has no dist, driven through
+  // Chromium from the printed link with no `--page`, so the default that prefers it is what this walk proves.
+  it.live(
+    'the setup app walks welcome → built-ins → key → review → done and the installation ends up with the choice',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        // The app's picker reads the catalog the docs build projects, so the projection comes first.
+        yield* ensureDocsBuilt
+        yield* ensureSetupAppBuilt
+        const server = yield* setupWeb()
+        const shell = yield* Effect.promise(() => fetch(`${server.base}/`))
+        assert.strictEqual(shell.status, 200, 'a built setup app is the default page')
+        assert.include(yield* Effect.promise(() => shell.text()), '<div id="setup">')
+        const browser = yield* Effect.acquireRelease(
+          Effect.promise(() => chromium.launch()),
+          launched => Effect.promise(() => launched.close()),
+        )
+        const context = yield* Effect.acquireRelease(
+          Effect.promise(() => browser.newContext({ viewport: { width: 1280, height: 900 } })),
+          opened => Effect.promise(() => opened.close()),
+        )
+        const page = yield* Effect.promise(() => context.newPage())
+        const errors: Array<string> = []
+        page.on('pageerror', error => errors.push(error.message))
+        const overflow = () => Effect.promise(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
+        yield* Effect.promise(() => page.goto(server.url))
+        yield* Effect.promise(() => page.locator('button[data-action="start"]').waitFor())
+        assert.strictEqual(new URL(page.url()).hash, '', 'the token leaves the address bar')
+        assert.strictEqual(yield* overflow(), 0, 'the setup app never scrolls sideways')
+        yield* Effect.promise(() => page.locator('button[data-action="start"]').click())
+        yield* Effect.promise(() => page.locator('[data-step="plugins"][data-state="current"]').waitFor())
+        // The picker is the catalog: filtering keeps the switch it names and drops the ones it does not.
+        yield* Effect.promise(() => page.locator('[data-field="plugin-filter"]').fill('backlog'))
+        yield* Effect.promise(() => page.locator('div[data-plugin="backlog"]').waitFor())
+        assert.strictEqual(yield* Effect.promise(() => page.locator('div[data-plugin="advisor"]').count()), 0)
+        yield* Effect.promise(() => page.locator('button[data-action="toggle"][data-plugin="backlog"]').click())
+        assert.strictEqual(yield* Effect.promise(() => page.locator('button[data-action="toggle"][data-plugin="backlog"]').getAttribute('aria-pressed')), 'true')
+        yield* Effect.promise(() => page.locator('button[data-action="to-key"]').click())
+        yield* Effect.promise(() => page.locator('[data-step="key"][data-state="current"]').waitFor())
+        yield* Effect.promise(() => page.locator('button[data-action="skip-key"]').click())
+        yield* Effect.promise(() => page.locator('[data-step="review"][data-state="current"]').waitFor())
+        assert.include(yield* Effect.promise(() => page.locator('[aria-label="review the change"]').innerText()), 'mao config set backlog.enabled true')
+        yield* Effect.promise(() => page.locator('button[data-action="review"]').click())
+        yield* Effect.promise(() => page.locator('button[data-action="apply"]:enabled').waitFor())
+        assert.include(yield* Effect.promise(() => page.locator('[aria-label="review the change"]').innerText()), 'backlog.enabled')
+        yield* Effect.promise(() => page.setViewportSize({ width: 390, height: 844 }))
+        assert.strictEqual(yield* overflow(), 0, 'the setup app never scrolls sideways on a phone either')
+        yield* Effect.promise(() => page.locator('button[data-action="apply"]').click())
+        yield* Effect.promise(() => page.locator('[data-step="applied"][data-state="current"]').waitFor())
+        assert.include(yield* fs.readFileString(`${server.home}/config.json`), '"backlog"')
+        yield* Effect.promise(() => page.locator('button[data-action="finish"]').click())
+        yield* Effect.promise(() => page.waitForFunction(() => document.querySelector('#setup')?.textContent?.includes('setup finished') === true))
+        assert.deepStrictEqual(errors, [])
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    180_000,
   )
 })

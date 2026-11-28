@@ -541,7 +541,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   {
     path: 'setup',
     summary:
-      "Guided setup: trust, a model account, a first thread and each plugin's onboarding; --json (or a pipe) prints the steps; --web serves the profile builder to pick, review and apply plugins and settings.",
+      "Guided setup: trust, a model account, a first thread and each plugin's onboarding; --json (or a pipe) prints the steps; --web serves the setup page to pick, review and apply plugins and settings, and --page builder|app picks which of its two pages (the setup app when it is built, the docs profile builder otherwise).",
     target: ops('onboarding.status'),
     json: 'OnboardingReport {complete, steps: [{plugin, id, title, status, optional, hint, command, action}]}',
     remote: { localOnly: "writes this machine's home" },
