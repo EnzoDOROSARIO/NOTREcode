@@ -2,7 +2,7 @@ $ mao doctor
 ok      home      <home> is writable
 ok      database  <home>/data/maocode.sqlite opens and answers a query
 ok      config    every saved setting applies (<home> config decoded)
-ok      plugins   1 plugin version(s) tried, none failed; entry 1 serves
+ok      plugins   1 plugin version tried, none failed; the current set loads
 ok      trust     <project> is trusted
 warn    lkg       no last known good build under <home>/lkg
           → `mao lkg promote` stores this build as the last known good one; `mao lkg --help` lists the rest.
