@@ -51,7 +51,8 @@ An assistant recommendation is not a decision until the user accepts it. Do not 
 31. [VISION.md](../VISION.md) — every capability we want, one line each with its status, and the intent check against the original conversation.
 32. [31-deferred.md](31-deferred.md) — the index of every deferred, candidate and open item from the plans that had no versioned home (portals, spaces, team space, invites, secrets, runtimes, onboarding, obvious, lazy boot, ui parity, remote visibility, profiles, delta, and the assists, ACP, notifications, sharing, browser UI, features and queue holds).
 
-33. [Working plans](work/README.md) — versioned snapshots from 2026-11-26 and 2026-11-27, with landed chunks and open work.
+33. [32-plans-as-steps.md](32-plans-as-steps.md) — `DECIDED` 2026-11-28: a plan is steps with win conditions (checks, an event, a judge through `decide.ask`, or a rare human gate that must name its reason); `goals` stays its own plugin.
+34. [Working plans](work/README.md) — versioned snapshots from 2026-11-26 and 2026-11-27, with landed chunks and open work.
 
 ## Sources
 

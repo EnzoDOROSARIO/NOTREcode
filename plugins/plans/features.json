@@ -1,0 +1,108 @@
+{
+  "plugin": "plans",
+  "features": [
+    {
+      "id": "steps-with-conditions",
+      "title": "A plan is steps, and each step says what proves it done",
+      "summary": "plans.start takes a plan: an ordered list of steps, each an instruction (`do`) or declarative work (`run`) plus a condition — recorded checks, a judgement, a person or an event. The plan runs as one durable `plan.run`, so every step's round and its result are journaled. plans.get shows each step's condition and how far it got; plans.list names the run's state and current step.",
+      "surfaces": ["cli", "agent", "mcp"],
+      "operations": ["plans.start", "plans.get", "plans.list"],
+      "settings": ["plans.defaultStepRounds"],
+      "vision": ["8.7"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/plans/test/plans.test.ts",
+          "test": "runs a plan as one durable run: every step journaled, the plan complete once its steps are"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plans/test/plans.test.ts",
+          "test": "refuses a plan whose steps share a key"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plans/test/plans.test.ts",
+          "test": "plans.get names a plan id that is too short to look one up"
+        }
+      ]
+    },
+    {
+      "id": "a-gate-says-why",
+      "title": "A human gate is rare, and a plan that asks for one says why",
+      "summary": "An agent works and decides on its own; it waits for a person only for an action it must not take alone, and the step's `reason` names it: destructive, production, money, secrets or permissions, or requested-by-user when the user asked to review. A plan whose Approval step names no reason is refused with the list, before anything starts. The approvers are the plan's owner plus the participants the step names in `by`; the agent or run that did the step's work can never approve it, and neither can an agent at all.",
+      "surfaces": ["cli", "agent"],
+      "operations": ["plans.start", "plans.approve", "plans.reject"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/plans/test/plans.test.ts",
+          "test": "refuses an Approval step that names no reason, with the reasons it may name, and starts nothing"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plans/test/plans.test.ts",
+          "test": "accepts an Approval step that names its reason"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plans/test/plans.test.ts",
+          "test": "refuses an agent, a stranger and whoever did the work"
+        }
+      ]
+    },
+    {
+      "id": "promote-todos",
+      "title": "The scratch list becomes a commitment in one call",
+      "summary": "plans.start accepts `stepsFrom: 'todos'`: each open todo becomes one step with its own instruction and a judged condition, and a completed todo is left out because its work is done. A thread with no open todo is refused with the two ways forward: write the todos first, or pass the steps.",
+      "surfaces": ["cli", "agent"],
+      "operations": ["plans.start"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/plans/test/plans.test.ts",
+          "test": "promotes the thread’s open todos into one judged step each"
+        }
+      ]
+    },
+    {
+      "id": "stop-and-resume",
+      "title": "Pause, extend and cancel a plan that is not moving",
+      "summary": "plans.pause stops a plan at its next activity boundary and plans.resume continues it from its journal; only a person may resume, and the same holds for approving a gate. plans.extend adds rounds to the step parked at its cap, naming the justification, and plans.cancel settles the plan with the reason the caller gave.",
+      "surfaces": ["cli", "agent"],
+      "operations": ["plans.pause", "plans.resume", "plans.extend", "plans.cancel"],
+      "settings": ["plans.defaultStepRounds", "plans.stallRounds"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/plans/test/plans.test.ts",
+          "test": "plans.approve says the plan waits on no person, and resume is a person’s decision"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plans/test/plans.test.ts",
+          "test": "plans.cancel settles the plan and reads back from the run"
+        }
+      ]
+    },
+    {
+      "id": "what-a-device-may-start",
+      "title": "A device granted runs.start does not get the plan kind for free",
+      "summary": "The plan kind declares `startOperation: 'plans.start'`, so a caller that reached this installation over a server starts a plan only when its grant names that operation. The owner at the keyboard, who carries no grant, keeps every kind. Refused at admit: no run row is written and nothing spends.",
+      "surfaces": ["server", "agent"],
+      "operations": ["plans.start"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/plans/test/plans.test.ts",
+          "test": "declares plans.start as the operation a remote caller needs to start the plan kind"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plans/test/plans.test.ts",
+          "test": "refuses a caller granted runs.start but not plans.start, so a device cannot start the plan kind"
+        }
+      ]
+    }
+  ]
+}
