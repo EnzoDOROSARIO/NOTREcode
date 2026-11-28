@@ -213,8 +213,10 @@ export const plansList = defineOperation({
   kind: 'query',
   description: 'Plans, newest first; filter by thread. Each row names its run’s state and current step. Read-only.',
   input: Schema.Struct({
-    threadId: Schema.optionalKey(Schema.NonEmptyString),
-    limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))),
+    threadId: Schema.optionalKey(Schema.NonEmptyString).annotate({ description: 'Filter plans to this thread; omitted lists plans from all threads.' }),
+    limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))).annotate({
+      description: 'Maximum number of plans to return, from 1 to 100.',
+    }),
   }),
   output: Schema.Array(PlanSummary),
   error: PlansError,
@@ -243,7 +245,10 @@ export const plansCancel = defineOperation({
   id: 'plans.cancel',
   kind: 'mutation',
   description: 'Cancels a plan: a parked plan at once, a running one at its next activity boundary. Idempotent. Runs only when the user asked.',
-  input: Schema.Struct({ ...Target, reason: Schema.optionalKey(Schema.Trimmed.check(Schema.isMaxLength(500))) }),
+  input: Schema.Struct({
+    ...Target,
+    reason: Schema.optionalKey(Schema.Trimmed.check(Schema.isMaxLength(500))).annotate({ description: 'Why the plan is being cancelled.' }),
+  }),
   output: PlanSummary,
   error: PlansError,
 })
@@ -255,7 +260,7 @@ export const plansExtend = defineOperation({
     'Adds rounds to the step that is waiting at its round cap (`runs.signal` `plan.extend`): 1–32, never past 256. A person may extend any waiting step; an agent only the step it is working on, with a justification. Do not use it to re-poll work waiting on a person. Runs only when the user asked or the plan’s last round calls for it.',
   input: Schema.Struct({
     ...Target,
-    rounds: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 32 })),
+    rounds: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 32 })).annotate({ description: 'Number of additional rounds, from 1 to 32.' }),
     justification: Statement(2_000).annotate({ description: 'Progress so far, remaining work, and why more rounds are justified.' }),
   }),
   output: PlanSummary,
@@ -279,7 +284,10 @@ export const plansReject = defineOperation({
   approval: true,
   description:
     'Rejects the person a plan step waits for, with the reason the approver gives. The step parks (`ApprovalMode` return): the plan tells the agent what was rejected and waits, instead of failing and losing the work. Same approvers as plans.approve. Runs only when the user asked.',
-  input: Schema.Struct({ ...Target, reason: Schema.optionalKey(Schema.Trimmed.check(Schema.isMaxLength(2_000))) }),
+  input: Schema.Struct({
+    ...Target,
+    reason: Schema.optionalKey(Schema.Trimmed.check(Schema.isMaxLength(2_000))).annotate({ description: 'Why the approval was rejected.' }),
+  }),
   output: PlanSummary,
   error: PlansError,
 })

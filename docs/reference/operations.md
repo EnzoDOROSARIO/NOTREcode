@@ -4944,7 +4944,7 @@ Cancels a plan: a parked plan at once, a running one at its next activity bounda
 | ----- | ---- | ---- | -------- | ----------- |
 | `id` | `--id` | string |  | The full id, or any unique prefix of at least 8 characters that `mao plans list` prints. |
 | `threadId` | `--thread-id` | string |  | Defaults to the calling thread. |
-| `reason` | `--reason` | string |  |  |
+| `reason` | `--reason` | string |  | Why the plan is being cancelled. |
 
 Schemas: [input](schemas/plans.cancel.input.json) · [output](schemas/plans.cancel.output.json)
 
@@ -4958,7 +4958,7 @@ Adds rounds to the step that is waiting at its round cap (`runs.signal` `plan.ex
 | ----- | ---- | ---- | -------- | ----------- |
 | `id` | `--id` | string |  | The full id, or any unique prefix of at least 8 characters that `mao plans list` prints. |
 | `threadId` | `--thread-id` | string |  | Defaults to the calling thread. |
-| `rounds` | `--rounds` | integer | yes | (1–32) |
+| `rounds` | `--rounds` | integer | yes | Number of additional rounds, from 1 to 32. (1–32) |
 | `justification` | `--justification` | string | yes | Progress so far, remaining work, and why more rounds are justified. |
 
 Schemas: [input](schemas/plans.extend.input.json) · [output](schemas/plans.extend.output.json)
@@ -4984,8 +4984,8 @@ Plans, newest first; filter by thread. Each row names its run’s state and curr
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
-| `threadId` | `--thread-id` | string |  |  |
-| `limit` | `--limit` | integer |  | (1–100) |
+| `threadId` | `--thread-id` | string |  | Filter plans to this thread; omitted lists plans from all threads. |
+| `limit` | `--limit` | integer |  | Maximum number of plans to return, from 1 to 100. (1–100) |
 
 Schemas: [input](schemas/plans.list.input.json) · [output](schemas/plans.list.output.json)
 
@@ -5012,7 +5012,7 @@ Rejects the person a plan step waits for, with the reason the approver gives. Th
 | ----- | ---- | ---- | -------- | ----------- |
 | `id` | `--id` | string |  | The full id, or any unique prefix of at least 8 characters that `mao plans list` prints. |
 | `threadId` | `--thread-id` | string |  | Defaults to the calling thread. |
-| `reason` | `--reason` | string |  |  |
+| `reason` | `--reason` | string |  | Why the approval was rejected. |
 
 Schemas: [input](schemas/plans.reject.input.json) · [output](schemas/plans.reject.output.json)
 
@@ -9109,7 +9109,7 @@ Describes the workspace's current change with `message` (a git worktree is commi
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
 | `thread` | `--thread` | string | yes | The thread this workspace is isolated for. |
-| `message` | `--message` | string | yes |  |
+| `message` | `--message` | string | yes | Description for the snapshot revision. |
 | `trailers` | `--trailers` | json |  | Git-style trailers to append to the commit description, for example `[{ key: "Maocode-Thread", value: "mao://k/thread/t" }]`. Idempotent: a trailer already present is replaced, never duplicated. JSON value. |
 
 Schemas: [input](schemas/workspaces.snapshot.input.json) · [output](schemas/workspaces.snapshot.output.json)

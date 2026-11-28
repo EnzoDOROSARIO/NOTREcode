@@ -6,7 +6,7 @@ const mutates = 'Mutates the project repository: runs only when the user asked f
 
 const ThreadId = Schema.String.annotate({ description: 'The thread this workspace is isolated for.' })
 const RevisionName = Schema.Trimmed.check(Schema.isNonEmpty())
-const SnapshotMessage = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(2000))
+const SnapshotMessage = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(2000)).annotate({ description: 'Description for the snapshot revision.' })
 
 /**
  * Git-style trailers appended to the description a snapshot or an integrate writes. Opt-in: without the field the
