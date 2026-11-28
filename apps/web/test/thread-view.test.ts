@@ -126,6 +126,31 @@ describe('thread view author names', () => {
     const again = ThreadView.update(named.model, received({ _tag: 'Snapshot', thread: 't1', messages: [guest(2, 'guest:inv_abc:1')], cursor: 2 }), undefined)
     assert.deepStrictEqual(again.commands?.map(command => command.name) ?? [], [])
   })
+
+  it('an answer names the author it answers without taking another author’s name away', () => {
+    const model = threadViewInitial('t1', 'Fix login')
+    const said = (seq: number, id: string, kind: 'agent' | 'human'): ThreadMessage => ({
+      ...message(seq),
+      author: { id, kind, installation: null },
+    })
+    // Two authors on screen, so two answers are in flight; each may come back on its own.
+    const both = ThreadView.update(
+      model,
+      received({ _tag: 'Snapshot', thread: 't1', messages: [said(1, 'guest:inv_abc:1', 'human'), said(2, 'agent:default', 'agent')], cursor: 2 }),
+      undefined,
+    )
+    assert.deepStrictEqual(both.commands?.find(command => command.name === 'ResolveNames')?.args, { ids: ['guest:inv_abc:1', 'agent:default'] })
+    const guest = send(both.model, {
+      _tag: 'ReceivedNames',
+      profiles: [{ participant: 'guest:inv_abc:1', name: 'Bea', kind: 'human', initials: 'B', color: 'cobalt' }],
+    })
+    const agent = send(guest.model, {
+      _tag: 'ReceivedNames',
+      profiles: [{ participant: 'agent:default', name: 'Mao', kind: 'agent', initials: 'M', color: 'green' }],
+    })
+    assert.deepStrictEqual(Object.keys(agent.model.names).sort(), ['agent:default', 'guest:inv_abc:1'], 'each line keeps the name its author was given')
+    assert.strictEqual(agent.model.names['guest:inv_abc:1']?.name, 'Bea')
+  })
 })
 
 describe('thread view attachments', () => {

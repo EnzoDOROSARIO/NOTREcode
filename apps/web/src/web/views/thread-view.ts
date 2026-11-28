@@ -472,9 +472,13 @@ const update = (model: Model, message: Message) =>
     ReceivedNames: ({ profiles }) => ({
       model: {
         ...model,
-        names: Object.fromEntries(
-          profiles.map(profile => [profile.participant, { name: profile.name, kind: profile.kind, initials: profile.initials, color: profile.color }]),
-        ),
+        // Merged: one answer names the authors it asked for, and an answer for another author arrives on its own.
+        names: {
+          ...model.names,
+          ...Object.fromEntries(
+            profiles.map(profile => [profile.participant, { name: profile.name, kind: profile.kind, initials: profile.initials, color: profile.color }]),
+          ),
+        },
       },
     }),
     ReceivedAgentEvent: ({ event }) => ({ model: onAgentEvent(model, event) }),
