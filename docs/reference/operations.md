@@ -4,7 +4,7 @@
 
 Each one's full input and output JSON Schema: `mao ops describe <id>` (or the linked file in the built site).
 
-[accounts](#accounts) · [activity](#activity) · [advisor](#advisor) · [agent](#agent) · [agentPresets](#agentpresets) · [agents](#agents) · [approvals](#approvals) · [artifacts](#artifacts) · [assist](#assist) · [backlog](#backlog) · [budgets](#budgets) · [capabilities](#capabilities) · [checkpoints](#checkpoints) · [checks](#checks) · [code](#code) · [compositions](#compositions) · [compute](#compute) · [config](#config) · [context](#context) · [decide](#decide) · [decisions](#decisions) · [delegation](#delegation) · [devices](#devices) · [discovery](#discovery) · [docklayout](#docklayout) · [drafts](#drafts) · [drop](#drop) · [dsh](#dsh) · [envelopes](#envelopes) · [events](#events) · [fleet](#fleet) · [fs](#fs) · [goals](#goals) · [handoff](#handoff) · [harness](#harness) · [health](#health) · [hooks](#hooks) · [hosting](#hosting) · [identities](#identities) · [improve](#improve) · [inbox](#inbox) · [installation](#installation) · [instructions](#instructions) · [integrations](#integrations) · [invites](#invites) · [keepAwake](#keepawake) · [leftovers](#leftovers) · [mcp](#mcp) · [members](#members) · [memory](#memory) · [messages](#messages) · [models](#models) · [notifications](#notifications) · [notify](#notify) · [onboarding](#onboarding) · [operations](#operations) · [orgs](#orgs) · [packs](#packs) · [page](#page) · [pairing](#pairing) · [participants](#participants) · [plans](#plans) · [plugins](#plugins) · [policies](#policies) · [pools](#pools) · [portals](#portals) · [prSteward](#prsteward) · [presence](#presence) · [presets](#presets) · [processes](#processes) · [profiles](#profiles) · [prompts](#prompts) · [questions](#questions) · [references](#references) · [relay](#relay) · [resources](#resources) · [reviews](#reviews) · [revocations](#revocations) · [runs](#runs) · [runtime](#runtime) · [secrets](#secrets) · [server](#server) · [sessions](#sessions) · [shareLinks](#sharelinks) · [shell](#shell) · [skills](#skills) · [spaces](#spaces) · [tasks](#tasks) · [team](#team) · [tests](#tests) · [threads](#threads) · [todos](#todos) · [tools](#tools) · [traces](#traces) · [triggers](#triggers) · [trust](#trust) · [turns](#turns) · [ui](#ui) · [usage](#usage) · [wake](#wake) · [watchtower](#watchtower) · [web](#web) · [webmcp](#webmcp) · [workspace](#workspace) · [workspaces](#workspaces)
+[accounts](#accounts) · [activity](#activity) · [advisor](#advisor) · [agent](#agent) · [agentPresets](#agentpresets) · [agents](#agents) · [approvals](#approvals) · [artifacts](#artifacts) · [assist](#assist) · [backlog](#backlog) · [budgets](#budgets) · [capabilities](#capabilities) · [checkpoints](#checkpoints) · [checks](#checks) · [code](#code) · [compositions](#compositions) · [compute](#compute) · [config](#config) · [context](#context) · [decide](#decide) · [decisions](#decisions) · [delegation](#delegation) · [devices](#devices) · [discovery](#discovery) · [docklayout](#docklayout) · [drafts](#drafts) · [drop](#drop) · [dsh](#dsh) · [envelopes](#envelopes) · [events](#events) · [fleet](#fleet) · [fs](#fs) · [goals](#goals) · [handoff](#handoff) · [harness](#harness) · [health](#health) · [hooks](#hooks) · [hosting](#hosting) · [identities](#identities) · [improve](#improve) · [inbox](#inbox) · [installation](#installation) · [instructions](#instructions) · [integrations](#integrations) · [invites](#invites) · [keepAwake](#keepawake) · [leftovers](#leftovers) · [mcp](#mcp) · [members](#members) · [memory](#memory) · [messages](#messages) · [models](#models) · [notifications](#notifications) · [notify](#notify) · [onboarding](#onboarding) · [operations](#operations) · [orgs](#orgs) · [packs](#packs) · [page](#page) · [pairing](#pairing) · [participants](#participants) · [plans](#plans) · [plugins](#plugins) · [policies](#policies) · [pools](#pools) · [portals](#portals) · [prSteward](#prsteward) · [presence](#presence) · [presets](#presets) · [processes](#processes) · [profiles](#profiles) · [prompts](#prompts) · [questions](#questions) · [references](#references) · [relay](#relay) · [releases](#releases) · [resources](#resources) · [reviews](#reviews) · [revocations](#revocations) · [runs](#runs) · [runtime](#runtime) · [secrets](#secrets) · [server](#server) · [sessions](#sessions) · [shareLinks](#sharelinks) · [shell](#shell) · [skills](#skills) · [spaces](#spaces) · [tasks](#tasks) · [team](#team) · [tests](#tests) · [threads](#threads) · [todos](#todos) · [tools](#tools) · [traces](#traces) · [triggers](#triggers) · [trust](#trust) · [turns](#turns) · [ui](#ui) · [usage](#usage) · [wake](#wake) · [watchtower](#watchtower) · [web](#web) · [webmcp](#webmcp) · [workspace](#workspace) · [workspaces](#workspaces)
 
 ## accounts
 
@@ -6171,6 +6171,25 @@ query · exposed · `mao relay status`
 The relay this installation is reachable through: URL, rendezvous id, the installation did, whether this process holds the connection, open sessions and paired devices. Read-only.
 
 Schemas: [input](schemas/relay.status.input.json) · [output](schemas/relay.status.output.json)
+
+## releases
+
+### `releases.verify`
+
+query · exposed · `mao releases verify` · render: Text
+
+Verify a downloaded maocode release binary before anything runs it: its SHA-256 must match SHA256SUMS, AND a Sigstore build-provenance attestation must verify for the configured release repository, workflow and `cli-v*` tag (through `gh attestation verify`). Runs nothing from the artifact; anything missing fails closed with the command to run instead.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `artifact` | `--artifact` | string | yes | Path to the downloaded release binary. |
+| `sums` | `--sums` | string |  | Path to SHA256SUMS. Default: `SHA256SUMS` next to the artifact. |
+| `version` | `--version` | string |  | The release version the artifact claims (`0.0.1`), which names the tag `cli-v0.0.1`. Default: read from the `cli-v*` ref when given. |
+| `ref` | `--ref` | string |  | The exact source ref to verify, when it is not `refs/tags/cli-v<version>`. |
+| `repository` | `--repository` | string |  | Override `releases.trust.repository` for this check (`owner/name`). |
+| `workflow` | `--workflow` | string |  | Override `releases.trust.workflow` for this check. |
+
+Schemas: [input](schemas/releases.verify.input.json) · [output](schemas/releases.verify.output.json)
 
 ## resources
 

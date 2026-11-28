@@ -279,6 +279,9 @@ export const adminOperations: ReadonlyArray<string> = [
   // Planning and running an update in one call, which is what a notification's Update action and a panel's per-row
   // button ask for: the same executable write, so the same owner-only group, never a paired device's shortcut.
   'harness.updateNow',
+  // Verifying a downloaded release reads a file the caller names and runs `gh attestation verify`: owner only, like
+  // anything else that decides whether bytes may be executed here.
+  'releases.verify',
   // Settings › Accounts' writes: adding one creates a profile directory on this machine, and signing in prints the
   // provider's command. An interactive login stays local (`accounts.login` refuses it to a transport caller).
   'accounts.add',

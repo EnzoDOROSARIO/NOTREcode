@@ -5,6 +5,8 @@ import type { VersionRow } from './version-contract.ts'
 import { harnessAdapters, type HarnessInventory, type Provider } from './version-inventory.ts'
 import type { UpdatePlans } from './update-plans.ts'
 import { boundedText } from './version-registry.ts'
+import { fnv1a } from './fingerprint.ts'
+import { findOnPath as findExecutable } from './which.ts'
 import {
   type HarnessUpdateOutcome,
   type HarnessUpdatePlan,
@@ -13,13 +15,6 @@ import {
   type HarnessUpdateTarget,
   HarnessUpdateUnavailable,
 } from './version-update-contract.ts'
-
-/** FNV-1a, 64 bit: a stable fingerprint of an approved decision, never a signature. */
-const fnv1a = (text: string) => {
-  let hash = 0xcbf29ce484222325n
-  for (const byte of new TextEncoder().encode(text)) hash = ((hash ^ BigInt(byte)) * 0x100000001b3n) & 0xffff_ffff_ffff_ffffn
-  return hash.toString(16).padStart(16, '0')
-}
 
 const fingerprintOf = (target: Omit<HarnessUpdateTarget, 'fingerprint'>) =>
   fnv1a(
@@ -195,31 +190,8 @@ export const makeVersionUpdate = (deps: VersionUpdateDeps) => {
    */
   const remember = (plan: HarnessUpdatePlan, targetVersion: string | undefined) => deps.plans.keep({ plan, targetVersion: targetVersion ?? null })
 
-  const isExecutable = (candidate: string) =>
-    deps.fs.stat(candidate).pipe(
-      Effect.map(metadata => metadata.type === 'File' && (Number(metadata.mode) & 0o111) !== 0),
-      Effect.catchIf(
-        error => error.reason._tag === 'NotFound',
-        () => Effect.succeed(false),
-      ),
-      // A loop or a permission error on one PATH entry is not a manager: the next entry is still checked.
-      Effect.catchIf(PlatformError.isPlatformError, () => Effect.succeed(false)),
-    )
-
-  const findOnPath = Effect.fnUntraced(function* (command: string) {
-    const searchPath = Option.getOrElse(() => '')(yield* Effect.orElseSucceed(Config.option(Config.String('PATH')), () => Option.none<string>()))
-    const separator = deps.path.sep === '\\' ? ';' : ':'
-    const directories = [
-      ...new Set(
-        searchPath
-          .split(separator)
-          .filter(directory => directory.length > 0)
-          .map(directory => deps.path.resolve(directory)),
-      ),
-    ].slice(0, 256)
-    const candidates = directories.map(directory => deps.path.join(directory, command))
-    return yield* Effect.findFirst(candidates, isExecutable)
-  })
+  /** The first executable on this process's `PATH`: the installer a plan is allowed to run. */
+  const findOnPath = (command: string) => findExecutable(deps)(command)
 
   const plan = Effect.fn('harness update plan')(function* (input: {
     readonly providers?: ReadonlyArray<Provider> | undefined

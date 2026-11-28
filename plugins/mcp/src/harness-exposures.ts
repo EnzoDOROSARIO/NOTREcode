@@ -707,6 +707,20 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     },
   },
 
+  {
+    _tag: 'Tool',
+    operation: 'releases.verify',
+    render: {
+      _tag: 'Text',
+      lines: [
+        { status: '{trusted|yes:trusted}{trusted|no:not trusted}: digest {sums}, attestation {attestation}' },
+        { status: '{artifact}: SHA-256 {digest}[[ (SHA256SUMS: {expectedDigest})]]' },
+        { status: '{evidence}' },
+        { status: '{hint}' },
+      ],
+    },
+  },
+
   // Memory, prompts, instructions.
   { _tag: 'Tool', operation: 'memory.note' },
   {

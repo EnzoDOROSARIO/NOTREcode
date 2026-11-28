@@ -48,6 +48,8 @@ import { harnessVersions } from './version-contract.ts'
 import { makeVersionInventory } from './version-inventory.ts'
 import { harnessUpdate, harnessUpdateNow, harnessUpdatePlan } from './version-update-contract.ts'
 import { makeVersionUpdate } from './version-update.ts'
+import { makeReleaseTrust, releaseTrustSettings } from './release-trust.ts'
+import { releasesVerify } from './release-trust-contract.ts'
 
 import { AiAccountsOptions } from './options.ts'
 
@@ -90,6 +92,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
       harnessUpdatePlan,
       harnessUpdateNow,
       harnessUpdate,
+      releasesVerify,
     ],
     setup: Effect.gen(function* () {
       const decoded = yield* Schema.decodeUnknownEffect(AiAccountsOptions)(options)
@@ -97,6 +100,13 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'ai-accounts', migrations: [...migrations, ...updatePlanMigrations] })
       const store = makeStore(sql)
+      const releaseTrust = makeReleaseTrust({
+        fs: yield* FileSystem.FileSystem,
+        path: yield* Path.Path,
+        spawner: yield* ChildProcessSpawner.ChildProcessSpawner,
+        settings: releaseTrustSettings(decoded.releaseTrust),
+        timeoutMs: decoded.releaseTrustTimeoutMs ?? 30_000,
+      })
       const update = makeVersionUpdate({
         inventory,
         plans: makeUpdatePlans(sql),
@@ -186,6 +196,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         contribute(harnessUpdatePlan).impl({ name: 'local-installer', run: input => update.plan(input) }),
         contribute(harnessUpdateNow).impl({ name: 'local-installer', run: input => update.updateNow(input).pipe(Effect.tap(closeHarnessUpdateNotices)) }),
         contribute(harnessUpdate).impl({ name: 'local-installer', run: input => update.run(input).pipe(Effect.tap(closeHarnessUpdateNotices)) }),
+        contribute(releasesVerify).impl({ name: 'sha256-sum', run: input => releaseTrust.verify(input) }),
         contribute(accountsRank).impl({ name: 'priority', match: { keys: ['priority'] }, run: input => Effect.succeed(rankBy.priority(input.candidates)) }),
         contribute(accountsRank).impl({
           name: 'most-remaining',

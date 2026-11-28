@@ -834,6 +834,12 @@
 | `mao relay pair` (generated) | Pair this installation with another one through its relay, from a link `devices.pair { peer: true }` minted there. | `relay.pair` | the operation's encoded output (`mao ops describe relay.pair` has its schema) |
 | `mao relay status` | The relay URL, rendezvous id, installation did, paired devices and open pairing links. | `relay.status` | RelayStatus {relay, rendezvous, installation, connection, sessions, devices, pendingPairings} |
 
+## releases
+
+| Command | What | Calls | `--json` |
+| ------- | ---- | ----- | -------- |
+| `mao releases verify` (generated) | Verify a downloaded maocode release binary before anything runs it: its SHA-256 must match SHA256SUMS, AND a Sigstore build-provenance attestation must verify for the configured release repository, workflow and `cli-v*` tag (through `gh attestation verify`). | `releases.verify` | the operation's encoded output (`mao ops describe releases.verify` has its schema) |
+
 ## repl
 
 | Command | What | Calls | `--json` |

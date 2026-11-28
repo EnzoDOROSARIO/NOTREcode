@@ -105,5 +105,24 @@ export const AiAccountsOptions = Schema.Struct({
     description:
       "Also lease accounts whose CLI profile lives on a fleet worker (`accounts.add { host }`); the turn then runs on that worker, through `fleet.exec`. Off by default: it needs a connected worker, and it spends that machine's time.",
   }),
+  /**
+   * Where a downloaded release binary may have been built: `releases.verify` accepts one only when its SHA-256 matches
+   * SHA256SUMS AND a Sigstore provenance attestation verifies for this repository, workflow and `cli-v*` tag. Default
+   * `astahmer/maocode` and `.github/workflows/release-cli.yml`, the repository `release-cli.yml` publishes from.
+   */
+  releaseTrust: Schema.optionalKey(
+    Schema.Struct({
+      repository: Schema.optionalKey(Schema.String),
+      workflow: Schema.optionalKey(Schema.String),
+      refPrefix: Schema.optionalKey(Schema.String),
+    }),
+  ).annotate({
+    description:
+      'Where a downloaded release binary may have been built: `releases.verify` accepts one only when its SHA-256 matches SHA256SUMS AND a Sigstore provenance attestation verifies for this repository, workflow and `cli-v*` tag. Default `astahmer/maocode` and `.github/workflows/release-cli.yml`.',
+  }),
+  /** How long `releases.verify` lets `gh attestation verify` answer. Default: 30 seconds. */
+  releaseTrustTimeoutMs: Schema.optionalKey(Millis).annotate({
+    description: 'How long `releases.verify` lets `gh attestation verify` answer (it reaches GitHub). Default: 30 seconds.',
+  }),
 })
 export type AiAccountsOptions = typeof AiAccountsOptions.Type
