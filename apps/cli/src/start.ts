@@ -46,7 +46,7 @@ const interruptOnSignal = (command: Fiber.Fiber<number>, options: { readonly qui
  * Commands a service manager stops with SIGTERM/SIGINT: the stop is a successful shutdown, not an interrupt (130). Without
  * this, every `systemctl --user stop` and `restart` of `mao serve` exits 130 and systemd marks the unit failed (F4).
  */
-const stopsOnSignal = (args: ReadonlyArray<string>): boolean => args[0] === 'serve'
+const stopsOnSignal = (args: ReadonlyArray<string>): boolean => args[0] === 'serve' || (args[0] === 'server' && args[1] === 'run')
 
 /** Everything before a command is dispatched. A failure here is a boot failure: the last-known-good fallback may run. */
 const boot = Effect.gen(function* () {

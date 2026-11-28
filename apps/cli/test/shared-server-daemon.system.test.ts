@@ -128,6 +128,22 @@ const dial = (options: { readonly url: string; readonly token: string }) => conn
 
 describe('mao server run: one daemon, one runtime per project', () => {
   it.live(
+    'SIGTERM shuts down the daemon cleanly and releases its slot',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const daemon = yield* spawnDaemon({ home: dirs.home, env: knobs(600_000) })
+        yield* Effect.addFinalizer(() => daemon.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore))
+        const log = yield* daemonLog(daemon)
+        yield* readySlot({ home: dirs.home, daemon, log })
+        yield* daemon.kill({ killSignal: 'SIGTERM' })
+        assert.strictEqual(yield* exitWithin(daemon, '20 seconds'), 0)
+        assert.isUndefined(yield* readServer(dirs.home))
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    120_000,
+  )
+
+  it.live(
     'boots a project per attach (once under concurrent asks), isolates trust and config, unloads an idle project, refuses no-project requests, and exits when its last terminal leaves',
     () =>
       Effect.gen(function* () {
