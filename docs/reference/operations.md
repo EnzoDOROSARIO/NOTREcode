@@ -20,7 +20,7 @@ Adds an AI account. Subscription kinds get an isolated CLI profile directory (mo
 | `kind` | `--kind` | claude \| codex \| opencode \| copilot \| vibe \| api | yes |  |
 | `displayName` | `--display-name` | string |  |  |
 | `host` | `--host` | string |  |  |
-| `profileDir` | `--profile-dir` | string |  |  |
+| `profileDir` | `--profile-dir` | string |  | An existing CLI profile to adopt, as an absolute path left as is (e.g. /home/me/.claude); omitted makes a private 0700 directory under the profiles root. |
 | `secret` | `--secret` | string |  |  |
 | `provider` | `--provider` | string |  |  |
 | `priority` | `--priority` | integer |  |  |

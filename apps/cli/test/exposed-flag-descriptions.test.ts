@@ -10,7 +10,7 @@ import { builtinOperations } from '../src/exposed/builtin-operations.gen.ts'
  * The registry still carries undescribed flags (the cap below). It only goes down: annotate the Schema field and lower the
  * number in the same change, never raise it.
  */
-const undescribed = 593
+const undescribed = 592
 
 const blankFlags = () =>
   builtinOperations.flatMap(operation =>
@@ -39,6 +39,7 @@ describe('a generated flag describes itself', () => {
     // `mao accounts add` is the first command of a setup: the id names the account everywhere else.
     assert.deepInclude(described('accounts.add'), {
       id: 'The account id to create: lower-case letters, digits and dashes, as `mao accounts list` prints existing ones; omitted, it is `<kind>-<n>`.',
+      'profile-dir': 'An existing CLI profile to adopt, as an absolute path left as is (e.g. /home/me/.claude); omitted makes a private 0700 directory under the profiles root.',
     })
     // `mao approve` and `mao deny` are the one-use sign-in gate: an owner comparing the two-word match code reads these.
     assert.deepStrictEqual(described('web.approveAccess'), {
