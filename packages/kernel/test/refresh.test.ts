@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Deferred, Effect, Schema } from 'effect'
+import { Deferred, Effect, Schema, Stream } from 'effect'
 import { type AnyOperation, contribute, defineOperation, definePlugin, KernelHandle, type KernelShape, makeKernel, type Plugin } from '../src/index.ts'
 import { coreThreads, threadsList } from './fixtures.ts'
 
@@ -105,6 +105,46 @@ describe('KernelHandle', () => {
         yield* kernel.reload([coreThreads, second])
         assert.isTrue(yield* Deferred.await(later))
         assert.include(yield* Deferred.await(reloaded), added.id)
+      }),
+    ),
+  )
+
+  it.live('a retired generation closes although a fiber its own setup forked still follows a stream', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const feed = defineOperation({ id: 'feed.follow', kind: 'subscription', input: Schema.Struct({}), output: Schema.Number })
+        const source = definePlugin({
+          id: 'feed',
+          version: '1.0.0',
+          operations: [feed],
+          setup: Effect.succeed([contribute(feed).impl({ name: 'first-then-never', run: () => Stream.concat(Stream.make(1), Stream.never) })]),
+        })
+        const closed: Array<Deferred.Deferred<void>> = []
+        const following: Array<Deferred.Deferred<void>> = []
+        const follower = (generation: number) =>
+          definePlugin({
+            id: 'follower',
+            version: `1.0.${generation}`,
+            setup: Effect.gen(function* () {
+              const done = yield* Deferred.make<void>()
+              const started = yield* Deferred.make<void>()
+              closed.push(done)
+              following.push(started)
+              yield* Effect.addFinalizer(() => Deferred.succeed(done, undefined))
+              const handle = yield* KernelHandle
+              yield* Effect.forkScoped(
+                Effect.flatMap(handle.ready, kernel => Stream.runForEach(kernel.stream(feed, {}), () => Deferred.succeed(started, undefined))),
+              )
+              return []
+            }),
+          })
+        const kernel = yield* makeKernel([source, follower(0)])
+        yield* Deferred.await(following[0]!)
+        yield* kernel.reload([source, follower(1)])
+        yield* Deferred.await(following[1]!)
+        yield* kernel.reload([source, follower(2)])
+        const retiredClosed = yield* Effect.all([Deferred.await(closed[0]!), Deferred.await(closed[1]!)]).pipe(Effect.timeoutOption('1 second'))
+        assert.strictEqual(retiredClosed._tag, 'Some')
       }),
     ),
   )

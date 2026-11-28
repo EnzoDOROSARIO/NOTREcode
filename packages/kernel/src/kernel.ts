@@ -209,6 +209,9 @@ const validate = (
   return errors
 }
 
+/** The generation whose plugin setups (and the fibers they fork) run with this context; undefined everywhere else. */
+const SetupGeneration = Context.Reference<number | undefined>('maocode/SetupGeneration', { defaultValue: () => undefined })
+
 interface BuildSettings {
   // oxlint-disable-next-line typescript/no-explicit-any -- services captured at makeKernel; reload's plugins are checked against them at runtime
   readonly services: Context.Context<any>
@@ -416,11 +419,13 @@ export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
     // Reloads build one at a time, so `refresh` never swaps in a set that misses a concurrent reload's plugins.
     const reloadLock = yield* Semaphore.make(1)
     let nextId = 1
-    const build = (next: ReadonlyArray<Plugin<unknown>>, previous: GenerationInfo | undefined, activated: Deferred.Deferred<KernelShape>) =>
-      buildGeneration(nextId++, next, previous, {
+    const build = (next: ReadonlyArray<Plugin<unknown>>, previous: GenerationInfo | undefined, activated: Deferred.Deferred<KernelShape>) => {
+      const id = nextId++
+      return buildGeneration(id, next, previous, {
         ...settings,
-        services: Context.add(settings.services, KernelHandle, { ...handle, ready: Deferred.await(activated) }),
+        services: Context.add(Context.add(settings.services, KernelHandle, { ...handle, ready: Deferred.await(activated) }), SetupGeneration, id),
       })
+    }
     const first = yield* build(plugins, undefined, ready)
     if (first.errors.length > 0) {
       yield* closeGeneration(first.generation)
@@ -632,18 +637,19 @@ export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
       stream: <I, O, E>(operation: OperationDef<I, O, E, StreamKind>, input: I, options?: { readonly pin?: PinRef }) => {
         const once = (pin: PinRef | undefined, input: I): Stream.Stream<O, E | InvokeError> =>
           Stream.unwrap(
-            Effect.flatMap(Effect.service(CurrentInvocation), (invocation): Effect.Effect<Stream.Stream<O, E | InvokeError>, PlanDrift | ResolutionError> => {
+            Effect.flatMap(Effect.context<never>(), (context): Effect.Effect<Stream.Stream<O, E | InvokeError>, PlanDrift | ResolutionError> => {
               const generation = generationFor(pin)
               if (generation instanceof PlanDrift) return Effect.fail(generation)
               if (!generation.operations.has(operation.id)) return Effect.fail(unknownOperation(operation))
-              const plan = resolve(generation, operation, invocation, input)
+              const plan = resolve(generation, operation, Context.get(context, CurrentInvocation), input)
               if (plan instanceof ResolutionError) return Effect.fail(plan)
               const stream: Stream.Stream<O, E | InvokeError, Kernel> = erase(plan.run(input))
               const provided = stream.pipe(Stream.provideService(Kernel, kernel))
-              return Effect.as(
-                track(generation),
-                (pin === undefined ? provided : Stream.provideService(provided, CurrentPin, pin)).pipe(Stream.ensuring(untrack(generation))),
-              )
+              const pinned = pin === undefined ? provided : Stream.provideService(provided, CurrentPin, pin)
+              // A generation's own background fibers (forked by its setups) end when it closes: their streams must not hold
+              // it open, or a follower started in every setup keeps every retired generation alive.
+              if (Context.get(context, SetupGeneration) === generation.id) return Effect.succeed(pinned)
+              return Effect.as(track(generation), pinned.pipe(Stream.ensuring(untrack(generation))))
             }),
           )
         return Stream.unwrap(
