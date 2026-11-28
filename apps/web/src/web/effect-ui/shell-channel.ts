@@ -1,0 +1,46 @@
+import { Effect, Schema, Stream, SubscriptionRef } from 'effect'
+
+/**
+ * What the Foldkit shell publishes for its Effect UI islands: an island root's props are fixed at mount
+ * (`BrowserHost.mountEffect`), so a fact the shell changes later — the thread it shows, the threads open in other
+ * panels — reaches an island through this channel instead of a remount, which would throw away its rows, scroll and
+ * search (`plans/30-effect-ui.md`, phase 3).
+ */
+export const ShellSnapshot = Schema.Struct({
+  /** The thread the main column shows, so the list rows can mark it current. */
+  activeThreadId: Schema.String,
+  /** The threads open in any panel: their rows never wear an unread badge. */
+  openThreadIds: Schema.Array(Schema.String),
+})
+export type ShellSnapshot = typeof ShellSnapshot.Type
+
+/** A channel of its own: one per page, and one per test, so a suite never reads another's snapshot. */
+export interface ShellChannel {
+  /** The shell's facts right now: an island reads this at init, before its subscription's first emission. */
+  readonly current: () => ShellSnapshot
+  /** The current snapshot on subscribe, then every distinct one the shell publishes. */
+  readonly changes: Stream.Stream<ShellSnapshot>
+  /** Publishes the facts the shell just drew with; the same facts again publish nothing. */
+  readonly publish: (next: ShellSnapshot) => void
+}
+
+const sameIds = (left: ReadonlyArray<string>, right: ReadonlyArray<string>): boolean =>
+  left.length === right.length && left.every((id, index) => id === right[index])
+
+const sameSnapshot = (left: ShellSnapshot, right: ShellSnapshot): boolean =>
+  left.activeThreadId === right.activeThreadId && sameIds(left.openThreadIds, right.openThreadIds)
+
+export const makeShellChannel = (initial: ShellSnapshot = { activeThreadId: '', openThreadIds: [] }): ShellChannel => {
+  const ref = Effect.runSync(SubscriptionRef.make(initial))
+  return {
+    current: () => ref.value,
+    changes: SubscriptionRef.changes(ref),
+    publish: next => {
+      if (sameSnapshot(ref.value, next)) return
+      Effect.runSync(SubscriptionRef.set(ref, next))
+    },
+  }
+}
+
+/** The page's channel: the shell publishes in its view, the islands read it (`main.ts`, `views/thread-list-component.ts`). */
+export const shellChannel = makeShellChannel()
