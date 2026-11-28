@@ -41,6 +41,16 @@ const CharKey = Schema.Struct({
   event: Schema.Struct({ _tag: Schema.Literal('Key'), key: Schema.Struct({ id: Schema.Literal('char'), text: Schema.String }) }),
 })
 
+/** One synthetic paste, as the TUI records it: one input carrying the pasted text. */
+const PastedText = Schema.Struct({
+  _tag: Schema.Literal('Input'),
+  event: Schema.Struct({ _tag: Schema.Literal('Paste'), text: Schema.String }),
+})
+
+/** The text of a recorded input that was a paste, or nothing when that input was a key, a click or a resize. */
+const pastedTextOf = (record: ReplayRecord): string | undefined =>
+  record.kind === 'ui-input' && Schema.is(PastedText)(record.input) ? record.input.event.text : undefined
+
 /** The operations a TUI session calls, for the player to decode recorded answers through. */
 const tuiOperations: ReadonlyArray<AnyOperation> = [
   threadsCreate,
@@ -160,6 +170,12 @@ const recordSession = Effect.gen(function* () {
   yield* term.bytes('\u001b[<0;2;1M')
   // Selecting reads the thread's context, budget, goal, review and questions: all of them land before the archive ends.
   yield* frames.until(seen => seen.model.selected !== null && seen.model.context !== null && seen.model.context !== before)
+  // Paste: a bracketed paste is one recorded input, not bytes a replay would decode again to a different event.
+  yield* term.bytes('\u000e')
+  yield* frames.until(seen => seen.model.selected === null && seen.text.includes('new thread'))
+  yield* term.bytes('\u001b[200~Wait for the gate\u001b[201~')
+  yield* frames.until(seen => seen.text.includes('Wait for the gate'))
+
   // The archive must not end in the middle of a call: the recording knows what is still in flight.
   yield* recording.settled({ timeoutMs: 15_000 })
 
@@ -198,7 +214,7 @@ describe('replay', () => {
           assert.strictEqual(first.frames.length, second.frames.length)
           // The pilot's own boundary: the replay reaches the frame the recording ended on, which is the cross-check that
           // the fold and the loop agree on a settled session.
-          assert.include(first.frames.at(-1)?.text ?? '', 'Hello from the agent.', 'the replay shows what the recording showed')
+          assert.include(first.frames.at(-1)?.text ?? '', 'Wait for the gate', 'the replay shows the paste the recording ended on')
           if (regenerate) yield* writeFixture(framesFixture, framesText(first))
         }),
       60_000,
@@ -219,6 +235,27 @@ describe('replay', () => {
           assert.isTrue(run.frames.some(frame => frame.width === 120 && frame.height === 40))
           assert.strictEqual(run.produced.filter(tag => tag === 'ContextLoaded').length, 2, 'the click reopened the thread')
           assert.isTrue(run.transcript.includes('CreateThread'), 'the typed message created the thread')
+          // The paste is one recorded input, injected as a paste rather than re-decoded from bytes the replay never saw.
+          assert.deepStrictEqual(
+            replay.records.flatMap(record => pastedTextOf(record) ?? []),
+            ['Wait for the gate'],
+            'the synthetic paste is one input',
+          )
+          // Overlapping replies: the fold served two calls that were in flight at the same time, in the tape order.
+          const open = new Set<string>()
+          let most = 0
+          for (const record of replay.records) {
+            if (record.kind === 'call') open.add(record.call)
+            if (record.kind === 'result' || record.kind === 'fail' || record.kind === 'cancel') open.delete(record.call)
+            most = Math.max(most, open.size)
+          }
+          assert.isAtLeast(most, 2, 'two calls were in flight at once')
+          // Cancellation: the archive holds the streams the session dropped, and the replay stops them at the same
+          // point a live loop did — a dropped watch ends by a `cancel` record, never by a live read.
+          const cancelled = replay.records.filter(record => record.kind === 'cancel' && record.source === 'operation')
+          assert.isAtLeast(cancelled.length, 1, 'the session cancelled a subscription')
+          // Pending subscriptions: the watches the session ended with are the ones the replay leaves open, no more.
+          assert.deepStrictEqual(run.open, ['threads', 'inbox'], 'the watches the session ended with are the ones left open')
         }),
       30_000,
     )

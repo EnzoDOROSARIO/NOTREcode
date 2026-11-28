@@ -257,7 +257,6 @@ const play = (input: {
         model = next.model
         for (const command of next.commands) yield* runCommandOf(command)
         yield* failIfDiverged()
-        yield* reconcile()
       })
 
     const runFold = Effect.gen(function* () {
@@ -292,6 +291,10 @@ const play = (input: {
         }
         if (record.kind === 'render') {
           boundaries += 1
+          // The runtime applies a whole batch, then reconciles what the model now wants and draws one frame, so a render
+          // record is where this fold opens and drops subscriptions too: reconciling after every message would open a
+          // subscription for a state the loop never saw (the run that ended a message before the next one re-read it).
+          yield* reconcile()
           continue
         }
         if (record.kind === 'item') {
