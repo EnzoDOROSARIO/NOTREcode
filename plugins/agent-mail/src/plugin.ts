@@ -14,7 +14,7 @@ import {
 } from '@maocode/federation/contracts'
 import { CurrentInvocation, definePlugin, type Invocation, Kernel, type Participant, whenLoaded, withInvocation, contribute } from '@maocode/kernel'
 import { contributeUi } from '@maocode/docklayout/contracts'
-import { inboxMarkAllRead, inboxMarkRead, notificationsSend } from '@maocode/inbox/contracts'
+import { inboxGet, inboxMarkAllRead, inboxMarkRead } from '@maocode/inbox/contracts'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { runsGet, runsList } from '@maocode/runs/contracts'
 import { type Message, messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
@@ -33,6 +33,7 @@ import {
   type ReplyAddress,
   type RecipientKind,
 } from './contracts.ts'
+import { publishReceivedMail } from './notification.ts'
 import { makeStore, type MailFilter, type NewMail, type Store } from './store.ts'
 
 export interface AgentMailOptions {
@@ -123,7 +124,7 @@ const isRead = (wake: Wake, event: AgentEvent) => {
  * agent, the thread itself, a run's thread, a person's inbox, or the sender's mailbox thread for a peer's shared agent,
  * whose loop then runs on the peer) and wakes it through the existing primitives: `agent.steer` when the thread has had a
  * turn (its queued → delivered events say when the prompt held the message), `agent.run` when not, `agents.remote.run`
- * for a peer's agent, `notifications.send` for a person. Replies (`replyTo`) go back to the thread the mail came from.
+ * for a peer's agent, `mail.received` for a person. Replies (`replyTo`) go back to the thread the mail came from.
  */
 export const agentMailPlugin = (options: AgentMailOptions = {}) =>
   definePlugin({
@@ -457,21 +458,23 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const id = input.mail.to.slice('human:'.length)
-          const base = {
-            participant: { id, kind: 'human' as const, installation: null },
-            title: `Message from ${input.mail.from.id}`.slice(0, 200),
-            body: input.mail.body.slice(0, 2_000),
-          }
-          const notification = input.mail.fromThread === null ? base : { ...base, thread: input.mail.fromThread }
-          const item = yield* kernel
-            .invoke(notificationsSend, notification)
-            .pipe(Effect.mapError(failure('notifications.send', 'Enable the inbox plugin to message a person.')))
-          // The inbox item is the message: marking it read (inbox.markRead / markAllRead) reads the mail.
+          // One neutral event: a center stores the row if one is loaded, and the mail row is the record either way.
+          yield* publishReceivedMail({
+            participant: id,
+            mailId: input.mail.id,
+            from: input.mail.from.id,
+            replyTo: input.mail.replyTo,
+            thread: input.mail.fromThread,
+            title: `Message from ${input.mail.from.id}`,
+            body: input.mail.body,
+          }).pipe(Effect.provideService(Kernel, kernel))
+          // The notice is the message: a person reading that row (inbox.markRead / markAllRead) reads the mail, resolved
+          // through the event's subject, so neither side stores the other's id.
           return yield* store.delivered({
             id: input.mail.id,
             thread: null,
             agent: null,
-            messageId: item.id,
+            messageId: null,
             messageSeq: null,
             runId: null,
             at: yield* Clock.currentTimeMillis,
@@ -859,13 +862,24 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
             ),
         }),
         whenLoaded(exposures),
-        // A person reading the inbox item a message became reads the message.
+        // A person reading the inbox item a message became reads the message: the stored notice's subject names it.
         whenLoaded(
           contribute(inboxMarkRead).observe({
             name: 'agent-mail-read',
             tap: event =>
               event._tag === 'Succeeded'
-                ? Effect.ignore(Effect.flatMap(Clock.currentTimeMillis, at => store.readInboxItems({ items: event.input.ids, at })))
+                ? Effect.ignore(
+                    Effect.gen(function* () {
+                      const kernel = yield* Kernel
+                      const viewed = yield* Effect.forEach(event.input.ids, id => Effect.option(kernel.invoke(inboxGet, { id })))
+                      const mailIds = viewed.flatMap(item =>
+                        Option.isNone(item) || item.value.notification === null || item.value.notification.subject.kind !== 'mail'
+                          ? []
+                          : [item.value.notification.subject.id],
+                      )
+                      yield* store.readByIds({ ids: mailIds, at: yield* Clock.currentTimeMillis })
+                    }),
+                  )
                 : Effect.void,
           }),
         ),

@@ -270,8 +270,11 @@ describe('agent mail', () => {
           assert.deepInclude(toAlice, { toKind: 'human', state: 'delivered' })
           const reading = yield* Effect.forkChild(reaches(toAlice.id, 'read'), { startImmediately: true })
           const items = yield* kernel.invoke(inboxList, {})
-          const item = items.items.find(entry => entry.id === toAlice.messageId)
+          // The row names the message in its notice's subject; the mail keeps no id of its own row.
+          const item = items.items.find(entry => entry.notification?.subject.id === toAlice.id)
+          assert.isNull(toAlice.messageId)
           if (item === undefined) return assert.fail('the message is not in alice’s inbox')
+          assert.strictEqual(item.notification?.kind, 'mail.received')
           yield* kernel.invoke(inboxMarkRead, { ids: [item.id] })
           assert.isNotNull((yield* Fiber.join(reading)).readAt, 'marking the inbox item read reads the message')
         }),

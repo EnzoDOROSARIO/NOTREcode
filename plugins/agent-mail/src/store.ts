@@ -206,13 +206,13 @@ export const makeStore = Effect.gen(function* () {
           Effect.mapError(storage('read mail')),
         )
 
-  /** A person read inbox items: the mails delivered as those items are read. */
-  const readInboxItems = (input: { readonly items: ReadonlyArray<string>; readonly at: number }) =>
-    input.items.length === 0
+  /** A person read the notices for some messages: those messages are read. */
+  const readByIds = (input: { readonly ids: ReadonlyArray<string>; readonly at: number }) =>
+    input.ids.length === 0
       ? Effect.succeed<ReadonlyArray<Mail>>([])
       : Effect.flatMap(
           sql`UPDATE agent_mail SET state = 'read', read_at = ${input.at}
-            WHERE to_kind = 'human' AND state = 'delivered' AND ${sql.in('message_id', input.items)} RETURNING id`,
+            WHERE to_kind = 'human' AND state = 'delivered' AND ${sql.in('id', input.ids)} RETURNING id`,
           rows => Effect.flatMap(decodeIds(rows), ids => Effect.forEach(ids, row => publish(row.id))),
         ).pipe(Effect.mapError(storage('record read')))
 
@@ -290,7 +290,7 @@ export const makeStore = Effect.gen(function* () {
     answered,
     failed,
     unread,
-    readInboxItems,
+    readByIds,
     readAllFor,
     sentSince,
     answersTo,

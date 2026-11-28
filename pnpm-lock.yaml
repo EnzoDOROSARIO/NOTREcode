@@ -1393,6 +1393,9 @@ importers:
       '@maocode/advisor':
         specifier: workspace:*
         version: link:../../plugins/advisor
+      '@maocode/agent-loop':
+        specifier: workspace:*
+        version: link:../../plugins/agent-loop
       '@maocode/agent-mail':
         specifier: workspace:*
         version: link:../../plugins/agent-mail
@@ -1920,6 +1923,9 @@ importers:
       '@maocode/runs':
         specifier: workspace:*
         version: link:../runs
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite
@@ -1959,6 +1965,9 @@ importers:
       '@maocode/runtime':
         specifier: workspace:*
         version: link:../../../packages/runtime
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
       '@maocode/threads':
         specifier: workspace:*
         version: link:../../threads
