@@ -252,7 +252,7 @@ const exposures = exposeTools({
     {
       _tag: 'Tool',
       operation: webApproveAccess.id,
-      cli: { path: ['approve'], aliases: [['web', 'requests', 'approve']], positional: ['id'], flags: { as: 'as' }, capabilities: [] },
+      cli: { path: ['approve'], aliases: [['web', 'requests', 'approve']], positional: ['id'], flags: { as: 'as' }, capabilities: [], featured: true },
       render: { _tag: 'Text', lines: ['approved {request.id}: the browser signs in as {participant.id} on its next poll.'] },
     },
     {

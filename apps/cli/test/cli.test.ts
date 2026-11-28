@@ -321,7 +321,8 @@ describe('help', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        const result = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['--help'] })
+        // The model flag is the root command's, so the full tree is what carries its description.
+        const result = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['--help', '--all'] })
         assert.isTrue(result.success, result.output)
         assert.include(result.stdout, 'or offline/default to try without an account')
       }),

@@ -40,7 +40,8 @@
         "json": "{settings: EffectiveSetting[]} (one key: EffectiveSetting {key, value, source, default, modified, layers, apply, note})",
         "replaces": [
           "config.get"
-        ]
+        ],
+        "featured": true
       },
       {
         "path": [

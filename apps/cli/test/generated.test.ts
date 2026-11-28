@@ -558,7 +558,8 @@ describe('a third-party plugin appears in mao with no CLI edit', () => {
         const shims = path.join(home, 'plugins', 'notes', 'node_modules', '@maocode', 'kernel', 'package.json')
         assert.isTrue(yield* fs.exists(shims), `install writes the plugin API shims beside the plugin: ${shims}`)
 
-        const help = yield* mao('--help')
+        // The installed plugin's group reaches the full tree (`--all`); the tiered screen keeps to declared everyday ones.
+        const help = yield* mao('--help', '--all')
         assert.isTrue(help.success, help.output)
         assert.match(help.stdout, /GENERATED \(exposed operations\):[\s\S]*\bnotes\b/u)
         assert.lengthOf(yield* fs.readDirectory(cacheDirectory), 1)

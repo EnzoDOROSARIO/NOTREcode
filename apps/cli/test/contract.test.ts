@@ -105,7 +105,8 @@ describe('command table', () => {
       Effect.gen(function* () {
         const dirs = yield* scratch
         for (const entry of visibleCommands) {
-          const args = entry.path === '' ? ['--help'] : [...entry.path.split(' '), '--help']
+          // The root's flags are under the full tree: `mao --help` is the tiered screen, which has no flags of its own.
+          const args = entry.path === '' ? ['--help', '--all'] : [...entry.path.split(' '), '--help']
           const result = yield* runCliIn({ home: dirs.home, project: dirs.project, args })
           assert.isTrue(result.success, `${entry.path} --help`)
           assert.include(result.stdout, `--json: ${entry.json}`, `mao ${entry.path} --help shows its JSON shape`)
@@ -199,13 +200,14 @@ describe.concurrent('json contract and exit codes', () => {
     15_000,
   )
 
-  live('bare mao without a terminal prints the help and exits 0', () =>
+  live('bare mao without a terminal prints the tiered help and exits 0', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
       const result = yield* runMainIn({ home: dirs.home, project: dirs.project, args: [] })
       assert.strictEqual(result.exitCode, 0)
-      assert.include(result.stdout, 'SUBCOMMANDS')
-      assert.include(result.stdout, '--print, -p')
+      // The same screen `mao --help` prints: the everyday commands, the groups, and how to reach everything else.
+      assert.include(result.stdout, 'EVERYDAY')
+      assert.include(result.stdout, 'mao --help --all')
     }),
   )
 })

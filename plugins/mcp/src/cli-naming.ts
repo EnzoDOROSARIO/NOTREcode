@@ -41,5 +41,11 @@ export const CliNaming = Schema.Struct({
   capabilities: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
   /** The output field a failing result shows, and the values that fail it: `mao doctor` exits 1 on `worst: fail`. */
   verdict: Schema.optionalKey(CliVerdict),
+  /**
+   * One of the everyday commands `mao --help` lists: the exposing plugin says so here, where it declares the command,
+   * so core holds no list of them. The command's group becomes an everyday entry too (`mao accounts list` → `accounts`);
+   * everything else is one name in the help's GROUPS block.
+   */
+  featured: Schema.optionalKey(Schema.Boolean),
 })
 export type CliNaming = typeof CliNaming.Type

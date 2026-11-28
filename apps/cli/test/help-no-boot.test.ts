@@ -98,16 +98,20 @@ describe('mao --help boots nothing and writes nothing', () => {
 })
 
 describe('mao --help on a project with no manifest yet', () => {
-  live('lists every generated command from the shipped snapshot, and still writes nothing', () =>
+  live('lists the generated commands from the shipped snapshot on both screens, and still writes nothing', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
       const before = yield* snapshot(dirs.home)
       const helped = yield* mao(dirs, ['--help'])
       assert.isTrue(helped.success, helped.output)
       // The bug this covers: with no manifest, help listed only the hand-written commands, so a first-run user never saw
-      // doctor, profiles or approve and could not discover them.
-      assert.match(helped.stdout, /GENERATED \(exposed operations\):[\s\S]*\bdoctor\b/u, 'the generated commands are listed with no manifest')
-      assert.match(helped.stdout, /\bprofiles\b/u)
+      // doctor, profiles or approve and could not discover them. The tiered screen names the everyday generated ones;
+      // `--help --all` names every one, and the leaf's own flags come from the snapshot too.
+      assert.match(helped.stdout, /EVERYDAY[\s\S]*\bdoctor\b/u)
+      assert.match(helped.stdout, /\bapprove\b/u)
+      const all = yield* mao(dirs, ['--help', '--all'])
+      assert.isTrue(all.success, all.output)
+      assert.match(all.stdout, /GENERATED \(exposed operations\):[\s\S]*\bprofiles\b/u)
       assert.deepStrictEqual(yield* snapshot(dirs.home), before, 'the snapshot is a shipped module: help writes nothing')
 
       const leaf = yield* mao(dirs, ['threads', 'list', '--help'])

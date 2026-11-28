@@ -43,14 +43,18 @@ export interface CommandEntry {
   /**
    * How this command reaches another installation, or why it cannot leave this process. A command that calls operations
    * without a field is a known gap, listed in `apps/cli/test/remote-coverage.test.ts`.
-   */
-  readonly remote?:
+   */ readonly remote?:
     | /** `--url`: it calls a server that runs elsewhere for good (`mao fleet enroll`). */
       { readonly via: 'url' }
     /** Takes `--remote` / `--remote-url` like generated commands: this local command can make its calls on the server. */
     | { readonly via: 'remote' }
     /** Stays in this process, for this reason (a boot-time-only action, this machine's own identity, …). */
     | { readonly localOnly: string }
+  /**
+   * One of the everyday commands `mao --help` lists: declared beside the command, so the CLI holds no list of them. A
+   * plugin's command declares it on its own manifest row or exposure instead (`PluginCliCommand.featured`).
+   */
+  readonly featured?: true
 }
 
 const ops = (...operations: ReadonlyArray<string>): CommandTarget => ({ kind: 'operations', operations })
@@ -110,6 +114,14 @@ export const commandGroups: Readonly<Record<string, string>> = {
   health: 'Background failures that would otherwise only be logged, each with a recovery hint; dismiss one once fixed.',
 }
 
+/**
+ * The hand-written groups `mao --help` lists among the everyday commands. A group is declared here, beside its summary,
+ * because this table is where a hand-written group is declared: a plugin's group is everyday when the plugin marks one
+ * of its own commands (`PluginCliCommand.featured`, `cli.featured` on an exposure), so no list of plugin groups lives in
+ * core. Every group not named here is one entry in the help's GROUPS block.
+ */
+export const everydayGroups: ReadonlyArray<string> = ['threads', 'plugins']
+
 const turnOperations = [
   'threads.create',
   'threads.get',
@@ -134,6 +146,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   },
   {
     path: 'repl',
+    featured: true,
     summary: 'Open the interactive REPL even when stdin is not a terminal (line mode).',
     target: ops(...turnOperations, 'agent.interrupt', 'context.compact', 'agents.list', 'models.list', 'runtime.info'),
     json: 'not applicable (interactive)',
@@ -142,6 +155,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   },
   {
     path: 'tui',
+    featured: true,
     summary:
       'The full-screen terminal UI: threads, the timeline, approvals, the palette of every exposed operation. `cli.defaultInterface: tui` makes bare `mao` open it.',
     target: local('Full-screen terminal UI over the kernel operations'),
@@ -150,6 +164,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   },
   {
     path: 'status',
+    featured: true,
     summary: 'What the runtime booted: profile, home, participant, project, database, plugins, approvals, trust, inbox counts, context variables.',
     target: ops('runtime.info', 'inbox.counts'),
     replaces: ['runtime.info'],
@@ -294,6 +309,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   },
   {
     path: 'chat',
+    featured: true,
     summary: 'Send a message and run one agent turn, streaming its text; asks before tool calls. --remote runs the turn on a server.',
     target: ops(...turnOperations),
     json: 'RunSummary of the settled turn',
@@ -410,6 +426,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   },
   {
     path: 'serve',
+    featured: true,
     summary:
       'Serve the transport (WebSocket + HTTP) and print its URL and the web login link. With no server.tokens, a loopback or tailnet bind mints the owner token itself; a public bind refuses with the one-line fix.',
     target: local('runtime server profile (long-running)'),
@@ -547,6 +564,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   },
   {
     path: 'setup',
+    featured: true,
     summary:
       "Guided setup: trust, a model account, a first thread and each plugin's onboarding; a pipe prints the one step that blocks and its action, --json prints every step as data, and either exits non-zero while the installation is incomplete; --web serves the setup page to pick, review and apply plugins and settings, and --page builder|app picks which of its two pages (the setup app when it is built, the docs profile builder otherwise).",
     target: ops('onboarding.status'),

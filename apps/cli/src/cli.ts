@@ -5,6 +5,7 @@ import { contributedRoots } from './contributed-index.ts'
 import { contributedTree } from './contributed.ts'
 import { type Generated, generatedCommands } from './exposed/commands.ts'
 import { generatedFor, leadingSettings, needsCurrent } from './exposed/load.ts'
+import { helpTiers } from './help-tiers.ts'
 import { isKnownCommand, mistypedCommand } from './obvious-command.ts'
 import { cliErrors, type CliFailure, type ErrorCode, errorCodes } from './errors.ts'
 import { remoteFlags, targetOf } from './remote-flags.ts'
@@ -2164,7 +2165,10 @@ const rootHandler = (config: {
     const interactive = (yield* stdio.stdinIsTerminal) && (yield* stdio.stdoutIsTerminal)
     if (!interactive) {
       if (prompt !== undefined) return yield* unknownCommand(prompt)
-      return yield* new CliError.ShowHelp({ commandPath: ['mao'], errors: [] })
+      // The same screen `mao --help` prints, from the same tables: a bare `mao` in a pipe is a person asking what to do.
+      const generated = yield* generatedFor.args(['--help'])
+      const out = yield* Output
+      return yield* out.line(helpTiers.render({ generated }))
     }
     // `cli.defaultInterface: tui` opens the full-screen UI; a prompt, an agent, a model, -c or --resume keep the REPL.
     const plain = prompt === undefined && Option.isNone(config.agent) && Option.isNone(config.model) && !config.continueLast && Option.isNone(config.resume)
@@ -2560,8 +2564,9 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
   const leading = leadingOptions(argv)
   const safe = leading.safe
   // `mao help` is the word for the global --help flag, never a prompt: without this, a terminal opened the REPL with
-  // "help" as its first message and created a thread titled after it.
-  const args = normalizeBareResume(leading.args.length === 1 && leading.args[0] === 'help' ? ['--help'] : leading.args)
+  // "help" as its first message and created a thread titled after it. `mao help <group>` is the same word for
+  // `<group> --help`, so the help screen's own hint works: one renderer, whichever spelling a person tries.
+  const args = normalizeBareResume(leading.args[0] === 'help' ? (leading.args.length === 1 ? ['--help'] : [...leading.args.slice(1), '--help']) : leading.args)
   const command = Effect.gen(function* () {
     const cached = yield* refuseMistypedCommand({ args, generated: cachedGenerated })
     const generated = yield* generatedFor.args(args, cached?.manifest)
@@ -2573,6 +2578,9 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
       generated: Effect.succeed({ paths: fromSnapshot ? [] : generatedPathsOf(generated), current: true, fromSnapshot }),
     })
     const only = rootWord(args, generated)
+    // `mao --help` prints the everyday commands and names the groups; `--all` prints the whole tree through the parser
+    // below, and a group's own help is that group's. Nothing here boots: the generated plan is the cached manifest.
+    if (helpTiers.request(args) !== undefined) return yield* Effect.flatMap(Output, out => out.line(helpTiers.render({ generated })))
     if (args[0] === '__complete') {
       const words = args[1] === '--' ? args.slice(2) : args.slice(1)
       const parsers = yield* contributedTree.parsers(words[0])

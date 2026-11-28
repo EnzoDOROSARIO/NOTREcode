@@ -1,0 +1,33 @@
+$ mao help budgets
+DESCRIPTION
+  Spent, remaining and forecast per budget and subject, fullest first; held runs and unused overrides.
+
+--json: BudgetStatus[]
+
+USAGE
+  mao budgets <subcommand> [flags]
+
+FLAGS
+  --id string            Only this budget.
+  --thread string        Only the budgets a call on this thread counts against.
+  --remote               Call it on this installation's running `mao serve` (server.host:server.port); work it starts keeps running there.
+  --remote-url string    Like --remote, at this `mao serve` address (e.g. after `mao serve --port 0`).
+  --server string        Like --remote, at a server `mao servers add` paired: its address and its own token, never this installation’s first one.
+
+GLOBAL FLAGS
+  --help, -h       Show help information
+  --version, -v    Show version information
+  --json           Results as JSON on stdout (the bare operation output; JSONL for streams); failures as a JSON envelope on stderr.
+  --quiet, -q      No human success output; JSON and errors unchanged.
+  --no-color       No ANSI styling (also NO_COLOR or TERM=dumb).
+  --safe           Recovery boot: core plugins only, no user profile, no project config, no plugin files (same as MAOCODE_SAFE=1).
+  --verbose        Also show the run's own trace on stderr ([run activity …], queued/running); a normal turn shows only its answer.
+
+SUBCOMMANDS
+  status      Spent, remaining and forecast per budget and subject, fullest first; held runs and unused overrides.
+  list        Every budget definition: scope, metric, window, limit, thresholds, config or stored.
+  show        One budget and its status per subject.
+  set         Create a budget, or change one (flags override its current fields); raising a limit resumes the runs it held.
+  remove      Delete a stored budget (needs --confirm); its spend history stays.
+  override    Let one (or --calls n) refused call through a budget, then resume the runs it held.
+  resume      Resume the runs a budget held: paused ones continue, refused ones retry.

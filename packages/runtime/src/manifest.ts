@@ -128,6 +128,11 @@ export const PluginCliCommand = Schema.Struct({
    * the installation's running `mao serve` like every generated command.
    */
   remote: Schema.optionalKey(Schema.Struct({ localOnly: Schema.NonEmptyString })),
+  /**
+   * One of the everyday commands `mao --help` lists: the plugin that declares the command says so here, so a plugin's
+   * entry points come from its manifest and never from a list inside the CLI.
+   */
+  featured: Schema.optionalKey(Schema.Boolean),
 })
 export type PluginCliCommand = typeof PluginCliCommand.Type
 

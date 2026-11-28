@@ -94,9 +94,9 @@ describe('a bare command group answers', () => {
   live('every group listed in --help answers, never with "unknown command"', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
-      // A fresh home has no manifest: one generated command writes it, then `--help` lists it without booting.
+      // A fresh home has no manifest: one generated command writes it, then `--help --all` lists it without booting.
       yield* warmManifest(dirs)
-      const help = yield* run(dirs, ['--help'])
+      const help = yield* run(dirs, ['--help', '--all'])
       assert.strictEqual(help.exitCode, 0, help.text)
       const hand = handWritten()
       const listed = section(help.stdout, 'GENERATED (exposed operations)')

@@ -1,0 +1,33 @@
+$ mao --help
+mao: one harness for people and agents
+
+USAGE
+  mao <command> [flags] [<prompt>]
+  mao -p "<prompt>"    one headless turn: prints the answer and exits
+  mao "<prompt>"       the REPL, on a terminal
+
+EVERYDAY
+  accounts  AI accounts (subscription CLIs and API keys), with their last known auth status and…
+  approve   Approve one pending sign-in request: the browser’s next status poll receives a session…
+  chat      Send a message and run one agent turn, streaming its text; asks before tool calls.
+  config    Settings: what differs from the defaults and where each value comes from; set, unset,…
+  doctor    Checks the health of this installation and says how to fix each problem: home…
+  plugins   Plugins: list, inspect, install (directory, git, npm), update, sync, remove, enable,…
+  repl      Open the interactive REPL even when stdin is not a terminal (line mode).
+  serve     Serve the transport (WebSocket + HTTP) and print its URL and the web login link.
+  setup     Guided setup: trust, a model account, a first thread and each plugin's onboarding; a…
+  status    What the runtime booted: profile, home, participant, project, database, plugins,…
+  threads   Threads and their messages.
+  tui       The full-screen terminal UI: threads, the timeline, approvals, the palette of every…
+
+GROUPS  (mao help <group> explains one)
+  accept acp activity agent agents approvals artifacts assist backup budgets checkpoints code
+  completions compositions compute context decisions deny devices discovery docklayout drafts drop
+  envelopes events federation fleet get-help goals guide handoff harness health hooks identity
+  improve inbox instructions invites join layout leftovers lkg logs mcp members memory mode models
+  notifications onboarding operations ops orgs packs page pair participants plan portals presence
+  presets processes profiles questions relay review reviews runs secrets server servers sessions
+  share skills spaces tests todos tool tools traces triggers trust turns ui upgrade usage wake
+  watchtower web webmcp worker workspaces
+
+  mao --help --all lists every command; agents and scripts read `mao ops list --json`.

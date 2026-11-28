@@ -626,7 +626,8 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
     operation: 'accounts.list',
-    cli: { capabilities: ['ai-accounts'] },
+    // `accounts` is an everyday `mao --help` entry: ai-accounts says so here, on its own exposure.
+    cli: { capabilities: ['ai-accounts'], featured: true },
     render: {
       _tag: 'Table',
       columns: [
