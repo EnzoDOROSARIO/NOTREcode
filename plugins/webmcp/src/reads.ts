@@ -79,8 +79,8 @@ const textOf = (node: ReadElement, limit: number): string => {
   let length = 0
   const visit = (current: ReadElement) => {
     if (length >= limit) return
-    if (current !== node && skipped(current)) return
-    if (current.text !== '' && !holdsAValue(current)) {
+    if (skipped(current) || password(current) || holdsAValue(current)) return
+    if (current.text !== '') {
       parts.push(current.text)
       length += current.text.length
     }
@@ -99,6 +99,7 @@ const indexOf = (root: ReadElement): Index => {
   const byId = new Map<string, ReadElement>()
   const labels = new Map<string, string>()
   const visit = (node: ReadElement) => {
+    if (skipped(node) || password(node) || holdsAValue(node)) return
     const id = attribute(node, 'id')
     if (id !== undefined) byId.set(id, node)
     const target = node.tag === 'label' ? attribute(node, 'for') : undefined

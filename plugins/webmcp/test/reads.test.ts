@@ -23,6 +23,16 @@ const named = (snapshot: ReturnType<typeof accessibilityOf>, role: string, name:
   snapshot.nodes.find(entry => entry.role === role && entry.name === name)
 
 describe('page.accessibilitySnapshot', () => {
+  it('never resolves labels inside private subtrees', () => {
+    const snapshot = accessibilityOf({
+      revision: 0,
+      root: root([
+        node({ tag: 'div', attributes: { 'data-webmcp-sensitive': '' }, children: [node({ tag: 'span', attributes: { id: 'private' }, text: 'PRIVATE' })] }),
+        node({ tag: 'button', attributes: { 'aria-labelledby': 'private' } }),
+      ]),
+    })
+    assert.notInclude(JSON.stringify(snapshot), 'PRIVATE')
+  })
   it('derives roles and names from the ARIA the page already declares, in document order', () => {
     const snapshot = accessibilityOf({
       revision: 3,
@@ -102,6 +112,18 @@ describe('page.accessibilitySnapshot', () => {
 })
 
 describe('page.visibleErrors', () => {
+  it('does not read nested editable drafts', () => {
+    const errors = errorsOf({
+      root: root([
+        node({
+          tag: 'div',
+          attributes: { role: 'alert' },
+          children: [node({ tag: 'div', attributes: { contenteditable: 'true' }, children: [node({ tag: 'span', text: 'PRIVATE DRAFT' })] })],
+        }),
+      ]),
+    })
+    assert.notInclude(JSON.stringify(errors), 'PRIVATE DRAFT')
+  })
   it('reads what the page shows as an alert or a live status, and nothing hidden', () => {
     const errors = errorsOf({
       root: root([

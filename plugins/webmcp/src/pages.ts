@@ -252,7 +252,7 @@ export const makePageChannel = () => {
       if (input.tool === target.operation && input.tool.startsWith('page.') && !['page.tools', 'page.call'].includes(input.tool)) {
         if (pageReadTools.has(input.tool) && !policy.reads)
           return yield* unavailable('Page reads are off for this tab: set webmcp.reads (plugins.builtin.webmcp.config.reads) and pair again.')
-        if (!policy.pageActions) return yield* unavailable('Page actions are disabled for this tab.')
+        if (!pageReadTools.has(input.tool) && !policy.pageActions) return yield* unavailable('Page actions are disabled for this tab.')
         if (/^page\.(?:approval|review)\./u.test(input.tool))
           return yield* unavailable('A person must decide the exact pending approval or review using its in-page controls.')
         const answer = yield* send({ tab, caller: caller.session, operation: pageCallOp.id, dispatch: { _tag: 'Call', tool: input.tool, input: target.input } })

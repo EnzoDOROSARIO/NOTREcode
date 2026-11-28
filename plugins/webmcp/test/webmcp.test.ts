@@ -388,11 +388,20 @@ describe('page reads', () => {
       )
       assert.include(JSON.stringify(refused), 'reads')
 
-      const on = yield* makeKernel([makeWebMcpPlugin({ reads: true })])
+      const on = yield* makeKernel([makeWebMcpPlugin({ reads: true, pageActions: false })])
       const onOpen = yield* paired(on)
       if (onOpen._tag !== 'Opened') return yield* Effect.die('fixture failed to pair')
       const withReads = yield* listing(on, onOpen.pairing, names.map(listed))
       for (const name of names) assert.include(withReads, name, name + ' is a tool once reads are on')
+      const pendingRead = yield* on
+        .invoke(pageCallOp, { pairing: onOpen.pairing, tool: 'page.visibleErrors' })
+        .pipe(
+          Effect.provideService(CallerSession, caller),
+          Effect.provideService(CurrentInvocation, human(owner.id, { correlationId: 'test' })),
+          Effect.forkScoped,
+        )
+      yield* answerOnce(on, onOpen.pairing, { _tag: 'Called', text: 'ok' })
+      assert.strictEqual((yield* Fiber.join(pendingRead)).text, 'ok')
     }).pipe(Effect.scoped),
   )
 })
