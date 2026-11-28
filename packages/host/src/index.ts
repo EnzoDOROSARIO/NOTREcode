@@ -2,3 +2,4 @@ export { type HostAddress, type HostShape, type HostSignal, HostSignalFailed } f
 export { Host, layerNode } from './host.ts'
 export { denyNetworkProfile, denyNetworkWrapper, unshareName } from './network-sandbox.ts'
 export { silenceWarnings } from './node.ts'
+export { titleProcess } from './process-name.ts'

@@ -1,4 +1,5 @@
 import * as NodeTerminal from '@effect/platform-node/NodeTerminal'
+import { titleProcess } from '@maocode/host'
 import { loadInstallation, localInvocation, runtimePaths, Secrets } from '@maocode/runtime'
 import { kernelConnection, mouseEnabled, parseArguments, processInput, runTui, usage } from '@maocode/tui'
 import { Config, Effect, Layer, Option, Redacted, Schema } from 'effect'
@@ -112,6 +113,8 @@ const connectFailure = (url: string) => (error: unknown) => {
  */
 export const tui = (options: TuiOptions) =>
   Effect.gen(function* () {
+    // The full-screen client names itself: `mao` alone would be one word among every other process.
+    titleProcess('mao tui')
     const argv = [
       ...(options.url === undefined ? [] : ['--url', options.url]),
       ...(options.tokenEnv === undefined ? [] : ['--token-env', options.tokenEnv]),

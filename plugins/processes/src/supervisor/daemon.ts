@@ -1,6 +1,6 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Host } from '@maocode/host'
+import { Host, titleProcess } from '@maocode/host'
 import { migrate } from '@maocode/storage-sqlite'
 import { platformSqlite } from '@maocode/storage-sqlite/platform'
 import { Cause, Clock, Context, Deferred, Duration, Effect, Exit, Fiber, FileSystem, Layer, Option, Path, Ref, Schema, Scope, Semaphore, Stdio } from 'effect'
@@ -471,6 +471,9 @@ const program = Effect.gen(function* () {
   if (home === undefined) return yield* Effect.fail(new Error('usage: processes supervisor --home <MAOCODE_HOME>'))
   const fs = Context.get(base, FileSystem.FileSystem)
   const path = Context.get(base, Path.Path)
+  // A supervisor per home: `mao supervisor <home>` says which one in `ps`, `top` and a desktop monitor, where the raw
+  // `__supervisor --home` argv names nothing a person reads.
+  titleProcess(`mao supervisor ${path.basename(home)}`)
   const paths = processPaths(path, home)
   yield* makeDirs(fs, paths)
   const control = supervisorControl(fs, paths)

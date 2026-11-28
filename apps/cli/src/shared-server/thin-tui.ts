@@ -1,5 +1,5 @@
 import * as NodeTerminal from '@effect/platform-node/NodeTerminal'
-import { Host } from '@maocode/host'
+import { Host, titleProcess } from '@maocode/host'
 import { connect } from '@maocode/sdk/client'
 import { mouseEnabled, parseArguments, processInput, runTui } from '@maocode/tui'
 import { Config, Deferred, Effect, FileSystem, Layer, Option, Path, Schema, Stream } from 'effect'
@@ -75,6 +75,8 @@ interface TuiTarget {
  */
 export const runThinTui = (options: ThinTuiOptions): Effect.Effect<boolean, CliFailure, CliRequirements> =>
   Effect.gen(function* () {
+    // Attached or in-process, the full-screen client is `mao tui` in a process list.
+    titleProcess('mao tui')
     const out = yield* Output
     const host = yield* Host
     const env = yield* host.env

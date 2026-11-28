@@ -1,5 +1,5 @@
 import { CliFileSettings } from '@maocode/runtime-contracts/cli-settings'
-import { Host } from '@maocode/host'
+import { Host, titleProcess } from '@maocode/host'
 import { runtimePaths } from '@maocode/runtime'
 import { makeNodeHttpServer } from '@maocode/transport'
 import { SecureRandom } from 'effect/crypto'
@@ -239,7 +239,11 @@ export const runServer = (): Effect.Effect<number, CliFailure, CliRequirements> 
   Effect.gen(function* () {
     const host = yield* Host
     const env = yield* host.env
+    const path = yield* Path.Path
     const { home } = yield* runtimePaths({ project: null }).pipe(Effect.mapError(cliErrors.renderError))
+    // One daemon serves every project of one home (a second home gets its own): the home is what tells two of them apart,
+    // and `mao daemon` is what tells it apart from the terminals attached to it.
+    titleProcess(`mao daemon ${path.basename(home)}`)
     const build = yield* buildKey
     const key = yield* homeKey(home)
     const environmentKey = yield* envKey({ key, env })

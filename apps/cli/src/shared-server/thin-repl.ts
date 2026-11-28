@@ -1,4 +1,4 @@
-import { Host } from '@maocode/host'
+import { Host, titleProcess } from '@maocode/host'
 import { type ClientError, connect, Disconnected, encodedOperation, type TransportClient } from '@maocode/transport/client'
 import { Cause, Config, Deferred, Effect, Exit, FileSystem, Option, Path, Predicate, Ref, Scope, Semaphore, Stream } from 'effect'
 import { Socket } from 'effect/socket'
@@ -121,6 +121,8 @@ const commandOf = (commands: ReadonlyArray<GeneratedCommand>, words: ReadonlyArr
  */
 export const runThinRepl = (options: ReplOptions): Effect.Effect<boolean, CliFailure, CliRequirements> =>
   Effect.gen(function* () {
+    // A REPL attached to the daemon is still the terminal someone typed into: `mao repl` in a process list, not `mao`.
+    titleProcess('mao repl')
     const out = yield* Output
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path

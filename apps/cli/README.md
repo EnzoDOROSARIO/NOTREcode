@@ -31,6 +31,50 @@ project plugins …` on stderr with how to leave it (drop `--safe` or unset `MAO
 or a plugin file stops the boot, fix the file, then boot normally. Recorded:
 [artifacts/safe-mode.txt](artifacts/safe-mode.txt).
 
+## Process names
+
+Every process `mao` starts names itself, so `ps`, `top`, `htop`, KDE's System Monitor and macOS's Activity Monitor say
+what it is. Without that, Linux shows `MainThread` — the kernel name Node gives its main thread — for every terminal, and
+a compiled binary shows the file name it was executed as.
+
+The title each process sets, i.e. what both fields show while `mao` runs from sources under `node` (the shipped
+compiled binary differs — points 3 and 4 below):
+
+| Process                                        | `comm` (15 bytes on Linux)     | `ps -o args=`           |
+| ---------------------------------------------- | ------------------------------ | ----------------------- |
+| `mao serve --port 7340`                        | `mao serve :7340`              | `mao serve :7340`       |
+| the shared daemon (`mao server run`)           | `mao daemon <home>`            | `mao daemon <home>`     |
+| the process supervisor (`mao __supervisor`)    | `mao supervisor <home>`        | `mao supervisor <home>` |
+| `mao worker join`                              | `mao worker <id>`              | `mao worker <id>`       |
+| an isolated plugin child (`node --permission`) | `mao plugin <id>`              | `mao plugin <id>`       |
+| `mao mcp serve`                                | `mao mcp serve`                | `mao mcp serve`         |
+| `mao tui`, `mao repl`, a bare `mao`            | `mao tui` / `mao repl` / `mao` | the same                |
+| any other one-shot command                     | `mao <command>`                | the same                |
+
+`<home>` is the basename of `MAOCODE_HOME` (`.maocode` by default): one daemon and one supervisor serve every project of
+one home, so the home is what tells two installations apart, and a terminal's own project is not the daemon's. A project
+runtime boots inside the daemon and shares its name; `mao ps` and `server.info` list which projects it hosts.
+
+How the name is set, and what each platform keeps (`packages/host/src/process-name.ts`, `titleProcess`):
+
+1. Linux keeps `comm` per thread, 15 bytes (`TASK_COMM_LEN`). Node names its main thread `MainThread` and `process.title`
+   reaches `comm` only through the argv budget, so `titleProcess` also writes `/proc/self/comm`; Bun 1.4's
+   `process.title` setter does not reach the kernel at all, so a compiled binary is named only by that write.
+2. Linux `ps -o args=` reads the argv block, which Node's `process.title` rewrites in place. The longer identifier
+   (`<home>`, `<id>`) stays readable there when `comm` cut it.
+3. macOS `process.title` rewrites argv in place, and `ps` reads both fields from it: measured there, `node` with the
+   title `mao plugin a-very-long-plugin-identifier-that-exceeds-argv` and a 31-byte argv shows `mao plugin a-very-long-plugin-i`
+   as comm and `… SHELL=/bin/zsh` as args — a title is cut to the argv that started the process, and the environment follows
+   it. Titles are kept short for that reason.
+4. Bun 1.4.2 ignores the setter: a compiled binary shows the path it was executed as in both fields, and its argv is left
+   untouched, so a monitor reads `<install>/mao serve --port 7340` rather than `mao serve :7340`. That is why the install
+   path ends in `mao` — `deploy/install/install.sh` does that, and `mao setup --web` runs its cached `mao-<os>-<arch>` asset,
+   which reads as itself for the few seconds setup takes. On Linux the `/proc/self/comm` write names a compiled binary
+   `mao <command>` whatever the file is called.
+
+`apps/cli/test/process-titles.system.test.ts` spawns the daemon and reads `ps -o comm=,args=` — the same two fields a
+desktop monitor shows.
+
 ## Commands
 
 | Command                                                                                                                                                                  | Calls                                                                             | `--json` stdout                                                                                  |

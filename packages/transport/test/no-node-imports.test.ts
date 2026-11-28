@@ -9,6 +9,8 @@ import { Effect, FileSystem, Path } from 'effect'
 const adapters = [
   // `Host.networkAddresses` and `Host.totalMemory`: no Effect service lists the machine's interfaces or its physical memory; a wildcard bind is reachable at each of them.
   "packages/host/src/node.ts: from 'node:os",
+  // `titleProcess`: Linux keeps a process's `comm` in `/proc/self/comm`, the only name a system monitor reads, and no Effect service writes a kernel file.
+  "packages/host/src/process-name.ts: from 'node:fs",
   // `NodeHttpServer.make` needs the `node:http` server factory; every Node HTTP server binds through `makeNodeHttpServer`.
   "packages/transport/src/node-server.ts: from 'node:http",
   // The codemode sandbox child: TypeScript stripping and V8 contexts exist only as Node built-ins.
@@ -23,6 +25,8 @@ const adapters = [
 const processReaders = [
   // The Host adapter itself.
   'packages/host/src/node.ts',
+  // The name every process maocode starts gives itself: `process.title` and, on Linux, `/proc/self/comm`.
+  'packages/host/src/process-name.ts',
   // The CLI entry answers `mao --version` from argv before it loads any chunk or Effect runtime (warm start).
   'apps/cli/src/main.ts',
   // The release build spawns the web UI build with the interpreter running it, before any Effect runtime owns that path.

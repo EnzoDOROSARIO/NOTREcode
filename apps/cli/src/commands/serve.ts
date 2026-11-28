@@ -1,4 +1,5 @@
 import { contribute, definePlugin, type KernelShape, whenLoaded } from '@maocode/kernel'
+import { titleProcess } from '@maocode/host'
 import { ConfigStores, OwnerTokens, maoCommandFor, ownerAuthorityOf, Runtime, type RuntimeShape, runtimePaths, uiExposure } from '@maocode/runtime'
 import { webLogin, webRequestAccess } from '@maocode/web-app/contracts'
 import { Effect, Option, Path, Schema, Stdio } from 'effect'
@@ -37,6 +38,12 @@ const uiServed = (runtime: RuntimeShape) =>
   runtime.config.server.expose.includes(uiExposure) || ownerAuthorityOf(runtime.config)?.participantId === runtime.config.participant.id
 
 const clockOf = (at: number) => new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+
+/** `mao serve :7340` for a bound server: the port is what tells two of them apart in a process list. */
+const serveTitle = (url: string) => {
+  const port = new URL(url).port
+  return port === '' ? 'mao serve' : `mao serve :${port}`
+}
 
 /**
  * The one-use login link, minted on demand (`mao web login`). A terminal, and a loopback bind without one (a launcher, an
@@ -163,6 +170,8 @@ export const runServe = (options: ServeOptions) =>
             )
           yield* out.line(running.url)
           yield* out.line(running.wsUrl)
+          // The address is known now: `mao serve :7340` is what a system monitor should show, not `mao serve`.
+          titleProcess(serveTitle(running.url))
           // Record the address before announcing: `mao web login` in another terminal must find where the page answers.
           yield* served.record({ home: runtime.config.home, url: running.url })
           // A daemon another command started keeps serving this home after this pid dies: name it, and the one command that

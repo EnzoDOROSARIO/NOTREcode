@@ -1,4 +1,5 @@
 import { type Kernel } from '@maocode/kernel'
+import { titleProcess } from '@maocode/host'
 import { type Runtime, type Secrets, TriggersRuntime } from '@maocode/runtime'
 import { Effect, Stream } from 'effect'
 import { commandTable } from '../command-table.ts'
@@ -22,6 +23,8 @@ export const runRepl = (options: ReplOptions) =>
     ({ kernel, runtime, project }) =>
       Effect.scoped(
         Effect.gen(function* () {
+          // `mao` with nothing to run opens this loop: name it, so a process list shows a REPL and not a bare `mao`.
+          titleProcess('mao repl')
           const shared: SharedRuntimeShape = { services: { kernel, runtime, project }, context: yield* Effect.context<Kernel | Runtime | Secrets>() }
           const environment = yield* Effect.context<CliEnvironment>()
           // A plugin reloaded while the REPL is open changes the generated commands; `/help` and `mao --help` see it.

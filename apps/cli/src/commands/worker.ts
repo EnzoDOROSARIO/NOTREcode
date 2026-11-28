@@ -1,4 +1,5 @@
 import { joinWorker, workerPlatformLayer } from '@maocode/fleet'
+import { titleProcess } from '@maocode/host'
 import { Effect } from 'effect'
 import { Output } from '../output.ts'
 import { whenStopped } from '../stop.ts'
@@ -24,6 +25,8 @@ export const join = (options: WorkerJoinOptions) =>
   Effect.gen(function* () {
     const out = yield* Output
     const workerId = options.id ?? defaultId()
+    // The coordinator's name for this worker is what an operator matches against `fleet workers`.
+    titleProcess(`mao worker ${workerId}`)
     const worker = joinWorker(
       {
         url: options.url,

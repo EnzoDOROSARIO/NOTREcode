@@ -1,4 +1,5 @@
 import { mcpServersAdd, type ServerConfig } from '@maocode/mcp/contracts'
+import { titleProcess } from '@maocode/host'
 import { Effect, Layer } from 'effect'
 import { withCaller } from '../caller.ts'
 import { cliErrors } from '../errors.ts'
@@ -18,8 +19,10 @@ export interface ServeOptions {
  * `mao mcp serve`: the harness as an MCP server on stdin/stdout. Every capability boots (exposed tools may come from
  * any of them) and plugin files load as configured; stdout carries only MCP messages, diagnostics go to stderr.
  */
-const serve = (options: ServeOptions) =>
-  withCliRuntime(
+const serve = (options: ServeOptions) => {
+  // The long-lived half of `mao mcp`: an editor's process list shows which server it started.
+  titleProcess('mao mcp serve')
+  return withCliRuntime(
     ({ kernel, runtime }) =>
       Effect.flatMap(
         Effect.promise(() => import('@maocode/mcp')),
@@ -35,6 +38,7 @@ const serve = (options: ServeOptions) =>
       ),
     { pluginLoad: 'config' },
   )
+}
 
 const pairs = (values: ReadonlyArray<string>, flag: string) =>
   Effect.forEach(values, value => {
