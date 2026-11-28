@@ -67,6 +67,18 @@ const brokenPluginListPlugin = definePlugin({
   ]),
 })
 
+const unknownAccountPlugin = definePlugin({
+  id: 'fixture-unknown-account',
+  version: '1.0.0',
+  operations: [accountsListFixture],
+  setup: Effect.succeed([
+    contribute(accountsListFixture).impl({
+      name: 'unknown',
+      run: () => Effect.succeed([{ account: { id: 'vibe-default', enabled: true }, auth: { state: 'unknown', detail: 'No status probe' } }]),
+    }),
+  ]),
+})
+
 /** The built-in checks a plugin may only append to; `secrets` is what the secret-stores plugin appends. */
 const builtinChecks = ['home', 'database', 'config', 'plugins', 'trust', 'lkg', 'accounts', 'model', 'health', 'disk', 'secrets'] as const
 
@@ -147,6 +159,27 @@ describe('installation.doctor', () => {
         })
       }).pipe(Effect.provide(platform)),
     // Boots the local runtime (SQLite, every built-in): ~0.4 s idle, over 2 s at load 30.
+    15_000,
+  )
+
+  it.live(
+    'an unknown account is not reported as signed in',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session({
+          home: dirs.home,
+          profile: { project: dirs.project, pluginLoad: 'off', plugins: [unknownAccountPlugin] },
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const report = Schema.decodeUnknownSync(DoctorReport)(yield* kernel.invokeEncoded('installation.doctor', {}))
+            const accounts = report.findings.find(finding => finding.check === 'accounts')
+            assert.strictEqual(accounts?.status, 'warn')
+            assert.include(accounts?.summary ?? '', 'vibe-default')
+            assert.include(accounts?.summary ?? '', 'unknown')
+          }),
+        })
+      }).pipe(Effect.provide(platform)),
     15_000,
   )
 

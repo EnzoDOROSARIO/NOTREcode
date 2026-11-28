@@ -257,22 +257,27 @@ export const doctorPlugin = definePlugin({
           'Run `mao accounts list`; if that fails too, fix the ai-accounts store (`mao config get dataDir` shows the directory) or disable the plugin with `mao plugins disable ai-accounts`.',
         )
       const signedOut = listed.accounts.filter(view => view.account.enabled && view.auth?.state === 'unauthenticated')
+      const unknown = listed.accounts.filter(view => view.account.enabled && (view.auth == null || view.auth.state === 'unknown'))
       // A profile declares the accounts a person expects; ai-accounts reconciles them on first use, so one still missing
       // here needs a person (an API key's models provider, a renamed id): say which, with the command that finishes it.
       const declared = Option.getOrElse(yield* Effect.serviceOption(RuntimeProfile), () => null)?.accounts ?? []
       const missing = declared.filter(account => !listed.accounts.some(view => view.account.id === account.name))
-      if (signedOut.length === 0 && missing.length === 0) return ok('accounts', `${listed.accounts.length} account(s), every enabled one signed in`)
+      if (signedOut.length === 0 && missing.length === 0 && unknown.length === 0)
+        return ok('accounts', `${listed.accounts.length} account(s), every enabled one signed in`)
       const parts = [
         ...(missing.length === 0
           ? []
           : [`${missing.length} account(s) the active profile declares are not in the store: ${missing.map(account => account.name).join(', ')}`]),
         ...(signedOut.length === 0 ? [] : [`${signedOut.length} enabled account(s) are signed out: ${signedOut.map(view => view.account.id).join(', ')}`]),
+        ...(unknown.length === 0 ? [] : [`${unknown.length} enabled account(s) have unknown status: ${unknown.map(view => view.account.id).join(', ')}`]),
       ]
       const [firstSignedOut] = signedOut
       const hint =
         missing.length === 0 && firstSignedOut !== undefined
           ? `mao accounts login ${firstSignedOut.account.id}`
-          : '`mao accounts declare` creates the declared accounts it can (adopting an unused CLI login, or a private profile to sign in to) and names the ones only a person can add; `mao accounts list` shows what exists.'
+          : missing.length === 0 && unknown.length > 0
+            ? '`mao accounts status` shows the available sign-in details for an account.'
+            : '`mao accounts declare` creates the declared accounts it can (adopting an unused CLI login, or a private profile to sign in to) and names the ones only a person can add; `mao accounts list` shows what exists.'
       return warn('accounts', parts.join('; '), hint)
     })
 
