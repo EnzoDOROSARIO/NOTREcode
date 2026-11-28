@@ -137,9 +137,11 @@ const buildCli = Effect.fn('cli build')(function* () {
   // installation the runner is imported from, never a second copy inlined here.
   yield* Effect.promise(() =>
     build({
+      // Absolute, like the entry above: a build run from another directory (a test, a packaged checkout) still resolves
+      // the sources it ships beside the bundle.
       input: {
-        'isolate-runner': 'packages/plugin-host/src/isolation/isolate-runner.ts',
-        'plugin-api': 'packages/runtime/src/plugin-api-child.ts',
+        'isolate-runner': path.join(repo, 'packages/plugin-host/src/isolation/isolate-runner.ts'),
+        'plugin-api': path.join(repo, 'packages/runtime/src/plugin-api-child.ts'),
       },
       platform: 'node',
       external: [...bundleExternals, /^[^./]/u],
