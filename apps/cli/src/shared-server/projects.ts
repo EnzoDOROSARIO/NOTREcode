@@ -54,6 +54,7 @@ interface Entry {
   readonly config: ReadonlyArray<ConfigStamp>
   /** Requests and connections using this entry right now: a reloaded entry closes only once this reaches zero. */
   readonly inFlight: Ref.Ref<number>
+  readonly retired: Ref.Ref<boolean>
   /** Completed when the last of them ends, so a reload retires the old entry after it stopped serving. */
   readonly drained: Deferred.Deferred<void>
 }
@@ -92,6 +93,7 @@ interface ProjectRuntimeHandle {
   readonly app: MountedApp
   /** The entry behind the handle: a reload retires it only after every handle it handed out was released. */
   readonly inFlight: Ref.Ref<number>
+  readonly retired: Ref.Ref<boolean>
   readonly drained: Deferred.Deferred<void>
 }
 
@@ -318,6 +320,7 @@ export const makeProjectRuntimes = (options: ProjectRuntimesOptions): Effect.Eff
           loadedAt: yield* Clock.currentTimeMillis,
           config: yield* configStamps({ home: options.home, project, scriptedModelFile: options.scriptedModelFile }),
           inFlight: yield* Ref.make(0),
+          retired: yield* Ref.make(false),
           drained: yield* Deferred.make<void>(),
         } satisfies Entry
       }).pipe(
@@ -355,17 +358,11 @@ export const makeProjectRuntimes = (options: ProjectRuntimesOptions): Effect.Eff
     const ended = (handle: ProjectRuntimeHandle) =>
       Effect.gen(function* () {
         const left = yield* Ref.updateAndGet(handle.inFlight, count => Math.max(0, count - 1))
-        if (left === 0) yield* Deferred.succeed(handle.drained, undefined)
+        if (left === 0 && (yield* Ref.get(handle.retired))) yield* Deferred.succeed(handle.drained, undefined)
       })
 
     const acquire = (project: string) =>
       Effect.gen(function* () {
-        const existing = (yield* Ref.get(entries)).get(project)
-        if (existing !== undefined) {
-          yield* touch(project)
-          yield* inUse(existing)
-          return existing satisfies ProjectRuntimeHandle
-        }
         const lock = yield* lockFor(project)
         return yield* lock.withPermits(1)(
           Effect.gen(function* () {
@@ -460,24 +457,30 @@ export const makeProjectRuntimes = (options: ProjectRuntimesOptions): Effect.Eff
 
     const reload = (project: string, options2: { readonly now: boolean }) =>
       Effect.gen(function* () {
-        const entry = (yield* Ref.get(entries)).get(project)
-        if (entry === undefined)
-          return yield* new ProjectRefused({
-            reason: 'not-hosted',
-            message: `the shared server does not host ${project}`,
-            hint: 'Attach to it first, from that directory.',
-          })
-        if (!options2.now) yield* waitIdle(project)
-        // Make before break: the new generation boots from disk while the old one keeps serving, so a configuration that
-        // no longer boots leaves the running project serving and reports the error here instead of taking it down.
-        const rebuilt = yield* bootTracked(project)
-        const at = yield* Clock.currentTimeMillis
-        yield* Ref.update(entries, current => new Map(current).set(project, rebuilt))
-        yield* Ref.update(usage, current => new Map(current).set(project, { connections: current.get(project)?.connections ?? 0, lastUsedAt: at }))
-        yield* Effect.forkIn(retire(entry), daemonScope)
-        // Nothing is using it (no session, no request in flight): nothing to drain, so let the retirement fiber close it.
-        const left = yield* Ref.get(entry.inFlight)
-        if (left === 0) yield* Deferred.succeed(entry.drained, undefined)
+        const lock = yield* lockFor(project)
+        return yield* lock.withPermits(1)(
+          Effect.gen(function* () {
+            const entry = (yield* Ref.get(entries)).get(project)
+            if (entry === undefined)
+              return yield* new ProjectRefused({
+                reason: 'not-hosted',
+                message: `the shared server does not host ${project}`,
+                hint: 'Attach to it first, from that directory.',
+              })
+            if (!options2.now) yield* waitIdle(project)
+            // Make before break: the new generation boots from disk while the old one keeps serving, so a configuration that
+            // no longer boots leaves the running project serving and reports the error here instead of taking it down.
+            const rebuilt = yield* bootTracked(project)
+            const at = yield* Clock.currentTimeMillis
+            yield* Ref.update(entries, current => new Map(current).set(project, rebuilt))
+            yield* Ref.update(usage, current => new Map(current).set(project, { connections: current.get(project)?.connections ?? 0, lastUsedAt: at }))
+            yield* Effect.forkIn(retire(entry), daemonScope)
+            yield* Ref.set(entry.retired, true)
+            // Nothing is using it (no session, no request in flight): nothing to drain, so let the retirement fiber close it.
+            const left = yield* Ref.get(entry.inFlight)
+            if (left === 0) yield* Deferred.succeed(entry.drained, undefined)
+          }),
+        )
       })
 
     const unloadIdle: Effect.Effect<void> = Effect.gen(function* () {

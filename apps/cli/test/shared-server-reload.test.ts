@@ -3,7 +3,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { type KernelShape, withInvocation } from '@maocode/kernel'
 import { human } from '@maocode/kernel-test/invocation'
 import { threadsList } from '@maocode/threads/contracts'
-import { ConfigProvider, Effect, FileSystem, Option, Path, Schedule, SubscriptionRef } from 'effect'
+import { ConfigProvider, Deferred, Effect, FileSystem, Option, Path, Schedule, SubscriptionRef } from 'effect'
 import { makeProjectRuntimes } from '../src/shared-server/projects.ts'
 import { makeSessionRegistry } from '../src/shared-server/sessions.ts'
 import { type Scratch, scratch } from './harness.ts'
@@ -55,7 +55,10 @@ describe('shared server reload', () => {
         yield* Effect.gen(function* () {
           const runtimes = yield* makeRuntimes(dirs)
           // An attached terminal: it holds this entry's app for as long as its connection lives.
+          const first = yield* runtimes.acquire(dirs.project)
+          yield* runtimes.release(first)
           const handle = yield* runtimes.acquire(dirs.project)
+          assert.isFalse(yield* Deferred.isDone(handle.drained), 'a reused live entry has not drained')
           const before = yield* listThreads(handle.kernel, dirs.project)
           assert.deepStrictEqual(before.threads, [], 'the entry serves before the reload')
 
