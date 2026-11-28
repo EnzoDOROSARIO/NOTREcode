@@ -1,7 +1,8 @@
 import { type Migration, migrate } from '@maocode/storage-sqlite'
 import { Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { Envelope, EnvelopesFailure, Review, ReviewsFailure, ThreadComment } from './contracts.ts'
+import { Envelope, EnvelopesFailure, Review, ReviewsFailure } from './contracts.ts'
+import { ThreadComment } from './thread-diff.ts'
 
 const reviewMigrations: ReadonlyArray<Migration> = [
   {
@@ -135,7 +136,7 @@ export const makeReviewStore = Effect.gen(function* () {
       .pipe(Effect.catchTag('SqlError', error => Effect.fail(reviewsFailure('update review')(error))))
 
   /** The `delivered` column is what a message marks; the doc keeps the comment's own fields. */
-  const threadCommentDocs = (rows: ReadonlyArray<Record<string, unknown>>) =>
+  const threadCommentDocs = (rows: ReadonlyArray<unknown>) =>
     Effect.flatMap(decodeThreadCommentDocs(rows), docs =>
       Effect.forEach(docs, row =>
         Effect.map(decodeThreadComment(row.doc), comment => ({ ...comment, delivered: row.delivered === 1 || row.delivered === true })),

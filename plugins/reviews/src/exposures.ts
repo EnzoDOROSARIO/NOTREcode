@@ -11,9 +11,8 @@ import {
   reviewsReject,
   reviewsRequestChanges,
   reviewsSubmit,
-  reviewsThreadComment,
-  reviewsThreadDiff,
 } from './contracts.ts'
+import { reviewsThreadComment, reviewsThreadDiff } from './thread-diff.ts'
 
 /** A decision's result: the review, and what integrating did (its note, else whether the base moved). */
 const decided =

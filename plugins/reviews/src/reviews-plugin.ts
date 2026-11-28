@@ -33,12 +33,9 @@ import {
   type ReviewStatus,
   reviewsSubmit,
   type ReviewSummary,
-  reviewsThreadComment,
-  reviewsThreadDiff,
-  type ThreadComment,
   threadCommentsPartKind,
-  type ThreadDiff,
 } from './contracts.ts'
+import { reviewsThreadComment, reviewsThreadDiff, threadDiffOperations, type ThreadComment, type ThreadDiff } from './thread-diff.ts'
 import { reviewExposures } from './exposures.ts'
 import { publishRequestedReview } from './notification.ts'
 import { anchorExists } from './diff.ts'
@@ -154,7 +151,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
   definePlugin({
     id: 'reviews',
     version: '0.1.0',
-    operations: reviewOperations,
+    operations: [...reviewOperations, ...threadDiffOperations],
     setup: Effect.gen(function* () {
       const store = yield* makeReviewStore
       const fs = yield* FileSystem.FileSystem
@@ -633,8 +630,14 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
           const invocation = yield* CurrentInvocation
           if (invocation.participant.kind === 'agent' || invocation.participant.id === 'service:reviews') return input
           if (input.parts.some(part => part._tag === 'Extension' && part.kind === reviewCommentsPartKind)) return input
-          const reviews = yield* store.withUndelivered(input.thread).pipe(Effect.orElseSucceed(() => []))
-          const onDiff = yield* store.undeliveredThreadComments(input.thread).pipe(Effect.orElseSucceed(() => []))
+          // One round trip for both kinds of pending comment: this runs on every message a person sends.
+          const [reviews, onDiff] = yield* Effect.all(
+            [
+              store.withUndelivered(input.thread).pipe(Effect.orElseSucceed(() => [])),
+              store.undeliveredThreadComments(input.thread).pipe(Effect.orElseSucceed(() => [])),
+            ],
+            { concurrency: 'unbounded' },
+          )
           if (reviews.length === 0 && onDiff.length === 0) return input
           const deliveries = reviews.map(review => ({ review, pending: review.comments.filter(entry => !entry.delivered) }))
           const texts = [

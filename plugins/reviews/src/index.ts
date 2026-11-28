@@ -1,4 +1,5 @@
 export * from './contracts.ts'
+export * from './thread-diff.ts'
 export { anchorExists, parseGitPatch } from './diff.ts'
 export { envelopesPlugin } from './envelopes-plugin.ts'
 export { reviewsPlugin, type ReviewsPluginOptions } from './reviews-plugin.ts'

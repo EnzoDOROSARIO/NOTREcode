@@ -9,6 +9,7 @@
     "./contracts": "./src/contracts.ts",
     "./notification": "./src/notification.ts",
     "./settings": "./src/settings.ts",
+    "./thread-diff": "./src/thread-diff.ts",
     "./cli/review": "./src/cli/review.ts",
     "./tui/review": "./src/tui/review.ts"
   },

@@ -1,7 +1,7 @@
 import { defineOperation } from '@maocode/kernel'
 import { Schema } from 'effect'
 
-const humansOnly = 'Runs only when the user asked; agents and automations are refused.'
+export const humansOnly = 'Runs only when the user asked; agents and automations are refused.'
 
 /** Where a gated run lands when its agent stops: `off` completes as before; the others hold it in review. */
 export const ReviewMode = Schema.Literals(['off', 'human', 'agent', 'agent-then-human'])
@@ -149,53 +149,6 @@ export const ReviewSummary = Schema.Struct({
 })
 export type ReviewSummary = typeof ReviewSummary.Type
 
-/**
- * A line comment on a thread's whole change set, independent of a review: it anchors to a line of the thread's diff
- * against its base and rides the next message a person sends to the thread.
- */
-export const ThreadComment = Schema.Struct({
-  id: Schema.String,
-  file: Schema.String,
-  line: Schema.Int,
-  side: CommentSide,
-  /** The hunk of the thread's current diff that holds the anchor; null when the diff no longer shows that line. */
-  hunk: Schema.NullOr(Schema.Int),
-  body: Schema.String,
-  author: Schema.String,
-  at: Schema.Number,
-  delivered: Schema.Boolean,
-})
-export type ThreadComment = typeof ThreadComment.Type
-
-/** Totals over a thread's change set: file count and added, removed and binary lines. */
-export const ThreadDiffStats = Schema.Struct({
-  files: Schema.Int,
-  additions: Schema.Int,
-  deletions: Schema.Int,
-  binary: Schema.Int,
-})
-
-/** One repository of a multi-repo thread workspace that holds changes. */
-export const ThreadDiffRepo = Schema.Struct({ name: Schema.String, base: Schema.String })
-
-/** A thread's whole change set against the base its workspace branched from, grouped by file. */
-export const ThreadDiff = Schema.Struct({
-  threadId: Schema.String,
-  /** The revision the workspace branched from; empty when the thread has none yet. */
-  base: Schema.String,
-  /** `jj`: the workspace against its base; `none`: no workspace yet (see `note`). */
-  source: Schema.Literals(['jj', 'none']),
-  files: Schema.Array(DiffFile),
-  stats: ThreadDiffStats,
-  /** One entry per member repository of a multi-repo workspace; empty for a single-repo project. */
-  repos: Schema.Array(ThreadDiffRepo),
-  comments: Schema.Array(ThreadComment),
-  truncated: Schema.Boolean,
-  /** Why `source` is `none`: what to run to get a workspace, or that workspace-jj is not loaded. */
-  note: Schema.NullOr(Schema.String),
-})
-export type ThreadDiff = typeof ThreadDiff.Type
-
 export class ReviewNotFound extends Schema.TaggedError<ReviewNotFound>()('ReviewNotFound', { reviewId: Schema.String, hint: Schema.String }) {}
 
 export class ReviewClosed extends Schema.TaggedError<ReviewClosed>()('ReviewClosed', {
@@ -216,7 +169,7 @@ export class QuoteNotFound extends Schema.TaggedError<QuoteNotFound>()('QuoteNot
 
 export class ReviewsFailure extends Schema.TaggedError<ReviewsFailure>()('ReviewsFailure', { message: Schema.String, hint: Schema.String }) {}
 
-const ReviewError = Schema.Union([ReviewNotFound, ReviewClosed, ReviewInvalid, ReviewsFailure])
+export const ReviewError = Schema.Union([ReviewNotFound, ReviewClosed, ReviewInvalid, ReviewsFailure])
 const ReviewId = Schema.String.annotate({ description: 'A review id from reviews.list.' })
 
 export const reviewsList = defineOperation({
@@ -351,34 +304,6 @@ export const reviewsChanges = defineOperation({
   error: ReviewsFailure,
 })
 
-export const reviewsThreadDiff = defineOperation({
-  id: 'reviews.threadDiff',
-  kind: 'query',
-  description:
-    "A thread's whole change set against the base its workspace branched from: every file with its hunks, added and removed lines, renames and binary markers, the totals, and the line comments on it. Read-only. A patch over `maxBytes` (default 60000) is cut at a file boundary and `truncated` is true.",
-  input: Schema.Struct({
-    threadId: Schema.String.annotate({ description: 'The thread whose workspace is reviewed.' }),
-    maxBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 5_000_000 }))),
-  }),
-  output: ThreadDiff,
-  error: ReviewsFailure,
-})
-
-export const reviewsThreadComment = defineOperation({
-  id: 'reviews.threadComment',
-  kind: 'mutation',
-  description: `Comments on \`file:line\` of a thread's change set, with or without a review open (\`side: "old"\` for a deleted line). It reaches the agent with the next message you send to the thread. ${humansOnly}`,
-  input: Schema.Struct({
-    threadId: Schema.String.annotate({ description: 'The thread whose change set is commented on.' }),
-    file: Schema.NonEmptyString,
-    line: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
-    side: Schema.optionalKey(CommentSide),
-    body: Schema.NonEmptyString,
-  }),
-  output: ThreadComment,
-  error: ReviewError,
-})
-
 /**
  * The seam that decides a run's gate. The default impl applies the configured rules (`resolveMode`); a plugin that owns a
  * kind of work (the backlog's item runs) adds a `finalize` that raises the mode for its threads, without forking reviews.
@@ -404,8 +329,6 @@ export const reviewOperations = [
   reviewsOpen,
   reviewsDecision,
   reviewsChanges,
-  reviewsThreadDiff,
-  reviewsThreadComment,
   reviewsMode,
 ]
 
