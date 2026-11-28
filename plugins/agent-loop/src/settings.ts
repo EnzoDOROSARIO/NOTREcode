@@ -180,7 +180,7 @@ export const resolveSettings = (settings: AgentLoopSettings) => {
       new AgentNotFound({
         agent: id ?? defaultId,
         known,
-        hint: `Use one of ${known.join(', ')} (agents.list). Claude Code and Codex are not agent-loop agents: \`mao plugins enable agent-runtimes\` loads them by id (claude-code, codex). To add an agent to the loop itself, configure agent-loop.agents.`,
+        hint: `Use one of ${known.join(', ')} (agents.list). External agents are not agent-loop agents: \`mao plugins enable agent-runtimes\` loads claude-code, codex, copilot, opencode and vibe. To add an agent to the loop itself, configure agent-loop.agents.`,
       }),
     )
   }

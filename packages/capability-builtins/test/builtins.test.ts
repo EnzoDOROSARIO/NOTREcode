@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import * as NodeServices from '@effect/platform-node/NodeServices'
+import { Effect } from 'effect'
 import { capabilityBuiltins } from '../src/builtins.ts'
 import { capabilities, type Capability } from '../src/capabilities.ts'
 
@@ -69,6 +70,19 @@ describe('the shared capability built-ins', () => {
       'an empty enabled set turns nothing on',
     )
   })
+
+  it.live('loads every supported external runtime when enabled', () =>
+    Effect.gen(function* () {
+      const entry = entriesOf({ enabled: [] }).find(item => item.id === 'agent-runtimes')
+      assert.isDefined(entry)
+      if (entry === undefined) return
+      const plugins = yield* entry.resolve({})
+      assert.deepStrictEqual(
+        plugins.map(plugin => plugin.id).sort(),
+        ['claude-code', 'codex', 'copilot', 'opencode', 'vibe'].map(id => `agent-runtimes-${id}`).sort(),
+      )
+    }),
+  )
 
   it('keeps the entries that read the project off when the profile has none (the dev app without --project)', () => {
     const enabled = entriesOf({ project: null, enabled: capabilities })

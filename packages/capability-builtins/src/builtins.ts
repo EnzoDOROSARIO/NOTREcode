@@ -423,22 +423,25 @@ const aiAccountsEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
   })
 
 /**
- * Claude Code and Codex as agents (`claude-code`, `codex`), on the accounts ai-accounts selects. Off by default: a turn
+ * External CLI agents on the accounts ai-accounts selects. Off by default: a turn
  * through them spends the user's subscription, and a project may load its own runtime for the same agent id from a
  * plugin file. Setup turns it on once a signed-in subscription needs it (ai-accounts' `agent-runtimes` step).
  */
 const agentRuntimesEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
   builtin({
     id: 'agent-runtimes',
-    description: 'Claude Code and Codex as agents (claude-code, codex): turns run through the official CLIs, on the accounts ai-accounts selects.',
+    description: 'Claude Code, Codex, OpenCode, Copilot and Vibe as agents: turns run through their official CLIs, on the accounts ai-accounts selects.',
     enabledByDefault: false,
     config: NoConfig,
     manifest: { name: 'Agent runtimes', requires: { plugins: ['agent-loop', 'runs'] }, capabilities: { permissions: ['process'] } },
     load: async () => {
-      const { claudeCodeRuntime, codexRuntime } = await import('@maocode/agent-runtimes')
+      const { claudeCodeRuntime, codexRuntime, copilotRuntime, opencodeRuntime, vibeRuntime } = await import('@maocode/agent-runtimes')
       return [
         withSetupServices<never, PlatformServices>(claudeCodeRuntime(), options.platform),
         withSetupServices<never, PlatformServices>(codexRuntime(), options.platform),
+        withSetupServices<never, PlatformServices>(copilotRuntime(), options.platform),
+        withSetupServices<never, PlatformServices>(opencodeRuntime(), options.platform),
+        withSetupServices<never, PlatformServices>(vibeRuntime(), options.platform),
       ]
     },
   })

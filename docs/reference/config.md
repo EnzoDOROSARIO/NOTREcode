@@ -84,12 +84,12 @@ Agent presets: named roles (prompt, model, tool policy, stricter approvals) chos
 
 ## agent-runtimes
 
-Claude Code and Codex as agents (claude-code, codex): turns run through the official CLIs, on the accounts ai-accounts selects.
+Claude Code, Codex, OpenCode, Copilot and Vibe as agents: turns run through their official CLIs, on the accounts ai-accounts selects.
 
 | Key | Type | Default | Scopes | Applies | Env | Description |
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
 | `agent-runtimes.config` | object |  | installation, project | live |  | The agent-runtimes plugin's configuration. |
-| `agent-runtimes.enabled` | boolean | `false` | installation, project | live |  | Load the agent-runtimes plugin. Claude Code and Codex as agents (claude-code, codex): turns run through the official CLIs, on the accounts ai-accounts selects. |
+| `agent-runtimes.enabled` | boolean | `false` | installation, project | live |  | Load the agent-runtimes plugin. Claude Code, Codex, OpenCode, Copilot and Vibe as agents: turns run through their official CLIs, on the accounts ai-accounts selects. |
 
 ## ai-accounts
 
