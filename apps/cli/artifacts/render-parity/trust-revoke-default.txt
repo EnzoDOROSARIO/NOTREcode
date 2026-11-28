@@ -1,4 +1,4 @@
 $ mao trust revoke
-trusted	environment	/private<root>/project
+trusted	environment	<root>/project
 still trusted through environment; that setting is not a grant `mao trust revoke` can remove.
 

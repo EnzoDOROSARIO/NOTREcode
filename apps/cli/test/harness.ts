@@ -48,7 +48,9 @@ export interface Scratch {
 export const scratch: Effect.Effect<Scratch, unknown, FileSystem.FileSystem | Path.Path | Scope.Scope> = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-cli-' })
+  // Canonical, so the root a recording replaces is the path a command prints: macOS keeps its temp directories under
+  // `/var`, which links to `/private/var`, and `mao trust status` prints the project's canonical path.
+  const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-cli-' }))
   const home = path.join(root, 'home')
   const project = path.join(root, 'project')
   yield* fs.makeDirectory(home, { recursive: true })

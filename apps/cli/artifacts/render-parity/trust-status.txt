@@ -1,5 +1,5 @@
 $ mao trust status
-trusted	nothing-to-load	/private<root>/project
+trusted	nothing-to-load	<root>/project
 fingerprint <hash>
-plugins /private<root>/project/.maocode/plugins (missing)
+plugins <root>/project/.maocode/plugins (missing)
 
