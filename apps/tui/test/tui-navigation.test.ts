@@ -129,6 +129,11 @@ const drive = (start: Model) => {
 }
 
 describe('tui navigation', () => {
+  it('fits multiline drafts inside the composer borders', () => {
+    const model = TuiModel.initial({ width: 80, height: 24, channel: 'local' })
+    const draft = { ...model, composer: { text: 'first\nsecond', caret: 12 } }
+    assert.strictEqual(Layout.of(draft).composer.height, 4)
+  })
   it('keeps the row the reader detached on while new ones arrive below', () => {
     const tui = drive(base())
     tui.press('pageup')

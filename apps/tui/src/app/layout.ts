@@ -11,7 +11,7 @@ const layoutOf = (model: Model) => {
   const intent = model.panes.intent
   const provisional = PanePolicy.resolve({ size, intent, focus: model.focus, composerHeight: 3 })
   const rows = Pastes.view(model.composer, model.pastes, Math.max(1, provisional.composer.width - 4)).rows.length
-  const frame = PanePolicy.resolve({ size, intent, focus: model.focus, composerHeight: rows })
+  const frame = PanePolicy.resolve({ size, intent, focus: model.focus, composerHeight: rows + 2 })
   const wanted = starterHeight(starterTasks(model))
   const spare = Math.max(0, frame.composer.y - 1)
   const starters: Rect | null = frame.composer.height > 0 && wanted > 0 && wanted <= spare ? { x: frame.composer.x, y: frame.composer.y - wanted, width: frame.composer.width, height: wanted } : null
