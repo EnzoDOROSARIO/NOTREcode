@@ -857,6 +857,9 @@ importers:
       '@maocode/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
+      '@maocode/side-chat':
+        specifier: workspace:*
+        version: link:../../plugins/side-chat
       '@maocode/skills':
         specifier: workspace:*
         version: link:../../plugins/skills

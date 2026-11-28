@@ -1,3 +1,4 @@
+import type { DropTarget } from '@maocode/docklayout'
 import type { Html, HtmlBuilder } from 'foldkit/html'
 import { icon, type IconName } from '../icons.ts'
 import type { IslandEvents, IslandModule, IslandParams } from './island.ts'
@@ -25,6 +26,11 @@ export interface IslandEntry {
   /** `settings` opens as its own Settings tab; `panel` opens in the layout, from the palette or `layout.open`. */
   readonly place: 'settings' | 'panel'
   /**
+   * Where the panel opens when the palette row or the shell action opens it, when a plain tab in the focused group is not
+   * the place: the side chat opens in the right dock, so the thread it is about keeps its own panel.
+   */
+  readonly to?: DropTarget | undefined
+  /**
    * The panel params the view reads (`IslandParams`): `['threadId']` for a view of one thread, `undefined` for a view
    * that needs none. A parameterized kind allows several instances, one per param set; an unparameterized one allows one.
    */
@@ -44,6 +50,17 @@ export const islands: ReadonlyArray<IslandEntry> = [
     icon: sm('panel'),
     place: 'panel',
     load: () => import('../views/islands/workspaces-component.ts').then(module => ({ component: module.Workspaces, events: module.WorkspacesEvents })),
+  },
+  {
+    id: 'side-chat',
+    label: 'Side chat',
+    paletteLabel: 'Ask in a side chat',
+    icon: h => icon('chat', h, 'sm'),
+    place: 'panel',
+    // One side chat per thread, in the right dock: the thread's own panel stays visible next to it.
+    params: ['threadId'],
+    to: { _tag: 'Dock', side: 'right', index: 0 },
+    load: () => import('../views/islands/side-chat-component.ts').then(module => ({ component: module.SideChat, events: module.SideChatEvents })),
   },
   {
     id: 'health',

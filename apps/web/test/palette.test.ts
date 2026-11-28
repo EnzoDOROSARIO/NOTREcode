@@ -53,6 +53,7 @@ describe('command palette rows', () => {
         'action:shortcuts.open',
         'action:island.workspaces',
         'action:island.processes',
+        'action:island.side-chat',
         'action:island.activity',
         'action:island.invite',
         'action:island.checkpoints',
@@ -111,6 +112,7 @@ describe('command palette rows', () => {
         ['action:shortcuts.open', 'Keyboard shortcuts', { _tag: 'Page', name: 'shortcuts.open', input: {} }],
         ['action:island.workspaces', 'Open Workspaces', { _tag: 'Page', name: 'island.workspaces', input: {} }],
         ['action:island.processes', 'Open Processes', { _tag: 'Page', name: 'island.processes', input: {} }],
+        ['action:island.side-chat', 'Ask in a side chat', { _tag: 'Page', name: 'island.side-chat', input: {} }],
         ['action:island.activity', 'Open Activity', { _tag: 'Page', name: 'island.activity', input: {} }],
         ['action:island.invite', 'Invite people to this thread', { _tag: 'Page', name: 'island.invite', input: {} }],
         ['action:island.checkpoints', 'Open Checkpoints', { _tag: 'Page', name: 'island.checkpoints', input: {} }],
@@ -160,6 +162,8 @@ describe('command palette rows', () => {
         'action:island.skills',
         'action:island.memory',
         'action:island.instructions',
+        // Its description names a place panels open, so the query's subsequence match reaches it too.
+        'action:island.side-chat',
         'action:island.access-requests',
       ],
     )
@@ -195,7 +199,8 @@ describe('command palette rows', () => {
     assert.strictEqual(Palette.nextKey(rows, 'action:wake.open', 1), 'action:shortcuts.open')
     assert.strictEqual(Palette.nextKey(rows, 'action:shortcuts.open', 1), 'action:island.workspaces')
     assert.strictEqual(Palette.nextKey(rows, 'action:island.workspaces', 1), 'action:island.processes')
-    assert.strictEqual(Palette.nextKey(rows, 'action:island.processes', 1), 'action:island.activity')
+    assert.strictEqual(Palette.nextKey(rows, 'action:island.processes', 1), 'action:island.side-chat')
+    assert.strictEqual(Palette.nextKey(rows, 'action:island.side-chat', 1), 'action:island.activity')
     assert.strictEqual(Palette.nextKey(rows, 'action:island.activity', 1), 'action:island.invite')
     assert.strictEqual(Palette.nextKey(rows, 'action:island.invite', 1), 'action:island.checkpoints')
     assert.strictEqual(Palette.nextKey(rows, 'action:island.checkpoints', 1), 'action:island.review')

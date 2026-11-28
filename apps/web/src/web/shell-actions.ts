@@ -147,9 +147,15 @@ export const islandActions = (entries: ReadonlyArray<IslandEntry>): ReadonlyArra
       ? action({
           name: `island.${entry.id}`,
           title: `Open ${entry.label}`,
-          description: `Opens the ${entry.label} panel: its own view, which splits, moves and docks like any other tab.`,
+          description:
+            entry.to === undefined
+              ? `Opens the ${entry.label} panel: its own view, which splits, moves and docks like any other tab.`
+              : `Opens the ${entry.label} panel where it belongs (the side chat opens in the right dock), leaving the current panel in place.`,
           input: noInput,
-          run: call => [call.m.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: entry.id, params: islandParams(entry, call.model) }) })],
+          run: call => {
+            const opened = { kind: entry.id, params: islandParams(entry, call.model) }
+            return [call.m.GotPanelsMessage({ message: LayoutMessage.OpenedPanel(entry.to === undefined ? opened : { ...opened, to: entry.to }) })]
+          },
           palette: () => [{ label: entry.paletteLabel ?? `Open ${entry.label}`, keywords: `${entry.id} panel view`, input: empty }],
         })
       : action({

@@ -52,6 +52,7 @@
     "@maocode/reviews": "workspace:*",
     "@maocode/runs": "workspace:*",
     "@maocode/runtime": "workspace:*",
+    "@maocode/side-chat": "workspace:*",
     "@maocode/skills": "workspace:*",
     "@maocode/team": "workspace:*",
     "@maocode/threads": "workspace:*",
