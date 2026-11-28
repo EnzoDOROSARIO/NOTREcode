@@ -2,7 +2,7 @@ import { KeyIdentities, type KeyIdentity } from '@maocode/federation/identity'
 import { Cause, Clock, Duration, Effect, Exit, Fiber, Layer, Option, Queue, Schema } from 'effect'
 import { Base64Url } from 'effect/encoding'
 import { Socket } from 'effect/socket'
-import { type Carrier, type CarrierPath, CarrierClosed, CarrierMalformed, CarrierWriteFailed, type DirectCarrier, type DirectReach } from './carrier.ts'
+import { type Carrier, type CarrierPath, CarrierClosed, CarrierMalformed, CarrierWriteFailed, type DirectCarrier, DirectReach } from './carrier.ts'
 import {
   Bytes,
   channelError,
@@ -35,6 +35,12 @@ export const DeviceCredentials = Schema.Struct({
   /** The device's Ed25519 seed, base64url. */
   seed: Schema.String,
   token: Schema.String,
+  /**
+   * The direct reach that reached the installation last (a LAN address, an iroh endpoint's reach), so a later resume
+   * races it before the relay instead of always taking the relay. Optional: credentials stored before the direct
+   * carriers existed still decode and resume over the relay.
+   */
+  reaches: Schema.optionalKey(Schema.Array(DirectReach)),
 })
 export type DeviceCredentials = typeof DeviceCredentials.Type
 
@@ -98,16 +104,21 @@ export interface HeadStarts {
  * The carrier a joiner reaches the installation on: the relay alone when the offer listed no direct reach (or this side
  * has no carrier for it), else a race of LAN direct, iroh and the relay with their head starts, the first established
  * winning. Whichever wins, the same end-to-end handshake runs over it, so a direct path changes the latency, never the trust.
+ *
+ * `pairByCode` races it for a join, and the resume paths (`RelaySocket`, the portal attach) race it too, over the reach
+ * their credentials or their link carry, so a thread resumed on the same network skips the relay as well.
  */
-const reachInstallation = (options: {
+export const dialInstallation = (options: {
   readonly relay: string
   readonly rendezvous: string
   readonly installation: string
   readonly identity: KeyIdentity
   readonly reaches: ReadonlyArray<DirectReach>
   readonly carriers: ReadonlyArray<DirectCarrier>
-  readonly headStarts: HeadStarts
+  /** Default: the path ladder's own happy eyeballs. */
+  readonly headStarts?: HeadStarts | undefined
 }) => {
+  const headStarts = options.headStarts ?? defaultHeadStarts
   const direct = ladder.flatMap(kind =>
     options.reaches
       .filter(reach => reach.kind === kind)
@@ -116,7 +127,7 @@ const reachInstallation = (options: {
           .filter(carrier => carrier.kind === kind)
           .map(carrier => ({
             kind,
-            headStart: options.headStarts[kind],
+            headStart: headStarts[kind],
             dial: carrier.dial({ identity: options.identity, installation: options.installation, rendezvous: options.rendezvous, reach }),
           })),
       ),
@@ -125,7 +136,7 @@ const reachInstallation = (options: {
     direct,
     fallback: {
       kind: 'relay',
-      headStart: options.headStarts.relay,
+      headStart: headStarts.relay,
       dial: dialRelayCarrier({ socketUrl: `${options.relay.replace(/\/+$/, '')}/v1/rendezvous/${options.rendezvous}?role=client`, via: options.relay }),
     },
   })
@@ -181,6 +192,13 @@ export const openChannel = Effect.fn('relay channel open')(function* (options: {
  * informational. The code is not a credential and is never stored with the credentials.
  */
 export type PairResult = DeviceCredentials & { readonly sas: string; readonly path: CarrierPath }
+
+/**
+ * The reach a winning path implies, for the credentials a device keeps: a LAN path names the `host:port` it won on, so a
+ * resume can dial it again. iroh and the relay imply none here (an iroh endpoint is dialed by the installation's own did,
+ * which the credentials already carry, and the relay is the fallback anyway).
+ */
+const reachesOfPath = (path: CarrierPath): ReadonlyArray<DirectReach> => (path.kind === 'lan' ? [{ kind: 'lan', addresses: [path.via] }] : [])
 
 export const pairDevice = Effect.fn('relay device pair')(function* (options: {
   readonly link: PairingLink
@@ -247,14 +265,14 @@ export const pairByCode = Effect.fn('relay device pair by code')(function* (opti
   const identities = yield* KeyIdentities
   const device = yield* identities.generate
   const channel = yield* openChannel({
-    carrier: yield* reachInstallation({
+    carrier: yield* dialInstallation({
       relay: options.door.relay,
       rendezvous: options.door.rendezvous,
       installation: options.door.installation,
       identity: device,
       reaches: options.door.direct ?? [],
       carriers: options.carriers ?? [],
-      headStarts: options.headStarts ?? defaultHeadStarts,
+      headStarts: options.headStarts,
     }),
     rendezvous: options.door.rendezvous,
     installation: options.door.installation,
@@ -286,6 +304,8 @@ export const pairByCode = Effect.fn('relay device pair by code')(function* (opti
     token: answer.token,
     sas: answer.sas,
     path: channel.path,
+    // What a resume races first: the address this device reached the installation on, so the next connection skips the relay.
+    reaches: reachesOfPath(channel.path),
   }
   return credentials
 }, Effect.scoped)
@@ -310,6 +330,9 @@ class RelayWebSocket implements Socket.WebSocketLike {
     readonly target: NonNullable<ReturnType<typeof parseRelayUrl>>
     readonly credentials: DeviceCredentials
     readonly underlying: Socket.WebSocketConstructor['Service']
+    /** The direct carriers this side can dial (the LAN carrier, iroh). Default none: the resume takes the relay, as before. */
+    readonly carriers?: ReadonlyArray<DirectCarrier> | undefined
+    readonly headStarts?: HeadStarts | undefined
   }) {
     const emit = (type: EventType, event: Socket.WebSocketEvent) => this.#emit(type, event)
     const opened = () => this.#opened()
@@ -325,7 +348,17 @@ class RelayWebSocket implements Socket.WebSocketLike {
       if (seed === undefined) return yield* handshakeFailed('the stored device key is malformed; pair this device again')
       const device = yield* identities.restore(seed)
       const channel = yield* openChannel({
-        carrier: yield* dialRelayCarrier({ socketUrl: options.target.socketUrl, via: options.credentials.relay }),
+        // The reach the credentials kept from the last connect is dialed first: a resumed thread on the same network
+        // stays off the relay, and the relay is still there when the address went stale.
+        carrier: yield* dialInstallation({
+          relay: options.credentials.relay,
+          rendezvous: options.target.rendezvous,
+          installation: options.target.installation,
+          identity: device,
+          reaches: options.credentials.reaches ?? [],
+          carriers: options.carriers ?? [],
+          headStarts: options.headStarts,
+        }),
         rendezvous: options.target.rendezvous,
         installation: options.target.installation,
         mode: 'resume',
@@ -438,25 +471,48 @@ class RelayWebSocket implements Socket.WebSocketLike {
 const relayWebSocketConstructor = (options: {
   readonly credentials: DeviceCredentials
   readonly underlying: Socket.WebSocketConstructor['Service']
+  readonly carriers?: ReadonlyArray<DirectCarrier> | undefined
+  readonly headStarts?: HeadStarts | undefined
 }): Socket.WebSocketConstructor['Service'] => {
   return (url, protocols) => {
     const target = parseRelayUrl(url)
     if (target === undefined) return options.underlying(url, protocols)
     if (target.rendezvous !== options.credentials.rendezvous || target.installation !== options.credentials.installation)
       throw new Error(`no device credentials for ${url}: open a pairing link from \`mao pair\` on this device, then connect again`)
-    return new RelayWebSocket({ target, credentials: options.credentials, underlying: options.underlying })
+    return new RelayWebSocket({
+      target,
+      credentials: options.credentials,
+      underlying: options.underlying,
+      carriers: options.carriers,
+      headStarts: options.headStarts,
+    })
   }
 }
 
 /** Replaces the `Socket.WebSocketConstructor` in context with one that also opens `relay://` URLs. */
-const layerRelayWebSocket = (credentials: DeviceCredentials) =>
+const layerRelayWebSocket = (credentials: DeviceCredentials, options: RelaySocketOptions) =>
   Layer.effect(
     Socket.WebSocketConstructor,
-    Effect.map(Effect.service(Socket.WebSocketConstructor), underlying => relayWebSocketConstructor({ credentials, underlying })),
+    Effect.map(Effect.service(Socket.WebSocketConstructor), underlying =>
+      relayWebSocketConstructor({ credentials, underlying, carriers: options.carriers, headStarts: options.headStarts }),
+    ),
   )
+
+/** How a device-side socket races the direct carriers before the relay; both default to the relay-only resume. */
+export interface RelaySocketOptions {
+  /** The carriers this side can dial (`RelayCarriers.current`): without one, the resume takes the relay as it always did. */
+  readonly carriers?: ReadonlyArray<DirectCarrier> | undefined
+  readonly headStarts?: HeadStarts | undefined
+}
 
 /**
  * Device-side sockets: `url` is the `relays://` transport URL of these credentials, `make` the `WebSocketConstructor`
- * that opens it, `layer` swaps it into context. `connect(RelaySocket.url(c), { token: c.token })` then works unchanged.
+ * that opens it, `layer` swaps it into context. `connect(RelaySocket.url(c), { token: c.token })` then works unchanged,
+ * and races the reach the credentials kept before the relay when this side has a carrier for it.
  */
-export const RelaySocket = { url: transportUrlOf, make: relayWebSocketConstructor, layer: layerRelayWebSocket }
+export const RelaySocket = {
+  url: transportUrlOf,
+  make: (credentials: DeviceCredentials, underlying: Socket.WebSocketConstructor['Service'], options: RelaySocketOptions = {}) =>
+    relayWebSocketConstructor({ credentials, underlying, carriers: options.carriers, headStarts: options.headStarts }),
+  layer: (credentials: DeviceCredentials, options: RelaySocketOptions = {}) => layerRelayWebSocket(credentials, options),
+}

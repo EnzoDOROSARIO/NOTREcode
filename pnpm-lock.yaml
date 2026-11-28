@@ -2487,6 +2487,9 @@ importers:
       '@maocode/threads':
         specifier: workspace:*
         version: link:../threads
+      '@maocode/transport':
+        specifier: workspace:*
+        version: link:../../packages/transport
 
   plugins/checkpoints:
     dependencies:

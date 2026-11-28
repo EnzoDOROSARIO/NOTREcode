@@ -193,9 +193,15 @@ default). The opt-in [LAN carrier](../carrier-lan/README.md) and [iroh carrier](
    session, and `relay.status` (`mao relay status`) lists them in `devicePaths` with the reaches it listens on in
    `direct`; `mao get-help` prints it in its "session live" line (`direct (iroh) 192.168.1.4:51820`).
 
+5. **A resume races too.** The credentials a device keeps carry the reach that reached the installation last
+   (`DeviceCredentials.reaches`, optional, so older credentials still decode), and the device-side socket
+   (`RelaySocket.layer(credentials, { carriers })`) races it with `dialInstallation` before the relay: a thread resumed
+   on the same network stays off the relay, and an address that went stale costs its dial timeout before the relay
+   answers. `pairByCode` reports the winning reach in `PairResult.reaches`. A portal stream races the reaches its
+   `mao-portal:` link carries the same way.
+
 Iroh was deferred here until 1.0 and official Node bindings made it a native addon keyed by our own Ed25519 seed (the
 endpoint id is the key the did:key embeds, so no second identity exists); see `plugins/carrier-iroh/README.md`.
-The race applies to code pairing. Resumed device sessions and portal streams still dial the relay.
 
 ## Protocol
 

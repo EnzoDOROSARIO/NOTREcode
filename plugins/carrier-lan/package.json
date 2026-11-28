@@ -19,6 +19,7 @@
   "devDependencies": {
     "@maocode/pairing": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
-    "@maocode/threads": "workspace:*"
+    "@maocode/threads": "workspace:*",
+    "@maocode/transport": "workspace:*"
   }
 }
