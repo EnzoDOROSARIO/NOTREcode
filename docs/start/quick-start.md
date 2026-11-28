@@ -5,8 +5,23 @@ someone. No account is needed to finish: with no model connected the offline dem
 
 ## 1. Install
 
-macOS and Linux take a release binary from the public mirror. `cli/latest.txt` names the newest version's directory,
-`SHA256SUMS` holds the checksums, and the binary is the same one the GitHub Release holds.
+macOS and Linux take a release binary from the public mirror. One line does the whole install: it reads
+`cli/latest.txt` for the newest version, downloads this machine's asset, checks it against that version's
+`SHA256SUMS` and refuses on a mismatch, then puts `mao` in `~/.local/bin`.
+
+<!-- doc-skip: downloads and installs a release binary, and ~/.local/bin must be on PATH -->
+
+```sh
+curl -fsSL https://pub-03b1bc87d4bf4953be2823797a4755e0.r2.dev/cli/install.sh | sh
+```
+
+The installer is `deploy/install/install.sh`, published beside the assets: no sudo, nothing written outside
+`~/.local/bin` (`MAO_INSTALL_DIR` moves it), and a binary whose hash does not match is never installed. Re-running the
+same line is the update path. On a terminal it then starts `mao setup --web`; piped, in CI, or with `--no-setup` it
+prints that as the next command instead, and `MAO_SETUP=1` starts it when stdout is not a terminal.
+
+By hand, the same thing with the checksum visible: `cli/latest.txt` names the newest version's directory, `SHA256SUMS`
+holds the checksums, and the binary is the same one the GitHub Release holds.
 
 <!-- doc-skip: downloads a release binary from the network, and ~/.local/bin must be on PATH -->
 

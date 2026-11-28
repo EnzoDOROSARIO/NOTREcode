@@ -34,6 +34,22 @@ Details, statuses and open questions live in [plans/](plans/README.md). The firs
 
 How maocode compares with t3code, OpenCode, DSH, dshfiles, pi, Claude Code and Codex, kept current by the watchtower plugin: [COMPARISON.md](COMPARISON.md).
 
+## Quick start
+
+macOS or Linux, with nothing installed: one line fetches the newest release binary for this machine, verifies it
+against that release's `SHA256SUMS`, installs it into `~/.local/bin` and opens the setup page in your browser.
+
+```sh
+curl -fsSL https://pub-03b1bc87d4bf4953be2823797a4755e0.r2.dev/cli/install.sh | sh
+```
+
+It never uses sudo and never edits a shell profile: when `~/.local/bin` is not on `PATH` it prints the line to add,
+and `MAO_INSTALL_DIR` puts `mao` somewhere else. A checksum that does not match refuses the install, and re-running
+the same line is the update path (`deploy/install/install.sh`). Piped, in CI, or with `--no-setup` it stops after
+installing and prints `mao setup --web`; `MAO_SETUP=1` makes a wrapper start the page anyway.
+
+The guided walkthrough, from install to a first answer and a second device, is [docs/start/quick-start.md](docs/start/quick-start.md).
+
 ## Use it
 
 ```sh
@@ -56,7 +72,8 @@ subdomain. That constant moves back to the version's GitHub Release once the rep
 
 The release workflow publishes the mirror for every `cli-v*` tag from the secrets and variable below: it writes
 `cli/<version>/mao-darwin-arm64`, `mao-darwin-x64`, `mao-linux-x64`, `mao-linux-arm64` and `SHA256SUMS` (the same bytes
-the GitHub Release holds), plus `cli/latest.txt` with the newest version's base URL.
+the GitHub Release holds), the quick start's installer as `cli/install.sh` and `cli/<version>/install.sh`, plus
+`cli/latest.txt` with the newest version's base URL.
 
 The bucket and the variable are already set: `MAO_RELEASE_BASE_URL` holds the `r2.dev` base above. A fresh
 installation needs, once:
