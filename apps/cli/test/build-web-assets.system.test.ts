@@ -123,7 +123,18 @@ describe('apps/cli/build.ts: the binary carries the web UI', () => {
           assert.notInclude(withoutWeb.stdout, 'web assets', '--no-web must not build or embed the UI')
 
           const noWebBundle = yield* readTree(path.join(work, 'dist-no-web'))
-          assert.notInclude(noWebBundle, '"/index.html"', '--no-web must leave the placeholder map out of the bundle')
+          // The setup app rides along in every bundle and carries an `/index.html` of its own, so compare the paths only the
+          // UI's build has: those prove the placeholder map is out, where the setup page's own file proves nothing.
+          const setupBuild = path.join(project, 'apps', 'setup', 'dist')
+          const setupBuilt = yield* fs.exists(setupBuild)
+          const setupPaths = new Set(setupBuilt ? yield* servedPaths(setupBuild) : [])
+          const uiPaths = (yield* servedPaths(path.join(project, 'apps', 'web', 'dist'))).filter(asset => !setupPaths.has(asset))
+          assert.isAbove(uiPaths.length, 50, 'the UI build holds files the setup app does not')
+          assert.deepStrictEqual(
+            uiPaths.filter(asset => noWebBundle.includes(`"${asset}"`)),
+            [],
+            '--no-web must leave the placeholder map out of the bundle',
+          )
           // `maocode-served` is the served page's own marker, and it is in the graph only once the runtime imports
           // `@maocode/web-app`. From then on this is the shipped artifact's own assertion: the map is in the bundle, which
           // is what lets a binary answer `GET /` with no checkout beside it.
