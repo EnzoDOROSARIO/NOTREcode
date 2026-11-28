@@ -55,6 +55,14 @@ describe('message text author labels', () => {
     assert.strictEqual(messageText.authorOf(message({ id: 'human:bob', kind: 'human', installation: null })), 'human:bob')
   })
 
+  it('leaves the loop’s step stamp out of a line, because it is metadata and not something the agent said', () => {
+    const stamp: Message['parts'][number] = { _tag: 'Extension', kind: 'agent.step', data: { runId: 'r1', step: 1, promptThrough: 1 } }
+    const stamped: Message = { ...message(defaultAgent), parts: [stamp, { _tag: 'Text', text: 'Counted.' }] }
+    assert.strictEqual(messageText.partText(stamp), '')
+    assert.strictEqual(messageText.line(stamped), '1\tagent:default\tCounted.')
+    assert.strictEqual(messageText.partText({ _tag: 'Extension', kind: 'agent.reasoning', data: {} }), '[agent.reasoning]', 'other markers stay')
+  })
+
   it('names the line and the timed line', () => {
     const names = new Map([['local', 'Ada Lovelace']])
     assert.strictEqual(messageText.line(message(local), names), '1\tAda Lovelace (human:local)\thello')

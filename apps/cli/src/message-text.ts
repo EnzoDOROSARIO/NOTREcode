@@ -4,7 +4,13 @@ import type { Caller } from './caller.ts'
 import { cliErrors, type CliFailure } from './errors.ts'
 import { formats } from './format.ts'
 
-/** One part as a terminal line fragment: text verbatim, everything else as a bracketed marker. */
+/**
+ * Extension kinds the loop writes as metadata only (`agent.step` carries `{ runId, step, promptThrough }`): the web and
+ * the TUI timelines read them and draw nothing, so a transcript line leaves them out too.
+ */
+const stampKinds: ReadonlySet<string> = new Set(['agent.step'])
+
+/** One part as a terminal line fragment: text verbatim, everything else as a bracketed marker (a stamp prints nothing). */
 const partText = (part: MessagePart): string => {
   switch (part._tag) {
     case 'Text':
@@ -16,7 +22,7 @@ const partText = (part: MessagePart): string => {
     case 'AttachmentRef':
       return `[attachment ${part.name ?? part.uri}]`
     case 'Extension':
-      return `[${part.kind}]`
+      return stampKinds.has(part.kind) ? '' : `[${part.kind}]`
   }
 }
 
@@ -44,7 +50,11 @@ const authorOf = (message: Message, names?: AuthorNames): string => {
 }
 
 /** `seq  kind:id  text`: the line `threads show`, `threads messages` and `threads tail` print per message. */
-const line = (message: Message, names?: AuthorNames): string => `${message.seq}\t${authorOf(message, names)}\t${message.parts.map(partText).join(' ')}`
+const line = (message: Message, names?: AuthorNames): string =>
+  `${message.seq}\t${authorOf(message, names)}\t${message.parts
+    .map(partText)
+    .filter(fragment => fragment !== '')
+    .join(' ')}`
 
 /** Like `line`, with the time first: a tail is read as it happens. */
 const timedLine = (message: Message, names?: AuthorNames): string => `${formats.isoTime(message.at)}\t${line(message, names)}`
