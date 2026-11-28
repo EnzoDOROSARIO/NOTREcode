@@ -2478,9 +2478,15 @@ importers:
         specifier: 'catalog:'
         version: 4.1.5
     devDependencies:
+      '@maocode/members':
+        specifier: workspace:*
+        version: link:../members
       '@maocode/pairing':
         specifier: workspace:*
         version: link:../pairing
+      '@maocode/portals':
+        specifier: workspace:*
+        version: link:../portals
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite

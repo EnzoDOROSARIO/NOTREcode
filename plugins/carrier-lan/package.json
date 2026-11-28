@@ -17,7 +17,9 @@
     "effect": "catalog:"
   },
   "devDependencies": {
+    "@maocode/members": "workspace:*",
     "@maocode/pairing": "workspace:*",
+    "@maocode/portals": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
     "@maocode/threads": "workspace:*",
     "@maocode/transport": "workspace:*"

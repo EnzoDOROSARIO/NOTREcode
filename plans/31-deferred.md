@@ -246,6 +246,13 @@ Items the night put off, recorded here so they outlive the thread folder (`wave5
 | asciinema `.cast` export of a TUI replay tape  | DEFERRED | Our own `.maoreplay` stays the playback source; a `.cast` is a viewer-compatibility export and a second writer to keep in step with the record kinds.               | [Replay](work/replay.v2026-11-27.md) | 2026-11-28 |
 | Playwright trace kept on a failed browser test | DEFERRED | A trace is a browser debugging artifact, not what the offline player reads; keep it as an attachment to a red scene (retain-on-failure) rather than a replay input. | [Replay](work/replay.v2026-11-27.md) | 2026-11-28 |
 
+## LAN carrier: resume and portals
+
+| Item | Status | Why | Source | Date |
+| --- | --- | --- | --- | --- |
+| Refresh the reach on every resume | DEFERRED | Credentials reuse the join reach; a rebound listener leaves a stale candidate until timeout. Refresh needs the installation to report its current reach in the resume answer. | [LAN carrier](work/lan-carrier.v2026-11-27.md#1a-progress) | 2026-11-28 |
+| A closed portal over the LAN does not end the viewer | OPEN | The listener's per-connection scope waits on the peer, so the viewer hangs instead of answering 502. Give the carrier a host-side close signal. | [LAN carrier](work/lan-carrier.v2026-11-27.md#1a-progress) | 2026-11-28 |
+
 ## Already recorded in a topic plan
 
 | Topic                          | Where the rows are                                                                   | Rows |

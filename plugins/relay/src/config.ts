@@ -105,8 +105,16 @@ export interface PortalChannel {
  * refused before the device is told it is connected.
  */
 export interface RelayPortalServer {
-  /** Decides before `Resumed`: a closed, expired or forbidden portal fails here, and the device reads the refusal. */
-  readonly admit: (request: { readonly portal: string; readonly participant: string }) => Effect.Effect<void, PortalChannelRefused>
+  /**
+   * Decides before `Resumed`: a closed, expired or forbidden portal fails here, and the device reads the refusal. `path`
+   * is the carrier the channel arrived on, so the audit can name it (`lan`, `relay`); absent for a carrier the relay
+   * does not know.
+   */
+  readonly admit: (request: {
+    readonly portal: string
+    readonly participant: string
+    readonly path?: CarrierPath | undefined
+  }) => Effect.Effect<void, PortalChannelRefused>
   /** Serves the channel until either side ends it (the device disconnecting, revoking, or the portal closing). */
   readonly serve: (channel: PortalChannel) => Effect.Effect<void>
 }

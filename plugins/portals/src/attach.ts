@@ -1,6 +1,7 @@
 import { type KeyIdentity } from '@maocode/federation/identity'
+import { type DirectCarrier, DirectReach } from '@maocode/relay/carrier'
 import { ChannelMessages, ClientAuth, HostAuth, relayCryptoLayer } from '@maocode/relay/channel'
-import { dialRelayCarrier, openChannel } from '@maocode/relay/client'
+import { dialInstallation, type HeadStarts, openChannel } from '@maocode/relay/client'
 import { PeerUrls } from '@maocode/relay/peer'
 import { makeNodeHttpServer } from '@maocode/transport'
 import { Effect, Option, Result, Schema, Stream } from 'effect'
@@ -16,23 +17,30 @@ import { clientMux } from './mux.ts'
  * relay's end-to-end `portal` channel. The browser opens `http://<id>.portal.localhost:<port>` (and the printed
  * `127.0.0.1:<port>` form for curl or Safari), and each connection becomes one mux stream on one relay channel.
  *
- * Attaching needs three things from the owner: the portal id, the relay address its installation answers on, and proof
- * that this installation may read the portal's thread. The `mao-portal:` link carries the first two; the third is the
- * owner's own device row for this installation, checked on every serviced channel by `portals.connect`.
+ * Attaching needs three things from the owner: the portal id, the addresses its installation answers on (its relay peer
+ * URL plus whatever direct reaches it listed), and proof that this installation may read the portal's thread. The
+ * `mao-portal:` link carries the first two; the third is the owner's own device row for this installation, checked on
+ * every serviced channel by `portals.connect`. The reaches race in front of the relay, so two installations on one
+ * network forward the portal over the LAN with the same channel, handshake and access check.
  */
 
-/** What a `mao-portal:` link carries: the portal, and the owner's `relays://…/<did>` peer URL. */
-const PortalLinkPayload = Schema.fromJsonString(Schema.Struct({ p: Schema.NonEmptyString, u: Schema.NonEmptyString }))
+/** What a `mao-portal:` link carries: the portal, the owner's `relays://…/<did>` peer URL, and its direct reaches. */
+const PortalLinkPayload = Schema.fromJsonString(
+  Schema.Struct({ p: Schema.NonEmptyString, u: Schema.NonEmptyString, d: Schema.optionalKey(Schema.Array(DirectReach)) }),
+)
 
 export interface PortalLink {
   readonly portal: string
   readonly peerUrl: string
+  /** The direct reaches the owner listed when it minted the link; `[]` for a link minted with no direct carrier on. */
+  readonly reaches: ReadonlyArray<DirectReach>
 }
 
 /** The `mao-portal:` link one installation prints and another attaches with. */
 export class PortalLinks {
-  static format(options: { readonly portal: string; readonly peerUrl: string }): string {
-    return `mao-portal:${Base64Url.encode(new TextEncoder().encode(JSON.stringify({ p: options.portal, u: options.peerUrl })))}`
+  static format(options: { readonly portal: string; readonly peerUrl: string; readonly reaches?: ReadonlyArray<DirectReach> | undefined }): string {
+    const payload = { p: options.portal, u: options.peerUrl, d: options.reaches ?? [] }
+    return `mao-portal:${Base64Url.encode(new TextEncoder().encode(JSON.stringify(payload)))}`
   }
 
   /** `None` for a link that does not carry the owner's reach: a bare `mao-portal:<id>` is not attachable. */
@@ -41,7 +49,7 @@ export class PortalLinks {
     const decoded = Base64Url.decode(link.slice('mao-portal:'.length))
     if (Result.isFailure(decoded)) return Option.none()
     const parsed = Schema.decodeUnknownOption(PortalLinkPayload)(new TextDecoder().decode(decoded.success))
-    return Option.isNone(parsed) ? Option.none() : Option.some({ portal: parsed.value.p, peerUrl: parsed.value.u })
+    return Option.isNone(parsed) ? Option.none() : Option.some({ portal: parsed.value.p, peerUrl: parsed.value.u, reaches: parsed.value.d ?? [] })
   }
 }
 
@@ -56,34 +64,51 @@ export interface PortalAttachOptions {
   readonly identity: KeyIdentity
   /** The WebSocket constructor the relay carrier dials with. */
   readonly socket: Socket.WebSocketConstructor['Service']
+  /**
+   * The direct carriers this side can dial (`RelayCarriers.current`), read per attach so enabling one applies to the next
+   * `mao portals attach`. Default none: the attach takes the relay, as it always did.
+   */
+  readonly carriers?: Effect.Effect<ReadonlyArray<DirectCarrier>> | undefined
+  /** How long LAN direct, iroh and the relay wait behind the attach's race start. Default the path ladder's happy eyeballs. */
+  readonly headStarts?: HeadStarts | undefined
   /** How many bytes a record may carry on this channel. Default 16 KiB, the relay portal channel's own cap. */
   readonly maxPayload?: number | undefined
 }
 
-/** Opens one relay `portal` channel as this installation: `Resume { channel: 'portal', portal }`, then raw records. */
+/** Opens one portal channel as this installation: `Resume { channel: 'portal', portal }`, then raw records. */
 const openPortalChannel = (options: {
   readonly target: NonNullable<ReturnType<typeof PeerUrls.parse>>
   readonly identity: KeyIdentity
   readonly portal: string
+  readonly reaches: ReadonlyArray<DirectReach>
+  readonly carriers: ReadonlyArray<DirectCarrier>
+  readonly headStarts?: HeadStarts | undefined
 }) =>
   Effect.gen(function* () {
     const channel = yield* openChannel({
-      carrier: yield* dialRelayCarrier({
-        socketUrl: options.target.socketUrl,
-        via: options.target.via,
-      }),
+      // The owner listed the addresses it answers on: the attach races them and keeps the relay behind, so two
+      // installations on one network forward the portal over the LAN with this same channel.
+      carrier: yield* dialInstallation({
+        relay: options.target.via,
+        rendezvous: options.target.rendezvous,
+        installation: options.target.installation,
+        identity: options.identity,
+        reaches: options.reaches,
+        carriers: options.carriers,
+        headStarts: options.headStarts,
+      }).pipe(
+        Effect.mapError(error =>
+          refused(
+            'invalid',
+            `the channel to the owner installation could not open: ${error.message}`,
+            `Check that ${options.target.via} is reachable from here (and that this installation has the owner's carrier enabled for a direct path), then retry.`,
+          ),
+        ),
+      ),
       rendezvous: options.target.rendezvous,
       installation: options.target.installation,
       mode: 'resume',
-    }).pipe(
-      Effect.mapError(error =>
-        refused(
-          'invalid',
-          `the relay channel to the owner installation could not open: ${error.message}`,
-          `Check that ${options.target.via} is reachable from here and that the owner still paired this installation; then retry.`,
-        ),
-      ),
-    )
+    })
     yield* channel.send(
       ChannelMessages.encode(ClientAuth, {
         _tag: 'Resume',
@@ -128,10 +153,14 @@ export const attachPortal = (options: PortalAttachOptions) => (input: { readonly
         return yield* Effect.fail(
           notAttachable(`The link names ${link.value.peerUrl} as the owner, which is not a relay peer URL; run \`mao portals link\` there again.`),
         )
-      const channel = yield* openPortalChannel({ target, identity: options.identity, portal: link.value.portal }).pipe(
-        Effect.provideService(Socket.WebSocketConstructor, options.socket),
-        Effect.provide(relayCryptoLayer),
-      )
+      const channel = yield* openPortalChannel({
+        target,
+        identity: options.identity,
+        portal: link.value.portal,
+        reaches: link.value.reaches,
+        carriers: options.carriers === undefined ? [] : yield* options.carriers,
+        headStarts: options.headStarts,
+      }).pipe(Effect.provideService(Socket.WebSocketConstructor, options.socket), Effect.provide(relayCryptoLayer))
       const client = yield* clientMux({
         duplex: { send: channel.send, receive: channel.receive },
         maxPayload: options.maxPayload ?? 16 * 1024,

@@ -19,6 +19,7 @@ import {
 import { exposeTools } from '@maocode/mcp/contracts'
 import { type Right, threadsAccess } from '@maocode/members/contracts'
 import { processesList } from '@maocode/processes/contracts'
+import { RelayCarriers } from '@maocode/relay/carrier'
 import { PortalChannelRefused, RelayPortals } from '@maocode/relay/config'
 import { relayStatus } from '@maocode/relay/contracts'
 import { migrate } from '@maocode/storage-sqlite'
@@ -30,6 +31,7 @@ import { SqlClient } from 'effect/sql'
 import { attachPortal, PortalLinks } from './attach.ts'
 import {
   type Portal,
+  type PortalCarrier,
   PortalListed,
   PortalNotFound,
   type PortalsError,
@@ -263,6 +265,17 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
       const webSocket = options.socket ?? Context.get(yield* Layer.build(Socket.layerWebSocketConstructorGlobal), Socket.WebSocketConstructor)
       // Attaching signs a relay channel as this installation; the key is the same one every other plugin signs with.
       const attachIdentity = options.identity ?? Option.getOrUndefined(yield* loadInstallationIdentity.pipe(Effect.provide(attachCrypto), Effect.option))
+      /**
+       * The direct carriers this installation can dial with `mao portals attach` (`carrier-lan`, `carrier-iroh`), read per
+       * attach so enabling one applies to the next. Empty when no carrier plugin is part of this kernel: the attach then
+       * takes the relay the link names, exactly as before.
+       */
+      /**
+       * The direct carriers this installation can dial with `mao portals attach` (`carrier-lan`, `carrier-iroh`), read per
+       * attach from the registry the composition root provides so enabling one applies to the next. `undefined` when no
+       * carrier plugin is part of this kernel: the attach then takes the relay the link names, exactly as before.
+       */
+      const attachCarriers = Option.getOrUndefined(yield* Effect.serviceOption(RelayCarriers))?.current
 
       /** A portal closing ends its open channels at once, the relay's `revoked` pattern: no carrier polls a dead portal. */
       const ended = yield* PubSub.unbounded<string>()
@@ -564,11 +577,18 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
               'another installation cannot reach this one: relay.url is not set',
               'Set `relay.url` in the plugin config (`mao plugins configure relay`) and hold the connection with `mao serve`, then mint the link again.',
             )
-          return { link: PortalLinks.format({ portal: portal.id, peerUrl }) }
+          return {
+            link: PortalLinks.format({
+              portal: portal.id,
+              peerUrl,
+              // The direct reaches the installation listens on right now: the attach races them before the relay.
+              reaches: typeof status === 'object' && status !== null && 'direct' in status && Array.isArray(status.direct) ? status.direct : [],
+            }),
+          }
         }).pipe(Effect.withSpan('portal link'))
 
       /** The one access check, as one explicit viewer: what every carrier, the gateway and the audit use. */
-      const connectAs = (viewer: Participant, id: string) =>
+      const connectAs = (viewer: Participant, id: string, carrier?: PortalCarrier | undefined) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const at = yield* now
@@ -576,7 +596,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
           const before = yield* CurrentInvocation
           yield* requireRight(kernel, portal.thread, 'read').pipe(Effect.provideService(CurrentInvocation, { ...before, participant: viewer }))
           yield* ensureOpen(portal, at, viewer.id)
-          yield* record({ portal: portal.id, thread: portal.thread, at, kind: 'connected', participant: viewer.id, carrier: null })
+          yield* record({ portal: portal.id, thread: portal.thread, at, kind: 'connected', participant: viewer.id, carrier: carrier ?? null })
           return { port: portal.port }
         }).pipe(Effect.withSpan('portal connect'))
 
@@ -666,8 +686,8 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
       const registry = Option.getOrUndefined(yield* Effect.serviceOption(RelayPortals))
       if (registry !== undefined)
         yield* registry.register({
-          admit: ({ portal, participant }) =>
-            withKernel(connectAs({ id: participant, kind: 'human' }, portal)).pipe(Effect.asVoid, Effect.mapError(kernelRefusal)),
+          admit: ({ portal, participant, path }) =>
+            withKernel(connectAs({ id: participant, kind: 'human' }, portal, path?.kind)).pipe(Effect.asVoid, Effect.mapError(kernelRefusal)),
           serve: channel =>
             withKernel(
               Effect.scoped(
@@ -740,7 +760,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
                     'Run any maocode command once so the installation key is created, then retry `mao portals attach`.',
                   ),
                 )
-              : attachPortal({ socket: webSocket, identity: attachIdentity })(input).pipe(
+              : attachPortal({ socket: webSocket, identity: attachIdentity, carriers: attachCarriers })(input).pipe(
                   Stream.mapError(error => (error._tag === 'PortalRefused' ? error : refused('invalid', describeError(error), ATTACH_HINT))),
                 ),
         }),

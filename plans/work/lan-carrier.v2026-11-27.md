@@ -30,6 +30,15 @@ Status: DRAFT (p-lan-carrier-2, 2026-11-27). Scope: `plugins/carrier-lan`, built
 Where the race applies today: a `code` join (`pairByCode`). Where it does not: `resume` sessions (`RelaySocket`, `openPeerChannel` in
 `peer.ts`, `portals/attach.ts` all call `dialRelayCarrier` directly) — see §5.
 
+## 1a. Progress
+
+| Chunk                                                        | State | Evidence                                                                                                                             |
+| ------------------------------------------------------------ | ----- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| §5.1 `dialInstallation` seam, `DeviceCredentials.reaches`, resume races it | DONE  | `plugins/relay/src/client.ts`; `plugins/carrier-lan/test/resume-lan.test.ts` (LAN resume, relay when no reach)                        |
+| §4.10 portal attach races the link's reaches, audit names the carrier      | DONE  | `plugins/portals/src/attach.ts`, `plugins/portals/src/plugin.ts`, `plugins/relay/src/{config,host}.ts`; `plugins/carrier-lan/test/portal-lan.test.ts` |
+| §5.1 "refreshed on every connect"                            | DEFERRED | A resume reuses the reach the join stored; a listener whose port changed is a stale candidate that costs its dial timeout. See [31-deferred](../31-deferred.md). |
+| Host-side close over the LAN                                 | DEFERRED | Closing a portal ends the channel on the host, but the LAN socket outlives the device session, so the viewer's pending request waits instead of answering 502. See [31-deferred](../31-deferred.md). |
+
 ## 2. How a LAN peer is found
 
 **Decision: candidate address exchange over the existing relay signalling (no multicast).**

@@ -362,7 +362,7 @@ const serveDevice = (
       const server = registry === undefined ? undefined : (yield* registry.current)[0]
       if (server === undefined) return yield* refuse('this installation serves no portals; on it run `mao plugins enable portals`, then open the portal again')
       // The one authz decision every portal carrier makes, as the viewer: a closed, expired or forbidden portal stops here.
-      const admitted = yield* Effect.result(server.admit({ portal, participant: device.did }))
+      const admitted = yield* Effect.result(server.admit({ portal, participant: device.did, path: options.carrier.path }))
       if (admitted._tag === 'Failure') return yield* refuse(`${admitted.failure.reason}; ${admitted.failure.hint}`)
       yield* answer({ _tag: 'Resumed', deviceId: device.id })
       yield* options.store.touch(device.id).pipe(Effect.ignore({ log: 'Debug' }))

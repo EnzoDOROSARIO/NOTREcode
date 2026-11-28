@@ -106,11 +106,14 @@ portals.attach   { link, port? }                                             →
    so a table would add a round trip without adding a caller. `portals.ticket` refuses outside the server profile,
    because a CLI process would mint a URL for a listener that dies with the command.
 2. **Paired installation (`mao portals attach`).** `portals.link` carries the owner's `relays://…/<did>` peer URL (from
-   `relay.status`), so the viewer needs no team record. Attach dials the relay as this installation's key, resumes with
+   `relay.status`), so the viewer needs no team record. The link also lists the owner's direct reaches (`relay.status`'s
+   `direct`: `{ kind: 'lan', addresses }` when `carrier-lan` is on), and attach races them before the relay with the
+   carriers its own installation registered, so two installations on one network forward the page over the LAN while
+   both keep the relay as the fallback. Attach dials as this installation's key, resumes with
    `Resume { channel: 'portal', portal }`, and serves `http://<id>.portal.localhost:<port>` (plus the printed
    `127.0.0.1:<port>` form) by pumping each browser connection as one mux stream. The plugin registers its relay server
-   in its setup: `admit` runs `portals.connect` as the paired device, and an open channel ends when the portal closes or
-   its expiry passes.
+   in its setup: `admit` runs `portals.connect` as the paired device and records the carrier it arrived on, and an open
+   channel ends when the portal closes or its expiry passes.
 3. **Isolation, both carriers.** `src/forward.ts` rewrites `Host` to `127.0.0.1:<port>`, drops hop-by-hop headers and
    every `mao_*` cookie and `authorization`, asks upstream for `accept-encoding: identity`, rewrites absolute
    `Location` back to the portal origin, and adds `X-Forwarded-*` plus `X-Mao-Portal-Viewer` (the kind, never the id).
@@ -119,8 +122,9 @@ portals.attach   { link, port? }                                             →
 
 `portal_events` keeps `portal, thread, at, kind, participant, carrier, streams, bytes_in, bytes_out`; `portals.audit`
 returns the newest 1000 for a thread. Kinds: `opened`, `closed`, `extended`, `expired`, `connected`, `refused`. This
-chunk records the plugin's own events (`opened`, `closed`, `extended`, `expired`, `connected` gets participant only);
-carriers fill `carrier`, `streams` and the byte counters. Spans are `portal open`, `portal close`, `portal extend`,
+chunk records the plugin's own events (`opened`, `closed`, `extended`, `expired`, and a `connected` that names the
+`carrier` the channel arrived on — `lan`, `iroh-direct`, `iroh-relayed` or `relay`); carriers fill `streams` and the byte
+counters. Spans are `portal open`, `portal close`, `portal extend`,
 `portal list`, `portal audit`, `portal ticket` and `portal connect`, with ids and counts only.
 
 ## Configuration (`plugins.builtin.portals.config`)
