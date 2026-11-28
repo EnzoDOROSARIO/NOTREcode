@@ -5,8 +5,9 @@ import { type ScreenRow, type ScreenSpec, ScreenSpecs } from './spec.ts'
 /**
  * The team space in the TUI (`plans/team-space.md`, chunk F): `team.list` gives the roster of every team this
  * installation is in, `team.feed` the threads of every teammate it may see (never a private one, never a transcript).
- * Two readings, two sections: Tab moves between them, and Enter on a feed row opens that thread. The `/team` name
- * appears only while the connection exposes `team.feed`, so a runtime with the team built-in off shows no dead screen.
+ * Two readings, two sections: Tab moves between them, and Enter on a feed row opens that thread. The `/team` name is on
+ * a local install from the first frame (it runs the same plugins as `mao team`, so the screen says how to turn the
+ * built-in on), and on a remote connection only while it exposes `team.feed`, so a remote shows no dead screen.
  */
 
 const RowKey = Schema.Struct({ thread: Schema.String })
@@ -62,7 +63,7 @@ export const teamScreen: ScreenSpec = {
   load: { operation: teamList.id, input: () => ({}) },
   // The feed needs a team; with none it is skipped rather than failed, and the roster row says what to do.
   also: { operation: teamFeed.id, input: () => ({}), when: primary => Array.isArray(primary) && primary.length > 0 },
-  when: model => (model.tools ?? []).some(tool => tool.operation === teamFeed.id),
+  when: model => model.channel === 'local' || (model.tools ?? []).some(tool => tool.operation === teamFeed.id),
   rows,
   actions: [],
   open: openOf,

@@ -47,7 +47,9 @@ export const portalsScreen: ScreenSpec = {
   slash: 'portals',
   // `portals.list` takes `thread`, not the `threadId` every other screen's operation names: the contract is not papered over.
   load: { operation: 'portals.list', input: context => ({ thread: context.thread ?? '' }) },
-  when: model => model.selected !== null && (model.tools ?? []).some(tool => tool.operation === 'portals.list'),
+  // A local install runs the same plugins as `mao portals`, so the screen is listed from the first frame and says how to
+  // turn its plugin on; a remote connection only offers what it exposes in `tools.list`.
+  when: model => model.selected !== null && (model.channel === 'local' || (model.tools ?? []).some(tool => tool.operation === 'portals.list')),
   rows,
   actions: [],
 }

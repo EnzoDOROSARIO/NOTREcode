@@ -124,10 +124,15 @@ const makeProject = Effect.gen(function* () {
 })
 
 describe('the team screen', () => {
-  it('the /team name appears only while the connection exposes team.feed', () => {
-    const names = (options: { readonly exposed: boolean }) => Slash.rows({ ...model(options), composer: { text: '/', caret: 1 } }).map(row => row.name)
-    assert.notInclude(names({ exposed: false }), 'team')
+  it('the /team name appears on a local install, and on a remote only while it exposes team.feed', () => {
+    const names = (options: { readonly exposed: boolean; readonly channel?: 'local' | 'remote' }) =>
+      Slash.rows({ ...model(options), channel: options.channel ?? 'local', composer: { text: '/', caret: 1 } }).map(row => row.name)
+    // A local install runs the same plugins as `mao team`, so the command is there even when the built-in is off: the
+    // screen says how to turn it on instead of the command list saying `nothing matches`.
+    assert.include(names({ exposed: false }), 'team')
     assert.include(names({ exposed: true }), 'team')
+    assert.notInclude(names({ exposed: false, channel: 'remote' }), 'team')
+    assert.include(names({ exposed: true, channel: 'remote' }), 'team')
   })
 
   it('loads team.list then team.feed, and its sections are the roster and the feed', () => {

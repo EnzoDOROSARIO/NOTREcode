@@ -200,15 +200,20 @@ describe('slash commands in the composer', () => {
     assert.include(tui.screen, '─ commands', 'a fresh / shows the list again')
   })
 
-  it('the /team screen shows only when team.feed is exposed', async () => {
+  it('the /team screen is listed on a local install, and on a remote only while team.feed is exposed', async () => {
     const tui = drive(base())
     tui.type('/team')
     await snapshot('slash-team', tui.screen)
     assert.include(tui.screen, '› /team ')
     assert.include(tui.screen, 'Team · team.list')
-    const hidden = drive(base({ tools: tools.filter(entry => entry.operation !== 'team.feed') }))
-    hidden.type('/team')
-    assert.notInclude(hidden.screen, '› /team', 'no row, so the name cannot be run from the list')
+    // A local install runs the same plugins as `mao team`, so the row is there even with the built-in off; a remote
+    // connection only offers what its own `tools.list` exposes.
+    const local = drive(base({ tools: tools.filter(entry => entry.operation !== 'team.feed') }))
+    local.type('/team')
+    assert.include(local.screen, '› /team', 'a local install lists it whether or not team.feed is exposed')
+    const remote = drive(base({ channel: 'remote', tools: tools.filter(entry => entry.operation !== 'team.feed') }))
+    remote.type('/team')
+    assert.notInclude(remote.screen, '› /team', 'a remote without team.feed has no row to run')
   })
 
   it('arrows and tab move, enter runs the picked command', () => {

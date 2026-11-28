@@ -321,11 +321,11 @@ describe('the portals screen', () => {
   )
 
   live(
-    'stays out of the slash menu and the palette while `portals.list` is not exposed',
+    'is listed on a local install while `portals.list` is not exposed, and opening it says what is missing',
     () =>
       Effect.gen(function* () {
         // The real portals plugin is configured but off: it registers `portals.list` as its own tool (an operation id,
-        // which every client sees) while nothing marks `portals.list` exposed, so no screen can read its rows.
+        // which every client sees) while nothing marks `portals.list` exposed, so the screen can read no rows.
         const home = yield* scratchHome({ plugins: { builtin: { inbox: { enabled: false }, portals: { enabled: false } } } })
         const connection = localConnection({
           home,
@@ -352,8 +352,17 @@ describe('the portals screen', () => {
         yield* frameMatching(frames, seen => settled(seen) && seen.text.includes('No exposed portals'), 'the sidebar thread')
         yield* openThreadInSidebar(term, frames, thread.id)
 
-        // The palette names no Portals screen: the operation it would read is not exposed, so the rows would be empty.
-        assert.notInclude(paletteLabels(yield* typePalette(term, frames, 'Open Portals')), 'Open Portals')
+        // A local install runs the same plugins as `mao portals`, so the screen is listed from the first frame (no
+        // `nothing matches` while `tools.list` is in flight) and says what its plugin needs instead of failing silently.
+        assert.include(paletteLabels(yield* typePalette(term, frames, 'Open Portals')), 'Open Portals')
+        yield* term.press('return')
+        const opened = yield* frameMatching(
+          frames,
+          seen => seen.model.overlay._tag === 'Screen' && seen.model.overlay.id === 'portals' && seen.model.overlay.error !== '',
+          'the portals screen saying why it read no rows',
+        )
+        assert.match(opened.text, / ! /u, 'the screen says what is missing instead of showing an empty list')
+        assert.include(opened.text, 'portals.list is not registered', 'the error names the operation, not a stack')
 
         yield* term.press('escape', 'ctrl+q')
         yield* Fiber.join(tui)

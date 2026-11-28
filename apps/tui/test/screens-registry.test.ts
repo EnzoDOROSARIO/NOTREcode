@@ -38,6 +38,22 @@ describe('the screen registry', () => {
     assert.isDefined(ScreenRegistry.entries(remote(['budgets.status', 'budgets.resume'])).find(entry => entry.id === 'budgets'))
   })
 
+  it('a local install lists every core screen even before tools.list answers, so /portals is never unknown', () => {
+    const beforeTools = { channel: 'local', selected: 't1', tools: null } as const
+    const listed = ScreenRegistry.entries(beforeTools).map(entry => entry.id)
+    // A local install runs the same plugins as `mao portals` and `mao team`: the screen is there from the first frame,
+    // and says how to turn its plugin on when the plugin is off, instead of the command list saying `nothing matches`.
+    assert.include(listed, 'portals')
+    assert.include(listed, 'team')
+  })
+
+  it('a remote connection keeps the gate: a core screen whose operation it does not expose stays out', () => {
+    const remoteThread = { channel: 'remote', selected: 't1', tools: [] } as const
+    const listed = ScreenRegistry.entries(remoteThread).map(entry => entry.id)
+    assert.notInclude(listed, 'portals')
+    assert.notInclude(listed, 'team')
+  })
+
   it.effect('loads the plugin module on demand, and keeps the opened screen for the rest of the run', () =>
     Effect.gen(function* () {
       const load = ScreenRegistry.loader('budgets')
