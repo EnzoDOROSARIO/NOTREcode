@@ -62,10 +62,15 @@ export const sqlDecisionRing = (options: { readonly capacity?: number } = {}) =>
         entries.length === 0
           ? Effect.void
           : Effect.gen(function* () {
-              for (const entry of entries)
-                yield* sql`INSERT INTO decisions (at, operation_id, contribution, verdict, correlation_id, approved_by)
-                  VALUES (${entry.at}, ${entry.operationId}, ${entry.contribution}, ${JSON.stringify(entry.verdict)}, ${entry.correlationId}, ${entry.approvedBy ?? null})`
-              yield* sql`DELETE FROM decisions WHERE sequence <= (SELECT MAX(sequence) FROM decisions) - ${capacity}`
+              // One transaction for the batch: a verdict is one guarded call, and a drain can carry thousands of them.
+              yield* sql.withTransaction(
+                Effect.gen(function* () {
+                  for (const entry of entries)
+                    yield* sql`INSERT INTO decisions (at, operation_id, contribution, verdict, correlation_id, approved_by)
+                      VALUES (${entry.at}, ${entry.operationId}, ${entry.contribution}, ${JSON.stringify(entry.verdict)}, ${entry.correlationId}, ${entry.approvedBy ?? null})`
+                  yield* sql`DELETE FROM decisions WHERE sequence <= (SELECT MAX(sequence) FROM decisions) - ${capacity}`
+                }),
+              )
             }).pipe(
               Effect.uninterruptible,
               Effect.catch(error => Effect.logWarning(`decisions were not persisted: ${error.message}. decisions.recent still lists them in this process.`)),

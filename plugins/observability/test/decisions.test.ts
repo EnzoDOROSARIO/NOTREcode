@@ -3,6 +3,7 @@ import { SqliteClient } from '@effect/sql-sqlite-node'
 import { assert, describe, it } from '@effect/vitest'
 import { contribute, DecisionLog, defineOperation, definePlugin, type KernelShape, makeKernel, Verdict, withInvocation } from '@maocode/kernel'
 import { human } from '@maocode/kernel-test/invocation'
+import { SqlClient } from 'effect/sql'
 import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
 import { DecisionRing, decisionRing, decisionsRecent, makeDecisionsPlugin, sqlDecisionRing } from '../src/index.ts'
@@ -134,5 +135,27 @@ describe('allowed verdicts (B3)', () => {
       assert.deepStrictEqual((yield* sample).slice(-kept.length), kept)
       assert.isFalse(ring.recordsAllowed())
     }).pipe(Effect.provide(decisionRing({ capacity: 100 }))),
+  )
+})
+
+describe('sqlDecisionRing batching', () => {
+  it.live('writes a drained batch in one transaction: a rejected verdict takes the whole batch down, not just itself', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const filename = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-decisions-batch-' }), 'decisions.sqlite')
+      const sql = yield* SqlClient.SqlClient.pipe(Effect.provide(yield* Layer.build(SqliteClient.layer({ filename }))))
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const writer = yield* Layer.build(sqlDecisionRing({ capacity: 64 }).pipe(Layer.provide(SqliteClient.layer({ filename }))))
+          yield* sql`CREATE TRIGGER reject_bad AFTER INSERT ON decisions WHEN NEW.operation_id = 'op-bad' BEGIN SELECT RAISE(ABORT, 'no bad verdicts'); END`
+          // The writer's queue is drained by a fiber, so three synchronous records land in one batch.
+          const log = yield* DecisionLog.pipe(Effect.provide(writer))
+          for (const operationId of ['op-a', 'op-bad', 'op-c']) log.record({ ...deny(0), operationId })
+        }),
+      )
+      const after = yield* sql.unsafe<ReadonlyArray<{ total: number }>>('SELECT COUNT(*) AS total FROM decisions')
+      assert.strictEqual(after[0]?.total, 0, 'the rejected insert rolled the batch back instead of leaving its neighbours committed')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })
