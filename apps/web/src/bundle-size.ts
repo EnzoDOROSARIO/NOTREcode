@@ -55,6 +55,14 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * and the boot failure screen in the entry. Both now load where they are used — the fallback only where there is no
  * `crypto.subtle`, the screen only once boot threw — and neither is in an initial chunk. The budgets stay: an island
  * component in the page is a bug, not a reason to raise the number.
+ *
+ * Not raised on 2026-11-28 (x-mentions-budget, `node apps/web/src/bundle-size.ts`, same Mac) when the composer's `@`
+ * completion landed: entry 66 323 / initial 321 450 over budgets 65 000 / 320 000 → 64 844 / 319 971. The feature was
+ * eager because the view's Model carried the rows (`Schema.Array` of five-string rows) and its view drew the list from
+ * them. It is now an island (`views/mention-composer.ts`, 4 664 B gz): the page keeps an empty host and the mount that
+ * loads it with the composer, and the rows, the grammar (`plugins/agent-loop/src/mention-tokens.ts`) and the keys of the
+ * list live in that chunk. Tried first, measured: the rows and menu lazy while the Model kept them (66 056); the grammar
+ * still imported by the page (65 594). The seam costs the page 164 B gz.
  */
 export const webBudgets = { entryGzipBytes: 65_000, initialGzipBytes: 320_000 } as const
 

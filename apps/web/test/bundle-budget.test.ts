@@ -92,6 +92,17 @@ describe('web bundle budget', () => {
           [],
           'the boot failure screen and the pure SHA-256 fallback load only when boot fails or crypto.subtle is missing',
         )
+        // The composer's `@` completion is an island of its own: the page draws its empty host and mounts the chunk, which
+        // then owns the rows, the grammar and the list's keys. Its rows in the view's Model made the whole feature eager.
+        assert.deepStrictEqual(
+          initialModules.filter(id => /\/views\/mention-(composer|rows)\.ts$/u.test(id)),
+          [],
+          'the @ completion loads with the composer, not with the page',
+        )
+        assert.isTrue(
+          measured.chunks.some(chunk => chunk.isDynamicEntry && chunk.fileName.includes('/mention-composer-')),
+          'the @ completion must be a dynamic entry of its own',
+        )
         const sizes = `entry ${measured.entryGzipBytes} B gz, initial ${measured.initialGzipBytes} B gz (run \`node apps/web/src/bundle-size.ts\` for the largest modules)`
         assert.isAtMost(measured.entryGzipBytes, webBudgets.entryGzipBytes, `entry chunk over its budget: ${sizes}`)
         assert.isAtMost(measured.initialGzipBytes, webBudgets.initialGzipBytes, `initial chunks over their budget: ${sizes}`)

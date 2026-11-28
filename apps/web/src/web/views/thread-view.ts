@@ -363,6 +363,19 @@ const ShareDraft = Command.define('ShareDraft', {
     ),
 })
 
+/** The composer's `@` completion binds its field, list and keys: the page's own code loads with the composer, never with the page. */
+const MentionComposer = Mount.defineStream('MentionComposer', {
+  args: {},
+  messages: [Message.UpdatedDraft],
+  execute: ({ element }) =>
+    Stream.unwrap(
+      Effect.map(
+        Effect.promise(() => import('./mention-composer.ts')),
+        composer => composer.compose({ element, updated: Message.UpdatedDraft }),
+      ),
+    ),
+})
+
 const stepOf = (live: LiveStep, event: { readonly runId: string; readonly step: number }): LiveStep =>
   live.runId === event.runId && live.step === event.step ? live : { runId: event.runId, step: event.step, text: '', calls: [] }
 
@@ -403,6 +416,8 @@ const onAgentEvent = (model: Model, event: AgentEvent): Model => {
 
 const update = (model: Model, message: Message) =>
   Message.match<Update.ReturnWithOutMessage<Model, Message, ThreadViewOut, KernelClient>>(message, {
+    // The `@` stays the character the person typed, at the caret they typed it in: the completion reads this draft from
+    // the field itself (`mention-composer.ts`), so a keystroke costs the page nothing but the draft it records.
     UpdatedDraft: ({ value }) => ({ model: { ...model, draft: value } }),
     SlashAsked: () => ({ model, outMessage: PaletteAsked.make({}) }),
     RichMarkdownSettled: ({ loaded }) => ({ model: { ...model, rich: loaded ? 'ready' : 'failed' } }),
@@ -980,12 +995,25 @@ const SharedComposer = Mount.defineStream('SharedComposer', {
     ),
 })
 
+/**
+ * The composer's `@` completion: this empty host is all the page draws of it (`mention-composer.ts` mounts there and
+ * fills it while a mention is open), so the rows, the grammar and the keys cost the first load nothing.
+ */
 const composerView = (model: Model, inputs: Inputs, h: HtmlBuilder<Message>): Html =>
   h.div(
     [],
     [
       model.error === '' ? null : h.p([h.Id(scopedId('thread-error')), h.Class(inlineError), h.Role('alert')], [model.error]),
       Attachments.tray(model.pending, index => Message.RemovedFile({ index }), h),
+      h.div(
+        [
+          h.DataAttribute('part', 'mentions'),
+          h.DataAttribute('thread', model.threadId),
+          h.DataAttribute('menuId', scopedId('mentions')),
+          h.OnMount(MentionComposer({})),
+        ],
+        [],
+      ),
       h.form(
         [
           h.Id(scopedId('composer')),
@@ -1017,9 +1045,9 @@ const composerView = (model: Model, inputs: Inputs, h: HtmlBuilder<Message>): Ht
             h.Value(model.draft),
             h.OnInput(value => Message.UpdatedDraft({ value })),
             h.OnKeyDownPreventDefault((key, modifiers) => {
+              const plain = !modifiers.shiftKey && !modifiers.altKey && !modifiers.metaKey && !modifiers.ctrlKey
               // `/` on an empty composer opens the command list (a command typed mid-sentence keeps typing).
-              if (key === '/' && model.draft === '' && !modifiers.shiftKey && !modifiers.altKey && !modifiers.metaKey && !modifiers.ctrlKey)
-                return Option.some(Message.SlashAsked({}))
+              if (key === '/' && model.draft === '' && plain) return Option.some(Message.SlashAsked({}))
               if (key !== 'Enter' || modifiers.shiftKey || modifiers.altKey) return Option.none()
               return Option.some(model.busy && (modifiers.metaKey || modifiers.ctrlKey) ? Message.SubmittedNow() : Message.Submitted({}))
             }),
