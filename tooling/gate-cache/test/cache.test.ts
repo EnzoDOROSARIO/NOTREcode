@@ -1,0 +1,170 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { Effect, FileSystem, Path, Schema } from 'effect'
+import { GateCache } from '../cache.ts'
+
+/** A scratch tree with the files a test names: `{ 'plugins/a/src/x.ts': 'export const x = 1' }`. */
+const tree = (files: Record<string, string>) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-gate-cache-' })
+    for (const [relative, text] of Object.entries(files)) {
+      yield* fs.makeDirectory(path.dirname(path.join(root, relative)), { recursive: true })
+      yield* fs.writeFileString(path.join(root, relative), text)
+    }
+    return root
+  })
+
+describe('gate cache inputs', () => {
+  it.effect('selects `**` across directories and `*` within one segment', () =>
+    Effect.gen(function* () {
+      const root = yield* tree({
+        'plugins/a/src/x.ts': 'x',
+        'plugins/a/test/y.ts': 'y',
+        'plugins/a/package.json': '{}',
+        'plugins/b/src/z.ts': 'z',
+      })
+      assert.deepStrictEqual(yield* GateCache.inputsOf({ root, globs: ['plugins/*/src/**/*.ts'] }), ['plugins/a/src/x.ts', 'plugins/b/src/z.ts'])
+      assert.deepStrictEqual(yield* GateCache.inputsOf({ root, globs: ['plugins/*/*.json'] }), ['plugins/a/package.json'])
+      assert.deepStrictEqual(yield* GateCache.inputsOf({ root, globs: ['plugins/a/package.json', 'missing/file.ts'] }), ['plugins/a/package.json'])
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('skips node_modules, so a dependency install does not change a gate input', () =>
+    Effect.gen(function* () {
+      const root = yield* tree({ 'plugins/a/src/x.ts': 'x', 'plugins/a/node_modules/dep/index.ts': 'dep' })
+      assert.deepStrictEqual(yield* GateCache.inputsOf({ root, globs: ['plugins/**/*.ts'] }), ['plugins/a/src/x.ts'])
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('hashes content, not names: same paths and bytes give the same key, one changed byte does not', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* tree({ 'plugins/a/src/x.ts': 'export const x = 1' })
+      const globs = ['plugins/*/src/**/*.ts']
+      const first = yield* GateCache.fingerprint({ root, globs })
+      assert.strictEqual((yield* GateCache.fingerprint({ root, globs })).key, first.key)
+      yield* fs.writeFileString(path.join(root, 'plugins/a/src/x.ts'), 'export const x = 2')
+      assert.notStrictEqual((yield* GateCache.fingerprint({ root, globs })).key, first.key, 'a changed input always changes the key')
+      yield* fs.writeFileString(path.join(root, 'plugins/a/src/x.ts'), 'export const x = 1')
+      assert.strictEqual((yield* GateCache.fingerprint({ root, globs })).key, first.key, 'content is the key, not the write time')
+      yield* fs.writeFileString(path.join(root, 'plugins/a/src/added.ts'), 'export const added = 1')
+      assert.notStrictEqual((yield* GateCache.fingerprint({ root, globs })).key, first.key, 'a new file is a new input')
+      assert.strictEqual((yield* GateCache.fingerprint({ root, globs })).files, 2)
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+})
+
+describe('gate cache skips', () => {
+  it.effect('runs once, then reports a hit while the inputs are unchanged', () =>
+    Effect.gen(function* () {
+      const root = yield* tree({ 'plugins/a/src/x.ts': 'x' })
+      let runs = 0
+      const run = GateCache.runCached({
+        scope: { gate: 'probe', root, globs: ['plugins/*/src/**/*.ts'], noCache: false },
+        run: Effect.sync(() => (runs += 1)).pipe(Effect.as(true)),
+      })
+      assert.isFalse((yield* run).cached)
+      assert.isTrue((yield* run).cached)
+      assert.strictEqual(runs, 1, 'a hit performs no work')
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('reruns the gate when an input changes, which is the whole point of hashing them', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* tree({ 'plugins/a/src/x.ts': 'x' })
+      let runs = 0
+      const run = GateCache.runCached({
+        scope: { gate: 'probe', root, globs: ['plugins/*/src/**/*.ts'], noCache: false },
+        run: Effect.sync(() => runs++).pipe(Effect.as(true)),
+      })
+      yield* run
+      yield* fs.writeFileString(path.join(root, 'plugins/a/src/x.ts'), 'changed')
+      assert.isFalse((yield* run).cached)
+      assert.strictEqual(runs, 2)
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('`--no-cache` always runs, and still records the entry for the next plain run', () =>
+    Effect.gen(function* () {
+      const root = yield* tree({ 'plugins/a/src/x.ts': 'x' })
+      let runs = 0
+      const gate = { gate: 'probe', root, globs: ['plugins/*/src/**/*.ts'] }
+      const run = (noCache: boolean) => GateCache.runCached({ scope: { ...gate, noCache }, run: Effect.sync(() => runs++).pipe(Effect.as(true)) })
+      yield* run(true)
+      yield* run(true)
+      assert.strictEqual(runs, 2)
+      assert.isTrue((yield* run(false)).cached)
+      assert.strictEqual(runs, 2)
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('never caches a failed run: a red gate reruns until it is green', () =>
+    Effect.gen(function* () {
+      const root = yield* tree({ 'plugins/a/src/x.ts': 'x' })
+      let runs = 0
+      let passed = false
+      const run = GateCache.runCached({
+        scope: { gate: 'probe', root, globs: ['plugins/*/src/**/*.ts'], noCache: false },
+        run: Effect.sync(() => {
+          runs += 1
+          return passed
+        }),
+      })
+      assert.isFalse((yield* run).cached)
+      assert.isFalse((yield* run).cached)
+      assert.strictEqual(runs, 2, 'the second run is a miss: the first one did not pass')
+      passed = true
+      assert.isFalse((yield* run).cached)
+      assert.isTrue((yield* run).cached)
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+})
+
+describe('gate cache values', () => {
+  const Names = Schema.Array(Schema.String)
+
+  it.effect('returns the computed value without computing it again, until an input changes', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* tree({ 'plugins/a/src/x.ts': 'x' })
+      let computed = 0
+      const cache = { gate: 'registry probe', root, globs: ['plugins/*/src/**/*.ts'], noCache: false }
+      const compute = () =>
+        Effect.sync(() => {
+          computed += 1
+          return ['a', 'b']
+        })
+      assert.deepStrictEqual(yield* GateCache.value({ scope: cache, schema: Names, compute: compute() }), ['a', 'b'])
+      assert.deepStrictEqual(yield* GateCache.value({ scope: cache, schema: Names, compute: compute() }), ['a', 'b'])
+      assert.strictEqual(computed, 1)
+      yield* fs.writeFileString(path.join(root, 'plugins/a/src/x.ts'), 'changed')
+      assert.deepStrictEqual(yield* GateCache.value({ scope: cache, schema: Names, compute: compute() }), ['a', 'b'])
+      assert.strictEqual(computed, 2, 'a changed input recomputes the value')
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('reads a corrupt cache entry as a miss, never as a wrong value', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* tree({ 'plugins/a/src/x.ts': 'x' })
+      let computed = 0
+      const cache = { gate: 'registry probe', root, globs: ['plugins/*/src/**/*.ts'], noCache: false }
+      const compute = () =>
+        Effect.sync(() => {
+          computed += 1
+          return ['a']
+        })
+      yield* GateCache.value({ scope: cache, schema: Names, compute: compute() })
+      yield* fs.writeFileString(path.join(root, 'node_modules', '.cache', 'maocode-gates', 'registry-probe.json'), '{ not json')
+      assert.deepStrictEqual(yield* GateCache.value({ scope: cache, schema: Names, compute: compute() }), ['a'])
+      assert.strictEqual(computed, 2)
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+})

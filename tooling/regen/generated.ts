@@ -1,3 +1,4 @@
+import { registryInputs } from '../gate-cache/inputs.ts'
 import { pluginIslandsFile } from '../plugin-islands/generate.ts'
 import { surfaceFiles } from '../plugin-surfaces/generate.ts'
 
@@ -13,6 +14,13 @@ export interface Generated {
   readonly name: string
   /** Repository-relative files this generator owns; the land tool restores exactly these from main. */
   readonly paths: ReadonlyArray<string>
+  /**
+   * The files its answer depends on, as repository-relative globs. `regen --check` skips a generator whose inputs and
+   * generated files hash to the values of its last green run (see `tooling/gate-cache`): a glob here is what makes that
+   * skip sound, so it is deliberately coarse — one matching too much only reruns, one matching too little is a wrong
+   * verdict. `regen` adds the generator's own `paths`, so a hand-edited generated file always reruns it.
+   */
+  readonly inputs: ReadonlyArray<string>
   /**
    * argv that rewrites the files from source. `node` runs through the interpreter running `regen` (a PATH lookup can
    * stall under Nix shims); `{root}` is the tree being regenerated, a scratch directory for tests.
@@ -30,6 +38,7 @@ export const generated: ReadonlyArray<Generated> = [
   {
     name: 'pnpm-lock',
     paths: ['pnpm-lock.yaml'],
+    inputs: ['**/package.json', 'pnpm-workspace.yaml'],
     // pnpm ignores a lockfile it cannot parse and re-resolves it from the manifests: no marker parsing, no merge.
     regenerate: () => ['pnpm', 'install', '--lockfile-only', '--prefer-offline'],
     cwd: 'root',
@@ -37,30 +46,35 @@ export const generated: ReadonlyArray<Generated> = [
   {
     name: 'packages/sdk',
     paths: [operationsFile],
+    inputs: registryInputs,
     regenerate: root => ['node', 'packages/sdk/src/bin/sdk-gen.ts', '--out', `${root}/${operationsFile}`],
     verify: root => ['node', 'packages/sdk/src/bin/sdk-gen.ts', '--out', `${root}/${operationsFile}`, '--check'],
   },
   {
     name: 'docs/reference',
     paths: ['docs/reference/commands.md', 'docs/reference/config.md', 'docs/reference/operations.md'],
+    inputs: [...registryInputs, 'apps/tui/src/**/*.ts', 'docs/src/**/*.ts'],
     regenerate: root => ['node', 'docs/src/main.ts', 'reference', '--reference-dir', `${root}/docs/reference`],
     verify: root => ['node', 'docs/src/main.ts', 'check', '--reference-dir', `${root}/docs/reference`],
   },
   {
     name: 'plugin-islands',
     paths: [pluginIslandsFile],
+    inputs: ['plugins/*/package.json'],
     regenerate: root => ['node', 'tooling/plugin-islands/main.ts', root],
     verify: root => ['node', 'tooling/plugin-islands/main.ts', root, '--check'],
   },
   {
     name: 'plugin-surfaces',
     paths: surfaceFiles,
+    inputs: ['plugins/*/package.json', 'plugins/*/src/**/*.ts', 'packages/runtime/src/**/*.ts'],
     regenerate: root => ['node', 'tooling/plugin-surfaces/main.ts', root],
     verify: root => ['node', 'tooling/plugin-surfaces/main.ts', root, '--check'],
   },
   {
     name: 'cli-exposed',
     paths: ['apps/cli/src/exposed/builtin-operations.gen.ts'],
+    inputs: registryInputs,
     regenerate: root => ['node', 'tooling/cli-exposed-snapshot/main.ts', root],
     verify: root => ['node', 'tooling/cli-exposed-snapshot/main.ts', root, '--check'],
   },
@@ -68,6 +82,12 @@ export const generated: ReadonlyArray<Generated> = [
 
 /** Every generated path, for a tool that restores them (the land script) or lints them. */
 export const generatedPaths: ReadonlyArray<string> = generated.flatMap(entry => entry.paths)
+
+/**
+ * One generator's whole cache input set: what it reads, and the files it owns. Its own outputs are part of the hash so a
+ * hand-edited or conflicted generated file reruns its generator instead of being trusted as current.
+ */
+export const cacheInputsOf = (entry: Generated): ReadonlyArray<string> => [...entry.inputs, ...entry.paths]
 
 /**
  * A line that opens a conflict section: git's diff3 (`<<<<<<<`, `=======`, `>>>>>>>`) and jj's diff and snapshot styles

@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { generated, generatedPaths, isConflicted } from '../generated.ts'
+import { cacheInputsOf, generated, generatedPaths, isConflicted } from '../generated.ts'
 
 /** The conflict a jj merge writes into a generated file, in its default diff style. */
 const jjDiff = [
@@ -83,5 +83,26 @@ describe('the generated list', () => {
       assert.include(argv.join(' '), root, entry.name)
       if (entry.verify !== undefined) assert.include(entry.verify(root).join(' '), root, entry.name)
     }
+  })
+
+  it('declares the inputs each generator reads, so its skip can be told apart from its staleness', () => {
+    for (const entry of generated) {
+      assert.isAbove(entry.inputs.length, 0, `${entry.name} declares no input: its check could never be skipped, or skipped wrongly`)
+      for (const glob of entry.inputs) assert.notStrictEqual(glob.trim(), '', entry.name)
+    }
+    // A generator that boots the registry depends on every plugin, package and CLI source: one that did not would skip
+    // after a plugin added an operation, which is exactly the stale file this gate exists to catch.
+    assert.deepStrictEqual(
+      generated.filter(entry => entry.inputs.includes('plugins/*/src/**/*.ts')).map(entry => entry.name),
+      ['packages/sdk', 'docs/reference', 'plugin-surfaces', 'cli-exposed'],
+    )
+    assert.deepStrictEqual(
+      generated.filter(entry => entry.inputs.includes('plugins/*/package.json')).map(entry => entry.name),
+      ['packages/sdk', 'docs/reference', 'plugin-islands', 'plugin-surfaces', 'cli-exposed'],
+    )
+  })
+
+  it('hashes the files it owns, so a hand edit to a generated file reruns its generator instead of being trusted', () => {
+    for (const entry of generated) for (const file of entry.paths) assert.include(cacheInputsOf(entry), file, `${entry.name} would trust a hand-edited ${file}`)
   })
 })

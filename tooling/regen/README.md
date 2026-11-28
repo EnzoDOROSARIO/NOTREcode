@@ -11,6 +11,15 @@ merges a generated file: it is regenerated.
    own check and fails naming the stale files, with the fix (`run node --run regen, then commit the regenerated files`).
 3. `node --run regen -- --only docs/reference` runs one generator (a path or a directory of it, or its name; repeatable).
 4. `node --run regen -- --root <dir>` regenerates a scratch tree instead of this checkout (the tests use it).
+5. `node --run regen -- --check --no-cache` runs every check even when its inputs are unchanged (see below).
+
+## Skipping a check that cannot have changed
+
+`--check` skips a generator when the content of what it reads — its `inputs` globs, plus the files it owns — hashes to
+the same key as its last green run ([`tooling/gate-cache`](../gate-cache/README.md), cached under
+`node_modules/.cache/maocode-gates`). It prints `packages/sdk: skipped, its inputs and generated files are unchanged`
+instead of booting the registry again: 7.1 s of gate becomes under a second when nothing moved. A changed input always
+reruns it, and a red run is never recorded, so the skip never hides a stale file.
 
 ## The list
 

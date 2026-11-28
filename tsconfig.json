@@ -26,7 +26,10 @@
     "tooling/lint-ratchet",
     "tooling/agents-md",
     "tooling/agent-workspace",
+    "tooling/gate-cache",
     "tooling/land",
+    "tooling/regen",
+    "tooling/typecheck",
     "tooling/test-leaks",
     "tooling/test-remote",
     "vitest.config.ts"

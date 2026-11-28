@@ -4,15 +4,19 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Host } from '@maocode/host'
 import { Console, Effect, FileSystem, Path, Schema, Stdio, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { type Generated, generated, isConflicted } from './generated.ts'
+import { GateCache } from '../gate-cache/cache.ts'
+import { cacheInputsOf, type Generated, generated, isConflicted } from './generated.ts'
 
-const usage = `node tooling/regen/main.ts [--check] [--only <file|generator>]... [--root <dir>]
+const usage = `node tooling/regen/main.ts [--check] [--only <file|generator>]... [--root <dir>] [--no-cache]
 
 Without a flag: run every generator. Each rewrites its files from source, leaves a current file alone, and replaces a
 file holding conflict markers (git's <<<<<<< or jj's %%%%%%%/+++++++): a generated file is never merged by hand.
---check            run each generator's own check and, when one is out of date, fail naming the stale files (CI)
+--check            run each generator's own check and, when one is out of date, fail naming the stale files (CI).
+                   A generator whose declared inputs and generated files are unchanged since its last green run is
+                   skipped, from the cache under node_modules/.cache/maocode-gates
 --only <file|gen>  only the generators owning <file> (or a directory of it), or named <gen>; repeatable
---root <dir>       regenerate into <dir> instead of this checkout (tests)`
+--root <dir>       regenerate into <dir> instead of this checkout (tests)
+--no-cache         run every check, cached or not`
 
 class RegenFailed extends Schema.TaggedError<RegenFailed>()('RegenFailed', { message: Schema.String, hint: Schema.String }) {}
 
@@ -20,6 +24,7 @@ interface Arguments {
   readonly check: boolean
   readonly only: ReadonlyArray<string>
   readonly root: string | undefined
+  readonly noCache: boolean
 }
 
 const parse = (args: ReadonlyArray<string>) =>
@@ -27,6 +32,7 @@ const parse = (args: ReadonlyArray<string>) =>
     const only: Array<string> = []
     let check = false
     let root: string | undefined
+    let noCache = false
     for (let index = 0; index < args.length; index++) {
       const flag = args[index]
       const value = () => {
@@ -39,6 +45,9 @@ const parse = (args: ReadonlyArray<string>) =>
         case '--check':
           check = true
           break
+        case '--no-cache':
+          noCache = true
+          break
         case '--only':
           only.push(yield* value())
           break
@@ -49,7 +58,7 @@ const parse = (args: ReadonlyArray<string>) =>
           return yield* new RegenFailed({ message: `unknown argument ${flag ?? ''}`, hint: usage })
       }
     }
-    return { check, only, root } satisfies Arguments
+    return { check, only, root, noCache } satisfies Arguments
   })
 
 interface PathText {
@@ -132,27 +141,40 @@ const regenerate = (options: { readonly root: string; readonly checkout: string;
     })
   })
 
-const check = (options: { readonly root: string; readonly checkout: string; readonly entries: ReadonlyArray<Generated> }) =>
+const check = (options: { readonly root: string; readonly checkout: string; readonly entries: ReadonlyArray<Generated>; readonly noCache: boolean }) =>
   Effect.gen(function* () {
     const failed: Array<{ readonly name: string; readonly paths: ReadonlyArray<string>; readonly output: string }> = []
     yield* Effect.forEach(
       options.entries,
       entry =>
         Effect.gen(function* () {
-          const states = yield* readPaths({ root: options.root, paths: entry.paths })
-          const conflicted = states.filter(state => state.conflicted).map(state => state.file)
-          if (entry.verify === undefined) {
-            if (conflicted.length === 0)
-              return yield* Console.log(`${entry.name}: no check; CI's pnpm install --frozen-lockfile proves the lockfile is current`)
-            failed.push({ name: entry.name, paths: entry.paths, output: `holds conflict markers in ${conflicted.join(', ')}` })
-            return
-          }
-          const result = yield* runCommand({ root: options.root, checkout: options.checkout, entry, argv: entry.verify(options.root) })
-          if (result.code !== 0 || conflicted.length > 0) {
-            failed.push({ name: entry.name, paths: entry.paths, output: [result.output, conflicted.length === 0 ? '' : `holds conflict markers.`].join('\n') })
-            return
-          }
-          yield* Console.log(`${entry.name}: current`)
+          const verified = yield* GateCache.runCached({
+            scope: { gate: `regen ${entry.name}`, root: options.root, globs: cacheInputsOf(entry), noCache: options.noCache },
+            run: Effect.gen(function* () {
+              const states = yield* readPaths({ root: options.root, paths: entry.paths })
+              const conflicted = states.filter(state => state.conflicted).map(state => state.file)
+              if (entry.verify === undefined) {
+                if (conflicted.length === 0) {
+                  yield* Console.log(`${entry.name}: no check; CI's pnpm install --frozen-lockfile proves the lockfile is current`)
+                  return true
+                }
+                failed.push({ name: entry.name, paths: entry.paths, output: `holds conflict markers in ${conflicted.join(', ')}` })
+                return false
+              }
+              const result = yield* runCommand({ root: options.root, checkout: options.checkout, entry, argv: entry.verify(options.root) })
+              if (result.code !== 0 || conflicted.length > 0) {
+                failed.push({
+                  name: entry.name,
+                  paths: entry.paths,
+                  output: [result.output, conflicted.length === 0 ? '' : `holds conflict markers.`].join('\n'),
+                })
+                return false
+              }
+              yield* Console.log(`${entry.name}: current`)
+              return true
+            }),
+          })
+          if (verified.cached) yield* Console.log(`${entry.name}: skipped, its inputs and generated files are unchanged`)
         }),
       { concurrency: 1, discard: true },
     )
@@ -177,7 +199,7 @@ const program = Effect.gen(function* () {
       hint: `Use one of: ${generated.map(entry => entry.name).join(', ')}; or a path such as ${generated[1]?.paths[0] ?? 'docs/reference/operations.md'}.`,
     })
   const entries = options.only.length === 0 ? generated : generated.filter(entry => options.only.some(value => selects(value, entry)))
-  return yield* options.check ? check({ root, checkout, entries }) : regenerate({ root, checkout, entries })
+  return yield* options.check ? check({ root, checkout, entries, noCache: options.noCache }) : regenerate({ root, checkout, entries })
 }).pipe(Effect.catchTag('RegenFailed', error => Console.error(`${error.message}\n${error.hint}`).pipe(Effect.andThen(Effect.fail(error)))))
 
 if (import.meta.main) program.pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain)
