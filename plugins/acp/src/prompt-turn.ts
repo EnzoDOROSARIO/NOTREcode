@@ -2,7 +2,7 @@ import { agentEvents, agentInterrupt, agentRun, isAgentProgress, turnRunKind, ty
 import { type KernelShape } from '@maocode/kernel'
 import { type PendingApproval, type RunState, type RunSummary, runsApprove, runsGet, runsReject, runsWatch } from '@maocode/runs/contracts'
 import { type MessagePart, messagesSend } from '@maocode/threads/contracts'
-import { Deferred, Effect, Fiber, Ref, Schema, Semaphore, Stream } from 'effect'
+import { Deferred, Effect, Fiber, Ref, Schedule, Schema, Semaphore, Stream } from 'effect'
 import { AcpRpcError, rpcErrorOf, type AcpPeer } from './json-rpc.ts'
 import { acpMethods, RequestPermissionResponse, type SessionUpdate, type StopReason, type ToolKind } from './schema.ts'
 
@@ -111,10 +111,24 @@ const untilResting = (kernel: KernelShape, runId: string) =>
     Effect.mapError(rpcErrorOf),
   )
 
+/**
+ * The tool call the run parked on. `ApprovalNeeded` is published before the run rests, so the live feed only has to catch
+ * up with it: reading the ref once raced the feed and named the approval key where the editor shows a call.
+ */
+const parkedCallId = (lastToolCall: Ref.Ref<string | null>) =>
+  Ref.get(lastToolCall).pipe(
+    Effect.filterOrFail(
+      call => call !== null,
+      () => 'the live feed has not delivered the parked call yet' as const,
+    ),
+    Effect.retry({ schedule: Schedule.spaced('10 millis'), times: 200 }),
+    Effect.orElseSucceed(() => null),
+  )
+
 /** Asks the editor for permission and turns its answer into an approval, a rejection, or a cancellation. */
 const decide = (options: AcpPromptOptions, lastToolCall: Ref.Ref<string | null>) => (pending: PendingApproval) =>
   Effect.gen(function* () {
-    const callId = yield* Ref.get(lastToolCall)
+    const callId = yield* parkedCallId(lastToolCall)
     const answer = yield* options.peer
       .request(acpMethods.requestPermission, {
         sessionId: options.sessionId,
