@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { click, fill, openMenu, openSession, platform, press, seeAttached, seeText, type Viewport } from './dev-session.ts'
+import { click, fill, openMenu, openSession, platform, press, seeAttached, seeText, seeVisible, type Viewport } from './dev-session.ts'
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -51,8 +51,10 @@ describe('web: backlog board', () => {
             }
             yield* openMenu(page, viewport)
             yield* click(page, 'button', 'Board')
-            yield* seeAttached(page, '#backlog')
-            yield* seeAttached(page, '#backlog-column-todo')
+            // Drawn, not merely attached: the island's host is an element of its own, and a `hidden` left on it kept the
+            // whole board out of the layout (the board was in the DOM and invisible).
+            yield* seeVisible(page, '#backlog')
+            yield* seeVisible(page, '#backlog-column-todo')
             yield* fill(page, '#backlog-new', title)
             yield* press(page, '#backlog-new', 'Enter')
             yield* seeAttached(page, cardIn('todo', title))

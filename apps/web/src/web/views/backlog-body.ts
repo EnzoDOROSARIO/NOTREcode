@@ -19,14 +19,19 @@ const BacklogIsland = islandMount('BacklogIsland', {
 
 const update = (model: Model, message: Message) =>
   Message.match<Update.Return<Model, Message, KernelClient>>(message, {
-    Opened: () => ({ model }),
-    Closed: () => ({ model }),
+    Opened: () => ({ model: { ...model, open: true } }),
+    Closed: () => ({ model: { ...model, open: false } }),
   })
 
 /**
- * The board covers the page, so its host waits for the board's first read: the island draws nothing until then, and the
- * host's `hidden` keeps that empty drawing out of the layout (`display: none`, the UA rule, before any style).
+ * Open: the island mounts, and it draws nothing until its own first read answers (`#backlog-island-empty` carries a
+ * `hidden` of its own, so the page stays uncovered meanwhile). Closed: the host is a fresh, empty, hidden element — the
+ * two branches carry a `Key` of their own, so closing unmounts the island instead of keeping its DOM under a `hidden`.
  */
-const view = defineView<Model, Message>((_model, h: HtmlBuilder<Message>) => h.div([h.Id('backlog-island'), h.Hidden(true), h.OnMount(BacklogIsland({}))], []))
+const view = defineView<Model, Message>((model, h: HtmlBuilder<Message>) =>
+  model.open
+    ? h.div([h.Id('backlog-island'), h.Key('backlog:open'), h.OnMount(BacklogIsland({}))], [])
+    : h.div([h.Id('backlog-island'), h.Key('backlog:closed'), h.Hidden(true)], []),
+)
 
 export const body: Bundle.Body<Model, Message, void, never, KernelClient, void> = { update, view }

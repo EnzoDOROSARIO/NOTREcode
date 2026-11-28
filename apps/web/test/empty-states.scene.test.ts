@@ -46,7 +46,7 @@ const viewOf = <View>(body: { readonly view?: View }): View => {
 }
 
 const budgetsModel = (fields: Partial<BudgetsModel> = {}): BudgetsModel => ({ statuses: [], ...fields })
-const backlogModel: BacklogModel = {}
+const backlogModel: BacklogModel = { open: true }
 
 type DraftState = Parameters<typeof draftBody.update>[0]
 type DraftMessage = Parameters<typeof draftBody.update>[1]
@@ -125,15 +125,18 @@ describe('web: every empty view offers one next action (Scene)', () => {
   })
 
   // The board's own next action (Add an item, which focuses its title field) lives inside the island now:
-  // `backlog.effect.test.ts` clicks it. The page keeps the host and its Mount.
-  it('the backlog board is an island, whose Mount the page draws', () => {
+  // `backlog.effect.test.ts` clicks it. The page keeps the host and its Mount while the board is open.
+  it('the backlog board is an island, whose Mount the page draws while open and drops when closed', () => {
     Scene.scene(
       { update: backlogBody.update, view: backlogView },
       Scene.given(backlogModel),
       Scene.expect(Scene.selector('#backlog-island')).toExist(),
       Scene.Mount.expectHas(backlogIsland),
-      // The board's own body is an Effect UI root: the page's half ends where the mount begins.
+      // The board's own body is an Effect UI root: the page's half ends where the mount begins. Closed, the island is
+      // gone (its `hidden` host alone, no Mount): a host left `hidden` around the open board kept it off the screen.
       Scene.Mount.resolve(backlogIsland, BacklogMessage.Closed()),
+      Scene.Mount.expectEnded(backlogIsland),
+      Scene.expect(Scene.selector('#backlog-island')).toHaveAttr('hidden'),
     )
   })
 

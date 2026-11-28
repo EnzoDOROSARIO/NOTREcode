@@ -149,6 +149,12 @@ export const seeText = (page: Page, selector: string, text: string) => Effect.pr
 /** Waits for an element to exist, drawn or not (a state carried only by an attribute and screen-reader text). */
 export const seeAttached = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).waitFor({ state: 'attached', timeout: 0 }))
 
+/**
+ * Waits for an element to be drawn, visible to the person: an island's host left `hidden` keeps its whole view out of
+ * the layout. Bounded, because a view that never appears must name its selector instead of spending the test's budget.
+ */
+export const seeVisible = (page: Page, selector: string, timeout = 5_000) => Effect.promise(() => page.locator(selector).waitFor({ state: 'visible', timeout }))
+
 export const fill = (page: Page, selector: string, value: string) => Effect.promise(() => page.fill(selector, value))
 
 export const click = (page: Page, role: 'button' | 'tab', name: string) => Effect.promise(() => page.getByRole(role, { name, exact: true }).click())

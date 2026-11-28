@@ -9,10 +9,11 @@ import { placeable } from './lazy-bundle.ts'
 import { ButtonStyles } from '../ui/button.ts'
 
 /**
- * The shell's side of the board: an empty Model and one message, because the board is an Effect UI island that reads and
- * writes its own backlog (`backlog-component.ts`). Its update and view load on first open (`backlog-body.ts`).
+ * The shell's side of the board: an `open` flag and the two messages that move it, because the board is an Effect UI
+ * island that reads and writes its own backlog (`backlog-component.ts`). Its update and view load on first open
+ * (`backlog-body.ts`).
  */
-export const Model = Schema.Struct({})
+export const Model = Schema.Struct({ open: Schema.Boolean })
 export type Model = typeof Model.Type
 
 /** The board's request, sent both ways: the launcher opens it, and its island's Close event closes it. */
@@ -38,7 +39,7 @@ export const boardLauncher = <M>(h: HtmlBuilder<M>, open: M, chrome: LauncherChr
     h,
   )
 
-/** The island's chunk loads the first time the shell draws it, never before (`backlog-body.ts`, `effect-ui/island.ts`). */
+/** The island's chunk loads the first time the shell draws the open board, never before (`backlog-body.ts`, `effect-ui/island.ts`). */
 let loadBoard: () => void = () => {}
 
 const board = Bundle.lazy(
@@ -46,11 +47,11 @@ const board = Bundle.lazy(
     name: 'Backlog',
     Model,
     Message,
-    init: () => ({ model: {}, commands: [] }),
-    // Drawn from the first render, so the island's Mount loads this chunk before any Message (the launcher's) reaches it.
-    while: defineView<Model, Message>((_model, h) => {
-      loadBoard()
-      return h.div([h.Hidden(true)], [])
+    init: () => ({ model: { open: false }, commands: [] }),
+    // Closed: draw nothing and load no chunk. Open: this chunk loads, and its island mounts on the next render.
+    while: defineView<Model, Message>((model, h) => {
+      if (model.open) loadBoard()
+      return h.div([], [])
     }),
   },
   () => import('./backlog-body.ts').then(chunk => chunk.body),
