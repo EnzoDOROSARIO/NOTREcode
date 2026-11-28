@@ -50,7 +50,7 @@ import { modeLabels, PageTheme } from './theme.ts'
 import { viewer } from './viewer.ts'
 import type { Url } from 'foldkit/url'
 import { UrlRequest } from 'foldkit/navigation'
-import { PageUrl, type PageUrlState, ThreadFilter, ThreadSort } from './url-state.ts'
+import { PageUrl, type PageUrlState } from './url-state.ts'
 
 /** The key the per-thread agent choices use for a thread that does not exist yet. */
 const newThreadChoiceKey = 'new'
@@ -539,14 +539,6 @@ const OpenedIslandPanel = Command.define('OpenedIslandPanel', {
     Effect.succeed(ShellBase.Message.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind, params }) })),
 })
 
-/** Hands the list the URL's search, sort and filter: the address bar is their home, so Back/Forward moves them. */
-const ThreadListUrlState = Command.define('ThreadListUrlState', {
-  args: { q: Schema.String, sort: ThreadSort, filter: ThreadFilter },
-  messages: [Shell.Message.GotThreadListMessage],
-  execute: ({ q, sort, filter }: { readonly q: string; readonly sort: typeof ThreadSort.Type; readonly filter: typeof ThreadFilter.Type }) =>
-    Effect.succeed(Shell.Message.GotThreadListMessage({ message: ThreadListMessage.UrlState({ q, sort, filter }) })),
-})
-
 /** Settings as a panel (one at most): opened from the dialog's "Open as tab", focused when it is already a tab. */
 const OpenSettingsPanel = Command.define('OpenSettingsPanel', {
   messages: [Shell.Message.GotPanelsMessage],
@@ -607,9 +599,7 @@ const writeThreadUrl = (state: Pick<PageUrlState, 'thread' | 'panel'>): void => 
 const appliedUrl = (previous: Model, state: PageUrlState) => {
   const model = { ...previous, backlog: { ...previous.backlog, open: state.board } }
   const shown = focusedUrlState(model)
-  const commands: Array<Command.Command<Message, never, LayoutStore | KernelClient>> = [
-    ThreadListUrlState({ q: state.q, sort: state.sort, filter: state.filter }),
-  ]
+  const commands: Array<Command.Command<Message, never, LayoutStore | KernelClient>> = []
   // The layout opens the thread the URL names, or retargets the focused tab to the new-thread page when it names none.
   if (shown.thread !== state.thread || shown.panel !== state.panel)
     commands.push(OpenThreadPanel({ threadId: state.thread, title: '', replace: true, panel: state.panel }))

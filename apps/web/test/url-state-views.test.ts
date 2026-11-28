@@ -3,8 +3,9 @@ import { assert, afterEach, describe, it, vi } from '@effect/vitest'
 import { pageUrl } from './fixtures/url.ts'
 import { threadsApplication } from '../src/web/main.ts'
 import { body as backlogBody } from '../src/web/views/backlog-body.ts'
-import { ThreadList } from '../src/web/views/thread-list.ts'
-import { body as threadListBody } from '../src/web/views/thread-list-body.ts'
+import { Story } from '@effect/ui/testing'
+import { Effect } from 'effect'
+import { LoadThreadsPage, ReadClock, SearchThreads, ThreadListMessage, ThreadListNoDeps } from '../src/web/views/thread-list-component.ts'
 import { Message as BacklogMessage } from '../src/web/views/backlog.ts'
 
 /**
@@ -16,32 +17,43 @@ import { Message as BacklogMessage } from '../src/web/views/backlog.ts'
 /** The page's search, as the address bar holds it after the view answered. */
 const search = () => globalThis.location.search
 
-const list = (message: typeof ThreadList.Message.Type) => threadListBody.update(ThreadList.init().model, message, undefined)
-
 afterEach(() => {
   vi.useRealTimers()
   globalThis.history.replaceState(null, '', '/')
 })
 
 describe('a view writes the choice it owns to the URL', () => {
-  it('the thread list sort and filter', () => {
-    list({ _tag: 'ChoseSort', sort: 'title' })
-    assert.include(search(), 'sort=title')
-    list({ _tag: 'ChoseFilter', filter: 'unread' })
-    assert.include(search(), 'filter=unread')
-    list({ _tag: 'ChoseSort', sort: 'recent' })
-    assert.isFalse(search().includes('sort='), 'the default is an absent parameter')
-  })
+  it.effect('the thread list sort and filter', () =>
+    Effect.gen(function* () {
+      const list = yield* Story.make(ThreadListNoDeps, {})
+      list.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [], next: null, append: false }))
+      list.resolve(ReadClock, ThreadListMessage.Ticked({ now: 0 }))
+      list.resolve(ReadClock, ThreadListMessage.Ticked({ now: 0 }))
+      list.send(ThreadListMessage.ChoseSort({ sort: 'title' }))
+      assert.include(search(), 'sort=title')
+      list.send(ThreadListMessage.ChoseFilter({ filter: 'unread' }))
+      assert.include(search(), 'filter=unread')
+      list.send(ThreadListMessage.ChoseSort({ sort: 'recent' }))
+      assert.isFalse(search().includes('sort='))
+    }),
+  )
 
-  it('the thread list search, once the typing stops, and its removal when the query is dropped', () => {
-    vi.useFakeTimers()
-    list({ _tag: 'TypedQuery', value: 'release notes' })
-    assert.isFalse(search().includes('q='), 'a keystroke waits for the quiet period')
-    vi.advanceTimersByTime(400)
-    assert.include(search(), 'q=release+notes')
-    list({ _tag: 'ClearedQuery' })
-    assert.isFalse(search().includes('q='))
-  })
+  it.effect('the thread list search, once typing stops', () =>
+    Effect.gen(function* () {
+      const list = yield* Story.make(ThreadListNoDeps, {})
+      list.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [], next: null, append: false }))
+      list.resolve(ReadClock, ThreadListMessage.Ticked({ now: 0 }))
+      list.resolve(ReadClock, ThreadListMessage.Ticked({ now: 0 }))
+      vi.useFakeTimers()
+      list.send(ThreadListMessage.TypedQuery({ value: 'release notes' }))
+      assert.isFalse(search().includes('q='))
+      vi.advanceTimersByTime(400)
+      assert.include(search(), 'q=release+notes')
+      list.resolve(SearchThreads, ThreadListMessage.FoundHits({ hits: [] }))
+      list.send(ThreadListMessage.ClearedQuery())
+      assert.isFalse(search().includes('q='))
+    }),
+  )
 
   it('the board being open, and its close', () => {
     backlogBody.update({ open: false }, BacklogMessage.Opened(), undefined)

@@ -24,7 +24,8 @@ import { iconMasks } from '../icons.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
 import { toasts } from '../ui/toast.ts'
-import { PageUrl } from '../ui/url.ts'
+import { PageUrl, ThreadSort, ThreadFilter } from '../url-state.ts'
+import { UrlSearch } from '../url-search.ts'
 import { viewer } from '../viewer.ts'
 import { ThreadRow, type ThreadProjectGroup } from './thread-list-helpers.ts'
 
@@ -38,6 +39,8 @@ import { ThreadRow, type ThreadProjectGroup } from './thread-list-helpers.ts'
 /** One page of the sidebar: small enough to page, large enough that most lists never ask for a second. */
 const pageSize = 30
 
+const searchWriter = UrlSearch.debouncedSearch()
+
 export const ThreadListMessage = UiSchema.TaggedEnum({
   /** The shell's facts, from its channel: which row is current, which threads another panel already shows. */
   ReceivedShell: { snapshot: ShellSnapshot },
@@ -46,6 +49,9 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   ReceivedPage: { threads: Schema.Array(Thread), next: Schema.NullOr(Schema.String), append: Schema.Boolean },
   TypedQuery: { value: Schema.String },
   ClearedQuery: {},
+  UrlState: { q: Schema.String, sort: ThreadSort, filter: ThreadFilter },
+  ChoseSort: { sort: ThreadSort },
+  ChoseFilter: { filter: ThreadFilter },
   FoundHits: { hits: Schema.Array(ThreadSearchHit) },
   SearchFailed: { message: Schema.String },
   ReachedEnd: {},
@@ -463,6 +469,8 @@ const ThreadListDef = Html.component({
     threads: Schema.Array(Thread),
     next: Schema.NullOr(Schema.String),
     query: Schema.String,
+    sort: ThreadSort,
+    filter: ThreadFilter,
     hits: Schema.Array(ThreadSearchHit),
     searching: Schema.Boolean,
     loadingMore: Schema.Boolean,
@@ -493,9 +501,11 @@ export const ThreadListNoDeps = ThreadListDef.make({
     $.set({
       threads: [],
       next: null,
-      query: PageUrl.readParam('q'),
+      query: PageUrl.read().q,
+      sort: PageUrl.read().sort,
+      filter: PageUrl.read().filter,
       hits: [],
-      searching: PageUrl.readParam('q') !== '',
+      searching: PageUrl.read().q !== '',
       loadingMore: false,
       now: 0,
       error: '',
@@ -508,8 +518,18 @@ export const ThreadListNoDeps = ThreadListDef.make({
       collapsed: [],
       activeThreadId: shellChannel.current().activeThreadId,
       openThreadIds: shellChannel.current().openThreadIds,
-    }).run(LoadThreadsPage.make({ append: false }), ReadClock.make()),
+    }).run(
+      LoadThreadsPage.make({ append: false }),
+      ReadClock.make(),
+      ...(PageUrl.read().q.trim() === '' ? [] : [SearchThreads.make({ query: PageUrl.read().q })]),
+    ),
   subscriptions: () => [
+    Subscription.make(
+      'url',
+      typeof window === 'undefined'
+        ? Stream.empty
+        : Stream.fromEventListener<PopStateEvent>(window, 'popstate').pipe(Stream.map(() => ThreadListMessage.UrlState(PageUrl.read()))),
+    ),
     // The server's own feed: a thread created anywhere (another client, a phone) is `Upserted` as it is made.
     Subscription.make(
       'threads',
@@ -561,14 +581,16 @@ export const ThreadListNoDeps = ThreadListDef.make({
     ReceivedShell: ($, { snapshot }) => $.evolve({ activeThreadId: snapshot.activeThreadId, openThreadIds: snapshot.openThreadIds }),
     Selected: ($, { threadId, title, newTab }) => {
       const ids = $.model.unread.filter(row => row.thread === threadId).map(row => row.id)
-      PageUrl.writeParams({ q: null })
+      searchWriter.cancel()
+      PageUrl.write({ q: null })
       const next = $.evolve({ query: '', hits: [], searching: false, opened: threadId, menu: '', renaming: null }).emit(
         ThreadListEvents.Selected({ threadId, title, newTab }),
       )
       return ids.length === 0 ? next : next.run(MarkRead.make({ ids }))
     },
     StartedNew: $ => {
-      PageUrl.writeParams({ q: null })
+      searchWriter.cancel()
+      PageUrl.write({ q: null })
       return $.evolve({ query: '', hits: [], opened: '', menu: '', renaming: null }).emit(ThreadListEvents.StartedNew())
     },
     ReceivedInbox: ($, { event }) => {
@@ -598,14 +620,28 @@ export const ThreadListNoDeps = ThreadListDef.make({
     ReceivedPage: ($, { threads, next, append }) =>
       $.evolve({ threads: append ? mergePage($.model.threads, threads) : threads, next, loadingMore: false, error: '' }).run(ReadClock.make()),
     TypedQuery: ($, { value }) => {
-      PageUrl.writeParams({ q: value.trim() === '' ? null : value })
+      searchWriter.schedule(value)
       return $.evolve({ query: value, hits: [], searching: value.trim() !== '', error: '' }).run(
         value.trim() === '' ? ReadClock.make() : SearchThreads.make({ query: value }),
       )
     },
     ClearedQuery: $ => {
-      PageUrl.writeParams({ q: null })
+      searchWriter.cancel()
+      PageUrl.write({ q: null })
       return $.evolve({ query: '', hits: [], searching: false, error: '' })
+    },
+    UrlState: ($, { q, sort, filter }) => {
+      searchWriter.cancel()
+      const next = $.evolve({ query: q, sort, filter, hits: [], searching: q.trim() !== '' })
+      return q.trim() === '' ? next : next.run(SearchThreads.make({ query: q }))
+    },
+    ChoseSort: ($, { sort }) => {
+      PageUrl.write({ sort: sort === 'recent' ? null : sort }, 'push')
+      return $.evolve({ sort })
+    },
+    ChoseFilter: ($, { filter }) => {
+      PageUrl.write({ filter: filter === 'all' ? null : filter }, 'push')
+      return $.evolve({ filter })
     },
     FoundHits: ($, { hits }) => $.evolve({ hits, searching: false, error: '' }),
     SearchFailed: ($, { message }) => $.evolve({ searching: false, error: message }),
@@ -842,8 +878,8 @@ export const ThreadListNoDeps = ThreadListDef.make({
               .class(styles.groups)
               .attr('aria-label', 'Search results')
               .children(...model.hits.map(hitRow))
-      const threads = [...model.threads].filter(thread => thread.archivedAt === null)
-      const groups = ThreadRow.projectGroups(threads, model.collapsed)
+      const threads = ThreadRow.drawnThreads(model.threads, model.filter, model.unread)
+      const groups = ThreadRow.projectGroups(threads, model.collapsed, model.sort)
       return h.ul
         .attr('id', 'threads')
         .class(styles.groups)
@@ -905,6 +941,26 @@ export const ThreadListNoDeps = ThreadListDef.make({
             .on('input', ({ value }) => ThreadListMessage.TypedQuery({ value }))
             .on('keydown', ({ key }) => (key === 'Escape' ? ThreadListMessage.ClearedQuery() : undefined), { preventDefault: true }),
         ),
+        h.select
+          .attr('id', 'thread-sort')
+          .attr('aria-label', 'Sort threads')
+          .value(model.sort)
+          .on('change', ({ value }) => ThreadListMessage.ChoseSort({ sort: value === 'oldest' ? 'oldest' : value === 'title' ? 'title' : 'recent' }))
+          .children(
+            h.option.attr('value', 'recent').children('Newest'),
+            h.option.attr('value', 'oldest').children('Oldest'),
+            h.option.attr('value', 'title').children('Title'),
+          ),
+        h.select
+          .attr('id', 'thread-filter')
+          .attr('aria-label', 'Show threads')
+          .value(model.filter)
+          .on('change', ({ value }) => ThreadListMessage.ChoseFilter({ filter: value === 'unread' ? 'unread' : value === 'archived' ? 'archived' : 'all' }))
+          .children(
+            h.option.attr('value', 'all').children('All'),
+            h.option.attr('value', 'unread').children('Unread'),
+            h.option.attr('value', 'archived').children('Archived'),
+          ),
         Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.StartedNew() })
           .attr('id', 'new-thread')
           .class(classes(buttonClasses.ghost, styles.newThread))

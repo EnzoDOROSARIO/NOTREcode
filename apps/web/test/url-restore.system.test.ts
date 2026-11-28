@@ -63,6 +63,22 @@ describe('the URL restores what it names', () => {
           for (const viewport of variants) {
             const page = yield* open(viewport)
             yield* threadReady(page)
+            if (viewport.name === 'desktop') {
+              yield* Effect.promise(async () => {
+                await page.selectOption('#thread-sort', 'title')
+                await page.selectOption('#thread-filter', 'unread')
+                await page.goBack()
+                await page.waitForFunction(() => document.querySelector<HTMLSelectElement>('#thread-filter')?.value === 'all')
+                await page.goForward()
+                await page.waitForFunction(() => document.querySelector<HTMLSelectElement>('#thread-filter')?.value === 'unread')
+                await page.reload()
+                await page.waitForFunction(
+                  () =>
+                    document.querySelector<HTMLSelectElement>('#thread-sort')?.value === 'title' &&
+                    document.querySelector<HTMLSelectElement>('#thread-filter')?.value === 'unread',
+                )
+              })
+            }
 
             // One thread sent from the new-thread page, then Settings on one section: each is a place the URL names.
             const title = `URL state ${viewport.name}`
