@@ -279,6 +279,13 @@ export const adminOperations: ReadonlyArray<string> = [
   // Planning and running an update in one call, which is what a notification's Update action and a panel's per-row
   // button ask for: the same executable write, so the same owner-only group, never a paired device's shortcut.
   'harness.updateNow',
+  // Maintenance consent: who may ask this machine to update its CLIs, and what each batch did. Issuing a grant hands
+  // another machine authority over this one's executables, so it stays with the owner; receipts name machine ids and
+  // versions of every machine's CLIs, so they read as level with the grant.
+  'harness.grants',
+  'harness.grant',
+  'harness.grantRevoke',
+  'harness.receipts',
   // Verifying a downloaded release reads a file the caller names and runs `gh attestation verify`: owner only, like
   // anything else that decides whether bytes may be executed here.
   'releases.verify',

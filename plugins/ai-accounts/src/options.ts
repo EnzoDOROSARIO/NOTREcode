@@ -106,6 +106,15 @@ export const AiAccountsOptions = Schema.Struct({
       "Also lease accounts whose CLI profile lives on a fleet worker (`accounts.add { host }`); the turn then runs on that worker, through `fleet.exec`. Off by default: it needs a connected worker, and it spends that machine's time.",
   }),
   /**
+   * The id this installation answers as in maintenance grants and fleet plans. Default: created once under
+   * `$MAOCODE_HOME/harness-maintenance/machine-id` and kept, so a grant issued here names this machine and a copied grant
+   * never matches.
+   */
+  machineId: Schema.optionalKey(Schema.String).annotate({
+    description:
+      'The id this installation answers as in maintenance grants and fleet plans. Default: created once under `$MAOCODE_HOME/harness-maintenance/machine-id` and kept, so a grant issued here names this machine and a copied grant never matches.',
+  }),
+  /**
    * Where a downloaded release binary may have been built: `releases.verify` accepts one only when its SHA-256 matches
    * SHA256SUMS AND a Sigstore provenance attestation verifies for this repository, workflow and `cli-v*` tag. Default
    * `astahmer/maocode` and `.github/workflows/release-cli.yml`, the repository `release-cli.yml` publishes from.

@@ -707,6 +707,36 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     },
   },
 
+  // Maintenance consent: who may ask this machine to update its CLIs (`harness.grant`), and what each batch did
+  // (`harness.receipts`). Every write is the owner's; a refusal names the grant command that fixes it.
+  {
+    _tag: 'Tool',
+    operation: 'harness.grants',
+    render: {
+      _tag: 'Text',
+      lines: [
+        { status: 'machine {machineId}' },
+        {
+          each: 'grants',
+          lines: ['{grantId}\t{recipient}\texpires {expiresAt|time}\t{providers|default:every CLI|join:,}[[\trevoked {revokedAt|time}]][[  ({note})]]'],
+          empty: 'no machine may ask this installation to update its CLIs; `mao harness grant --recipient <principal> --yes` allows one.',
+        },
+      ],
+    },
+  },
+  { _tag: 'Tool', operation: 'harness.grant', destructive: true },
+  { _tag: 'Tool', operation: 'harness.grantRevoke', destructive: true },
+  {
+    _tag: 'Tool',
+    operation: 'harness.receipts',
+    render: {
+      _tag: 'Text',
+      lines: [
+        { each: '', lines: ['{receiptId}\t{state}\t{peerId} ({machineId})\t{finishedAt|time}\t{planId}'] },
+        { each: 'outcomes', lines: ['  {provider}\t{state}\t{fromVersion|default:-} → {verifiedVersion|default:-}'] },
+      ],
+    },
+  },
   {
     _tag: 'Tool',
     operation: 'releases.verify',

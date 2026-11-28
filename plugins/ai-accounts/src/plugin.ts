@@ -46,8 +46,19 @@ import { subscriptionRoute } from './subscription-route.ts'
 import { closeHarnessUpdateNotices, scheduledHarnessUpdateCheck } from './update-check.ts'
 import { harnessVersions } from './version-contract.ts'
 import { makeVersionInventory } from './version-inventory.ts'
-import { harnessUpdate, harnessUpdateNow, harnessUpdatePlan } from './version-update-contract.ts'
+import { harnessUpdate, harnessUpdateNow, harnessUpdatePlan, HarnessUpdateUnavailable } from './version-update-contract.ts'
 import { makeVersionUpdate } from './version-update.ts'
+import {
+  harnessGrant,
+  harnessGrantRevoke,
+  harnessGrants,
+  harnessReceipts,
+  type MaintenanceRefused,
+  type MaintenanceStoreFailure,
+  maintenanceOperations,
+} from './maintenance-contract.ts'
+import { makeMaintenance } from './maintenance.ts'
+import { localMachineId, makeMaintenanceStore, maintenanceMigrations } from './maintenance-store.ts'
 import { makeReleaseTrust, releaseTrustSettings } from './release-trust.ts'
 import { releasesVerify } from './release-trust-contract.ts'
 
@@ -63,6 +74,14 @@ const defaultAgents = {
   vibe: 'vibe',
 } satisfies Record<string, Exclude<AccountKind, 'api'>>
 const minute = 60_000
+
+/**
+ * The owner at this machine plans and updates without asking anyone; a remote caller needs the grant its owner issued
+ * here. A refusal is reported through the operation's own error type, so the CLI, the web UI and an agent read one
+ * message and one hint, and nothing is attempted.
+ */
+const grantGate = (check: Effect.Effect<void, MaintenanceRefused | MaintenanceStoreFailure>) =>
+  check.pipe(Effect.mapError(error => new HarnessUpdateUnavailable({ message: error.message, hint: error.hint })))
 
 const defaultProfilesRoot = Effect.gen(function* () {
   const path = yield* Path.Path
@@ -92,17 +111,25 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
       harnessUpdatePlan,
       harnessUpdateNow,
       harnessUpdate,
+      ...maintenanceOperations,
       releasesVerify,
     ],
     setup: Effect.gen(function* () {
       const decoded = yield* Schema.decodeUnknownEffect(AiAccountsOptions)(options)
       const inventory = yield* makeVersionInventory(decoded)
       const sql = yield* SqlClient.SqlClient
-      yield* migrate({ plugin: 'ai-accounts', migrations: [...migrations, ...updatePlanMigrations] })
+      yield* migrate({ plugin: 'ai-accounts', migrations: [...migrations, ...updatePlanMigrations, ...maintenanceMigrations] })
       const store = makeStore(sql)
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const maintenance = makeMaintenance({
+        store: makeMaintenanceStore(sql),
+        machineId: decoded.machineId ?? (yield* localMachineId({ fs, path })),
+        planTtlMs: decoded.updatePlanTtlMs ?? 10 * minute,
+      })
       const releaseTrust = makeReleaseTrust({
-        fs: yield* FileSystem.FileSystem,
-        path: yield* Path.Path,
+        fs,
+        path,
         spawner: yield* ChildProcessSpawner.ChildProcessSpawner,
         settings: releaseTrustSettings(decoded.releaseTrust),
         timeoutMs: decoded.releaseTrustTimeoutMs ?? 30_000,
@@ -111,8 +138,8 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         inventory,
         plans: makeUpdatePlans(sql),
         spawner: yield* ChildProcessSpawner.ChildProcessSpawner,
-        fs: yield* FileSystem.FileSystem,
-        path: yield* Path.Path,
+        fs,
+        path,
         managerTimeoutMs: decoded.managerTimeoutMs ?? 10 * minute,
         planTtlMs: decoded.updatePlanTtlMs ?? 10 * minute,
       })
@@ -193,9 +220,36 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
       const strategies = [
         contribute(harnessVersionTargets).impl({ name: 'runtime-targets', run: () => Effect.succeed([]) }),
         contribute(harnessVersions).impl({ name: 'local-inventory', run: input => inventory.read({ refresh: input.refresh }) }),
-        contribute(harnessUpdatePlan).impl({ name: 'local-installer', run: input => update.plan(input) }),
-        contribute(harnessUpdateNow).impl({ name: 'local-installer', run: input => update.updateNow(input).pipe(Effect.tap(closeHarnessUpdateNotices)) }),
-        contribute(harnessUpdate).impl({ name: 'local-installer', run: input => update.run(input).pipe(Effect.tap(closeHarnessUpdateNotices)) }),
+        // A remote caller reads a plan and runs an update only under a grant this machine's owner issued, checked against
+        // the transport's authenticated identity, never against a field of the input. A refusal is reported through the
+        // operation's own error type, so every channel renders the same message and hint.
+        contribute(harnessUpdatePlan).impl({
+          name: 'local-installer',
+          run: input => grantGate(maintenance.requireGrant({ providers: input.providers })).pipe(Effect.andThen(update.plan(input))),
+        }),
+        contribute(harnessUpdateNow).impl({
+          name: 'local-installer',
+          run: input =>
+            grantGate(maintenance.requireGrant({ providers: input.providers })).pipe(
+              Effect.andThen(update.updateNow(input)),
+              Effect.tap(closeHarnessUpdateNotices),
+            ),
+        }),
+        contribute(harnessUpdate).impl({
+          name: 'local-installer',
+          run: input =>
+            grantGate(maintenance.requireGrant({ providers: input.providers })).pipe(Effect.andThen(update.run(input)), Effect.tap(closeHarnessUpdateNotices)),
+        }),
+        contribute(harnessGrants).impl({ name: 'sqlite', run: () => maintenance.grants() }),
+        contribute(harnessGrant).impl({
+          name: 'sqlite',
+          run: input => maintenance.requireOwner().pipe(Effect.andThen(maintenance.issueGrant(input))),
+        }),
+        contribute(harnessGrantRevoke).impl({
+          name: 'sqlite',
+          run: input => maintenance.requireOwner().pipe(Effect.andThen(maintenance.revokeGrant(input.grantId))),
+        }),
+        contribute(harnessReceipts).impl({ name: 'sqlite', run: input => maintenance.receiptsOf(input.limit) }),
         contribute(releasesVerify).impl({ name: 'sha256-sum', run: input => releaseTrust.verify(input) }),
         contribute(accountsRank).impl({ name: 'priority', match: { keys: ['priority'] }, run: input => Effect.succeed(rankBy.priority(input.candidates)) }),
         contribute(accountsRank).impl({

@@ -2882,11 +2882,60 @@ Schemas: [input](schemas/handoff.list.input.json) · [output](schemas/handoff.li
 
 ## harness
 
+### `harness.grant`
+
+mutation · exposed · **destructive** · `mao harness grant`
+
+Owner only: let one other machine ask this installation to preview and update its harness CLIs. The grant names the recipient principal, expires on its own, may cover only some CLIs, and is revocable at any time (harness.grantRevoke). Runs only when the user asked: it needs confirm:true.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `recipient` | `--recipient` | string | yes | The principal the other machine authenticates as, for example `installation:did:key:…` or `agent:<id>`. |
+| `providers` | `--providers` | claude \| codex \| opencode \| copilot \| vibe \| gemini \| cursor |  | Only these CLIs. Default: every CLI this installation reports. Repeat the flag for each value. |
+| `ttlMs` | `--ttl-ms` | integer |  | How long the grant lasts. Default: 12 hours, at most 30 days — a permission that never expires is not one to hand out. (≥ 1) |
+| `note` | `--note` | string |  | Why it was granted, shown in `mao harness grants`. |
+| `confirm` | `--yes` | boolean | yes | Set by --yes. |
+
+Schemas: [input](schemas/harness.grant.input.json) · [output](schemas/harness.grant.output.json)
+
+### `harness.grantRevoke`
+
+mutation · exposed · **destructive** · `mao harness grant-revoke`
+
+Owner only: revoke a maintenance grant at once, so a queued or in-flight remote update is refused from its next check. Runs only when the user asked: it needs confirm:true.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `grantId` | `--grant-id` | string | yes | The grant `mao harness grants` prints. |
+| `confirm` | `--yes` | boolean | yes | Set by --yes. |
+
+Schemas: [input](schemas/harness.grantRevoke.input.json) · [output](schemas/harness.grantRevoke.output.json)
+
+### `harness.grants`
+
+query · exposed · `mao harness grants` · render: Text
+
+This installation's maintenance consent, read as plain rows: the machine id a grant is valid on, and every grant another machine's owner issued here, revoked ones included. A peer reads it to see whether its request is covered; nothing is updated by reading.
+
+Schemas: [input](schemas/harness.grants.input.json) · [output](schemas/harness.grants.output.json)
+
+### `harness.receipts`
+
+query · exposed · `mao harness receipts` · render: Text
+
+What each machine did for each fleet update batch, newest first: the peer, the state, the versions it moved and the batch it belongs to. A durable record read after a restart or a dropped connection, so an unknown outcome is reconciled instead of replayed.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `limit` | `--limit` | integer |  | How many receipts. Default: 20. (1–100) |
+
+Schemas: [input](schemas/harness.receipts.input.json) · [output](schemas/harness.receipts.output.json)
+
 ### `harness.update`
 
 mutation · exposed · **destructive** · `mao harness update` · render: Text
 
-Update the selected local harness CLIs through the installer that owns them, then re-read each executable to prove the version changed: an exit code alone is not success. Runs only when the user asked: it needs the planId `harness.updatePlan` printed and confirm:true, refuses a plan whose owner or target changed since, and never modifies a Nix store path or a manual install.
+Update the selected local harness CLIs through the installer that owns them, then re-read each executable to prove the version changed: an exit code alone is not success. Runs only when the user asked: it needs the planId `harness.updatePlan` printed and confirm:true, refuses a plan whose owner or target changed since, and never modifies a Nix store path or a manual install. A transport-authenticated caller needs a grant its owner issued here (harness.grant); a refusal names the step.
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
