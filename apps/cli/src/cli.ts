@@ -2619,10 +2619,12 @@ const handWrittenRoots = new Set(handWrittenPaths.map(([root = '']) => root))
 const generatedPathsOf = (generated: Generated): ReadonlyArray<ReadonlyArray<string>> =>
   generated.commands.flatMap(command => [command.path, ...command.aliases])
 
-/** What the pre-boot guard knows about generated commands: their paths, and whether the cached manifest is current. */
+/** What the pre-boot guard knows about generated commands: their paths, whether the cached manifest is current, and where it came from. */
 interface GeneratedCommandsKnown {
   readonly paths: ReadonlyArray<ReadonlyArray<string>>
   readonly current: boolean
+  /** The list is the built-in snapshot: a default installation's commands, not this project's. */
+  readonly fromSnapshot: boolean
 }
 
 const cachedGenerated = Effect.gen(function* () {
@@ -2631,8 +2633,8 @@ const cachedGenerated = Effect.gen(function* () {
   const manifest = yield* exposedManifest.inspect
   // The built-in snapshot lists a default installation's commands, so it lacks the group a project's config enables
   // (`dsh`, from `dsh-compat`). Only this project's own manifest may condemn a word: a snapshot-sourced list judges none.
-  return { paths: manifest.fromSnapshot ? [] : exposedPlan.paths(manifest.operations), current: manifest.fresh, manifest }
-}).pipe(Effect.orElseSucceed(() => ({ paths: [], current: false, manifest: undefined })))
+  return { paths: manifest.fromSnapshot ? [] : exposedPlan.paths(manifest.operations), current: manifest.fresh, fromSnapshot: manifest.fromSnapshot, manifest }
+}).pipe(Effect.orElseSucceed(() => ({ paths: [], current: false, fromSnapshot: true, manifest: undefined })))
 
 /** What an install recorded about one plugin id, read from the config files: no boot, and nothing at all when no file names it. */
 const installedPluginState = (id: string) =>
@@ -2640,6 +2642,12 @@ const installedPluginState = (id: string) =>
     const { exposedManifest } = yield* Effect.promise(() => import('./exposed/manifest.ts'))
     return yield* exposedManifest.pluginState(id)
   }).pipe(Effect.orElseSucceed(() => 'absent' as const))
+
+/** Whether this installation's config names a plugin of its own, read from the config files: no boot. */
+const configNamesPlugins = Effect.gen(function* () {
+  const { exposedManifest } = yield* Effect.promise(() => import('./exposed/manifest.ts'))
+  return yield* exposedManifest.configNamesPlugins
+}).pipe(Effect.orElseSucceed(() => false))
 
 /**
  * A bare `mao` that names no command starts a thread with the word as its prompt; a typo must not cost a runtime boot.
@@ -2703,6 +2711,13 @@ const refuseMistypedCommand = <Known extends GeneratedCommandsKnown, R>(options:
           'unknown_command',
         ),
       )
+    // A snapshot-sourced list speaks for a default installation only, and this one names plugins of its own in its config:
+    // the word may be a command they add once they load (`dsh`, from `dsh-compat`), so the snapshot's silence proves
+    // nothing here and the parser answers instead of a refusal.
+    if (generated.fromSnapshot) {
+      const named = yield* configNamesPlugins
+      if (named) return generated
+    }
     const asPrompt = `${words.join(' ')}`
     return yield* Effect.fail(
       cliErrors.failure(
@@ -2731,7 +2746,7 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
     const fromSnapshot = cached?.manifest?.fromSnapshot === true && !needsCurrent(args)
     yield* refuseMistypedCommand({
       args,
-      generated: Effect.succeed({ paths: fromSnapshot ? [] : generatedPathsOf(generated), current: true }),
+      generated: Effect.succeed({ paths: fromSnapshot ? [] : generatedPathsOf(generated), current: true, fromSnapshot }),
     })
     const only = rootWord(args, generated)
     if (args[0] === '__complete') {

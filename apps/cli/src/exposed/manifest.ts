@@ -147,11 +147,12 @@ const read = (file: string) =>
 const PluginKinds = Schema.Array(Schema.Struct({ id: Schema.String, kind: Schema.Literals(['builtin', 'installed', 'hot']) }))
 type Origin = { readonly plugin: string; readonly kind: 'builtin' | 'installed' | 'hot' }
 
-/** `plugins.installed.<id>.enabled` and `plugins.lock.json`'s `plugins.<id>`: what an install records, without a boot. */
+/** `plugins.installed.<id>.enabled`, `plugins.builtin.<id>.enabled` and `plugins.lock.json`'s `plugins.<id>`: what an install records, without a boot. */
 const InstalledConfig = Schema.Struct({
   plugins: Schema.optionalKey(
     Schema.Struct({
       installed: Schema.optionalKey(Schema.Record(Schema.String, Schema.Struct({ enabled: Schema.optionalKey(Schema.Boolean) }))),
+      builtin: Schema.optionalKey(Schema.Record(Schema.String, Schema.Struct({ enabled: Schema.optionalKey(Schema.Boolean) }))),
     }),
   ),
 })
@@ -202,6 +203,32 @@ const pluginState = (id: string) =>
     }
     return state
   }).pipe(Effect.orElseSucceed(() => 'absent' as const))
+
+/**
+ * Whether this installation's config names a plugin of its own: any `plugins.builtin.<id>` or `plugins.installed.<id>`
+ * entry, or a `plugins.lock.json` that holds one. A default installation's config names none, which is what makes the
+ * built-in snapshot a default installation's command list and no one else's. Read, never booted.
+ */
+const configNamesPlugins = Effect.gen(function* () {
+  const where = yield* locate
+  const path = yield* Path.Path
+  const layers = yield* installedConfigs(where)
+  const named = layers.some(layer =>
+    Option.match(layer, {
+      onNone: () => false,
+      onSome: config => Object.keys(config.plugins?.builtin ?? {}).length > 0 || Object.keys(config.plugins?.installed ?? {}).length > 0,
+    }),
+  )
+  if (named) return true
+  const lockText = yield* readJson(path.join(where.home, 'plugins.lock.json'))
+  return (
+    Option.isSome(lockText) &&
+    Option.match(Schema.decodeUnknownOption(Schema.fromJsonString(PluginLock))(lockText.value), {
+      onNone: () => false,
+      onSome: lock => Object.keys(lock.plugins ?? {}).length > 0,
+    })
+  )
+}).pipe(Effect.orElseSucceed(() => false))
 
 const pluginOf = (contribution: string) => contribution.slice(0, contribution.lastIndexOf('/'))
 
@@ -428,4 +455,4 @@ const follow = (kernel: KernelShape) =>
     ),
   )
 
-export const exposedManifest = { load, write, refresh, follow, inspect, pluginState }
+export const exposedManifest = { load, write, refresh, follow, inspect, pluginState, configNamesPlugins }
