@@ -68,16 +68,3 @@ export const applyThreadUrl = (document: LayoutDocument, url: Pick<PageUrlState,
   }
   return document.layout.panels[panelId] === undefined ? document : focusPanel(document, panelId)
 }
-
-/**
- * What the address bar carries for a layout: the focused thread (none on the new-thread page) and its panel id, which
- * a reload or a shared link reads back through `applyThreadUrl`.
- */
-export const threadUrlOf = (document: LayoutDocument): Pick<PageUrlState, 'thread' | 'panel'> => {
-  const layout = document.layout
-  const focusedId = layout.active === null ? undefined : layout.groups[layout.active]?.active
-  const panel = focusedId === undefined ? undefined : layout.panels[focusedId]
-  if (panel === undefined) return { thread: '', panel: '' }
-  const threadId = panel.kind === 'thread' ? threadOf(panel) : ''
-  return { thread: threadId, panel: panel.id }
-}

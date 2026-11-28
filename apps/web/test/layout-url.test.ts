@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Layout, LayoutDocument } from '@maocode/docklayout'
-import { applyThreadUrl, threadUrlOf } from '../src/web/layout-url.ts'
+import { applyThreadUrl } from '../src/web/layout-url.ts'
 import { PageUrl } from '../src/web/url-state.ts'
 
 const base: Layout = {
@@ -43,14 +43,5 @@ describe('the thread in the URL', () => {
     const untouched = documentOf(base)
     assert.strictEqual(applyThreadUrl(untouched, { thread: '', panel: '' }), untouched, 'a URL that names no thread or panel changes nothing')
     assert.strictEqual(applyThreadUrl(untouched, PageUrl.initial).layout.panels['p1']?.params['threadId'], '')
-  })
-
-  it('writes the focused thread and panel, and drops the thread on the new-thread page', () => {
-    const document = documentOf(base)
-    assert.deepStrictEqual(threadUrlOf(document), { thread: '', panel: 'p1' }, 'the new-thread page has no thread to share')
-    const shown = applyThreadUrl(document, { ...PageUrl.initial, thread: 't1' })
-    const id = Object.values(shown.layout.panels).find(candidate => candidate.params['threadId'] === 't1')?.id
-    assert.isDefined(id)
-    assert.deepStrictEqual(threadUrlOf(shown), { thread: 't1', panel: id ?? '' })
   })
 })

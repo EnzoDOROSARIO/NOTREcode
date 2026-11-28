@@ -5,13 +5,8 @@ import { KernelClient } from './kernel-client.ts'
 import { registry } from './layout.ts'
 import { pluginIslands } from './plugin-islands.gen.ts'
 import { toasts } from './ui/toast.ts'
-import { PageUrl } from './url-state.ts'
 
-/**
- * A plugin island's body, with the URL parameters it declared (`IslandModule.urlParams`): the host decodes them from
- * the page's address bar under the plugin's namespace and hands them to the island, so a plugin's view restores from a
- * link or a reload like the page's own views do.
- */
+/** A plugin island's body: the host decodes the URL parameters the island declares (`hostedIsland`). */
 export const pluginIslandBody = async (options: {
   readonly entry: { readonly id: string; readonly module: string; readonly panel: boolean }
   readonly loaders: Readonly<Record<string, () => Promise<{ readonly default: IslandModule }>>>
@@ -20,9 +15,7 @@ export const pluginIslandBody = async (options: {
   const load = Object.hasOwn(options.loaders, specifier) ? options.loaders[specifier] : undefined
   if (load === undefined) throw new Error(`Island ${specifier} is not bundled; rebuild the web app with the plugin's UI export`)
   const [island, host] = await Promise.all([load(), import('./views/island-host-body.ts')])
-  const declared = island.default.urlParams
-  const urlParams = declared === undefined ? {} : PageUrl.pluginValues({ plugin: options.entry.id, params: declared })
-  return host.hostedIsland({ id: options.entry.id, panel: options.entry.panel, island: island.default, urlParams })
+  return host.hostedIsland({ id: options.entry.id, panel: options.entry.panel, island: island.default })
 }
 
 let unregister: () => void = () => undefined

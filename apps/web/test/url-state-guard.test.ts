@@ -61,7 +61,7 @@ describe('the URL owns the page state', () => {
     it.effect('the URL carries no draft, secret or transient state', () =>
       Effect.sync(() => {
         const forbidden = /draft|secret|token|hover|menu|palette|toast|modal/iu
-        const named = Object.keys(PageUrl.patchOf(PageUrl.initial)).filter(name => forbidden.test(name))
+        const named = Object.keys(PageUrl.initial).filter(name => forbidden.test(name))
         assert.deepStrictEqual(named, [], 'a URL parameter names shareable state, never a draft, a secret or a hover')
       }),
     )

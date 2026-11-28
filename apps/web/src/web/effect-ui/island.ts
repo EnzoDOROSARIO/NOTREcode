@@ -80,6 +80,8 @@ export const mountIsland = <Props, Events, R>(options: MountIslandOptions<Props,
 export interface IslandModule<Events, R = KernelClient, Props = {}> {
   readonly component: Component.Mountable<Props, Events, R, never>
   readonly events: Schema.Codec<Events>
+  /** The URL parameters this view owns ( in ), decoded by its host. */
+  readonly urlParams?: Schema.Struct<Schema.Struct.Fields>
 }
 
 interface IslandMountOptions<Fields extends Schema.Struct.Fields, Messages extends readonly [Schema.Top, ...ReadonlyArray<Schema.Top>], Events> {

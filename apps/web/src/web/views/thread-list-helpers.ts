@@ -1,14 +1,7 @@
-import type { AgentEvent } from '@maocode/agent-loop/contracts'
 import type { Thread } from '@maocode/threads/contracts'
 import { Option } from 'effect'
 import type { ThreadFilter, ThreadSort } from '../url-state.ts'
-
-/**
- * Whether an agent event should make the sidebar read its first page again. A thread is created before its run starts,
- * so the first step of a turn lists it while it runs; a finished turn also refreshes the age and order. Other steps
- * change nothing the list shows.
- */
-const refreshesOn = (event: AgentEvent): boolean => event._tag === 'TurnFinished' || (event._tag === 'StepStarted' && event.step === 1)
+import { refreshesOn } from './thread-refresh.ts'
 
 /**
  * The unread badge a row shows. A thread open in any panel reads as read: opening a thread marks its inbox rows read,

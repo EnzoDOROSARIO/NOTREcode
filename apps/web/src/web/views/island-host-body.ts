@@ -7,7 +7,9 @@ import type { Bundle } from 'foldkit-bundle'
 import { hosted, Params } from '@maocode/docklayout'
 import { Deferred, Effect, Layer, Option, Queue, Schema, type Scope, Stream } from 'effect'
 import { css } from '../design/css.ts'
+import { PluginUrl } from '@maocode/web-plugin/url'
 import { type IslandEvents, type IslandModule, IslandParams, mountIsland } from '../effect-ui/island.ts'
+import { PageUrl } from '../url-state.ts'
 import type { IslandEntry } from '../effect-ui/islands.ts'
 import { islands } from '../effect-ui/islands.ts'
 import { KernelClient, pageClient } from '../kernel-client.ts'
@@ -92,12 +94,14 @@ export const hostedIsland = (options: {
   readonly id: string
   readonly panel: boolean
   readonly island: IslandModule<IslandEvents, KernelClient | IslandParams>
-  /** The URL parameters the plugin declared, decoded by the host (`pluginIslandBody`): the island reads them as params. */
-  readonly urlParams?: Readonly<Record<string, string>>
 }) => {
+  // The URL parameters the island declares (`IslandModule.urlParams`), decoded here so the page's entry chunk carries
+  // neither the plugin helper nor the names a plugin owns; the island reads them with its panel params.
+  const declared = options.island.urlParams
+  const urlParams = declared === undefined ? {} : PluginUrl.read({ plugin: options.id, params: declared, search: PageUrl.search() })
   const mount = islandMountWithParams(`PluginIsland:${options.id}`, () => Promise.resolve(options.island))
   const islandView = defineView<Model, Message, Params>((_model, params, h) =>
-    h.div([h.OnMount(mount({ params: { ...options.urlParams, ...params } })), ...(options.panel ? [h.Class(panelPadding)] : [])], []),
+    h.div([h.OnMount(mount({ params: { ...urlParams, ...params } })), ...(options.panel ? [h.Class(panelPadding)] : [])], []),
   )
   const adapter = hosted({
     State: Schema.Struct({}),

@@ -1,9 +1,22 @@
 import { assert, describe, it } from '@effect/vitest'
 import { PluginUrl } from '@maocode/web-plugin'
 import { Effect, Option, Schema } from 'effect'
-import { PageUrl, type Timers } from '../src/web/url-state.ts'
+import { UrlSearch, type Timers } from '../src/web/url-search.ts'
+import { PageUrl } from '../src/web/url-state.ts'
 
 const stateOf = (overrides: Partial<typeof PageUrl.initial>) => ({ ...PageUrl.initial, ...overrides })
+
+/** Every parameter a state owns, its default spelled as `null`: what a full write of that state looks like. */
+const patchOf = (state: typeof PageUrl.initial) => ({
+  thread: state.thread === '' ? null : state.thread,
+  panel: state.panel === '' ? null : state.panel,
+  settings: state.settings === '' ? null : state.settings,
+  q: state.q === '' ? null : state.q,
+  sort: state.sort === PageUrl.initial.sort ? null : state.sort,
+  filter: state.filter === PageUrl.initial.filter ? null : state.filter,
+  board: state.board ? '1' : null,
+  boardFilter: state.boardFilter === PageUrl.initial.boardFilter ? null : state.boardFilter,
+})
 
 /** A clock a test advances by hand: the debounce's timer is the only thing that waits. */
 const fakeTimers = () => {
@@ -55,15 +68,15 @@ describe('the typed URL state', () => {
     assert.deepStrictEqual(PageUrl.decode('?sort=bogus&filter=&settings=NOT%20A%20SECTION&board=yes'), PageUrl.initial)
   })
 
-  it('encodes what differs from the default, over a search it does not own', () => {
+  it('writes what differs from the default, over a search it does not own', () => {
     const state = stateOf({ thread: 't1', q: 'hello world', filter: 'unread', board: true })
-    assert.strictEqual(PageUrl.encode(state, '?as=alex&relay=1'), '?as=alex&relay=1&thread=t1&q=hello+world&filter=unread&board=1')
-    assert.strictEqual(PageUrl.encode(PageUrl.initial, '?as=alex'), '?as=alex', 'a default state writes nothing and drops nothing')
+    assert.strictEqual(PageUrl.patch('?as=alex&relay=1', patchOf(state)), '?as=alex&relay=1&thread=t1&q=hello+world&filter=unread&board=1')
+    assert.strictEqual(PageUrl.patch('?as=alex', patchOf(PageUrl.initial)), '?as=alex', 'a default state writes nothing and drops nothing')
   })
 
   it('round-trips, so a reload or a shared link lands on the same place', () => {
     const state = stateOf({ thread: 't7', panel: 'p4', settings: 'usage', q: 'x', sort: 'title', filter: 'unread', boardFilter: 'attention' })
-    assert.deepStrictEqual(PageUrl.decode(PageUrl.encode(state)), state)
+    assert.deepStrictEqual(PageUrl.decode(PageUrl.patch('', patchOf(state))), state)
   })
 
   it('patches one parameter without dropping the others or reordering them', () => {
@@ -75,27 +88,13 @@ describe('the typed URL state', () => {
 
   it('spells every default as an absent parameter', () => {
     assert.deepStrictEqual(
-      Object.values(PageUrl.patchOf(PageUrl.initial)).filter(value => value !== null),
+      Object.values(patchOf(PageUrl.initial)).filter(value => value !== null),
       [],
     )
   })
 
-  it('reads the page it was handed by Foldkit routing, whose search has no `?`', () => {
-    const url = {
-      protocol: 'http:',
-      host: '127.0.0.1',
-      port: Option.none(),
-      pathname: '/',
-      search: Option.some('thread=t1&settings=plugins'),
-      hash: Option.none(),
-    }
-    assert.deepStrictEqual(PageUrl.decodeUrl(url), stateOf({ thread: 't1', settings: 'plugins' }))
-    assert.deepStrictEqual(PageUrl.decodeUrl({ ...url, search: Option.none() }), PageUrl.initial)
-  })
-
   it('does nothing without an address bar, so a test or a replay page can call it', () => {
     assert.deepStrictEqual(PageUrl.read(), PageUrl.initial)
-    PageUrl.save(stateOf({ thread: 't1' }), 'push')
     PageUrl.write({ q: null })
   })
 })
@@ -104,7 +103,7 @@ describe('the debounced search writer', () => {
   it('runs once with the last value, after the typing stops', () => {
     const clock = fakeTimers()
     const written: string[] = []
-    const search = PageUrl.debounced(300, (value: string) => written.push(value), clock.timers)
+    const search = UrlSearch.debounced(300, (value: string) => written.push(value), clock.timers)
     search.schedule('a')
     clock.advance(100)
     search.schedule('ab')
@@ -119,7 +118,7 @@ describe('the debounced search writer', () => {
   it('cancels the run it replaced, so a closed list writes nothing', () => {
     const clock = fakeTimers()
     const written: string[] = []
-    const search = PageUrl.debounced(300, (value: string) => written.push(value), clock.timers)
+    const search = UrlSearch.debounced(300, (value: string) => written.push(value), clock.timers)
     search.schedule('a')
     search.cancel()
     clock.advance(400)
@@ -162,6 +161,6 @@ describe('a plugin UI owns its own parameters', () => {
   })
 
   it('survives a page write, so the two views never drop each other', () => {
-    assert.strictEqual(PageUrl.patch('?p.health.tab=usage', PageUrl.patchOf(stateOf({ thread: 't1' }))), '?p.health.tab=usage&thread=t1')
+    assert.strictEqual(PageUrl.patch('?p.health.tab=usage', patchOf(stateOf({ thread: 't1' }))), '?p.health.tab=usage&thread=t1')
   })
 })

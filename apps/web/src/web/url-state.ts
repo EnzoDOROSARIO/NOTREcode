@@ -1,6 +1,4 @@
-import { PluginUrl, type PluginUrlValues } from '@maocode/web-plugin'
 import { Option, Schema } from 'effect'
-import type { Url } from 'foldkit/url'
 
 /**
  * The page URL is the state a link carries: which thread and panel are open, which Settings section, the thread
@@ -39,17 +37,16 @@ const SettingsSection = Schema.String.check(
 const Flag = Schema.Literals(['1'])
 
 /** The page's URL state with every default filled in: what a view reads, and what a link is written from. */
-export const State = Schema.Struct({
-  thread: Schema.String,
-  panel: Schema.String,
-  settings: Schema.String,
-  q: Schema.String,
-  sort: ThreadSort,
-  filter: ThreadFilter,
-  board: Schema.Boolean,
-  boardFilter: BoardFilter,
-})
-export type PageUrlState = typeof State.Type
+export interface PageUrlState {
+  readonly thread: string
+  readonly panel: string
+  readonly settings: string
+  readonly q: string
+  readonly sort: ThreadSort
+  readonly filter: ThreadFilter
+  readonly board: boolean
+  readonly boardFilter: BoardFilter
+}
 
 /** The state of a page whose URL names nothing: the new-thread page with the default list and a closed board. */
 const initial: PageUrlState = { thread: '', panel: '', settings: '', q: '', sort: 'recent', filter: 'all', board: false, boardFilter: 'all' }
@@ -61,35 +58,12 @@ const raw = (search: URLSearchParams, name: string): string => search.get(name) 
 const decoded = <A>(schema: Schema.Codec<A, string>, value: string, fallback: A): A =>
   value === '' ? fallback : Option.getOrElse(Schema.decodeUnknownOption(schema)(value), () => fallback)
 
-/** A page timer's handle: whatever the runtime's `setTimeout` returned, opaque to its callers. */
-export type TimerHandle = ReturnType<typeof globalThis.setTimeout>
-
-/** The browser's timer functions, as the list search debounce takes them (a test replaces them with a fake clock). */
-export interface Timers<Handle = TimerHandle> {
-  readonly set: (millis: number, run: () => void) => Handle
-  readonly clear: (handle: Handle) => void
-}
-
-const browserTimers: Timers = {
-  set: (millis, run) => globalThis.setTimeout(run, millis),
-  clear: handle => globalThis.clearTimeout(handle),
-}
-
-/** A run deferred to the end of a quiet period: the next `schedule` replaces the pending one. */
-export interface Debounced<A> {
-  readonly schedule: (value: A) => void
-  readonly cancel: () => void
-}
-
 const where = (): Location | undefined => (typeof globalThis.location === 'undefined' ? undefined : globalThis.location)
 
 /** The page's address bar and its history, as the one vocabulary every view reads and writes the URL through. */
 export class PageUrl {
   /** The state of a page whose URL names nothing. */
   static readonly initial: PageUrlState = initial
-
-  /** How long a query waits for the typing to stop before the URL carries it. */
-  static readonly searchDelayMillis = 300
 
   /**
    * The state a search string names. Tolerant on purpose: a parameter this build does not know, or a value it cannot
@@ -109,20 +83,6 @@ export class PageUrl {
     }
   }
 
-  /** Every parameter this state owns, with its default spelled as `null` (removed) so an encode never writes a no-op. */
-  static patchOf(state: PageUrlState) {
-    return {
-      thread: state.thread === '' ? null : state.thread,
-      panel: state.panel === '' ? null : state.panel,
-      settings: state.settings === '' ? null : state.settings,
-      q: state.q === '' ? null : state.q,
-      sort: state.sort === initial.sort ? null : state.sort,
-      filter: state.filter === initial.filter ? null : state.filter,
-      board: state.board ? '1' : null,
-      boardFilter: state.boardFilter === initial.boardFilter ? null : state.boardFilter,
-    }
-  }
-
   /** `search` with the patch applied: `null` removes a parameter, a value sets it, the others keep their order. */
   static patch(search: string, changes: UrlPatch): string {
     const params = new URLSearchParams(search)
@@ -134,20 +94,10 @@ export class PageUrl {
     return query === '' ? '' : `?${query}`
   }
 
-  /** The search string a state encodes to, written over `search` so parameters this state does not own survive. */
-  static encode(state: PageUrlState, search = ''): string {
-    return PageUrl.patch(search, PageUrl.patchOf(state))
-  }
-
   /** The URL state of the page as it stands; the defaults when there is no address bar. */
   static read(): PageUrlState {
     const location = where()
     return location === undefined ? initial : PageUrl.decode(location.search)
-  }
-
-  /** What a Foldkit routing Message carries: `url.search` is the whole state of the page it landed on. */
-  static decodeUrl(url: Url): PageUrlState {
-    return PageUrl.decode(Option.getOrElse(url.search, () => ''))
   }
 
   /**
@@ -167,51 +117,8 @@ export class PageUrl {
     else globalThis.history.replaceState(null, '', url)
   }
 
-  /** Writes the whole state: the fields this state does not change keep the URL's own value. */
-  static save(state: PageUrlState, mode: 'push' | 'replace' = 'replace'): void {
-    PageUrl.write(PageUrl.patchOf(state), mode)
+  /** The address bar's search as it stands, for the plugin parameters this module does not decode itself. */
+  static search(): string {
+    return where()?.search ?? ''
   }
-
-  /**
-   * One plugin's own parameters (`IslandModule.urlParams`) as this page's address bar carries them: the host hands that
-   * text to the island through `IslandParams`, and the island decodes it with the schemas its declaration names.
-   */
-  static pluginValues(options: { readonly plugin: string; readonly params: Schema.Struct<Schema.Struct.Fields> }): PluginUrlValues {
-    return PluginUrl.read({ plugin: options.plugin, params: options.params, search: where()?.search ?? '' })
-  }
-
-  /** Writes a plugin's parameters, under its namespace, through the same patch as the page's own. */
-  static pluginWrite(options: { readonly plugin: string; readonly values: PluginUrlValues }, mode: 'push' | 'replace' = 'replace'): void {
-    PageUrl.write(PluginUrl.patch(options), mode)
-  }
-
-  /**
-   * Runs `run` with the last value scheduled, once `millis` pass without another schedule. A search box writes its
-   * parameter this way, so a typed query lands in the URL once, not once per keystroke.
-   */
-  static debounced = <A, Handle>(millis: number, run: (value: A) => void, timers: Timers<Handle>): Debounced<A> => {
-    let pending: { readonly handle: Handle } | null = null
-    const cancel = () => {
-      if (pending === null) return
-      timers.clear(pending.handle)
-      pending = null
-    }
-    return {
-      cancel,
-      schedule: value => {
-        cancel()
-        const slot = {
-          handle: timers.set(millis, () => {
-            pending = null
-            run(value)
-          }),
-        }
-        pending = slot
-      },
-    }
-  }
-
-  /** The thread list's search writer: one debounced `q`, replaced in the current history entry. */
-  static debouncedSearch = (timers: Timers<TimerHandle> = browserTimers): Debounced<string> =>
-    PageUrl.debounced(PageUrl.searchDelayMillis, value => PageUrl.write({ q: value.trim() === '' ? null : value }, 'replace'), timers)
 }
