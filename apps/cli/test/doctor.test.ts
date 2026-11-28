@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
-import { recordOutput, runCliIn, scratch, startCli } from './harness.ts'
+import { recordOutput, runCliIn, runMainIn, scratch, startCli } from './harness.ts'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
@@ -109,7 +109,8 @@ describe('mao doctor', () => {
           })
         yield* fs.writeFileString(path.join(dirs.home, 'config.json'), configWith(false))
         const missing = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['doctor', '--json'] })
-        assert.isTrue(missing.success, missing.output)
+        // The report is still the answer, printed in full: a failing check also exits 1, so a script cannot pass on it.
+        assert.strictEqual(missing.exitCode, 1)
         const model = reportOf(missing.stdout).findings.find(finding => finding.check === 'model')
         assert.strictEqual(model?.status, 'fail', 'a default agent nothing serves cannot answer a turn')
         assert.include(model?.summary ?? '', 'codex')
@@ -176,5 +177,29 @@ describe('mao doctor', () => {
       }),
     // `mao serve` plus two full CLI profiles in this process (SQLite, every capability): over 2 s at load 30.
     60_000,
+  )
+
+  live(
+    'exits 1 when a check fails, so a script that runs it cannot pass on a broken installation',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        // A plugin file that throws: the plugins check answers fail, so the report is not healthy.
+        const plugins = path.join(dirs.home, 'plugins')
+        yield* fs.makeDirectory(plugins, { recursive: true })
+        yield* fs.writeFileString(path.join(plugins, 'boom.plugin.ts'), "throw new Error('this plugin is broken')\n")
+        const text = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['doctor'] })
+        assert.include(text.stdout, 'worst: fail', 'the report is printed in full before the exit code')
+        assert.strictEqual(text.exitCode, 1)
+        assert.include(text.stderr, 'mao doctor reported worst fail')
+        // --json keeps the report on stdout and the failure envelope on stderr, and still exits 1.
+        const json = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['doctor', '--json'] })
+        assert.strictEqual(json.exitCode, 1)
+        assert.match(json.stdout, /"worst": "fail"/u)
+        assert.include(json.stderr, '"ok":false')
+      }),
+    20_000,
   )
 })

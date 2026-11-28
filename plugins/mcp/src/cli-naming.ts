@@ -15,11 +15,19 @@ export const CliPositional = Schema.Union([
 export type CliPositional = typeof CliPositional.Type
 
 /**
+ * What a command's own output decides about its exit code. A query whose result is a verdict (`installation.doctor`
+ * answers `worst: fail`) must not exit 0: a script that runs it would pass on a broken installation. `field` is the
+ * dotted output field, `fail` the values that mean "did not pass".
+ */
+export const CliVerdict = Schema.Struct({ field: Schema.NonEmptyString, fail: Schema.NonEmptyArray(Schema.NonEmptyString) })
+export type CliVerdict = typeof CliVerdict.Type
+
+/**
  * How the generated `mao` command is spelled, when the operation id is not the name people know: `reviews.get` is
  * `mao review show` (`path`), also reachable as `mao review get` (`aliases`, unlisted in help and completion);
  * `includeRevoked` is `--all` (`flags`, keyed by the dotted input field); `code.diagnostics` takes its files as
  * arguments (`positional`). Every spelling calls the same operation with the same input; `capabilities` only narrows
- * what the one-shot command boots.
+ * what the one-shot command boots; `verdict` makes a failing result exit non-zero.
  */
 export const CliNaming = Schema.Struct({
   path: Schema.optionalKey(Schema.NonEmptyArray(Schema.NonEmptyString)),
@@ -31,5 +39,7 @@ export const CliNaming = Schema.Struct({
    * omitted boots every one. A one-shot `mao threads list` should not start the agent loop, code intel and the rest.
    */
   capabilities: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+  /** The output field a failing result shows, and the values that fail it: `mao doctor` exits 1 on `worst: fail`. */
+  verdict: Schema.optionalKey(CliVerdict),
 })
 export type CliNaming = typeof CliNaming.Type

@@ -333,6 +333,16 @@ export const callGenerated = (options: {
     )
     const hint = returnsAtOnce ? watchHint(output) : undefined
     if (hint !== undefined) yield* out.status(hint)
+    // A command whose output is a verdict exits non-zero on the failing value: the report is already on stdout, so a
+    // script or a CI step that ran `mao doctor` fails with the installation instead of passing on it.
+    const verdict = command.verdict
+    const reported = verdict === undefined ? undefined : getAt(objectOf(output) ?? {}, verdict.field.split('.'))
+    if (verdict !== undefined && reported !== undefined && verdict.fail.includes(String(reported))) {
+      return yield* cliErrors.failure(
+        `${usage} reported ${verdict.field} ${String(reported)}`,
+        'Fix each failing entry above: its own hint says what to change, and running it again is the check.',
+      )
+    }
     // An empty sign-in list says which installation it read: the page's server may run under another `MAOCODE_HOME`.
     if (
       target._tag === 'Local' &&

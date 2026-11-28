@@ -83,7 +83,9 @@ const exposures = exposeTools({
     {
       _tag: 'Tool',
       operation: installationDoctor.id,
-      cli: { path: ['doctor'] },
+      // A failing check is the command's answer, not a caller mistake: print the report, then exit 1 so a script that
+      // runs `mao doctor` fails with the installation instead of passing on it.
+      cli: { path: ['doctor'], verdict: { field: 'worst', fail: ['fail'] } },
       render: {
         _tag: 'Text',
         lines: [{ each: 'findings', lines: ['{status|pad:8}{check|pad:10}{summary}', '[[          → {hint}]]'] }, 'worst: {worst}'],

@@ -1,6 +1,7 @@
 import { type CommandEntry, commandGroups, commandTable } from '../command-table.ts'
 import type { ExposedOperation } from './manifest.ts'
 import { jsonShape, summaryOf } from './description.ts'
+import type { CliVerdict } from '@maocode/mcp/cli-naming'
 import { kebab } from '@maocode/mcp/kebab'
 import { type FieldSpec, fieldsOf } from '@maocode/mcp/schema-fields'
 
@@ -38,6 +39,8 @@ export interface GeneratedCommand {
   readonly idLists: Readonly<Record<string, string>>
   /** Flag name → the dotted path to the rows in its list's output, when the exposure names one (`columns`). */
   readonly idRows: Readonly<Record<string, string>>
+  /** The output field that decides the exit code, and the values that mean it did not pass (`cli.verdict`). */
+  readonly verdict: CliVerdict | undefined
 }
 
 /** Global and generated flags a field must not shadow; a field that would is spelled `--<name>-value`. */
@@ -170,6 +173,7 @@ const commandOf = (options: {
     destructive: operation.destructive || confirm !== undefined,
     idLists,
     idRows,
+    verdict: operation.cli?.verdict,
   }
 }
 
