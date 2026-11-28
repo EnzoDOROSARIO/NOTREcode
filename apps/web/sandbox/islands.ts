@@ -53,6 +53,20 @@ const drawn = {
         yield* mountIsland({ component: module.Backlog, events: module.BacklogEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
       }),
   },
+  inbox: {
+    draw: ({ element, client }: SceneDraw) =>
+      Effect.gen(function* () {
+        const module = yield* Effect.promise(() => import('../src/web/views/islands/notification-inbox.ts'))
+        yield* mountIsland({
+          component: module.NotificationInbox,
+          events: module.NotificationInboxEvents,
+          props: {},
+          element,
+          layer: kernelLayer(client),
+          onEvent: () => {},
+        })
+      }),
+  },
 }
 
 /**

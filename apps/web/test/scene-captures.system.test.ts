@@ -46,6 +46,11 @@ describe('the scene captures', () => {
           'scene-health-error-1280-dark.png',
           'scene-health-populated-1280-dark.png',
           'scene-health-phone-390-dark.png',
+          'scene-inbox-empty-1280-dark.png',
+          'scene-inbox-loading-1280-dark.png',
+          'scene-inbox-error-1280-dark.png',
+          'scene-inbox-populated-1280-dark.png',
+          'scene-inbox-phone-390-dark.png',
         ])
         assert.strictEqual(new Set(names).size, names.length, 'two scenes never share a capture')
         for (const file of files) assert.strictEqual(path.dirname(file), path.join(appRoot(path), 'artifacts'))
