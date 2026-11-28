@@ -10,14 +10,14 @@ const fakeTimers = () => {
   const pending = new Map<number, { readonly at: number; readonly run: () => void }>()
   let at = 0
   let seq = 0
-  const timers: Timers = {
+  const timers: Timers<number> = {
     set: (millis, run) => {
       seq += 1
       pending.set(seq, { at: at + millis, run })
       return seq
     },
     clear: handle => {
-      pending.delete(handle as number)
+      pending.delete(handle)
     },
   }
   return {
@@ -138,15 +138,18 @@ describe('a plugin UI owns its own parameters', () => {
     assert.deepStrictEqual(PluginUrl.namesOf({ plugin: 'activity', params: health }), ['p.activity.tab', 'p.activity.item'])
   })
 
-  it('decodes the values the address bar carries, an absent one at its declared default', () => {
-    assert.deepStrictEqual(Option.getOrThrow(PluginUrl.read({ plugin: 'health', params: health, search: 'p.health.tab=usage&thread=t1' })), {
-      tab: 'usage',
-      item: '',
-    })
-    assert.deepStrictEqual(Option.getOrThrow(PluginUrl.read({ plugin: 'health', params: health, search: 'p.other.tab=usage' })), {
-      tab: 'overview',
-      item: '',
-    })
+  it('carries the text of the names it declared, and the declaration decodes it', () => {
+    assert.deepStrictEqual(PluginUrl.read({ plugin: 'health', params: health, search: 'p.health.tab=usage&thread=t1' }), { tab: 'usage' })
+    assert.deepStrictEqual(
+      PluginUrl.read({ plugin: 'health', params: health, search: 'p.other.tab=usage' }),
+      {},
+      'another plugin’s parameter is not this one’s',
+    )
+    assert.deepStrictEqual(
+      Option.getOrThrow(Schema.decodeUnknownOption(health)({})),
+      { tab: 'overview', item: '' },
+      'an absent name decodes to its declared default',
+    )
   })
 
   it('writes through the same patch, over the page parameters it does not own, and removes an emptied one', () => {

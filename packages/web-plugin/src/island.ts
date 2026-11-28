@@ -22,4 +22,4 @@ export interface IslandModule<Events = IslandEvents, R = KernelClient | IslandPa
   readonly urlParams?: Schema.Struct<Schema.Struct.Fields>
 }
 
-export { PluginUrl } from './params.ts'
+export { PluginUrl, type PluginUrlValues } from './params.ts'

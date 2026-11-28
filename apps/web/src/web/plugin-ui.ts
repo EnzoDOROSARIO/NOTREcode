@@ -1,17 +1,11 @@
 import type { IslandModule } from '@maocode/web-plugin'
-import { Effect, Option } from 'effect'
+import { Effect } from 'effect'
 import { icon, iconByName } from './icons.ts'
 import { KernelClient } from './kernel-client.ts'
 import { registry } from './layout.ts'
 import { pluginIslands } from './plugin-islands.gen.ts'
 import { toasts } from './ui/toast.ts'
 import { PageUrl } from './url-state.ts'
-
-/** A plugin's decoded URL parameters as the text `IslandParams` carries. */
-const urlText = (values: Readonly<Record<string, unknown>>): Readonly<Record<string, string>> =>
-  Object.fromEntries(
-    Object.entries(values).flatMap(([name, value]) => (value === undefined ? [] : [[name, typeof value === 'string' ? value : String(value)]])),
-  )
 
 /**
  * A plugin island's body, with the URL parameters it declared (`IslandModule.urlParams`): the host decodes them from
@@ -27,7 +21,7 @@ export const pluginIslandBody = async (options: {
   if (load === undefined) throw new Error(`Island ${specifier} is not bundled; rebuild the web app with the plugin's UI export`)
   const [island, host] = await Promise.all([load(), import('./views/island-host-body.ts')])
   const declared = island.default.urlParams
-  const urlParams = declared === undefined ? {} : urlText(Option.getOrElse(PageUrl.pluginValues({ plugin: options.entry.id, params: declared }), () => ({})))
+  const urlParams = declared === undefined ? {} : PageUrl.pluginValues({ plugin: options.entry.id, params: declared })
   return host.hostedIsland({ id: options.entry.id, panel: options.entry.panel, island: island.default, urlParams })
 }
 

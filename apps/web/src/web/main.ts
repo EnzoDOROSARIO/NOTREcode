@@ -1790,7 +1790,7 @@ const startedAt = (url: Url) => {
     webmcpPairing: null,
     webmcpError: '',
     sidebarOpen: false,
-    settingsTab: 'general',
+    settingsTab: state.settings === '' ? 'general' : state.settings,
     agentChoices: {},
     palette: paletteInitial,
     paletteRequest: null,
@@ -1806,7 +1806,6 @@ const startedAt = (url: Url) => {
     enabledPlugins: [],
     settingsExpanded: false,
     threadTitles: [],
-    ...(state.settings === '' ? {} : { settingsTab: state.settings }),
   })
   if (state.settings === '') return started
   const opened = openSettings(started.model)
