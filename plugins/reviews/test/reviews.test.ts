@@ -2,6 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@maocode/agent-loop'
 import { Kernel, withInvocation } from '@maocode/kernel'
+import { agent } from '@maocode/kernel-test/invocation'
 import { toolsList } from '@maocode/mcp/contracts'
 import type { ModelRequest } from '@maocode/models/contracts'
 import { runsGet, runsSignal } from '@maocode/runs'
@@ -22,8 +23,7 @@ import { lastUserText, messagesOf, scratch, session, startThread, untilState } f
 const live = <A, E>(name: string, body: () => Effect.Effect<A, E, Scope.Scope | NodeServices.NodeServices>) =>
   it.live(name, () => Effect.scoped(Effect.provide(body(), NodeServices.layer)))
 
-const asAgent = (threadId: string) =>
-  withInvocation({ participant: { id: 'agent:default', kind: 'agent' }, scope: { thread: threadId }, correlationId: 'self-review' })
+const asAgent = (threadId: string) => withInvocation(agent('agent:default', { scope: { thread: threadId }, correlationId: 'self-review' }))
 
 const pendingReview = (threadId: string) =>
   Effect.gen(function* () {

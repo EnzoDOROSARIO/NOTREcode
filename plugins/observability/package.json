@@ -22,6 +22,7 @@
     "@effect/platform-node": "catalog:",
     "@effect/sql-sqlite-node": "catalog:",
     "@effect/vitest": "catalog:",
+    "@maocode/kernel-test": "workspace:*",
     "@maocode/runs": "workspace:*"
   }
 }

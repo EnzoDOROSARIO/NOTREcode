@@ -5,6 +5,7 @@ import { node } from '@maocode/storage-sqlite/node'
 import { threadsPlugin } from '@maocode/threads'
 import { threadsCreate, threadsList } from '@maocode/threads/contracts'
 import { connect } from '@maocode/transport/client'
+import { human } from '@maocode/kernel-test/invocation'
 import { Deferred, Effect, Exit, FileSystem, Layer, Option, Path, Queue, Scope, Stream } from 'effect'
 import { Base64Url } from 'effect/encoding'
 import { Socket } from 'effect/socket'
@@ -15,7 +16,7 @@ import { PairingLinks } from '../src/link.ts'
 import { serveRelay } from '../src/node.ts'
 import { relayPlugin } from '../src/plugin.ts'
 
-const owner = { participant: { id: 'owner', kind: 'human' as const }, scope: {}, correlationId: 'relay-test' }
+const owner = human('owner', { correlationId: 'relay-test' })
 
 /** `@default` reads threads; `@admin` may also create them. The runtime passes its real `exposureOf`. */
 const expandExposure = (entries: ReadonlyArray<string>) =>

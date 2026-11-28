@@ -17,6 +17,7 @@ import {
 } from '@maocode/participants'
 import { settingsOf } from '@maocode/participants/settings'
 import { node } from '@maocode/storage-sqlite/node'
+import { agent, human } from '@maocode/kernel-test/invocation'
 import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { Base64 } from 'effect/encoding'
 import { SqlClient } from 'effect/sql'
@@ -24,11 +25,11 @@ import { SqlClient } from 'effect/sql'
 /** The 1×1 PNG artifacts' tests use: a real image whose magic bytes say `image/png`. */
 const pngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
 
-const as = (id: string, kind: 'human' | 'agent' = 'human'): Invocation => ({ participant: { id, kind }, scope: {}, correlationId: `corr-${id}` })
+const as = (id: string, kind: 'human' | 'agent' = 'human'): Invocation => (kind === 'human' ? human(id) : agent(id))
 const alice = as('alice')
 const bob = as('bob')
 /** A caller from another installation: the kernel resolved its `installation` from the signed capability. */
-const peerCaller: Invocation = { participant: { id: 'alex', kind: 'human', installation: 'did:key:zPeer' }, scope: {}, correlationId: 'corr-peer' }
+const peerCaller = human('alex', { installation: 'did:key:zPeer', correlationId: 'corr-peer' })
 
 const database = Layer.unwrap(
   Effect.gen(function* () {

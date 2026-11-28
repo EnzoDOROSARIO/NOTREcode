@@ -2,6 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { type Invocation, makeKernel, type Plugin } from '@maocode/kernel'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { type ApprovalsOptions, approvalsPlugin, ShellJobs, type ToolsCoreOptions, toolsCorePlugin, Workspace } from '../src/index.ts'
+import { human } from '@maocode/kernel-test/invocation'
 
 export const agentIn = (thread: string, project?: string): Invocation => ({
   participant: { id: 'claude', kind: 'agent', onBehalfOf: { id: 'alice', kind: 'human' } },
@@ -9,7 +10,7 @@ export const agentIn = (thread: string, project?: string): Invocation => ({
   correlationId: `run-${thread}`,
 })
 
-export const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'alice' }
+export const alice = human('alice', { correlationId: 'alice' })
 
 /**
  * A kernel with tools-core over a fresh temporary workspace. `approvals` adds the approval plugin; without it every

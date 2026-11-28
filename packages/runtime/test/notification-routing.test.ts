@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { contribute, definePlugin, type Kernel, Kernel as KernelService, withInvocation } from '@maocode/kernel'
+import { human } from '@maocode/kernel-test/invocation'
 import { notifyRoute } from '@maocode/notification-routing/contracts'
 import { NotificationKinds, notifyPublish, notifyResolve, type PublishReceipt, type RouteRequest } from '@maocode/runtime-contracts/notifications'
 import { Effect, Layer, Ref, Schema } from 'effect'
@@ -19,7 +20,7 @@ const request = (audience: RouteRequest['audience']): RouteRequest => ({
 })
 
 /** The local participant: what every `mao` process calls itself, and the installation owner membership reports. */
-const asLocal = withInvocation({ participant: { id: 'local', kind: 'human' }, scope: {}, correlationId: 'notify-routing' })
+const asLocal = withInvocation(human('local', { correlationId: 'notify-routing' }))
 
 const fixtureKind = NotificationKinds.define({ id: 'fixture.ready', version: 1, producer: 'fixture', severity: 'ready', payload: Schema.String })
 

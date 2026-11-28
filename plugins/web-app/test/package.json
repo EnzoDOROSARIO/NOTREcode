@@ -7,6 +7,7 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@maocode/kernel": "workspace:*",
+    "@maocode/kernel-test": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
     "@maocode/transport": "workspace:*",
     "@maocode/web-app": "workspace:*"

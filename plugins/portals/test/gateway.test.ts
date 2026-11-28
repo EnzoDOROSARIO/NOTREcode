@@ -2,6 +2,7 @@ import * as NodeHttpClient from '@effect/platform-node/NodeHttpClient'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { human } from '@maocode/kernel-test/invocation'
 import { makeMembersPlugin } from '@maocode/members'
 import { orgsCreate, threadsShare, threadsUnshare } from '@maocode/members/contracts'
 import { node } from '@maocode/storage-sqlite/node'
@@ -21,8 +22,8 @@ import { type PortalsPluginOptions, portalsOpen, portalsTicket, portalsPlugin } 
  * revoke paths are proven end to end instead of mocked.
  */
 
-const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'corr-alice' }
-const guest: Invocation = { participant: { id: 'guest:inv_a:1', kind: 'human' }, scope: {}, correlationId: 'corr-guest' }
+const alice = human('alice')
+const guest = human('guest:inv_a:1', { correlationId: 'corr-guest' })
 
 const databaseFile = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem

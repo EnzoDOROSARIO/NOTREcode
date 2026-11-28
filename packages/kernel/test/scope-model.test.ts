@@ -1,7 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { contribute, definePlugin, type Invocation, makeKernel, makePlanCache, type PlanCachePolicy, withInvocation } from '../src/index.ts'
+import { contribute, definePlugin, makeKernel, makePlanCache, type PlanCachePolicy, withInvocation } from '../src/index.ts'
 import { coreThreads, threadsList } from './fixtures.ts'
+import { human } from './invocation.ts'
 
 const at = (level: 'project' | 'thread', id: string, strength?: 'force') =>
   definePlugin({
@@ -17,7 +18,7 @@ const at = (level: 'project' | 'thread', id: string, strength?: 'force') =>
     ]),
   })
 
-const caller: Invocation = { participant: { id: 'me', kind: 'human' }, scope: { project: 'p1', thread: 't1' }, correlationId: 'c' }
+const caller = human('me', { scope: { project: 'p1', thread: 't1' }, correlationId: 'c' })
 
 const winner = (kernel: Effect.Success<ReturnType<typeof makeKernel>>) =>
   Effect.map(kernel.invoke(threadsList, { project: 'p1' }).pipe(withInvocation(caller)), threads => threads[0]?.id)

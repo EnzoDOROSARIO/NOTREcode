@@ -1,8 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { configPlugin, configGet } from '@maocode/config'
-import type { Invocation, KernelShape } from '@maocode/kernel'
+import type { KernelShape } from '@maocode/kernel'
 import { makeKernel, withInvocation } from '@maocode/kernel'
+import { human } from '@maocode/kernel-test/invocation'
 import { mcpPlugin } from '@maocode/mcp'
 import { policiesPlugin } from '@maocode/policies'
 import { loadConfig, makeProjectTrust, RuntimeConfig, TrustStore, layerEnvSecrets } from '@maocode/runtime'
@@ -18,7 +19,7 @@ import { sessionsSettingsApply, sessionsSettingsPreview } from '../src/settings-
 import { settingsImportPlugin } from '../src/settings-plugin.ts'
 import { fixtureSecret, writeBrokenClaudeJson, writeSettingsHome } from './settings-fixtures.ts'
 
-const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'corr-settings' }
+const alice = human('alice', { correlationId: 'corr-settings' })
 
 const emptyCurrent: CurrentSettings = { servers: null, rules: null, mode: null, model: null, models: null }
 

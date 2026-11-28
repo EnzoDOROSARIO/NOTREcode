@@ -29,6 +29,7 @@
     "uqr": "0.1.3"
   },
   "devDependencies": {
+    "@maocode/kernel-test": "workspace:*",
     "@maocode/reviews": "workspace:*",
     "@maocode/runs": "workspace:*",
     "@maocode/threads": "workspace:*",

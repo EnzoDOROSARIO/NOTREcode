@@ -5,6 +5,7 @@ import { node } from '@maocode/storage-sqlite/node'
 import { threadsPlugin } from '@maocode/threads'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
 import { workspaceJjPlugin } from '@maocode/workspace-jj'
+import { human } from '@maocode/kernel-test/invocation'
 import { Effect, FileSystem, Layer, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { SecureRandom, Signature } from 'effect/crypto'
@@ -73,7 +74,7 @@ const run = (cwd: string, command: string, args: ReadonlyArray<string>) =>
     return result.stdout
   })
 
-export const asThread = (thread: string): Invocation => ({ participant: { id: 'alice', kind: 'human' }, scope: { thread }, correlationId: `corr-${thread}` })
+export const asThread = (thread: string): Invocation => human('alice', { scope: { thread }, correlationId: `corr-${thread}` })
 
 /** A project repository with a `main` bookmark and an empty working-copy change on top of it (jj, like an agent's project). */
 export const initRepo = Effect.gen(function* () {

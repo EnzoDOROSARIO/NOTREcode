@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { human } from '@maocode/kernel-test/invocation'
 import { node } from '@maocode/storage-sqlite/node'
 import { type MessagePart, messagesSend, threadsArchive, threadsCreate, threadsPurge } from '@maocode/threads/contracts'
 import { threadsPlugin } from '@maocode/threads'
@@ -10,8 +11,8 @@ import { TestClock } from 'effect/testing'
 import { shareLinksCreate, shareLinksList, shareLinksOpen, shareLinksRevoke, shareLinksPlugin, type ShareLinksPluginOptions } from '../src/index.ts'
 
 /** Alice owns the thread; the share page reads it as her. Bob is a second participant, and optionally the installation owner. */
-const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'corr-alice' }
-const bob: Invocation = { participant: { id: 'bob', kind: 'human' }, scope: {}, correlationId: 'corr-bob' }
+const alice = human('alice')
+const bob = human('bob')
 const client = '203.0.113.9'
 
 const databaseFile = Effect.gen(function* () {

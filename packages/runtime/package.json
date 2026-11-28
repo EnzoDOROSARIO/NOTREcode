@@ -91,5 +91,8 @@
     "@maocode/web-tools": "workspace:*",
     "@maocode/webmcp": "workspace:*",
     "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@maocode/kernel-test": "workspace:*"
   }
 }

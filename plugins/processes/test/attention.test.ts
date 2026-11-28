@@ -1,8 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type Invocation, type KernelHandleShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { type KernelHandleShape, makeKernel, withInvocation } from '@maocode/kernel'
 import { inboxPlugin } from '@maocode/inbox'
 import { inboxList } from '@maocode/inbox/contracts'
+import { human } from '@maocode/kernel-test/invocation'
 import { runsPlugin } from '@maocode/runs'
 import { node } from '@maocode/storage-sqlite/node'
 import { threadsPlugin } from '@maocode/threads'
@@ -29,7 +30,7 @@ const body = (home: string) =>
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const kernel = yield* makeKernel([threadsPlugin, runsPlugin(), inboxPlugin])
-    const person: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'corr' }
+    const person = human('alice', { correlationId: 'corr' })
     const thread = yield* kernel.invoke(threadsCreate, { title: 'Dev server' }).pipe(withInvocation(person))
     const alice = { ...person, scope: { thread: thread.id } }
     const handle: KernelHandleShape = { current: Effect.succeed(kernel), ready: Effect.succeed(kernel) }

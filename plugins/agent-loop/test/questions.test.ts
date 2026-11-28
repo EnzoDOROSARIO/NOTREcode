@@ -5,11 +5,12 @@ import { uiContributions } from '@maocode/docklayout/contracts'
 import { layoutPlugin } from '@maocode/docklayout/plugin'
 import { PluginUi } from '@maocode/docklayout/sources'
 import { contribute, definePlugin, type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { agent, human } from '@maocode/kernel-test/invocation'
 import { toolsExposed } from '@maocode/mcp/contracts'
 import { runsPlugin } from '@maocode/runs'
 import { threadsPlugin } from '@maocode/threads'
 import { messagesList, messagesSend, threadsLink } from '@maocode/threads/contracts'
-import { Deferred, Effect, Fiber, FileSystem, Layer, Option, Path, Schema, type Scope } from 'effect'
+import { Deferred, Effect, Fiber, Option, Schema, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { inboxPlugin } from '@maocode/inbox'
 import { inboxList } from '@maocode/inbox/contracts'
@@ -26,8 +27,8 @@ const exposureBase = definePlugin({
   setup: Effect.succeed([contribute(toolsExposed).impl({ name: 'base', strength: 'default', run: () => Effect.succeed([]) })]),
 })
 
-const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'corr-alice' }
-const claude: Invocation = { participant: { id: 'claude', kind: 'agent' }, scope: {}, correlationId: 'corr-claude' }
+const alice = human('alice')
+const claude = agent('claude')
 
 /** A fresh SQLite file per test. */
 const database = temporaryDatabase('questions.db')
@@ -39,11 +40,8 @@ const questionsUnderTest = (options: QuestionsOptions) =>
   definePlugin({ id: 'agent-loop', version: '0.0.0', operations: questionOperations, setup: questionContributions(options) })
 
 /** An agent acting for alice inside a turn of `thread` (run `run-1`), as the agent loop calls its tools. */
-const agentIn = (thread: string, runId = 'run-1'): Invocation => ({
-  participant: { id: 'agent:coder', kind: 'agent', onBehalfOf: alice.participant },
-  scope: { thread },
-  correlationId: runId,
-})
+const agentIn = (thread: string, runId = 'run-1'): Invocation =>
+  agent('agent:coder', { onBehalfOf: alice.participant, scope: { thread }, correlationId: runId })
 
 const withQuestions = <A, E>(options: QuestionsOptions, body: (kernel: KernelShape) => Effect.Effect<A, E, Scope.Scope | SqlClient.SqlClient>) =>
   Effect.gen(function* () {

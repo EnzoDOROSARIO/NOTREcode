@@ -1,7 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
-import { type Invocation, Kernel, type KernelShape, makeKernel, OperationDenied, withInvocation } from '@maocode/kernel'
+import { Kernel, type KernelShape, makeKernel, OperationDenied, withInvocation } from '@maocode/kernel'
+import { human } from '@maocode/kernel-test/invocation'
 import { node } from '@maocode/storage-sqlite/node'
 import { Authenticate, type RunningServer, serve, Unauthenticated } from '@maocode/transport'
 import { connect } from '@maocode/transport/client'
@@ -34,7 +35,7 @@ import { WebSessions, webAppPlugin, webGuestLogin, webGuestRevoke, webGuestSessi
  * have to allow the call.
  */
 
-const root: Invocation = { participant: { id: 'root', kind: 'human' }, scope: {}, correlationId: 'corr-root' }
+const root = human('root')
 const start = 1_000_000
 const localOrigin = 'http://localhost:3000'
 const address = '203.0.113.9'

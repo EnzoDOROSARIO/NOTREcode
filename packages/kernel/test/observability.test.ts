@@ -15,10 +15,11 @@ import {
   withInvocation,
 } from '../src/index.ts'
 import { coreThreads, threadsList, threadsWatch, toolsExecute } from './fixtures.ts'
+import { human } from './invocation.ts'
 
 const plugin = (id: string, setup: Plugin['setup']): Plugin => definePlugin({ id, version: '1.0.0', setup })
 
-const inProject = (project: string) => withInvocation({ participant: { id: 'me', kind: 'human' }, scope: { project }, correlationId: 'c' })
+const inProject = (project: string) => withInvocation(human('me', { scope: { project }, correlationId: 'c' }))
 
 /** Observers run detached; a queue lets a test wait for the n events it expects instead of sleeping. */
 const recorder = Effect.map(Queue.unbounded<ObserveEvent<unknown, unknown, unknown>>(), queue => ({

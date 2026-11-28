@@ -17,6 +17,7 @@ import { Kernel, withInvocation } from '@maocode/kernel'
 import type { ModelRequest } from '@maocode/models'
 import { runsGet } from '@maocode/runs'
 import { messagesSend } from '@maocode/threads/contracts'
+import { agent, human } from '@maocode/kernel-test/invocation'
 import { Deferred, Effect, Exit, type Scope } from 'effect'
 import { gatePlugin, scratch, session, settled, startThread } from './harness.ts'
 
@@ -38,11 +39,7 @@ const preset = (id: string, fields: Partial<AgentPreset> = {}): AgentPreset => (
 })
 
 const asAgent = (threadId: string) =>
-  withInvocation({
-    participant: { id: 'agent:default', kind: 'agent', onBehalfOf: { id: 'local', kind: 'human' } },
-    scope: { thread: threadId },
-    correlationId: `agent-${threadId}`,
-  })
+  withInvocation(agent('agent:default', { onBehalfOf: human('local').participant, scope: { thread: threadId }, correlationId: `agent-${threadId}` }))
 
 /** One scripted turn that answers right away, recording the request. */
 const answer = (requests: Array<ModelRequest>) => (request: ModelRequest) => {

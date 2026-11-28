@@ -1,11 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, type Invocation, makeKernel, Verdict, withInvocation } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, makeKernel, Verdict, withInvocation } from '@maocode/kernel'
+import { agent as agentCaller } from '@maocode/kernel-test/invocation'
 import { node } from '@maocode/storage-sqlite/node'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { policiesCheck, policiesList, policiesPlugin, policiesRemove, policiesSave } from '../src/index.ts'
 
-const agent: Invocation = { participant: { id: 'agent:coder', kind: 'agent' }, scope: { thread: 't1' }, correlationId: 'c1' }
+const agent = agentCaller('agent:coder', { scope: { thread: 't1' }, correlationId: 'c1' })
 
 /** A shell-like operation guarded by an approval `Ask`, so the test shows a policy wins over an approval. */
 const demoRun = defineOperation({

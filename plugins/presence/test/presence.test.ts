@@ -5,6 +5,7 @@ import { uiContributions } from '@maocode/docklayout/contracts'
 import { layoutPlugin } from '@maocode/docklayout/plugin'
 import { PluginUi } from '@maocode/docklayout/sources'
 import { contribute, CurrentInvocation, defineOperation, definePlugin, type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { agent as agentCaller } from '@maocode/kernel-test/invocation'
 import { toolsExposed } from '@maocode/mcp/contracts'
 import { makeMembersPlugin } from '@maocode/members'
 import { membersAdd, orgsCreate, threadsUnshare } from '@maocode/members/contracts'
@@ -218,7 +219,7 @@ describe('presence leases', () => {
           stale: false,
         },
       ])
-      const agent: Invocation = { participant: { id: 'agent:coder', kind: 'agent' }, scope: { thread: 't1' }, correlationId: 'run-r1' }
+      const agent = agentCaller('agent:coder', { scope: { thread: 't1' }, correlationId: 'run-r1' })
       const announced = yield* kernel.invoke(presenceWatch, { runId: 'r1' }).pipe(withInvocation(agent))
       assert.deepStrictEqual(
         announced.watchers.map(watcher => [watcher.participant, watcher.kind, watcher.via, watcher.runId, watcher.source]),
@@ -273,7 +274,7 @@ describe('presence.list folds the threads plugin’s live views', () => {
     Effect.gen(function* () {
       const kernel = yield* makeKernel([threadsPlugin, makePresencePlugin()])
       const thread = yield* kernel.invoke(threadsCreate, { title: 'Live' })
-      const agent: Invocation = { participant: { id: 'claude', kind: 'agent' }, scope: {}, correlationId: 'agent' }
+      const agent = agentCaller('claude', { correlationId: 'agent' })
       yield* Effect.scoped(
         Effect.gen(function* () {
           yield* watchThread(kernel, thread.id, agent)

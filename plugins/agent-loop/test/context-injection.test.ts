@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, it } from '@effect/vitest'
 import { contribute, definePlugin, Kernel, withInvocation } from '@maocode/kernel'
+import { human } from '@maocode/kernel-test/invocation'
 import type { ModelRequest } from '@maocode/models/contracts'
 import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { Effect, Ref, type Scope } from 'effect'
@@ -53,7 +54,7 @@ live('a memory note reaches the next step once without moving the cached prefix'
       Effect.gen(function* () {
         const kernel = yield* Kernel
         const thread = yield* kernel.invoke(threadsCreate, { title: 'remember my style' })
-        const as = withInvocation({ participant: { id: 'local', kind: 'human' }, scope: { thread: thread.id }, correlationId: 'note-style' })
+        const as = withInvocation(human('local', { scope: { thread: thread.id }, correlationId: 'note-style' }))
         yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Remember my style, then read a.txt.' }] }).pipe(as)
         assert.strictEqual((yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true }).pipe(as)).state, 'completed')
         assert.lengthOf(requests, 3)

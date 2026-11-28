@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel, withInvocation } from '@maocode/kernel'
+import { agent as agentCaller } from '@maocode/kernel-test/invocation'
 import { builtin, builtinPlugins, local, runtimeInfo } from '@maocode/runtime'
 import { deprecatedSetting } from '@maocode/runtime/schemas'
 import { ConfigProvider, Effect, Fiber, FileSystem, Layer, Option, Path, Schema, Stream } from 'effect'
@@ -185,7 +186,7 @@ describe('provenance', () => {
       const agent = yield* Effect.flip(
         fixture.service
           .set({ key: 'approvals.mode', value: 'full-access', scope: 'thread', thread: 't1' })
-          .pipe(withInvocation({ participant: { id: 'agent:default', kind: 'agent' }, scope: {}, correlationId: 'c' })),
+          .pipe(withInvocation(agentCaller('agent:default', { correlationId: 'c' }))),
       )
       assert.strictEqual(agent._tag, 'ConfigScopeRefused')
       assert.include(agent.hint, 'Only a person')

@@ -3,12 +3,13 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { definePlugin, makeKernel, withInvocation } from '@maocode/kernel'
 import { awaitApproval, runKind, runsPlugin, runsStart } from '@maocode/runs'
 import { node } from '@maocode/storage-sqlite/node'
+import { human } from '@maocode/kernel-test/invocation'
 import { Effect, Layer, Schema } from 'effect'
 import { blockingReason } from '../src/shared-server/projects.ts'
 import { scratch } from './harness.ts'
 
 /** The project a call acts on: what the daemon's token and the CLI's local invocation carry. */
-const inProject = (project: string) => withInvocation({ participant: { id: 'local', kind: 'human' }, scope: { project }, correlationId: `test:${project}` })
+const inProject = (project: string) => withInvocation(human('local', { scope: { project }, correlationId: `test:${project}` }))
 
 /** A run kind that parks on an approval: the state an idle project must stay loaded for. */
 const approvalKind = definePlugin({

@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, beforeAll, describe, it } from '@effect/vitest'
 import { contribute, definePlugin, errorHints, Kernel, Verdict, withInvocation } from '@maocode/kernel'
+import { agent, human } from '@maocode/kernel-test/invocation'
 import { fsRead } from '@maocode/tools-core/contracts'
 import type { ModelRequest } from '@maocode/models/contracts'
 import { usageReport } from '@maocode/observability'
@@ -218,13 +219,9 @@ describe('agent loop', () => {
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const threadId = yield* startThread('hi')
-          yield* kernel.invoke(memoryNote, { scope: 'personal', kind: 'user', text: 'The user prefers tabs over spaces.' }).pipe(
-            withInvocation({
-              participant: { id: 'local', kind: 'human' },
-              scope: { thread: threadId },
-              correlationId: 'note-1',
-            }),
-          )
+          yield* kernel
+            .invoke(memoryNote, { scope: 'personal', kind: 'user', text: 'The user prefers tabs over spaces.' })
+            .pipe(withInvocation(human('local', { scope: { thread: threadId }, correlationId: 'note-1' })))
           const context = yield* kernel.invoke(agentContext, { threadId })
           assert.deepInclude(context.memory, { notes: 1, truncated: false })
           assert.include(context.system, 'The user prefers tabs over spaces.')
@@ -281,7 +278,7 @@ describe('agent loop', () => {
           const threadId = yield* startThread('hi')
           yield* kernel
             .invoke(memoryNote, { scope: 'personal', kind: 'user', text: long })
-            .pipe(withInvocation({ participant: { id: 'local', kind: 'human' }, scope: { thread: threadId }, correlationId: 'note-long' }))
+            .pipe(withInvocation(human('local', { scope: { thread: threadId }, correlationId: 'note-long' })))
           const bounded = yield* kernel.invoke(agentContext, { threadId })
           assert.isTrue(bounded.memory?.truncated)
           assert.isAtMost(bounded.memory?.bytes ?? Number.POSITIVE_INFINITY, 128)
@@ -411,7 +408,7 @@ describe('agent loop', () => {
           const byAgent = yield* Effect.flip(
             kernel
               .invoke(runsApprove, { runId: parked.runId })
-              .pipe(withInvocation({ participant: { id: 'agent:default', kind: 'agent' }, scope: { thread: threadId }, correlationId: 'self-approve' })),
+              .pipe(withInvocation(agent('agent:default', { scope: { thread: threadId }, correlationId: 'self-approve' }))),
           )
           assert.strictEqual(byAgent._tag, 'OperationDenied')
 

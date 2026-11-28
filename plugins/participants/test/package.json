@@ -8,6 +8,7 @@
     "@effect/platform-node": "catalog:",
     "@maocode/federation": "workspace:*",
     "@maocode/kernel": "workspace:*",
+    "@maocode/kernel-test": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/participants": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",

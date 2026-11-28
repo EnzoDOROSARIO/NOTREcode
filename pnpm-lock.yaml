@@ -606,6 +606,9 @@ importers:
       '@agentclientprotocol/sdk':
         specifier: 2.12.0
         version: 2.12.0(@modelcontextprotocol/server@2.4.0)(zod@4.6.7)
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../packages/kernel/test
       '@playwright/test':
         specifier: 'catalog:'
         version: 1.65.1
@@ -903,6 +906,9 @@ importers:
       '@maocode/host':
         specifier: workspace:*
         version: link:../../packages/host
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../packages/kernel/test
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../../plugins/storage-sqlite
@@ -1603,6 +1609,10 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.5
+    devDependencies:
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../kernel/test
 
   packages/runtime-contracts:
     dependencies:
@@ -1765,6 +1775,9 @@ importers:
       '@maocode/budgets':
         specifier: workspace:*
         version: link:../budgets
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../packages/kernel/test
       '@maocode/members':
         specifier: workspace:*
         version: link:../members
@@ -1918,6 +1931,9 @@ importers:
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../../packages/kernel/test
       '@maocode/models':
         specifier: workspace:*
         version: link:../../models
@@ -1997,6 +2013,9 @@ importers:
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../../packages/kernel/test
       '@maocode/mcp':
         specifier: workspace:*
         version: link:../../mcp
@@ -2142,6 +2161,9 @@ importers:
       '@maocode/conformance':
         specifier: workspace:*
         version: link:../../../packages/conformance
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../../packages/kernel/test
       '@maocode/observability':
         specifier: workspace:*
         version: link:../../observability
@@ -2170,6 +2192,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../packages/kernel/test
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite
@@ -2224,6 +2249,9 @@ importers:
       '@maocode/instructions':
         specifier: workspace:*
         version: link:../../instructions
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../../packages/kernel/test
       '@maocode/models':
         specifier: workspace:*
         version: link:../../models
@@ -2287,6 +2315,9 @@ importers:
       '@maocode/inbox':
         specifier: workspace:*
         version: link:../../inbox
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../../packages/kernel/test
       '@maocode/runtime':
         specifier: workspace:*
         version: link:../../../packages/runtime
@@ -2454,6 +2485,9 @@ importers:
         specifier: 'catalog:'
         version: 4.1.5
     devDependencies:
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../packages/kernel/test
       '@maocode/runs':
         specifier: workspace:*
         version: link:../runs
@@ -2488,6 +2522,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../packages/kernel/test
 
   plugins/compute:
     dependencies:
@@ -2723,6 +2760,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../packages/kernel/test
 
   plugins/delegation:
     dependencies:
@@ -2762,6 +2802,9 @@ importers:
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../../packages/kernel/test
       '@maocode/models':
         specifier: workspace:*
         version: link:../../models
@@ -2931,6 +2974,9 @@ importers:
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../../packages/kernel/test
       '@maocode/language-host':
         specifier: workspace:*
         version: link:../../../packages/language-host
@@ -2987,6 +3033,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../packages/kernel/test
 
   plugins/federation:
     dependencies:
@@ -3131,6 +3180,9 @@ importers:
       '@maocode/inbox':
         specifier: workspace:*
         version: link:../../inbox
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../../packages/kernel/test
       '@maocode/models':
         specifier: workspace:*
         version: link:../../models
@@ -3176,6 +3228,9 @@ importers:
       '@maocode/handoff':
         specifier: workspace:*
         version: link:..
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../../packages/kernel/test
       '@maocode/runtime':
         specifier: workspace:*
         version: link:../../../packages/runtime
@@ -3276,6 +3331,9 @@ importers:
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../../packages/kernel/test
       '@maocode/project-checks':
         specifier: workspace:*
         version: link:../../project-checks
@@ -3518,6 +3576,9 @@ importers:
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../../packages/kernel/test
       '@maocode/notification-os':
         specifier: workspace:*
         version: link:..
@@ -3603,6 +3664,9 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(vitest@5.1.1(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../packages/kernel/test
       '@maocode/runs':
         specifier: workspace:*
         version: link:../runs
@@ -3648,6 +3712,9 @@ importers:
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../../packages/kernel/test
       '@maocode/mcp':
         specifier: workspace:*
         version: link:../../mcp
@@ -3722,6 +3789,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../packages/kernel/test
 
   plugins/pools:
     dependencies:
@@ -3801,6 +3871,9 @@ importers:
         specifier: 'catalog:'
         version: 4.1.5
     devDependencies:
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../packages/kernel/test
       '@maocode/threads':
         specifier: workspace:*
         version: link:../threads
@@ -3834,6 +3907,9 @@ importers:
       '@maocode/agent-loop':
         specifier: workspace:*
         version: link:../../agent-loop
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../../packages/kernel/test
       '@maocode/models':
         specifier: workspace:*
         version: link:../../models
@@ -3876,6 +3952,9 @@ importers:
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../../packages/kernel/test
       '@maocode/mcp':
         specifier: workspace:*
         version: link:../../mcp
@@ -3940,6 +4019,9 @@ importers:
         specifier: 'catalog:'
         version: 4.1.5
     devDependencies:
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../packages/kernel/test
       '@maocode/runs':
         specifier: workspace:*
         version: link:../runs
@@ -4018,6 +4100,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../packages/kernel/test
 
   plugins/relay:
     dependencies:
@@ -4052,6 +4137,9 @@ importers:
         specifier: 0.1.3
         version: 0.1.3
     devDependencies:
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../packages/kernel/test
       '@maocode/reviews':
         specifier: workspace:*
         version: link:../reviews
@@ -4106,6 +4194,9 @@ importers:
       '@maocode/instructions':
         specifier: workspace:*
         version: link:../../instructions
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../../packages/kernel/test
       '@maocode/models':
         specifier: workspace:*
         version: link:../../models
@@ -4227,6 +4318,9 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(vitest@5.1.1(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../packages/kernel/test
       '@maocode/memory':
         specifier: workspace:*
         version: link:../memory
@@ -4272,6 +4366,9 @@ importers:
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../../packages/kernel/test
       '@maocode/runs':
         specifier: workspace:*
         version: link:../../runs
@@ -4324,6 +4421,9 @@ importers:
       '@maocode/config':
         specifier: workspace:*
         version: link:../config
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../packages/kernel/test
       '@maocode/mcp':
         specifier: workspace:*
         version: link:../mcp
@@ -4358,6 +4458,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../packages/kernel/test
 
   plugins/skills:
     dependencies:
@@ -4479,6 +4582,9 @@ importers:
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../../packages/kernel/test
       '@maocode/models':
         specifier: workspace:*
         version: link:../../models
@@ -4536,6 +4642,9 @@ importers:
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../../packages/kernel/test
       '@maocode/runtime':
         specifier: workspace:*
         version: link:../../../packages/runtime
@@ -4599,6 +4708,9 @@ importers:
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../../packages/kernel/test
       '@maocode/models':
         specifier: workspace:*
         version: link:../../models
@@ -4660,6 +4772,10 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.5
+    devDependencies:
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../packages/kernel/test
 
   plugins/triggers:
     dependencies:
@@ -4759,6 +4875,9 @@ importers:
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../../packages/kernel/test
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../../storage-sqlite
@@ -4814,6 +4933,10 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.5
+    devDependencies:
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../packages/kernel/test
 
   plugins/workspace-jj:
     dependencies:

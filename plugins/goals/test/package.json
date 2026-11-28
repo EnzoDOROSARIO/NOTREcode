@@ -10,6 +10,7 @@
     "@maocode/budgets": "workspace:*",
     "@maocode/goals": "workspace:*",
     "@maocode/inbox": "workspace:*",
+    "@maocode/kernel-test": "workspace:*",
     "@maocode/models": "workspace:*",
     "@maocode/runtime": "workspace:*"
   }

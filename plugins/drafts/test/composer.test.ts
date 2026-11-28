@@ -5,6 +5,7 @@ import { SqlClient } from 'effect/sql'
 import { draftsGet, draftsList } from '../src/contracts.ts'
 import { draftsPlugin, makeDraftsPlugin } from '../src/index.ts'
 import { alice, clientFrom, createDraft, database, databaseAt, getDraft, openComposer, push, withDatabaseFile } from './harness.ts'
+import { human } from '@maocode/kernel-test/invocation'
 
 /** The composer rows one thread holds, read from SQLite rather than from an operation. */
 const composerRows = (thread: string) =>
@@ -52,13 +53,9 @@ describe('the shared composer draft', () => {
         const firstKernel = yield* Effect.provideContext(makeKernel([draftsPlugin]), firstConnection)
         const secondKernel = yield* Effect.provideContext(makeKernel([draftsPlugin]), secondConnection)
 
-        const [opened, again] = yield* Effect.all(
-          [
-            openComposer(firstKernel, 'thread-1'),
-            openComposer(secondKernel, 'thread-1', { participant: { id: 'bob', kind: 'human' }, scope: {}, correlationId: 'corr-bob' }),
-          ],
-          { concurrency: 2 },
-        )
+        const [opened, again] = yield* Effect.all([openComposer(firstKernel, 'thread-1'), openComposer(secondKernel, 'thread-1', human('bob'))], {
+          concurrency: 2,
+        })
 
         assert.strictEqual(opened.draft.id, again.draft.id, 'both opens landed on the same draft')
         const rows = yield* Effect.provideContext(composerRows('thread-1'), firstConnection)

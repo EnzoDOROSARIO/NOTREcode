@@ -1,5 +1,6 @@
 import { CurrentInvocation, type Invocation, type KernelShape, withInvocation } from '@maocode/kernel'
 import { temporaryDatabase, withDatabaseFile as withFreshDatabase } from '@maocode/kernel-test/database'
+import { human } from '@maocode/kernel-test/invocation'
 import { node } from '@maocode/storage-sqlite/node'
 import { Effect, FileSystem, Layer, Path, Queue, Result, type Scope, Stream } from 'effect'
 import { Base64 } from 'effect/encoding'
@@ -28,8 +29,8 @@ export const databaseAt = (filename: string): Layer.Layer<SqlClient.SqlClient, S
 export const withDatabaseFile = <A, E>(use: (filename: string) => Effect.Effect<A, E, FileSystem.FileSystem | Path.Path | Scope.Scope>) =>
   withFreshDatabase('drafts.db', use)
 
-export const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'corr-alice' }
-export const bob: Invocation = { participant: { id: 'bob', kind: 'human' }, scope: {}, correlationId: 'corr-bob' }
+export const alice = human('alice')
+export const bob = human('bob')
 
 export const createDraft = (kernel: KernelShape, input: typeof draftsCreate.input.Type = {}, as: Invocation = alice) =>
   kernel.invoke(draftsCreate, input).pipe(withInvocation(as))

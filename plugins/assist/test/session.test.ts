@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type Invocation, makeKernel, withInvocation } from '@maocode/kernel'
+import { makeKernel, withInvocation } from '@maocode/kernel'
+import { agent, human } from '@maocode/kernel-test/invocation'
 import { fsRead, fsWrite } from '@maocode/tools-core/contracts'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
 import { Duration, Effect, FileSystem, Fiber, Layer, Option, Path, Queue, Stream } from 'effect'
@@ -28,8 +29,8 @@ const setup = (options: { readonly scope?: AssistScope; readonly trustSession?: 
     const device = { id: 'dev_1', did: 'did:key:z6MkHelperDeviceKey', name: 'helper laptop', code: 'K7QM-2XFD' }
     const services = yield* Layer.build(Layer.merge(Workspace.layer(root), ShellJobs.layer))
     const kernel = yield* makeKernel([toolsCorePlugin(), assistPlugin({ session })]).pipe(Effect.provide(services))
-    const asDevice: Invocation = { participant: { id: device.did, kind: 'human' }, scope: {}, correlationId: 'helper-call' }
-    const asAgent: Invocation = { participant: { id: 'agent-local', kind: 'agent' }, scope: {}, correlationId: 'local-call' }
+    const asDevice = human(device.did, { correlationId: 'helper-call' })
+    const asAgent = agent('agent-local', { correlationId: 'local-call' })
     return { fs, path, root, auditPath, session, device, kernel, asDevice, asAgent }
   }).pipe(Effect.provide(NodeServices.layer))
 

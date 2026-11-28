@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, Kernel, type Invocation, Verdict, withInvocation } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, type Invocation, Kernel, Verdict, withInvocation } from '@maocode/kernel'
+import { human } from '@maocode/kernel-test/invocation'
 import { decisionsRecent } from '@maocode/observability'
 import { runsKinds, runsStart } from '@maocode/runs'
 import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
@@ -197,13 +198,9 @@ describe('local profile', () => {
         use: Effect.gen(function* () {
           // As the CLI starts it: scoped to the project, so the run records where it belongs and its own project recovers it.
           const run = yield* Effect.forkChild(
-            (yield* Kernel).invoke(runsStart, { kind: 'fixture.shout', input: { words: ['a', 'hold', 'c'] }, runId: 'run-1' }).pipe(
-              withInvocation({
-                participant: { id: 'me', kind: 'human' },
-                scope: { project: dirs.project },
-                correlationId: 'test-crash',
-              }),
-            ),
+            (yield* Kernel)
+              .invoke(runsStart, { kind: 'fixture.shout', input: { words: ['a', 'hold', 'c'] }, runId: 'run-1' })
+              .pipe(withInvocation(human('me', { scope: { project: dirs.project }, correlationId: 'test-crash' }))),
           )
           yield* Deferred.await(reached)
           yield* Fiber.interrupt(run)

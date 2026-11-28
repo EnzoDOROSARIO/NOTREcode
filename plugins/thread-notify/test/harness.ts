@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { agentLoopPlugin, agentRun } from '@maocode/agent-loop'
 import { CurrentInvocation, type Invocation, Kernel, type KernelShape, withInvocation } from '@maocode/kernel'
+import { human } from '@maocode/kernel-test/invocation'
 import { modelsPlugin, scriptedModels, type ScriptedTurn } from '@maocode/models'
 import type { ModelRequest } from '@maocode/models/contracts'
 import { builtin, builtinPlugins, local } from '@maocode/runtime'
@@ -11,7 +12,7 @@ import { threadNotifyPlugin, type ThreadNotifyOptions } from '../src/index.ts'
 
 const NoConfig = Schema.Struct({})
 
-const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'test' }
+const alice = human('alice', { correlationId: 'test' })
 
 /** An agent caller acting inside `threadId`: what an agent tool call carries (its run's thread scope). */
 export const agentOn = (threadId: string, agent = 'lead'): Invocation => ({

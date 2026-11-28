@@ -70,6 +70,7 @@
   },
   "devDependencies": {
     "@agentclientprotocol/sdk": "2.12.0",
+    "@maocode/kernel-test": "workspace:*",
     "@playwright/test": "catalog:",
     "zod": "4.6.7"
   }

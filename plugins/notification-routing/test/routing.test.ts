@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { CallerGrant, contribute, definePlugin, type Invocation, Kernel, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { human } from '@maocode/kernel-test/invocation'
 import { toolsExposed } from '@maocode/mcp/contracts'
 import { temporaryDatabase } from '@maocode/kernel-test/database'
 import { Effect } from 'effect'
@@ -30,9 +31,9 @@ const exposureBase = definePlugin({
   setup: Effect.succeed([contribute(toolsExposed).impl({ name: 'base', strength: 'default', run: () => Effect.succeed([]) })]),
 })
 
-const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'corr-alice' }
-const phone: Invocation = { participant: { id: 'alice', kind: 'human', installation: 'phone' }, scope: {}, correlationId: 'corr-phone' }
-const bobCaller: Invocation = { participant: { id: 'bob', kind: 'human' }, scope: {}, correlationId: 'corr-bob' }
+const alice = human('alice')
+const phone = human('alice', { installation: 'phone', correlationId: 'corr-phone' })
+const bobCaller = human('bob')
 
 /** The row the person at this keyboard owns, and the one the same person owns from a paired phone. */
 const alicePrincipal: Principal = { participant: 'alice', installation: null }

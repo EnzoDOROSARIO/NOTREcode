@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { human } from '@maocode/kernel-test/invocation'
 import { node } from '@maocode/storage-sqlite/node'
 import { threadsPlugin } from '@maocode/threads'
 import { type MessagePart, messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
@@ -16,7 +17,7 @@ const partLabel = (part: MessagePart): string =>
 const turnLabels = (turns: ReadonlyArray<ImportTurn> | undefined): ReadonlyArray<string> =>
   (turns ?? []).map(turn => `${turn.role}:${turn.parts.map(partLabel).join(',')}`)
 
-const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'corr-alice' }
+const alice = human('alice')
 
 /** A fake user home with every tool's fixtures, a fresh SQLite file and a kernel with threads and the archive. */
 const archive = <A, E>(

@@ -10,6 +10,7 @@ import {
   withApproval,
   withInvocation,
 } from '@maocode/kernel'
+import { human } from '@maocode/kernel-test/invocation'
 import { makeMembersPlugin } from '@maocode/members'
 import { orgsCreate, threadsShare } from '@maocode/members/contracts'
 import { node } from '@maocode/storage-sqlite/node'
@@ -32,8 +33,8 @@ import {
 } from '../src/index.ts'
 
 /** Alice owns the thread and the installation; Bob is a second participant. */
-const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'corr-alice' }
-const bob: Invocation = { participant: { id: 'bob', kind: 'human' }, scope: {}, correlationId: 'corr-bob' }
+const alice = human('alice')
+const bob = human('bob')
 
 /** An agent acting for a person: the members policy follows the chain, so it holds that person's rights, never more. */
 const agentFor = (id: string, holder: Invocation): Invocation => ({

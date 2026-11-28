@@ -2,7 +2,8 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Host } from '@maocode/host'
 import { makeInboxPlugin } from '@maocode/inbox'
-import { type Invocation, makeKernel, withInvocation } from '@maocode/kernel'
+import { makeKernel, withInvocation } from '@maocode/kernel'
+import { human } from '@maocode/kernel-test/invocation'
 import { runsPlugin } from '@maocode/runs'
 import { node } from '@maocode/storage-sqlite/node'
 import { threadsPlugin } from '@maocode/threads'
@@ -11,7 +12,7 @@ import { webAccessProducer, webAccessRequestKind } from '@maocode/web-app/notifi
 import { Effect, FileSystem, Path, Queue } from 'effect'
 import { type OsNotificationOutcome, osNotificationsPlugin } from '../src/index.ts'
 
-const owner: Invocation = { participant: { id: 'owner', kind: 'human' }, scope: {}, correlationId: 'corr-owner' }
+const owner = human('owner')
 
 /**
  * A `notify-send` on PATH that records each argv (one per line, NUL-free) and answers like libnotify 0.8: `--help`

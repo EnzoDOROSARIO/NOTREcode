@@ -7,6 +7,7 @@ import { modelsPlugin, scriptedModels, type ScriptedTurn } from '@maocode/models
 import type { ModelRequest } from '@maocode/models/contracts'
 import { builtin, builtinPlugins, local, type RuntimeServices } from '@maocode/runtime'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
+import { human } from '@maocode/kernel-test/invocation'
 import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Path, Ref, Schema, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { tasksClaim, tasksContribute, tasksGet, tasksList, tasksPublish, tasksReceipts, tasksVerify, taskCollabPlugin } from '../src/index.ts'
@@ -61,7 +62,7 @@ const session = <A, E>(
     return yield* use({ workspace }).pipe(Effect.provide(runtime.pipe(Layer.provide(environment))))
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.provideService(CurrentInvocation, alice))
 
-const alice = { participant: { id: 'alice', kind: 'human' as const }, scope: {}, correlationId: 'test' }
+const alice = human('alice', { correlationId: 'test' })
 const agent = (id: string): Participant => ({ id: `agent:${id}`, kind: 'agent' })
 const as = (participant: Participant) => withInvocation({ participant, scope: {}, correlationId: `test-${participant.id}` })
 

@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { CallerGrant, withInvocation } from '@maocode/kernel'
+import { human } from '@maocode/kernel-test/invocation'
 import type { NotificationRecipient, RouteRequest } from '@maocode/runtime-contracts/notifications'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Effect, FileSystem, Stream } from 'effect'
@@ -87,7 +88,7 @@ describe('team notification audience', () => {
         const project = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-team-audience-' })
         yield* run(project, 'git', ['init'])
         yield* run(project, 'git', ['remote', 'add', 'origin', 'git@github.com:acme/app.git'])
-        const owner = withInvocation({ participant: { id: 'root', kind: 'human' }, scope: {}, correlationId: 'team-audience' })
+        const owner = withInvocation(human('root', { correlationId: 'team-audience' }))
         const created = yield* kernel.invoke(teamCreate, { project, name: 'Acme app' }).pipe(owner)
 
         const resolved = yield* kernel.invoke(teamNotificationAudience, request({ _tag: 'Team', team: created.roster.team })).pipe(owner)

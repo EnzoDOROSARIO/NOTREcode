@@ -1,7 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { compositionsPlugin, operationsConfigure } from '@maocode/compositions'
-import { contribute, defineOperation, definePlugin, type Invocation, makeKernel, withInvocation } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, makeKernel, withInvocation } from '@maocode/kernel'
+import { agent as agentCaller } from '@maocode/kernel-test/invocation'
 import { node } from '@maocode/storage-sqlite/node'
 import { agentStopCheck, ToolFeedback, type ToolFeedbackNote } from '@maocode/agent-loop/seams'
 import { Effect, FileSystem, Layer, Path, Ref, Schema } from 'effect'
@@ -28,7 +29,7 @@ const tools = definePlugin({
   ]),
 })
 
-const agent: Invocation = { participant: { id: 'coder', kind: 'agent' }, scope: { thread: 't-1' }, correlationId: 'call-1' }
+const agent = agentCaller('coder', { scope: { thread: 't-1' }, correlationId: 'call-1' })
 const asAgent = withInvocation(agent)
 
 /** Hook scripts use only shell builtins and absolute binaries: they run under /bin/sh exactly as Claude Code runs them. */

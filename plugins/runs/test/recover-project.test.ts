@@ -3,6 +3,7 @@ import { Kernel, type KernelShape, type Plugin, makeKernel, withInvocation } fro
 import { node } from '@maocode/storage-sqlite/node'
 import { threadsPlugin } from '@maocode/threads'
 import { threadsCreate } from '@maocode/threads/contracts'
+import { human } from '@maocode/kernel-test/invocation'
 import { Deferred, Effect, Fiber, FileSystem, Layer } from 'effect'
 import type { SqlClient } from 'effect/sql'
 import { crashPoints, linesPlugin, platform, scratch } from './fixtures.ts'
@@ -11,7 +12,7 @@ import { recoverRuns, runsGet, runsPlugin, runsStart } from '../src/index.ts'
 type Services = FileSystem.FileSystem | SqlClient.SqlClient
 
 /** The project a call acts on: what the daemon's token and the CLI's local invocation carry. */
-const inProject = (project: string) => withInvocation({ participant: { id: 'local', kind: 'human' }, scope: { project }, correlationId: `test:${project}` })
+const inProject = (project: string) => withInvocation(human('local', { scope: { project }, correlationId: `test:${project}` }))
 
 /** One runtime lifetime: its own kernel and SQLite connection on the shared journal, like a project runtime in the daemon. */
 const runtime = (options: { readonly db: string; readonly plugins?: ReadonlyArray<Plugin<Services>> }) =>

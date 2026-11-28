@@ -1,7 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { KeyIdentities, type KeyIdentity } from '@maocode/federation'
-import { type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { human } from '@maocode/kernel-test/invocation'
 import { makeMembersPlugin } from '@maocode/members'
 import { orgsCreate, threadsShare } from '@maocode/members/contracts'
 import { relayPlugin } from '@maocode/relay'
@@ -25,7 +26,7 @@ import { type PortalAttachEvent, portalsAttach, portalsClose, portalsLink, porta
  * real paired installation, a real HTTP app: the record framing, the pairing check, close and revoke all count here.
  */
 
-const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'corr-alice' }
+const alice = human('alice')
 
 const database = Layer.unwrap(
   Effect.gen(function* () {

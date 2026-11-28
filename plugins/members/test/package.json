@@ -6,8 +6,8 @@
   "type": "module",
   "devDependencies": {
     "@effect/platform-node": "catalog:",
-    "@maocode/kernel-test": "workspace:*",
     "@maocode/federation": "workspace:*",
+    "@maocode/kernel-test": "workspace:*",
     "@maocode/members": "workspace:*",
     "@maocode/runtime": "workspace:*"
   }

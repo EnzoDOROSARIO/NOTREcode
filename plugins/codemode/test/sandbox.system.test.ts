@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { ApprovalRequired, Kernel, withApproval, withInvocation } from '@maocode/kernel'
+import { agent as agentCaller } from '@maocode/kernel-test/invocation'
 import { Effect, Ref } from 'effect'
 import { codeRun, type CodeRunOutput } from '../src/index.ts'
 import { approvals, kernelLayer, type Ledger, makeLedger } from './harness.ts'
@@ -13,7 +14,7 @@ const run = (code: string, timeoutMs?: number) =>
 const withKernel = <A, E>(ledger: Ledger, effect: Effect.Effect<A, E, Kernel>, limits?: { readonly maxLogBytes?: number; readonly maxResultBytes?: number }) =>
   Effect.provide(effect, kernelLayer({ ledger, settings: limits === undefined ? {} : { limits } }))
 
-const agent = { participant: { id: 'agent:coder', kind: 'agent' as const }, scope: { thread: 'thread-1' }, correlationId: 'run-1' }
+const agent = agentCaller('agent:coder', { scope: { thread: 'thread-1' }, correlationId: 'run-1' })
 
 const valueOf = (output: CodeRunOutput) => {
   assert.isTrue(output.ok, `program failed: ${JSON.stringify(output.error)}`)

@@ -9,6 +9,7 @@
     "@maocode/agent-loop": "workspace:*",
     "@maocode/delegation": "workspace:*",
     "@maocode/kernel": "workspace:*",
+    "@maocode/kernel-test": "workspace:*",
     "@maocode/models": "workspace:*",
     "@maocode/runtime": "workspace:*"
   }

@@ -7,6 +7,7 @@ import type { ModelRequest } from '@maocode/models/contracts'
 import { builtin, builtinPlugins, local } from '@maocode/runtime'
 import { type Message, messagesWatch, threadsCreate } from '@maocode/threads/contracts'
 import { triggersFire, triggersGet } from '@maocode/triggers/contracts'
+import { agent, human } from '@maocode/kernel-test/invocation'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schema, type Scope, Stream } from 'effect'
 import { decide, prStewardCheck, prStewardList, prStewardMerge, prStewardPlugin, prStewardStatus, prStewardStop, prStewardWatch } from '../src/index.ts'
 import type { PrView } from '../src/gh.ts'
@@ -19,8 +20,8 @@ const echo = (request: ModelRequest) => {
   return { text: [`awake: ${last?.role === 'user' ? last.content : ''}`] }
 }
 
-const alice = { participant: { id: 'alice', kind: 'human' as const }, scope: {}, correlationId: 'test' }
-const agentCaller = { participant: { id: 'coder', kind: 'agent' as const }, scope: {}, correlationId: 'test' }
+const alice = human('alice', { correlationId: 'test' })
+const agentCaller = agent('coder', { correlationId: 'test' })
 
 const session = <A, E>(home: string, use: Effect.Effect<A, E, Kernel | Scope.Scope>) => {
   const extra = [

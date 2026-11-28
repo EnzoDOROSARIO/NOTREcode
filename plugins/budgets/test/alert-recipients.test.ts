@@ -1,15 +1,16 @@
 import { assert, describe, it } from '@effect/vitest'
 import { inboxList } from '@maocode/inbox/contracts'
 import { type Invocation, Kernel, withInvocation } from '@maocode/kernel'
+import { human } from '@maocode/kernel-test/invocation'
 import { type ModelRequest, modelsInvoke } from '@maocode/models/contracts'
 import { Effect, Stream } from 'effect'
 import type { Budget } from '../src/contracts.ts'
 import { session } from './harness.ts'
 
 /** A web-token participant: the person chats through the SDK, not through this installation's own CLI. */
-const me: Invocation = { participant: { id: 'me', kind: 'human' }, scope: {}, correlationId: 'me' }
+const me = human('me', { correlationId: 'me' })
 /** The installation's own participant: every `mao` process (and so `mao inbox`) runs as this identity. */
-const local: Invocation = { participant: { id: 'local', kind: 'human' }, scope: {}, correlationId: 'local' }
+const local = human('local', { correlationId: 'local' })
 
 const ask = (prompt: string, maxOutputTokens: number): ModelRequest => ({
   model: 'scripted/default',

@@ -30,6 +30,7 @@
     "effect": "catalog:"
   },
   "devDependencies": {
+    "@maocode/kernel-test": "workspace:*",
     "@maocode/threads": "workspace:*"
   }
 }

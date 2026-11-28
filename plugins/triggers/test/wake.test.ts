@@ -6,6 +6,7 @@ import { modelsPlugin, scriptedModels } from '@maocode/models'
 import type { ModelRequest } from '@maocode/models/contracts'
 import { builtin, builtinPlugins, local } from '@maocode/runtime'
 import { type Message, messagesWatch, threadsCreate } from '@maocode/threads/contracts'
+import { human } from '@maocode/kernel-test/invocation'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Queue, Schema, type Scope, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import { expandWake, type Fire, triggersList, triggersPlugin, triggersRun, wakeMe } from '../src/index.ts'
@@ -45,7 +46,7 @@ const session = <A, E>(home: string, use: Effect.Effect<A, E, Kernel | Scope.Sco
   return use.pipe(Effect.scoped, Effect.provide(runtime.pipe(Layer.provide(environment))), Effect.provideService(CurrentInvocation, alice))
 }
 
-const alice = { participant: { id: 'alice', kind: 'human' as const }, scope: {}, correlationId: 'test' }
+const alice = human('alice', { correlationId: 'test' })
 const textOf = (message: Message) => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n')
 
 describe('wake', () => {

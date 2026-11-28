@@ -1,13 +1,14 @@
 import { assert, describe, it } from '@effect/vitest'
 import { artifactsGet, artifactsPut } from '@maocode/artifacts/contracts'
 import { Kernel, withInvocation } from '@maocode/kernel'
+import { human } from '@maocode/kernel-test/invocation'
 import { Effect, Layer, Option } from 'effect'
 import { FetchHttpClient, HttpClient } from 'effect/http'
 import { Runtime, server } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
 
 const pngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
-const alice = { participant: { id: 'alice', kind: 'human' as const }, scope: {}, correlationId: 'corr-alice' }
+const alice = human('alice')
 
 const fetchUrl = (url: string) =>
   Effect.gen(function* () {

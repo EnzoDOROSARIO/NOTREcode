@@ -2,6 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { accountsAdd, accountsObserveRateLimits, aiAccountsPlugin } from '@maocode/ai-accounts'
 import { contribute, defineOperation, definePlugin, makeApprovalIssuer, makeKernel, withApproval, withInvocation } from '@maocode/kernel'
+import { agent } from '@maocode/kernel-test/invocation'
 import { envSecrets } from '@maocode/models'
 import { memoryUsageStore, usagePlugin } from '@maocode/observability'
 import { node } from '@maocode/storage-sqlite/node'
@@ -23,7 +24,7 @@ const echoPlugin = definePlugin({
   setup: Effect.succeed([contribute(echo).impl({ name: 'echo', run: input => Effect.succeed(input.text) })]),
 })
 
-const asAgent = withInvocation({ participant: { id: 'agent:builder', kind: 'agent' }, scope: { thread: 'th-1' }, correlationId: 'turn-1' })
+const asAgent = withInvocation(agent('agent:builder', { scope: { thread: 'th-1' }, correlationId: 'turn-1' }))
 
 const missingCli = {
   claude: { binary: '/nonexistent/claude' },

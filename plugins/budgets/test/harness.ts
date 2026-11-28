@@ -2,8 +2,9 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { agentLoopPlugin } from '@maocode/agent-loop'
 import { delegationPlugin } from '@maocode/delegation'
 import { contribute, definePlugin } from '@maocode/kernel'
+import { human } from '@maocode/kernel-test/invocation'
 import { notifyPublish } from '@maocode/runtime-contracts/notifications'
-import type { Invocation, Kernel } from '@maocode/kernel'
+import type { Kernel } from '@maocode/kernel'
 import { modelsPlugin, scriptedModels, type ScriptedStep } from '@maocode/models'
 import { builtin, builtinPlugins, local } from '@maocode/runtime'
 import { triggersPlugin } from '@maocode/triggers'
@@ -15,7 +16,7 @@ const NoConfig = Schema.Struct({})
 /** One micro-dollar per token in and out, so a spend reads as a token count. */
 const fakePrice = { inputPerMillion: 1_000_000, outputPerMillion: 1_000_000 }
 
-export const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'test' }
+export const alice = human('alice', { correlationId: 'test' })
 
 /** A receiver an installation could install instead of the center: it records each neutral event and accepts it. */
 const captureReceiver = (seen: Ref.Ref<ReadonlyArray<string>>) =>

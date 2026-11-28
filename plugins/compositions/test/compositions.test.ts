@@ -2,7 +2,8 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { uiContributions, uiModule } from '@maocode/docklayout/contracts'
 import { layoutPlugin } from '@maocode/docklayout/plugin'
-import { contribute, defineOperation, definePlugin, type Invocation, makeKernel, Verdict, withInvocation } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, makeKernel, Verdict, withInvocation } from '@maocode/kernel'
+import { agent as agentCaller } from '@maocode/kernel-test/invocation'
 import { node } from '@maocode/storage-sqlite/node'
 import { Effect, FileSystem, Layer, Path, Ref, Schema } from 'effect'
 import {
@@ -35,7 +36,7 @@ const greeter = definePlugin({
   ]),
 })
 
-const agent: Invocation = { participant: { id: 'reviewer', kind: 'agent' }, scope: {}, correlationId: 'agent-call' }
+const agent = agentCaller('reviewer', { correlationId: 'agent-call' })
 
 const setup = (options: { readonly project?: string | null; readonly trusted?: Ref.Ref<boolean> } = {}) =>
   Effect.gen(function* () {

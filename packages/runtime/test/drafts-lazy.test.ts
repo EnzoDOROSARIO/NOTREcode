@@ -1,14 +1,15 @@
 import { assert, describe, it } from '@effect/vitest'
 import { DraftDocuments, draftsList, draftsOpen } from '@maocode/drafts'
-import { type Invocation, Kernel, withInvocation } from '@maocode/kernel'
+import { Kernel, withInvocation } from '@maocode/kernel'
 import { Effect, Layer } from 'effect'
 import { local, type ProfileOptions, type Runtime, runtimeInfo } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
+import { human } from '@maocode/kernel-test/invocation'
 
 const session = <A, E>(options: { readonly home: string; readonly profile?: ProfileOptions; readonly use: Effect.Effect<A, E, Kernel | Runtime> }) =>
   options.use.pipe(Effect.provide(local(options.profile).pipe(Layer.provide(environment({ MAOCODE_HOME: options.home })))))
 
-const alice: Invocation = { participant: { id: 'local', kind: 'human' }, scope: {}, correlationId: 'corr-drafts-lazy' }
+const alice = human('local', { correlationId: 'corr-drafts-lazy' })
 
 /**
  * Yjs costs ~240 ms cold (measured in a vitest worker by the change that turned drafts on by default), so a boot that

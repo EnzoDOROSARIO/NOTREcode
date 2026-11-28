@@ -22,6 +22,7 @@
   },
   "devDependencies": {
     "@maocode/config": "workspace:*",
+    "@maocode/kernel-test": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/policies": "workspace:*",
     "@maocode/runtime": "workspace:*"

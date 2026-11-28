@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { human } from '@maocode/kernel-test/invocation'
 import { node } from '@maocode/storage-sqlite/node'
 import { Effect, FileSystem, Option, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -8,7 +9,7 @@ import { TestClock } from 'effect/testing'
 import { type WebAppPluginOptions, webAppPlugin, WebSessions, webLogin, webRedeem, webRevoke, webSessions } from '../src/index.ts'
 
 /** Alice is the person who mints a login link; the browser redeems it, so its session answers as her. */
-const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'corr-alice' }
+const alice = human('alice')
 const start = 1_000_000
 const invalidHintMarker = 'mao web login'
 const localOrigin = 'http://localhost:3000'

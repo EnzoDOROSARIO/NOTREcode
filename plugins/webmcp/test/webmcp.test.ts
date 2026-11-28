@@ -16,6 +16,7 @@ import type { ToolDescriptor } from '@maocode/mcp/contracts'
 import { toolsExposed } from '@maocode/mcp/contracts'
 import { ToolSurfaces } from '@maocode/mcp'
 import { configResolve } from '@maocode/runtime-contracts/config-resolve'
+import { human } from '@maocode/kernel-test/invocation'
 import { Effect, FileSystem, Fiber, Layer, Path, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
 import { type ModelContextTool, WebMcpBridge } from '../src/bridge.ts'
@@ -250,10 +251,7 @@ describe('current WebMCP authority', () => {
       }),
   })
   const withSession = (session: CallerSessionShape, effect: Effect.Effect<unknown, unknown>) =>
-    effect.pipe(
-      Effect.provideService(CallerSession, session),
-      Effect.provideService(CurrentInvocation, { participant: owner, scope: {}, correlationId: 'test' }),
-    )
+    effect.pipe(Effect.provideService(CallerSession, session), Effect.provideService(CurrentInvocation, human(owner.id, { correlationId: 'test' })))
 
   it.effect('rejects a narrower caller, indirect forbidden targets, synthetic approvals, and target substitution', () =>
     Effect.gen(function* () {
@@ -263,7 +261,7 @@ describe('current WebMCP authority', () => {
       const low = credential(() => authority({ grant: new Set([pageCallOp.id, pageToolsOp.id]) }))
       const opened = yield* kernel
         .invoke(webmcpTab, { _tag: 'Open', origin: 'http://127.0.0.1' })
-        .pipe(Effect.provideService(CallerSession, browser), Effect.provideService(CurrentInvocation, { participant: owner, scope: {}, correlationId: 'test' }))
+        .pipe(Effect.provideService(CallerSession, browser), Effect.provideService(CurrentInvocation, human(owner.id, { correlationId: 'test' })))
       if (opened._tag !== 'Opened') return yield* Effect.die('fixture failed to pair')
       const pairing = opened.pairing
       const refused = (session: CallerSessionShape, tool: string, input = {}, id = pairing) =>
@@ -305,10 +303,7 @@ describe('current WebMCP authority', () => {
       const tab = (input: typeof webmcpTab.input.Type) =>
         kernel
           .invoke(webmcpTab, input)
-          .pipe(
-            Effect.provideService(CallerSession, browser),
-            Effect.provideService(CurrentInvocation, { participant: owner, scope: {}, correlationId: 'test' }),
-          )
+          .pipe(Effect.provideService(CallerSession, browser), Effect.provideService(CurrentInvocation, human(owner.id, { correlationId: 'test' })))
       const opened = yield* tab({ _tag: 'Open', origin: 'http://127.0.0.1' })
       if (opened._tag !== 'Opened') return yield* Effect.die('fixture failed to pair')
       const pairing = opened.pairing

@@ -7,6 +7,7 @@ import { type ModelRequest, modelsInvoke } from '@maocode/models/contracts'
 import { builtin, builtinPlugins, local } from '@maocode/runtime'
 import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { triggersPlugin } from '@maocode/triggers'
+import { human } from '@maocode/kernel-test/invocation'
 import { Clock, ConfigProvider, Deferred, Effect, FileSystem, Fiber, Layer, Queue, Ref, Schema, Schedule, type Scope } from 'effect'
 import { agentDelegate } from '../src/index.ts'
 import { delegationPlugin, type DelegationOptions } from '../src/plugin.ts'
@@ -102,7 +103,7 @@ const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, Kernel 
   return use.pipe(Effect.scoped, Effect.provide(runtime.pipe(Layer.provide(environment))))
 }
 
-const alice = { participant: { id: 'alice', kind: 'human' as const }, scope: {}, correlationId: 'test' }
+const alice = human('alice', { correlationId: 'test' })
 
 const scratchHome = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem

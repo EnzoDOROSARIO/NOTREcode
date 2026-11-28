@@ -3,6 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { makeKernel, withInvocation } from '@maocode/kernel'
 import { node } from '@maocode/storage-sqlite/node'
 import type { Message } from '@maocode/threads/contracts'
+import { human } from '@maocode/kernel-test/invocation'
 import { Effect, FileSystem, Layer, Path, Result, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { makeParticipantsPlugin, participantsSet } from '../../../plugins/participants/src/index.ts'
@@ -80,7 +81,7 @@ const database = Layer.unwrap(
   }),
 ).pipe(Layer.provideMerge(NodeServices.layer))
 
-const alice = { participant: { id: 'alice', kind: 'human' as const }, scope: {}, correlationId: 'corr-alice' }
+const alice = human('alice')
 
 describe('author names from participants.resolve', () => {
   it.effect('reads the resolved names of a page off a kernel that loads the plugin', () =>

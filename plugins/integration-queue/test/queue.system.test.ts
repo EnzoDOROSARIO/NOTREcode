@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { contribute, definePlugin, type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { human } from '@maocode/kernel-test/invocation'
 import { projectChecksPlugin } from '@maocode/project-checks'
 import { type CheckDefinition, checksGet, checksRun } from '@maocode/project-checks/contracts'
 import { runsPlugin } from '@maocode/runs'
@@ -37,7 +38,7 @@ const gitEnvironment = {
   GIT_ALLOW_PROTOCOL: 'file',
 }
 
-const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'test' }
+const alice = human('alice', { correlationId: 'test' })
 const asThread = (thread: string): Invocation => ({ ...alice, scope: { thread } })
 
 /** The absolute path of an installed binary: a spawned command gets one, which keeps these tests fast on Nix. */

@@ -1,7 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { agentLoopPlugin } from '@maocode/agent-loop'
 import { claudeCodeRuntime, codexRuntime } from '@maocode/agent-runtimes'
-import { contribute, CurrentInvocation, definePlugin, type Invocation, Kernel, type KernelShape, type Plugin } from '@maocode/kernel'
+import { contribute, CurrentInvocation, definePlugin, Kernel, type KernelShape, type Plugin } from '@maocode/kernel'
+import { human } from '@maocode/kernel-test/invocation'
 import { modelsPlugin, scriptedModels, type ScriptedTurn } from '@maocode/models'
 import type { ModelRequest } from '@maocode/models/contracts'
 import { runsWatch } from '@maocode/runs'
@@ -13,7 +14,7 @@ import { handoffPlugin, type HandoffOptions } from '../src/index.ts'
 
 const NoConfig = Schema.Struct({})
 
-const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'test' }
+const alice = human('alice', { correlationId: 'test' })
 
 /** Which agent a model request is for: each scripted agent's system prompt names it. */
 export const agentOfRequest = (request: ModelRequest) => /You are agent ([a-z-]+)\./u.exec(request.system ?? '')?.[1] ?? 'summarizer'

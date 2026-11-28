@@ -4,6 +4,7 @@ import { node } from '@maocode/storage-sqlite/node'
 import { Clock, Deferred, Effect, Fiber, Layer, Option, Queue, Ref, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import { migrate } from '@maocode/storage-sqlite'
+import { human } from '@maocode/kernel-test/invocation'
 import { makeJournal, migrations } from '../src/journal.ts'
 import { RunLifecycle } from '../src/run-machine.ts'
 import {
@@ -27,7 +28,7 @@ import { approvalPlugin, clockAhead, fileLines, fixtureAppend, linesPlugin, plat
 const lines = (file: string, ...values: ReadonlyArray<string>) => ({ kind: 'fixture.lines', input: { path: file, lines: values }, runId: 'run-1' })
 
 /** The project a call acts on: what the CLI's local invocation and the daemon's token carry. */
-const inProject = (project: string) => withInvocation({ participant: { id: 'local', kind: 'human' }, scope: { project }, correlationId: `test:${project}` })
+const inProject = (project: string) => withInvocation(human('local', { scope: { project }, correlationId: `test:${project}` }))
 
 /** Holds the append of `line` open until released, so a signal lands while that activity is in flight. */
 const gate = (line: string) =>

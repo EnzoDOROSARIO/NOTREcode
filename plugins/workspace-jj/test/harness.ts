@@ -3,6 +3,7 @@ import { type Invocation, makeKernel } from '@maocode/kernel'
 import { temporaryDatabase } from '@maocode/kernel-test/database'
 import { threadsPlugin } from '@maocode/threads'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
+import { human } from '@maocode/kernel-test/invocation'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { workspaceJjPlugin } from '../src/index.ts'
 import { makeGit } from '../src/git.ts'
@@ -78,7 +79,7 @@ export const autoWorkspaceKernel = (projectRoot?: string) =>
     ])
   })
 
-export const asThread = (thread: string): Invocation => ({ participant: { id: 'alice', kind: 'human' }, scope: { thread }, correlationId: `corr-${thread}` })
+export const asThread = (thread: string): Invocation => human('alice', { scope: { thread }, correlationId: `corr-${thread}` })
 
 /** A project repository with a `main` bookmark and an empty working-copy change on top of it. */
 export const initRepo = Effect.gen(function* () {

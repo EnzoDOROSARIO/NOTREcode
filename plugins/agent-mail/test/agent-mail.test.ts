@@ -2,6 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentLoopPlugin, agentRun } from '@maocode/agent-loop'
 import { CurrentInvocation, Kernel, withInvocation } from '@maocode/kernel'
+import { agent, human } from '@maocode/kernel-test/invocation'
 import { modelsPlugin, scriptedModels, type ScriptedTurn } from '@maocode/models'
 import type { ModelRequest } from '@maocode/models/contracts'
 import { builtin, builtinPlugins, local } from '@maocode/runtime'
@@ -97,7 +98,7 @@ const session = <A, E>(
     return yield* use.pipe(Effect.provide(runtime.pipe(Layer.provide(environment))))
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.provideService(CurrentInvocation, alice))
 
-const alice = { participant: { id: 'alice', kind: 'human' as const }, scope: {}, correlationId: 'test' }
+const alice = human('alice', { correlationId: 'test' })
 
 const textOf = (message: Message) => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n')
 
@@ -170,9 +171,7 @@ describe('agent mail', () => {
           const summary = yield* agentSays(thread.id, 'beta answered:')
           assert.strictEqual(textOf(summary), 'beta answered: 4')
 
-          const inbox = yield* kernel
-            .invoke(agentsRead, {})
-            .pipe(Effect.provideService(CurrentInvocation, { participant: { id: 'agent:beta', kind: 'agent' }, scope: {}, correlationId: 'none' }))
+          const inbox = yield* kernel.invoke(agentsRead, {}).pipe(Effect.provideService(CurrentInvocation, agent('agent:beta', { correlationId: 'none' })))
           assert.deepStrictEqual(
             inbox.map(mail => mail.id),
             [asked.id],
@@ -267,7 +266,7 @@ describe('agent mail', () => {
 
           const toAlice = yield* kernel
             .invoke(agentsSend, { to: 'human:alice', body: 'FYI: deploy done.' })
-            .pipe(Effect.provideService(CurrentInvocation, { participant: { id: 'agent:beta', kind: 'agent' }, scope: {}, correlationId: 'none' }))
+            .pipe(Effect.provideService(CurrentInvocation, agent('agent:beta', { correlationId: 'none' })))
           assert.deepInclude(toAlice, { toKind: 'human', state: 'delivered' })
           const reading = yield* Effect.forkChild(reaches(toAlice.id, 'read'), { startImmediately: true })
           const items = yield* kernel.invoke(inboxList, {})

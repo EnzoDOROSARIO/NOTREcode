@@ -21,5 +21,8 @@
     "@maocode/runtime-contracts": "workspace:*",
     "@mcp-b/global": "6.2.0",
     "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@maocode/kernel-test": "workspace:*"
   }
 }

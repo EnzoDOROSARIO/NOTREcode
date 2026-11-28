@@ -2,6 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { agentLoopPlugin } from '@maocode/agent-loop'
 import { budgetsPlugin } from '@maocode/budgets'
 import { CurrentInvocation, type Invocation, Kernel, type KernelShape } from '@maocode/kernel'
+import { agent, human } from '@maocode/kernel-test/invocation'
 import { modelsPlugin, scriptedModels, type ScriptedTurn } from '@maocode/models'
 import type { ModelRequest } from '@maocode/models/contracts'
 import { runsWatch } from '@maocode/runs'
@@ -13,14 +14,10 @@ import { type Goal, goalsPlugin, type GoalsOptions, goalsWatch } from '../src/in
 
 const NoConfig = Schema.Struct({})
 
-const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'test' }
+const alice = human('alice', { correlationId: 'test' })
 
 /** An agent calling from inside a turn of `thread`, as the agent loop calls its tools. */
-export const agentIn = (thread: string): Invocation => ({
-  participant: { id: 'agent:default', kind: 'agent', onBehalfOf: alice.participant },
-  scope: { thread },
-  correlationId: 'agent-test',
-})
+export const agentIn = (thread: string): Invocation => agent('agent:default', { onBehalfOf: alice.participant, scope: { thread }, correlationId: 'agent-test' })
 
 /** The round a request answers, read from the newest `<goal_round>` prompt; 0 outside a round. */
 export const roundOf = (request: ModelRequest): number => {

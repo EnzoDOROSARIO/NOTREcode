@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { type Invocation, Kernel, withInvocation } from '@maocode/kernel'
+import { Kernel, withInvocation } from '@maocode/kernel'
+import { human } from '@maocode/kernel-test/invocation'
 import { type ModelRequest, modelsInvoke } from '@maocode/models/contracts'
 import { notifyPublish } from '@maocode/runtime-contracts/notifications'
 import { Effect, Ref, Stream } from 'effect'
@@ -8,7 +9,7 @@ import { budgetAlertKey, budgetsExceededKind, budgetsThresholdKind } from '../sr
 import { session } from './harness.ts'
 
 /** A token participant: the person chats through the SDK, not through this installation's own CLI. */
-const me: Invocation = { participant: { id: 'me', kind: 'human' }, scope: {}, correlationId: 'me' }
+const me = human('me', { correlationId: 'me' })
 
 const ask = (prompt: string, maxOutputTokens: number): ModelRequest => ({
   model: 'scripted/default',

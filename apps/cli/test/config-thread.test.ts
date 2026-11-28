@@ -7,15 +7,12 @@ import type { ModelRequest } from '@maocode/models/contracts'
 import { runsGet } from '@maocode/runs'
 import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { approvalsGetMode, fsWrite } from '@maocode/tools-core/contracts'
+import { agent } from '@maocode/kernel-test/invocation'
 import { ConfigProvider, Effect, Layer, Schema } from 'effect'
 import { cliRuntimeLayer } from '../src/profile.ts'
 import { scratch } from './harness.ts'
 
-const agentIn = (thread: string, project: string) => ({
-  participant: { id: 'agent:default', kind: 'agent' as const },
-  scope: { project, thread },
-  correlationId: `test:${thread}`,
-})
+const agentIn = (thread: string, project: string) => agent('agent:default', { scope: { project, thread }, correlationId: `test:${thread}` })
 
 const ModelOf = Schema.Struct({ model: Schema.String })
 

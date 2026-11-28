@@ -5,6 +5,7 @@ import type { ModelRequest } from '@maocode/models/contracts'
 import { goalsCreate } from '@maocode/goals/contracts'
 import { runsApprove } from '@maocode/runs'
 import { type Message, messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
+import { human as asHuman } from '@maocode/kernel-test/invocation'
 import { Deferred, Effect, type Scope } from 'effect'
 import { agentContext, agentMode, agentPlanApprove, agentRun } from '../src/index.ts'
 import { fixtureTools, scratch, session, settled } from './harness.ts'
@@ -32,8 +33,7 @@ const resultsOf = (messages: ReadonlyArray<Message>) =>
     message.parts.flatMap(part => (part._tag === 'ToolResult' ? [{ callId: part.callId, output: part.output, isError: part.isError }] : [])),
   )
 
-const human = (threadId: string) =>
-  withInvocation({ participant: { id: 'local', kind: 'human' }, scope: { thread: threadId }, correlationId: `note-${threadId}` })
+const human = (threadId: string) => withInvocation(asHuman('local', { scope: { thread: threadId }, correlationId: `note-${threadId}` }))
 
 describe.concurrent('agent modes, prompt prefix and context inspector', () => {
   live(

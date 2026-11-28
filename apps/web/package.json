@@ -77,6 +77,7 @@
     "@foldkit/devtools": "catalog:",
     "@foldkit/vite-plugin": "catalog:",
     "@maocode/host": "workspace:*",
+    "@maocode/kernel-test": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
     "@playwright/test": "catalog:",
     "happy-dom": "21.0.4",

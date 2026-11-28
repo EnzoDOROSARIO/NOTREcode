@@ -4,6 +4,7 @@ import { makeKernel, withInvocation } from '@maocode/kernel'
 import { Effect, Layer } from 'effect'
 import { TestClock } from 'effect/testing'
 import { memoryUsageStore, sqlUsageStore, UsageStore, usagePlugin, type UsageRecordInput, usageRecord, usageReport } from '../src/index.ts'
+import { agent } from '@maocode/kernel-test/invocation'
 
 const call = (overrides: Partial<UsageRecordInput>): UsageRecordInput => ({
   provider: 'scripted',
@@ -29,7 +30,7 @@ describe.each(stores)('usage on the %s store', (_, store) => {
       yield* TestClock.adjust('5 seconds')
       const entry = yield* kernel
         .invoke(usageRecord, call({ costMicros: 7 }))
-        .pipe(withInvocation({ participant: { id: 'agent:a', kind: 'agent' }, scope: { thread: 'th-1' }, correlationId: 'c' }))
+        .pipe(withInvocation(agent('agent:a', { scope: { thread: 'th-1' }, correlationId: 'c' })))
       assert.deepStrictEqual({ participant: entry.participant, thread: entry.thread, at: entry.at }, { participant: 'agent:a', thread: 'th-1', at: 5_000 })
       const explicit = yield* kernel.invoke(usageRecord, call({ costMicros: 1, participant: 'human:me' }))
       assert.deepStrictEqual({ participant: explicit.participant, hasThread: 'thread' in explicit }, { participant: 'human:me', hasThread: false })

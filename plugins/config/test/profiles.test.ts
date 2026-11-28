@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel, withInvocation } from '@maocode/kernel'
+import { agent as agentCaller } from '@maocode/kernel-test/invocation'
 import { builtinPlugins, configResolve, ConfigLayers, LiveConfig, local, runtimeInfo, UserProfileFile, UserProfiles } from '@maocode/runtime'
 import { ConfigProvider, Effect, Fiber, FileSystem, Layer, Option, Path, Schema, type Scope, Schedule, Stream } from 'effect'
 import { withConfigBuiltin } from '../src/builtin.ts'
@@ -385,9 +386,7 @@ describe('user profiles: operations', () => {
       )
 
       // An agent may not switch to a profile that changes the approval mode.
-      const agent = yield* Effect.flip(
-        fixture.profiles.use({ name: 'alex' }).pipe(withInvocation({ participant: { id: 'agent:default', kind: 'agent' }, scope: {}, correlationId: 'c' })),
-      )
+      const agent = yield* Effect.flip(fixture.profiles.use({ name: 'alex' }).pipe(withInvocation(agentCaller('agent:default', { correlationId: 'c' }))))
       assert.strictEqual(agent._tag, 'ConfigScopeRefused')
 
       const removed = yield* fixture.profiles.remove({ name: 'alex' })

@@ -4,7 +4,8 @@ import { createRegistry, slotItemKey } from '@maocode/docklayout'
 import { uiContributions } from '@maocode/docklayout/contracts'
 import { layoutPlugin } from '@maocode/docklayout/plugin'
 import { PluginUi } from '@maocode/docklayout/sources'
-import { type Invocation, makeKernel, withInvocation } from '@maocode/kernel'
+import { makeKernel, withInvocation } from '@maocode/kernel'
+import { human } from '@maocode/kernel-test/invocation'
 import { makeServerClientsPlugin, ServerConnections } from '@maocode/server-clients'
 import { node } from '@maocode/storage-sqlite/node'
 import { makeConnectionRegistry } from '@maocode/transport'
@@ -17,7 +18,7 @@ import { Duration, Effect, Layer, Option, Schedule, Schema } from 'effect'
  * without a browser.
  */
 
-const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'corr-alice' }
+const alice = human('alice')
 
 const database = Layer.mergeAll(node({ filename: ':memory:' }), NodeServices.layer)
 

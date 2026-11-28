@@ -22,6 +22,7 @@ import {
   spacesRemove,
   spacesScopeOf,
 } from '../src/index.ts'
+import { agent, human } from '@maocode/kernel-test/invocation'
 
 /** A fresh SQLite file per test, scoped to the test that created it. */
 export const database = temporaryDatabase('spaces.db')
@@ -29,9 +30,9 @@ export const database = temporaryDatabase('spaces.db')
 /** The plugins a page body needs: drafts owns the document, spaces owns the tree and the history. */
 export const plugins = (options: Parameters<typeof makeSpacesPlugin>[0] = {}) => [draftsPlugin, makeSpacesPlugin(options)]
 
-export const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'corr-alice' }
-export const bob: Invocation = { participant: { id: 'bob', kind: 'human' }, scope: {}, correlationId: 'corr-bob' }
-const coder: Invocation = { participant: { id: 'agent:coder', kind: 'agent' }, scope: {}, correlationId: 'corr-coder' }
+export const alice = human('alice')
+export const bob = human('bob')
+const coder = agent('agent:coder', { correlationId: 'corr-coder' })
 
 export const createSpace = (kernel: KernelShape, input: typeof spacesCreate.input.Type, as: Invocation = coder) =>
   kernel.invoke(spacesCreate, input).pipe(withInvocation(as))

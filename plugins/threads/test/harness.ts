@@ -1,5 +1,6 @@
 import { CurrentInvocation, type Invocation, type KernelShape, withInvocation } from '@maocode/kernel'
 import { temporaryDatabase, temporaryDatabaseFile } from '@maocode/kernel-test/database'
+import { human } from '@maocode/kernel-test/invocation'
 import { node } from '@maocode/storage-sqlite/node'
 import { Effect, Layer, Queue, Stream } from 'effect'
 import { type MessagePart, type MessagesEvent, messagesSend, messagesWatch, type ThreadsEvent, threadsCreate, threadsWatch } from '../src/contracts.ts'
@@ -13,8 +14,8 @@ export const twoConnections = Effect.gen(function* () {
   return [yield* Layer.build(node({ filename })), yield* Layer.build(node({ filename }))] as const
 })
 
-export const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'corr-alice' }
-export const bob: Invocation = { participant: { id: 'bob', kind: 'human' }, scope: {}, correlationId: 'corr-bob' }
+export const alice = human('alice')
+export const bob = human('bob')
 export const agent: Invocation = {
   participant: { id: 'claude', kind: 'agent', onBehalfOf: { id: 'alice', kind: 'human' } },
   scope: {},

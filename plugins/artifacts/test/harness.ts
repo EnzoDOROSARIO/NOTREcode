@@ -1,6 +1,7 @@
 import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { type Invocation, makeKernel, type Plugin } from '@maocode/kernel'
+import { makeKernel, type Plugin } from '@maocode/kernel'
+import { human } from '@maocode/kernel-test/invocation'
 import { modelsConfig, modelsPlugin, type ModelsSettings, envSecrets } from '@maocode/models'
 import { memoryUsageStore, usagePlugin } from '@maocode/observability'
 import { node } from '@maocode/storage-sqlite/node'
@@ -10,7 +11,7 @@ import { Base64 } from 'effect/encoding'
 import { FetchHttpClient, HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { artifactsPlugin, type ArtifactsPluginOptions } from '../src/index.ts'
 
-export const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'corr-alice' }
+export const alice = human('alice')
 
 /** A 1×1 transparent PNG. */
 export const pngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='

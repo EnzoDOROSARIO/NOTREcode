@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { definePlugin, type Invocation, Kernel, type KernelShape, withInvocation } from '@maocode/kernel'
 import { temporaryDatabase } from '@maocode/kernel-test/database'
+import { human } from '@maocode/kernel-test/invocation'
 import { runKind, runsStart } from '@maocode/runs'
 import { type Message, messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { fsRead, fsWrite } from '@maocode/tools-core/contracts'
@@ -14,11 +15,11 @@ const database = temporaryDatabase('checkpoints.db')
 /** Services for a test whose installation root is a real temp directory. */
 export const servicesAt = (root: string) => Layer.mergeAll(NodeServices.layer, database, Workspace.layer(root), ShellJobs.layer)
 
-export const asThread = (thread: string): Invocation => ({ participant: { id: 'alice', kind: 'human' }, scope: { thread }, correlationId: `corr-${thread}` })
+export const asThread = (thread: string): Invocation => human('alice', { scope: { thread }, correlationId: `corr-${thread}` })
 
 const text = (value: string) => ({ _tag: 'Text' as const, text: value })
 
-const installation: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'corr-installation' }
+const installation = human('alice', { correlationId: 'corr-installation' })
 
 export const createThread = (kernel: KernelShape, title: string, project?: string) =>
   kernel.invoke(threadsCreate, project === undefined ? { title } : { title, project }).pipe(withInvocation(installation))

@@ -2,6 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentsGet, agentTools } from '@maocode/agent-loop/contracts'
 import { contribute, definePlugin, Kernel, layer, withInvocation } from '@maocode/kernel'
+import { agent } from '@maocode/kernel-test/invocation'
 import { node } from '@maocode/storage-sqlite/node'
 import { Effect, Layer } from 'effect'
 import { codeApi } from '../src/index.ts'
@@ -32,7 +33,7 @@ const agentToolset = definePlugin({
   ]),
 })
 
-const asAgent = withInvocation({ participant: { id: 'agent:coder', kind: 'agent' }, scope: {}, correlationId: 'allowlist-test' })
+const asAgent = withInvocation(agent('agent:coder', { correlationId: 'allowlist-test' }))
 
 describe('code mode allowlist for an agent that defers tools', () => {
   it.effect('a program may call the deferred catalog, while code.api declares only the tools in the model call', () =>

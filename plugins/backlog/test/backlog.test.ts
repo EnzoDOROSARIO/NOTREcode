@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel, type Participant, withInvocation } from '@maocode/kernel'
+import { human } from '@maocode/kernel-test/invocation'
 import type { ScriptedStep } from '@maocode/models'
 import { toolsList } from '@maocode/mcp/contracts'
 import { reviewsAccept, reviewsGet, reviewsList, reviewsReject } from '@maocode/reviews/contracts'
@@ -392,7 +393,7 @@ describe('attempt workspace', () => {
           const item = yield* kernel.invoke(backlogCreate, { title: 'From the board', status: 'todo' })
           const started = yield* kernel
             .invoke(backlogStart, { id: item.id, wait: true })
-            .pipe(withInvocation({ participant: { id: 'local', kind: 'human' }, scope: { project }, correlationId: 'board' }))
+            .pipe(withInvocation(human('local', { scope: { project }, correlationId: 'board' })))
           const workspace = started.workspace
           if (workspace === null) return yield* Effect.die('backlog.start created no workspace from the caller’s project')
           yield* assertInWorkspace({ workspace, project, systems })
@@ -416,7 +417,7 @@ describe('attempt workspace', () => {
           const item = yield* kernel.invoke(backlogCreate, { title: 'Plain folder', status: 'todo' })
           const started = yield* kernel
             .invoke(backlogStart, { id: item.id, wait: true })
-            .pipe(withInvocation({ participant: { id: 'local', kind: 'human' }, scope: { project: dirs.workspace }, correlationId: 'board' }))
+            .pipe(withInvocation(human('local', { scope: { project: dirs.workspace }, correlationId: 'board' })))
           assert.isNull(started.workspace)
           const linked = (yield* kernel.invoke(backlogGet, { id: item.id })).activity.find(entry => entry.kind === 'linked')
           assert.include(linked?.text ?? '', 'no JJ workspace')

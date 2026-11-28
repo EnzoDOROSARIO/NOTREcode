@@ -11,6 +11,7 @@
     "@maocode/dsh-compat": "workspace:*",
     "@maocode/host": "workspace:*",
     "@maocode/kernel": "workspace:*",
+    "@maocode/kernel-test": "workspace:*",
     "@maocode/language-host": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/policies": "workspace:*",

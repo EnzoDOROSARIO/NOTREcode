@@ -9,6 +9,7 @@
     "@maocode/docklayout": "workspace:*",
     "@maocode/integration-queue": "workspace:*",
     "@maocode/kernel": "workspace:*",
+    "@maocode/kernel-test": "workspace:*",
     "@maocode/project-checks": "workspace:*",
     "@maocode/runs": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",

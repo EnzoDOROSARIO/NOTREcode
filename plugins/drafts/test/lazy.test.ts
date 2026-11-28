@@ -1,15 +1,16 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type Invocation, makeKernel, withInvocation } from '@maocode/kernel'
+import { makeKernel, withInvocation } from '@maocode/kernel'
 import { temporaryDatabase } from '@maocode/kernel-test/database'
 import { Effect, FileSystem, Path } from 'effect'
 import { draftsCreate, draftsList } from '../src/contracts.ts'
 import { DraftDocuments, draftsPlugin } from '../src/index.ts'
+import { human } from '@maocode/kernel-test/invocation'
 
 /** A fresh SQLite file per test, scoped to the test that created it. */
 const database = temporaryDatabase('drafts.db')
 
-const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'corr-alice' }
+const alice = human('alice')
 
 describe('the CRDT loads lazily', () => {
   it.effect('a drafts kernel evaluates no Yjs until an operation needs a document', () =>

@@ -9,6 +9,7 @@
     "@maocode/agent-loop": "workspace:*",
     "@maocode/agent-runtimes": "workspace:*",
     "@maocode/handoff": "workspace:*",
+    "@maocode/kernel-test": "workspace:*",
     "@maocode/runtime": "workspace:*",
     "@maocode/tools-core": "workspace:*"
   }

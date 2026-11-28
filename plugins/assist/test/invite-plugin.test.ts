@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, type Invocation, makeKernel, withInvocation } from '@maocode/kernel'
+import { contribute, definePlugin, makeKernel, withInvocation } from '@maocode/kernel'
+import { human } from '@maocode/kernel-test/invocation'
 import { toolsExposed } from '@maocode/mcp/contracts'
 import { node } from '@maocode/storage-sqlite/node'
 import { Effect, Layer, Queue } from 'effect'
@@ -24,8 +25,8 @@ const delivery = (invite: string): AssistDelivery => ({
   ],
 })
 
-const local: Invocation = { participant: { id: 'local', kind: 'human' }, scope: {}, correlationId: 'local' }
-const host: Invocation = { participant: { id: 'did:key:zHostDevice', kind: 'human' }, scope: {}, correlationId: 'host' }
+const local = human('local', { correlationId: 'local' })
+const host = human('did:key:zHostDevice', { correlationId: 'host' })
 
 /** The `tools.exposed` base the mcp plugin provides, so the exposure mark loads without it. */
 const exposureBase = definePlugin({

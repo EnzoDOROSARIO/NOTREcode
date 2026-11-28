@@ -3,6 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { instructionsPlugin, instructionsResolve } from '@maocode/instructions'
 import { type Invocation, makeKernel, withInvocation } from '@maocode/kernel'
 import { node } from '@maocode/storage-sqlite/node'
+import { agent } from '@maocode/kernel-test/invocation'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { kindOf, promptText } from '../src/library.ts'
@@ -12,7 +13,7 @@ import { referencesAttach, referencesDetach, referencesList, referencesPlugin, r
 const git = '/usr/bin/git'
 const hasGit = await Effect.runPromise(FileSystem.FileSystem.use(fs => fs.exists(git)).pipe(Effect.provide(NodeServices.layer)))
 
-const inThread = (thread: string): Invocation => ({ participant: { id: 'agent:coder', kind: 'agent' }, scope: { thread }, correlationId: thread })
+const inThread = (thread: string): Invocation => agent('agent:coder', { scope: { thread }, correlationId: thread })
 
 /** A temp root with a docs directory, a database file, a project (cwd for instructions) and a clones folder. */
 const fixture = Effect.gen(function* () {

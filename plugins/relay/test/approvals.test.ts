@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { definePlugin, makeKernel, type Invocation } from '@maocode/kernel'
+import { definePlugin, makeKernel } from '@maocode/kernel'
+import { human } from '@maocode/kernel-test/invocation'
 import { reviewsAccept, reviewsPlugin } from '@maocode/reviews'
 import { awaitApproval, runKind, runsApprove, runsGet, runsPlugin, runsReject, runsStart } from '@maocode/runs'
 import { node } from '@maocode/storage-sqlite/node'
@@ -125,7 +126,7 @@ describe('the paired-device guard', () => {
         Effect.gen(function* () {
           const { kernel } = yield* installation
           // The guard reads the caller: a paired device is a did:key, so explain the plan for one.
-          const device: Invocation = { participant: { id: 'did:key:z6MkplanScopeTest', kind: 'human' }, scope: {}, correlationId: 'plan-scope' }
+          const device = human('did:key:z6MkplanScopeTest', { correlationId: 'plan-scope' })
           const gated = (explanation: { readonly steps: ReadonlyArray<{ readonly contribution: string }> }) =>
             explanation.steps.some(step => step.contribution.endsWith(pairedDeviceGuard))
 

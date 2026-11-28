@@ -7,6 +7,7 @@ import { temporaryDatabase } from '@maocode/kernel-test/database'
 import { Clock, Effect, Layer, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
 import { hmacHex, macLayer, triggersCreate, triggersPlugin, triggersWebhook } from '../src/index.ts'
+import { human } from '@maocode/kernel-test/invocation'
 
 /** A fresh SQLite file per test, from a temp directory the scope removes. */
 const database = temporaryDatabase('maocode.sqlite')
@@ -42,8 +43,7 @@ const plugins = [
 ]
 
 /** A trigger definition acts as whoever created it. */
-const asAlice = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  Effect.provideService(effect, CurrentInvocation, { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'test:alice' })
+const asAlice = <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.provideService(effect, CurrentInvocation, human('alice', { correlationId: 'test:alice' }))
 
 const byId = <A extends { readonly id: string }>(entries: ReadonlyArray<A>, id: string) => entries.find(entry => entry.id === id)
 

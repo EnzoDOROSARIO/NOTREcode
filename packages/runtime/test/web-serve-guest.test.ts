@@ -1,6 +1,7 @@
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
-import { type Invocation, Kernel, OperationDenied, withInvocation } from '@maocode/kernel'
+import { Kernel, OperationDenied, withInvocation } from '@maocode/kernel'
+import { human } from '@maocode/kernel-test/invocation'
 import { threadsShare } from '@maocode/members/contracts'
 import { messagesList, messagesSend, threadsCreate, threadsGet } from '@maocode/threads/contracts'
 import { connect } from '@maocode/transport/client'
@@ -19,9 +20,9 @@ import { environment, platform, scratch } from './harness.ts'
 
 const aliceToken = 'alice-token-h4'
 const ownerToken = 'owner-token-h4'
-const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'corr-h4-alice' }
-const owner: Invocation = { participant: { id: 'owner', kind: 'human' }, scope: {}, correlationId: 'corr-h4-owner' }
-const root: Invocation = { participant: { id: 'root', kind: 'human' }, scope: {}, correlationId: 'corr-h4-root' }
+const alice = human('alice', { correlationId: 'corr-h4-alice' })
+const owner = human('owner', { correlationId: 'corr-h4-owner' })
+const root = human('root', { correlationId: 'corr-h4-root' })
 
 /** One invitation's guests, and the thread it shares: the members rule scopes the thread, the ceiling the operations. */
 const guestPrefix = 'guest:inv_h4'

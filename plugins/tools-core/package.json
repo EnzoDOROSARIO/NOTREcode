@@ -17,5 +17,8 @@
     "@maocode/inbox": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@maocode/kernel-test": "workspace:*"
   }
 }

@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { type Invocation, Kernel, withInvocation } from '@maocode/kernel'
+import { Kernel, withInvocation } from '@maocode/kernel'
+import { human } from '@maocode/kernel-test/invocation'
 import { shareLinksCreate, shareLinksRevoke } from '@maocode/share-links/contracts'
 import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { Effect, Layer, Option } from 'effect'
@@ -7,7 +8,7 @@ import { FetchHttpClient, HttpClient } from 'effect/http'
 import { Runtime, server } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
 
-const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'corr-alice' }
+const alice = human('alice')
 
 const fetchPage = (url: string) =>
   Effect.gen(function* () {

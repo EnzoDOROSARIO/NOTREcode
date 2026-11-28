@@ -1,8 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { budgetsPlugin, type BudgetsOptions } from '@maocode/budgets'
+import { human } from '@maocode/kernel-test/invocation'
 import { makeMembersPlugin, membersAdd, orgsCreate } from '@maocode/members'
-import { contribute, definePlugin, type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { contribute, definePlugin, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
 import { toolsExposed } from '@maocode/mcp/contracts'
 import { modelsPlugin, type ScriptedTurn, scriptedModels } from '@maocode/models'
 import { node } from '@maocode/storage-sqlite/node'
@@ -13,10 +14,10 @@ import type { Prompt } from 'effect/ai'
 import { SqlClient } from 'effect/sql'
 import { advisorAsk, advisorPlugin, type AdvisorOptions } from '../src/index.ts'
 
-const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'test' }
-const bob: Invocation = { participant: { id: 'bob', kind: 'human' }, scope: {}, correlationId: 'test-bob' }
-const carol: Invocation = { participant: { id: 'carol', kind: 'human' }, scope: {}, correlationId: 'test-carol' }
-const root: Invocation = { participant: { id: 'root', kind: 'human' }, scope: {}, correlationId: 'test-root' }
+const alice = human('alice', { correlationId: 'test' })
+const bob = human('bob', { correlationId: 'test-bob' })
+const carol = human('carol', { correlationId: 'test-carol' })
+const root = human('root', { correlationId: 'test-root' })
 
 const fakePrice = { inputPerMillion: 1_000_000, outputPerMillion: 1_000_000 }
 

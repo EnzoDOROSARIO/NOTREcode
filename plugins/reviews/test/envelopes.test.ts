@@ -2,6 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@maocode/agent-loop'
 import { contribute, definePlugin, Kernel, withApproval, withInvocation } from '@maocode/kernel'
+import { agent } from '@maocode/kernel-test/invocation'
 import { decisionsRecent } from '@maocode/observability'
 import { runsGet } from '@maocode/runs'
 import { Effect, Schema, type Scope } from 'effect'
@@ -14,8 +15,7 @@ const deadline = 10_000
 const live = <A, E>(name: string, body: () => Effect.Effect<A, E, Scope.Scope | NodeServices.NodeServices>) =>
   it.live(name, () => Effect.scoped(Effect.provide(body(), NodeServices.layer)), deadline)
 
-const asAgent = (threadId: string) =>
-  withInvocation({ participant: { id: 'agent:default', kind: 'agent' }, scope: { thread: threadId }, correlationId: 'self-approve' })
+const asAgent = (threadId: string) => withInvocation(agent('agent:default', { scope: { thread: threadId }, correlationId: 'self-approve' }))
 
 const toolResults = (threadId: string) =>
   Effect.gen(function* () {
@@ -175,11 +175,11 @@ describe('approval envelopes', () => {
                 // The run binding: another run on the same thread is outside even with an open envelope.
                 yield* kernel.invoke(envelopesCreate, { threadId, scope: { operations: ['fs.write'] }, runId: 'run-bound' })
                 const otherRun = yield* call('src/other-run.txt').pipe(
-                  withInvocation({ participant: { id: 'agent:default', kind: 'agent' }, scope: { thread: threadId }, correlationId: 'run-other' }),
+                  withInvocation(agent('agent:default', { scope: { thread: threadId }, correlationId: 'run-other' })),
                 )
                 assert.strictEqual(otherRun._tag, 'Outside', 'an envelope bound to one run admits no other run of the thread')
                 const sameRun = yield* call('src/same-run.txt').pipe(
-                  withInvocation({ participant: { id: 'agent:default', kind: 'agent' }, scope: { thread: threadId }, correlationId: 'run-bound' }),
+                  withInvocation(agent('agent:default', { scope: { thread: threadId }, correlationId: 'run-bound' })),
                 )
                 assert.strictEqual(sameRun._tag, 'Admitted')
 

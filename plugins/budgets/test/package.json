@@ -11,6 +11,7 @@
     "@maocode/budgets": "workspace:*",
     "@maocode/delegation": "workspace:*",
     "@maocode/inbox": "workspace:*",
+    "@maocode/kernel-test": "workspace:*",
     "@maocode/runtime": "workspace:*",
     "@maocode/triggers": "workspace:*"
   }

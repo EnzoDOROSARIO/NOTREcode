@@ -4,6 +4,7 @@ import { devicesList, devicesPair, devicesSelf, relayServe } from '@maocode/rela
 import { migrate } from '@maocode/storage-sqlite'
 import { node } from '@maocode/storage-sqlite/node'
 import { connect } from '@maocode/transport/client'
+import { human } from '@maocode/kernel-test/invocation'
 import { Clock, Deferred, Duration, Effect, Layer, Option, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { Socket } from 'effect/socket'
@@ -80,7 +81,7 @@ describe('a paired device lifetime', () => {
       const store = makeDeviceStore(yield* SqlClient.SqlClient)
       const pairing = yield* store.createPairing({ expose: ['@default'], ttlMs: 600_000, deviceTtlMs: 60_000, approve: false, confirm: false })
       yield* store.completePairing({ pairing: pairing.id, did: deviceDid, name: 'phone', sas: '0000-0000' })
-      const asDevice = withInvocation({ participant: { id: deviceDid, kind: 'human' }, scope: {}, correlationId: 'expiry-test' })
+      const asDevice = withInvocation(human(deviceDid, { correlationId: 'expiry-test' }))
 
       // The device reaches its own row while its lifetime runs.
       const self = yield* kernel.invoke(devicesSelf, {}).pipe(asDevice)

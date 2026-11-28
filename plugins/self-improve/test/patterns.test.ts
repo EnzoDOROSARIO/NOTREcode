@@ -6,6 +6,7 @@ import { improvePatterns, improveRecord, improveSignals, type PatternObservation
 import { patternKindOf } from '../src/patterns.ts'
 import { makeSelfImprovePlugin } from '../src/plugin.ts'
 import { database, inThread } from './harness.ts'
+import { agent } from '@maocode/kernel-test/invocation'
 
 const cases: ReadonlyArray<{ good: PatternObservation; nearMiss: PatternObservation }> = [
   {
@@ -92,9 +93,7 @@ it.effect('keeps redacted patterns after their friction events are pruned, and f
     // The ledger is evidence a person reads: an agent acting for one may, a bare automation may not.
     const allowed = yield* kernel.invoke(improvePatterns, {}).pipe(withInvocation(inThread('a')))
     assert.strictEqual(allowed.patterns.length, 2)
-    const denied = yield* Effect.flip(
-      kernel.invoke(improvePatterns, {}).pipe(withInvocation({ participant: { id: 'cron', kind: 'agent' }, scope: {}, correlationId: 'cron-1' })),
-    )
+    const denied = yield* Effect.flip(kernel.invoke(improvePatterns, {}).pipe(withInvocation(agent('cron', { correlationId: 'cron-1' }))))
     assert.strictEqual(denied._tag, 'ImproveRefused')
     assert.include(denied._tag === 'ImproveRefused' ? denied.hint : '', 'mao improve patterns')
   }).pipe(Effect.provide(database)),

@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel, withInvocation } from '@maocode/kernel'
+import { human } from '@maocode/kernel-test/invocation'
 import { runsRecord } from '@maocode/runs'
 import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { workspaceJjPlugin } from '@maocode/workspace-jj'
@@ -70,7 +71,7 @@ describe('run records in a real JJ thread workspace (RP2)', () => {
           Effect.gen(function* () {
             const kernel = yield* Kernel
             const thread = yield* kernel.invoke(threadsCreate, { title: 'notes' })
-            const asThread = withInvocation({ participant: { id: 'local', kind: 'human' }, scope: { thread: thread.id }, correlationId: 'rp2' })
+            const asThread = withInvocation(human('local', { scope: { thread: thread.id }, correlationId: 'rp2' }))
             const workspace = yield* kernel.invoke(workspacesCreate, { thread: thread.id, project }).pipe(asThread)
             const before = yield* currentRevision(workspace.path).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner))
             yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'write notes.txt' }] })
@@ -136,7 +137,7 @@ describe('run records in a multi-repo thread workspace', () => {
           Effect.gen(function* () {
             const kernel = yield* Kernel
             const thread = yield* kernel.invoke(threadsCreate, { title: 'two repos' })
-            const asThread = withInvocation({ participant: { id: 'local', kind: 'human' }, scope: { thread: thread.id }, correlationId: 'rp2-multi' })
+            const asThread = withInvocation(human('local', { scope: { thread: thread.id }, correlationId: 'rp2-multi' }))
             const workspace = yield* kernel.invoke(workspacesCreate, { thread: thread.id, project }).pipe(asThread)
             yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'write in both repositories' }] })
             const run = yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })

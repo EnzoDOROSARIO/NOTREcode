@@ -2,6 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { SqliteClient } from '@effect/sql-sqlite-node'
 import { assert, describe, it } from '@effect/vitest'
 import { contribute, DecisionLog, defineOperation, definePlugin, type KernelShape, makeKernel, Verdict, withInvocation } from '@maocode/kernel'
+import { human } from '@maocode/kernel-test/invocation'
 import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
 import { DecisionRing, decisionRing, decisionsRecent, makeDecisionsPlugin, sqlDecisionRing } from '../src/index.ts'
@@ -89,7 +90,7 @@ const guarded = definePlugin({
 const pings = (kernel: KernelShape, count: number) =>
   Effect.forEach(
     Array.from({ length: count }, (_, index) => index),
-    index => kernel.invoke(ping, {}).pipe(withInvocation({ participant: { id: 'local', kind: 'human' }, scope: {}, correlationId: `call-${index}` })),
+    index => kernel.invoke(ping, {}).pipe(withInvocation(human('local', { correlationId: `call-${index}` }))),
     { discard: true },
   )
 

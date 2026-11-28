@@ -3,12 +3,13 @@ import { assert, describe, it } from '@effect/vitest'
 import { contribute, definePlugin, Kernel, withInvocation } from '@maocode/kernel'
 import { runsBody } from '@maocode/runs/contracts'
 import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
+import { human } from '@maocode/kernel-test/invocation'
 import { Deferred, Effect, Ref, Schema } from 'effect'
 import { agentRun } from '../src/index.ts'
 import { scratch, session, settled } from './harness.ts'
 
 const model = 'scripted/default'
-const person = { participant: { id: 'local', kind: 'human' as const }, scope: {}, correlationId: 'join-test' }
+const person = human('local', { correlationId: 'join-test' })
 const ThreadInput = Schema.Struct({ input: Schema.Struct({ threadId: Schema.String }) })
 const decodeThread = Schema.decodeUnknownOption(ThreadInput)
 

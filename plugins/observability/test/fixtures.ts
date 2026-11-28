@@ -1,6 +1,7 @@
 import { contribute, defineOperation, definePlugin, invoke, withInvocation } from '@maocode/kernel'
 import { Effect, Schema, Stream } from 'effect'
 import { type FinishedSpan, exportingTracer, usageRecord } from '../src/index.ts'
+import { agent } from '@maocode/kernel-test/invocation'
 
 class ChatFailed extends Schema.TaggedError<ChatFailed>()('ChatFailed', { reason: Schema.String }) {}
 
@@ -49,11 +50,7 @@ export const chatPlugin = definePlugin({
   ]),
 })
 
-export const asBuilder = withInvocation({
-  participant: { id: 'agent:builder', kind: 'agent' },
-  scope: { project: 'maocode', thread: 'th-1' },
-  correlationId: 'turn-42',
-})
+export const asBuilder = withInvocation(agent('agent:builder', { scope: { project: 'maocode', thread: 'th-1' }, correlationId: 'turn-42' }))
 
 export const recordingTracer = () => {
   const spans: Array<FinishedSpan> = []

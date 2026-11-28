@@ -1,7 +1,8 @@
 import * as NodeHttpClient from '@effect/platform-node/NodeHttpClient'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { human } from '@maocode/kernel-test/invocation'
 import { node } from '@maocode/storage-sqlite/node'
 import { makeNodeHttpServer } from '@maocode/transport'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
@@ -9,7 +10,7 @@ import { HttpClient, HttpClientRequest, HttpServer } from 'effect/http'
 import { loadAssetsFrom, type WebAssets, webAccessRequests, webApproveAccess, webAppPlugin, webAppRoute, webLogin } from '../src/index.ts'
 
 /** Alice mints the login link the browser redeems. */
-const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'corr-alice' }
+const alice = human('alice')
 
 const indexHtml =
   '<!doctype html><html><head><meta charset="utf-8"><title>maocode</title></head><body><div id="root"></div><script type="module" src="/assets/index-abc123.js"></script></body></html>'

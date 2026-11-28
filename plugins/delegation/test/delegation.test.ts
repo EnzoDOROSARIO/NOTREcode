@@ -2,6 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentLoopPlugin, agentRun } from '@maocode/agent-loop'
 import { contribute, CurrentInvocation, defineOperation, definePlugin, delegationChain, Kernel, type Plugin } from '@maocode/kernel'
+import { agent, human } from '@maocode/kernel-test/invocation'
 import { modelsPlugin, scriptedModels, type ScriptedStep } from '@maocode/models'
 import type { ModelRequest } from '@maocode/models/contracts'
 import { builtin, builtinPlugins, local } from '@maocode/runtime'
@@ -88,7 +89,7 @@ const session = <A, E>(home: string, use: Effect.Effect<A, E, Kernel | Scope.Sco
   return use.pipe(Effect.scoped, Effect.provide(runtime.pipe(Layer.provide(environment))))
 }
 
-const alice = { participant: { id: 'alice', kind: 'human' as const }, scope: {}, correlationId: 'test' }
+const alice = human('alice', { correlationId: 'test' })
 
 const whoami = defineOperation({
   id: 'fixture.whoami',
@@ -201,13 +202,7 @@ describe('coordinator and subagents', () => {
             // Before the fix the task was authored by agent:worker itself, so the child had `NothingToRun`.
             const delegated = yield* kernel
               .invoke(agentDelegate, { threadId: thread.id, tasks: [{ task: 'Task: count apples', agent: 'worker', title: 'apples' }] })
-              .pipe(
-                Effect.provideService(CurrentInvocation, {
-                  participant: { id: 'agent:worker', kind: 'agent' },
-                  scope: { thread: thread.id },
-                  correlationId: 'none',
-                }),
-              )
+              .pipe(Effect.provideService(CurrentInvocation, agent('agent:worker', { scope: { thread: thread.id }, correlationId: 'none' })))
             const child = delegated.children[0]?.threadId ?? ''
             const task = (yield* kernel.invoke(messagesList, { thread: child, limit: 5 })).messages[0]
             assert.deepInclude(task?.author, { id: `delegation:${thread.id}`, kind: 'automation' })

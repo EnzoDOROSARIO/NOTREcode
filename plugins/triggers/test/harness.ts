@@ -5,6 +5,7 @@ import { awaitEvent, runKind, runsPlugin, WaitOutcome } from '@maocode/runs'
 import { layerEnvSecrets } from '@maocode/runtime'
 import { node } from '@maocode/storage-sqlite/node'
 import { threadsPlugin } from '@maocode/threads'
+import { human } from '@maocode/kernel-test/invocation'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Queue, Ref, Schema, Stream } from 'effect'
 import { type Fire, triggersPlugin, type TriggersOptions, triggersRun } from '../src/index.ts'
 
@@ -105,4 +106,4 @@ export const supervise = (kernel: KernelShape) =>
   })
 
 export const as = <A, E, R>(effect: Effect.Effect<A, E, R>, participant = 'alice') =>
-  Effect.provideService(effect, CurrentInvocation, { participant: { id: participant, kind: 'human' }, scope: {}, correlationId: `test:${participant}` })
+  Effect.provideService(effect, CurrentInvocation, human(participant, { correlationId: `test:${participant}` }))

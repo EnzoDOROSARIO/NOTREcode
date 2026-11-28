@@ -10,10 +10,11 @@ import { exposureOf } from '@maocode/runtime'
 import { node } from '@maocode/storage-sqlite/node'
 import { threadsPlugin } from '@maocode/threads'
 import { threadsCreate } from '@maocode/threads/contracts'
+import { human } from '@maocode/kernel-test/invocation'
 import { Deferred, Effect, FileSystem, Layer, Path, Stream } from 'effect'
 import { click, fill, openSession, openThreads, platform, seeAttached, seeText, type Viewport } from './dev-session.ts'
 
-const owner = { participant: { id: 'owner', kind: 'human' as const }, scope: {}, correlationId: 'web-relay' }
+const owner = human('owner', { correlationId: 'web-relay' })
 
 const phone: Viewport = { name: 'phone', width: 390, height: 844 }
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }

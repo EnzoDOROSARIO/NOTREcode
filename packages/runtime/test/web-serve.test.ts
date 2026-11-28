@@ -2,6 +2,7 @@ import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, beforeAll, describe, it } from '@effect/vitest'
 import { type Invocation, Kernel, withInvocation } from '@maocode/kernel'
 import { activityList } from '@maocode/activity/contracts'
+import { human } from '@maocode/kernel-test/invocation'
 import { threadsCreate, threadsList } from '@maocode/threads/contracts'
 import { connect } from '@maocode/transport/client'
 import { webLogin, webRedeem, webRevoke, webSessions } from '@maocode/web-app/contracts'
@@ -13,7 +14,7 @@ import { environment, platform, scratch } from './harness.ts'
 
 const token = 'alice-token-4d2a'
 const ownerToken = 'owner-token-8c17'
-const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'corr-web-serve' }
+const alice = human('alice', { correlationId: 'corr-web-serve' })
 const aliceConfig = { server: { port: 0, tokens: [{ token: 'secret:ALICE', participant: { id: 'alice', kind: 'human' } }] } }
 
 const serverLayer = (home: string) =>
@@ -48,7 +49,7 @@ const codeOf = (link: string): string => {
   return link.slice(at + marker.length)
 }
 
-const ownerInvocation: Invocation = { participant: { id: 'owner', kind: 'human' }, scope: {}, correlationId: 'corr-owner-ui' }
+const ownerInvocation = human('owner', { correlationId: 'corr-owner-ui' })
 
 /** The one-time code a browser would send back, minted by the served installation itself. */
 const mintLogin = (options: { readonly origin?: string | undefined; readonly invocation?: Invocation | undefined } = {}) =>

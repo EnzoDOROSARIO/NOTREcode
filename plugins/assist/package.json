@@ -17,6 +17,7 @@
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
+    "@maocode/kernel-test": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
     "@maocode/tools-core": "workspace:*"
   }

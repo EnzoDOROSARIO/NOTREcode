@@ -1,7 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentPlanPlugin, operations as agentPlanOperations } from '@maocode/agent-plan'
-import { contribute, defineOperation, definePlugin, type Invocation, makeKernel, withInvocation } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, makeKernel, withInvocation } from '@maocode/kernel'
+import { agent as agentCaller } from '@maocode/kernel-test/invocation'
 import { operations as policiesOperations, policiesCheck, policiesPlugin } from '@maocode/policies'
 import { operations as referencesOperations, referencesPlugin } from '@maocode/references'
 import { node } from '@maocode/storage-sqlite/node'
@@ -79,7 +80,7 @@ describe('native DSH ports beside their dsh-compat imports', () => {
         assert.isDefined(compatList)
         if (compatList === undefined) return
         assert.deepStrictEqual(yield* kernel.invoke(compatList, {}), { via: 'compat' }, 'a person still reaches the import')
-        const agent: Invocation = { participant: { id: 'agent:coder', kind: 'agent' }, scope: { thread: 't1' }, correlationId: 't1' }
+        const agent = agentCaller('agent:coder', { scope: { thread: 't1' }, correlationId: 't1' })
         const denied = yield* Effect.flip(kernel.invoke(compatList, {}).pipe(withInvocation(agent)))
         assert.strictEqual(denied._tag, 'OperationDenied')
         assert.deepInclude(yield* kernel.invoke(policiesCheck, { tool: 'dsh-policies_policiesList' }), { denied: true, rule: 'no imported policy tools' })

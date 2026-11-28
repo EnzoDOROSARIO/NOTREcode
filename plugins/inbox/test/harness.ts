@@ -1,5 +1,6 @@
 import { CurrentInvocation, definePlugin, type Invocation, type KernelShape, withInvocation } from '@maocode/kernel'
 import { temporaryDatabase } from '@maocode/kernel-test/database'
+import { agent, human } from '@maocode/kernel-test/invocation'
 import { awaitApproval, runKind, runsApprove, runsStart } from '@maocode/runs'
 import { type MessagePart, messagesSend, type MessagesEvent, messagesWatch, type ParticipantRef, threadsCreate } from '@maocode/threads/contracts'
 import { Effect, Queue, Schema, Stream } from 'effect'
@@ -8,9 +9,9 @@ import { type AttentionKind, type InboxEvent, inboxCounts, inboxList, inboxWatch
 /** A fresh SQLite file per test. */
 export const database = temporaryDatabase('inbox.db')
 
-export const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'corr-alice' }
-export const bob: Invocation = { participant: { id: 'bob', kind: 'human' }, scope: {}, correlationId: 'corr-bob' }
-export const claude: Invocation = { participant: { id: 'claude', kind: 'agent' }, scope: {}, correlationId: 'corr-claude' }
+export const alice = human('alice')
+export const bob = human('bob')
+export const claude = agent('claude')
 
 export const aliceRef: ParticipantRef = { id: 'alice', kind: 'human', installation: null }
 export const bobRef: ParticipantRef = { id: 'bob', kind: 'human', installation: null }
