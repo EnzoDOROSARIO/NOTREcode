@@ -25,6 +25,7 @@ export const contributedLoaders = new Map<string, () => Promise<CliCommand>>([
   ['inbox', () => import('@maocode/inbox/cli/inbox').then(module => module.list)],
   ['inbox read', () => import('@maocode/inbox/cli/inbox').then(module => module.read)],
   ['memory note', () => import('@maocode/memory/cli/memory').then(module => module.note)],
+  ['join', () => import('@maocode/pairing/cli/join').then(module => module.joinCommand)],
   ['pair', () => import('@maocode/relay/cli/relay').then(module => module.pair)],
   ['devices list', () => import('@maocode/relay/cli/relay').then(module => module.listDevices)],
   ['devices confirm', () => import('@maocode/relay/cli/relay').then(module => module.confirmDeviceCommand)],

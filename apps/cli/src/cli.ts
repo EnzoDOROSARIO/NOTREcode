@@ -1110,36 +1110,6 @@ const processes = (generated: Generated) =>
     ]),
   )
 
-const joinCommand = () =>
-  Command.make(
-    'join',
-    {
-      value: Argument.String('code|link').pipe(
-        Argument.withDescription(
-          'The `mao-door-1:` code the other machine printed (`mao get-help --method code`), or the whole pairing link `mao pair` printed.',
-        ),
-      ),
-      name: Flag.String('name').pipe(
-        Flag.withDefault('helper'),
-        Flag.withDescription('What the other machine shows next to your code, so its owner knows who is asking. Default helper.'),
-      ),
-      method: Flag.Literals('method', ['link', 'code']).pipe(
-        Flag.optional,
-        Flag.withDescription('Which pairing method to use. Omitted: read from the value (a `mao-door-1:` code is `code`, anything else `link`).'),
-      ),
-    },
-    config =>
-      run(
-        () => import('./commands/join.ts'),
-        module =>
-          module.join({
-            value: config.value,
-            name: config.name,
-            method: Option.getOrUndefined(config.method),
-          }),
-      ),
-  ).pipe(described('join'))
-
 const getHelpCommand = () =>
   Command.make(
     'get-help',
@@ -2068,7 +2038,6 @@ const builders = [
   ['federation', (generated: Generated) => federation(generated)],
   ['share', (generated: Generated) => generatedCommands.attach(generated, share)],
   ['accept', (generated: Generated) => generatedCommands.attach(generated, accept)],
-  ['join', () => joinCommand()],
   ['assist', () => assistCommand()],
   ['get-help', () => getHelpCommand()],
   ['identity', (generated: Generated) => generatedCommands.attach(generated, identity)],

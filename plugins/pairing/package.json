@@ -6,11 +6,34 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./contracts": "./src/contracts.ts"
+    "./contracts": "./src/contracts.ts",
+    "./cli/join": "./src/cli/join.ts"
   },
   "dependencies": {
+    "@maocode/cli-plugin": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "effect": "catalog:"
+  },
+  "maocode": {
+    "id": "pairing",
+    "cli": [
+      {
+        "path": [
+          "join"
+        ],
+        "summary": "Join a pairing someone started elsewhere: pass the `mao-door-1:` code `mao get-help --method code` printed (the owner decides) or a `mao pair` link, and compare the code with their screen.",
+        "module": "./cli/join",
+        "export": "joinCommand",
+        "operations": [
+          "pairing.accept"
+        ],
+        "capabilities": [],
+        "json": "PairingAccepted {installation, deviceId, sas, path, credentials}",
+        "remote": {
+          "localOnly": "joining makes this installation a device of another one, from this machine’s own key: it cannot be pointed at another server"
+        }
+      }
+    ]
   }
 }

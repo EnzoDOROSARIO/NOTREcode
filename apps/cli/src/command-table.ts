@@ -814,16 +814,6 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     remote: { via: 'remote' },
   },
   {
-    path: 'join',
-    summary:
-      'Join a pairing someone started elsewhere: pass the `mao-door-1:` code `mao get-help --method code` printed (the owner decides) or a `mao pair` link, and compare the code with their screen.',
-    target: ops('pairing.accept'),
-    json: 'PairingAccepted {installation, deviceId, sas, path, credentials}',
-    remote: {
-      localOnly: 'joining makes this installation a device of another one, from this machine’s own key: it cannot be pointed at another server',
-    },
-  },
-  {
     path: 'get-help',
     summary:
       'Start a help session on this machine: a scoped, expiring helper device pairs through this installation’s relay, you compare its match code, and every call it makes is logged (reads run, changes wait for your y / a / n). --scope read|files|shell (default files; shell only when asked for), --method link|code, --minutes, --trust-session. --join takes the line a helper printed with `mao assist` (nothing is printed to share; the helper’s request is the scope, narrowed only by --scope).',
