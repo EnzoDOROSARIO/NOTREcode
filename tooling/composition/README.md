@@ -52,6 +52,12 @@ A distribution is not a new format. It is two things, and the file keeps them se
 `packages/runtime/src/builtins.ts` declares the built-in entries and reads that profile: the record's order is the boot
 order, and a manifest whose ids disagree with the declared entries throws at load instead of dropping a built-in silently.
 
+`packages/runtime/src/plugin-loaders.gen.ts` is the other half, and it is generated too (`node
+tooling/composition/loaders.ts`, registered in `tooling/regen`): one row per plugin package the core loads, so a built-in
+entry names the package it needs — `loadPlugin('@maocode/threads')` — instead of writing the specifier itself. The
+manifest decides what may appear, `regen --check` keeps the table current, and `test/boundary.test.ts` fails on a source
+that writes a package root by hand.
+
 The profile is also the defaults every boot starts from (`UserProfiles.overlay`): the distribution's settings first, the
 installation over them, the selected user profile over both, then the project. An entry that sets no field states only
 "shipped, default unchanged", so naming the built-in set this way adds no installation setting. `profiles.list` reports

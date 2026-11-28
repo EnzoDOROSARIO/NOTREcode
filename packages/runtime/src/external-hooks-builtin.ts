@@ -4,6 +4,7 @@ import { Effect } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { RuntimeConfig } from './config.ts'
 import { PluginControl } from './plugin-control.ts'
+import { loadPlugin } from './plugin-loaders.gen.ts'
 
 /**
  * External hooks (`hooks.*`): Claude Code / Codex `hooks.json` handlers as typed contributions (PreToolUse → admit and
@@ -19,7 +20,7 @@ export const externalHooksBuiltin = (): BuiltinPlugin =>
     config: ExternalHooksSettings,
     manifest: { name: 'External hooks', capabilities: { operations: ['hooks.*'], permissions: ['fs', 'process'] } },
     load: async settings => {
-      const { externalHooksPlugin, operations } = await import('@maocode/external-hooks')
+      const { externalHooksPlugin, operations } = await loadPlugin('@maocode/external-hooks')
       // One plugin object for the process: its run history and rewrite cache outlive generation refreshes.
       let plugin: ReturnType<typeof externalHooksPlugin> | undefined
       return [

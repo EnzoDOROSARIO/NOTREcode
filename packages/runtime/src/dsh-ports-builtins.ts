@@ -7,6 +7,7 @@ import { Effect, Path } from 'effect'
 import type { BuiltinPlugin } from './builtins.ts'
 import { builtin } from './builtin.ts'
 import { PluginControl } from './plugin-control.ts'
+import { loadPlugin } from './plugin-loaders.gen.ts'
 
 /**
  * DSH plugins ported natively (plans/22-dsh-ports.md): each replaces importing its `@dshfiles/*` package through
@@ -22,7 +23,7 @@ const dshPortBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
     enabledByDefault: false,
     config: PoliciesOptions,
     manifest: { name: 'Policies', capabilities: { operations: ['policies.*'] } },
-    load: async config => [(await import('@maocode/policies')).policiesPlugin(config)],
+    load: async config => [(await loadPlugin('@maocode/policies')).policiesPlugin(config)],
   }),
   builtin({
     id: 'references',
@@ -31,7 +32,7 @@ const dshPortBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
     config: ReferencesOptions,
     manifest: { name: 'References', capabilities: { operations: ['references.*'], permissions: ['fs', 'process'] } },
     load: async config => {
-      const { referencesPlugin, operations } = await import('@maocode/references')
+      const { referencesPlugin, operations } = await loadPlugin('@maocode/references')
       return [
         definePlugin({
           id: 'references',
@@ -52,7 +53,7 @@ const dshPortBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
     enabledByDefault: true,
     config: AgentPlanOptions,
     manifest: { name: 'Agent plan', capabilities: { operations: ['todos.*'] } },
-    load: async config => [(await import('@maocode/agent-plan')).agentPlanPlugin(config)],
+    load: async config => [(await loadPlugin('@maocode/agent-plan')).agentPlanPlugin(config)],
   }),
   builtin({
     id: 'project-checks',
@@ -60,7 +61,7 @@ const dshPortBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
     enabledByDefault: false,
     config: ProjectChecksOptions,
     manifest: { name: 'Project checks', capabilities: { operations: ['checks.*'], permissions: ['process'] } },
-    load: async config => [(await import('@maocode/project-checks')).projectChecksPlugin(config)],
+    load: async config => [(await loadPlugin('@maocode/project-checks')).projectChecksPlugin(config)],
   }),
 ]
 

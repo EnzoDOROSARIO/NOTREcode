@@ -6,6 +6,7 @@ import { nodeDns } from './lazy-dns.ts'
 import { RuntimeConfig } from './config.ts'
 import { PluginControl } from './plugin-control.ts'
 import { Secrets } from './secrets.ts'
+import { loadPlugin } from './plugin-loaders.gen.ts'
 
 /**
  * Content-addressed artifacts and message attachments (`artifacts.*`). On by default: attaching an image or a file is
@@ -22,7 +23,7 @@ export const artifactsBuiltin = (): BuiltinPlugin =>
     config: ArtifactsConfig,
     manifest: { name: 'Artifacts', requires: { plugins: ['threads'] }, capabilities: { operations: ['artifacts.*'], permissions: ['fs', 'net'] } },
     load: async config => {
-      const { artifactsPlugin } = await import('@maocode/artifacts')
+      const { artifactsPlugin } = await loadPlugin('@maocode/artifacts')
       return [
         definePlugin({
           id: 'artifacts',

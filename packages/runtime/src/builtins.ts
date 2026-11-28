@@ -119,6 +119,7 @@ export interface BuiltinPlugin {
 
 export { builtin } from './builtin.ts'
 import { builtin } from './builtin.ts'
+import { loadPlugin } from './plugin-loaders.gen.ts'
 
 const NoConfig = Schema.Struct({})
 
@@ -361,7 +362,7 @@ const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
     config: ThreadsConfig,
     threadSettings: ['autoArchive'],
     // Imported lazily: presence's XState machine stays out of the CLI's shared chunk.
-    load: async config => [(await import('@maocode/threads')).makeThreadsPlugin(threadsOptions(config))],
+    load: async config => [(await loadPlugin('@maocode/threads')).makeThreadsPlugin(threadsOptions(config))],
   }),
   builtin({
     id: 'runs',
@@ -369,7 +370,7 @@ const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
     enabledByDefault: true,
     config: RunsConfig,
     // Imported lazily: the run engine and its XState machine stay out of the CLI's shared chunk.
-    load: async config => [(await import('@maocode/runs')).runsPlugin(runsOptionsOf(config))],
+    load: async config => [(await loadPlugin('@maocode/runs')).runsPlugin(runsOptionsOf(config))],
   }),
   // After threads and runs: the inbox observes runs.* and messages.send, so both must be in the same generation.
   builtin({
@@ -379,7 +380,7 @@ const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
     config: InboxConfig,
     manifest: { requires: { plugins: ['threads', 'runs'] }, capabilities: { operations: ['inbox.*', 'notifications.*', 'push.*'] } },
     load: async config => {
-      const inbox = await import('@maocode/inbox')
+      const inbox = await loadPlugin('@maocode/inbox')
       const web = await import('@maocode/web-app/notification')
       const budgets = await import('@maocode/budgets/notification')
       const harness = await import('@maocode/ai-accounts/notification')
@@ -478,7 +479,7 @@ const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
       },
     },
     load: async config => [
-      (await import('@maocode/notification-routing')).notificationRoutingPlugin({ ...config, resolveAudience: resolveNotificationAudience }),
+      (await loadPlugin('@maocode/notification-routing')).notificationRoutingPlugin({ ...config, resolveAudience: resolveNotificationAudience }),
     ],
   }),
   // Imported lazily; its MCP client and server modules load only when a server is configured or `mao mcp` runs.
@@ -507,7 +508,7 @@ const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
     config: NoConfig,
     // Imported lazily: a boot never evaluates the observability store's module.
     load: async () => {
-      const { usagePlugin } = await import('@maocode/observability')
+      const { usagePlugin } = await loadPlugin('@maocode/observability')
       return [usagePlugin]
     },
   }),
@@ -517,7 +518,7 @@ const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
     enabledByDefault: true,
     config: DecisionsConfig,
     load: async config => {
-      const { makeDecisionsPlugin } = await import('@maocode/observability')
+      const { makeDecisionsPlugin } = await loadPlugin('@maocode/observability')
       return [makeDecisionsPlugin(config.allowed === undefined ? {} : { allowed: { sampleRate: config.allowed.sampleRate ?? 1 } })]
     },
   }),
@@ -535,7 +536,7 @@ const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
     manifest: { requires: { plugins: ['usage'] } },
     // Imported lazily: a boot with budgets off never evaluates the plugin.
     load: async config => {
-      const { budgetsPlugin } = await import('@maocode/budgets')
+      const { budgetsPlugin } = await loadPlugin('@maocode/budgets')
       // The owner is the runtime's participant, known only at setup: keep the plugin's own identity and defer its setup.
       const plugin = budgetsPlugin(config)
       return [
@@ -613,7 +614,7 @@ const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
     enabledByDefault: true,
     config: PresenceOptions,
     manifest: { name: 'Presence', capabilities: { operations: ['presence.watch', 'presence.list', 'presence.leave', 'presence.changed'] } },
-    load: async config => [(await import('@maocode/presence')).makePresencePlugin(config)],
+    load: async config => [(await loadPlugin('@maocode/presence')).makePresencePlugin(config)],
   }),
   // On by default: setup does no I/O and scans nothing; `$USER` is read once and the tables appear with the first
   // profile read (plugins/participants/README.md).
@@ -637,7 +638,7 @@ const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
         ],
       },
     },
-    load: async config => [(await import('@maocode/participants')).makeParticipantsPlugin(config)],
+    load: async config => [(await loadPlugin('@maocode/participants')).makeParticipantsPlugin(config)],
   }),
   // On by default: setup does no I/O and starts no fiber in a process that serves nothing; a serving process keeps one
   // registry, one row per session and a bounded queue drained by one fiber (plugins/server-clients/README.md).
@@ -647,7 +648,7 @@ const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
     enabledByDefault: true,
     config: ServerClientsOptions,
     manifest: { name: 'Server clients', capabilities: { operations: ['server.clients', 'server.activity', 'server.history'] } },
-    load: async config => [(await import('@maocode/server-clients')).makeServerClientsPlugin(config)],
+    load: async config => [(await loadPlugin('@maocode/server-clients')).makeServerClientsPlugin(config)],
   }),
   layoutBuiltin(),
   // After the layout: the web UI's WebMCP tools (the page half loads only in a browser that has WebMCP).

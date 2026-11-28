@@ -3,6 +3,7 @@ import { Effect, Redacted, Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { RuntimeConfig, SecretRef } from './config.ts'
 import { Secrets } from './secrets.ts'
+import { loadPlugin } from './plugin-loaders.gen.ts'
 
 const Millis = (maximum: number) => Schema.Int.check(Schema.isBetween({ minimum: 0, maximum }))
 
@@ -140,7 +141,7 @@ export const healthBuiltin = (): BuiltinPlugin =>
     manifest: { capabilities: { operations: ['health.*'] } },
     // Imported lazily: a boot never evaluates the health plugin's module.
     load: async config => {
-      const { healthPlugin } = await import('@maocode/observability')
+      const { healthPlugin } = await loadPlugin('@maocode/observability')
       const declared = healthPlugin()
       return [
         definePlugin({

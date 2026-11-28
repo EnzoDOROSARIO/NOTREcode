@@ -1,5 +1,6 @@
 import { AgentPresetsOptions } from '@maocode/agent-presets/settings'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
+import { loadPlugin } from './plugin-loaders.gen.ts'
 
 /**
  * Agent presets: named roles (prompt, model, tool policy, stricter approvals) chosen per thread or as the default. On by
@@ -17,5 +18,5 @@ export const agentPresetsBuiltin = (): BuiltinPlugin =>
     config: AgentPresetsOptions,
     threadSettings: ['preset'],
     manifest: { name: 'Agent presets', capabilities: { operations: ['agentPresets.*'] } },
-    load: async config => [(await import('@maocode/agent-presets')).agentPresetsPlugin(config)],
+    load: async config => [(await loadPlugin('@maocode/agent-presets')).agentPresetsPlugin(config)],
   })

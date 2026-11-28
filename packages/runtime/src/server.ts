@@ -21,6 +21,7 @@ import { shareLinksRoute } from './share-links-mount.ts'
 import { TriggersRuntime } from './triggers-builtin.ts'
 import { webhookRoute } from './webhook-mount.ts'
 import type { WebAppMountShape } from './web-mount.ts'
+import { loadPlugin } from './plugin-loaders.gen.ts'
 
 /** A peer-facing HTTP app (federation) mounted beside the transport on the same server. */
 export type MountedApp = Effect.Effect<HttpServerResponse.HttpServerResponse, unknown, HttpServerRequest.HttpServerRequest | Scope.Scope>
@@ -241,7 +242,7 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
     Effect.gen(function* () {
       const existing = mcpApps.get(path)
       if (existing !== undefined) return { prefix: path, app: existing } satisfies MountedRoute
-      const mcp = yield* Effect.promise(() => import('@maocode/mcp'))
+      const mcp = yield* Effect.promise(() => loadPlugin('@maocode/mcp'))
       const built = yield* mcp.makeHttpApp({ kernel: options.kernel, onBehalfOf: participant, path }).pipe(Effect.provide(authenticate))
       mcpApps.set(path, built)
       return { prefix: path, app: built } satisfies MountedRoute

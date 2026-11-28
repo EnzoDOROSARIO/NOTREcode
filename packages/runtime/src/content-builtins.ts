@@ -3,6 +3,7 @@ import { Effect, Path, Schema } from 'effect'
 import type { BuiltinPlugin } from './builtins.ts'
 import { builtin } from './builtin.ts'
 import { PluginControl } from './plugin-control.ts'
+import { loadPlugin } from './plugin-loaders.gen.ts'
 
 const SkillsConfig = Schema.Struct({
   /** Project folders holding `<name>/SKILL.md`, relative to the project; earlier ones win. Default `.agents/skills`, `.claude/skills`. */
@@ -34,7 +35,7 @@ const contentBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
     config: SkillsConfig,
     manifest: { name: 'Skills', capabilities: { operations: ['skills.*'], permissions: ['fs'] } },
     load: async config => {
-      const { skillsPlugin } = await import('@maocode/skills')
+      const { skillsPlugin } = await loadPlugin('@maocode/skills')
       return [
         definePlugin({
           id: 'skills',
@@ -62,7 +63,7 @@ const contentBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
     enabledByDefault: false,
     config: PromptStashConfig,
     manifest: { name: 'Prompt library', capabilities: { operations: ['prompts.*'] } },
-    load: async config => [(await import('@maocode/prompt-stash')).promptStashPlugin(config)],
+    load: async config => [(await loadPlugin('@maocode/prompt-stash')).promptStashPlugin(config)],
   }),
 ]
 

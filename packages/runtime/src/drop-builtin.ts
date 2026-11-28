@@ -4,6 +4,7 @@ import { exposeTools } from '@maocode/mcp/contracts'
 import { Effect } from 'effect'
 import { builtin } from './builtin.ts'
 import type { BuiltinPlugin } from './builtins.ts'
+import { loadPlugin } from './plugin-loaders.gen.ts'
 
 export const dropBuiltin = (): BuiltinPlugin =>
   builtin({
@@ -30,7 +31,7 @@ export const dropBuiltin = (): BuiltinPlugin =>
         dropSend,
         dropTargets,
         dropWatch,
-      } = await import('@maocode/drop')
+      } = await loadPlugin('@maocode/drop')
       const plugin = makeDropPlugin(config)
       const exposure = whenLoaded(
         exposeTools({

@@ -1,5 +1,6 @@
 import { Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
+import { loadPlugin } from './plugin-loaders.gen.ts'
 
 const AgentMailConfig = Schema.Struct({
   /** Hops one conversation between agents may take before a message is refused as a loop. Default 6. */
@@ -54,7 +55,7 @@ export const collabBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
     enabledByDefault: true,
     config: AgentMailConfig,
     manifest: { requires: { plugins: ['threads', 'runs'] }, capabilities: { operations: ['agents.send', 'agents.read', 'agents.mail', 'agents.mail.watch'] } },
-    load: async config => [(await import('@maocode/agent-mail')).agentMailPlugin(config)],
+    load: async config => [(await loadPlugin('@maocode/agent-mail')).agentMailPlugin(config)],
   }),
   builtin({
     id: 'thread-notify',
@@ -62,7 +63,7 @@ export const collabBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
     enabledByDefault: true,
     config: ThreadNotifyConfig,
     manifest: { requires: { plugins: ['threads', 'runs', 'agent-loop'] }, capabilities: { operations: ['threads.unsubscribe'] } },
-    load: async config => [(await import('@maocode/thread-notify')).threadNotifyPlugin(config)],
+    load: async config => [(await loadPlugin('@maocode/thread-notify')).threadNotifyPlugin(config)],
   }),
   builtin({
     id: 'task-collab',
@@ -71,6 +72,6 @@ export const collabBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
     enabledByDefault: false,
     config: TaskCollabConfig,
     manifest: { name: 'Tasks', requires: { plugins: ['threads', 'runs', 'backlog'] }, capabilities: { operations: ['tasks.*'] } },
-    load: async config => [(await import('@maocode/task-collab')).taskCollabPlugin(config)],
+    load: async config => [(await loadPlugin('@maocode/task-collab')).taskCollabPlugin(config)],
   }),
 ]

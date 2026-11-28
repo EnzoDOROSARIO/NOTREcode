@@ -2,6 +2,7 @@ import { definePlugin } from '@maocode/kernel'
 import { Effect, Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { PluginControl } from './plugin-control.ts'
+import { loadPlugin } from './plugin-loaders.gen.ts'
 
 const DshCompatConfig = Schema.Struct({
   /** Where `@dshfiles/<name>` packages live, for `dsh.profile`. Default `~/dev/dshfiles/plugins/@dshfiles`. */
@@ -26,7 +27,7 @@ export const dshCompatBuiltin = (): BuiltinPlugin =>
     },
     // Imported lazily: a boot never evaluates the YAML parser or the runner glue unless the entry is enabled.
     load: async config => {
-      const { dshCompatPlugin, operations } = await import('@maocode/dsh-compat')
+      const { dshCompatPlugin, operations } = await loadPlugin('@maocode/dsh-compat')
       return [
         definePlugin({
           id: 'dsh-compat',

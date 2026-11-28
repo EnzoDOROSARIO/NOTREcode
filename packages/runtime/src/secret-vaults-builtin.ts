@@ -1,5 +1,6 @@
 import { SecretVaultsOptions } from '@maocode/secret-vaults/settings'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
+import { loadPlugin } from './plugin-loaders.gen.ts'
 
 /**
  * Read `secret:ALIAS` from the vault CLIs this machine has: the user's `secret` CLI, 1Password (`op`), Bitwarden
@@ -22,5 +23,5 @@ export const secretVaultsBuiltin = (): BuiltinPlugin =>
       requires: { plugins: ['secret-stores'] },
       capabilities: { permissions: ['fs', 'process', 'secrets'] },
     },
-    load: async config => [(await import('@maocode/secret-vaults')).secretVaultsPlugin({ vaults: config })],
+    load: async config => [(await loadPlugin('@maocode/secret-vaults')).secretVaultsPlugin({ vaults: config })],
   })

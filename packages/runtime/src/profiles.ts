@@ -47,6 +47,7 @@ import { makeProjectTrust, type TrustChange, type TrustInfo, type TrustReport, T
 import { approvalIssuers, contributionArrangers, coreScopeModel } from './vocabulary.ts'
 import { applyStagedRestore } from './backup-staged.ts'
 import { loadComputePlugins } from './compute-hosted.ts'
+import { loadPlugin } from './plugin-loaders.gen.ts'
 
 /**
  * A detached observer that failed shows in `health.list` instead of only in a log. A failure while observing
@@ -156,7 +157,7 @@ const loadHostedExtras = Effect.fn('runtime hosted extras')(function* (options: 
   const expose: Array<string> = []
 
   if (options.profile === 'server' && options.config.fleet.enabled) {
-    const fleet: FleetModule = yield* Effect.promise(() => import('@maocode/fleet'))
+    const fleet: FleetModule = yield* Effect.promise(() => loadPlugin('@maocode/fleet'))
     const settings = options.config.fleet
     plugins.push(fleet.hostedFleetPlugin({ listen: settings.listen, leaseTtlMs: settings.leaseTtlMs, heartbeatMs: settings.heartbeatMs }))
     ids.push('fleet')
@@ -171,7 +172,7 @@ const loadHostedExtras = Effect.fn('runtime hosted extras')(function* (options: 
   }
 
   if (options.config.federation.enabled) {
-    const federation: FederationModule = yield* Effect.promise(() => import('@maocode/federation'))
+    const federation: FederationModule = yield* Effect.promise(() => loadPlugin('@maocode/federation'))
     const node: FederationNodeModule = yield* Effect.promise(() => import('@maocode/federation/node'))
     const relay: RelayPeerModule = yield* Effect.promise(() => import('@maocode/relay/peer'))
     plugins.push(hostedFederation(federation, node, federationUrl(options.config), options.config.federation, relay))

@@ -1,5 +1,6 @@
 import { DiscoverySettings } from '@maocode/discovery/settings'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
+import { loadPlugin } from './plugin-loaders.gen.ts'
 
 /**
  * Public discovery over federation (`discovery.*`). Off by default: nothing is published until the installation lists the
@@ -17,5 +18,5 @@ export const discoveryBuiltin = (): BuiltinPlugin =>
       name: 'Discovery',
       capabilities: { operations: ['discovery.*'] },
     },
-    load: async config => [(await import('@maocode/discovery')).makeDiscoveryPlugin(config)],
+    load: async config => [(await loadPlugin('@maocode/discovery')).makeDiscoveryPlugin(config)],
   })

@@ -3,6 +3,7 @@ import { definePlugin } from '@maocode/kernel'
 import { Effect, Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { Secrets } from './secrets.ts'
+import { loadPlugin } from './plugin-loaders.gen.ts'
 
 const DecideConfig = Schema.Struct({
   /** The model the default judge uses; the cheapest available model when unset. */
@@ -34,7 +35,7 @@ export const decideBuiltin = (): BuiltinPlugin =>
       capabilities: { operations: ['decide.*'], permissions: ['net', 'secrets'], access: { net: true, secrets: ['DSH_JEV_MEMORY'] } },
     },
     load: async config => {
-      const { decidePlugin } = await import('@maocode/decide')
+      const { decidePlugin } = await loadPlugin('@maocode/decide')
       const declared = decidePlugin(config)
       return [
         definePlugin({

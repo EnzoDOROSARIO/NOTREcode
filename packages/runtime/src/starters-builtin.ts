@@ -3,6 +3,7 @@ import { exposeTools } from '@maocode/mcp/contracts'
 import { Effect, Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { PluginControl } from './plugin-control.ts'
+import { loadPlugin } from './plugin-loaders.gen.ts'
 
 /** What `plugins.builtin.starters.config` holds: nothing yet, and a Schema so the entry is configurable like any other. */
 const StartersConfig = Schema.Struct({})
@@ -21,7 +22,7 @@ export const startersBuiltin = (): BuiltinPlugin =>
     config: StartersConfig,
     manifest: { capabilities: { operations: ['starters.list'], permissions: ['fs'] } },
     load: async () => {
-      const [starters, exposures] = await Promise.all([import('@maocode/starters'), import('@maocode/starters/exposures')])
+      const [starters, exposures] = await Promise.all([loadPlugin('@maocode/starters'), import('@maocode/starters/exposures')])
       const plugin = starters.startersPlugin()
       return [
         definePlugin({

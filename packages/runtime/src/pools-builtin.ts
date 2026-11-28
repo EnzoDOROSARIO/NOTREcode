@@ -1,5 +1,6 @@
 import { Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
+import { loadPlugin } from './plugin-loaders.gen.ts'
 
 const PoolsConfig = Schema.Struct({
   /** Units per model token and per compute slot-second, so a token and a CPU-second sit in one ledger. Default 1 and 1000. */
@@ -35,5 +36,5 @@ export const poolsBuiltin = (): BuiltinPlugin =>
     enabledByDefault: false,
     config: PoolsConfig,
     manifest: { name: 'Pools', capabilities: { operations: ['pools.*'] } },
-    load: async config => [(await import('@maocode/pools')).poolsPlugin(config)],
+    load: async config => [(await loadPlugin('@maocode/pools')).poolsPlugin(config)],
   })

@@ -3,6 +3,7 @@ import { exposeTools } from '@maocode/mcp/contracts'
 import { Effect, Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { PluginControl } from './plugin-control.ts'
+import { loadPlugin } from './plugin-loaders.gen.ts'
 
 /** The kinds the settings registry shows. */
 const Kind = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]*$/))
@@ -100,7 +101,7 @@ export const activityBuiltin = (): BuiltinPlugin =>
     manifest: { capabilities: { operations: ['activity.list', 'activity.scan'], permissions: ['fs'] } },
     // Imported with the config Schema only; the plugin module loads when the entry is enabled.
     load: async config => {
-      const [activity, exposures] = await Promise.all([import('@maocode/activity'), import('@maocode/activity/exposures')])
+      const [activity, exposures] = await Promise.all([loadPlugin('@maocode/activity'), import('@maocode/activity/exposures')])
       const tools = exposeTools({ name: 'activity', entries: exposures.activityExposureEntries })
       const plugin = activity.activityPlugin(config)
       const plugins = scanPlugins(activity)

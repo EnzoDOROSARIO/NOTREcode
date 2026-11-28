@@ -3,6 +3,7 @@ import { TeamOptions } from '@maocode/team/settings'
 import { Effect, Layer } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { RuntimeConfig } from './config.ts'
+import { loadPlugin } from './plugin-loaders.gen.ts'
 
 /**
  * Team space (`team.*`): a signed roster of installations working on the same repository, the commit trailer that links
@@ -29,7 +30,7 @@ export const teamBuiltin = (): BuiltinPlugin =>
     },
     // Imported only when the entry is enabled, so a boot that leaves it off never evaluates the plugin.
     load: async () => {
-      const [{ teamPlugin }, node] = await Promise.all([import('@maocode/team'), import('@maocode/federation/node')])
+      const [{ teamPlugin }, node] = await Promise.all([loadPlugin('@maocode/team'), import('@maocode/federation/node')])
       return [
         definePlugin({
           id: teamPlugin.id,

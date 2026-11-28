@@ -2,6 +2,7 @@ import { definePlugin } from '@maocode/kernel'
 import { Effect, Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { RuntimeConfig } from './config.ts'
+import { loadPlugin } from './plugin-loaders.gen.ts'
 
 const OsNotificationsConfig = Schema.Struct({
   /** The notification kinds that pop up. Default: `web.access-request`, a browser waiting for the owner to approve it. */
@@ -31,7 +32,7 @@ export const osNotificationsBuiltin = (): BuiltinPlugin =>
     config: OsNotificationsConfig,
     manifest: { name: 'OS notifications', requires: { plugins: ['inbox'] }, capabilities: { permissions: ['process'] } },
     load: async config => {
-      const os = await import('@maocode/notification-os')
+      const os = await loadPlugin('@maocode/notification-os')
       return [
         definePlugin({
           id: 'notification-os',

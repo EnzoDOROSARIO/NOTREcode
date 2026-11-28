@@ -1,5 +1,6 @@
 import { SelfImproveOptions } from '@maocode/self-improve/settings'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
+import { loadPlugin } from './plugin-loaders.gen.ts'
 
 /**
  * Self-improve (`improve.*`): collectors record friction (failed and slow calls, rejected approvals, retried runs,
@@ -18,5 +19,5 @@ export const selfImproveBuiltin = (): BuiltinPlugin =>
       name: 'Self-improve',
       capabilities: { operations: ['improve.*'] },
     },
-    load: async config => [(await import('@maocode/self-improve')).makeSelfImprovePlugin(config)],
+    load: async config => [(await loadPlugin('@maocode/self-improve')).makeSelfImprovePlugin(config)],
   })

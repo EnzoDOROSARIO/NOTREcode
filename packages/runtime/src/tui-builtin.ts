@@ -1,5 +1,6 @@
 import { TuiMcpOptions } from '@maocode/tui-mcp/contracts'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
+import { loadPlugin } from './plugin-loaders.gen.ts'
 
 /**
  * The terminal channel (`tui.pair`): a running `mao tui` pairs itself on its own authenticated connection and shows the
@@ -17,5 +18,5 @@ export const tuiBuiltin = (): BuiltinPlugin =>
       name: 'Terminal channel',
       capabilities: { operations: ['tui.*'] },
     },
-    load: async config => [(await import('@maocode/tui-mcp')).makeTuiMcpPlugin(config)],
+    load: async config => [(await loadPlugin('@maocode/tui-mcp')).makeTuiMcpPlugin(config)],
   })

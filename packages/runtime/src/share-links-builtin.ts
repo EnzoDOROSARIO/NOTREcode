@@ -3,6 +3,7 @@ import { definePlugin } from '@maocode/kernel'
 import { Effect } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { RuntimeConfig } from './config.ts'
+import { loadPlugin } from './plugin-loaders.gen.ts'
 
 /**
  * Read-only public links to a thread (`shareLinks.*`). Off by default: publishing a thread outside the installation is
@@ -23,7 +24,7 @@ export const shareLinksBuiltin = (): BuiltinPlugin =>
     },
     // Imported only when the entry is enabled, so a boot that leaves it off never evaluates the plugin.
     load: async config => {
-      const { shareLinksPlugin } = await import('@maocode/share-links')
+      const { shareLinksPlugin } = await loadPlugin('@maocode/share-links')
       // The owner is the runtime's participant, known only at setup: keep the plugin's own identity and defer its setup.
       const plugin = shareLinksPlugin(config)
       return [

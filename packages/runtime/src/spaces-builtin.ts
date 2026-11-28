@@ -1,5 +1,6 @@
 import { SpacesOptions } from '@maocode/spaces/settings'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
+import { loadPlugin } from './plugin-loaders.gen.ts'
 
 /**
  * Spaces (`spaces.*`): a titled tree of Markdown pages scoped to a thread, a project or the team, which people and agents
@@ -23,7 +24,7 @@ export const spacesBuiltin = (): BuiltinPlugin =>
     },
     // Imported lazily: a boot with spaces off never evaluates the plugin, and enabling it never evaluates Yjs at boot.
     load: async config => {
-      const { makeSpacesPlugin } = await import('@maocode/spaces')
+      const { makeSpacesPlugin } = await loadPlugin('@maocode/spaces')
       return [makeSpacesPlugin(config)]
     },
   })

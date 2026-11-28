@@ -1,5 +1,6 @@
 import { Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
+import { loadPlugin } from './plugin-loaders.gen.ts'
 
 const HandoffConfig = Schema.Struct({
   /** Byte budget of a handoff brief. Default 16000. */
@@ -23,5 +24,5 @@ export const handoffBuiltin = (): BuiltinPlugin =>
     enabledByDefault: true,
     config: HandoffConfig,
     manifest: { requires: { plugins: ['threads'] }, capabilities: { operations: ['threads.handoff', 'handoff.*'] } },
-    load: async config => [(await import('@maocode/handoff')).handoffPlugin(config)],
+    load: async config => [(await loadPlugin('@maocode/handoff')).handoffPlugin(config)],
   })

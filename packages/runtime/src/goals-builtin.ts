@@ -1,5 +1,6 @@
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { Schema } from 'effect'
+import { loadPlugin } from './plugin-loaders.gen.ts'
 
 const GoalsConfig = Schema.Struct({
   /** Rounds a goal gets when `goals.create` names none. Default 20. */
@@ -32,5 +33,5 @@ export const goalsBuiltin = (): BuiltinPlugin =>
     enabledByDefault: true,
     config: GoalsConfig,
     manifest: { requires: { plugins: ['threads', 'runs', 'triggers'] }, capabilities: { operations: ['goals.*'] } },
-    load: async config => [(await import('@maocode/goals')).goalsPlugin(config)],
+    load: async config => [(await loadPlugin('@maocode/goals')).goalsPlugin(config)],
   })

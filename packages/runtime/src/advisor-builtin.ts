@@ -1,5 +1,6 @@
 import { Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
+import { loadPlugin } from './plugin-loaders.gen.ts'
 
 const AdvisorConfig = Schema.Struct({
   /** The model `advisor.ask` calls when its input names none. */
@@ -26,5 +27,5 @@ export const advisorBuiltin = (): BuiltinPlugin =>
     enabledByDefault: false,
     config: AdvisorConfig,
     manifest: { requires: { plugins: ['threads'] }, capabilities: { operations: ['advisor.*'] } },
-    load: async config => [(await import('@maocode/advisor')).advisorPlugin(config)],
+    load: async config => [(await loadPlugin('@maocode/advisor')).advisorPlugin(config)],
   })

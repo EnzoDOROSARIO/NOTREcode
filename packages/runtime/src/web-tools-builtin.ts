@@ -4,6 +4,7 @@ import { Effect } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { nodeDns } from './lazy-dns.ts'
 import { Secrets } from './secrets.ts'
+import { loadPlugin } from './plugin-loaders.gen.ts'
 
 /**
  * Web search and fetch (`web.fetch`, `web.search`, `web.providers`). On by default: nothing touches the network until a
@@ -23,7 +24,7 @@ export const webToolsBuiltin = (): BuiltinPlugin =>
     },
     // Imported lazily: a boot evaluates neither the HTML parser nor the providers until the entry is enabled.
     load: async config => {
-      const { webToolsPlugin } = await import('@maocode/web-tools')
+      const { webToolsPlugin } = await loadPlugin('@maocode/web-tools')
       const declared = webToolsPlugin({ config })
       return [
         definePlugin({

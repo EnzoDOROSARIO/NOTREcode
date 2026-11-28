@@ -2,6 +2,7 @@ import { ReviewMode } from '@maocode/reviews/contracts'
 import { ReviewsSettings } from '@maocode/reviews/settings'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { resolveSetting } from './config-resolve.ts'
+import { loadPlugin } from './plugin-loaders.gen.ts'
 
 /**
  * Review gates and approval envelopes (`reviews.*`, `envelopes.*`). On by default because both cost nothing until used:
@@ -20,7 +21,7 @@ export const reviewsBuiltin = (): BuiltinPlugin =>
       capabilities: { operations: ['reviews.*', 'envelopes.*'] },
     },
     load: async config => {
-      const { envelopesPlugin, reviewsPlugin } = await import('@maocode/reviews')
+      const { envelopesPlugin, reviewsPlugin } = await loadPlugin('@maocode/reviews')
       return [
         reviewsPlugin({
           ...config,

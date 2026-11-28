@@ -3,6 +3,7 @@ import { BacklogSettings } from '@maocode/backlog/settings'
 import { Effect } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { Secrets } from './secrets.ts'
+import { loadPlugin } from './plugin-loaders.gen.ts'
 
 /**
  * The backlog (`backlog.*`): a board of items linked to threads, runs, reviews and workspaces, with claims, `b:<id>`
@@ -22,7 +23,7 @@ export const backlogBuiltin = (): BuiltinPlugin =>
       capabilities: { operations: ['backlog.*'], permissions: ['process', 'net'] },
     },
     load: async config => {
-      const { backlogPlugin } = await import('@maocode/backlog')
+      const { backlogPlugin } = await loadPlugin('@maocode/backlog')
       return [
         definePlugin({
           id: 'backlog',

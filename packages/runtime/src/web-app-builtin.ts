@@ -10,6 +10,7 @@ import { exposureOf, guestExposure } from './exposure.ts'
 import { ownerAuthorityOf } from './owner-token.ts'
 import { Secrets } from './secrets.ts'
 import { WebAppMount } from './web-mount.ts'
+import { loadPlugin } from './plugin-loaders.gen.ts'
 
 const frameInvocation: Invocation = { participant: { id: 'web-frame', kind: 'service' }, scope: {}, correlationId: 'web-frame' }
 
@@ -30,7 +31,7 @@ export const webAppBuiltin = (): BuiltinPlugin =>
     config: WebAppOptions,
     manifest: { name: 'Web app', requires: { plugins: ['threads'] }, capabilities: { operations: ['web.*'], permissions: ['net'] } },
     load: async config => {
-      const web = await import('@maocode/web-app')
+      const web = await loadPlugin('@maocode/web-app')
       const assetsSource = await import('@maocode/web-app/assets-source')
       // The page and the resolver are not contributions: they go to the server profile through the mount, so one
       // generation owns the page, the sessions and the operations that mint them.

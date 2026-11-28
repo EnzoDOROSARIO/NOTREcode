@@ -3,6 +3,7 @@ import { MembersOptions } from '@maocode/members/config'
 import { Effect } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { RuntimeConfig } from './config.ts'
+import { loadPlugin } from './plugin-loaders.gen.ts'
 
 /**
  * Organizations, members, roles, invitations and per-thread sharing (`orgs.*`, `members.*`, `threads.share`,
@@ -23,7 +24,7 @@ export const membersBuiltin = (): BuiltinPlugin =>
       capabilities: { operations: ['orgs.*', 'members.*', 'threads.access', 'threads.share', 'threads.unshare'] },
     },
     load: async config => {
-      const { makeMembersPlugin, membersNotificationAudience } = await import('@maocode/members')
+      const { makeMembersPlugin, membersNotificationAudience } = await loadPlugin('@maocode/members')
       return [
         definePlugin({
           id: 'members',

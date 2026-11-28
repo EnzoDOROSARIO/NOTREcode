@@ -5,6 +5,7 @@ import { builtin } from './builtin.ts'
 import { RuntimeConfig } from './config.ts'
 import { Secrets, type SecretsShape } from './secrets.ts'
 import { TrustStore, type TrustStoreShape } from './trust.ts'
+import { loadPlugin } from './plugin-loaders.gen.ts'
 
 const Millis = (maximum: number) => Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 10, maximum })))
 
@@ -56,7 +57,7 @@ const triggersBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
     config: TriggersConfig,
     manifest: { requires: { plugins: ['threads', 'runs'] }, capabilities: { operations: ['triggers.*', 'wake.me'], permissions: ['process', 'net'] } },
     load: async config => {
-      const { triggersPlugin } = await import('@maocode/triggers')
+      const { triggersPlugin } = await loadPlugin('@maocode/triggers')
       // Filled by each generation's setup; the inner plugin is built once so its supervisor is shared across generations.
       const services: { secrets?: SecretsShape; trust?: TrustStoreShape; project?: string | null } = {}
       const inner = triggersPlugin({
@@ -104,7 +105,7 @@ const triggersBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
       requires: { plugins: ['threads', 'runs', 'triggers'] },
       capabilities: { operations: ['agent.delegate', 'agent.children', 'delegation.report'] },
     },
-    load: async config => [(await import('@maocode/delegation')).delegationPlugin(config)],
+    load: async config => [(await loadPlugin('@maocode/delegation')).delegationPlugin(config)],
   }),
 ]
 

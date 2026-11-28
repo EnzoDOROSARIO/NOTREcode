@@ -2,6 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { builtinPlugins } from '../../../packages/runtime/src/builtins.ts'
+import { pluginLoaders } from '../../../packages/runtime/src/plugin-loaders.gen.ts'
 import { UserProfileFile } from '../../../packages/runtime/src/config.ts'
 import { CompositionImports, type ImportKind, type PluginPackage } from '../imports.ts'
 import { CompositionWorkspace } from '../workspace.ts'
@@ -157,6 +158,40 @@ describe('composition boundary', () => {
           distribution.packages.filter(name => !plugins.has(name)),
           [],
           'every shipped package is a workspace plugin',
+        )
+      }).pipe(Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
+  // reason: parses the runtime's 99 sources and imports the generated loader table once
+  it.effect(
+    'the core names a plugin package through the generated loader table, never with its own specifier',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const root = path.resolve(yield* path.fromFileUrl(new URL('../../../', import.meta.url)))
+        const allow = yield* CompositionWorkspace.allowlist(root)
+        const context = yield* CompositionWorkspace.context(root)
+        const files = yield* CompositionWorkspace.runtimeSources(root)
+        const shipped = new Set(context.plugins.map(plugin => plugin.name))
+        // A package root a source writes itself is a loader row nobody generated: the table is the only place for it.
+        const handWritten = files
+          .filter(file => !file.path.endsWith('plugin-loaders.gen.ts'))
+          .flatMap(file => CompositionImports.of(file))
+          .filter(entry => entry.dynamic && entry.subpath === '' && shipped.has(entry.specifier))
+          .map(entry => `${entry.from}:${entry.line} ${entry.specifier}`)
+        assert.deepStrictEqual(handWritten, [], 'load it with loadPlugin(...) from packages/runtime/src/plugin-loaders.gen.ts')
+        // The table is generated from that manifest: it can only name a package the distribution ships.
+        const distribution = yield* fs
+          .readFileString(path.join(root, allow.manifest))
+          .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(DistributionFile))))
+        const listed = Object.keys(pluginLoaders)
+        assert.isAbove(listed.length, 40, 'the core loads the built-in plugins by name')
+        assert.deepStrictEqual(
+          listed.filter(name => !distribution.packages.includes(name)),
+          [],
+          'a package the distribution does not ship cannot be in the loader table',
         )
       }).pipe(Effect.provide(NodeServices.layer)),
     30_000,

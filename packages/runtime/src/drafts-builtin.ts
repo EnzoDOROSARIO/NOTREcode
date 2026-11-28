@@ -1,5 +1,6 @@
 import { DraftsOptions } from '@maocode/drafts/settings'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
+import { loadPlugin } from './plugin-loaders.gen.ts'
 
 /**
  * Shared drafts (`drafts.*`): real-time co-editing of a prompt, plan or note with a CRDT (Yjs), one bounded update log
@@ -21,5 +22,5 @@ export const draftsBuiltin = (): BuiltinPlugin =>
       capabilities: { operations: ['drafts.*'] },
     },
     // Imported lazily: a boot with drafts off never evaluates the plugin, and a boot that loads it never evaluates Yjs.
-    load: async config => [(await import('@maocode/drafts')).makeDraftsPlugin(config)],
+    load: async config => [(await loadPlugin('@maocode/drafts')).makeDraftsPlugin(config)],
   })

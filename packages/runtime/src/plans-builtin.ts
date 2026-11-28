@@ -1,5 +1,6 @@
 import { Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
+import { loadPlugin } from './plugin-loaders.gen.ts'
 
 const PlansConfig = Schema.Struct({
   /** Step rounds a plan gets when a step's `loop` names none. Default 20, capped at 256 like a goal. */
@@ -25,5 +26,5 @@ export const plansBuiltin = (): BuiltinPlugin =>
     enabledByDefault: true,
     config: PlansConfig,
     manifest: { requires: { plugins: ['threads', 'runs', 'decide'] }, capabilities: { operations: ['plans.*'] } },
-    load: async () => [(await import('@maocode/plans')).plansPlugin()],
+    load: async () => [(await loadPlugin('@maocode/plans')).plansPlugin()],
   })

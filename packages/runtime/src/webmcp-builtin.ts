@@ -1,5 +1,6 @@
 import { WebMcpOptions } from '@maocode/webmcp/contracts'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
+import { loadPlugin } from './plugin-loaders.gen.ts'
 
 /**
  * WebMCP (`webmcp.page`, `page.tools`, `page.call`): the web UI registers the exposed operations and its page actions as
@@ -20,5 +21,5 @@ export const webmcpBuiltin = (): BuiltinPlugin =>
       name: 'WebMCP',
       capabilities: { operations: ['webmcp.*', 'page.*'] },
     },
-    load: async config => [(await import('@maocode/webmcp')).makeWebMcpPlugin(config)],
+    load: async config => [(await loadPlugin('@maocode/webmcp')).makeWebMcpPlugin(config)],
   })

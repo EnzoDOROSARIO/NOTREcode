@@ -5,6 +5,7 @@ import { Effect, Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { pluginPackageRoot } from './package-root.ts'
 import { PluginControl } from './plugin-control.ts'
+import { loadPlugin } from './plugin-loaders.gen.ts'
 
 /** The kinds the settings registry shows. */
 const Kind = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]*$/))
@@ -37,7 +38,7 @@ export const leftoversBuiltin = (): BuiltinPlugin =>
     // Imported with the config Schema only; the plugin module loads when the entry is enabled.
     load: async config => {
       const [{ leftoversPlugin }, { leftoversExposureEntries, leftoversSettingsSection }] = await Promise.all([
-        import('@maocode/leftovers'),
+        loadPlugin('@maocode/leftovers'),
         import('@maocode/leftovers/exposures'),
       ])
       const exposures = exposeTools({ name: 'leftovers', entries: leftoversExposureEntries })

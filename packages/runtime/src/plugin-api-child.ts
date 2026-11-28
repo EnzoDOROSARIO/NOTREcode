@@ -1,3 +1,5 @@
+import { loadPlugin } from './plugin-loaders.gen.ts'
+
 /**
  * The plugin API a bundled CLI hands its isolated child, as one file (`dist/isolation/plugin-api.mjs`, written by
  * `apps/cli/build.ts`). A bundle inlined the packages, so it has no per-package file to name in the child's argv: this
@@ -9,7 +11,7 @@
  */
 const loaders = new Map<string, () => Promise<object>>([
   ['@maocode/kernel', () => import('@maocode/kernel')],
-  ['@maocode/mcp', () => import('@maocode/mcp')],
+  ['@maocode/mcp', () => loadPlugin('@maocode/mcp')],
   ['@maocode/mcp/contracts', () => import('@maocode/mcp/contracts')],
   ['@maocode/runtime', () => import('@maocode/runtime')],
   ['@maocode/docklayout/contracts', () => import('@maocode/docklayout/contracts')],

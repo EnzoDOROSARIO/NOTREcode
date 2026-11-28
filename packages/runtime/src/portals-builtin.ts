@@ -3,6 +3,7 @@ import { PortalsOptions } from '@maocode/portals/settings'
 import { Effect } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { RuntimeConfig } from './config.ts'
+import { loadPlugin } from './plugin-loaders.gen.ts'
 
 /** A host no browser can open as an origin (`0.0.0.0` accepts every interface, but names none). */
 const wildcardHosts = new Set(['', '0.0.0.0', '::', '[::]'])
@@ -27,7 +28,7 @@ export const portalsBuiltin = (): BuiltinPlugin =>
     },
     // Imported only when the entry is enabled, so a boot that leaves it off never evaluates the plugin.
     load: async config => {
-      const { portalsPlugin } = await import('@maocode/portals')
+      const { portalsPlugin } = await loadPlugin('@maocode/portals')
       const base = portalsPlugin(config)
       return [
         definePlugin({

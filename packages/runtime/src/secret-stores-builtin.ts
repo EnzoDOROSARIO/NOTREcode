@@ -1,5 +1,6 @@
 import { SecretStoresOptions } from '@maocode/secret-stores/settings'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
+import { loadPlugin } from './plugin-loaders.gen.ts'
 
 /**
  * `secrets.set` / `secrets.remove` / `secrets.backends` (`mao secrets set`, Settings › Secrets): a pasted key stored on
@@ -23,5 +24,5 @@ export const secretStoresBuiltin = (): BuiltinPlugin =>
     },
     // Loaded only when enabled; the module reaches the file store, never another plugin's runtime. The decoded config
     // decides the lookup order and where a new key is written (`secret-stores.order`, `secret-stores.writeTo`).
-    load: async config => [(await import('@maocode/secret-stores')).secretStoresPlugin({ order: config.order, writeTo: config.writeTo })],
+    load: async config => [(await loadPlugin('@maocode/secret-stores')).secretStoresPlugin({ order: config.order, writeTo: config.writeTo })],
   })

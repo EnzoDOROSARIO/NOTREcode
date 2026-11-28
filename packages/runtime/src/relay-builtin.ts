@@ -1,6 +1,7 @@
 import { RelayOptions } from '@maocode/relay/config'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { exposureOf } from './exposure.ts'
+import { loadPlugin } from './plugin-loaders.gen.ts'
 
 /**
  * Phone and helper access through an end-to-end encrypted relay (`devices.*`, `relay.*`, and the pairing protocol's
@@ -22,7 +23,7 @@ export const relayBuiltin = (): BuiltinPlugin =>
       capabilities: { operations: ['devices.*', 'relay.*', 'pairing.*'], permissions: ['net'] },
     },
     load: async config => [
-      (await import('@maocode/relay')).relayPlugin({ ...config, expandExposure: exposureOf }),
-      (await import('@maocode/pairing')).pairingPlugin(),
+      (await loadPlugin('@maocode/relay')).relayPlugin({ ...config, expandExposure: exposureOf }),
+      (await loadPlugin('@maocode/pairing')).pairingPlugin(),
     ],
   })

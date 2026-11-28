@@ -1,5 +1,6 @@
 import { Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
+import { loadPlugin } from './plugin-loaders.gen.ts'
 
 const PrStewardConfig = Schema.Struct({
   /** The gh executable when a steward names none. Default `gh`. */
@@ -23,5 +24,5 @@ export const prStewardBuiltin = (): BuiltinPlugin =>
       requires: { plugins: ['threads', 'triggers'] },
       capabilities: { operations: ['prSteward.*'], permissions: ['process'] },
     },
-    load: async config => [(await import('@maocode/pr-steward')).prStewardPlugin(config)],
+    load: async config => [(await loadPlugin('@maocode/pr-steward')).prStewardPlugin(config)],
   })

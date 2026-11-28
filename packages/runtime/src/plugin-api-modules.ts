@@ -1,4 +1,5 @@
 import type { PluginApiModule } from '@maocode/plugin-host'
+import { loadPlugin } from './plugin-loaders.gen.ts'
 
 /**
  * The modules a plugin file may import: the installation provides every one, as the plugin-author guide's `package.json`
@@ -14,7 +15,7 @@ import type { PluginApiModule } from '@maocode/plugin-host'
  */
 export const pluginApiModules: ReadonlyArray<PluginApiModule> = [
   { specifier: '@maocode/kernel', load: () => import('@maocode/kernel') },
-  { specifier: '@maocode/mcp', load: () => import('@maocode/mcp') },
+  { specifier: '@maocode/mcp', load: () => loadPlugin('@maocode/mcp') },
   { specifier: '@maocode/mcp/contracts', load: () => import('@maocode/mcp/contracts') },
   { specifier: '@maocode/runtime', load: () => import('./index.ts') },
   { specifier: '@maocode/docklayout/contracts', load: () => import('@maocode/docklayout/contracts') },

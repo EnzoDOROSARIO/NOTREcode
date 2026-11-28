@@ -1,6 +1,7 @@
 import { registryInputs } from '../gate-cache/inputs.ts'
 import { pluginIslandsFile } from '../plugin-islands/generate.ts'
 import { surfaceFiles } from '../plugin-surfaces/generate.ts'
+import { pluginLoadersFile } from '../composition/loaders.ts'
 
 /**
  * The generated files, as one list every tool reads. `regen` writes them from source, the land tool restores them from
@@ -77,6 +78,14 @@ export const generated: ReadonlyArray<Generated> = [
     inputs: registryInputs,
     regenerate: root => ['node', 'tooling/cli-exposed-snapshot/main.ts', root],
     verify: root => ['node', 'tooling/cli-exposed-snapshot/main.ts', root, '--check'],
+  },
+  {
+    // The core's plugin loader table: which packages a built-in entry loads, answered by the distribution manifest.
+    name: 'distribution-loaders',
+    paths: [pluginLoadersFile],
+    inputs: ['packages/runtime/src/**/*.ts', 'packages/runtime/distribution.json', 'plugins/*/package.json'],
+    regenerate: root => ['node', 'tooling/composition/loaders.ts', root],
+    verify: root => ['node', 'tooling/composition/loaders.ts', root, '--check'],
   },
 ]
 

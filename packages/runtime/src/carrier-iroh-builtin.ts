@@ -1,5 +1,6 @@
 import { IrohOptions } from '@maocode/carrier-iroh/config'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
+import { loadPlugin } from './plugin-loaders.gen.ts'
 
 /**
  * The iroh carrier of the relay's path ladder (`@maocode/carrier-iroh`). Off by default: with `relays` unset it contacts
@@ -18,5 +19,5 @@ export const carrierIrohBuiltin = (): BuiltinPlugin =>
       name: 'iroh carrier',
       capabilities: { operations: [], permissions: ['net'] },
     },
-    load: async config => [(await import('@maocode/carrier-iroh')).carrierIrohPlugin(config)],
+    load: async config => [(await loadPlugin('@maocode/carrier-iroh')).carrierIrohPlugin(config)],
   })

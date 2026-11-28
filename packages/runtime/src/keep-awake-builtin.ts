@@ -3,6 +3,7 @@ import { exposeTools } from '@maocode/mcp/contracts'
 import { Effect, Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { PluginControl } from './plugin-control.ts'
+import { loadPlugin } from './plugin-loaders.gen.ts'
 
 /** The operations watched by default, as the settings description names them. */
 const defaultWatched = ['runs.drive', 'fleet.run', 'fleet.exec', 'tests.run'] as const
@@ -50,7 +51,7 @@ export const keepAwakeBuiltin = (): BuiltinPlugin =>
     config: KeepAwakeConfig,
     manifest: { capabilities: { operations: ['keepAwake.status'], permissions: ['process'] } },
     load: async config => {
-      const [keepAwake, exposures] = await Promise.all([import('@maocode/keep-awake'), import('@maocode/keep-awake/exposures')])
+      const [keepAwake, exposures] = await Promise.all([loadPlugin('@maocode/keep-awake'), import('@maocode/keep-awake/exposures')])
       const plugin = keepAwake.systemKeepAwakePlugin(
         {
           mode: config.mode ?? 'auto',
