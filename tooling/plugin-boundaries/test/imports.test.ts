@@ -1,0 +1,90 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { Effect, FileSystem, Path, Schema } from 'effect'
+import { AllowedCrossing, PluginImports, type PluginPackage } from '../imports.ts'
+import { PluginWorkspace } from '../workspace.ts'
+
+const plugin = (directory: string, name: string, specifiers: ReadonlyArray<string>): PluginPackage => ({
+  directory,
+  name,
+  specifiers: new Set(specifiers),
+})
+
+const plugins = [
+  plugin('plugins/accounts', '@maocode/accounts', ['@maocode/accounts', '@maocode/accounts/contracts']),
+  plugin('plugins/keep-awake', '@maocode/keep-awake', ['@maocode/keep-awake']),
+]
+
+/** The reviewed crossings `allow.json` keeps: a file, the specifier it writes, and why it stays. */
+const AllowFile = Schema.fromJsonString(Schema.Array(AllowedCrossing))
+
+describe('plugin boundaries', () => {
+  it('reads a static import, a type import, a re-export and a dynamic import, and nothing else', () => {
+    const text = [
+      "import { a } from '@maocode/keep-awake'",
+      "import type { B } from '@maocode/keep-awake/src/hidden.ts'",
+      "export { c } from '@maocode/keep-awake/contracts'",
+      "const d = await import('@maocode/keep-awake/src/dynamic.ts')",
+      "// import { e } from '@maocode/keep-awake/src/commented.ts'",
+      "const f = '@maocode/keep-awake/src/string.ts'",
+    ].join('\n')
+    assert.deepStrictEqual(
+      PluginImports.of({ path: 'plugins/accounts/src/plugin.ts', text }).map(found => `${found.line}:${found.specifier}`),
+      ['1:@maocode/keep-awake', '2:@maocode/keep-awake/src/hidden.ts', '3:@maocode/keep-awake/contracts', '4:@maocode/keep-awake/src/dynamic.ts'],
+    )
+  })
+
+  it('keeps a published specifier, and reports an unpublished subpath and a relative path into another plugin', () => {
+    const crossings = PluginImports.cross({
+      plugins,
+      files: [
+        {
+          path: 'plugins/accounts/src/plugin.ts',
+          text: [
+            "import { contract } from '@maocode/keep-awake'",
+            "import { internals } from '@maocode/keep-awake/src/inhibitor.ts'",
+            "import { neighbour } from '../../keep-awake/src/counter.ts'",
+            "import { own } from './store.ts'",
+            "import { shared } from '@maocode/kernel'",
+          ].join('\n'),
+        },
+      ],
+    })
+    assert.deepStrictEqual(crossings.map(PluginImports.describe), [
+      'plugins/accounts/src/plugin.ts:2 imports @maocode/keep-awake/src/inhibitor.ts (that subpath is not in the package exports)',
+      "plugins/accounts/src/plugin.ts:3 imports ../../keep-awake/src/counter.ts (a relative path into another plugin's files)",
+    ])
+    const allow: ReadonlyArray<AllowedCrossing> = [
+      { from: 'plugins/accounts/src/plugin.ts', specifier: '@maocode/keep-awake/src/inhibitor.ts', reason: 'fixture' },
+    ]
+    assert.isTrue(PluginImports.allowed(crossings[0]!, allow), 'the exact pair is what an entry matches')
+    assert.isFalse(PluginImports.allowed(crossings[1]!, allow), 'a specifier an entry does not name stays a crossing')
+  })
+
+  // reason: reads and parses every plugin source (about 900 files), which a loaded machine slows further
+  it.effect(
+    'the workspace has no new import of another plugin’s internals',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const root = path.resolve(yield* path.fromFileUrl(new URL('../../../', import.meta.url)))
+        const allow = yield* fs
+          .readFileString(path.join(root, 'tooling/plugin-boundaries/allow.json'))
+          .pipe(Effect.flatMap(Schema.decodeUnknownEffect(AllowFile)))
+        const [files, packages] = yield* Effect.all([PluginWorkspace.sources(root), PluginWorkspace.packages(root)], {
+          concurrency: 'inherit',
+        })
+        // A scan that read nothing would pass whichever way the plugins import each other: say what it covered.
+        assert.isAbove(packages.length, 40, 'the workspace lists its plugin packages')
+        assert.isAbove(files.length, 500, 'the scan reads every plugin source but its tests')
+        const crossings = PluginImports.cross({ files, plugins: packages })
+        assert.deepStrictEqual(
+          crossings.filter(crossing => !PluginImports.allowed(crossing, allow)).map(PluginImports.describe),
+          [],
+          'import another plugin through the specifiers its package exports',
+        )
+      }).pipe(Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+})
