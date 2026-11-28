@@ -4,7 +4,7 @@
 
 Each one's full input and output JSON Schema: `mao ops describe <id>` (or the linked file in the built site).
 
-[accounts](#accounts) · [activity](#activity) · [advisor](#advisor) · [agent](#agent) · [agentPresets](#agentpresets) · [agents](#agents) · [approvals](#approvals) · [artifacts](#artifacts) · [assist](#assist) · [backlog](#backlog) · [budgets](#budgets) · [capabilities](#capabilities) · [checkpoints](#checkpoints) · [checks](#checks) · [code](#code) · [compositions](#compositions) · [compute](#compute) · [config](#config) · [context](#context) · [decide](#decide) · [decisions](#decisions) · [delegation](#delegation) · [devices](#devices) · [discovery](#discovery) · [docklayout](#docklayout) · [drafts](#drafts) · [drop](#drop) · [dsh](#dsh) · [envelopes](#envelopes) · [events](#events) · [fleet](#fleet) · [fs](#fs) · [goals](#goals) · [handoff](#handoff) · [harness](#harness) · [health](#health) · [hooks](#hooks) · [hosting](#hosting) · [identities](#identities) · [improve](#improve) · [inbox](#inbox) · [installation](#installation) · [instructions](#instructions) · [integrations](#integrations) · [invites](#invites) · [keepAwake](#keepawake) · [leftovers](#leftovers) · [mcp](#mcp) · [members](#members) · [memory](#memory) · [messages](#messages) · [models](#models) · [notifications](#notifications) · [notify](#notify) · [onboarding](#onboarding) · [operations](#operations) · [orgs](#orgs) · [packs](#packs) · [page](#page) · [pairing](#pairing) · [participants](#participants) · [plans](#plans) · [plugins](#plugins) · [policies](#policies) · [pools](#pools) · [portals](#portals) · [prSteward](#prsteward) · [presence](#presence) · [presets](#presets) · [processes](#processes) · [profiles](#profiles) · [prompts](#prompts) · [questions](#questions) · [references](#references) · [relay](#relay) · [releases](#releases) · [resources](#resources) · [reviews](#reviews) · [revocations](#revocations) · [runs](#runs) · [runtime](#runtime) · [secrets](#secrets) · [server](#server) · [sessions](#sessions) · [shareLinks](#sharelinks) · [shell](#shell) · [skills](#skills) · [spaces](#spaces) · [tasks](#tasks) · [team](#team) · [tests](#tests) · [threads](#threads) · [todos](#todos) · [tools](#tools) · [traces](#traces) · [triggers](#triggers) · [trust](#trust) · [turns](#turns) · [ui](#ui) · [usage](#usage) · [wake](#wake) · [watchtower](#watchtower) · [web](#web) · [webmcp](#webmcp) · [workspace](#workspace) · [workspaces](#workspaces)
+[accounts](#accounts) · [activity](#activity) · [advisor](#advisor) · [agent](#agent) · [agentPresets](#agentpresets) · [agents](#agents) · [approvals](#approvals) · [artifacts](#artifacts) · [assist](#assist) · [backlog](#backlog) · [budgets](#budgets) · [capabilities](#capabilities) · [checkpoints](#checkpoints) · [checks](#checks) · [code](#code) · [compositions](#compositions) · [compute](#compute) · [config](#config) · [context](#context) · [decide](#decide) · [decisions](#decisions) · [delegation](#delegation) · [devices](#devices) · [discovery](#discovery) · [docklayout](#docklayout) · [drafts](#drafts) · [drop](#drop) · [dsh](#dsh) · [envelopes](#envelopes) · [events](#events) · [fleet](#fleet) · [fs](#fs) · [goals](#goals) · [handoff](#handoff) · [harness](#harness) · [health](#health) · [hooks](#hooks) · [hosting](#hosting) · [identities](#identities) · [improve](#improve) · [inbox](#inbox) · [installation](#installation) · [instructions](#instructions) · [integrations](#integrations) · [invites](#invites) · [keepAwake](#keepawake) · [leftovers](#leftovers) · [mcp](#mcp) · [members](#members) · [memory](#memory) · [messages](#messages) · [models](#models) · [notifications](#notifications) · [notify](#notify) · [onboarding](#onboarding) · [operations](#operations) · [orgs](#orgs) · [packs](#packs) · [page](#page) · [pairing](#pairing) · [participants](#participants) · [plans](#plans) · [plugins](#plugins) · [policies](#policies) · [pools](#pools) · [portals](#portals) · [prSteward](#prsteward) · [presence](#presence) · [presets](#presets) · [processes](#processes) · [profiles](#profiles) · [prompts](#prompts) · [questions](#questions) · [references](#references) · [relay](#relay) · [releases](#releases) · [resources](#resources) · [reviews](#reviews) · [revocations](#revocations) · [runs](#runs) · [runtime](#runtime) · [secrets](#secrets) · [server](#server) · [sessions](#sessions) · [shareLinks](#sharelinks) · [shell](#shell) · [skills](#skills) · [spaces](#spaces) · [tasks](#tasks) · [team](#team) · [tests](#tests) · [threads](#threads) · [todos](#todos) · [tools](#tools) · [traces](#traces) · [triggers](#triggers) · [trust](#trust) · [tui](#tui) · [turns](#turns) · [ui](#ui) · [usage](#usage) · [wake](#wake) · [watchtower](#watchtower) · [web](#web) · [webmcp](#webmcp) · [workspace](#workspace) · [workspaces](#workspaces)
 
 ## accounts
 
@@ -8558,6 +8558,42 @@ Reports whether a project directory is trusted, untrusted or changed since it wa
 | `project` | `--project` | string |  |  |
 
 Schemas: [input](schemas/trust.status.input.json) · [output](schemas/trust.status.output.json)
+
+## tui
+
+### `tui.call`
+
+mutation · exposed · `mao tui call` · render: Text
+
+Runs one action of a paired terminal: `tui.screen.open`, `tui.thread.select`, `tui.frame.read`, `tui.composer.type` or `tui.palette.run` (`tui.tools` lists them with their input Schema). It runs exactly as the person’s own key would, and a decision — approve, reject, the send, the interrupt, quitting — is refused: a person answers those. Runs only when the user asked.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `pairing` | `--pairing` | string | yes | The pairing id in the terminal’s status line, or its first 8 characters. Pair the terminal first. |
+| `action` | `--action` | string | yes | The action name, as `tui.tools` lists it. |
+| `input` | `--input` | json |  | The action input as a JSON object; `{}` when omitted. JSON value. |
+
+Schemas: [input](schemas/tui.call.input.json) · [output](schemas/tui.call.output.json)
+
+### `tui.pair`
+
+mutation · local
+
+Manages a short-lived pairing with a running terminal on the authenticated connection. Only that exact connection can open, poll, claim, finish or revoke its pairing, and only a person’s own terminal pairs.
+
+Schemas: [input](schemas/tui.pair.input.json) · [output](schemas/tui.pair.output.json)
+
+### `tui.tools`
+
+query · exposed · `mao tui tools` · render: Table
+
+The actions a running terminal offers a paired agent: open a screen, select a thread, read the visible frame, type into the composer, run a palette row. Requires the exact id shown in the paired terminal’s status line, on a session with the same principal and grant. Read-only.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `pairing` | `--pairing` | string | yes | The pairing id in the terminal’s status line, or its first 8 characters. Pair the terminal first. |
+
+Schemas: [input](schemas/tui.tools.input.json) · [output](schemas/tui.tools.output.json)
 
 ## turns
 
