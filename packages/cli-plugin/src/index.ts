@@ -1,4 +1,5 @@
-import { Effect, Schema } from 'effect'
+import { Effect, type FileSystem, type Path, Schema, type Stdio } from 'effect'
+import type { ChildProcessSpawner } from 'effect/process'
 import type { Caller } from './caller.ts'
 import type { Confirm } from './confirm.ts'
 import { failure, type CliFailure } from './errors.ts'
@@ -7,10 +8,17 @@ import type { Output } from './output.ts'
 export { Caller, type CallerShape } from './caller.ts'
 export { Confirm, type ConfirmOptions } from './confirm.ts'
 export { CliFailure, type ErrorCode, errorCodes, failure } from './errors.ts'
+export { readInput } from './input.ts'
 export { Output, type OutputShape, render, renderElement } from './output.ts'
 export { CliSettings, type CliSettingsShape } from './settings.ts'
 
-export type CommandServices = Caller | Confirm | Output
+/**
+ * What the CLI entry point provides once (`NodeServices.layer`), beside the command's own services: a command that reads
+ * stdin, writes the file it is asked for or opens the user's editor on one takes these from the context.
+ */
+type PlatformServices = FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner | Stdio.Stdio
+
+export type CommandServices = Caller | Confirm | Output | PlatformServices
 
 /** A command module's flag and argument syntax as JSON Schema, generated into the surface table so `--help` reads it without loading the module. */
 export interface CliSyntax {

@@ -122,6 +122,12 @@ export const PluginCliCommand = Schema.Struct({
   capabilities: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
   json: Schema.NonEmptyString,
   replaces: Schema.optionalKey(OperationIds),
+  /**
+   * `localOnly`: this command stays in this process, for this reason, and its help lists none of `--remote`,
+   * `--remote-url`, `--server` (a command that opens the user's editor on this machine's file, say). Omitted, it reaches
+   * the installation's running `mao serve` like every generated command.
+   */
+  remote: Schema.optionalKey(Schema.Struct({ localOnly: Schema.NonEmptyString })),
 })
 export type PluginCliCommand = typeof PluginCliCommand.Type
 

@@ -86,6 +86,13 @@ const bounds = (node: JsonObject): string => {
 
 const describe = (node: JsonObject) => `${text(node['description']) ?? ''}${bounds(node)}`.trim()
 
+/**
+ * An array a reader repeats gives one value per flag. A positional takes the words after the command, so it says what it
+ * takes and no more: "repeat the flag" is false where there is no flag.
+ */
+const repeatedDescription = (kind: 'flag' | 'argument', node: JsonObject) =>
+  kind === 'argument' ? describe(node) : `${describe(node)} Repeat the flag for each value.`.trim()
+
 const isConfirm = (root: JsonObject, node: JsonObject) => {
   const resolved = resolve(root, node)
   const values = asList(resolved['enum'])
@@ -98,6 +105,7 @@ const fieldsAt = (options: {
   readonly key: ReadonlyArray<string>
   readonly required: boolean
   /** Nested objects become dotted flags this many levels deep; deeper ones take JSON. */
+  readonly kind: 'flag' | 'argument'
   readonly depth: number
 }): ReadonlyArray<FieldSpec> => {
   const node = withoutNull(options.root, resolve(options.root, options.node))
@@ -111,7 +119,7 @@ const fieldsAt = (options: {
     const items = asObject(node['items'])
     const item = items === undefined ? undefined : scalarOf(options.root, items)
     if (item !== undefined && item.type !== 'boolean' && node['prefixItems'] === undefined)
-      return [{ ...base, ...item, repeated: true, description: `${describe(node)} Repeat the flag for each value.`.trim() }]
+      return [{ ...base, ...item, repeated: true, description: repeatedDescription(options.kind, node) }]
   }
   const properties = asObject(node['properties'])
   if (node['type'] === 'object' && properties !== undefined && options.depth > 0 && Object.keys(properties).length > 0) {
@@ -126,6 +134,7 @@ const fieldsAt = (options: {
             key: [...options.key, child],
             required: options.required && required.has(child),
             depth: options.depth - 1,
+            kind: options.kind,
           })
     })
     if (nested.length > 0) return nested
@@ -133,8 +142,8 @@ const fieldsAt = (options: {
   return [{ ...base, type: 'json', repeated: false, choices: [], description: `${describe(node)} JSON value.`.trim() }]
 }
 
-/** Every flag an operation's input schema yields, in property order. A non-object input yields none (use `--input`). */
-export const fieldsOf = (inputSchema: unknown): ReadonlyArray<FieldSpec> => {
+/** Every field an operation's input schema yields, in property order. A non-object input yields none (use `--input`). */
+export const fieldsOf = (inputSchema: unknown, kind: 'flag' | 'argument' = 'flag'): ReadonlyArray<FieldSpec> => {
   const root = asObject(inputSchema)
   if (root === undefined) return []
   const node = resolve(root, root)
@@ -143,6 +152,6 @@ export const fieldsOf = (inputSchema: unknown): ReadonlyArray<FieldSpec> => {
   const required = new Set(asStrings(node['required']))
   return Object.entries(properties).flatMap(([name, schema]) => {
     const object = asObject(schema)
-    return object === undefined ? [] : fieldsAt({ root, node: object, key: [name], required: required.has(name), depth: 1 })
+    return object === undefined ? [] : fieldsAt({ root, node: object, key: [name], required: required.has(name), kind, depth: 1 })
   })
 }

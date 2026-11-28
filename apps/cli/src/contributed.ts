@@ -52,6 +52,17 @@ const describe = (entry: Declaration) => `${entry.summary}\n\n--json: ${entry.js
  */
 const describeGroup = (route: string, plugin: string | undefined) => describeCommand(route) || `Commands contributed by ${plugin ?? 'plugins'}.`
 
+/** One command: a group, a generated leaf, or a contributed leaf (which declares whether it can reach a server). */
+const commandAt = (options: { readonly name: string; readonly exact: Declaration | undefined; readonly parser: Parser | undefined }): CliCommand => {
+  const { name, exact, parser } = options
+  if (exact === undefined || parser === undefined) return Command.make(name)
+  const input = { entry: exact, parser }
+  /** A command that declared itself local keeps its recorded help: no `--remote`, `--remote-url` or `--server`. */
+  if (exact.remote !== undefined)
+    return Command.make(name, { args: parser.args, flags: parser.flags }, values => invoke({ ...input, values, target: { _tag: 'Local' } }))
+  return Command.make(name, { args: parser.args, flags: parser.flags, ...remoteFlags }, values => invoke({ ...input, values, target: targetOf(values) }))
+}
+
 const buildAt = (options: {
   readonly entries: ReadonlyArray<Declaration>
   readonly prefix: ReadonlyArray<string>
@@ -70,13 +81,7 @@ const buildAt = (options: {
     const prefix = [...options.prefix, name]
     const route = prefix.join(' ')
     const exact = entries.find(entry => entry.path.length === prefix.length)
-    const parser = options.parsers.get(route)
-    const command =
-      exact === undefined || parser === undefined
-        ? Command.make(name)
-        : Command.make(name, { args: parser.args, flags: parser.flags, ...remoteFlags }, values =>
-            invoke({ entry: exact, parser, values, target: targetOf(values) }),
-          )
+    const command = commandAt({ name, exact, parser: options.parsers.get(route) })
     const subcommands = buildAt({ ...options, entries, prefix })
     return command.pipe(
       Command.withDescription(exact === undefined ? describeGroup(route, entries[0]?.plugin) : describe(exact)),

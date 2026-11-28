@@ -79,6 +79,14 @@ const overUrl = commandTable.filter(entry => entry.remote !== undefined && 'via'
 /** Every hand-written command that takes `--remote` / `--remote-url` like a generated one, so its help must list both. */
 const overRemote = commandTable.filter(entry => entry.remote !== undefined && 'via' in entry.remote && entry.remote.via === 'remote').map(entry => entry.path)
 
+/**
+ * Commands that stay in this process; a contributed one declares that in its manifest (`remote.localOnly`) with a reason.
+ * The bare entry (an empty path: `mao` with a prompt) has no help of its own to check.
+ */
+const localOnly = commandTable.flatMap(entry =>
+  entry.remote !== undefined && 'localOnly' in entry.remote && entry.path !== '' ? [{ path: entry.path, reason: entry.remote.localOnly }] : [],
+)
+
 describe('remote coverage', () => {
   it('every hand-written command that calls operations either reaches a server or says why it stays local', () => {
     // None is left: a new command without a `remote` field fails here until it reaches a remote installation
@@ -124,6 +132,23 @@ describe('remote coverage', () => {
     // command) on 2026-11-26 while this file's siblings ran on the same box at load 14. The budget is 2 s per command,
     // so a loaded machine reports a command that stopped accepting `--remote` instead of a timeout.
     240_000,
+  )
+
+  live(
+    'a command that stays in this process says why, and its help offers no server',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        for (const each of localOnly) {
+          assert.isAbove(each.reason.trim().length, 0, `${each.path} needs a reason`)
+          const help = yield* runCliIn({ home: dirs.home, project: dirs.project, args: [...each.path.split(' '), '--help'] })
+          assert.isTrue(help.success, `${each.path} --help: ${help.output}`)
+          assert.notInclude(help.output, '--remote', `mao ${each.path} stays in this process: ${each.reason}`)
+        }
+      }),
+    // One boot per local-only command (13 today, around 150 ms each while siblings run): a command that grew a
+    // `--remote` it does not honour fails here instead of timing out.
+    90_000,
   )
 
   it('a @default token reads what the later batches need and reaches none of those writes', () => {

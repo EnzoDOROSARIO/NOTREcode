@@ -73,6 +73,13 @@ describe('input schema → flags', () => {
     assert.deepStrictEqual(fieldsOf({ type: 'string' }), [])
     assert.deepStrictEqual(fieldsOf('nope'), [])
   })
+
+  it('an array positional keeps its own words: there is no flag to repeat (`config search` takes words)', () => {
+    const schema = { type: 'object', properties: { words: { type: 'array', items: { type: 'string' }, description: 'Words to find.' } } }
+    assert.include(fieldsOf(schema, 'argument')[0], { repeated: true, description: 'Words to find.' })
+    // A flag keeps the sentence: a reader types the flag once per value.
+    assert.include(fieldsOf(schema)[0], { repeated: true, description: 'Words to find. Repeat the flag for each value.' })
+  })
 })
 
 describe('planning commands from exposure', () => {

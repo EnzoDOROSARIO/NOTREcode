@@ -77,7 +77,7 @@ const inputOf = (fields: ReadonlyArray<FieldSpec>, values: Readonly<Record<strin
   ).pipe(Effect.map(groupedInput))
 
 export const parserFor = (syntax: CliSyntax) => {
-  const args = fieldsOf(syntax.args)
+  const args = fieldsOf(syntax.args, 'argument')
   const flags = fieldsOf(syntax.flags)
   return {
     args: Object.fromEntries(args.map(field => [field.flag, argumentOf(field)])),

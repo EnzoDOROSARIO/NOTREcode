@@ -9,7 +9,7 @@ export const contributedEntries: ReadonlyArray<CommandEntry> = contributedIndex.
     target: { kind: 'operations', operations: entry.operations },
     json: entry.json,
     plugin: entry.plugin,
-    remote: { via: 'remote' },
+    remote: entry.remote ?? { via: 'remote' },
   }
   return replaces === undefined ? declared : { ...declared, replaces }
 })

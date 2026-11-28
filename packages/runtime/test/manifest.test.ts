@@ -122,4 +122,17 @@ describe('PluginManifest command and screen declarations', () => {
   it('rejects an unknown key in a command entry instead of ignoring a typo', () => {
     assert.isTrue(Exit.isFailure(decode({ id: 'g', cli: [{ ...budgetCommand, capabilites: [] }] })))
   })
+
+  it('reads a localOnly command as local, and refuses a reasonless or misspelled one', () => {
+    const local = decode({ id: 'config', cli: [{ ...budgetCommand, remote: { localOnly: 'opens $EDITOR on a local file' } }] })
+    assert.isTrue(Exit.isSuccess(local))
+    if (!Exit.isSuccess(local)) return
+    assert.deepStrictEqual(local.value.cli?.[0]?.remote, { localOnly: 'opens $EDITOR on a local file' })
+    const plain = decode({ id: 'config', cli: [budgetCommand] })
+    assert.isTrue(Exit.isSuccess(plain))
+    if (!Exit.isSuccess(plain)) return
+    assert.isUndefined(plain.value.cli?.[0]?.remote, 'omitted: it reaches a server')
+    assert.isTrue(Exit.isFailure(decode({ id: 'config', cli: [{ ...budgetCommand, remote: { localOnly: '' } }] })))
+    assert.isTrue(Exit.isFailure(decode({ id: 'config', cli: [{ ...budgetCommand, remote: { local: 'typo' } }] })))
+  })
 })
