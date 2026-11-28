@@ -68,6 +68,15 @@ const killDaemons = (pids: ReadonlyArray<number>) =>
     yield* Effect.forEach(pids, pid => host.signalGroup({ pid, signal: 'SIGKILL' }).pipe(Effect.ignore), { discard: true })
   })
 
+/**
+ * A dial to a project's door on the shared daemon: the daemon answers the WebSocket upgrade only once it booted that
+ * project's runtime (every built-in plugin loads from sources), so a project's first attach waits for that whole boot:
+ * 2.7 s on an idle machine, past the client's 10 s dial timeout on a loaded one. Every attach below can dial a project
+ * the daemon still has to boot, so each dial gets room under the test's own ceiling; a refusal still fails at once,
+ * and nothing here is retried.
+ */
+const dial = (url: string, token: string) => connect(url, { token, openTimeout: '30 seconds' })
+
 /** A tiny HTTP server for one handler, bound on loopback and closed with the caller's scope. */
 const fakeServer = (answer: () => Effect.Effect<HttpServerResponse.HttpServerResponse>) =>
   Effect.gen(function* () {
@@ -120,7 +129,7 @@ describe('the shared server a terminal attaches to', () => {
           // Two terminals that work: a project connection boots that project's runtime in the daemon.
           const projects = yield* Effect.scoped(
             Effect.forEach([one, two], handle =>
-              connect(handle.url.replace(/^http/, 'ws'), { token: handle.token }).pipe(Effect.flatMap(client => client.invoke(runtimeInfo, {}))),
+              dial(handle.url.replace(/^http/, 'ws'), handle.token).pipe(Effect.flatMap(client => client.invoke(runtimeInfo, {}))),
             ),
           )
           assert.deepStrictEqual(projects.map(booted => booted.project).sort(), [paReal, pbReal].sort())
@@ -326,7 +335,7 @@ describe('the shared server a terminal attaches to', () => {
           /** One terminal: a client, its session, a thread bound to it, and the run started on that thread. */
           const terminal = (title: string) =>
             Effect.gen(function* () {
-              const client = yield* connect(ws, { token })
+              const client = yield* dial(ws, token)
               const attachedEvent = yield* Deferred.make<string>()
               yield* client.stream(serverSession, { cwd: paReal, project: paReal, env: { PATH: env.PATH }, client: { pid: 1, build: 'test' } }).pipe(
                 Stream.tap(event => (event._tag === 'Attached' ? Deferred.succeed(attachedEvent, event.sessionId) : Effect.void)),
@@ -343,7 +352,7 @@ describe('the shared server a terminal attaches to', () => {
             })
 
           // An observer keeps one connection open across the closings: a closed terminal cannot report on its own run.
-          const observer = yield* connect(ws, { token })
+          const observer = yield* dial(ws, token)
           // A run's journal row appears just after `agent.run` answers, so a poll treats "not yet" as "keep waiting".
           const state = (runId: string) =>
             observer.invoke(runsGet, { runId }).pipe(

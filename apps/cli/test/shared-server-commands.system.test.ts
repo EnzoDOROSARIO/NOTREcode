@@ -73,12 +73,17 @@ const killDaemons = (pids: ReadonlyArray<number>) =>
     yield* Effect.forEach(pids, pid => host.signalGroup({ pid, signal: 'SIGKILL' }).pipe(Effect.ignore), { discard: true })
   })
 
-/** One connection per project: the daemon boots a project on first attach and keeps it for its idle window. */
+/**
+ * One connection per project: the daemon boots a project on first attach and keeps it for its idle window, and it
+ * answers the upgrade only after that boot (every built-in plugin loads from sources). The client's own dial timeout
+ * is 10 s, which a loaded runner outlives, so each dial gets room under the test's own ceiling.
+ */
 const touchProject = (options: { readonly url: string; readonly token: string; readonly project: string }) =>
   Effect.scoped(
-    connect(`${options.url.replace(/^http/, 'ws')}?project=${encodeURIComponent(options.project)}`, { token: options.token }).pipe(
-      Effect.flatMap(client => client.invoke(runtimeInfo, {})),
-    ),
+    connect(`${options.url.replace(/^http/, 'ws')}?project=${encodeURIComponent(options.project)}`, {
+      token: options.token,
+      openTimeout: '30 seconds',
+    }).pipe(Effect.flatMap(client => client.invoke(runtimeInfo, {}))),
   )
 
 describe('mao server', () => {
