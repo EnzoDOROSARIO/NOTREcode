@@ -44,6 +44,8 @@ import { makeStore, migrations } from './store.ts'
 import { subscriptionRoute } from './subscription-route.ts'
 import { harnessVersions } from './version-contract.ts'
 import { makeVersionInventory } from './version-inventory.ts'
+import { harnessUpdate, harnessUpdatePlan } from './version-update-contract.ts'
+import { makeVersionUpdate } from './version-update.ts'
 
 import { AiAccountsOptions } from './options.ts'
 
@@ -76,10 +78,27 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
   definePlugin({
     id: 'ai-accounts',
     version: '0.1.0',
-    operations: [...accountsOperations, agentExternalAccount, agentExternalAccountFailed, agentExternalRateLimits, harnessVersionTargets, harnessVersions],
+    operations: [
+      ...accountsOperations,
+      agentExternalAccount,
+      agentExternalAccountFailed,
+      agentExternalRateLimits,
+      harnessVersionTargets,
+      harnessVersions,
+      harnessUpdatePlan,
+      harnessUpdate,
+    ],
     setup: Effect.gen(function* () {
       const decoded = yield* Schema.decodeUnknownEffect(AiAccountsOptions)(options)
       const inventory = yield* makeVersionInventory(decoded)
+      const update = makeVersionUpdate({
+        inventory,
+        spawner: yield* ChildProcessSpawner.ChildProcessSpawner,
+        fs: yield* FileSystem.FileSystem,
+        path: yield* Path.Path,
+        managerTimeoutMs: decoded.managerTimeoutMs ?? 10 * minute,
+        planTtlMs: decoded.updatePlanTtlMs ?? 10 * minute,
+      })
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'ai-accounts', migrations })
       const store = makeStore(sql)
@@ -152,6 +171,8 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
       const strategies = [
         contribute(harnessVersionTargets).impl({ name: 'runtime-targets', run: () => Effect.succeed([]) }),
         contribute(harnessVersions).impl({ name: 'local-inventory', run: input => inventory.read({ refresh: input.refresh }) }),
+        contribute(harnessUpdatePlan).impl({ name: 'local-installer', run: input => update.plan(input) }),
+        contribute(harnessUpdate).impl({ name: 'local-installer', run: input => update.run(input) }),
         contribute(accountsRank).impl({ name: 'priority', match: { keys: ['priority'] }, run: input => Effect.succeed(rankBy.priority(input.candidates)) }),
         contribute(accountsRank).impl({
           name: 'most-remaining',

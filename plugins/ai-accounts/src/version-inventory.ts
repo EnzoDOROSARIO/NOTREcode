@@ -14,7 +14,7 @@ export interface HarnessInventory {
   readonly read: (input: {
     readonly refresh?: boolean | undefined
     readonly providers?: ReadonlyArray<Provider> | undefined
-  }) => Effect.Effect<ReadonlyArray<VersionRow>, HarnessInventoryUnavailable>
+  }) => Effect.Effect<ReadonlyArray<VersionRow>, HarnessInventoryUnavailable, Kernel>
   readonly busy: (provider: Provider) => boolean
 }
 
@@ -323,7 +323,11 @@ export const makeVersionInventory = Effect.fnUntraced(function* (options: AiAcco
           .makeTempDirectoryScoped({ prefix: 'mao-version-' })
           .pipe(Effect.mapError(() => inventoryError('Could not create an isolated temporary home for version probes.')))
         const kernel = yield* Kernel
-        const targets = yield* kernel.invoke(harnessVersionTargets, {})
+        // The runtime targets are a read of this installation's own configuration: a refusal here is the inventory
+        // being unavailable, with the kernel's own reason kept in the message.
+        const targets = yield* kernel
+          .invoke(harnessVersionTargets, {})
+          .pipe(Effect.mapError(error => inventoryError(`Reading the configured runtime targets failed (${error._tag}).`)))
         const probesPath = directories.join(separator)
 
         const read = (adapter: HarnessAdapter): Effect.Effect<ReadonlyArray<VersionRow>, HarnessInventoryUnavailable> =>

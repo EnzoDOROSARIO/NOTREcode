@@ -5,7 +5,7 @@ import type { VersionRow } from './version-contract.ts'
 export type Registry = { readonly kind: 'npm' | 'pypi'; readonly pkg: string }
 type Latest = Pick<VersionRow, 'latestState' | 'latest' | 'latestSource' | 'latestTrust' | 'latestObservedAt' | 'latestExpiresAt'>
 
-const RegistryVersion = Schema.String.check(Schema.isPattern(/^[0-9]{1,9}(?:\.[0-9]{1,9}){1,3}(?:[A-Za-z0-9.+!-]{1,64})?$/u))
+export const RegistryVersion = Schema.String.check(Schema.isPattern(/^[0-9]{1,9}(?:\.[0-9]{1,9}){1,3}(?:[A-Za-z0-9.+!-]{1,64})?$/u))
 const NpmVersion = Schema.fromJsonString(Schema.Struct({ version: RegistryVersion }))
 const PythonVersion = Schema.fromJsonString(Schema.Struct({ info: Schema.Struct({ version: RegistryVersion }) }))
 

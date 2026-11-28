@@ -1,0 +1,511 @@
+import type { Kernel } from '@maocode/kernel'
+import { Clock, Config, Effect, FileSystem, Option, Path, PlatformError, Semaphore } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import type { VersionRow } from './version-contract.ts'
+import { harnessAdapters, type HarnessInventory, type Provider } from './version-inventory.ts'
+import { boundedText } from './version-registry.ts'
+import {
+  type HarnessUpdateOutcome,
+  type HarnessUpdatePlan,
+  HarnessUpdatePlanStale,
+  type HarnessUpdateReport,
+  type HarnessUpdateTarget,
+  HarnessUpdateUnavailable,
+} from './version-update-contract.ts'
+
+/** FNV-1a, 64 bit: a stable fingerprint of an approved decision, never a signature. */
+const fnv1a = (text: string) => {
+  let hash = 0xcbf29ce484222325n
+  for (const byte of new TextEncoder().encode(text)) hash = ((hash ^ BigInt(byte)) * 0x100000001b3n) & 0xffff_ffff_ffff_ffffn
+  return hash.toString(16).padStart(16, '0')
+}
+
+const fingerprintOf = (target: Omit<HarnessUpdateTarget, 'fingerprint'>) =>
+  fnv1a(
+    [
+      target.provider,
+      target.executable,
+      target.resolvedPath ?? '',
+      target.realPath ?? '',
+      target.installOwner,
+      target.state,
+      target.manager ?? '',
+      target.fromVersion ?? '',
+      target.targetVersion ?? '',
+      target.channel ?? '',
+      target.argv.join('\u0000'),
+      target.lockKey ?? '',
+    ].join('\u0001'),
+  )
+
+const seal = (target: Omit<HarnessUpdateTarget, 'fingerprint'>): HarnessUpdateTarget => ({ ...target, fingerprint: fingerprintOf(target) })
+
+/** The npm package the registry move would install, from the same adapter registry the inventory reads. */
+const npmPackageOf = (provider: Provider) => {
+  const registry = harnessAdapters.find(adapter => adapter.provider === provider)?.registry
+  return registry?.kind === 'npm' ? registry.pkg : undefined
+}
+
+/** The prefix an npm global install owns, from the `node_modules` tree the executable resolves through. */
+const npmPrefixOf = (realPath: string) => /^(.*?)(?:\/lib)?\/node_modules\//u.exec(realPath)?.[1]
+
+/** The formula a Homebrew Cellar path belongs to. */
+const formulaOf = (realPath: string) => /(?:^|\/)(?:Cellar|Caskroom)\/([^/]+)\//u.exec(realPath)?.[1]
+
+/** Installer output a person reads: bounded, and never a credential it may have printed. */
+const redact = (text: string) =>
+  text
+    .replace(/(?:_authToken|token|password|secret)\s*[=:]\s*\S+/giu, '$1 [redacted]')
+    .replace(/npm_[A-Za-z0-9]{16,}/gu, 'npm_[redacted]')
+    .slice(0, 400)
+
+/**
+ * The step a person runs for an install maocode does not drive. Each owner names its own installer and the re-read that
+ * proves it: a Nix store path and a manual install are described, never touched.
+ */
+const manualHint = (row: VersionRow, pkg: string | undefined) => {
+  const targetStep = ' `mao harness versions --refresh` looks up the registry version; pass `--version` when the registry is not the answer.'
+  switch (row.installOwner) {
+    case 'nix':
+      return 'The executable resolves inside the Nix store, which maocode never modifies: change the flake input or package pin that installs it, run nixapply, then re-read.'
+    case 'brew': {
+      const formula = row.realPath === undefined ? undefined : formulaOf(row.realPath.replaceAll('\\', '/'))
+      return formula === undefined
+        ? 'Run `brew list --versions` to name the formula, then `brew upgrade <formula>`, then re-read.'
+        : `Run \`brew upgrade ${formula}\`, then re-read.`
+    }
+    case 'binary':
+      return 'Run the official installer for this CLI again (it lives in its standalone layout), then re-read: maocode does not download standalone builds.'
+    case 'npm':
+      return pkg === undefined
+        ? 'Update it the way it was installed, then re-read.'
+        : `The running copy is not the ${pkg} package (its path does not cross that package): reinstall it with \`npm install --global ${pkg}@<version>\` when that is the install a person wants, or update it the way it was installed.${targetStep}`
+    default:
+      return `Update it the way it was installed: \`mao harness versions --json\` shows the owner evidence.${targetStep}`
+  }
+}
+
+/** The manager a row's update would run, when this installation drives one: today only a matching npm global package. */
+const npmManager = (row: VersionRow) =>
+  row.installOwner === 'npm' && row.latestCompatibility === 'same-registry-package' && row.realPath !== undefined && npmPackageOf(row.provider) !== undefined
+
+/**
+ * What an update of one row would do. Every branch states its evidence: a row is `ready` only when maocode has the
+ * manager, the package name and the physical prefix, and anything less is `manual` with the step a person runs instead.
+ */
+const decide = (input: { readonly row: VersionRow; readonly version: string | undefined; readonly npm: Option.Option<string> }): HarnessUpdateTarget => {
+  const row = input.row
+  const identity = {
+    provider: row.provider,
+    executable: row.executable,
+    installOwner: row.installOwner,
+    resolvedPath: row.resolvedPath ?? null,
+    realPath: row.realPath ?? null,
+    fromVersion: row.version ?? null,
+    targetVersion: null,
+    channel: null,
+    manager: null,
+    lockKey: null,
+  }
+  const untouched = { argv: [], effects: 'None: maocode changed nothing on this machine.', rollback: 'None needed: nothing changed.' }
+  if (row.installedState !== 'installed') return seal({ ...identity, ...untouched, state: 'missing', hint: row.hint })
+  const pkg = npmPackageOf(row.provider)
+  const targetVersion = input.version ?? (row.latestCompatibility === 'same-registry-package' ? row.latest : undefined)
+  if (targetVersion === undefined) return seal({ ...identity, ...untouched, state: 'manual', hint: manualHint(row, pkg) })
+  const rollback =
+    pkg === undefined || row.version === undefined
+      ? 'maocode cannot reinstall the previous version: its exact version was not read.'
+      : `npm install --global --ignore-scripts ${pkg}@${row.version}`
+  if (row.version === targetVersion)
+    return seal({
+      ...identity,
+      targetVersion,
+      argv: [],
+      effects: 'None: the CLI already reports the target version.',
+      rollback: 'None needed: nothing changed.',
+      state: 'current',
+      hint: `${row.executable} already reports ${targetVersion}; nothing to do.`,
+    })
+  const npm = Option.getOrUndefined(input.npm)
+  const prefix = row.realPath === undefined ? undefined : npmPrefixOf(row.realPath.replaceAll('\\', '/'))
+  if (npm === undefined || pkg === undefined || prefix === undefined || !npmManager(row))
+    return seal({ ...identity, ...untouched, targetVersion, state: 'manual', hint: manualHint(row, pkg) })
+  const argv = [npm, 'install', '--global', '--ignore-scripts', `${pkg}@${targetVersion}`]
+  return seal({
+    ...identity,
+    targetVersion,
+    channel: 'registry latest',
+    manager: 'npm',
+    argv,
+    effects: `Replaces the ${pkg} package inside ${prefix} with ${targetVersion} through npm; lifecycle scripts do not run.`,
+    rollback,
+    lockKey: prefix,
+    state: 'ready',
+    hint: `Runs \`${argv.join(' ')}\`, then re-reads ${row.executable} to prove the version changed.`,
+  })
+}
+
+/** The environment the installer runs in: the caller's PATH and HOME, scrubbed of nothing else and kept non-interactive. */
+const managerEnv = Effect.gen(function* () {
+  const searchPath = Option.getOrUndefined(yield* Effect.orElseSucceed(Config.option(Config.String('PATH')), () => Option.none<string>()))
+  const home = Option.getOrUndefined(yield* Effect.orElseSucceed(Config.option(Config.String('HOME')), () => Option.none<string>()))
+  const base = { CI: '1', NO_COLOR: '1' }
+  const withPath = searchPath === undefined ? base : { ...base, PATH: searchPath }
+  // HOME must be the real one: npm reads its cache and its global prefix from it, and an empty value would create both
+  // inside the temporary probe home.
+  return home === undefined ? withPath : { ...withPath, HOME: home, USERPROFILE: home }
+})
+
+export interface VersionUpdateDeps {
+  readonly inventory: HarnessInventory
+  readonly spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
+  readonly fs: FileSystem.FileSystem
+  readonly path: Path.Path
+  readonly managerTimeoutMs: number
+  /** How long an approved plan stays usable: an approval does not linger while the machine changes under it. */
+  readonly planTtlMs: number
+}
+
+type ManagerAnswer =
+  | { readonly kind: 'exit'; readonly exitCode: number; readonly stdout: string; readonly stderr: string }
+  | { readonly kind: 'timeout' }
+  | { readonly kind: 'start-failed'; readonly message: string }
+
+/**
+ * Local harness update: preview an immutable, fingerprinted plan, then run only the installers maocode drives, one
+ * install at a time, and re-read each executable to prove its version. A Nix-hosted or manually installed CLI is
+ * described with the step a person runs; maocode never writes the Nix store and never escalates privileges.
+ */
+export const makeVersionUpdate = (deps: VersionUpdateDeps) => {
+  const locks = new Map<string, Semaphore.Semaphore>()
+  const lockFor = (key: string) => {
+    const existing = locks.get(key)
+    if (existing !== undefined) return existing
+    const created = Semaphore.makeUnsafe(1)
+    locks.set(key, created)
+    return created
+  }
+  /** Approved plans live in this process only: a restart asks for a new preview, which is the point. */
+  const plans = new Map<string, { readonly plan: HarnessUpdatePlan; readonly version: string | undefined }>()
+  const remember = (plan: HarnessUpdatePlan, version: string | undefined) => {
+    for (const [id, entry] of plans) if (entry.plan.expiresAt <= plan.createdAt) plans.delete(id)
+    while (plans.size >= 8) {
+      const oldest = plans.keys().next()
+      if (oldest.done === true) break
+      plans.delete(oldest.value)
+    }
+    plans.set(plan.planId, { plan, version })
+  }
+
+  const isExecutable = (candidate: string) =>
+    deps.fs.stat(candidate).pipe(
+      Effect.map(metadata => metadata.type === 'File' && (Number(metadata.mode) & 0o111) !== 0),
+      Effect.catchIf(
+        error => error.reason._tag === 'NotFound',
+        () => Effect.succeed(false),
+      ),
+      // A loop or a permission error on one PATH entry is not a manager: the next entry is still checked.
+      Effect.catchIf(PlatformError.isPlatformError, () => Effect.succeed(false)),
+    )
+
+  const findOnPath = Effect.fnUntraced(function* (command: string) {
+    const searchPath = Option.getOrElse(() => '')(yield* Effect.orElseSucceed(Config.option(Config.String('PATH')), () => Option.none<string>()))
+    const separator = deps.path.sep === '\\' ? ';' : ':'
+    const directories = [
+      ...new Set(
+        searchPath
+          .split(separator)
+          .filter(directory => directory.length > 0)
+          .map(directory => deps.path.resolve(directory)),
+      ),
+    ].slice(0, 256)
+    const candidates = directories.map(directory => deps.path.join(directory, command))
+    return yield* Effect.findFirst(candidates, isExecutable)
+  })
+
+  const plan = Effect.fn('harness update plan')(function* (input: {
+    readonly providers?: ReadonlyArray<Provider> | undefined
+    readonly version?: string | undefined
+    readonly refresh?: boolean | undefined
+  }): Effect.fn.Return<HarnessUpdatePlan, HarnessUpdateUnavailable, Kernel> {
+    // The inventory's own failure keeps its message and hint: previewing an update needs a read that answered.
+    const rows = yield* deps.inventory
+      .read({ refresh: input.refresh })
+      .pipe(Effect.mapError(error => new HarnessUpdateUnavailable({ message: error.message, hint: error.hint })))
+    const selected = input.providers === undefined ? rows : rows.filter(row => input.providers?.includes(row.provider) === true)
+    const npm = yield* findOnPath('npm')
+    const targets = selected.map(row => decide({ row, version: input.version, npm }))
+    const createdAt = yield* Clock.currentTimeMillis
+    const summary = {
+      ready: targets.filter(target => target.state === 'ready').length,
+      current: targets.filter(target => target.state === 'current').length,
+      manual: targets.filter(target => target.state === 'manual').length,
+      missing: targets.filter(target => target.state === 'missing').length,
+    }
+    const approved: HarnessUpdatePlan = {
+      planId: fnv1a(targets.map(target => target.fingerprint).join('|')),
+      createdAt,
+      expiresAt: createdAt + deps.planTtlMs,
+      targets,
+      summary,
+    }
+    remember(approved, input.version)
+    return approved
+  })
+
+  const runManager = Effect.fn('harness installer')(function* (target: HarnessUpdateTarget): Effect.fn.Return<ManagerAnswer> {
+    const [command, ...args] = target.argv
+    if (command === undefined) return { kind: 'start-failed', message: 'the approved plan carries no argv' } as const
+    const env = yield* managerEnv
+    const capture = Effect.gen(function* () {
+      const child = yield* deps.spawner.spawn(
+        ChildProcess.make(command, args, {
+          env,
+          extendEnv: true,
+          stdin: 'ignore',
+          forceKillAfter: '5 seconds',
+        }),
+      )
+      const captured = yield* Effect.all(
+        { exitCode: child.exitCode, stdout: boundedText(child.stdout, 8_192), stderr: boundedText(child.stderr, 8_192) },
+        { concurrency: 'unbounded' },
+      )
+      return { kind: 'exit', ...captured } as const
+    }).pipe(Effect.scoped)
+    return yield* Effect.timeoutOrElse(capture, {
+      duration: deps.managerTimeoutMs,
+      orElse: () => Effect.succeed({ kind: 'timeout' } as const),
+    }).pipe(
+      Effect.catchIf(
+        error => error === 'output-limit',
+        () => Effect.succeed({ kind: 'start-failed', message: 'the installer printed more than 8 KB, so it was stopped' } as const),
+      ),
+      Effect.catchIf(PlatformError.isPlatformError, () =>
+        Effect.succeed({ kind: 'start-failed', message: `${command} could not be started: ${args.join(' ')}` } as const),
+      ),
+    )
+  })
+
+  /** One outcome row: every nullable field is present, so a renderer never guesses between absent and unknown. */
+  const outcomeOf = (
+    target: Pick<HarnessUpdateTarget, 'provider' | 'executable' | 'fromVersion' | 'targetVersion'>,
+    fields: {
+      readonly state: HarnessUpdateOutcome['state']
+      readonly message: string
+      readonly hint: string
+      readonly verifiedVersion?: string | null | undefined
+      readonly exitCode?: number | null | undefined
+    },
+  ): HarnessUpdateOutcome => ({
+    provider: target.provider,
+    executable: target.executable,
+    state: fields.state,
+    fromVersion: target.fromVersion,
+    targetVersion: target.targetVersion,
+    verifiedVersion: fields.verifiedVersion ?? null,
+    exitCode: fields.exitCode ?? null,
+    message: fields.message,
+    hint: fields.hint,
+  })
+
+  /** One target, under its install's lock: re-resolve, re-check the approval, write, then prove the version. */
+  const executeOne = (input: { readonly target: HarnessUpdateTarget; readonly version: string | undefined }) =>
+    lockFor(input.target.lockKey ?? `provider:${input.target.provider}`).withPermit(
+      // The installer's own run is not interruptible: an interrupted npm leaves a half-written package where a killed
+      // `--version` probe is harmless. Cancellation lands between targets instead, so nothing claims a partial success.
+      Effect.uninterruptible(
+        Effect.gen(function* () {
+          const target = input.target
+          const failed = (
+            message: string,
+            hint: string,
+            extra: { readonly verifiedVersion?: string | null | undefined; readonly exitCode?: number | null | undefined } = {},
+          ): HarnessUpdateOutcome => outcomeOf(target, { state: 'failed', message, hint, verifiedVersion: extra.verifiedVersion, exitCode: extra.exitCode })
+          if (deps.inventory.busy(target.provider)) return busyOutcome(target)
+          const reread = deps.inventory.read({ providers: [target.provider] })
+          const firstRead = yield* Effect.result(reread)
+          if (firstRead._tag === 'Failure') return failed(firstRead.failure.message, firstRead.failure.hint)
+          const fresh = firstRead.success.find(row => row.provider === target.provider)
+          if (fresh === undefined) return failed(`The inventory has no ${target.provider} row anymore.`, 'Preview again: `mao harness plan`.')
+          const npm = yield* findOnPath('npm')
+          const decision = decide({ row: fresh, version: input.version, npm })
+          if (decision.state === 'current')
+            return outcomeOf(target, {
+              state: 'already-current',
+              verifiedVersion: fresh.version,
+              message: `${target.executable} already reports ${target.targetVersion ?? 'the target version'}.`,
+              hint: 'Nothing to do.',
+            })
+          if (decision.fingerprint !== target.fingerprint || decision.state !== 'ready')
+            return failed(
+              `${target.executable} changed after the preview (${decision.state}); nothing was written for it.`,
+              'Preview again and approve the new plan: the approval named the copy this machine had.',
+            )
+          const prefix = decision.lockKey
+          if (prefix === null) return failed(`The install of ${target.executable} has no provable prefix.`, manualHint(fresh, npmPackageOf(target.provider)))
+          // Fail closed on the first doubt: an unwritable prefix means the installer would fail, or write somewhere else.
+          const writable = yield* deps.fs.access(prefix, { writable: true }).pipe(
+            Effect.as(true),
+            Effect.catchIf(PlatformError.isPlatformError, () => Effect.succeed(false)),
+          )
+          if (!writable)
+            return failed(
+              `${prefix} is not writable, so maocode did not run the installer.`,
+              `Fix the ownership of ${prefix} (npm's own prefix), or run \`${decision.argv.join(' ')}\` yourself, then re-read.`,
+            )
+          const answer = yield* runManager(decision)
+          if (answer.kind === 'timeout')
+            return failed(
+              `The installer for ${target.executable} did not finish within ${Math.round(deps.managerTimeoutMs / 1000)} s, so it was stopped.`,
+              `Run \`${decision.argv.join(' ')}\` yourself and watch it, then re-read with \`mao harness versions\`.`,
+            )
+          if (answer.kind === 'start-failed') return failed(answer.message, `Run \`${decision.argv.join(' ')}\` yourself, then re-read.`)
+          if (answer.exitCode !== 0)
+            return failed(
+              `The installer exited ${answer.exitCode}${answer.stderr.trim().length === 0 ? '' : `: ${redact(answer.stderr.trim())}`}.`,
+              `Run \`${decision.argv.join(' ')}\` yourself to see the whole output, then re-read.`,
+              { exitCode: answer.exitCode },
+            )
+          // Exit 0 alone is not success: read the executable the row selected and compare.
+          const afterRead = yield* Effect.result(reread)
+          if (afterRead._tag === 'Failure')
+            return failed(`The installer exited 0, but re-reading ${target.executable} failed: ${afterRead.failure.message}`, afterRead.failure.hint, {
+              exitCode: 0,
+            })
+          const verified = afterRead.success.find(row => row.provider === target.provider)?.version
+          if (verified !== undefined && verified === target.targetVersion)
+            return outcomeOf(target, {
+              state: 'updated',
+              verifiedVersion: verified,
+              exitCode: 0,
+              message: `${target.executable} now reports ${verified}.`,
+              hint: rollbackHint(decision.rollback),
+            })
+          return failed(
+            `The installer exited 0, but ${target.resolvedPath ?? target.executable} reports ${verified ?? 'no parseable version'} instead of ${target.targetVersion ?? 'the target version'}.`,
+            'Another copy earlier on PATH may be the one that runs: `mao harness versions --json` lists the shadowed copies.',
+            { exitCode: 0, verifiedVersion: verified },
+          )
+        }),
+      ),
+    )
+
+  /**
+   * A `ready` target whose CLI this installation is running right now: replacing the binary under a live child is the
+   * collision the plan forbids. The read is what the update would do next, so it is not an error, only a wait.
+   */
+  const busyOutcome = (target: HarnessUpdateTarget): HarnessUpdateOutcome =>
+    outcomeOf(target, {
+      state: 'busy',
+      message: `${target.executable} is being read or run by this installation right now.`,
+      hint: 'Retry once that read or turn finishes: this is what keeps a running CLI from being replaced under itself.',
+    })
+
+  /** A target the plan never marked `ready`, reported with the step a person runs instead. */
+  const skipped = (target: HarnessUpdateTarget): HarnessUpdateOutcome => {
+    if (target.state === 'current')
+      return outcomeOf(target, {
+        state: 'already-current',
+        message: `${target.executable} already reports ${target.targetVersion ?? 'the target version'}.`,
+        hint: target.hint,
+      })
+    if (target.state === 'missing')
+      return outcomeOf(target, { state: 'missing', message: `${target.executable} is not installed, so there is nothing to update.`, hint: target.hint })
+    return outcomeOf(target, { state: 'manual', message: `maocode does not drive the installer of ${target.executable}.`, hint: target.hint })
+  }
+
+  /** A `ready` target with no outcome: it never ran, and a cancellation is not a success. */
+  const cancelled = (target: HarnessUpdateTarget): HarnessUpdateOutcome =>
+    outcomeOf(target, {
+      state: 'cancelled',
+      message: `The update was cancelled before ${target.executable} ran; nothing was changed for it.`,
+      hint: 'Run `mao harness update` again with the same plan while it is still valid.',
+    })
+
+  const run = Effect.fn('harness update')(function* (input: {
+    readonly planId: string
+    readonly providers?: ReadonlyArray<Provider> | undefined
+  }): Effect.fn.Return<HarnessUpdateReport, HarnessUpdateUnavailable | HarnessUpdatePlanStale, Kernel> {
+    const approved = plans.get(input.planId)
+    if (approved === undefined)
+      return yield* new HarnessUpdatePlanStale({
+        planId: input.planId,
+        message: 'No plan with that id is pending in this process: it expired, or maocode restarted since the preview.',
+        hint: 'Run `mao harness plan` again and approve the plan it prints: nothing was changed.',
+      })
+    const now = yield* Clock.currentTimeMillis
+    if (approved.plan.expiresAt <= now) {
+      plans.delete(input.planId)
+      return yield* new HarnessUpdatePlanStale({
+        planId: input.planId,
+        message: 'The approved plan expired; nothing was changed.',
+        hint: 'Run `mao harness plan` again: a stale approval is not one to act on.',
+      })
+    }
+    const known = new Set(approved.plan.targets.map(target => target.provider))
+    const unknown = (input.providers ?? []).filter(provider => !known.has(provider))
+    if (unknown.length > 0)
+      return yield* new HarnessUpdatePlanStale({
+        planId: input.planId,
+        message: `The approved plan does not include ${unknown.join(', ')}; nothing was changed.`,
+        hint: 'Preview again with those CLIs in the plan: an approval names the exact changes it allows.',
+      })
+    const targets =
+      input.providers === undefined ? approved.plan.targets : approved.plan.targets.filter(target => input.providers?.includes(target.provider) === true)
+    const pending = targets.filter(target => target.state === 'ready')
+    // A CLI this installation is running right now is not read or replaced: its own probe is what would collide.
+    const busy = new Map<Provider, HarnessUpdateOutcome>(
+      pending.filter(target => deps.inventory.busy(target.provider)).map(target => [target.provider, busyOutcome(target)] as const),
+    )
+    const active = pending.filter(target => !busy.has(target.provider))
+    const startedAt = yield* Clock.currentTimeMillis
+    // Re-resolve every ready target before any side effect: a changed machine asks for a new approval, once. The read
+    // runs under the install's lock, so two updates of one install never probe the same CLI at the same time.
+    const reread = yield* Effect.forEach(
+      active,
+      target =>
+        lockFor(target.lockKey ?? `provider:${target.provider}`).withPermit(
+          Effect.gen(function* () {
+            const rows = yield* deps.inventory.read({ providers: [target.provider] })
+            return rows.find(row => row.provider === target.provider)
+          }),
+        ),
+      { concurrency: 1 },
+    ).pipe(
+      Effect.mapError(
+        error =>
+          new HarnessUpdatePlanStale({
+            planId: input.planId,
+            message: `The inventory stopped answering: ${error.message}. Nothing was changed.`,
+            hint: error.hint,
+          }),
+      ),
+    )
+    const npm = yield* findOnPath('npm')
+    const drifted = active
+      .map((target, index) => {
+        const row = reread[index]
+        if (row === undefined) return target.provider
+        return decide({ row, version: approved.version, npm }).fingerprint === target.fingerprint ? undefined : target.provider
+      })
+      .filter(provider => provider !== undefined)
+    if (drifted.length > 0)
+      return yield* new HarnessUpdatePlanStale({
+        planId: input.planId,
+        message: `This machine changed since the preview: ${drifted.join(', ')}. Nothing was updated.`,
+        hint: 'Run `mao harness plan` again and approve the plan it prints; an approval covers the copies it named.',
+      })
+    const executed = yield* Effect.forEach(active, target => executeOne({ target, version: approved.version }), { concurrency: 1 })
+    const byProvider = new Map<Provider, HarnessUpdateOutcome>([...busy, ...executed.map(outcome => [outcome.provider, outcome] as const)])
+    const outcomes = targets.map(target => {
+      const done = byProvider.get(target.provider)
+      if (done !== undefined) return done
+      return target.state === 'ready' ? cancelled(target) : skipped(target)
+    })
+    return { planId: input.planId, startedAt, finishedAt: yield* Clock.currentTimeMillis, outcomes }
+  })
+
+  return { plan, run }
+}
+
+const rollbackHint = (rollback: string) => (rollback.startsWith('npm install') ? `Undo with \`${rollback}\` if this version does not work.` : rollback)

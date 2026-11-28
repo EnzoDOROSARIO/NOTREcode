@@ -65,6 +65,13 @@ export const AiAccountsOptions = Schema.Struct({
   versionCacheTtlMs: Schema.optionalKey(Millis).annotate({
     description: 'How long harness versions reuses untrusted public registry metadata in this process. Default: 1 hour.',
   }),
+  managerTimeoutMs: Schema.optionalKey(Millis).annotate({
+    description: 'How long `harness.update` lets a CLI installer run before it is stopped and the update reported failed. Default: 10 minutes.',
+  }),
+  updatePlanTtlMs: Schema.optionalKey(Millis).annotate({
+    description:
+      'How long the plan `harness.updatePlan` prints stays usable for `harness.update`: an approval does not linger while the machine changes under it. Default: 10 minutes.',
+  }),
   /** Override a CLI binary (and leading args) per kind. */
   cli: Schema.optionalKey(
     Schema.Struct({
