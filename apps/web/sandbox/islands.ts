@@ -46,6 +46,13 @@ const drawn = {
         yield* mountIsland({ component: module.Budgets, events: module.BudgetsEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
       }),
   },
+  backlog: {
+    draw: ({ element, client }: SceneDraw) =>
+      Effect.gen(function* () {
+        const module = yield* Effect.promise(() => import('../src/web/views/backlog-component.ts'))
+        yield* mountIsland({ component: module.Backlog, events: module.BacklogEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
+      }),
+  },
 }
 
 /**

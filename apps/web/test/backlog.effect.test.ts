@@ -2,8 +2,9 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import type { Column, Item, ItemDetail } from '@maocode/backlog/contracts'
-import { Effect } from 'effect'
+import { Column, Item, type ItemDetail } from '@maocode/backlog/contracts'
+import { Effect, Schema } from 'effect'
+import scenes from '../../../plugins/backlog/ui/scenes.ts'
 import { BacklogEvents, BacklogMessage, BacklogNoDeps, CreateItem, EnableBacklog, LoadBoard, LoadItem, MoveItem } from '../src/web/views/backlog-component.ts'
 import { Message as ShellMessage } from '../src/web/views/backlog.ts'
 
@@ -11,6 +12,10 @@ import { Message as ShellMessage } from '../src/web/views/backlog.ts'
  * The board (`plans/30-effect-ui.md`, phase 1) on Effect UI: the plugin's off state offers its switch, an item is added
  * with the trimmed title, a move to done asks first when the item's review waits, and the sheet's Escape closes the
  * sheet before the board.
+ *
+ * The board a case starts from is the plugin's own scene (`plugins/backlog/ui/scenes.ts`): the same fixtures the browser
+ * showcase and the screenshots render, decoded through `backlog.list`'s own output Schema by the scene's fake kernel. A
+ * case that then edits or moves a card keeps the item it made, because what it proves is the edit, not the fixture.
  */
 
 const column = (id: string, name: string, category: Column['category']): Column => ({ id, name, category })
@@ -52,6 +57,26 @@ const detail = (shown: Item): ItemDetail => ({
 const loaded = (fields: { readonly columns?: ReadonlyArray<Column>; readonly items?: ReadonlyArray<Item> }) =>
   BacklogMessage.Loaded({ columns: [...(fields.columns ?? [todo])], items: [...(fields.items ?? [])] })
 
+/** The success fixture of one operation in one scene, or a failed test: a case never runs on a scene that lacks it. */
+const outputOf = (scene: string, operation: string) => {
+  const found = scenes.scenes.find(each => each.id === scene)
+  assert.isDefined(found, `scene ${scene} is declared`)
+  const fixture = found.fixtures.find(each => each.operation === operation)
+  assert.isDefined(fixture, `${operation} is answered in scene ${scene}`)
+  assert.isTrue(fixture.reply.ok, `${operation} succeeds in scene ${scene}`)
+  return fixture.reply.ok ? fixture.reply.output : undefined
+}
+
+/** The board a scene draws, decoded through `backlog.list`'s own output Schema, as the island's Loaded takes it. */
+const boardOf = (scene: string) =>
+  Schema.decodeUnknownSync(Schema.Struct({ columns: Schema.Array(Column), items: Schema.Array(Item) }))(outputOf(scene, 'backlog.list'))
+
+/** The board read of one scene, as the message the island's `LoadBoard` answers with. */
+const loadedOf = (scene: string) => {
+  const found = boardOf(scene)
+  return loaded({ columns: found.columns, items: found.items })
+}
+
 const board = Locator.attr('id', 'backlog')
 
 describe('the backlog board on Effect UI', () => {
@@ -65,7 +90,7 @@ describe('the backlog board on Effect UI', () => {
         .toExist()
         .click(Locator.attr('id', 'backlog-enable'))
         .expectExact(EnableBacklog.make())
-        .resolve(EnableBacklog, loaded({}))
+        .resolve(EnableBacklog, loadedOf('backlog-empty'))
         .expect(Locator.attr('id', 'backlog-enable'))
         .toBeAbsent()
         .expect(Locator.attr('id', 'backlog-column-todo'))
@@ -75,10 +100,38 @@ describe('the backlog board on Effect UI', () => {
     }),
   )
 
+  it.effect('scene: the empty board keeps its columns and says no item exists yet', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(BacklogNoDeps, {})
+      s.resolve(LoadBoard, loadedOf('backlog-empty'))
+        .expect(Locator.text('No item yet.'))
+        .toExist()
+        // Every column still draws, so the board a person meets is the five stages, not a blank page.
+        .expect(Locator.attr('id', 'backlog-column-done'))
+        .toHaveAttribute('aria-label', 'Done, 0 items')
+    }),
+  )
+
+  it.effect('scene: the populated board draws each item in its own column, a blocked one asking for a person', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(BacklogNoDeps, {})
+      s.resolve(LoadBoard, loadedOf('backlog-populated'))
+        .expect(Locator.attr('id', 'backlog-column-doing'))
+        .toHaveAttribute('aria-label', 'In progress, 1 items')
+        .expect(Locator.attr('id', 'backlog-card-k3f9'))
+        .toHaveAttribute('aria-label', 'b:k3f9 Open a scene by its URL in the viewer, doing. Arrow keys move it.')
+        .expect(Locator.attr('id', 'backlog-card-m7p2'))
+        .toHaveAttribute('aria-label', 'b:m7p2 Price the fixture before the capture runs, todo, needs blocked. Arrow keys move it.')
+        // A mirrored item carries the tracker's key, and the sheet opens on the item the board holds.
+        .expect(Locator.text('MAO-142'))
+        .toExist()
+    }),
+  )
+
   it.effect('scene: adding an item sends one create with the trimmed title, and a blank draft sends nothing', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BacklogNoDeps, {})
-      s.resolve(LoadBoard, loaded({})).type(Locator.attr('id', 'backlog-new'), '  Ship it  ').click(Locator.attr('id', 'backlog-add'))
+      s.resolve(LoadBoard, loadedOf('backlog-empty')).type(Locator.attr('id', 'backlog-new'), '  Ship it  ').click(Locator.attr('id', 'backlog-add'))
       s.expectExact(CreateItem.make({ title: 'Ship it' }))
       s.resolve(CreateItem, loaded({ items: [item({ id: 'k3f9', title: 'Ship it', status: 'todo' })] }))
         .expect(Locator.attr('id', 'backlog-new'))
@@ -86,7 +139,7 @@ describe('the backlog board on Effect UI', () => {
         .expect(Locator.text('Ship it'))
         .toExist()
       const blank = yield* HtmlScene.make(BacklogNoDeps, {})
-      blank.resolve(LoadBoard, loaded({})).type(Locator.attr('id', 'backlog-new'), '   ').click(Locator.attr('id', 'backlog-add')).expectNone()
+      blank.resolve(LoadBoard, loadedOf('backlog-empty')).type(Locator.attr('id', 'backlog-new'), '   ').click(Locator.attr('id', 'backlog-add')).expectNone()
     }),
   )
 
@@ -143,7 +196,7 @@ describe('the backlog board on Effect UI', () => {
   it.effect('story: the island tells the page the board closed, and the page hears it as its own message', () =>
     Effect.gen(function* () {
       const s = yield* Story.make(BacklogNoDeps, {})
-      s.resolve(LoadBoard, loaded({}))
+      s.resolve(LoadBoard, loadedOf('backlog-empty'))
       s.send(BacklogMessage.Close()).expectNone().emitted(BacklogEvents.Closed())
       // The page's half: the launcher opens with a request, and the island's event closes with a value the Mount keys on.
       assert.deepStrictEqual([ShellMessage.Opened()._tag, ShellMessage.Closed()._tag], ['Opened', 'Closed'])

@@ -31,6 +31,11 @@ describe('the scene captures', () => {
         )
         const names = files.map(file => path.basename(file))
         assert.deepStrictEqual(names, [
+          'scene-backlog-empty-1280-dark.png',
+          'scene-backlog-loading-1280-dark.png',
+          'scene-backlog-error-1280-dark.png',
+          'scene-backlog-populated-1280-dark.png',
+          'scene-backlog-phone-390-dark.png',
           'scene-budgets-empty-1280-dark.png',
           'scene-budgets-loading-1280-dark.png',
           'scene-budgets-error-1280-dark.png',
