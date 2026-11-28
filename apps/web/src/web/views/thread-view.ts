@@ -45,6 +45,22 @@ const LiveStep = Schema.Struct({
 })
 type LiveStep = typeof LiveStep.Type
 
+/** The fields of a `participants.resolve` profile the timeline draws: the author's name, kind, initials and color. */
+const AuthorProfile = Schema.Struct({
+  name: Schema.String,
+  kind: Schema.Literals(['human', 'agent', 'device', 'peer', 'service']),
+  initials: Schema.String,
+  color: Schema.Literals(['cobalt', 'green', 'ink']),
+})
+
+/**
+ * The message authors on screen, by participant id (`participants.resolve`, at most 200 ids per call). A thread with
+ * another person in it names them: an invitation guest is `guest:<invite>:<n>` in the transport and `Bea` here.
+ */
+const Names = Schema.Record(Schema.String, AuthorProfile)
+const ResolvedProfiles = Schema.Struct({ profiles: Schema.Array(Schema.Struct({ participant: Schema.String, ...AuthorProfile.fields })) })
+const decodeProfiles = Schema.decodeUnknownOption(ResolvedProfiles)
+
 const Model = Schema.Struct({
   threadId: Schema.String,
   title: Schema.String,
@@ -67,6 +83,10 @@ const Model = Schema.Struct({
   defaultAgent: Schema.Struct({ id: Schema.String, model: Schema.String }),
   /** Delivery of the steering messages sent from this page, by message id. */
   steers: Schema.Record(Schema.String, SteerEntry),
+  /** Who wrote what the timeline draws, by participant id: the label a message carries instead of a transport id. */
+  names: Names,
+  /** Authors whose name was asked for: a snapshot repeats the same ids, and one ask per author is enough. */
+  askedNames: Schema.Array(Schema.String),
   /** Files picked, dropped or pasted, sent with the next message. */
   pending: Schema.Array(Pending),
   /** Image thumbnails of sent attachments by `artifact:` URI; `''` while loading or when unavailable. */
@@ -101,6 +121,8 @@ const Message = defineMessageUnion({
   ReceivedMessages: { event: MessagesEvent },
   ReceivedAgentEvent: { event: AgentEvent },
   ReceivedContext: { me: Schema.String, agentId: Schema.String, model: Schema.String },
+  /** `participants.resolve` answered for the authors the timeline had no profile for. */
+  ReceivedNames: { profiles: Schema.Array(Schema.Struct({ participant: Schema.String, ...AuthorProfile.fields })) },
   /** The thread's most recent run, read when the view opens (a reload shows the run state it ended in). */
   ReceivedLastRun: { runId: Schema.String },
   ToggledTool: { callId: Schema.String },
@@ -144,6 +166,30 @@ const LoadContext = Command.define('LoadContext', {
     return Message.ReceivedContext({ me: client.participant.id, agentId: agent?.id ?? 'default', model: agent?.model ?? '' })
   }),
 })
+
+/** The authors the timeline draws but has no profile for: one `participants.resolve` call names them (`Bea`). */
+const ResolveNames = Command.define('ResolveNames', {
+  args: { ids: Schema.Array(Schema.String) },
+  messages: [Message.ReceivedNames],
+  execute: ({ ids }: { readonly ids: ReadonlyArray<string> }) =>
+    KernelClient.use(client => client.invokeById('participants.resolve', { ids })).pipe(
+      Effect.flatMap(answer => Effect.fromOption(decodeProfiles(answer))),
+      Effect.map(profiles => Message.ReceivedNames({ profiles: [...profiles.profiles] })),
+      Effect.match({
+        // A message never loses its author because a name could not be read: the label keeps the participant id, as a
+        // caret does when its profile is missing (an older server, no participants plugin, a caller that may not read
+        // profiles). This decorates a message that already arrived; it reports nothing else.
+        onFailure: () => Message.ReceivedNames({ profiles: [] }),
+        onSuccess: message => message,
+      }),
+    ),
+})
+
+/** Author ids the timeline would draw that this page has neither resolved nor asked for, in one batch (≤200). */
+const missingNames = (model: Model, messages: ReadonlyArray<ThreadMessage>) =>
+  [
+    ...new Set(messages.flatMap(message => (message.author.id in model.names || model.askedNames.includes(message.author.id) ? [] : [message.author.id]))),
+  ].slice(0, 200)
 
 const PickFiles = Command.define('PickFiles', {
   messages: [Message.GotFiles],
@@ -414,8 +460,23 @@ const update = (model: Model, message: Message) =>
       const arrived = event._tag === 'Snapshot' ? event.messages : [event.message]
       // A resumed watch snapshots only the messages after its cursor, so merge by id instead of replacing.
       const loaded = withThumbs({ ...model, messages: arrived.reduce(upsert, model.messages), error: '' }, arrived)
-      return { ...loaded, commands: [...loaded.commands, ...richMarkdownFor(loaded.model, textsOf(arrived))] }
+      // A playback has no participants service to ask, and its archive holds no answer: it keeps the participant ids
+      // the recording named. Asking would generate a message the recording never witnessed, so the run would stop as a
+      // divergence (`replay/player.ts`) over a label that is only decorative.
+      const nameless = loaded.model.replay ? [] : missingNames(loaded.model, arrived)
+      return {
+        model: { ...loaded.model, askedNames: [...loaded.model.askedNames, ...nameless] },
+        commands: [...loaded.commands, ...richMarkdownFor(loaded.model, textsOf(arrived)), ...(nameless.length === 0 ? [] : [ResolveNames({ ids: nameless })])],
+      }
     },
+    ReceivedNames: ({ profiles }) => ({
+      model: {
+        ...model,
+        names: Object.fromEntries(
+          profiles.map(profile => [profile.participant, { name: profile.name, kind: profile.kind, initials: profile.initials, color: profile.color }]),
+        ),
+      },
+    }),
     ReceivedAgentEvent: ({ event }) => ({ model: onAgentEvent(model, event) }),
     ReceivedContext: ({ me, agentId, model: agentModel }) => ({
       model: {
@@ -546,6 +607,7 @@ const itemsOf = (model: Model) =>
     defaultAuthor: `agent:${model.agent.id === '' ? 'default' : model.agent.id}`,
     busy: model.busy,
     steers: model.steers,
+    names: new Map(Object.entries(model.names)),
   })
 
 /** The call the run waits on, for the approval card: its tool and a one-line summary of its arguments. */
@@ -1059,6 +1121,8 @@ const emptyModel: Model = {
   agent: { id: '', model: '' },
   defaultAgent: { id: '', model: '' },
   steers: {},
+  names: {},
+  askedNames: [],
   pending: [],
   thumbs: {},
   recent: [],

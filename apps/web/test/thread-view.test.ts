@@ -111,6 +111,23 @@ describe('thread view messages', () => {
 
 const dot = { name: 'dot.png', mediaType: 'image/png', size: 70, dataUrl: 'data:image/png;base64,iVBORw0KGgo=' }
 
+describe('thread view author names', () => {
+  it('asks `participants.resolve` once per nameless author and labels the message with the name it answered', () => {
+    const model = threadViewInitial('t1', 'Fix login')
+    const guest = (seq: number, id: string): ThreadMessage => ({ ...message(seq), author: { id, kind: 'human', installation: null } })
+    const first = ThreadView.update(model, received({ _tag: 'Snapshot', thread: 't1', messages: [guest(1, 'guest:inv_abc:1')], cursor: 1 }), undefined)
+    const asked = first.commands?.find(command => command.name === 'ResolveNames')
+    assert.deepStrictEqual(asked?.args, { ids: ['guest:inv_abc:1'] })
+    const named = send(first.model, {
+      _tag: 'ReceivedNames',
+      profiles: [{ participant: 'guest:inv_abc:1', name: 'Bea', kind: 'human', initials: 'B', color: 'cobalt' }],
+    })
+    // A second snapshot from the same author asks for nothing: the name is known.
+    const again = ThreadView.update(named.model, received({ _tag: 'Snapshot', thread: 't1', messages: [guest(2, 'guest:inv_abc:1')], cursor: 2 }), undefined)
+    assert.deepStrictEqual(again.commands?.map(command => command.name) ?? [], [])
+  })
+})
+
 describe('thread view attachments', () => {
   it('pending files are sent with the message, even without text, and leave the tray', () => {
     const model = { ...threadViewInitial('t1', 'Fix login'), pending: [dot] }
@@ -139,7 +156,8 @@ describe('thread view attachments', () => {
     const first = ThreadView.update(model, received({ _tag: 'Delta', message: withImage, cursor: 1 }), undefined)
     assert.deepStrictEqual(
       first.commands?.map(command => command.name),
-      ['LoadThumb'],
+      ['LoadThumb', 'ResolveNames'],
+      'the attachment thumbnail and the author name are asked for together',
     )
     const again = ThreadView.update(first.model, received({ _tag: 'Snapshot', thread: 't1', messages: [withImage], cursor: 1 }), undefined)
     assert.deepStrictEqual(again.commands ?? [], [], 'a thumbnail in flight is not requested twice')
