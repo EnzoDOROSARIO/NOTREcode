@@ -10,15 +10,40 @@ import { type CliResult, recordOutput, runCliIn, scratch, type Scratch } from '.
  * and a settled one refuses a second cancel. Recorded under `apps/cli/artifacts/` with `MAOCODE_SCREENSHOTS=1`.
  */
 
-const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
-  it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer)), timeout)
-
+/**
+ * The author every command in this file commits with. `workspaces.snapshot` commits a git workspace with `git commit`,
+ * and jj writes its own commits: without an identity the CLI fails on a host that has none configured (a CI runner),
+ * so the run carries one instead of reading the ambient git and jj config.
+ */
 const identity = {
   GIT_AUTHOR_NAME: 'Maocode Test',
   GIT_AUTHOR_EMAIL: 'test@maocode.local',
   GIT_COMMITTER_NAME: 'Maocode Test',
   GIT_COMMITTER_EMAIL: 'test@maocode.local',
+  JJ_USER: 'Maocode Test',
+  JJ_EMAIL: 'test@maocode.local',
 }
+
+/** `identity` in `process.env` for one run: the CLI spawns `git` and `jj`, which inherit this process's environment. */
+const withIdentity = <A, E, R>(self: Effect.Effect<A, E, R>) =>
+  Effect.acquireUseRelease(
+    Effect.sync(() => {
+      const before = new Map(Object.keys(identity).map(key => [key, process.env[key]]))
+      Object.assign(process.env, identity)
+      return before
+    }),
+    () => self,
+    before =>
+      Effect.sync(() => {
+        for (const [key, value] of before) {
+          if (value === undefined) delete process.env[key]
+          else process.env[key] = value
+        }
+      }),
+  )
+
+const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
+  it.live(name, () => withIdentity(test()).pipe(Effect.scoped, Effect.provide(NodeServices.layer)), timeout)
 
 /** `git <args>` in `cwd`; a non-zero exit dies with what git printed. */
 const git = (args: ReadonlyArray<string>, cwd: string) =>
@@ -102,7 +127,12 @@ const preparedThread = (
     const path = workspace.stdout.trim().split('\n')[0] ?? ''
     yield* fs.writeFileString(`${path}/${input.file}`, `${input.title}\n`)
     const snapshotted = yield* transcript.run(['workspaces', 'snapshot', thread, '--message', input.message])
-    assert.isTrue(snapshotted.success, snapshotted.output)
+    // chai's `isTrue` takes no message: `strictEqual` is the form that carries the command's own output into the failure.
+    assert.strictEqual(
+      snapshotted.success,
+      true,
+      `mao workspaces snapshot ${thread} --message '${input.message}' failed (exit ${snapshotted.exitCode}): ${snapshotted.failure?.message ?? ''}\n${snapshotted.output}\n--- the session before it ---\n${transcript.text()}`,
+    )
     return { thread, path }
   })
 
