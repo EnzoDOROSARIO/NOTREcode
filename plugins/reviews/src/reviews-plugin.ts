@@ -35,6 +35,7 @@ import {
   type ReviewSummary,
 } from './contracts.ts'
 import { reviewExposures } from './exposures.ts'
+import { publishRequestedReview } from './notification.ts'
 import { anchorExists } from './diff.ts'
 import { resolveMode, type ReviewsSettings } from './settings.ts'
 import { makeReviewStore } from './store.ts'
@@ -288,16 +289,17 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
           ),
         )
 
-      const notify = (review: Review, recipient: { readonly id: string; readonly kind: string }) =>
+      const notify = (review: Review, recipient: { readonly id: string }) =>
         Effect.gen(function* () {
-          const kernel = yield* Kernel
-          if (Option.isNone(yield* Effect.option(kernel.operation('notifications.send')))) return
-          yield* kernel.invokeEncoded('notifications.send', {
-            participant: { id: recipient.id, kind: recipient.kind, installation: null },
+          // One neutral event: a center stores it if one is loaded, and nothing happens when it is not.
+          yield* publishRequestedReview({
+            participant: recipient.id,
+            reviewId: review.id,
+            threadId: review.threadId,
+            round: review.round,
+            files: review.changes.files.length,
             title: `Review: ${review.agent} finished (${review.changes.files.length} files)`,
-            body: review.summary.slice(0, 2_000) || 'Work is waiting for your review.',
-            thread: review.threadId,
-            source: { kind: 'review', id: review.id },
+            body: review.summary || 'Work is waiting for your review.',
           })
         }).pipe(Effect.catchCause(cause => Effect.logWarning(`review ${review.id}: the inbox notification failed; reviews.list still shows it`, cause)))
 

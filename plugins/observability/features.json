@@ -25,7 +25,7 @@
         {
           "kind": "unit",
           "file": "plugins/observability/test/health.test.ts",
-          "test": "folds repeated failures into one entry and tells the inbox once, at the threshold"
+          "test": "folds repeated failures into one entry and publishes one finding, at the threshold"
         },
         {
           "kind": "unit",

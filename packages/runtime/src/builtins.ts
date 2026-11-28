@@ -380,6 +380,8 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
       const queueNotifications = await import('@maocode/integration-queue/notification')
       const shellNotifications = await import('@maocode/tools-core/notification')
       const agentNotifications = await import('@maocode/agent-runtimes/notification')
+      const healthNotifications = await import('@maocode/observability/notification')
+      const reviewNotifications = await import('@maocode/reviews/notification')
       const desktop = config.desktopNotifications
       const webPush = config.webPush
       const options = {
@@ -397,6 +399,8 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
           ...queueNotifications.queueNotificationKinds,
           ...shellNotifications.shellNotificationKinds,
           ...agentNotifications.agentRuntimeNotificationKinds,
+          ...healthNotifications.healthNotificationKinds,
+          ...reviewNotifications.reviewNotificationKinds,
         ],
       }
       const center = inbox.makeInboxPlugin(options)

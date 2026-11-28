@@ -1,9 +1,10 @@
-import { contribute, definePlugin, Kernel, type Participant } from '@maocode/kernel'
+import { contribute, definePlugin, type Participant } from '@maocode/kernel'
 import { type Migration, migrate } from '@maocode/storage-sqlite'
-import { Clock, Effect, Option, Schema } from 'effect'
+import { Clock, Effect, Schema } from 'effect'
 import { SqlClient, SqlSchema } from 'effect/sql'
 import { healthActivity } from './activity.ts'
 import { HealthEntry, healthDismiss, healthList, healthReport, type HealthReportInput, HealthStoreError } from './health-contracts.ts'
+import { publishHealthFinding } from './notification.ts'
 
 const migrations: ReadonlyArray<Migration> = [
   {
@@ -57,8 +58,8 @@ const keyOf = (input: { readonly source: string; readonly problem: string }) => 
 
 /**
  * `health.report`, `health.list` and `health.dismiss` over SQLite (gap P-3, no silent failures). A report folds into one
- * row per `source` + `problem`; the `notifyAfter`-th failure in a streak sends one `notifications.send` to the inbox,
- * when the inbox plugin is loaded.
+ * row per `source` + `problem`; the `notifyAfter`-th failure in a streak publishes one neutral `health.finding`, which a
+ * notification center stores when one is loaded and nothing consumes when none is.
  */
 export const healthPlugin = (options: HealthOptions = {}) => {
   const notifyAfter = Math.max(0, options.notifyAfter ?? 3)
@@ -77,18 +78,19 @@ export const healthPlugin = (options: HealthOptions = {}) => {
 
       const notify = (entry: HealthEntry, windowed: boolean) =>
         Effect.gen(function* () {
-          const kernel = yield* Kernel
-          if (Option.isNone(yield* Effect.option(kernel.operation('notifications.send')))) return false
           // A windowed check reports a measured condition: its title is the problem and its detail is the measurement.
           const title = windowed ? `${entry.source}: ${entry.problem}` : `${entry.source} keeps failing (${entry.count}×)`
           const detail = windowed && entry.lastError !== null ? `${entry.lastError}\n\n` : ''
-          yield* kernel.invokeEncoded('notifications.send', {
-            participant: { id: participant.id, kind: participant.kind, installation: null },
-            title: title.slice(0, 200),
-            body: `${windowed ? '' : `${entry.problem}\n\n`}${detail}${entry.hint}\n\nSee every background failure with \`mao health list\`.`.slice(0, 2_000),
-            source: { kind: 'health', id: entry.key },
+          // One neutral event: a center stores it if one is loaded, and nothing happens when it is not.
+          const receipt = yield* publishHealthFinding({
+            participant: participant.id,
+            key: entry.key,
+            count: entry.count,
+            windowed,
+            title,
+            body: `${windowed ? '' : `${entry.problem}\n\n`}${detail}${entry.hint}\n\nSee every background failure with \`mao health list\`.`,
           })
-          return true
+          return receipt._tag === 'Accepted'
         }).pipe(
           // The notification is best effort: the entry stays in health.list either way.
           Effect.catchCause(cause =>

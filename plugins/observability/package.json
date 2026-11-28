@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
     "./health": "./src/health-contracts.ts",
+    "./notification": "./src/notification.ts",
     "./traces": "./src/traces-contracts.ts",
     "./traces-schemas": "./src/traces-schemas.ts",
     "./tracing": "./src/tracing-entry.ts"
@@ -15,6 +16,7 @@
   "dependencies": {
     "@maocode/activity": "workspace:*",
     "@maocode/kernel": "workspace:*",
+    "@maocode/runtime-contracts": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
     "effect": "catalog:"
   },

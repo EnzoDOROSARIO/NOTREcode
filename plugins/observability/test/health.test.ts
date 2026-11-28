@@ -1,39 +1,36 @@
 import { SqliteClient } from '@effect/sql-sqlite-node'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, Kernel, makeKernel } from '@maocode/kernel'
-import { Effect, Schema } from 'effect'
+import { contribute, definePlugin, Kernel, makeKernel } from '@maocode/kernel'
+import { type NotificationEvent, notifyPublish, PublishReceipt } from '@maocode/runtime-contracts/notifications'
+import { Effect } from 'effect'
 import { TestClock } from 'effect/testing'
 import { healthDismiss, healthList, healthPlugin, healthReport, reportHealth } from '../src/index.ts'
 
-/** The inbox's `notifications.send` contract, as far as the health plugin uses it: it calls it by id. */
-const notificationsSend = defineOperation({
-  id: 'notifications.send',
-  kind: 'mutation',
-  description: 'Record a notification. Runs only when the user asked to notify.',
-  input: Schema.Struct({
-    participant: Schema.Struct({ id: Schema.String, kind: Schema.String, installation: Schema.NullOr(Schema.String) }),
-    title: Schema.String,
-    body: Schema.String,
-    source: Schema.Struct({ kind: Schema.String, id: Schema.String }),
-  }),
-  output: Schema.Struct({}),
-})
-
-const inboxFixture = (sent: Array<typeof notificationsSend.input.Type>) =>
+/** A receiver that records what it accepts: the neutral contract, with no inbox and no database behind it. */
+const receiverFixture = (accepted: Array<NotificationEvent>) =>
   definePlugin({
-    id: 'inbox-fixture',
+    id: 'notification-receiver-fixture',
     version: '1.0.0',
-    operations: [notificationsSend],
-    setup: Effect.succeed([contribute(notificationsSend).impl({ name: 'record', run: input => Effect.sync(() => (sent.push(input), {})) })]),
+    operations: [notifyPublish],
+    setup: Effect.succeed([
+      contribute(notifyPublish).impl({
+        name: 'capture',
+        run: input =>
+          Effect.sync(() => {
+            accepted.push(input)
+            return PublishReceipt.make({ _tag: 'Accepted' })
+          }),
+      }),
+    ]),
   })
 
 const failure = { source: 'usage.record', problem: 'a model call was not recorded', hint: 'Check the database.' }
 
 describe('health', () => {
-  it.effect('folds repeated failures into one entry and tells the inbox once, at the threshold', () =>
+  it.effect('folds repeated failures into one entry and publishes one finding, at the threshold', () =>
     Effect.gen(function* () {
-      const sent: Array<typeof notificationsSend.input.Type> = []
-      const kernel = yield* makeKernel([healthPlugin({ notifyAfter: 3 }), inboxFixture(sent)])
+      const sent: Array<NotificationEvent> = []
+      const kernel = yield* makeKernel([healthPlugin({ notifyAfter: 3 }), receiverFixture(sent)])
       const first = yield* kernel.invoke(healthReport, { ...failure, error: 'disk I/O error' })
       yield* TestClock.adjust('1 second')
       yield* kernel.invoke(healthReport, { ...failure, error: 'disk I/O error' })
@@ -43,8 +40,17 @@ describe('health', () => {
       assert.deepStrictEqual([first.notified, third.notified, fourth.notified], [false, true, false])
       assert.include(fourth.entry, { count: 4, state: 'failing', firstAt: 0, lastAt: 2_000, notifiedAt: 2_000, lastError: null })
       assert.deepStrictEqual(
-        sent.map(each => [each.participant.id, each.title, each.source.kind]),
-        [['local', 'usage.record keeps failing (3×)', 'health']],
+        sent.map(each => [each.audience, each.title, each.kind, each.severity, each.subject, each.payload]),
+        [
+          [
+            { _tag: 'Participant', participant: 'local' },
+            'usage.record keeps failing (3×)',
+            'health.finding',
+            'failed',
+            { kind: 'health', id: 'usage.record|a model call was not recorded' },
+            { key: 'usage.record|a model call was not recorded', count: 3, windowed: false },
+          ],
+        ],
       )
       const { entries } = yield* kernel.invoke(healthList, {})
       assert.deepStrictEqual(
@@ -56,8 +62,8 @@ describe('health', () => {
 
   it.effect('a recovery closes the streak: it leaves the default list, and the next failures count and notify again', () =>
     Effect.gen(function* () {
-      const sent: Array<typeof notificationsSend.input.Type> = []
-      const kernel = yield* makeKernel([healthPlugin({ notifyAfter: 2 }), inboxFixture(sent)])
+      const sent: Array<NotificationEvent> = []
+      const kernel = yield* makeKernel([healthPlugin({ notifyAfter: 2 }), receiverFixture(sent)])
       yield* kernel.invoke(healthReport, failure)
       yield* kernel.invoke(healthReport, failure)
       yield* kernel.invoke(healthReport, { ...failure, status: 'recovered' })
@@ -77,7 +83,7 @@ describe('health', () => {
     }).pipe(Effect.provide(SqliteClient.layer({ filename: ':memory:' }))),
   )
 
-  it.effect('without the inbox, a repeated failure is still listed and not marked notified', () =>
+  it.effect('without a notification center, a repeated failure is still listed and not marked notified', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernel([healthPlugin({ notifyAfter: 1 })])
       const reported = yield* kernel.invoke(healthReport, failure)

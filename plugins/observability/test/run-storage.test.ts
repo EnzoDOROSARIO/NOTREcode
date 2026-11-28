@@ -1,36 +1,29 @@
 import { SqliteClient } from '@effect/sql-sqlite-node'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, makeKernel } from '@maocode/kernel'
+import { contribute, definePlugin, makeKernel } from '@maocode/kernel'
 import { runKind, runsPlugin, runsPrune, runsStart } from '@maocode/runs'
+import { type NotificationEvent, notifyPublish, PublishReceipt } from '@maocode/runtime-contracts/notifications'
 import { Effect, Queue, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
 import { healthPlugin, healthReport } from '../src/index.ts'
 
-/** The inbox's `notifications.send` contract, as far as the health plugin uses it: it calls it by id. */
-const notificationsSend = defineOperation({
-  id: 'notifications.send',
-  kind: 'mutation',
-  description: 'Record a notification. Runs only when the user asked to notify.',
-  input: Schema.Struct({
-    participant: Schema.Struct({ id: Schema.String, kind: Schema.String, installation: Schema.NullOr(Schema.String) }),
-    title: Schema.String,
-    body: Schema.String,
-    source: Schema.Struct({ kind: Schema.String, id: Schema.String }),
-  }),
-  output: Schema.Struct({}),
-})
-
-type Notification = typeof notificationsSend.input.Type
 type Report = typeof healthReport.output.Type
 
-/** Records notifications and every finished `health.report`, so the test waits on the checks, not on time. */
-const witness = (sent: Queue.Queue<Notification>, reports: Queue.Queue<Report>) =>
+/** Records published notifications and every finished `health.report`, so the test waits on the checks, not on time. */
+const witness = (sent: Queue.Queue<NotificationEvent>, reports: Queue.Queue<Report>) =>
   definePlugin({
     id: 'witness',
     version: '1.0.0',
-    operations: [notificationsSend],
+    operations: [notifyPublish],
     setup: Effect.succeed([
-      contribute(notificationsSend).impl({ name: 'record', run: input => Effect.as(Queue.offer(sent, input), {}) }),
+      contribute(notifyPublish).impl({
+        name: 'record',
+        run: input =>
+          Effect.as(
+            Queue.offer(sent, input),
+            PublishReceipt.make({ _tag: 'Accepted' }),
+          ),
+      }),
       contribute(healthReport).observe({
         name: 'record',
         tap: event => (event._tag === 'Succeeded' && event.input.source === 'runs.storage' ? Effect.asVoid(Queue.offer(reports, event.output)) : Effect.void),
@@ -49,9 +42,9 @@ const noop = definePlugin({
 const prune = 'mao runs prune --older-than-days 30 --keep-latest 100 --yes'
 
 describe('run storage health check', () => {
-  it.effect('warns in the inbox once per window while the journal is past maxRuns, with the prune command; a prune recovers it', () =>
+  it.effect('warns once per window through the neutral contract while the journal is past maxRuns, with the prune command; a prune recovers it', () =>
     Effect.gen(function* () {
-      const sent = yield* Queue.unbounded<Notification>()
+      const sent = yield* Queue.unbounded<NotificationEvent>()
       const reports = yield* Queue.unbounded<Report>()
       const kernel = yield* makeKernel([
         runsPlugin({ storageWarning: { maxRuns: 2, checkEvery: '1 day', warnEvery: '7 days' }, timerPollInterval: '1 day' }),

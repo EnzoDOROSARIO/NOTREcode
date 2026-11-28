@@ -1,11 +1,12 @@
 import { assert, describe, it } from '@effect/vitest'
 import { contribute, definePlugin, makeKernel } from '@maocode/kernel'
 import { healthPlugin, healthReport } from '@maocode/observability'
+import { healthNotificationKinds } from '@maocode/observability/notification'
 import { runKind, runsPlugin, runsStart } from '@maocode/runs'
 import { threadsPlugin } from '@maocode/threads'
 import { Effect, Queue, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
-import { inboxPlugin } from '../src/index.ts'
+import { makeInboxPlugin } from '../src/index.ts'
 import { database, listInbox } from './harness.ts'
 
 /** `fixture.noop` completes at once; each finished `runs.storage` health report lands in `reports`. */
@@ -36,7 +37,7 @@ describe('run storage warning in the inbox', () => {
         threadsPlugin,
         runsPlugin({ storageWarning: { maxRuns: 1 }, timerPollInterval: '1 day' }),
         healthPlugin({ participant: { id: 'alice', kind: 'human' } }),
-        inboxPlugin,
+        makeInboxPlugin({ notificationKinds: [...healthNotificationKinds] }),
         fixtures(reports),
       ])
       for (const runId of ['r1', 'r2']) yield* kernel.invoke(runsStart, { kind: 'fixture.noop', input: {}, runId })
@@ -57,7 +58,9 @@ describe('run storage warning in the inbox', () => {
       assert.lengthOf(yield* warnings, 1, 'no new inbox row within the week')
       yield* TestClock.adjust('1 day')
       assert.isTrue((yield* Queue.take(reports)).notified)
-      assert.lengthOf(yield* warnings, 2, 'a week later the inbox is told again')
+      const [refreshed, ...stacked] = yield* warnings
+      assert.deepStrictEqual(stacked, [], 'a week later the inbox is told again through the row it already holds')
+      assert.isAbove(refreshed?.updatedAt ?? 0, refreshed?.createdAt ?? 0, 'the later window refreshes that row instead of stacking another')
     }).pipe(Effect.provide(database)),
   )
 })
