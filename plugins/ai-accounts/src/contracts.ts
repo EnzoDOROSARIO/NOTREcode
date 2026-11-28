@@ -168,7 +168,8 @@ export const AccountsAddInput = Schema.Struct({
   displayName: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(120))),
   host: Schema.optionalKey(AccountHost),
   profileDir: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^\//))).annotate({
-    description: 'An existing CLI profile to adopt, as an absolute path left as is (e.g. /home/me/.claude); omitted makes a private 0700 directory under the profiles root.',
+    description:
+      'An existing CLI profile to adopt, as an absolute path left as is (e.g. /home/me/.claude); omitted makes a private 0700 directory under the profiles root.',
   }),
   secret: Schema.optionalKey(SecretReference),
   provider: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]*$/))),
