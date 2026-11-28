@@ -267,6 +267,68 @@ jobs:
           path: test-reports/
           if-no-files-found: ignore
 
+  # A quarantined test (`tooling/quarantine/quarantine.json`) reports instead of blocking a landing, so this job is
+  # allowed to fail. The budget is enforced elsewhere: `tooling/quarantine/test/quarantine.test.ts` runs in the unit
+  # suite, so an entry with no owner or older than 14 days still turns the tree red. This job says what the listed tests
+  # do today, and keeps their logs for the owner who fixes one.
+  quarantine:
+    name: quarantine
+    needs: changes
+    if: needs.changes.outputs.full-ci == 'true' || needs.changes.outputs.docs-only != 'true'
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    continue-on-error: true
+    timeout-minutes: 15
+    steps:
+      - name: Check out the commit and its history
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up pnpm from packageManager
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node from .node-version and cache the pnpm store
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+
+      # The quarantined files drive the real `jj` binary in the workspace tests; git is on the runner.
+      - name: Install jj
+        env:
+          JJ_VERSION: 0.46.0
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          work=$(mktemp -d)
+          curl -fsSL -o "$work/jj.tar.gz" "https://github.com/jj-vcs/jj/releases/download/v${JJ_VERSION}/jj-v${JJ_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+          tar -xzf "$work/jj.tar.gz" -C "$work"
+          install -m 755 "$work/jj" "$HOME/.local/bin/jj"
+          rm -rf "$work"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          jj --version
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Report the quarantine list, and fail on an entry with no owner or past its budget
+        run: node tooling/quarantine/main.ts
+
+      - name: Run the quarantined tests
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p test-reports
+          node --run test:quarantine -- --maxWorkers=2 --reporter=default --reporter=junit --outputFile.junit="test-reports/quarantine.xml" 2>&1 | tee test-reports/quarantine.log
+
+      - name: Upload the quarantine report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quarantine-test-reports
+          path: test-reports/
+          if-no-files-found: ignore
+
   secret-service:
     name: secret-service
     needs: changes

@@ -17,6 +17,7 @@
     "test:unit": "vitest run --project unit",
     "test:system": "vitest run --project system",
     "test:acceptance": "vitest run --project acceptance",
+    "test:quarantine": "vitest run --project quarantine --passWithNoTests",
     "test:remote": "node tooling/test-remote/main.ts",
     "eval": "node evals/src/main.ts",
     "sdk:gen": "node packages/sdk/src/bin/sdk-gen.ts",

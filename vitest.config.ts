@@ -1,4 +1,5 @@
 import { defineConfig } from 'vitest/config'
+import { quarantinedFiles } from './tooling/quarantine/entries.ts'
 
 /** Tests that start real processes, browsers or workerd. Everything else runs in-process. */
 const system = ['poc/interop/test/*.test.ts']
@@ -61,7 +62,9 @@ export default defineConfig({
             'verification/test/**/*.test.ts',
           ],
           // A test directory that is its own package links its parent under node_modules: never collect through it.
-          exclude: ['**/node_modules/**', 'acceptance/**', ...system, '**/*.system.test.ts'],
+          // A quarantined file (tooling/quarantine/quarantine.json) is the `quarantine` project's job: it runs and
+          // reports, it never gates a landing.
+          exclude: ['**/node_modules/**', 'acceptance/**', ...system, '**/*.system.test.ts', ...quarantinedFiles],
         },
       },
       {
@@ -82,6 +85,18 @@ export default defineConfig({
             // Only the scripted dry run of the benchmark suite; a real model run is `pnpm run eval`.
             'evals/test/**/*.system.test.ts',
           ],
+        },
+      },
+      // The quarantined files (`tooling/quarantine/quarantine.json`): CI's `quarantine` job runs them and is allowed to
+      // fail, so a test that flakes reports instead of blocking a landing. `node --run test:quarantine` is the same list
+      // on a laptop while the owner fixes one; an entry older than 14 days fails the unit suite, not this project.
+      {
+        test: {
+          ...shared,
+          name: 'quarantine',
+          hookTimeout: processHookTimeout,
+          globalSetup: [leakTeardown],
+          include: [...quarantinedFiles],
         },
       },
       // End-to-end milestone proofs over built bundles and real processes: `pnpm run test:acceptance`.

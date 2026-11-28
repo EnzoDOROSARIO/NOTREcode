@@ -90,6 +90,27 @@ unreadable, remove the `modules-*.tar` archive in that directory while no run is
 
 [Recorded Linux runs](artifacts/fleet-remote-tests.txt) show the cold system run, warm acceptance 13 run and teardown.
 
+## Quarantined tests
+
+A test that flakes hides the real red behind a rerun, so it leaves the gate instead of being deleted or retried:
+[`tooling/quarantine/quarantine.json`](../tooling/quarantine/quarantine.json) names the file, the test, its owner, the day
+it started and the [plans/17](../plans/17-verification-debt.md) row that tracks the fix.
+
+```sh
+node tooling/quarantine/main.ts   # the list, each entry's age, and what is missing
+node --run test:quarantine        # runs the listed files; reports, never gates a landing
+```
+
+`vitest.config.ts` reads the same file: the `unit` project excludes every quarantined file, and the `quarantine` project
+runs them (`--project quarantine`). The vitest filter is the file, not the test, so a quarantined file's other tests leave
+the gate with it: the entry names the test for the owner, the job runs the file.
+
+CI's `quarantine` job is `continue-on-error`, so a flake there reports instead of blocking a merge. The budget is
+enforced in the gate that would otherwise hide it: `tooling/quarantine/test/quarantine.test.ts` runs in the unit suite and
+fails on an entry with no owner, no reason, no linked row, or one older than 14 days. At 14 days an entry is fixed and
+removed, or renewed with a fresh date and a named owner. An entry is evidence of a bug in the test, never of a passing
+claim: what the test proves stays in the debt ledger until the entry is gone.
+
 ## How a check works
 
 1. **It declares what it requires** (`verification/src/check.ts`, `Requirement`): environment variables (named, never
