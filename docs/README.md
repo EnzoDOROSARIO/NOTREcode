@@ -15,10 +15,12 @@ it ([plans/19-docs-site.md](../plans/19-docs-site.md)); `docs/src` is the data l
 3. `pnpm run docs:build` refreshes `docs/reference/` from the registry, writes the Starlight content tree and runs
    `astro build` into `docs/site/dist/` (about 25 s here: ten `mao` boots in parallel, then 9 s of Astro for 137 pages
    and the Pagefind index).
-4. `pnpm run docs:check` is the CI gate, without building: it runs every generated file's own check (`regen --check`),
-   so it fails when `docs/reference/*` is stale, and it fails when a built-in plugin has no `docs/catalog/<id>.md` (or
-   one names no built-in, an unknown key setting or a missing file), or when a page links to a repository file that
-   does not exist; each failure says what to fix.
+4. `pnpm run docs:check` is the CI gate, without building: CI generates `docs/reference/` first
+   (`node docs/src/main.ts reference`), then `regen --check` runs every generated file's own check, so it fails when a
+   committed generated file is stale (the SDK's `operations.ts`, `pnpm-lock.yaml`, the surface tables), and it fails when
+   a built-in plugin has no `docs/catalog/<id>.md` (or one names no built-in, an unknown key setting or a missing file),
+   or when a page links to a repository file that does not exist; each failure says what to fix. The reference pages are
+   gitignored, so a hand edit to one is rewritten by the next build instead of being diffed.
 5. `pnpm --filter @maocode/docs run dev` runs `astro dev` over the last generated content for live CSS and component
    work.
 
@@ -68,11 +70,13 @@ empty environment) and read files.
    validator come with it; Astro 7.3.1 and Starlight 0.42.0 are the versions yumcss runs. `docs/site` is not a
    workspace package of its own: its dependencies are `@maocode/docs`'s, so no workspace or cycle change.
 2. **The registry comes from the real CLI, not from importing plugins**: the pages describe exactly what `mao` serves, generated commands and exposure included. One boot switches every built-in on, for the reference and the catalog alike, so an off-by-default plugin still lists its operations (`checks.run`, `questions.ask`, `runs.storage`, the layout presets); the same run reads a default boot for the switches.
-3. **Only the reference pages are checked in** (`docs/reference/*.md`), so a contract, exposure, command, setting or
-   built-in change shows up in review and `docs:check` catches a forgotten rebuild. The catalog data (`catalog.json`), the
-   Starlight content tree, the copied media and the built site are build output (`docs/site/src/{content/docs,generated}`,
-   `docs/site/public/{media,reference}`, `docs/site/dist`), ignored in git: everything a reviewer needs to see from it is
-   already in `operations.md`, `commands.md` and `config.md`.
+3. **Nothing generated is checked in.** The reference pages are generated Markdown of hundreds of KB
+   (`docs/reference/operations.md` 454 KB, `commands.md` 160 KB, `config.md` 105 KB on 2026-11-28), so like the catalog
+   data (`catalog.json`), the Starlight content tree, the copied media and the built site
+   (`docs/site/src/{content/docs,generated}`, `docs/site/public/{media,reference}`, `docs/site/dist`) they are ignored in
+   git: `docs:build` and CI's `node docs/src/main.ts reference` write them before the site and the setup app read them.
+   A review of a contract, exposure, command or setting change reads the source that carries it; `docs:check` regenerates
+   and validates every page from that source instead of diffing output no person maintains.
 4. **The catalog prose is hand-written, the facts are not.** `docs/catalog/<id>.md` holds only what the registry
    cannot know (why you would use it, which evidence to show); defaults, operations, commands and settings come from the
    catalog data the build collects from the registry. A new built-in without a page fails `docs:check`.
@@ -102,8 +106,8 @@ empty environment) and read files.
    built-in, an unknown key setting or file; the rendered page; the profile builder's changes, export document, set
    commands, profile file (decoded with `UserProfileFile`), share strings (gunzipped back), URL fragment round trip,
    presets and the start-from-installation state.
-3. `docs-current.system.test.ts`: `node docs/src/main.ts check` exits 0 on the checkout, and exits 1 naming the file
-   and the fix on a copy of `docs/reference` with one stale page.
+3. `docs-current.system.test.ts`: `node docs/src/main.ts check` exits 0 with no reference page on disk (they come from
+   the registry), and exits 0 on a hand-edited copy too: a gitignored page is regenerated, never diffed.
 4. `build-deterministic.system.test.ts`: two `astro build`s of the same content write identical files (980+).
 5. `serve.system.test.ts`: `docs:serve --port 0` serves `/`, page routes with and without a trailing slash, the 404 page
    with status 404, refuses `..`; it opens a browser when `MAOCODE_OPEN=1` (through `BROWSER`) and not from a pipe.

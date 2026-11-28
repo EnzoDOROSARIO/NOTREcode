@@ -15,7 +15,7 @@ import { type PathKind, type SitePage, Starlight } from './starlight.ts'
 
 const usage = `node docs/src/main.ts build      regenerate docs/reference/ from the registry, then build the Starlight site into docs/site/dist/
 node docs/src/main.ts reference  regenerate docs/reference/ from the registry, without the Astro build
-node docs/src/main.ts check      fail when docs/reference/ is stale, a built-in has no catalog page or a page links to a missing file (CI)
+node docs/src/main.ts check      fail when a committed reference page is stale, a built-in has no catalog page or a page links to a missing file (CI)
   --reference-dir <d>   compare against <d> instead of docs/reference (tests)
   --out-dir <d>         write the site, its generated manifests and its media into <d> instead of docs/site (tests)`
 
@@ -328,6 +328,17 @@ export const runDocs = (args: ReadonlyArray<string>) =>
     const catalog = Catalog.data({ registry, catalog: catalogRegistry })
     const reference = ReferencePages.all(registry)
     const stale = yield* staleFiles({ reference, directory: referenceDirectory })
+    // The reference pages are generated, gitignored and rewritten from the registry here and in `check`: this run holds
+    // the text, so a page the site links to is present even when the tree does not carry it, and a page the tree does
+    // carry can only be a stale leftover of a rebuild.
+    const generatedReference = new Map<string, string>(reference.map(([file, text]) => [`docs/reference/${file}`, text]))
+    const ignored = yield* makeIgnoreCheck({ root: repo })
+    const ignoredPages = yield* Effect.forEach(reference, ([file]) =>
+      Effect.map(ignored({ path: `docs/reference/${file}`, directory: false }), isIgnored => (isIgnored ? [`docs/reference/${file}`] : [])),
+    )
+    const untracked = new Set<string>(ignoredPages.flat())
+    // `check` diffs only what git carries: a gitignored page is rebuilt from source by every build, so it cannot be stale.
+    const staleTracked = stale.filter(([file]) => !untracked.has(`docs/reference/${file}`))
 
     const schemas = ReferencePages.schemaFiles(registry)
     const served = new Map(schemas.map(([file]) => [`docs/reference/schemas/${file}`, `/reference/schemas/${file}`] as const))
@@ -349,7 +360,6 @@ export const runDocs = (args: ReadonlyArray<string>) =>
     for (const file of proofReferences) mentioned.add(file)
     const kinds = new Map<string, PathKind>()
     const ignoredPaths = new Set<string>()
-    const ignored = yield* makeIgnoreCheck({ root: repo })
     yield* Effect.forEach(
       [...mentioned],
       relative =>
@@ -358,6 +368,9 @@ export const runDocs = (args: ReadonlyArray<string>) =>
           // `..` segments, and joining those onto the checkout would probe its parent directory.
           const target = path.resolve(repo, relative)
           if (target !== repo && !target.startsWith(`${repo}${path.sep}`)) return kinds.set(relative, undefined)
+          // A page this run regenerates from the registry is present whether or not the tree carries it: only the build
+          // writes it, and only for a reader.
+          if (generatedReference.has(relative)) return kinds.set(relative, 'file')
           const info = yield* Effect.option(fs.stat(target))
           if (info._tag === 'None') return kinds.set(relative, undefined)
           const directory = info.value.type === 'Directory'
@@ -372,7 +385,11 @@ export const runDocs = (args: ReadonlyArray<string>) =>
     )
     const generated = Starlight.generate({ pages, served, kind: relative => kinds.get(relative) })
     const stats = new Map<string, number>()
-    for (const [relative, kind] of kinds) if (kind === 'file') stats.set(relative, Number((yield* fs.stat(path.join(repo, relative))).size))
+    for (const [relative, kind] of kinds) {
+      if (kind !== 'file') continue
+      const text = generatedReference.get(relative)
+      stats.set(relative, text === undefined ? Number((yield* fs.stat(path.join(repo, relative))).size) : new TextEncoder().encode(text).length)
+    }
     // A proof reference to a test or a check is metadata: it must exist, but it is never copied into the export.
     const known = new Set([...kinds.keys(), ...generated.media.map(([from]) => from)])
     const projection = Projection.of({
@@ -409,13 +426,13 @@ export const runDocs = (args: ReadonlyArray<string>) =>
       })
 
     if (options.mode === 'check') {
-      if (stale.length > 0)
+      if (staleTracked.length > 0)
         return yield* new DocsFailed({
-          message: `stale: ${stale.map(([file]) => `docs/reference/${file}`).join(', ')}`,
-          hint: 'Run node --run regen and commit docs/reference/; the registry (operations, exposure, commands, settings or built-ins) changed since.',
+          message: `stale: ${staleTracked.map(([file]) => `docs/reference/${file}`).join(', ')}`,
+          hint: 'Run node --run docs:build to rewrite the page; the registry (operations, exposure, commands, settings or built-ins) changed since. A gitignored reference page is rebuilt by every build and is never diffed here.',
         })
       return yield* Console.log(
-        `docs are current: ${reference.length} reference files, ${catalog.plugins.length} catalog pages, ${generatedPages.pages.length} pages render`,
+        `docs are current: ${reference.length} reference pages generated from the registry, ${catalog.plugins.length} catalog pages, ${generatedPages.pages.length} pages render`,
       )
     }
 
