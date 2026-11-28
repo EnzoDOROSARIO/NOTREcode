@@ -13,7 +13,15 @@
           "file": "plugins/leftovers/test/leftovers.test.ts",
           "test": "lists each kind, reports a kind with no owner as unavailable, and never fails the whole preview"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/leftovers-preview.txt" }
+        {
+          "kind": "unit",
+          "file": "apps/tui/test/screen-leftovers.test.ts",
+          "test": "groups each row under its owner, its removability or its blocker, and removes the picked one after a second press"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/leftovers-preview.txt"
+        }
       ]
     },
     {
@@ -28,8 +36,15 @@
           "file": "plugins/leftovers/test/leftovers.test.ts",
           "test": "removes only the ids a fresh scan still lists as removable, and answers every other id"
         },
-        { "kind": "unit", "file": "plugins/leftovers/test/leftovers.test.ts", "test": "requires confirm: true with no default" },
-        { "kind": "cli", "recording": "apps/cli/artifacts/leftovers-remove.txt" }
+        {
+          "kind": "unit",
+          "file": "plugins/leftovers/test/leftovers.test.ts",
+          "test": "requires confirm: true with no default"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/leftovers-remove.txt"
+        }
       ]
     },
     {
@@ -48,6 +63,39 @@
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/leftovers-desktop-01-settings.png",
           "phone": "apps/web/artifacts/leftovers-phone-01-settings.png"
+        }
+      ]
+    },
+    {
+      "id": "owned",
+      "title": "Remove what outlived its owner",
+      "summary": "Every process, server, daemon, background job or scratch home a starter records is listed once the thread, run, test or person that owns it is gone, and removal takes the proof the record carries.",
+      "surfaces": ["cli", "agent", "server"],
+      "operations": ["leftovers.disown", "leftovers.own", "leftovers.ownerGone"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/leftovers/test/owned.test.ts",
+          "test": "records a started thing, lists it only once its owner is gone, and forgets it after removal"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/leftovers/test/owned.test.ts",
+          "test": "refuses a pid whose command line no longer matches the record, and leaves it running"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/leftovers/test/owned.test.ts",
+          "test": "deletes a marked folder and refuses one without the marker"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/leftovers/test/owned.test.ts",
+          "test": "an owner nobody can judge is never listed: a thread owner without the threads plugin stays a doubt"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/leftovers-preview.txt"
         }
       ]
     }

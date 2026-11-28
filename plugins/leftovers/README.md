@@ -1,21 +1,27 @@
 # @maocode/leftovers
 
 The installation's leftovers as one preview and one removal: orphaned processes, thread workspaces whose thread is archived or
-gone, parked runs and expired artifacts. `leftovers.list` shows what can go, `leftovers.remove` removes only ids that a fresh
-`leftovers.list` still shows as removable. Nothing here signals a pid or deletes a folder itself: each owner removes through its
-own operation (`processes.stop`, `workspaces.remove`, `runs.cancel`, `artifacts.remove`).
+gone, parked runs, expired artifacts, and anything a starter recorded as owned whose owner is gone. `leftovers.list` shows what
+can go, `leftovers.remove` removes only ids that a fresh `leftovers.list` still shows as removable. Each kind removes through
+the operation that owns it (`processes.stop`, `workspaces.remove`, `runs.cancel`, `artifacts.remove`); the ownership ledger
+is the one place this package ends a process or deletes a folder itself, and only on the proof the record carries.
 
 ## What it provides
 
-| Operation          | Kind     | Notes                                                                                                                                            |
-| ------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `leftovers.list`   | query    | The preview, over the configured kinds, and one report per kind: `ok`, `unavailable` (no owner loaded) or `failed` (with why)                    |
-| `leftovers.remove` | mutation | `confirm: true` required. Re-scans per kind, removes only ids still listed as removable, answers `{ removed: false, message }` for anything else |
-| `leftovers.scan`   | query    | Internal seam: owners contribute an impl matched on the kind                                                                                     |
-| `leftovers.reap`   | mutation | Internal seam: owners remove only the ids a fresh scan lists as removable                                                                        |
+| Operation             | Kind     | Notes                                                                                                                                                 |
+| --------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `leftovers.list`      | query    | The preview, over the configured kinds, and one report per kind: `ok`, `unavailable` (no owner loaded) or `failed` (with why)                         |
+| `leftovers.remove`    | mutation | `confirm: true` required. Re-scans per kind, removes only ids still listed as removable, answers `{ removed: false, message }` for anything else      |
+| `leftovers.scan`      | query    | Internal seam: owners contribute an impl matched on the kind                                                                                          |
+| `leftovers.reap`      | mutation | Internal seam: owners remove only the ids a fresh scan lists as removable                                                                             |
+| `leftovers.own`       | mutation | Internal seam: a starter records what it leaves running, under the thread, run, test or person that owns it, with the proof removal needs             |
+| `leftovers.disown`    | mutation | Internal seam: the owner stopped what it started, so the record goes                                                                                  |
+| `leftovers.ownerGone` | query    | Internal seam: whether the owner recorded for a leftover is gone (an archived or purged thread, a dead test or CLI pid); an unanswered key is unknown |
 
-The default kinds are `process`, `workspace`, `jj-workspace`, `run` and `artifact`. Each is contributed by the plugin that owns it,
-only when that plugin is loaded; a kind with no owner shows `unavailable` and hides no other kind.
+The default kinds are `process`, `workspace`, `jj-workspace`, `run`, `artifact` and `owned`. Each is contributed by the plugin
+that owns it, only when that plugin is loaded; a kind with no owner shows `unavailable` and hides no other kind. Every item
+names the `owner` it was started for (thread, participant, test run, pid, since) and `ownerGone`, judged in one place by
+`leftovers.ownerGone`: an owner nobody can judge is a doubt, so the item is listed without claiming it is an orphan.
 
 ## Kinds
 
@@ -37,14 +43,28 @@ folder. A kind the installation cannot list
 (`leftovers.kinds` names it but its owner is off) reports `unavailable` with the plugin to enable; a kind whose scan throws reports
 `failed` with the error, and the others are still listed.
 
+## The ownership ledger
+
+Every starter that leaves something behind records it with `leftovers.own` in `<home>/leftovers/owners.json`:
+`processes.start` and the verification scratch instance do it today — the first through the operation, the second through
+`makeOwners` when it has no kernel, and `processes.stop` or `down` drops the record again. A record names what it is
+(`process`, `server`, `daemon`, `job`, `workspace`, `scratch`), the thread, run, test or person that owns it, the pid and
+command line it can prove later, or the directory and the marker file written inside it. A record is listed once its owner
+is gone (an archived or purged thread, a dead pid) and after the grace period.
+
+Removal of an `owned` record never trusts the record alone: a pid is signalled only while `ps -p <pid> -o command=` still
+contains the command line recorded at start, and a directory is deleted only while its marker file still holds the record's
+id. A pid that was handed to another program, a folder without the marker, a record with neither, and a ledger that cannot be
+read are refusals naming the next step, never a guess.
+
 ## Configuration
 
 `plugins.builtin.leftovers.config`:
 
-| Field           | Default                                                   | Meaning                                        |
-| --------------- | --------------------------------------------------------- | ---------------------------------------------- |
-| `kinds`         | `process`, `workspace`, `jj-workspace`, `run`, `artifact` | The kinds to fan out over                      |
-| `olderThanDays` | `7`                                                       | Grace period: a younger leftover is left alone |
+| Field           | Default                                                            | Meaning                                        |
+| --------------- | ------------------------------------------------------------------ | ---------------------------------------------- |
+| `kinds`         | `process`, `workspace`, `jj-workspace`, `run`, `artifact`, `owned` | The kinds to fan out over                      |
+| `olderThanDays` | `7`                                                                | Grace period: a younger leftover is left alone |
 
 Nothing runs until an operation is called: loading the plugin registers the operations and the Settings section only.
 
@@ -54,6 +74,12 @@ Nothing runs until an operation is called: loading the plugin registers the oper
 answers one outcome per id. A stale or guessed id, an unknown kind, or a blocker answers `removed: false` with what to do:
 `leftovers.list` again, or resolve the blocker it names. Removing a thread workspace that still holds unintegrated changes is
 refused by `workspaces.remove` and reported as that refusal.
+
+## TUI
+
+`/leftovers` (and the palette row) opens the same preview: one row per item, sections `owner gone`, `removable` and
+`blocked`, and `x` asks once, then calls `leftovers.remove` with `confirm: true` for that row's id. The module is declared in
+`maocode.tui` and loaded the first time the screen opens.
 
 ## Settings
 
@@ -77,9 +103,12 @@ removable item and the blockers inline, and asks for confirmation before calling
 ## Tests
 
 `pnpm exec vitest run plugins/leftovers` covers the fan-out, an unavailable kind, forged ids, the required `confirm`, the
-exposures and the Settings module. `packages/runtime/test/leftovers-builtin.test.ts` covers the built-in wiring (all four
-channels and the served page). Each owner's `test/leftovers*.test.ts` covers its own kind against the real operation; the
-`system` ones start a real supervisor, a real JJ repository and real workspaces.
+exposures and the Settings module; `test/owned.test.ts` covers the ledger itself against real pids and real folders (a live
+owner is not listed, a dead one is, a reused pid is refused, a folder without the marker is kept, an unreadable ledger fails
+its kind). `packages/runtime/test/leftovers-builtin.test.ts` covers the built-in wiring (all four
+channels and the served page), and `apps/tui/test/screen-leftovers.test.ts` renders the screen in the TUI's real loop: the
+sections, the armed `x` and the reload after the removal result. Each owner's `test/leftovers*.test.ts` covers its own kind
+against the real operation; the `system` ones start a real supervisor, a real JJ repository and real workspaces.
 
 ## Open
 
