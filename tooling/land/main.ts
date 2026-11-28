@@ -67,7 +67,7 @@ const indent = (text: string) =>
 
 const scriptOf = (fs: FileSystem.FileSystem, path: Path.Path, cwd: string, name: string) =>
   Effect.gen(function* () {
-    const manifest = yield* Schema.decodeUnknownEffect(Schema.Struct({ scripts: Schema.Record(Schema.String, Schema.String) }))(
+    const manifest = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({ scripts: Schema.Record(Schema.String, Schema.String) })))(
       yield* fs.readFileString(path.join(cwd, 'package.json')),
     )
     return manifest.scripts[name]

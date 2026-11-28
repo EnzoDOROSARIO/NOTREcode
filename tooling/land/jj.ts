@@ -607,12 +607,13 @@ const foldRegeneratedOutput = (context: Context, tipChangeId: string) =>
         step: 'abandon the empty regeneration commit',
         args: ['abandon', '@'],
         verify: Effect.gen(function* () {
-          const at = yield* changeIdOf(context, '@')
-          if (at !== tipChangeId) {
+          // Abandoning the working-copy commit makes jj start a fresh empty @ on its parent, the tip.
+          const parent = yield* changeIdOf(context, '@-')
+          if (parent !== tipChangeId) {
             return yield* new JjWriteNotVerified({
-              message: `after \`jj abandon @\`, @ is ${at}, not ${tipChangeId}`,
+              message: `after \`jj abandon @\`, @ sits on ${parent}, not ${tipChangeId}`,
               hint: 'The working copy did not return to the tip; check `jj st` in the land workspace.',
-              observed: `@ = ${at}`,
+              observed: `@- = ${parent}`,
             })
           }
         }),
