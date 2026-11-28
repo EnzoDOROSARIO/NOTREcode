@@ -1,5 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { makeInboxPlugin } from '@maocode/inbox'
+import { inboxList } from '@maocode/inbox/contracts'
 import { contribute, definePlugin, type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
 import { human } from '@maocode/kernel-test/invocation'
 import { projectChecksPlugin } from '@maocode/project-checks'
@@ -25,6 +27,7 @@ import {
   isSettled,
 } from '../src/contracts.ts'
 import { integrationQueuePlugin } from '../src/index.ts'
+import { queueNotificationKinds, queueParkedKind } from '../src/notification.ts'
 import { makeEntryStore } from '../src/store.ts'
 
 const installationRoot = '/maocode-installation'
@@ -40,7 +43,6 @@ const gitEnvironment = {
 
 const alice = human('alice', { correlationId: 'test' })
 const asThread = (thread: string): Invocation => ({ ...alice, scope: { thread } })
-
 /** The absolute path of an installed binary: a spawned command gets one, which keeps these tests fast on Nix. */
 const executable = (name: string) =>
   Effect.gen(function* () {
@@ -80,12 +82,14 @@ const boot = (
     readonly checksCrash?: boolean | undefined
     /** Load a thread store whose `messages.send` fails, to prove a recovery that cannot be posted is logged. */
     readonly messagesFail?: boolean | undefined
+    /** Load the center with this queue's kind, to prove a parked entry still reaches the person who asked. */
+    readonly inbox?: boolean | undefined
   } & IntegrationQueueOptions,
 ) =>
   Effect.gen(function* () {
     const command = yield* executable('jj')
     const git = yield* executable('git')
-    const { filename, declared, checksCrash, messagesFail, ...options } = input
+    const { filename, declared, checksCrash, messagesFail, inbox, ...options } = input
     // Built for the whole test, not around this effect: a layer provided to `boot` closes its connection when it returns.
     const services = yield* Layer.build(node({ filename }))
     return yield* makeKernel([
@@ -96,6 +100,7 @@ const boot = (
       projectChecksPlugin(declared === undefined ? {} : { checks: [...declared] }),
       ...(checksCrash === true ? [crashingChecksPlugin] : []),
       ...(messagesFail === true ? [brokenMessagesPlugin] : []),
+      ...(inbox === true ? [makeInboxPlugin({ notificationKinds: [...queueNotificationKinds] })] : []),
       integrationQueuePlugin(options),
     ]).pipe(Effect.provideContext(services))
   })
@@ -287,7 +292,7 @@ describe('integration queue (real jj)', () => {
     () =>
       Effect.gen(function* () {
         const { root, command } = yield* initRepo
-        const kernel = yield* boot({ filename: yield* database })
+        const kernel = yield* boot({ filename: yield* database, inbox: true })
         const first = yield* preparedThread(kernel, { root, title: 'first', file: 'README.md', content: 'first\n', message: 'first edits README' })
         const second = yield* preparedThread(kernel, { root, title: 'second', file: 'README.md', content: 'second\n', message: 'second edits README' })
         const third = yield* preparedThread(kernel, { root, title: 'third', file: 'c.txt', content: 'c\n', message: 'third adds c.txt' })
@@ -311,6 +316,13 @@ describe('integration queue (real jj)', () => {
           .flatMap(message => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])))
           .join('\n')
         assert.include(text, 'mao integrations enqueue', 'the thread got the recovery command')
+        // The person who asked also got one neutral notification: the row appears without the queue knowing the inbox.
+        const inbox = yield* kernel.invoke(inboxList, { status: 'all' }).pipe(withInvocation(alice))
+        const notices = inbox.items.filter(item => item.notification?.kind === queueParkedKind.id)
+        assert.deepStrictEqual(
+          notices.map(item => ({ participant: item.participant.id, subject: item.notification?.subject.id })),
+          [{ participant: 'alice', subject: parked?.id }],
+        )
         // main carries the third thread's work, and the conflicted thread's revision never reached it.
         const landed = yield* jj(command, ['log', '--no-graph', '-r', '::main', '-T', 'description.first_line() ++ "\\n"'], root)
         assert.include(landed, 'third adds c.txt')

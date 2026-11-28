@@ -1,4 +1,3 @@
-import { notificationsSend } from '@maocode/inbox/contracts'
 import {
   type Invocation,
   type KernelShape,
@@ -38,7 +37,11 @@ import {
   operations,
 } from './contracts.ts'
 import { exposures } from './exposures.ts'
+import { type ParkedStatus, parkedStatuses, publishParkedIntegration } from './notification.ts'
 import { makeEntryStore, migrations } from './store.ts'
+
+/** Whether a settled entry parked: the only outcome its requester hears about. */
+const isParked = (status: IntegrationStatus): status is ParkedStatus => parkedStatuses.some(parked => parked === status)
 
 const runKindId = 'integrations.entry'
 const serviceId = 'service:integrations'
@@ -194,7 +197,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
       /** Best effort: a missing plugin or a local failure is logged, never a reason to fail the run. */
       const notifyEntry = (entry: IntegrationEntry) =>
         Effect.gen(function* () {
-          if (!notify || !['conflicted', 'refused', 'failed'].includes(entry.status)) return false
+          if (!notify || !isParked(entry.status)) return false
           const kernel = yield* Kernel
           const text = recoveryText(entry)
           const as = serviceInvocation(entry)
@@ -209,24 +212,23 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
                 ),
               ),
             )
-          if (Option.isNone(yield* Effect.option(kernel.operation(notificationsSend.id)))) return true
-          yield* kernel
-            .invoke(notificationsSend, {
-              participant: entry.requestedBy,
-              title: `Integration ${entry.id.slice(0, 8)} ${entry.status}`.slice(0, 200),
-              body: text.slice(0, 2_000),
-              thread: entry.thread,
-              source: { kind: 'integration', id: entry.id.slice(0, 200) },
-            })
-            .pipe(
-              withInvocation(as),
-              Effect.catchCause(cause =>
-                Effect.logWarning(
-                  `integration ${entry.id}: the requester was not notified; it is still ${entry.status}, read it with \`mao integrations list\``,
-                  cause,
-                ),
+          // One neutral event: a center stores it if one is loaded, and nothing happens when it is not.
+          yield* publishParkedIntegration({
+            participant: entry.requestedBy,
+            title: `Integration ${entry.id.slice(0, 8)} ${entry.status}`,
+            body: text,
+            thread: entry.thread,
+            entry: entry.id,
+            status: entry.status,
+          }).pipe(
+            withInvocation(as),
+            Effect.catchCause(cause =>
+              Effect.logWarning(
+                `integration ${entry.id}: the requester was not notified; it is still ${entry.status}, read it with \`mao integrations list\``,
+                cause,
               ),
-            )
+            ),
+          )
           return true
         }).pipe(Effect.catchCause(cause => Effect.as(Effect.logWarning(`integration ${entry.id}: the recovery was not posted`, cause), false)))
 

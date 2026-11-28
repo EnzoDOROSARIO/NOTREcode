@@ -3299,9 +3299,6 @@ importers:
 
   plugins/integration-queue:
     dependencies:
-      '@maocode/inbox':
-        specifier: workspace:*
-        version: link:../inbox
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -3314,6 +3311,9 @@ importers:
       '@maocode/runs':
         specifier: workspace:*
         version: link:../runs
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite
@@ -3335,6 +3335,9 @@ importers:
       '@maocode/docklayout':
         specifier: workspace:*
         version: link:../../../packages/docklayout
+      '@maocode/inbox':
+        specifier: workspace:*
+        version: link:../../inbox
       '@maocode/integration-queue':
         specifier: workspace:*
         version: link:..
@@ -3344,6 +3347,9 @@ importers:
       '@maocode/kernel-test':
         specifier: workspace:*
         version: link:../../../packages/kernel/test
+      '@maocode/notification-routing':
+        specifier: workspace:*
+        version: link:../../notification-routing
       '@maocode/project-checks':
         specifier: workspace:*
         version: link:../../project-checks
