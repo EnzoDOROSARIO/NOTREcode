@@ -21,4 +21,4 @@
 │                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
 │                      ││                                                      │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- local  ✓ done  default  ctx 0.9% · cache 0%  pair <lease>           esc close
+ local  ✓ done  default  pair <lease>                      esc close · ↑↓ move

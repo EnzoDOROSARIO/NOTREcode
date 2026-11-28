@@ -306,7 +306,7 @@ export const sideChatPlugin = (options: SideChatOptions = {}) =>
           {
             _tag: 'Tool',
             operation: threadsSideAsk.id,
-            cli: { capabilities: [], positional: [{ field: 'thread', env: 'MAO_THREAD_ID' }, 'text'] },
+            cli: { capabilities: ['models'], positional: [{ field: 'thread', env: 'MAO_THREAD_ID' }, 'text'] },
             render: { _tag: 'Text', lines: ['asked in {sideChat.threadId}	run {runId}	{state}'] },
           },
           {

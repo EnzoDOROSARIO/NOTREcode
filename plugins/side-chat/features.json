@@ -24,7 +24,9 @@
           "kind": "unit",
           "file": "plugins/side-chat/test/side-chat.test.ts",
           "test": "promote copies the chosen answer into the parent as a visible note, and refuses a message from elsewhere"
-        }
+        },
+        { "kind": "screenshot", "desktop": "apps/web/artifacts/side-chat-desktop-01-open.png", "phone": "apps/web/artifacts/side-chat-phone-01-open.png" },
+        { "kind": "cli", "recording": "apps/cli/artifacts/side-chat.txt" }
       ]
     }
   ]

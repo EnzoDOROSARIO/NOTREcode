@@ -21,4 +21,4 @@
 │ └──────────────────────────────────────────────────────────────────────────┘─┐
 │                      ││                                                      │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- local  ✓ done  default  ctx 0.9% · cache 0%  pair <lease>            esc back
+ local  ✓ done  default  pair <lease>    esc back · ↑↓ scroll · pgup pgdn page
