@@ -79,8 +79,8 @@ const unknownAccountPlugin = definePlugin({
   ]),
 })
 
-/** The built-in checks a plugin may only append to; `secrets` is what the secret-stores plugin appends. */
-const builtinChecks = ['home', 'database', 'config', 'plugins', 'trust', 'lkg', 'accounts', 'model', 'health', 'disk', 'secrets'] as const
+/** The built-in checks a plugin may only append to; `secrets` is what secret-stores appends, `inhibitor` keep-awake. */
+const builtinChecks = ['home', 'database', 'config', 'plugins', 'trust', 'lkg', 'accounts', 'model', 'health', 'disk', 'secrets', 'inhibitor'] as const
 
 /** `config.get` for `agent-loop.defaultAgent`, as the config plugin answers it, in a profile that leaves that plugin off. */
 const configGetFixture = defineOperation({

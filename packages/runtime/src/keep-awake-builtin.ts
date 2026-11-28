@@ -38,7 +38,8 @@ const KeepAwakeConfig = Schema.Struct({
 /**
  * Keeps a machine awake while maocode works there: one OS assertion (caffeinate, systemd-inhibit, PowerShell), held
  * while a run, a fleet command or a test run is in flight and released with the last one. On by default: setup does no
- * I/O and starts no child until work begins, and a platform without the tool warns once and lets the work carry on.
+ * I/O and starts no child until work begins, and a platform without the tool holds nothing and lets the work carry on,
+ * reporting the failure in `keepAwake.status` and `mao doctor` rather than on a one-shot command's stderr.
  */
 export const keepAwakeBuiltin = (): BuiltinPlugin =>
   builtin({

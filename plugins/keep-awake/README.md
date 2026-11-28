@@ -33,8 +33,10 @@ Every child watches maocode's pid, so a `SIGKILL`ed maocode cannot leave a machi
 | Windows  | `powershell -NoProfile -NonInteractive -Command '<SetThreadExecutionState loop>'`, `ES_CONTINUOUS\|ES_SYSTEM_REQUIRED` (+ `ES_DISPLAY_REQUIRED`) |
 
 `idle` already covers the display on Linux: the desktop session sees the inhibitor and stops dimming and blanking.
-A platform with none of them (`kind: none`), or one whose tool is not installed, logs one warning with the recovery
-hint and the work carries on: keeping a machine awake is best effort, never a reason to refuse work.
+A platform with none of them (`kind: none`), or one whose tool is not installed, records the failure and the work
+carries on: keeping a machine awake is best effort, never a reason to refuse work. It is never a warning a one-shot
+command prints: `mao doctor` adds an `inhibitor` finding with the fix, `keepAwake.status` carries the same text, and the
+log entry sits below the level a person sees.
 
 ## The status query
 
@@ -52,7 +54,8 @@ hint and the work carries on: keeping a machine awake is best effort, never a re
 ```
 
 `subject` is the run, worker or thread id from the call's input, and nothing else from that input: a fleet command's
-text and a test run's paths never reach the status. `unavailable` says why the platform tool could not start.
+text and a test run's paths never reach the status. `unavailable` says why the platform tool could not start, with the
+fix to apply; `mao doctor` reports the same failure as its `inhibitor` finding.
 
 ## Settings
 

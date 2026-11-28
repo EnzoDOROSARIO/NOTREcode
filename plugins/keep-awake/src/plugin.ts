@@ -69,11 +69,28 @@ const observe = (options: { readonly watch: KeepAwakeWatch; readonly keepAwake: 
     }),
   })
 
+/** One doctor finding, as much of it as this plugin reads and writes back. */
+interface DoctorFindingView {
+  readonly check: string
+  readonly status: 'ok' | 'warn' | 'fail' | 'skipped'
+  readonly summary: string
+  readonly hint: string | null
+}
+
+/** The doctor report, as much of it as this plugin reads and writes back. */
+interface DoctorReportView {
+  readonly worst: 'ok' | 'warn' | 'fail'
+  readonly findings: ReadonlyArray<DoctorFindingView>
+}
+
+const worstOf = (findings: ReadonlyArray<DoctorFindingView>): 'ok' | 'warn' | 'fail' =>
+  findings.some(finding => finding.status === 'fail') ? 'fail' : findings.some(finding => finding.status === 'warn') ? 'warn' : 'ok'
+
 /**
  * Keeps the machine awake while maocode works on it: one OS assertion, reference-counted over the operations that mean
  * work is in flight, released when the last piece ends, when the plugin's scope closes and when this process exits.
- * It observes those operations, so it never changes what they do: a hold that cannot start warns once with the recovery
- * hint and the work continues.
+ * It observes those operations, so it never changes what they do: a hold that cannot start is recorded for
+ * `keepAwake.status` and `mao doctor` and the work continues.
  */
 export const keepAwakePlugin = (options: KeepAwakeOptions = {}) =>
   definePlugin({
@@ -98,6 +115,25 @@ export const keepAwakePlugin = (options: KeepAwakeOptions = {}) =>
       return [
         contribute(keepAwakeStatus).impl({ name: 'status', run: () => keepAwake.status }),
         ...(options.watched ?? defaultWatched).map(watch => observe({ watch, keepAwake })),
+        // The doctor is another plugin: `contributeEach` selects it by id, so this plugin loads without it (no cycle).
+        contributeEach({
+          select: operation => operation.id === 'installation.doctor',
+          build: () => ({
+            phase: 'finalize',
+            name: 'inhibitor',
+            map: (report: DoctorReportView) =>
+              Effect.map(inhibitor.unavailable, (unavailable): DoctorFindingView => {
+                // A missing tool is an optional feature, not a broken chat: this is the one place it surfaces.
+                if (Option.isSome(unavailable)) return { check: 'inhibitor', status: 'warn', summary: unavailable.value.summary, hint: unavailable.value.hint }
+                return { check: 'inhibitor', status: 'ok', summary: `${inhibitor.kind} holds a run in flight; no hold has failed here`, hint: null }
+              }).pipe(
+                Effect.map(finding => {
+                  const findings = [...report.findings, finding]
+                  return { worst: worstOf(findings), findings }
+                }),
+              ),
+          }),
+        }),
       ]
     }),
   })

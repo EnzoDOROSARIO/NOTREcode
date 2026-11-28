@@ -13,4 +13,5 @@ ok      health    no background failure recorded
 ok      disk      the database is 1 MB of a 1024 MB warning size
 warn    secrets   keys are stored in plain text at <home>/secrets/store.json (plain text, 0600)
           → Enable a keyring backend for darwin so keys stop living in a plain file (`mao secrets backends` lists what is available).
+ok      inhibitor caffeinate holds a run in flight; no hold has failed here
 worst: warn

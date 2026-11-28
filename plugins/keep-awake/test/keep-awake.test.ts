@@ -1,8 +1,11 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { Host } from '@maocode/host'
 import { contribute, defineOperation, definePlugin, type KernelShape, makeKernel } from '@maocode/kernel'
-import { Deferred, Effect, Fiber, Layer, Option, Ref, Schema } from 'effect'
+import { Context, Deferred, Effect, Fiber, Layer, Logger, LogLevel, Option, Ref, Schema } from 'effect'
+import * as References from 'effect/References'
 import { type KeepAwakeStatus, invocationOf, keepAwakePlugin, keepAwakeStatus, makeKeepAwake, SleepInhibitor, type SleepInhibitorShape } from '../src/index.ts'
+import { systemInhibitorLayer } from '../src/inhibitor.ts'
 
 const work = defineOperation({
   id: 'keepAwakeProbe.work',
@@ -132,6 +135,82 @@ describe('makeKeepAwake: one assertion, reference-counted', () => {
         }),
       )
       assert.strictEqual(yield* fake.releases(), 1)
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+})
+
+/** Everything a region logs, so a test can say what a person would have seen on stderr. */
+const collected = () => {
+  const entries: Array<{ readonly shown: boolean; readonly message: string }> = []
+  const logger = Logger.make(options => {
+    entries.push({ shown: LogLevel.isGreaterThanOrEqualTo(options.logLevel, 'Warn'), message: String(options.message) })
+  })
+  return { entries, logger }
+}
+
+/** Tools no machine has: the hold fails however the platform picks its command. */
+const missingTools = {
+  caffeinate: '/nonexistent/maocode-inhibitor',
+  systemdInhibit: '/nonexistent/maocode-inhibitor',
+  powershell: '/nonexistent/maocode-inhibitor',
+}
+
+describe('a missing inhibitor tool', () => {
+  it.live('never shows a warning: the hold answers a handle, and the status carries the failure with its fix', () =>
+    Effect.gen(function* () {
+      const logs = collected()
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const services = yield* Layer.build(systemInhibitorLayer({ commands: missingTools }))
+          const inhibitor = Context.get(services, SleepInhibitor)
+          const keepAwake = yield* counter({ enabled: true, inhibitor })
+          const logging = Effect.provideService(Logger.CurrentLoggers, new Set([logs.logger]))
+
+          // The work it was protecting still runs: a hold that cannot start answers a handle that holds nothing.
+          yield* keepAwake.retain(aRun).pipe(logging)
+          const status = yield* keepAwake.status.pipe(logging)
+          assert.deepStrictEqual(
+            status.holders.map(holder => holder.operation),
+            ['runs.drive'],
+          )
+          const failure = Option.getOrThrow(yield* inhibitor.unavailable)
+          assert.match(failure.summary, /could not start/u)
+          assert.include(status.unavailable ?? '', failure.hint, 'the status names the fix a person applies')
+          assert.deepStrictEqual(logs.entries, [], 'nothing reaches the loggers a one-shot command prints')
+          // Below the level a person sees is still a record: a second hold logs the same failure for a debug run.
+          yield* keepAwake.release(aRun.key).pipe(logging)
+          yield* keepAwake.retain(aRun).pipe(logging, Effect.provideService(References.MinimumLogLevel, 'Debug'))
+          assert.deepStrictEqual(
+            logs.entries.filter(entry => entry.shown),
+            [],
+            'a one-shot command must not warn about an optional tool',
+          )
+          assert.isTrue(
+            logs.entries.some(entry => entry.message.includes('could not start')),
+            'the failure is still logged, below the level a person sees',
+          )
+        }),
+      )
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('reports a platform with no inhibitor before any work, and holds nothing for it', () =>
+    Effect.gen(function* () {
+      const host = yield* Host
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const services = yield* Layer.build(systemInhibitorLayer({}))
+          const uninhibited = Context.get(services, SleepInhibitor)
+          assert.strictEqual(uninhibited.kind, 'none', 'a platform with no tool holds nothing')
+          const failure = Option.getOrThrow(yield* uninhibited.unavailable)
+          assert.include(failure.summary, 'no sleep inhibitor for aix')
+          assert.include(failure.hint, 'No sleep inhibitor is known')
+          const keepAwake = yield* counter({ enabled: true, inhibitor: uninhibited })
+          const status = yield* keepAwake.status
+          assert.strictEqual(status.inhibited, false)
+          assert.include(status.unavailable ?? '', failure.hint, 'the status names it before any work asked')
+        }).pipe(Effect.provideService(Host, { ...host, platform: 'aix' })),
+      )
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 })

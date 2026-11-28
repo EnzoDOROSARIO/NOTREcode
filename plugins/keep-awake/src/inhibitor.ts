@@ -19,17 +19,29 @@ export interface InhibitorHandle {
 }
 
 /**
+ * Why a hold could not start, as `keepAwake.status` and `mao doctor` report it. A missing tool is never a warning on a
+ * one-shot command's stderr: the work it was protecting still runs, and the person finds the fix here.
+ */
+export interface InhibitorUnavailable {
+  /** What failed, as the platform said it: the tool and the error. */
+  readonly summary: string
+  /** What to change so a long run is not cut short by sleep. */
+  readonly hint: string
+}
+
+/**
  * The OS sleep inhibitor, as a service so a test substitutes its own through a Layer: the plugin only ever asks for a
  * hold and releases it. The real implementation is `systemInhibitorLayer`.
  */
 export interface SleepInhibitorShape {
   /** The tool this machine would hold, by name; `none` on a platform without one. */
   readonly kind: InhibitorKind
-  /** Why the last hold could not start, with the recovery hint; `Option.none` when it worked or was never tried. */
-  readonly unavailable: Effect.Effect<Option.Option<string>>
+  /** Why the last hold could not start; `Option.none` when it worked or was never tried. */
+  readonly unavailable: Effect.Effect<Option.Option<InhibitorUnavailable>>
   /**
-   * Holds one assertion for as long as the returned handle lives. A missing tool never fails the call: it warns once
-   * and answers a handle that holds nothing, so the work it was protecting still runs.
+   * Holds one assertion for as long as the returned handle lives. A missing tool never fails the call: it records what
+   * went wrong for the status and `mao doctor`, and answers a handle that holds nothing, so the work it was protecting
+   * still runs.
    */
   readonly hold: (request: InhibitorRequest) => Effect.Effect<InhibitorHandle>
 }
@@ -53,7 +65,11 @@ const hints = {
   'systemd-inhibit': 'systemd-inhibit ships with systemd; check `command -v systemd-inhibit`. Meanwhile a long run may be cut short if the machine sleeps.',
   powershell:
     'Windows keeps the machine awake through PowerShell calling SetThreadExecutionState; check that `powershell` is on PATH. Meanwhile a long run may be cut short if the machine sleeps.',
+  none: 'No sleep inhibitor is known for this platform, so a long run may be cut short if the machine sleeps.',
 }
+
+/** The fix a person applies when the tool this platform would hold cannot start. */
+const hintOf = (kind: InhibitorKind): string => hints[kind]
 
 /** `--why` and the other one-line reason arguments: one line, bounded, with no control characters. */
 const whyText = (reason: string): string => {
@@ -176,16 +192,21 @@ export const systemInhibitorLayer = (options: { readonly commands?: InhibitorCom
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
       // The layer's own scope: every held child lives here and dies with the generation that loaded the plugin.
       const lifetime = yield* Scope.Scope
-      const unavailable = yield* Ref.make(Option.none<string>())
-      const warned = yield* Ref.make(false)
       const kind = kindOf(host.platform)
+      // A platform with no tool cannot hold anything, and that is knowable before work starts: say so up front.
+      const unavailable = yield* Ref.make<Option.Option<InhibitorUnavailable>>(
+        kind === 'none' ? Option.some({ summary: `no sleep inhibitor for ${host.platform}`, hint: hintOf(kind) }) : Option.none(),
+      )
 
-      /** Warns once, and keeps the last reason in the status: a missing tool must not fail the work it was protecting. */
-      const onUnavailable = (message: string) =>
+      /**
+       * Keeps the reason in the status, and logs it below the default level: a command that answered its turn must not
+       * print a warning about an optional tool. `mao doctor` and `keepAwake.status` report it with the fix.
+       */
+      const onUnavailable = (summary: string) =>
         Effect.gen(function* () {
-          yield* Ref.set(unavailable, Option.some(message))
-          if (yield* Ref.getAndSet(warned, true)) return
-          yield* Effect.logWarning(message, { hint: kind === 'none' ? hints.caffeinate : hints[kind] })
+          const failure: InhibitorUnavailable = { summary, hint: hintOf(kind) }
+          yield* Ref.set(unavailable, Option.some(failure))
+          yield* Effect.logDebug(summary, { hint: failure.hint })
         })
 
       const hold = (request: InhibitorRequest): Effect.Effect<InhibitorHandle> =>
