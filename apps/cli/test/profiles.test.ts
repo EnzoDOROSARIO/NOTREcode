@@ -101,6 +101,17 @@ describe('mao profiles', () => {
         assert.include(diff.stdout, 'alex vs full')
         assert.include(diff.stdout, 'approvals.mode')
 
+        // The everyday spelling: `mao profile list` names the active profile and where every row comes from, and
+        // `mao profile use` writes the same installation default `mao profiles use` does.
+        const aliased = yield* mao(['profile', 'list'])
+        assert.include(aliased.stdout, 'active: alex (installation, project)')
+        assert.include(aliased.stdout, '* alex\tproject')
+        assert.include(aliased.stdout, '  full\tbuiltin')
+        const aliasedUse = yield* mao(['profile', 'use', 'bob'])
+        assert.include(aliasedUse.stdout, 'profile.default = bob')
+        const backToAlex = yield* mao(['profile', 'use', 'alex'])
+        assert.include(backToAlex.stdout, 'profile.default = alex (was bob)')
+
         const typo = yield* mao(['--profile', 'nope', 'profiles', 'list'])
         assert.isFalse(typo.success)
         assert.include(typo.failure?.message, 'no profile is named nope')

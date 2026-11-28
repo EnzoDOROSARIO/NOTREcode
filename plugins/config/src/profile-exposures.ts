@@ -15,7 +15,8 @@ export const profileExposures: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
     operation: profilesList.id,
-    cli,
+    // `mao profile list` / `mao profile use` are the everyday spelling: one word, the same read and the same write.
+    cli: { ...cli, aliases: [['profile', 'list']] },
     render: {
       _tag: 'Text',
       lines: [
@@ -57,7 +58,7 @@ export const profileExposures: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
     operation: profilesUse.id,
-    cli: { ...cli, positional: ['name'], flags: { thisProject: 'this-project' } },
+    cli: { ...cli, positional: ['name'], flags: { thisProject: 'this-project' }, aliases: [['profile', 'use']] },
     render: { _tag: 'Text', lines: ['{key} = {name|default:(defaults)}[[ (was {previous})]]', { status: '{hint}' }] },
   },
   {

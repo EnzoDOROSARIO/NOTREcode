@@ -1,7 +1,7 @@
 $ pnpm exec vitest run apps/cli/test/profiles.test.ts  # MAOCODE_SCREENSHOTS=1 refreshes this file
 $ mao profiles list
 active: minimal (defaults)
-  alex	project	+tracing,budgets,backlog,task-collab,prompt-stash,policies,references,agent-plan,reviews,goals,self-improve	approvals full-access	Alex's setup, mapped from the DSH web profile (~/.dsh/profiles/web): full access
+  alex	project	+tracing,budgets,backlog,task-collab,prompt-stash,policies,references,agent-plan,goals,reviews,self-improve	approvals full-access	Alex's setup, mapped from the DSH web profile (~/.dsh/profiles/web): full access
   full	builtin	+tracing,budgets,backlog,task-collab,prompt-stash,policies,references,agent-plan	Every first-party plugin that makes sense for one person: tracing, budgets, the 
   minimal	builtin	The defaults: only what every installation runs (threads, runs, the inbox, MCP, 
 
@@ -19,6 +19,7 @@ differs from the defaults:
   policies.enabled = true  [was false · default]
   references.enabled = true  [was false · default]
   workspace.autoWorkspace = true  [was null · default]
+  agent-loop.defaultModel = "opencode-go/deepseek-v4.1-flash"  [was null · default]
 
 $ mao profiles import maoprofile1.<share> --name alex-copy --place home
 preview alex-copy → <home>/profiles/alex-copy.json
@@ -32,6 +33,7 @@ preview alex-copy → <home>/profiles/alex-copy.json
   policies.enabled = true  [was false · default]
   references.enabled = true  [was false · default]
   workspace.autoWorkspace = true  [was null · default]
+  agent-loop.defaultModel = "opencode-go/deepseek-v4.1-flash"  [was null · default]
 Nothing was written. Re-run with apply and confirm (`mao profiles import <share> --apply --confirm`).
 
 $ mao profiles import maoprofile1.<share> --name alex-copy --place home --apply --confirm
@@ -46,6 +48,7 @@ saved alex-copy → <home>/profiles/alex-copy.json
   policies.enabled = true  [was false · default]
   references.enabled = true  [was false · default]
   workspace.autoWorkspace = true  [was null · default]
+  agent-loop.defaultModel = "opencode-go/deepseek-v4.1-flash"  [was null · default]
 Saved. Try it with `mao --profile alex-copy …`, or `mao profiles use alex-copy`.
 
 $ mao profiles diff alex-copy --against alex
@@ -93,17 +96,34 @@ alex applies from now on; `mao profiles use --clear` returns to the defaults.
 
 $ mao profiles list
 active: alex (installation, project)
-* alex	project	+tracing,budgets,backlog,task-collab,prompt-stash,policies,references,agent-plan,reviews,goals,self-improve	approvals full-access	Alex's setup, mapped from the DSH web profile (~/.dsh/profiles/web): full access
-  alex-copy	home	+tracing,budgets,backlog,task-collab,prompt-stash,policies,references,agent-plan,reviews,goals,self-improve	approvals full-access	Alex's setup, mapped from the DSH web profile (~/.dsh/profiles/web): full access
+* alex	project	+tracing,budgets,backlog,task-collab,prompt-stash,policies,references,agent-plan,goals,reviews,self-improve	approvals full-access	Alex's setup, mapped from the DSH web profile (~/.dsh/profiles/web): full access
+  alex-copy	home	+tracing,budgets,backlog,task-collab,prompt-stash,policies,references,agent-plan,goals,reviews,self-improve	approvals full-access	Alex's setup, mapped from the DSH web profile (~/.dsh/profiles/web): full access
   bob	project	+prompt-stash	Bob
   full	builtin	+tracing,budgets,backlog,task-collab,prompt-stash,policies,references,agent-plan	Every first-party plugin that makes sense for one person: tracing, budgets, the 
   minimal	builtin	The defaults: only what every installation runs (threads, runs, the inbox, MCP, 
 
 $ mao profiles diff alex --against full
-alex vs full: 3 setting(s)
+alex vs full: 4 setting(s)
   approvals.mode = "full-access"  [was "ask" · default]
   inbox.desktopNotifications = {"enabled":true}  [was null · default]
   workspace.autoWorkspace = true  [was null · default]
+  agent-loop.defaultModel = "opencode-go/deepseek-v4.1-flash"  [was null · default]
+
+$ mao profile list
+active: alex (installation, project)
+* alex	project	+tracing,budgets,backlog,task-collab,prompt-stash,policies,references,agent-plan,goals,reviews,self-improve	approvals full-access	Alex's setup, mapped from the DSH web profile (~/.dsh/profiles/web): full access
+  alex-copy	home	+tracing,budgets,backlog,task-collab,prompt-stash,policies,references,agent-plan,goals,reviews,self-improve	approvals full-access	Alex's setup, mapped from the DSH web profile (~/.dsh/profiles/web): full access
+  bob	project	+prompt-stash	Bob
+  full	builtin	+tracing,budgets,backlog,task-collab,prompt-stash,policies,references,agent-plan	Every first-party plugin that makes sense for one person: tracing, budgets, the 
+  minimal	builtin	The defaults: only what every installation runs (threads, runs, the inbox, MCP, 
+
+$ mao profile use bob
+profile.default = bob (was alex)
+bob applies from now on; `mao profiles use --clear` returns to the defaults.
+
+$ mao profile use alex
+profile.default = alex (was bob)
+alex applies from now on; `mao profiles use --clear` returns to the defaults.
 
 $ mao --profile nope profiles list
 error: configuration: no profile is named nope. Use one of alex, alex-copy, bob, full, minimal (`mao profiles list`), or create it: `mao profiles create nope`.
