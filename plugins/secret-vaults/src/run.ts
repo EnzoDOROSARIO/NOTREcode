@@ -1,35 +1,11 @@
 import { SecretBackendFailure } from '@maocode/runtime-contracts/secret-backends'
-import { Duration, Effect, type FileSystem, Option, type Path, Stream } from 'effect'
+import { Duration, Effect, Option, Stream } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 
 /** The most output one vault command may produce: a value, a version line, a one-line error. Never a whole dump. */
 const maxOutputBytes = 64 * 1024
 
 const timeout = Duration.seconds(10)
-
-/**
- * Whether a vault's binary is on `PATH`: each directory is checked, in order, for the name (and `.exe` on Windows). The
- * probe never starts the program to find it, and a missing `PATH` means "not found here".
- */
-export const findOnPath = (
-  services: { readonly fs: FileSystem.FileSystem; readonly path: Path.Path },
-  options: {
-    readonly binary: string
-    readonly searchPath: string
-    readonly platform: string
-  },
-): Effect.Effect<Option.Option<string>, never> =>
-  Effect.gen(function* () {
-    const names = options.platform === 'win32' ? [`${options.binary}.exe`, options.binary] : [options.binary]
-    const directories = options.searchPath.split(options.platform === 'win32' ? ';' : ':').filter(directory => directory.length > 0)
-    const candidates = directories.flatMap(directory => names.map(name => services.path.join(directory, name)))
-    // Bounded and unordered: a PATH with a hundred entries still costs one stat per entry, and only existence is read.
-    const present = yield* Effect.forEach(candidates, candidate => services.fs.exists(candidate).pipe(Effect.orElseSucceed(() => false)), {
-      concurrency: 'unbounded',
-    })
-    const candidate = candidates[present.findIndex(each => each)]
-    return candidate === undefined ? Option.none() : Option.some(candidate)
-  })
 
 export interface VaultRunOptions {
   /** The backend the failure names (`op`, `bw`, …). */

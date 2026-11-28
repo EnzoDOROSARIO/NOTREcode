@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Message as ThreadMessage, MessagePart, ParticipantRef } from '@maocode/threads/contracts'
 import { Scene } from 'foldkit/test'
 import { Format } from '../src/web/format.ts'
-import { parseBlocks } from '../src/web/markdown.ts'
+import { parseBlocks } from '@maocode/docklayout/markdown'
 import { authorChip, type AuthorName } from '../src/web/participant-chip.ts'
 import { timelineItems, timelinePage, windowItems, type TimelineInput } from '../src/web/timeline.ts'
 

@@ -33,9 +33,32 @@ export interface RunResult {
 }
 
 /**
- * How a backend command is named and found. `onPath` only checks presence, never whether a value may be read; `resolve`
- * names the exact program, so the environment the installation reports decides which one runs.
+ * Where a backend binary is, when it is on `PATH`: each directory is checked, in order, for the name (and `.exe` on
+ * Windows). The probe never starts the program to find it, and a `PATH` that cannot be read means "not found here".
  */
+export const findOnPath = (
+  services: { readonly fs: FileSystem.FileSystem; readonly path: Path.Path },
+  options: {
+    readonly binary: string
+    readonly searchPath: string
+    /** `darwin`, `linux` or `win32`: only a Windows host looks for the `.exe` name and splits `PATH` on `;`. */
+    readonly platform?: string | undefined
+  },
+): Effect.Effect<Option.Option<string>, never> =>
+  Effect.gen(function* () {
+    const windows = options.platform === 'win32'
+    const names = windows ? [`${options.binary}.exe`, options.binary] : [options.binary]
+    const directories = options.searchPath.split(windows ? ';' : ':').filter(directory => directory.length > 0)
+    const candidates = directories.flatMap(directory => names.map(name => services.path.join(directory, name)))
+    // Bounded and unordered: a PATH with a hundred entries still costs one stat per entry, and only existence is read.
+    const present = yield* Effect.forEach(candidates, candidate => services.fs.exists(candidate).pipe(Effect.orElseSucceed(() => false)), {
+      concurrency: 'unbounded',
+    })
+    const candidate = candidates[present.findIndex(each => each)]
+    return candidate === undefined ? Option.none() : Option.some(candidate)
+  })
+
+/** How a backend command is named and found. `onPath` only checks presence, never whether a value may be read. */
 export class BackendBinaries {
   /**
    * The command a bare name (the default `secret-tool`, `security`) resolves to: its absolute path, or the name when no
@@ -51,22 +74,11 @@ export class BackendBinaries {
       const path = yield* Path.Path
       // A PATH that cannot be read means "not found here": a probe may not fail, and `missing` names the install step.
       const searchPath = yield* Config.option(Config.String('PATH')).pipe(Effect.catchTag('ConfigError', () => Effect.succeed(Option.none<string>())))
-      const directories = Option.getOrElse(searchPath, () => '')
-        .split(':')
-        .filter(directory => directory.length > 0)
-      const found = yield* Effect.forEach(
-        directories,
-        directory =>
-          fs.exists(path.join(directory, binary)).pipe(
-            Effect.orElseSucceed(() => false),
-            Effect.map(exists => (exists ? path.join(directory, binary) : undefined)),
-          ),
-        { concurrency: 'unbounded' },
-      )
-      return found.find(candidate => candidate !== undefined) ?? binary
+      const found = yield* findOnPath({ fs, path }, { binary, searchPath: Option.getOrElse(searchPath, () => '') })
+      return Option.getOrElse(found, () => binary)
     })
 
-  /** Whether a command is on `PATH`: each directory is checked for the name, and a bare name nothing holds is not. */
+  /** Whether a command is on `PATH`: a bare name nothing holds is not. */
   static readonly onPath = (binary: string): Effect.Effect<boolean, never, FileSystem.FileSystem | Path.Path> =>
     Effect.map(BackendBinaries.resolve(binary), resolved => resolved.includes('/'))
 }

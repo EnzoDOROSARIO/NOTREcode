@@ -6,7 +6,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./vocabulary": "./src/vocabulary.ts"
+    "./vocabulary": "./src/vocabulary.ts",
+    "./bounded-output": "./src/bounded-output.ts"
   },
   "dependencies": {
     "effect": "catalog:"

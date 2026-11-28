@@ -670,6 +670,9 @@ importers:
       '@maocode/design':
         specifier: workspace:*
         version: link:../../packages/design
+      '@maocode/docklayout':
+        specifier: workspace:*
+        version: link:../../packages/docklayout
       '@maocode/goals':
         specifier: workspace:*
         version: link:../../plugins/goals
@@ -4599,6 +4602,9 @@ importers:
       '@maocode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
+      '@maocode/secret-stores':
+        specifier: workspace:*
+        version: link:../secret-stores
       effect:
         specifier: 'catalog:'
         version: 4.1.5
@@ -4606,9 +4612,6 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(redis@6.3.1)
-      '@maocode/secret-stores':
-        specifier: workspace:*
-        version: link:../secret-stores
 
   plugins/self-improve:
     dependencies:

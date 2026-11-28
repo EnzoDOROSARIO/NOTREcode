@@ -1,32 +1,11 @@
-import { Duration, Effect, Option, Stream, type PlatformError } from 'effect'
+import { boundedOutput } from '@maocode/kernel/bounded-output'
+import { Duration, Effect, Option, type PlatformError } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { GitCommandFailed, type Revision } from './contracts.ts'
 import { withTrailers, type Trailer } from './trailers.ts'
 
 /** Keeps a command's output bounded: a diff can be large. */
-const maxOutputBytes = 64 * 1024
-
-const decoder = new TextDecoder()
-
-const decode = (chunks: ReadonlyArray<Uint8Array>): string => {
-  const total = chunks.reduce((size, chunk) => size + chunk.length, 0)
-  const bytes = new Uint8Array(total)
-  let offset = 0
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset)
-    offset += chunk.length
-  }
-  const text = decoder.decode(bytes)
-  if (bytes.length <= maxOutputBytes) return text
-  return `… (${bytes.length - maxOutputBytes} bytes dropped)\n${decoder.decode(bytes.subarray(bytes.length - maxOutputBytes)).replace(/^\uFFFD+/u, '')}`
-}
-
-const capture = (stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>) =>
-  Stream.runFold(
-    stream,
-    (): Array<Uint8Array> => [],
-    (chunks, chunk) => [...chunks, chunk],
-  ).pipe(Effect.map(decode))
+const output = boundedOutput({ maxBytes: 64 * 1024 })
 
 interface GitResult {
   readonly stdout: string
@@ -133,7 +112,7 @@ export const makeGit = (options: GitOptions = {}) =>
               forceKillAfter: '1 second',
             }),
           )
-          return yield* Effect.all([handle.exitCode, capture(handle.stdout), capture(handle.stderr)], { concurrency: 'unbounded' }).pipe(
+          return yield* Effect.all([handle.exitCode, output.capture(handle.stdout), output.capture(handle.stderr)], { concurrency: 'unbounded' }).pipe(
             Effect.map(([exitCode, stdout, stderr]): GitResult => ({ stdout, stderr, exitCode: Number(exitCode) })),
           )
         }),

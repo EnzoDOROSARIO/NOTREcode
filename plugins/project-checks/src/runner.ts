@@ -1,43 +1,11 @@
-import { Clock, Duration, Effect, Option, type PlatformError, Stream } from 'effect'
-import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { boundedOutput } from '@maocode/kernel/bounded-output'
 import { redactText } from '@maocode/memory/redaction'
+import { Clock, Duration, Effect, Option } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import type { CheckDefinition, CheckResult } from './contracts.ts'
 import { TestReport } from './report.ts'
 
 export const defaultTimeoutMs = 120_000
-
-const decoder = new TextDecoder()
-
-/** Keeps only the last `limit` bytes of a stream, so a chatty check never holds its whole output in memory. */
-const tail = (stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>, limit: number) =>
-  Stream.runFold(
-    stream,
-    (): { chunks: Array<Uint8Array>; size: number; dropped: number } => ({ chunks: [], size: 0, dropped: 0 }),
-    (state, chunk) => {
-      const chunks = [...state.chunks, chunk]
-      let size = state.size + chunk.length
-      let dropped = state.dropped
-      while (chunks.length > 1 && size - (chunks[0]?.length ?? 0) >= limit) {
-        const first = chunks.shift()
-        size -= first?.length ?? 0
-        dropped += first?.length ?? 0
-      }
-      return { chunks, size, dropped }
-    },
-  ).pipe(
-    Effect.map(state => {
-      const bytes = new Uint8Array(state.size)
-      let offset = 0
-      for (const chunk of state.chunks) {
-        bytes.set(chunk, offset)
-        offset += chunk.length
-      }
-      const kept = bytes.length > limit ? bytes.subarray(bytes.length - limit) : bytes
-      const dropped = state.dropped + bytes.length - kept.length
-      const text = decoder.decode(kept).replace(/^\uFFFD+/u, '')
-      return dropped > 0 ? `… (${dropped} bytes dropped)\n${text}` : text
-    }),
-  )
 
 /**
  * Runs one check without a shell in `cwd`, killing it after its timeout. A command that cannot start is an `error`
@@ -68,7 +36,10 @@ export const runCheck = (input: { readonly check: CheckDefinition; readonly cwd:
         const handle = yield* spawner.spawn(
           ChildProcess.make(check.command, [...(check.args ?? [])], { cwd: input.cwd, extendEnv: true, stdin: 'ignore', forceKillAfter: '2 seconds' }),
         )
-        const [exitCode, stdout, stderr] = yield* Effect.all([handle.exitCode, tail(handle.stdout, keep), tail(handle.stderr, keep)], {
+        // The window is this check's own: `outputTail` is what the receipt keeps, never less than 64 KiB so the test
+        // report still parses.
+        const window = boundedOutput({ maxBytes: keep })
+        const [exitCode, stdout, stderr] = yield* Effect.all([handle.exitCode, window.capture(handle.stdout), window.capture(handle.stderr)], {
           concurrency: 'unbounded',
         })
         return { exitCode: Number(exitCode), output: [stdout, stderr].filter(text => text !== '').join('\n') }

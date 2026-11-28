@@ -1,31 +1,10 @@
-import { type PlatformError, Duration, Effect, Option, Stream } from 'effect'
+import { boundedOutput } from '@maocode/kernel/bounded-output'
+import { Duration, Effect, Option, type PlatformError } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { CheckpointRepoFailed, type FileChange } from './contracts.ts'
 
 /** JJ can print a lot for a large repository; a checkpoint only needs metadata and a summary. */
-const maxOutputBytes = 64 * 1024
-
-const decoder = new TextDecoder()
-
-const decode = (chunks: ReadonlyArray<Uint8Array>): string => {
-  const total = chunks.reduce((size, chunk) => size + chunk.length, 0)
-  const bytes = new Uint8Array(total)
-  let offset = 0
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset)
-    offset += chunk.length
-  }
-  const text = decoder.decode(bytes)
-  if (bytes.length <= maxOutputBytes) return text
-  return `… (${bytes.length - maxOutputBytes} bytes dropped)\n${decoder.decode(bytes.subarray(bytes.length - maxOutputBytes)).replace(/^\uFFFD+/u, '')}`
-}
-
-const capture = (stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>) =>
-  Stream.runFold(
-    stream,
-    (): Array<Uint8Array> => [],
-    (chunks, chunk) => [...chunks, chunk],
-  ).pipe(Effect.map(decode))
+const output = boundedOutput({ maxBytes: 64 * 1024 })
 
 interface JjResult {
   readonly stdout: string
@@ -84,7 +63,7 @@ export const makeJj = (options: JjOptions = {}) =>
       Effect.scoped(
         Effect.gen(function* () {
           const handle = yield* spawner.spawn(ChildProcess.make(command, args, { cwd, env, extendEnv: true, stdin: 'ignore', forceKillAfter: '1 second' }))
-          return yield* Effect.all([handle.exitCode, capture(handle.stdout), capture(handle.stderr)], { concurrency: 'unbounded' }).pipe(
+          return yield* Effect.all([handle.exitCode, output.capture(handle.stdout), output.capture(handle.stderr)], { concurrency: 'unbounded' }).pipe(
             Effect.map(([exitCode, stdout, stderr]): JjResult => ({ stdout, stderr, exitCode: Number(exitCode) })),
           )
         }),

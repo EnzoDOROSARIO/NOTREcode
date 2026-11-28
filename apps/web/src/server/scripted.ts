@@ -1,50 +1,8 @@
-import type { ScriptedStep, ScriptedTurn } from '@maocode/models'
+import { type ScriptedStep, ScriptFile, SerializedTurn, toTurn } from '@maocode/models'
 import { Config, Effect, FileSystem, Option, Schema } from 'effect'
 
 /** The environment variable that points at a JSON script of model turns, as `mao` uses it. */
 export const scriptedModelVariable = 'MAOCODE_SCRIPTED_MODEL'
-
-const Failure = Schema.Literals(['rate-limited', 'overloaded', 'server', 'auth', 'invalid-request'])
-
-const SerializedTurn = Schema.Struct({
-  reasoning: Schema.optionalKey(Schema.Array(Schema.String)),
-  text: Schema.optionalKey(Schema.Array(Schema.String)),
-  toolCalls: Schema.optionalKey(
-    Schema.Array(
-      Schema.Struct({
-        id: Schema.optionalKey(Schema.String),
-        name: Schema.String,
-        params: Schema.Json,
-      }),
-    ),
-  ),
-  usage: Schema.optionalKey(
-    Schema.Struct({
-      inputTokens: Schema.Int,
-      outputTokens: Schema.Int,
-      cachedTokens: Schema.optionalKey(Schema.Int),
-      reasoningTokens: Schema.optionalKey(Schema.Int),
-    }),
-  ),
-  fail: Schema.optionalKey(Failure),
-  failAfterParts: Schema.optionalKey(Failure),
-})
-type SerializedTurn = typeof SerializedTurn.Type
-
-const ScriptFile = Schema.Union([Schema.Array(SerializedTurn), Schema.Struct({ turns: Schema.Array(SerializedTurn) })])
-
-type MutableTurn = { -readonly [Key in keyof ScriptedTurn]: ScriptedTurn[Key] }
-
-const toTurn = (turn: SerializedTurn): ScriptedTurn => {
-  const converted: MutableTurn = {}
-  if (turn.reasoning !== undefined) converted.reasoning = turn.reasoning
-  if (turn.text !== undefined) converted.text = turn.text
-  if (turn.toolCalls !== undefined) converted.toolCalls = turn.toolCalls
-  if (turn.usage !== undefined) converted.usage = turn.usage
-  if (turn.fail !== undefined) converted.fail = turn.fail
-  if (turn.failAfterParts !== undefined) converted.failAfterParts = turn.failAfterParts
-  return converted
-}
 
 export class ScriptedScriptInvalid extends Schema.TaggedError<ScriptedScriptInvalid>()('ScriptedScriptInvalid', {
   file: Schema.String,

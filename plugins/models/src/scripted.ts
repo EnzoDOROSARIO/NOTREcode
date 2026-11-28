@@ -3,6 +3,8 @@ import { AiError, LanguageModel, type Prompt, type Response } from 'effect/ai'
 import type { ModelRequest, Price } from './contracts.ts'
 import { defineProvider } from './provider.ts'
 
+/* oxlint-disable antislop/no-export-bag -- this module is the scripted-model seam: `mao` and the web dev server both read the script file here (its schema) and map it to a turn, and a provider is exported beside them. */
+
 export const ScriptedFailure = Schema.Literals(['rate-limited', 'overloaded', 'server', 'auth', 'invalid-request'])
 export type ScriptedFailure = typeof ScriptedFailure.Type
 
@@ -26,6 +28,63 @@ export interface ScriptedTurn {
 
 /** A turn, or a function of the request for scripts that answer what they were asked (an agent loop's tool results). */
 export type ScriptedStep = ScriptedTurn | ((request: ModelRequest) => ScriptedTurn)
+
+/**
+ * The JSON form of `ScriptedTurn`: no functions, so a demo or a test can write the script as a file. `mao` and the web
+ * dev server both read it, which is why it lives here rather than beside either one.
+ */
+export const SerializedTurn = Schema.Struct({
+  /**
+   * A regular expression the conversation's first user message must match for this turn to answer. Turns with a `match`
+   * are taken per conversation, in file order, so concurrent agents (a coordinator and its subagents) each replay their
+   * own turns whatever order their calls interleave in. Turns without one answer any conversation.
+   */
+  match: Schema.optionalKey(Schema.String),
+  reasoning: Schema.optionalKey(Schema.Array(Schema.String)),
+  text: Schema.optionalKey(Schema.Array(Schema.String)),
+  toolCalls: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        id: Schema.optionalKey(Schema.String),
+        name: Schema.String,
+        params: Schema.Json,
+      }),
+    ),
+  ),
+  usage: Schema.optionalKey(
+    Schema.Struct({
+      inputTokens: Schema.Int,
+      outputTokens: Schema.Int,
+      cachedTokens: Schema.optionalKey(Schema.Int),
+      reasoningTokens: Schema.optionalKey(Schema.Int),
+    }),
+  ),
+  fail: Schema.optionalKey(ScriptedFailure),
+  failAfterParts: Schema.optionalKey(ScriptedFailure),
+})
+export type SerializedTurn = typeof SerializedTurn.Type
+
+/**
+ * Accepts a bare array of turns or `{ "turns": [...], "model": "scripted/alt" }`, so both shapes are natural to write by
+ * hand. `model` is the id a turn starts with when it names none; omitted, the provider's default. A reader that resolves
+ * models itself (the web dev server takes the agent's) ignores it.
+ */
+export const ScriptFile = Schema.Union([
+  Schema.Array(SerializedTurn),
+  Schema.Struct({ turns: Schema.Array(SerializedTurn), model: Schema.optionalKey(Schema.String) }),
+])
+
+/** The turn a script file line describes: every field it sets, none it leaves out (a turn reports no usage it omitted). */
+export const toTurn = (turn: SerializedTurn): ScriptedTurn => ({
+  ...(turn.reasoning === undefined ? {} : { reasoning: turn.reasoning }),
+  ...(turn.text === undefined ? {} : { text: turn.text }),
+  ...(turn.toolCalls === undefined
+    ? {}
+    : { toolCalls: turn.toolCalls.map(call => ({ ...(call.id === undefined ? {} : { id: call.id }), name: call.name, params: call.params })) }),
+  ...(turn.usage === undefined ? {} : { usage: turn.usage }),
+  ...(turn.fail === undefined ? {} : { fail: turn.fail }),
+  ...(turn.failAfterParts === undefined ? {} : { failAfterParts: turn.failAfterParts }),
+})
 
 export interface ScriptedOptions {
   /** Provider prefix; models are `<provider>/<name>`. Defaults to `scripted`. */

@@ -1,34 +1,13 @@
-import { Duration, Effect, Option, Stream, type PlatformError } from 'effect'
+import { boundedOutput } from '@maocode/kernel/bounded-output'
+import { Duration, Effect, Option, type PlatformError } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { JjCommandFailed, type Revision } from './contracts.ts'
 
 /** Keeps a command's output bounded: JJ can print a lot for a large repository. */
 const maxOutputBytes = 64 * 1024
 
-const decoder = new TextDecoder()
-
 /** What a failed `jj` command says, for a failure message that has to fit in one line. */
 export const commandText = (error: { readonly stderr: string; readonly hint: string }) => error.stderr.trim() || error.hint
-
-const decode = (chunks: ReadonlyArray<Uint8Array>, limit: number): string => {
-  const total = chunks.reduce((size, chunk) => size + chunk.length, 0)
-  const bytes = new Uint8Array(total)
-  let offset = 0
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset)
-    offset += chunk.length
-  }
-  const text = decoder.decode(bytes)
-  if (bytes.length <= limit) return text
-  return `… (${bytes.length - limit} bytes dropped)\n${decoder.decode(bytes.subarray(bytes.length - limit)).replace(/^\uFFFD+/u, '')}`
-}
-
-const capture = (stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>, limit: number) =>
-  Stream.runFold(
-    stream,
-    (): Array<Uint8Array> => [],
-    (chunks, chunk) => [...chunks, chunk],
-  ).pipe(Effect.map(chunks => decode(chunks, limit)))
 
 // One line per revision, tab-separated; the description keeps its own tabs as the last field.
 const revisionTemplate = String.raw`change_id ++ "\t" ++ commit_id.short() ++ "\t" ++ if(conflict, "conflict", "clear") ++ "\t" ++ if(empty, "empty", "content") ++ "\t" ++ description.first_line() ++ "\n"`
@@ -101,10 +80,11 @@ export const makeJj = (options: JjOptions = {}) =>
           const handle = yield* spawner.spawn(
             ChildProcess.make(command, args, { cwd: runOptions.cwd, env, extendEnv: true, stdin: 'ignore', forceKillAfter: '1 second' }),
           )
-          return yield* Effect.all(
-            [handle.exitCode, capture(handle.stdout, runOptions.maxOutputBytes ?? maxOutputBytes), capture(handle.stderr, maxOutputBytes)],
-            { concurrency: 'unbounded' },
-          ).pipe(Effect.map(([exitCode, stdout, stderr]): JjResult => ({ stdout, stderr, exitCode: Number(exitCode) })))
+          const out = boundedOutput({ maxBytes: runOptions.maxOutputBytes ?? maxOutputBytes })
+          const err = boundedOutput({ maxBytes: maxOutputBytes })
+          return yield* Effect.all([handle.exitCode, out.capture(handle.stdout), err.capture(handle.stderr)], { concurrency: 'unbounded' }).pipe(
+            Effect.map(([exitCode, stdout, stderr]): JjResult => ({ stdout, stderr, exitCode: Number(exitCode) })),
+          )
         }),
       ).pipe(
         Effect.mapError((error: PlatformError.PlatformError) =>

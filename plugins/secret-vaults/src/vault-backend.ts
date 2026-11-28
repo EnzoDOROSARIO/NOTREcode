@@ -1,7 +1,8 @@
+import { findOnPath } from '@maocode/secret-stores'
 import { SecretBackendFailure, type SecretBackend } from '@maocode/runtime-contracts/secret-backends'
 import { Effect, FileSystem, Option, Path, Redacted, Schema } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
-import { findOnPath, runVault, type VaultRunResult } from './run.ts'
+import { runVault, type VaultRunResult } from './run.ts'
 import type { VaultSettings } from './settings.ts'
 import type { VaultDefinition } from './vaults.ts'
 

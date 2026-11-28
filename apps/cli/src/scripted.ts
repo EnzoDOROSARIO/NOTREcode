@@ -1,52 +1,9 @@
-import type { ModelRequest, ScriptedStep, ScriptedTurn } from '@maocode/models'
+import { type ModelRequest, type ScriptedStep, type ScriptedTurn, ScriptFile, SerializedTurn, toTurn } from '@maocode/models'
 import { Config, Effect, FileSystem, Option, Schema } from 'effect'
 import { cliErrors, type CliFailure } from './errors.ts'
 
 /** The environment variable that points at a JSON script of model turns. */
 const scriptedModelVariable = 'MAOCODE_SCRIPTED_MODEL'
-
-const Failure = Schema.Literals(['rate-limited', 'overloaded', 'server', 'auth', 'invalid-request'])
-
-/** The JSON form of `ScriptedTurn`: no functions, so a demo or a test can write the script as a file. */
-const SerializedTurn = Schema.Struct({
-  /**
-   * A regular expression the conversation's first user message must match for this turn to answer. Turns with a `match`
-   * are taken per conversation, in file order, so concurrent agents (a coordinator and its subagents) each replay their
-   * own turns whatever order their calls interleave in. Turns without one answer any conversation.
-   */
-  match: Schema.optionalKey(Schema.String),
-  reasoning: Schema.optionalKey(Schema.Array(Schema.String)),
-  text: Schema.optionalKey(Schema.Array(Schema.String)),
-  toolCalls: Schema.optionalKey(
-    Schema.Array(
-      Schema.Struct({
-        id: Schema.optionalKey(Schema.String),
-        name: Schema.String,
-        params: Schema.Json,
-      }),
-    ),
-  ),
-  usage: Schema.optionalKey(
-    Schema.Struct({
-      inputTokens: Schema.Int,
-      outputTokens: Schema.Int,
-      cachedTokens: Schema.optionalKey(Schema.Int),
-      reasoningTokens: Schema.optionalKey(Schema.Int),
-    }),
-  ),
-  fail: Schema.optionalKey(Failure),
-  failAfterParts: Schema.optionalKey(Failure),
-})
-type SerializedTurn = typeof SerializedTurn.Type
-
-/**
- * Accepts a bare array of turns or `{ "turns": [...], "model": "scripted/alt" }`, so both shapes are natural to write by
- * hand. `model` is the id a turn starts with when it names none; omitted, the scripted provider's `scripted/default`.
- */
-const ScriptFile = Schema.Union([
-  Schema.Array(SerializedTurn),
-  Schema.Struct({ turns: Schema.Array(SerializedTurn), model: Schema.optionalKey(Schema.String) }),
-])
 
 const isPattern = (source: string) => {
   try {
@@ -56,17 +13,6 @@ const isPattern = (source: string) => {
     return false
   }
 }
-
-const toTurn = (turn: SerializedTurn): ScriptedTurn => ({
-  ...(turn.reasoning === undefined ? {} : { reasoning: turn.reasoning }),
-  ...(turn.text === undefined ? {} : { text: turn.text }),
-  ...(turn.toolCalls === undefined
-    ? {}
-    : { toolCalls: turn.toolCalls.map(call => ({ ...(call.id === undefined ? {} : { id: call.id }), name: call.name, params: call.params })) }),
-  ...(turn.usage === undefined ? {} : { usage: turn.usage }),
-  ...(turn.fail === undefined ? {} : { fail: turn.fail }),
-  ...(turn.failAfterParts === undefined ? {} : { failAfterParts: turn.failAfterParts }),
-})
 
 /** The text a `match` is tested against: the first user message of the request, else every message. */
 const conversationOf = (request: ModelRequest) => {
