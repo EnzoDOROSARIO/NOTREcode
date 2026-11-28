@@ -7613,10 +7613,10 @@ One page of threads, most recently updated first (ties broken by id). Archived t
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
-| `project` | `--project` | string |  |  |
-| `includeArchived` | `--include-archived` | boolean |  |  |
+| `project` | `--project` | string |  | Only this project’s threads; omit for every project. |
+| `includeArchived` | `--include-archived` | boolean |  | Include archived threads; omitted hides them. |
 | `limit` | `--limit` | integer |  | (1–200) |
-| `cursor` | `--cursor` | string |  |  |
+| `cursor` | `--cursor` | string |  | The `next` of the previous page; omit for the first page. |
 
 Schemas: [input](schemas/threads.list.input.json) · [output](schemas/threads.list.output.json)
 

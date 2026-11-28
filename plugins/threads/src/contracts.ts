@@ -170,10 +170,10 @@ export const threadsList = defineOperation({
   description:
     'One page of threads, most recently updated first (ties broken by id). Archived threads are left out unless `includeArchived` is true. `cursor` is the `next` of the previous page; `next` is null on the last page.',
   input: Schema.Struct({
-    project: Schema.optionalKey(Schema.String),
-    includeArchived: Schema.optionalKey(Schema.Boolean),
+    project: Schema.optionalKey(Schema.String).annotate({ description: 'Only this project’s threads; omit for every project.' }),
+    includeArchived: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Include archived threads; omitted hides them.' }),
     limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))),
-    cursor: Schema.optionalKey(Schema.String),
+    cursor: Schema.optionalKey(Schema.String).annotate({ description: 'The `next` of the previous page; omit for the first page.' }),
   }),
   output: Schema.Struct({ threads: Schema.Array(Thread), next: Schema.NullOr(Schema.String) }),
   error: Schema.Union([ThreadsStorageFailure, ThreadsInvalidCursor]),
