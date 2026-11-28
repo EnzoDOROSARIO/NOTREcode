@@ -38,10 +38,7 @@
           "inbox.list"
         ],
         "capabilities": [],
-        "json": "{items: AttentionItem[]}",
-        "replaces": [
-          "inbox.list"
-        ]
+        "json": "{items: AttentionItem[]}"
       },
       {
         "path": [

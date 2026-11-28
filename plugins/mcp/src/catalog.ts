@@ -14,7 +14,9 @@ export const defaultExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: 'messages.list' },
   { _tag: 'Tool', operation: 'runs.list' },
   { _tag: 'Tool', operation: 'runs.get' },
-  { _tag: 'Tool', operation: 'inbox.list' },
+  // `mao inbox` is the bare shortcut; the generated `inbox list` is the same read with its `--status`, and
+  // `notifications list` is the same rows under the notification center's own group (QA remote #8).
+  { _tag: 'Tool', operation: 'inbox.list', cli: { aliases: [['notifications', 'list']] } },
   { _tag: 'Tool', operation: 'inbox.counts' },
   { _tag: 'Tool', operation: 'tools.list' },
   {

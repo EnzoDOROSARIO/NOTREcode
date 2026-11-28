@@ -3156,7 +3156,7 @@ Schemas: [input](schemas/inbox.get.input.json) · [output](schemas/inbox.get.out
 
 ### `inbox.list`
 
-query · exposed · `mao inbox`
+query · exposed · `mao inbox list` · `mao inbox`
 
 The calling participant’s inbox, "needs you" items first (approvals, failures, mentions) then newest: unread rows by default, or every row with `status: "all"`. Narrow to one thread with `thread`.
 
