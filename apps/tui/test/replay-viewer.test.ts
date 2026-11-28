@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Fiber, FileSystem, Path } from 'effect'
 import * as Terminal from 'effect/Terminal'
-import { openTuiReplay } from '../src/replay/viewer.ts'
+import { openTuiReplay, viewerControls } from '../src/replay/viewer.ts'
 import { makeTestTerminal } from './harness.ts'
 
 /**
@@ -27,7 +27,7 @@ describe('the TUI replay player', () => {
           openTuiReplay({ archive, name: 'tui-session.maoreplay', color: '256' }).pipe(Effect.provideService(Terminal.Terminal, term.terminal)),
         )
         // The first frame is the 80x24 TUI the recording started from.
-        yield* term.press('q')
+        yield* term.press(viewerControls.quit)
         const viewer = yield* Fiber.join(fiber)
         assert.isAtLeast(viewer.frames.length, 2, 'the committed archive holds the session it recorded')
         const written = term.output.join('')
@@ -44,7 +44,7 @@ describe('the TUI replay player', () => {
         const fiber = yield* Effect.forkScoped(
           openTuiReplay({ archive, name: 'tui-session.maoreplay', color: '256' }).pipe(Effect.provideService(Terminal.Terminal, term.terminal)),
         )
-        yield* term.press('end', 'home', 'right', 'q')
+        yield* term.press(viewerControls.last, viewerControls.first, viewerControls.next, viewerControls.quit)
         const viewer = yield* Fiber.join(fiber)
         const written = term.output.join('')
         const total = viewer.frames.length

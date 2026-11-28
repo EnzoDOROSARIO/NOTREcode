@@ -70,7 +70,8 @@
     },
     "apps/tui": {
       // `node --run sandbox:tui` launches the repository-only scene browser, which is never a `mao` command.
-      "entry": ["bench/*.ts", "sandbox/main.ts"],
+      // `node apps/tui/scripts/replay-transcript.ts` regenerates the committed player transcript after a new fixture.
+      "entry": ["bench/*.ts", "sandbox/main.ts", "scripts/*.ts"],
     },
     "apps/web": {
       // The service worker install.ts registers by URL; a browser probe in test/fixtures is imported by URL from a page.

@@ -20,7 +20,7 @@ import { webReplayOperations } from './scene.ts'
  */
 
 /** How fast the player steps, slowest to fastest: one waypoint per tick, so a four-way speed is a quarter of the delay. */
-export const replaySpeeds = [0.5, 1, 2, 4] as const
+const replaySpeeds = [0.5, 1, 2, 4] as const
 
 /** The delay between two waypoints at 1x. */
 const tickMillis = 800

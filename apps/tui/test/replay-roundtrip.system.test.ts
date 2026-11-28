@@ -5,7 +5,7 @@ import { Deferred, Effect, Fiber, Stream } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { startTuiRecording } from '../src/replay/recorder.ts'
 import { tuiReplayProjectors as projectors } from '../src/replay/scene.ts'
-import { openTuiReplay } from '../src/replay/viewer.ts'
+import { openTuiReplay, viewerControls } from '../src/replay/viewer.ts'
 import { runTui } from '../src/runtime.ts'
 import { demoPlugin, makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
 
@@ -79,7 +79,7 @@ describe('replay: record then play', () => {
                 openTuiReplay({ archive: session.archive, name, color: '256' }).pipe(Effect.provideService(Terminal.Terminal, term.terminal)),
               )
               // `end` paints every frame from the first, so the terminal receives the whole recording in order.
-              yield* term.press('end', 'q')
+              yield* term.press(viewerControls.last, viewerControls.quit)
               const viewer = yield* Fiber.join(fiber)
               return { frames: viewer.frames, written: term.output.join('') }
             })
