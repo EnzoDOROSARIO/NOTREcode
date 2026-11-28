@@ -11,7 +11,7 @@ import type { Document, Html, HtmlBuilder } from 'foldkit/html'
 import { Bundle } from 'foldkit-bundle'
 import { Bundles, Button, Dialog, Recipes } from 'foldkit-mixins-ui'
 import { Module, Surface } from 'foldkit-surface'
-import { classes, phoneTargets, settingsNote, settingsPanel, srOnly } from './design/common.ts'
+import { classes, phoneTargets, settingsNote, settingsPanel, srOnly, truncate } from './design/common.ts'
 import { css } from './design/css.ts'
 import { describeError } from './errors.ts'
 import { islands } from './effect-ui/islands.ts'
@@ -27,7 +27,7 @@ import { Onboarding } from './views/onboarding.ts'
 import { PluginManager, Message as PluginManagerMessage } from './views/plugin-manager.ts'
 import { Plugins } from './views/plugins.ts'
 import { maxPending } from './views/attachments.ts'
-import { ThreadList } from './views/thread-list.ts'
+import { ThreadList, Message as ThreadListMessage } from './views/thread-list.ts'
 import { Usage } from './views/usage.ts'
 import { Accounts } from './views/accounts.ts'
 import { Traces } from './views/traces.ts'
@@ -895,6 +895,41 @@ const styles = {
     phone: { '& :is(button, a, [role="button"])': { minWidth: '44px', minHeight: '44px' } },
   }),
   sidebarSlot: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, paddingInline: 1, paddingBlock: 1 }),
+  // The drawer's threads: rows like its controls, scrolling on their own so the app's controls stay reachable.
+  drawerThreads: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 0.25,
+    minHeight: 0,
+    overflowY: 'auto',
+    paddingBlock: 1,
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'border',
+  }),
+  drawerThread: css.class({
+    display: 'flex',
+    boxSizing: 'border-box',
+    width: '100%',
+    minHeight: '44px',
+    alignItems: 'center',
+    paddingBlock: 0,
+    paddingInline: 1.5,
+    borderWidth: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    font: 'inherit',
+    fontSize: 'md',
+    textAlign: 'left',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    '&[data-active="true"]': { backgroundColor: 'bg-active', color: 'fg' },
+  }),
+  drawerEmpty: css.class({ paddingInline: 1.5, paddingBlock: 1 }),
   // The agent/model choice reads as a quiet control: an icon and the model's name, a surface only on hover or open.
   chip: css.class({
     display: 'inline-flex',
@@ -1028,7 +1063,16 @@ const appControls = (model: Model, h: HtmlBuilder<Message>, compact: boolean): R
         )
       : null,
     shell.enabledPlugins.includes('webmcp') && !model.webmcpRequested
-      ? Button.view({ label: 'Pair WebMCP', style: button, onClick: Shell.Message.WebMcpPairRequested() }, h)
+      ? Button.view(
+          {
+            label: 'Pair WebMCP',
+            icon: icon('tab', h),
+            style: button,
+            onClick: Shell.Message.WebMcpPairRequested(),
+            attributes: { button: [h.Id('pair-webmcp'), h.Class(width), h.DataAttribute('drawer-row', 'pair-webmcp')] },
+          },
+          h,
+        )
       : null,
     themeButton(model, h, { id: 'theme-switch', compact }),
     Button.view(
@@ -1075,8 +1119,50 @@ const sidebarView = (model: Model, h: HtmlBuilder<Message>): Html => {
           ),
         ],
       ),
-      h.div([h.Class(styles.menuList)], appControls(model, h, false)),
+      h.div([h.Class(styles.menuList)], [
+        // A phone user looks for threads and a new thread in the menu, not behind the top strip's Threads tab.
+        Button.view(
+          {
+            label: 'New thread',
+            icon: icon('plus', h),
+            style: SettingsButtonStyle,
+            onClick: Shell.Message.PaletteRan({ action: { _tag: 'NewThread' } }),
+            attributes: { button: [h.Id('drawer-new-thread'), h.Class(styles.settingsButton), h.DataAttribute('drawer-row', 'new-thread')] },
+          },
+          h,
+        ),
+        drawerThreads(model, h),
+        ...appControls(model, h, false),
+      ]),
     ],
+  )
+}
+
+/**
+ * The drawer's thread list: the same page the Threads panel shows (`model.threadList.threads`), drawn as rows of its
+ * own. A second draw of the panel's own view would repeat its ids (`#thread-list`, `#new-thread`), so these rows carry
+ * their own, and picking one goes through the list's own message so the shell closes the drawer and opens the thread.
+ */
+const drawerThreads = (model: Model, h: HtmlBuilder<Message>): Html => {
+  const active = currentThreadId(model)
+  const threads = model.threadList.threads.slice(0, 8)
+  return h.div(
+    [h.Id('drawer-threads'), h.Class(styles.drawerThreads), h.AriaLabel('Threads')],
+    threads.length === 0
+      ? [h.p([h.Class(classes(settingsNote, styles.drawerEmpty))], ['No thread yet.'])]
+      : threads.map(thread =>
+          h.button(
+            [
+              h.Id(`drawer-thread-${thread.id}`),
+              h.Class(styles.drawerThread),
+              h.DataAttribute('drawer-row', thread.id),
+              h.DataAttribute('active', String(thread.id === active)),
+              h.Title(thread.title),
+              h.OnClick(Shell.Message.GotThreadListMessage({ message: ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: false }) })),
+            ],
+            [h.span([h.Class(truncate)], [thread.title])],
+          ),
+        ),
   )
 }
 
@@ -1542,7 +1628,6 @@ export const threadsApplication = placements.runtime({
       WebMcpPairEnded: ({ error }) => ({ model: { ...model, webmcpRequested: false, webmcpPairing: null, webmcpError: error } }),
       ToggledSidebar: () => ({
         model: { ...model, sidebarOpen: !model.sidebarOpen },
-        // The phone drawer has no New thread button: its first control takes the focus there.
         commands: [MoveFocus({ selector: model.sidebarOpen ? '#open-sidebar' : '#sidebar button, #new-thread' })],
       }),
       ClosedSidebar: () => (model.sidebarOpen ? { model: { ...model, sidebarOpen: false }, commands: [MoveFocus({ selector: '#open-sidebar' })] } : { model }),
@@ -1689,7 +1774,11 @@ export const threadsApplication = placements.runtime({
               model: { ...model, paletteRequest: action, palette: { ...model.palette, answering: true, error: '' } },
             }
           case 'NewThread':
-            return { model: openThreadFrom(model, '', ''), commands: [MoveFocus({ selector: inCurrent(model, '#message-draft') })] }
+            // The drawer's own row opens it: the page it opens is behind the drawer, so the drawer closes here too.
+            return {
+              model: { ...openThreadFrom(model, '', ''), sidebarOpen: false },
+              commands: [MoveFocus({ selector: inCurrent(model, '#message-draft') })],
+            }
           case 'SwitchThread':
             return { model: openThreadFrom(model, action.threadId, action.title), commands: [MoveFocus({ selector: inCurrent(model, '#message-draft') })] }
           case 'OpenProfiles': {
