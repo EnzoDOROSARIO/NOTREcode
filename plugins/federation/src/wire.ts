@@ -1,6 +1,6 @@
 import { WireError } from '@maocode/kernel'
 import { negotiate, ProtocolRange } from '@maocode/transport'
-import { Schema } from 'effect'
+import { Option, Schema } from 'effect'
 import { Did, FederatedParticipant, SignedBundle, SignedCapability, SignedHostRecord, SignedRevocation } from './contracts.ts'
 
 /**
@@ -22,7 +22,7 @@ export class FederationProtocol {
 
 export const RequestPayload = Schema.Struct({
   operation: Schema.String,
-  input: Schema.Unknown,
+  input: Schema.Json,
   participant: FederatedParticipant,
   /** Absent only for resource-free peer operations (discovery); every resource operation needs one. */
   capability: Schema.optionalKey(SignedCapability),
@@ -41,7 +41,16 @@ export type RequestPayload = typeof RequestPayload.Type
 export const SignedRequest = Schema.Struct({ payload: RequestPayload, signature: Schema.String, protocol: Schema.optionalKey(ProtocolRange) })
 export type SignedRequest = typeof SignedRequest.Type
 
-export const encodeRequestPayload = Schema.encodeSync(RequestPayload)
+const encodeRequestJson = Schema.encodeSync(Schema.fromJsonString(Schema.toCodecJson(RequestPayload)))
+const decodeJsonString = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
+
+/**
+ * The signed envelope in the form both sides hash: JSON, with an absent optional field simply dropped. Encoding through
+ * the JSON text is what makes the value a `Json`, so a signer and a verifier take a wire value and nothing else.
+ */
+export class RequestWire {
+  static readonly encode = (payload: RequestPayload): Schema.Json => Option.getOrElse(decodeJsonString(encodeRequestJson(payload)), () => null)
+}
 export const encodeCapability = Schema.encodeSync(Schema.toCodecJson(SignedCapability))
 /** A non-federated call still addressed to an installation that no longer hosts the resource: follow the owner-signed record. */
 export const Redirect = Schema.TaggedStruct('Redirect', { host: SignedHostRecord })

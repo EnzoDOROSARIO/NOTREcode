@@ -9,7 +9,7 @@ import { ParticipantWire } from './participant.ts'
 import type { PeerError } from './peer-contracts.ts'
 import type { Json } from './redaction.ts'
 import type { FederationDeps } from './remote.ts'
-import { Redirect, StreamLine, encodeRequestPayload, FederationProtocol } from './wire.ts'
+import { Redirect, RequestWire, StreamLine, FederationProtocol } from './wire.ts'
 
 const maxMoveHops = 3
 
@@ -18,6 +18,9 @@ const decodeWireError = Schema.decodeUnknownOption(WireError)
 const decodeStreamLine = Schema.decodeUnknownEffect(Schema.fromJsonString(StreamLine))
 const decodeJson = Schema.decodeUnknownEffect(Schema.Json)
 const decodeInfo = Schema.decodeUnknownEffect(Schema.Struct({ did: Schema.String }))
+
+/** A peer's answer body as JSON: the one place the wire's body becomes the `Json` every decoder below reads. */
+const asAnswer = (body: unknown): Json => Option.getOrElse(Schema.decodeUnknownOption(Schema.Json)(body), () => null)
 
 /** The key a participant signs with here, and how it appears on the wire. */
 interface PeerSigner {
@@ -90,10 +93,7 @@ interface SignOptions {
 }
 
 /** Signs one request envelope; the input is redacted first, because it is about to leave this installation. */
-const signEnvelope = (
-  deps: FederationDeps,
-  options: SignOptions,
-): Effect.Effect<{ readonly payload: unknown; readonly signature: string; readonly protocol: ProtocolRange }, OperationDenied | FederationStorageFailure> =>
+const signEnvelope = (deps: FederationDeps, options: SignOptions): Effect.Effect<SignedBody, OperationDenied | FederationStorageFailure> =>
   Effect.gen(function* () {
     const signer = yield* resolveSigner(deps, options.participant)
     if (signer === undefined) return yield* noKey(options.operation, options.participant)
@@ -106,15 +106,25 @@ const signEnvelope = (
       nonce: yield* deps.random.uuidV4(),
       issuedAt: Date.now(),
     }
-    const payload = encodeRequestPayload(options.capability === undefined ? base : { ...base, capability: options.capability })
+    const payload = RequestWire.encode(options.capability === undefined ? base : { ...base, capability: options.capability })
     return { payload, signature: yield* signer.key.sign(payload), protocol: FederationProtocol.supported }
   })
+
+/** A signed request as it goes out: the envelope, its signature, and the versions the sender speaks. */
+interface SignedBody {
+  readonly payload: unknown
+  readonly signature: string
+  readonly protocol: ProtocolRange
+}
+
+/** What a peer request carries: the signed envelope, or the empty body of a discovery call. */
+type RequestBody = SignedBody | Readonly<Record<string, never>>
 
 /**
  * One POST to a peer, bounded by `budgetMs`: a peer that accepts the connection and never answers fails as unreachable
  * instead of holding the caller for as long as the socket stays open.
  */
-const post = (deps: FederationDeps, url: string, body: unknown, budgetMs: number) =>
+const post = (deps: FederationDeps, url: string, body: RequestBody, budgetMs: number) =>
   deps.client.execute(HttpClientRequest.post(url).pipe(HttpClientRequest.bodyJsonUnsafe(body))).pipe(
     Effect.mapError(unreachable(url)),
     Effect.timeout(budgetMs),
@@ -123,7 +133,10 @@ const post = (deps: FederationDeps, url: string, body: unknown, budgetMs: number
   )
 
 /** A host's typed refusal, as the local caller sees it: a denial names the host, a domain error keeps its JSON. */
-const failWire = (operation: string, host: string, json: unknown): Effect.Effect<never, PeerCallFailed | OperationDenied | HostUnreachable> => {
+/** An answer body or a typed wire error a stream line carried: both are what a peer said when a call failed. */
+type WireAnswer = Json | WireError
+
+const failWire = (operation: string, host: string, json: WireAnswer): Effect.Effect<never, PeerCallFailed | OperationDenied | HostUnreachable> => {
   const wire = decodeWireError(json)
   if (Option.isNone(wire)) {
     return Effect.fail(
@@ -217,7 +230,7 @@ const peerCall = (deps: FederationDeps, options: PeerCallOptions): Effect.Effect
       Effect.gen(function* () {
         const { host, body } = yield* prepared(deps, options)
         const response = yield* post(deps, `${host.record.url}/federation/call`, body, budgetOf(options))
-        const json = yield* response.json.pipe(Effect.mapError(unreachable(host.record.url)))
+        const json = asAnswer(yield* response.json.pipe(Effect.mapError(unreachable(host.record.url))))
         if (response.status === 200) return yield* decodeJson(json).pipe(Effect.mapError(error => unreachable(host.record.url)(error)))
         if (response.status === 409 && hop < maxMoveHops) {
           const redirect = decodeRedirect(json)
@@ -238,7 +251,7 @@ const peerWatch = (deps: FederationDeps, options: PeerCallOptions): Stream.Strea
       const { host, body } = yield* prepared(deps, options)
       const response = yield* post(deps, `${host.record.url}/federation/watch`, body, budgetOf(options))
       if (response.status !== 200) {
-        const json = yield* response.json.pipe(Effect.mapError(unreachable(host.record.url)))
+        const json = asAnswer(yield* response.json.pipe(Effect.mapError(unreachable(host.record.url))))
         return yield* failWire(options.operation, host.record.installation, json)
       }
       return response.stream.pipe(
@@ -297,7 +310,7 @@ const peerAsk = (
       correlationId: options.correlationId,
     })
     const response = yield* post(deps, `${options.url}/federation/call`, body, budgetOf(options))
-    const json = yield* response.json.pipe(Effect.mapError(unreachable(options.url)))
+    const json = asAnswer(yield* response.json.pipe(Effect.mapError(unreachable(options.url))))
     if (response.status !== 200) return yield* failWire(options.operation, info.did, json)
     return { installation: info.did, answer: json }
   }).pipe(Effect.withSpan('federation peer ask', { attributes: { operation: options.operation } }))

@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Result } from 'effect'
+import { Context, Effect, Layer, Result, Schema } from 'effect'
 import { Signature } from 'effect/crypto'
 import { Base64Url } from 'effect/encoding'
 
@@ -55,7 +55,7 @@ const rawFromMultibase = (multibase: string): Uint8Array | undefined => {
 }
 
 /** Deterministic JSON: sorted keys at every level, so signer and verifier hash the same bytes on every platform. */
-export const canonicalJson = (value: unknown): string => {
+export const canonicalJson = (value: Schema.Json): string => {
   if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`
   if (value !== null && typeof value === 'object') {
     const entries = Object.entries(value)
@@ -67,19 +67,19 @@ export const canonicalJson = (value: unknown): string => {
 }
 
 const utf8 = new TextEncoder()
-const canonicalBytes = (payload: unknown): Uint8Array => utf8.encode(canonicalJson(payload))
+const canonicalBytes = (payload: Schema.Json): Uint8Array => utf8.encode(canonicalJson(payload))
 
 export interface KeyIdentity {
   readonly did: string
   readonly multibase: string
   /** The 32-byte Ed25519 seed: the only secret, stored by the installation. */
   readonly seed: Uint8Array
-  readonly sign: (payload: unknown) => Effect.Effect<string>
+  readonly sign: (payload: Schema.Json) => Effect.Effect<string>
 }
 
 export interface VerifyOptions {
   readonly did: string
-  readonly payload: unknown
+  readonly payload: Schema.Json
   readonly signature: string
 }
 

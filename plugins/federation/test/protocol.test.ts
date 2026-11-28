@@ -7,7 +7,7 @@ import { capabilitiesAccept, capabilitiesGrant } from '../src/contracts.ts'
 import { ParticipantWire } from '../src/participant.ts'
 import { nodeFederationLayer } from '../src/platform.ts'
 import { ResourceIds } from '../src/resources.ts'
-import { encodeRequestPayload, FederationProtocol } from '../src/wire.ts'
+import { RequestWire, FederationProtocol } from '../src/wire.ts'
 import { as, requestPayload, startInstallation, text } from './harness.ts'
 
 const allOperations = ['messages.send', 'messages.list', 'messages.watch'] as const
@@ -31,7 +31,7 @@ const shared = (aProtocol?: { readonly min: number; readonly max: number }) =>
 /** One signed `messages.list` with a chosen range beside the signature (`undefined`: a version-1 sender). */
 const listWith = (setup: Effect.Success<ReturnType<typeof shared>>, protocol: { readonly min: number; readonly max: number } | undefined) =>
   Effect.gen(function* () {
-    const payload = encodeRequestPayload(
+    const payload = RequestWire.encode(
       requestPayload({
         operation: 'messages.list',
         input: { thread: setup.resource },

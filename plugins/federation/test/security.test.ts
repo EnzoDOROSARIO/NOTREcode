@@ -6,7 +6,7 @@ import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/cont
 import { capabilitiesAccept, capabilitiesGrant } from '../src/contracts.ts'
 import { nodeFederationLayer } from '../src/platform.ts'
 import { ResourceIds } from '../src/resources.ts'
-import { encodeRequestPayload } from '../src/wire.ts'
+import { RequestWire } from '../src/wire.ts'
 import { type Installation, messageCounts, postEnvelope, postSigned, requestPayload, startPair, text } from './harness.ts'
 
 const allOperations = ['messages.send', 'messages.list', 'messages.watch'] as const
@@ -133,7 +133,7 @@ describe.concurrent('federation request envelope: signature, audience, freshness
         capability: invitation.capability,
         audience: a.did,
       })
-      const encoded = encodeRequestPayload(payload)
+      const encoded = RequestWire.encode(payload)
       const signature = yield* signer.sign(encoded)
       const tampered = `${signature.slice(0, -2)}${signature.endsWith('AA') ? 'BB' : 'AA'}`
       const response = yield* postEnvelope({ url: a.url, path: '/federation/call', body: { payload: encoded, signature: tampered } })

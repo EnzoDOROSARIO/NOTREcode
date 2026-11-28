@@ -24,7 +24,7 @@ import type { KeyIdentity } from './identity.ts'
 import { PeerClient } from './peer-client.ts'
 import type { Json, Redactor } from './redaction.ts'
 import type { FederationStore } from './store.ts'
-import { Redirect, StreamLine, encodeRequestPayload } from './wire.ts'
+import { Redirect, RequestWire, StreamLine } from './wire.ts'
 
 const maxMoveHops = 3
 
@@ -57,6 +57,9 @@ const decodeStreamLine = Schema.decodeUnknownEffect(Schema.fromJsonString(Stream
 const decodeDomainError = Schema.decodeUnknownOption(Schema.toCodecJson(Schema.Union([ThreadNotFound, ThreadArchived, ThreadsStorageFailure])))
 const encodeSendInput = Schema.encodeSync(Schema.toCodecJson(messagesSend.input))
 const encodeListInput = Schema.encodeSync(Schema.toCodecJson(messagesList.input))
+
+/** A host's answer body as JSON: the one place the wire's body becomes the `Json` every decoder here reads. */
+const asAnswer = (body: unknown): Json => Option.getOrElse(Schema.decodeUnknownOption(Schema.Json)(body), () => null)
 const encodeWatchInput = Schema.encodeSync(Schema.toCodecJson(messagesWatch.input))
 const decodeMessage = Schema.decodeUnknownEffect(Schema.toCodecJson(messagesSend.output))
 const decodePage = Schema.decodeUnknownEffect(Schema.toCodecJson(messagesList.output))
@@ -187,7 +190,7 @@ const signedRequest = (
         hint: `Ask the owner of ${options.resource} for an invitation and accept it here.`,
       })
     }
-    const payload = encodeRequestPayload({
+    const payload = RequestWire.encode({
       operation: options.operation,
       input: deps.redactor.json(options.encodedInput),
       participant: signer.wire,
@@ -206,7 +209,7 @@ const announce = (signed: SignedHostRecord): Effect.Effect<void, RemoteError, Ke
     yield* kernel.invoke(resourcesAnnounce, signed).pipe(Effect.mapError(toRemoteError))
   })
 
-const followRedirect = (json: unknown): Effect.Effect<void, RemoteError, Kernel> =>
+const followRedirect = (json: Json): Effect.Effect<void, RemoteError, Kernel> =>
   Effect.gen(function* () {
     const redirect = decodeRedirect(json)
     if (Option.isNone(redirect)) return yield* protocolFailure('federation/redirect', 'a 409 answer without a Redirect body')
@@ -217,7 +220,7 @@ interface UnaryOptions<O> {
   readonly operation: FederatedOperationId
   readonly resource: string
   readonly encodedInput: Json
-  readonly decodeOutput: (json: unknown) => Effect.Effect<O, ThreadsStorageFailure>
+  readonly decodeOutput: (json: Json) => Effect.Effect<O, ThreadsStorageFailure>
   readonly participant: Participant
   readonly correlationId: string
 }
@@ -252,7 +255,7 @@ const forwardUnary = <O>(deps: FederationDeps, options: UnaryOptions<O>): Effect
           correlationId: options.correlationId,
         }).pipe(Effect.mapError(toRemoteError))
         const response = yield* request(deps, { host: known.record, path: '/federation/call', body }).pipe(Effect.mapError(toRemoteError))
-        const json = yield* response.json.pipe(Effect.mapError(error => toRemoteError(unreachable(known.record.url)(error))))
+        const json = asAnswer(yield* response.json.pipe(Effect.mapError(error => toRemoteError(unreachable(known.record.url)(error)))))
         if (response.status === 200) return yield* options.decodeOutput(json)
         if (response.status === 409) {
           yield* followRedirect(json)
@@ -349,12 +352,12 @@ export class RemoteThreads {
                   }).pipe(Effect.mapError(toRemoteError))
                   const response = yield* request(deps, { host: known.record, path: '/federation/watch', body }).pipe(Effect.mapError(toRemoteError))
                   if (response.status === 409) {
-                    const json = yield* response.json.pipe(Effect.mapError(error => toRemoteError(unreachable(known.record.url)(error))))
+                    const json = asAnswer(yield* response.json.pipe(Effect.mapError(error => toRemoteError(unreachable(known.record.url)(error)))))
                     yield* followRedirect(json)
                     return yield* attempt(nextHop + 1)
                   }
                   if (response.status !== 200) {
-                    const json = yield* response.json.pipe(Effect.mapError(error => toRemoteError(unreachable(known.record.url)(error))))
+                    const json = asAnswer(yield* response.json.pipe(Effect.mapError(error => toRemoteError(unreachable(known.record.url)(error)))))
                     const wire = decodeWireError(json)
                     if (Option.isNone(wire)) return yield* protocolFailure('messages.watch', 'an HTTP error without a WireError body')
                     return yield* failWire(wire.value, known.record.installation)

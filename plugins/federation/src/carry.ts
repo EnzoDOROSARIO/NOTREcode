@@ -66,7 +66,8 @@ const call = <A>(options: { readonly operationId: string; readonly input: unknow
     ),
   )
 
-const holdsSecret = (value: unknown): boolean =>
+/** Whether a thread setting holds a `secret:` reference anywhere in its JSON value. */
+const holdsSecret = (value: Schema.Json): boolean =>
   typeof value === 'string'
     ? value.startsWith('secret:')
     : Array.isArray(value)

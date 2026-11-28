@@ -7,7 +7,7 @@ import { SqlClient } from 'effect/sql'
 import { HttpClient, HttpClientRequest } from 'effect/http'
 import type { FederatedParticipant, SignedCapability } from '../src/contracts.ts'
 import { type Installation, startInstallation } from '../src/node.ts'
-import { type RequestPayload, encodeRequestPayload } from '../src/wire.ts'
+import { type RequestPayload, RequestWire } from '../src/wire.ts'
 
 export { startInstallation, type Installation } from '../src/node.ts'
 
@@ -140,7 +140,8 @@ const participantRef = (participant: Invocation['participant']): FederatedPartic
 
 export interface RawRequestOptions {
   readonly operation: string
-  readonly input: unknown
+  /** The operation input in its JSON codec form, as the wire carries it. */
+  readonly input: Schema.Json
   readonly participant: Invocation['participant']
   readonly capability: SignedCapability
   readonly audience: string
@@ -182,10 +183,10 @@ export const postSigned = (options: {
   readonly url: string
   readonly path: string
   readonly payload: RequestPayload
-  readonly signer: { sign: (payload: unknown) => Effect.Effect<string> }
+  readonly signer: { sign: (payload: Schema.Json) => Effect.Effect<string> }
 }): Effect.Effect<SignedCall, never, HttpClient.HttpClient> =>
   Effect.gen(function* () {
-    const payload = encodeRequestPayload(options.payload)
+    const payload = RequestWire.encode(options.payload)
     const signature = yield* options.signer.sign(payload)
     return yield* postEnvelope({ url: options.url, path: options.path, body: { payload, signature } })
   })

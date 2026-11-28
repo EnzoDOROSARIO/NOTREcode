@@ -15,6 +15,7 @@ import {
 import { ResourceIds } from './resources.ts'
 import { KeyIdentities, type KeyIdentity } from './identity.ts'
 import { ParticipantWire } from './participant.ts'
+import type { Json } from './redaction.ts'
 import type { FederationEvents } from './services.ts'
 import {
   type RequestPayload,
@@ -23,7 +24,7 @@ import {
   SignedRequest,
   decodeSignedBundle,
   decodeSignedRevocation,
-  encodeRequestPayload,
+  RequestWire,
   encodeSignedBundle,
   encodeSignedRevocation,
   encodeStreamLine,
@@ -126,7 +127,7 @@ export const makeFederationApp = (
       const supported = options.protocol ?? FederationProtocol.supported
       const version = FederationProtocol.negotiate(signed.protocol, supported)
       if (version === undefined) return yield* incompatible(supported, signed.protocol ?? { min: 1, max: 1 })
-      if (!(yield* options.identities.verify({ did: payload.participant.id, payload: encodeRequestPayload(payload), signature: signed.signature }))) {
+      if (!(yield* options.identities.verify({ did: payload.participant.id, payload: RequestWire.encode(payload), signature: signed.signature }))) {
         return yield* deny('the request signature does not match the participant key; sign with the participant key stored on your installation')
       }
       const forged = ParticipantWire.forgedHop(payload.participant, options.installation.did)
@@ -173,15 +174,13 @@ export const makeFederationApp = (
   })
 
   /** Every answer leaves through the redaction rules; a failed redaction never sends the unredacted value. */
-  const redact = (value: unknown) =>
-    Option.match(decodeJson(value), {
-      onNone: () => Effect.succeed<unknown>(null),
-      onSome: json => options.kernel.invoke(peersRedact, { value: json }).pipe(Effect.orElseSucceed(() => null)),
-    })
+  const redact = (value: Json) => options.kernel.invoke(peersRedact, { value }).pipe(Effect.orElseSucceed(() => null))
 
   /** Domain failures carry the host's own text (reasons, command output): they leave through the same rules. */
   const redactedError = (error: WireError) =>
-    Effect.map(redact(encodeWireError(error)), body => HttpServerResponse.jsonUnsafe(body, { status: wireStatus(error) }))
+    Effect.map(redact(Option.getOrElse(decodeJson(encodeWireError(error)), () => null)), body =>
+      HttpServerResponse.jsonUnsafe(body, { status: wireStatus(error) }),
+    )
 
   const call = (body: string) =>
     Effect.gen(function* () {
@@ -191,7 +190,9 @@ export const makeFederationApp = (
       const output = yield* options.kernel
         .invokeEncoded(payload.operation, payload.input)
         .pipe(Effect.provideService(CurrentInvocation, invocationOf(payload, resource)), Effect.provideService(FederatedRequest, peerContext(payload)))
-      return HttpServerResponse.jsonUnsafe(yield* redact(output), { headers: { [FederationProtocol.header]: String(version) } })
+      return HttpServerResponse.jsonUnsafe(yield* redact(Option.getOrElse(decodeJson(output), () => null)), {
+        headers: { [FederationProtocol.header]: String(version) },
+      })
     }).pipe(Effect.catch(redactedError))
 
   const watch = (body: string) =>
@@ -200,9 +201,13 @@ export const makeFederationApp = (
       const remote = yield* remoteHost(resource)
       if (Option.isSome(remote)) return redirectResponse(remote.value)
       const elements = options.kernel.streamEncoded(payload.operation, payload.input).pipe(
-        Stream.mapEffect(output => Effect.map(redact(output), redacted => encodeStreamLine({ _tag: 'Element', output: redacted }))),
+        Stream.mapEffect(output =>
+          Effect.map(redact(Option.getOrElse(decodeJson(output), () => null)), redacted => encodeStreamLine({ _tag: 'Element', output: redacted })),
+        ),
         // Errors after the headers travel in-band, as the last line, so the peer sees the typed error.
-        Stream.catch(error => Stream.fromEffect(Effect.map(redact(encodeWireError(error)), body => JSON.stringify(body)))),
+        Stream.catch(error =>
+          Stream.fromEffect(Effect.map(redact(Option.getOrElse(decodeJson(encodeWireError(error)), () => null)), body => JSON.stringify(body))),
+        ),
         Stream.map(line => utf8.encode(`${line}\n`)),
         Stream.provideService(CurrentInvocation, invocationOf(payload, resource)),
         Stream.provideService(FederatedRequest, peerContext(payload)),
