@@ -15,7 +15,7 @@ import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
 
 const reloads = Number(process.argv[2] ?? 100)
 
-export const explode = defineOperation({ id: 'hunt.explode', kind: 'query', input: Schema.Struct({}), output: Schema.String })
+const explode = defineOperation({ id: 'hunt.explode', kind: 'query', input: Schema.Struct({}), output: Schema.String })
 
 const basePlugin = definePlugin({
   id: 'base',
@@ -25,9 +25,11 @@ const basePlugin = definePlugin({
 })
 
 const pluginSource = (token: string) => `
-import { contribute, definePlugin } from '@maocode/kernel'
-import { Effect } from 'effect'
-import { explode } from '${import.meta.filename}'
+import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
+import { Effect, Schema } from 'effect'
+
+// The same operation id the base declares: a contribution binds to it by id.
+const explode = defineOperation({ id: 'hunt.explode', kind: 'query', input: Schema.Struct({}), output: Schema.String })
 
 export default definePlugin({
   id: 'bomber',
@@ -39,8 +41,9 @@ export default definePlugin({
 `
 
 const heapMb = () => {
-  const gc = (globalThis as { readonly gc?: () => void }).gc
-  gc?.()
+  // oxlint-disable-next-line antislop/no-passthrough-variable -- `--expose-gc` adds `gc` at runtime and no type declares it
+  const withGc: typeof globalThis & { readonly gc?: () => void } = globalThis
+  withGc.gc?.()
   return Math.round((process.memoryUsage().heapUsed / 1_048_576) * 100) / 100
 }
 

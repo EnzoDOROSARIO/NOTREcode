@@ -224,7 +224,9 @@ export const processContributions = ({ client, followPollMs, attention }: Proces
         run: () =>
           Effect.gen(function* () {
             // Every process leaves with the supervisor, so every attention entry goes too.
-            const listed = yield* client.call({ op: 'list', input: {}, output: Schema.Array(Process) }).pipe(Effect.orElseSucceed((): ReadonlyArray<Process> => []))
+            const listed = yield* client
+              .call({ op: 'list', input: {}, output: Schema.Array(Process) })
+              .pipe(Effect.orElseSucceed((): ReadonlyArray<Process> => []))
             yield* Effect.forEach(listed, each => (attention === undefined ? Effect.void : attention.forget(each.name)), { discard: true })
             return yield* client.shutdown(startTimeoutMs)
           }),

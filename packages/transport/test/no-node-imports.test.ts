@@ -54,6 +54,13 @@ const processReaders = [
   'bench/perf-budgets-2026-11-25/thread-switch.ts',
   'bench/perf-budgets-2026-11-25/hmr.ts',
   'bench/perf-budgets-2026-11-25/rss.ts',
+  // Hand-run bench scripts read their own `argv`, and the two that measure bookkeeping also read the heap the runtime
+  // under test lives in, after a forced GC (`node --expose-gc`).
+  'bench/perf-hunt/attention-ledger.ts',
+  'bench/perf-hunt/code-declarations.ts',
+  'bench/perf-hunt/decisions-write.ts',
+  'bench/perf-hunt/preset-catalog.ts',
+  'bench/perf-hunt/reload-defect-map.ts',
 ]
 
 const sourceFile = /\.(?:[cm]?[jt]s|tsx)$/u

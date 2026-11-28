@@ -79,7 +79,10 @@ export const makeAttention = (options: { readonly home: string }) =>
     const sizeOrGone = (log: string) =>
       fs.stat(log).pipe(
         Effect.map(info => Option.some(Number(info.size))),
-        Effect.catchIf(error => error.reason._tag === 'NotFound', () => Effect.succeed(Option.none<number>())),
+        Effect.catchIf(
+          error => error.reason._tag === 'NotFound',
+          () => Effect.succeed(Option.none<number>()),
+        ),
         Effect.orElseSucceed(() => Option.some(0)),
       )
 

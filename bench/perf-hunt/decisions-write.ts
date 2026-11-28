@@ -9,7 +9,7 @@
  * fix. JSON line, no timing assertion.
  */
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { SqliteClient } from '../../plugins/observability/node_modules/@effect/sql-sqlite-node/dist/index.js'
+import { SqliteClient } from '@effect/sql-sqlite-node'
 import { DecisionLog, Verdict } from '@maocode/kernel'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { SqlClient } from 'effect/sql'

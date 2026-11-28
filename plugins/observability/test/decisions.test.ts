@@ -154,7 +154,7 @@ describe('sqlDecisionRing batching', () => {
           for (const operationId of ['op-a', 'op-bad', 'op-c']) log.record({ ...deny(0), operationId })
         }),
       )
-      const after = yield* sql.unsafe<ReadonlyArray<{ total: number }>>('SELECT COUNT(*) AS total FROM decisions')
+      const after = yield* sql.unsafe<{ total: number }>('SELECT COUNT(*) AS total FROM decisions')
       assert.strictEqual(after[0]?.total, 0, 'the rejected insert rolled the batch back instead of leaving its neighbours committed')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
