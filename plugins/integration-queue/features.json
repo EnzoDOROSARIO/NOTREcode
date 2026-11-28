@@ -131,6 +131,21 @@
           "test": "a check that fails alone too refuses the landing after one rerun"
         }
       ]
+    },
+    {
+      "id": "landing-report",
+      "title": "A landing is reported, not only a parking",
+      "summary": "The thread and the person who asked hear every outcome: a landing posts that the thread is on top of its base (and names a flake when the pass came after an isolated rerun), while a conflict, a failing check or an exhausted entry posts its recovery. A queue nobody hears from is a queue nobody trusts.",
+      "surfaces": ["agent", "server"],
+      "operations": ["integrations.enqueue"],
+      "settings": ["integration-queue.notify"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/integration-queue/test/requeue.system.test.ts",
+          "test": "a landing posts its success to the thread, not only a parking"
+        }
+      ]
     }
   ]
 }
