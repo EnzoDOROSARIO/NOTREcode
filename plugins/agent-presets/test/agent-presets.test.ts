@@ -433,6 +433,27 @@ describe('agent presets', () => {
       }),
     boot,
   )
+
+  live(
+    'the catalog is read once per generation: a file written behind the plugin waits for the next generation, a write through it does not',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session(
+          { home: dirs.home, workspace: dirs.workspace, agentLoop: { defaultModel: model }, turns: [] },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const known = Effect.map(kernel.invoke(agentPresetsList, {}), list => list.presets.map(entry => entry.id))
+            assert.notInclude(yield* known, 'sneaky')
+            yield* dirs.homePreset('sneaky', preset('sneaky'))
+            assert.notInclude(yield* known, 'sneaky', 'a generation that read the catalog once does not re-read every preset file per call')
+            assert.strictEqual((yield* kernel.invoke(agentPresetsCreate, { preset: preset('written') })).source, 'home')
+            assert.include(yield* known, 'written', 'a write through this plugin invalidates the catalog at once')
+          }),
+        )
+      }),
+    boot,
+  )
 })
 
 describe('preset policy', () => {

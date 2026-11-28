@@ -64,6 +64,9 @@ const notFound = (id: string, presets: ReadonlyArray<PresetEntry>) =>
 
 const writeFailed = (id: string, message: string, hint: string) => new PresetWriteFailed({ preset: id, message, hint })
 
+/** One load of every preset layer: where it looked and what it found there. */
+type PresetCatalog = { readonly locations: PresetLocations } & Effect.Success<ReturnType<typeof loadCatalog>>
+
 interface Bound {
   readonly id: string | null
   readonly selectedBy: PresetResolution['selectedBy']
@@ -89,9 +92,23 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
       const path = yield* Path.Path
       const locate = dependencies.locations ?? runtimeLocations
 
-      const catalog = Effect.gen(function* () {
+      /** The three strings a catalog depends on: a layer set changes with the project, its trust, or the home. */
+      const keyOf = (locations: PresetLocations) => `${locations.home}\u0000${locations.project}\u0000${locations.projectTrusted}`
+      /**
+       * The catalog reads and decodes every preset file, and only a write through this plugin (or a generation change,
+       * which builds a new setup) can change it, so one load serves every `resolve`/`list`/`find` of the generation.
+       */
+      let cached: { readonly key: string; readonly loaded: PresetCatalog } | undefined
+      const invalidate = Effect.sync(() => {
+        cached = undefined
+      })
+      const catalog: Effect.Effect<PresetCatalog, never, Kernel> = Effect.gen(function* () {
         const locations = yield* locate
-        return { locations, ...(yield* loadCatalog({ fs, path, locations, config: settings.presets ?? [] })) }
+        const key = keyOf(locations)
+        if (cached?.key === key) return cached.loaded
+        const loaded: PresetCatalog = { locations, ...(yield* loadCatalog({ fs, path, locations, config: settings.presets ?? [] })) }
+        cached = { key, loaded }
+        return loaded
       }).pipe(Effect.withSpan('agent presets load'))
 
       const find = (id: string) =>
@@ -295,6 +312,7 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
                   `Change it with mao presets update ${input.preset.id}.`,
                 )
               yield* writeFile({ preset: input.preset, where, locations: loaded.locations })
+              yield* invalidate
               return yield* written(input.preset.id)
             }),
         }),
@@ -322,6 +340,7 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
               if (budget !== undefined) preset.budget = budget
               if (tags !== undefined) preset.tags = tags
               yield* writeFile({ preset, where, locations: loaded.locations })
+              yield* invalidate
               return yield* written(input.id)
             }),
         }),
@@ -343,6 +362,7 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
                 .pipe(
                   Effect.mapError(error => writeFailed(input.id, `removing ${file} failed: ${error.message}`, 'Check that the file is writable, then retry.')),
                 )
+              yield* invalidate
               const after = yield* catalog
               return { id: input.id, removed: file, now: after.presets.find(preset => preset.id === input.id)?.source ?? null }
             }),
