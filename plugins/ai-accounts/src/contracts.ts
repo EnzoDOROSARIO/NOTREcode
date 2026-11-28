@@ -161,8 +161,9 @@ export const accountsList = defineOperation({
 })
 
 export const AccountsAddInput = Schema.Struct({
-  /** Defaults to `<kind>-<n>`. */
-  id: Schema.optionalKey(AccountId),
+  id: Schema.optionalKey(AccountId).annotate({
+    description: 'The account id to create: lower-case letters, digits and dashes, as `mao accounts list` prints existing ones; omitted, it is `<kind>-<n>`.',
+  }),
   kind: AccountKind,
   displayName: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(120))),
   host: Schema.optionalKey(AccountHost),
