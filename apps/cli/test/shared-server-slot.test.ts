@@ -142,6 +142,41 @@ describe('shared server slot', () => {
     ).pipe(Effect.provide(platform)),
   )
 
+  it.effect('holds a start.lock whose body has not landed yet: no terminal claims a start another one is writing', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const host = yield* Host
+        const paths = yield* slotPaths({ home: dirs.home, build: 'b1', envKey: 'e1' })
+        yield* fs.makeDirectory(paths.directory, { recursive: true })
+        // What an exclusive open leaves for as long as its write takes: the name exists, the body does not.
+        yield* fs.writeFileString(paths.startLock, '')
+        yield* fs.utimes(paths.startLock, new Date(1_000), new Date(1_000))
+        assert.strictEqual(yield* slotReadiness({ paths, now: 1_500 }), 'starting', 'a starter is between its open and its body')
+        assert.strictEqual(yield* claimStartLock({ paths, pid: host.pid, now: 1_500 }), 'busy', 'the other terminal owns this start')
+        assert.strictEqual(yield* fs.readFileString(paths.startLock), '', 'and its lock is left alone')
+      }),
+    ).pipe(Effect.provide(platform)),
+  )
+
+  it.effect('takes a start.lock whose body never landed once it is past the grace, like one whose pid died', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const host = yield* Host
+        const paths = yield* slotPaths({ home: dirs.home, build: 'b1', envKey: 'e1' })
+        yield* fs.makeDirectory(paths.directory, { recursive: true })
+        yield* fs.writeFileString(paths.startLock, '')
+        yield* fs.utimes(paths.startLock, new Date(2_000), new Date(2_000))
+        assert.strictEqual(yield* slotReadiness({ paths, now: 10_000 }), 'failed', 'no starter has written a body for 8 s')
+        assert.strictEqual(yield* claimStartLock({ paths, pid: host.pid, now: 10_000 }), 'owned', 'a starter that died mid-write leaves a free lock')
+        assert.strictEqual(JSON.parse(yield* fs.readFileString(paths.startLock)).pid, host.pid, 'the claim is whole on disk')
+      }),
+    ).pipe(Effect.provide(platform)),
+  )
+
   it.effect('writes server.json atomically and owner-only, leaving no temporary file', () =>
     Effect.scoped(
       Effect.gen(function* () {

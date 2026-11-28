@@ -33,8 +33,14 @@ export type ServerFile = typeof ServerFile.Type
 /** `start.lock`: the pid that is spawning the server, and when. Nothing else reads it after `server.json` exists. */
 const StartLock = Schema.Struct({ pid: Schema.Int, at: Schema.Number })
 
-/** A lock older than this was left by a starter that died between `wx` and the server's own `server.lock`. */
+/** A lock older than this was left by a starter that died between publishing it and the server's own `server.lock`. */
 const startLockStaleMs = 30_000
+
+/**
+ * How long a `start.lock` whose body has not landed may still be a starter in flight. A lock is published with `link`
+ * (`publish`), so this only covers one an older build wrote in place: an exclusive open shows the name before the body.
+ */
+const startLockBodyGraceMs = 1_000
 
 export const decodeServerFile = (value: unknown): Option.Option<ServerFile> => Schema.decodeUnknownOption(ServerFile)(value)
 
@@ -84,7 +90,48 @@ export const homeKey = Effect.fn('slot home key')(function* (home: string) {
 })
 
 /**
- * Claims the right to spawn this slot's server: `wx` on `start.lock`, then `owned`. A second terminal sees a live pid and
+ * Writes `text` at `file` only while the name is free, and whole: a temporary neighbour linked into place. A reader never
+ * sees the name without the bytes behind it, which the `wx` an in-place claim used to hand it for the length of a write.
+ */
+const publish = Effect.fn('slot publish')(function* (options: { readonly file: string; readonly text: string }) {
+  const fs = yield* FileSystem.FileSystem
+  const suffix = Array.from(SecureRandom.randomBytesUnsafe(8), byte => byte.toString(16).padStart(2, '0')).join('')
+  const temporary = `${options.file}.${suffix}.tmp`
+  yield* fs.writeFileString(temporary, options.text, { mode: 0o600 })
+  const mine = yield* fs.link(temporary, options.file).pipe(
+    Effect.as(true),
+    Effect.catchIf(alreadyExists, () => Effect.succeed(false)),
+  )
+  yield* fs.remove(temporary, { force: true })
+  return mine
+})
+
+/** Who owns this slot's start right now: a whole live lock is `held`, anything a reader may take is `free`. */
+const startLockStates = ['free', 'held'] as const
+type StartLockState = (typeof startLockStates)[number]
+
+/**
+ * Reads `start.lock` as a terminal must: a whole lock whose pid lives and that is young enough is `held`, and so is a
+ * name whose body has not landed yet, for as long as `startLockBodyGraceMs` — a starter is writing it. A name holding
+ * nothing, one whose starter died, and one over 30 s old are `free`: the next terminal claims it.
+ */
+const startLockState = Effect.fn('slot start lock state')(function* (options: { readonly paths: SlotPaths; readonly now: number }) {
+  const fs = yield* FileSystem.FileSystem
+  const host = yield* Host
+  const held = yield* readOrUndefined(options.paths.startLock)
+  if (held === undefined) return 'free' satisfies StartLockState
+  const lock = Schema.decodeUnknownOption(Schema.fromJsonString(StartLock))(held)
+  if (Option.isSome(lock)) {
+    const live = options.now - lock.value.at <= startLockStaleMs && (yield* host.isAlive(lock.value.pid))
+    return (live ? 'held' : 'free') satisfies StartLockState
+  }
+  const info = yield* fs.stat(options.paths.startLock).pipe(Effect.option)
+  const modifiedAt = Option.getOrUndefined(Option.flatMap(info, stat => stat.mtime))?.getTime()
+  return (modifiedAt !== undefined && options.now - modifiedAt <= startLockBodyGraceMs ? 'held' : 'free') satisfies StartLockState
+})
+
+/**
+ * Claims the right to spawn this slot's server: publish `start.lock`, then `owned`. A second terminal sees a live pid and
  * returns `busy` (it waits for `server.json` instead of spawning). A lock whose pid died, or that is over 30 s old, is
  * removed once and claimed.
  */
@@ -94,18 +141,10 @@ export const claimStartLock = Effect.fn('slot claim start lock')(function* (opti
   readonly now: number
 }) {
   const fs = yield* FileSystem.FileSystem
-  const host = yield* Host
-  const claim = () =>
-    fs.writeFileString(options.paths.startLock, JSON.stringify({ pid: options.pid, at: options.now }), { flag: 'wx', mode: 0o600 }).pipe(
-      Effect.as(true),
-      Effect.catchIf(alreadyExists, () => Effect.succeed(false)),
-    )
+  const claim = () => publish({ file: options.paths.startLock, text: JSON.stringify({ pid: options.pid, at: options.now }) })
   yield* fs.makeDirectory(options.paths.directory, { recursive: true, mode: 0o700 })
   if (yield* claim()) return 'owned'
-  const held = yield* readOrUndefined(options.paths.startLock)
-  const lock = held === undefined ? Option.none() : Schema.decodeUnknownOption(Schema.fromJsonString(StartLock))(held)
-  const stale = Option.isNone(lock) || options.now - lock.value.at > startLockStaleMs || !(yield* host.isAlive(lock.value.pid))
-  if (!stale) return 'busy'
+  if ((yield* startLockState({ paths: options.paths, now: options.now })) === 'held') return 'busy'
   yield* fs.remove(options.paths.startLock, { force: true })
   return (yield* claim()) ? 'owned' : 'busy'
 })
@@ -129,16 +168,14 @@ const parseServer = (text: string | undefined): Option.Option<ServerFile> =>
 
 /**
  * How to treat a slot right now. `server.json` is written last, so a decodable one is `ready`. Without it, a `start.lock`
- * held by a live starter is `starting` (the caller waits for the file); anything else is `failed`, and the caller
- * discards it and runs in-process with a hint instead of waiting for a server nobody is starting.
+ * a live starter holds (or is still writing) is `starting` (the caller waits for the file); anything else is `failed`, and
+ * the caller discards it and runs in-process with a hint instead of waiting for a server nobody is starting.
  */
 export const slotReadiness = Effect.fn('slot readiness')(function* (options: { readonly paths: SlotPaths; readonly now: number }) {
-  const host = yield* Host
   if (Option.isSome(parseServer(yield* readOrUndefined(options.paths.serverFile)))) return 'ready' satisfies SlotReadiness
-  const held = yield* readOrUndefined(options.paths.startLock)
-  const lock = held === undefined ? Option.none() : Schema.decodeUnknownOption(Schema.fromJsonString(StartLock))(held)
-  const starting = Option.isSome(lock) && options.now - lock.value.at <= startLockStaleMs && (yield* host.isAlive(lock.value.pid))
-  return (starting ? 'starting' : 'failed') satisfies SlotReadiness
+  return (yield* startLockState({ paths: options.paths, now: options.now })) === 'held'
+    ? ('starting' satisfies SlotReadiness)
+    : ('failed' satisfies SlotReadiness)
 })
 
 /**
