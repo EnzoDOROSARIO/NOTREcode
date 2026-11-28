@@ -25,6 +25,19 @@ describe('describeError', () => {
     assert.strictEqual(describeError(wire({ _tag: 'OperationDenied', message: '', reason: '' })), 'OperationDenied: failed')
   })
 
+  it('gives a first turn with no model a remedy this page can act on, not the CLI command the server hint names', () => {
+    assert.strictEqual(
+      describeError(
+        wire({
+          _tag: 'AgentModelMissing',
+          message: 'failed',
+          hint: 'Run `mao setup` to connect a model, or `mao config set agent-loop.defaultModel <provider/model>` (`mao models list` shows the ids); a call may also pass model.',
+        }),
+      ),
+      'AgentModelMissing: no model is connected yet — connect one in Settings › Accounts, or run `mao setup` on the host',
+    )
+  })
+
   it('falls back to one line when the value is not a wire error', () => {
     assert.strictEqual(describeError(new Error('boom')), 'Request failed; retry, or reload the page.')
   })
