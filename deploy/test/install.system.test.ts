@@ -124,6 +124,32 @@ describe('the install one-liner', () => {
   const live = (name: string, test: () => Effect.Effect<void, unknown, TestServices>) =>
     it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), 20_000)
 
+  /**
+   * Installs into a directory that is not on `PATH`, with `SHELL` as the one thing that differs: the only state in which
+   * the installer advises where to put the line.
+   */
+  const installOffPath = (shell: string) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-install-' })
+      const installDir = path.join(dir, 'bin')
+      const target = assetOf(process.platform, process.arch)
+      const stub = encode(stubBinary)
+      const hash = yield* sha256(stub)
+      const release = yield* releaseServer()
+      yield* Ref.set(release.asset, stub)
+      yield* Ref.set(release.sums, sumsOf({ target, hash }))
+      yield* Ref.set(release.latest, `${release.baseUrl}/cli/0.0.1/\n`)
+      const installed = yield* runInstaller({
+        baseUrl: release.baseUrl,
+        installDir,
+        marker: path.join(dir, 'ran'),
+        env: { SHELL: shell },
+      })
+      return { installDir, ...installed }
+    })
+
   live('installs the verified binary and prints the next command when nothing can show a browser', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
@@ -267,6 +293,46 @@ describe('the install one-liner', () => {
       const setup = yield* runInstaller({ baseUrl: release.baseUrl, installDir, marker, env: { MAO_SETUP: '1' } })
       assert.strictEqual(setup.exitCode, 0, setup.output)
       assert.strictEqual(yield* fs.readFileString(marker), 'setup --web\n', 'the installed binary ran, with the setup page')
+    }),
+  )
+
+  live('tells a zsh user to append the PATH line to ~/.zshrc', () =>
+    Effect.gen(function* () {
+      const { exitCode, installDir, output } = yield* installOffPath('/bin/zsh')
+      assert.strictEqual(exitCode, 0, output)
+      assert.include(output, `${installDir} is not on your PATH`)
+      assert.include(output, `export PATH="${installDir}:$PATH"' >> ~/.zshrc`, 'the file zsh reads at startup')
+      assert.notInclude(output, '~/.profile', 'zsh does not read ~/.profile')
+    }),
+  )
+
+  live('tells a bash user to append the PATH line to the file bash reads on this platform', () =>
+    Effect.gen(function* () {
+      const { exitCode, installDir, output } = yield* installOffPath('/bin/bash')
+      const profile = process.platform === 'darwin' ? '~/.bash_profile' : '~/.bashrc'
+      assert.strictEqual(exitCode, 0, output)
+      assert.include(output, `export PATH="${installDir}:$PATH"' >> ${profile}`)
+      assert.notInclude(output, '~/.zshrc', 'bash does not read ~/.zshrc')
+    }),
+  )
+
+  live('tells a fish user to run fish_add_path, not to export PATH', () =>
+    Effect.gen(function* () {
+      const { exitCode, installDir, output } = yield* installOffPath('/opt/homebrew/bin/fish')
+      assert.strictEqual(exitCode, 0, output)
+      assert.include(output, `fish_add_path "${installDir}"`, 'fish keeps its own PATH in a universal variable')
+      assert.notInclude(output, 'export PATH', 'an export line is not what fish needs')
+    }),
+  )
+
+  live('falls back to ~/.profile for any other shell, or none named at all', () =>
+    Effect.gen(function* () {
+      for (const shell of ['/bin/dash', '']) {
+        const { exitCode, installDir, output } = yield* installOffPath(shell)
+        assert.strictEqual(exitCode, 0, output)
+        assert.include(output, `export PATH="${installDir}:$PATH"' >> ~/.profile`, `SHELL=${shell || 'unset'}`)
+        assert.notInclude(output, '~/.zshrc')
+      }
     }),
   )
 })

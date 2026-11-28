@@ -7,7 +7,7 @@
 # (`darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`), verifies it against that version's `SHA256SUMS` and
 # refuses on a mismatch, then installs it to `$MAO_INSTALL_DIR` (default `~/.local/bin`), replacing an existing `mao`
 # in place. Re-running is the update path. It never writes outside that directory, never uses sudo, and never edits a
-# shell profile: when the directory is not on `PATH` it prints the line to add.
+# shell profile: when the directory is not on `PATH` it prints the line to add, for the shell in `$SHELL`.
 #
 # The release workflow publishes this file as `cli/install.sh` and `cli/<version>/install.sh`
 # (.github/workflows/release-cli.yml), beside the assets it installs.
@@ -221,7 +221,28 @@ case ":$PATH:" in
   *)
     note ""
     note "$install_dir is not on your PATH. Add it, then open a new terminal:"
-    note "  echo 'export PATH=\"$install_dir:\$PATH\"' >> ~/.profile"
+    # The file that is read is the one belonging to the shell that runs the terminal, not the login shell of the past:
+    # zsh reads ~/.zshrc, bash reads ~/.bashrc (~/.bash_profile on macOS, whose login shells skip ~/.bashrc), fish keeps
+    # PATH in a universal variable and has its own command for it, and everything else falls back to ~/.profile.
+    shell=${SHELL:-}
+    case ${shell##*/} in
+      zsh)
+        note "  echo 'export PATH=\"$install_dir:\$PATH\"' >> ~/.zshrc"
+        ;;
+      bash)
+        if [ "$target" = darwin-arm64 ] || [ "$target" = darwin-x64 ]; then
+          note "  echo 'export PATH=\"$install_dir:\$PATH\"' >> ~/.bash_profile"
+        else
+          note "  echo 'export PATH=\"$install_dir:\$PATH\"' >> ~/.bashrc"
+        fi
+        ;;
+      fish)
+        note "  fish_add_path \"$install_dir\""
+        ;;
+      *)
+        note "  echo 'export PATH=\"$install_dir:\$PATH\"' >> ~/.profile"
+        ;;
+    esac
     ;;
 esac
 
