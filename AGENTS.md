@@ -14,6 +14,15 @@ These apply even without the global contract.
 6. Never print secrets. Refer to them by env var name or `secret:ALIAS`.
 7. Never push or publish without authorization.
 
+## Finding a command
+
+Never guess a command, a group or a flag from memory: ask the CLI, which reads its own tables.
+
+1. `mao --help` prints the everyday commands (`setup`, `threads`, `serve`, `doctor`…) and names every group below them.
+2. `mao help <group>` — the same screen as `mao <group> --help` — lists one group with its summary, flags and `--json` shape.
+3. `mao --help --all` prints the full tree: every hand-written command and every generated one, which is what an agent or a script wants.
+4. `mao ops list --json` is the operation registry (ids, kind, read-only or not) that both channels are generated from; `mao ops describe <id>` has one operation's schema.
+
 ## Architecture rules
 
 1. **Business logic is an operation.** Any function that could be seen as business logic is defined with `defineOperation` and called through the kernel (`Kernel.invoke` / `Kernel.stream`), never imported directly by callers. UI, CLI, agents, automations and peers call the same operation.

@@ -114,6 +114,25 @@ argument completes to. Four consumers read it, so they cannot disagree:
 `plugins.*` included), every parsed command is in the table (groups in `commandGroups`) and every table entry is
 parsed, and every visible command's `--help` shows its JSON shape.
 
+### Three help tiers
+
+`mao --help` is a menu, not an inventory: it prints the everyday commands and one line naming every group, because the
+full tree is ~130 hand-written and generated commands, and a person reading it on a first run learns nothing from the
+tail. Three screens, one renderer (`src/help-tiers.ts`), none of them boots a runtime:
+
+| You type           | You get                                                                   |
+| ------------------ | ------------------------------------------------------------------------- |
+| `mao --help`       | the everyday commands with one summary line each, then every group's name |
+| `mao help <group>` | that group's own help; `mao <group> --help` is the same, the CLI adds it  |
+| `mao --help --all` | the whole tree: `SUBCOMMANDS` plus `GENERATED (exposed operations)`       |
+
+Which commands are everyday is declared where the command is declared, never in core: `featured: true` on a
+hand-written table entry (or a name in `everydayGroups` for a hand-written group), `featured` on a plugin's manifest
+command row (`PluginCliCommand.featured`), or `featured` on an exposure's `cli` block (`CliNaming.featured`). A featured
+command below a group makes the group everyday (`accounts.list` → `accounts`), so a plugin marks one entry point rather
+than a menu: `accounts` (ai-accounts), `approve` (web-app), `config` and `doctor`. `test/help-tiers.test.ts` pins the
+screen and every route; `test/help-no-boot.test.ts` pins the no-boot budget on all three.
+
 ## Generated commands: exposure is the command table
 
 Every operation a plugin marks exposed (`exposeTools`, the list `tools.list` returns, the same one agents and MCP

@@ -60,6 +60,9 @@ $S down --dry-run && $S down             # stops the process group, deletes the 
 5. On a phone (390×844) the thread list is the `Threads` switcher item, not a sidebar: pass `--phone-tap Threads`.
 6. For page-level actions use `$S mao -- page call page.state --launch <web-url>` (WebMCP, the agent's own path).
 7. `--json` on any command prints the result as one JSON line.
+8. Never guess a command or a flag: `mao --help` prints the everyday commands and names the groups, `mao help <group>`
+   (or `mao <group> --help`) one group, `mao --help --all` every hand-written and generated command, and
+   `mao ops list --json` the operation registry the generated commands come from.
 
 ## 3. Drive a remote installation
 
