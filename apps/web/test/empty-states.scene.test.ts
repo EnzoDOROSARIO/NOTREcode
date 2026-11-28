@@ -11,7 +11,7 @@ import { body as draftBody, Message as DraftPanelMessage } from '../src/web/view
 import { body as pluginsBody } from '../src/web/views/plugins-body.ts'
 import { Message as PluginsMessage } from '../src/web/views/plugins.ts'
 import { body as threadListBody } from '../src/web/views/thread-list-body.ts'
-import { ThreadList } from '../src/web/views/thread-list.ts'
+import { StartedThread as ThreadListStartedThread, Message as ThreadListMessage, ThreadList } from '../src/web/views/thread-list.ts'
 import { body as tracesBody } from '../src/web/views/traces-body.ts'
 import { Message as TracesMessage } from '../src/web/views/traces.ts'
 import { body as usageBody } from '../src/web/views/usage-body.ts'
@@ -38,6 +38,11 @@ const budgetsIsland = Mount.defineStream('BudgetsIsland', { messages: [BudgetsMe
 const tracesIsland = Mount.defineStream('TracesIsland', { messages: [TracesMessage.StartThread], execute: () => Stream.never })
 /** The Backlog island's Mount, by name: its own definition lives in a module the island loads lazily. */
 const backlogIsland = Mount.defineStream('BacklogIsland', { messages: [BacklogMessage.Opened, BacklogMessage.Closed], execute: () => Stream.never })
+/** The thread list island's Mount, by name: its own definition lives in a module the island loads lazily. */
+const threadListIsland = Mount.defineStream('ThreadListIsland', {
+  messages: [ThreadListMessage.Selected, ThreadListMessage.StartedNew, ThreadListMessage.Archived],
+  execute: () => Stream.never,
+})
 
 /** A body's view, refused when a body that must have one lost it: Scene renders through it. */
 const viewOf = <View>(body: { readonly view?: View }): View => {
@@ -153,17 +158,19 @@ describe('web: every empty view offers one next action (Scene)', () => {
     )
   })
 
-  it('a thread search with no hit offers Clear search', () => {
+  // The list's own next action lives inside the island now: `thread-list.effect.test.ts` clicks its Clear search. The
+  // page's half is the host element the Foldkit view renders for the Mount.
+  it('the thread list is an Effect UI island whose host the shell mounts', () => {
     Scene.scene(
       {
         update: (model: typeof ThreadList.Model.Type, message: typeof ThreadList.Message.Type) => threadListBody.update(model, message, undefined),
         view: (model: typeof ThreadList.Model.Type, h) => threadListView(model, { activeId: '', openIds: [] }, h),
       },
-      Scene.given({ ...ThreadList.init().model, query: 'nothing-matches' }),
-      Scene.expect(Scene.text('No threads found.')).toExist(),
-      Scene.expect(Scene.role('button', { name: 'Clear search' })).toExist(),
-      Scene.click(Scene.role('button', { name: 'Clear search' })),
-      Scene.expect(Scene.label('Search threads')).toHaveValue(''),
+      Scene.given(ThreadList.init().model),
+      Scene.expect(Scene.selector('#thread-list-island')).toExist(),
+      Scene.Mount.expectHas(threadListIsland),
+      Scene.Mount.resolve(threadListIsland, ThreadListMessage.StartedNew()),
+      Scene.expectOutMessage(ThreadListStartedThread.make({})),
     )
   })
 })

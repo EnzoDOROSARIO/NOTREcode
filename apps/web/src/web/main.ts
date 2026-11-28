@@ -2,7 +2,7 @@ import { AgentInfo, agentInterrupt, agentsList } from '@maocode/agent-loop/contr
 import { ModelInfo, modelsList } from '@maocode/models/contracts'
 import { budgetsResume } from '@maocode/budgets/contracts'
 import { runsApprove, runsReject } from '@maocode/runs/contracts'
-import { ThreadSearchHit, threadsSearch } from '@maocode/threads/contracts'
+import { ThreadSearchHit, threadsList, threadsSearch, threadsWatch } from '@maocode/threads/contracts'
 import * as UiDialog from '@foldkit/ui/dialog'
 import { Duration, Effect, Match, Option, Schema, Stream } from 'effect'
 import { Command, Mount, Subscription } from 'foldkit'
@@ -96,6 +96,11 @@ const ShellBase = Bundle.compose({
   settingsExpanded: Schema.Boolean,
   /** The thread whose tab should close (it was archived): a subscription hands it to the update once. */
   closedThread: Schema.NullOr(Schema.String),
+  /**
+   * The titles the shell names threads by (`threads.list`, kept current with `threads.watch`): its rows are an island's
+   * now, so the phone drawer, a tab's title and the palette's hints read them from here (`plans/30-effect-ui.md` 3).
+   */
+  threadTitles: Schema.Array(Schema.Struct({ threadId: Schema.String, title: Schema.String })),
 })
   .pipe(
     Bundle.withMessages({
@@ -141,6 +146,7 @@ const ShellBase = Bundle.compose({
       RequestedThreadPanel: { request: ThreadPanelRequest },
       RequestedDraftPanel: { request: DraftPanelRequest },
       SyncedThreadPanels: {},
+      ReceivedThreadTitles: { threads: Schema.Array(Schema.Struct({ threadId: Schema.String, title: Schema.String })) },
       LoadedPluginUi: { entries: Schema.Int, enabled: Schema.Array(Schema.String) },
       ChangedInstall: { event: Schema.Literals(['available', 'installed']) },
       PressedInstall: {},
@@ -563,6 +569,38 @@ const ownSubscriptions = Subscription.make<Model, Message, KernelClient>()(entry
       Stream.map(status => Shell.Message.ReceivedStatus({ status })),
       Stream.catch(() => Stream.make(Shell.Message.ReceivedStatus({ status: 'closed' }))),
     ),
+  ),
+  // The titles the shell still needs once the list is an island: the phone drawer, a tab's title, the palette's hints.
+  // Every `threads.watch` event reads the page again; a failed read keeps the titles it had.
+  threadTitles: entry(
+    { connected: Schema.Boolean },
+    {
+      modelToDependencies: model => ({ connected: model.status === 'connected' }),
+      dependenciesToStream: ({ connected }) =>
+        connected
+          ? Stream.unwrap(
+              KernelClient.use(client =>
+                Effect.succeed(
+                  client.stream(threadsWatch, {}).pipe(
+                    Stream.mapEffect(() =>
+                      client.invoke(threadsList, { limit: 200 }).pipe(
+                        Effect.map(page =>
+                          Shell.Message.ReceivedThreadTitles({
+                            threads: page.threads.map(thread => ({ threadId: thread.id, title: thread.title })),
+                          }),
+                        ),
+                        Effect.option,
+                      ),
+                    ),
+                    // A failed read keeps the titles it had: nothing is sent, and the next event reads again.
+                    Stream.flatMap(answered => Option.match(answered, { onNone: () => Stream.empty, onSome: message => Stream.make(message) })),
+                    Stream.catch(() => Stream.empty),
+                  ),
+                ),
+              ),
+            )
+          : Stream.empty,
+    },
   ),
   // ⌘K / Ctrl-K anywhere, and Escape while an overlay or the phone drawer is open: the two keys the page answers outside
   // a field's own. The drawer's Escape is here, not only on the drawer: the focus may still be on the button that opened it.
@@ -1148,13 +1186,14 @@ const sidebarView = (model: Model, h: HtmlBuilder<Message>): Html => {
 }
 
 /**
- * The drawer's thread list: the same page the Threads panel shows (`model.threadList.threads`), drawn as rows of its
- * own. A second draw of the panel's own view would repeat its ids (`#thread-list`, `#new-thread`), so these rows carry
- * their own, and picking one goes through the list's own message so the shell closes the drawer and opens the thread.
+ * The drawer's thread list: the first eight of the same threads the Threads panel lists (`model.threadTitles`), drawn
+ * as rows of its own. A second draw of the panel's own view would repeat its ids (`#thread-list`, `#new-thread`), so
+ * these rows carry their own, and picking one goes through the list's own message so the shell closes the drawer and
+ * opens the thread.
  */
 const drawerThreads = (model: Model, h: HtmlBuilder<Message>): Html => {
   const active = currentThreadId(model)
-  const threads = model.threadList.threads.slice(0, 8)
+  const threads = model.threadTitles.slice(0, 8)
   return h.div(
     [h.Id('drawer-threads'), h.Class(styles.drawerThreads), h.AriaLabel('Threads')],
     threads.length === 0
@@ -1162,13 +1201,13 @@ const drawerThreads = (model: Model, h: HtmlBuilder<Message>): Html => {
       : threads.map(thread =>
           h.button(
             [
-              h.Id(`drawer-thread-${thread.id}`),
+              h.Id(`drawer-thread-${thread.threadId}`),
               h.Class(styles.drawerThread),
-              h.DataAttribute('drawer-row', thread.id),
-              h.DataAttribute('active', String(thread.id === active)),
+              h.DataAttribute('drawer-row', thread.threadId),
+              h.DataAttribute('active', String(thread.threadId === active)),
               h.Title(thread.title),
               h.OnClick(
-                Shell.Message.GotThreadListMessage({ message: ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: false }) }),
+                Shell.Message.GotThreadListMessage({ message: ThreadListMessage.Selected({ threadId: thread.threadId, title: thread.title, newTab: false }) }),
               ),
             ],
             [h.span([h.Class(truncate)], [thread.title])],
@@ -1300,7 +1339,7 @@ const settingsSectionPanel = (model: Model, h: HtmlBuilder<Message>, value: stri
       [h.Class(settingsPanel)],
       [children.pluginManager.view(model, h), h.h3([h.Class(styles.settingsSubhead)], ['Plugin file versions']), children.plugins.view(model, h)],
     )
-  if (value === 'usage') return children.usage.view(model, h, { titles: Object.fromEntries(model.threadList.threads.map(thread => [thread.id, thread.title])) })
+  if (value === 'usage') return children.usage.view(model, h, { titles: Object.fromEntries(model.threadTitles.map(thread => [thread.threadId, thread.title])) })
   if (value === 'traces') return children.traces.view(model, h)
   if (value === 'budgets') return children.budgets.view(model, h)
   if (value === 'profile') return children.profiles.view(model, h)
@@ -1412,7 +1451,7 @@ const panelTitle = (model: Model, panel: Panel): string | undefined => {
   if (panel.kind !== shellKinds.thread) return undefined
   const threadId = threadOf(panel)
   if (threadId === '') return 'New thread'
-  const listed = model.threadList.threads.find(thread => thread.id === threadId)?.title
+  const listed = model.threadTitles.find(thread => thread.threadId === threadId)?.title
   if (listed !== undefined) return listed
   const shown = model.threads[panel.id]?.threadView
   if (shown !== undefined && shown.threadId === threadId && shown.title !== '') return shown.title
@@ -1428,7 +1467,7 @@ const panelView = (model: Model, h: HtmlBuilder<Message>, panel: Panel): Html =>
     const plain = model.currentPanel === '' ? panel.id : model.currentPanel
     return withIdScope(panel.id === plain ? '' : panel.id, () => children.threads.view(model, h, panel.id, threadInputs(model, h, item, panel.id)))
   }
-  const titles = Object.fromEntries(model.threadList.threads.map(thread => [thread.id, thread.title]))
+  const titles = Object.fromEntries(model.threadTitles.map(thread => [thread.threadId, thread.title]))
   if (panel.kind === shellKinds.usage) return h.div([h.Class(panelPadding)], [usagePanel(model, h, { titles })])
   if (panel.kind === shellKinds.traces) return h.div([h.Class(panelPadding)], [tracesPanel(model, h)])
   if (panel.kind === shellKinds.threads) return threadsPanelView(model, h)
@@ -1644,10 +1683,12 @@ export const threadsApplication = placements.runtime({
     installable: false,
     enabledPlugins: [],
     settingsExpanded: false,
+    threadTitles: [],
   },
   update: placements.update((model, message) =>
     Match.valueTags(message, {
       ReceivedStatus: ({ status }) => ({ model: { ...model, status, ...(status === 'connected' ? {} : { webmcpRequested: false, webmcpPairing: null }) } }),
+      ReceivedThreadTitles: ({ threads }) => ({ model: { ...model, threadTitles: threads } }),
       WebMcpPairRequested: () => ({ model: { ...model, webmcpRequested: true, webmcpError: '' } }),
       WebMcpPaired: pairing => ({
         model: model.webmcpRequested ? { ...model, webmcpPairing: { id: pairing.id, origin: pairing.origin, participant: pairing.participant } } : model,

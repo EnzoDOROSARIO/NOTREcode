@@ -5,7 +5,7 @@
   "apps/cli dependencies": 1,
   "apps/tui types": 3,
   "apps/web devDependencies": 1,
-  "apps/web exports": 19,
+  "apps/web exports": 18,
   "apps/web types": 5,
   "deploy dependencies": 3,
   "deploy exports": 10,

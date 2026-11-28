@@ -1,0 +1,894 @@
+import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
+import { Html } from '@effect/ui/html'
+import { Button } from '@effect/ui-kit'
+import { agentEvents } from '@maocode/agent-loop/contracts'
+import { InboxEvent, inboxMarkRead, inboxWatch } from '@maocode/inbox/contracts'
+import { Thread, ThreadSearchHit, threadsArchive, threadsFork, threadsList, threadsRename, threadsSearch, threadsUnarchive, threadsWatch } from '@maocode/threads/contracts'
+import { Clock, Duration, Effect, Option, Queue, Schema, Stream } from 'effect'
+import { classes, inlineError, srOnly, truncate } from '../design/common.ts'
+import { css } from '../design/css.ts'
+import { shellChannel, ShellSnapshot } from '../effect-ui/shell-channel.ts'
+import { describeError } from '../errors.ts'
+import { Format } from '../format.ts'
+import { iconMasks } from '../icons.ts'
+import { KernelClient } from '../kernel-client.ts'
+import { buttonClasses } from '../ui/button-classes.ts'
+import { toasts } from '../ui/toast.ts'
+import { PageUrl } from '../ui/url.ts'
+import { viewer } from '../viewer.ts'
+import { ThreadRow, type ThreadProjectGroup } from './thread-list-helpers.ts'
+
+/**
+ * The sidebar's thread list as an Effect UI component (`plans/30-effect-ui.md`, phase 3): one `threads.list` page, more
+ * on the bottom sentinel, a debounced search, project groups with row actions and the archive toast. The shell reads the
+ * thread it shows and the threads other panels hold open from its channel (`effect-ui/shell-channel.ts`), because a
+ * root's props are fixed at mount; everything else the list reads through kernel operations itself.
+ */
+
+/** One page of the sidebar: small enough to page, large enough that most lists never ask for a second. */
+const pageSize = 30
+
+export const ThreadListMessage = UiSchema.TaggedEnum({
+  /** The shell's facts, from its channel: which row is current, which threads another panel already shows. */
+  ReceivedShell: { snapshot: ShellSnapshot },
+  Selected: { threadId: Schema.String, title: Schema.String, newTab: Schema.Boolean },
+  StartedNew: {},
+  ReceivedPage: { threads: Schema.Array(Thread), next: Schema.NullOr(Schema.String), append: Schema.Boolean },
+  TypedQuery: { value: Schema.String },
+  ClearedQuery: {},
+  FoundHits: { hits: Schema.Array(ThreadSearchHit) },
+  SearchFailed: { message: Schema.String },
+  ReachedEnd: {},
+  Ticked: { now: Schema.Number },
+  ReceivedInbox: { event: InboxEvent },
+  MarkedRead: {},
+  ArchiveThread: { threadId: Schema.String },
+  Archived: { threadId: Schema.String },
+  UndoArchive: { threadId: Schema.String },
+  Unarchived: { threadId: Schema.String },
+  Refresh: {},
+  Failed: { message: Schema.String },
+  ToggledRowMenu: { threadId: Schema.String },
+  ClosedRowMenu: {},
+  BeganRename: { threadId: Schema.String, title: Schema.String },
+  TypedRename: { value: Schema.String },
+  CommittedRename: { threadId: Schema.String },
+  CancelledRename: {},
+  Renamed: { threadId: Schema.String, title: Schema.String },
+  ForkThread: { threadId: Schema.String },
+  Forked: { threadId: Schema.String, title: Schema.String },
+  Toasted: { message: Schema.String },
+  ToastExpired: { id: Schema.Int },
+  DismissedToast: {},
+  ToggledProject: { project: Schema.String },
+})
+export type ThreadListMessage = typeof ThreadListMessage.Type
+
+/** What the list tells the shell: the thread the user picked, or that they want a new one (the same three outcomes). */
+export const ThreadListEvents = UiSchema.TaggedEnum({
+  Selected: { threadId: Schema.String, title: Schema.String, newTab: Schema.Boolean },
+  StartedNew: {},
+  Archived: { threadId: Schema.String },
+})
+
+/** The unread inbox rows that belong to a thread: the row badges count them. */
+const threadRows = (items: ReadonlyArray<{ readonly id: string; readonly thread: string | null; readonly status: string }>) =>
+  items.flatMap(item => (item.thread === null || item.status !== 'unread' ? [] : [{ id: item.id, thread: item.thread }]))
+
+/** Applies one `inbox.watch` element to the unread rows: a snapshot replaces them, deltas add or drop one. */
+const applyInbox = (
+  unread: ReadonlyArray<{ readonly id: string; readonly thread: string }>,
+  event: InboxEvent,
+): ReadonlyArray<{ readonly id: string; readonly thread: string }> => {
+  if (event._tag === 'Snapshot') return threadRows(event.items)
+  const id = event._tag === 'Removed' ? event.id : event.item.id
+  const rest = unread.filter(row => row.id !== id)
+  return event._tag === 'Removed' ? rest : [...rest, ...threadRows([event.item])]
+}
+
+export class LoadThreadsPage extends Command.Service<LoadThreadsPage>()('thread-list-island/LoadThreadsPage', {
+  args: { cursor: Schema.optionalKey(Schema.String), append: Schema.Boolean },
+  success: ThreadListMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ cursor, append }: { readonly cursor?: string; readonly append: boolean }) =>
+        client.invoke(threadsList, cursor === undefined ? { limit: pageSize } : { limit: pageSize, cursor }).pipe(
+          Effect.map(page => ThreadListMessage.ReceivedPage({ threads: page.threads, next: page.next, append })),
+          Effect.catch(error => Effect.succeed(ThreadListMessage.Failed({ message: describeError(error) }))),
+        )
+    }),
+  )
+}
+
+/** Typing restarts the run, so the delay debounces: only the query that rests for 150 ms reaches the kernel. */
+export class SearchThreads extends Command.Service<SearchThreads>()('thread-list-island/SearchThreads', {
+  args: { query: Schema.String },
+  success: ThreadListMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ query }: { readonly query: string }) =>
+        Effect.sleep(Duration.millis(150)).pipe(
+          Effect.andThen(client.invoke(threadsSearch, { query, limit: 20 })),
+          Effect.map(result => ThreadListMessage.FoundHits({ hits: result.hits })),
+          Effect.catch(error => Effect.succeed(ThreadListMessage.SearchFailed({ message: describeError(error) }))),
+        )
+    }),
+  )
+}
+
+/** Viewing a thread reads its inbox rows: `inbox.markRead`, so every other client's badge clears too. */
+export class MarkRead extends Command.Service<MarkRead>()('thread-list-island/MarkRead', { args: { ids: Schema.Array(Schema.String) }, success: ThreadListMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ ids }: { readonly ids: ReadonlyArray<string> }) => {
+        const [first, ...rest] = ids
+        if (first === undefined) return Effect.succeed(ThreadListMessage.MarkedRead())
+        return client.invoke(inboxMarkRead, { ids: [first, ...rest] }).pipe(
+          Effect.map(() => ThreadListMessage.MarkedRead()),
+          Effect.catch(error => Effect.succeed(ThreadListMessage.Failed({ message: describeError(error) }))),
+        )
+      }
+    }),
+  )
+}
+
+class ArchiveThread extends Command.Service<ArchiveThread>()('thread-list-island/ArchiveThread', { args: { threadId: Schema.String }, success: ThreadListMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ threadId }: { readonly threadId: string }) =>
+        client.invoke(threadsArchive, { thread: threadId }).pipe(
+          Effect.map(thread => ThreadListMessage.Archived({ threadId: thread.id })),
+          Effect.catch(error => Effect.succeed(ThreadListMessage.Failed({ message: describeError(error) }))),
+        )
+    }),
+  )
+}
+
+class UnarchiveThread extends Command.Service<UnarchiveThread>()('thread-list-island/UnarchiveThread', { args: { threadId: Schema.String }, success: ThreadListMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ threadId }: { readonly threadId: string }) =>
+        client.invoke(threadsUnarchive, { thread: threadId }).pipe(
+          Effect.map(thread => ThreadListMessage.Unarchived({ threadId: thread.id })),
+          Effect.catch(error => Effect.succeed(ThreadListMessage.Failed({ message: describeError(error) }))),
+        )
+    }),
+  )
+}
+
+class RenameThread extends Command.Service<RenameThread>()('thread-list-island/RenameThread', {
+  args: { threadId: Schema.String, title: Schema.String },
+  success: ThreadListMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ threadId, title }: { readonly threadId: string; readonly title: string }) =>
+        client.invoke(threadsRename, { thread: threadId, title }).pipe(
+          Effect.map(thread => ThreadListMessage.Renamed({ threadId: thread.id, title: thread.title })),
+          Effect.catch(error => Effect.succeed(ThreadListMessage.Failed({ message: describeError(error) }))),
+        )
+    }),
+  )
+}
+
+class ForkThread extends Command.Service<ForkThread>()('thread-list-island/ForkThread', { args: { threadId: Schema.String }, success: ThreadListMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ threadId }: { readonly threadId: string }) =>
+        client.invoke(threadsFork, { threadId }).pipe(
+          Effect.map(thread => ThreadListMessage.Forked({ threadId: thread.id, title: thread.title })),
+          Effect.catch(error => Effect.succeed(ThreadListMessage.Failed({ message: describeError(error) }))),
+        )
+    }),
+  )
+}
+
+/** The one toast leaves after five seconds; its id keeps an older timer from dismissing a newer toast. */
+export class ExpireToast extends Command.Service<ExpireToast>()('thread-list-island/ExpireToast', { args: { id: Schema.Int }, success: ThreadListMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.succeed(({ id }: { readonly id: number }) => Effect.sleep(Duration.millis(5000)).pipe(Effect.as(ThreadListMessage.ToastExpired({ id })))),
+  )
+}
+
+/** The row ages are drawn against a ticking clock, so the view stays pure. */
+export class ReadClock extends Command.Service<ReadClock>()('thread-list-island/ReadClock', { args: {}, success: ThreadListMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.succeed(() => Effect.map(Clock.currentTimeMillis, now => ThreadListMessage.Ticked({ now }))),
+  )
+}
+
+/** The sentinel after the last row: reaching it loads the next page with the cursor `threads.list` returned. */
+const ReachedEnd = Mount.makeStream('ThreadListReachedEnd', { args: {} }, (element: Element) =>
+  Stream.callback<void>(queue =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        const observer = new IntersectionObserver(
+          entries => {
+            if (entries.some(entry => entry.isIntersecting)) Queue.offerUnsafe(queue, undefined)
+          },
+          { root: element.closest('.thread-list'), rootMargin: '200px' },
+        )
+        observer.observe(element)
+        return observer
+      }),
+      observer => Effect.sync(() => observer.disconnect()),
+    ),
+  ),
+)
+
+const withTitle = (threads: ReadonlyArray<Thread>, threadId: string, title: string): ReadonlyArray<Thread> =>
+  threads.map(thread => (thread.id === threadId ? { ...thread, title } : thread))
+
+const mergePage = (current: ReadonlyArray<Thread>, page: ReadonlyArray<Thread>): ReadonlyArray<Thread> => {
+  const known = new Set(current.map(thread => thread.id))
+  return [...current, ...page.filter(thread => !known.has(thread.id))]
+}
+
+const selectBase = {
+  display: 'flex',
+  flex: 1,
+  alignItems: 'center',
+  gap: 1,
+  minWidth: 0,
+  minHeight: '32px',
+  paddingInline: 1.25,
+  border: 0,
+  borderRadius: 'md',
+  backgroundColor: 'transparent',
+  color: 'inherit',
+  font: 'inherit',
+  fontSize: 'md',
+  textAlign: 'left',
+  cursor: 'pointer',
+  phone: { minHeight: '44px' },
+} as const
+
+const ageBase = {
+  color: 'fg-subtle',
+  fontSize: 'xs',
+  fontVariantNumeric: 'tabular-nums',
+  wide: { _groupHover: { visibility: 'hidden' }, _groupFocusWithin: { visibility: 'hidden' } },
+} as const
+
+const styles = {
+  list: css.class({
+    position: 'relative',
+    display: 'flex',
+    flexDirection: 'column',
+    flex: 1,
+    minHeight: 0,
+    overflowY: 'auto',
+    paddingTop: 0,
+    paddingInline: 1,
+    paddingBottom: 1,
+  }),
+  searchBox: css.class({ position: 'sticky', top: 0, zIndex: 2, flex: 'none', marginBottom: 1, color: 'fg-subtle' }),
+  searchIcon: css.class({ position: 'absolute', top: 0, bottom: 0, left: '10px', display: 'flex', alignItems: 'center', pointerEvents: 'none' }),
+  search: css.class({
+    boxSizing: 'border-box',
+    width: '100%',
+    height: '30px',
+    paddingBlock: 0,
+    paddingRight: 1.25,
+    paddingLeft: 4,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'transparent',
+    borderRadius: 'md',
+    backgroundColor: 'bg-hover',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'md',
+    appearance: 'none',
+    _placeholder: { color: 'fg-subtle' },
+    _focus: { borderColor: 'accent', backgroundColor: 'bg-raised' },
+    '&::-webkit-search-cancel-button': { appearance: 'none' },
+    phone: { height: '44px' },
+  }),
+  empty: css.class({ marginBlock: 1, marginInline: 1.25, color: 'fg-subtle', fontSize: 'sm' }),
+  newThread: css.class({ justifyContent: 'flex-start', width: '100%', marginBottom: 1, fontWeight: 'medium' }),
+  groups: css.class({ display: 'flex', flexDirection: 'column', gap: 'px', margin: 0, padding: 0, listStyle: 'none' }),
+  group: css.class({ display: 'flex', flexDirection: 'column', gap: 'px', margin: 0, padding: 0 }),
+  groupHeader: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    width: '100%',
+    minHeight: '24px',
+    paddingInline: 1.25,
+    paddingBlock: 0.25,
+    border: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-subtle',
+    font: 'inherit',
+    fontSize: 'xs',
+    fontWeight: 'medium',
+    textAlign: 'left',
+    cursor: 'pointer',
+    phone: { minHeight: '44px' },
+  }),
+  groupChevron: css.class({ flex: 'none', transitionProperty: 'transform', transitionDuration: 'fast', transitionTimingFunction: 'out' }),
+  groupChevronOpen: css.class({ transform: 'rotate(90deg)' }),
+  groupLabel: css.class({ flex: 1, minWidth: 0 }),
+  groupCount: css.class({ flex: 'none', fontVariantNumeric: 'tabular-nums' }),
+  threads: css.class({ display: 'flex', flexDirection: 'column', gap: 'px', margin: 0, padding: 0, listStyle: 'none' }),
+  row: css.class({
+    position: 'relative',
+    display: 'flex',
+    flexDirection: 'column',
+    borderRadius: 'md',
+    _hover: { '&:not([data-active="true"]):not([data-open="true"])': { backgroundColor: 'bg-hover' } },
+    '&:not([data-active="true"]):not([data-open="true"]):focus-within': { backgroundColor: 'bg-hover' },
+    '&[data-active="true"]': { backgroundColor: 'bg-active' },
+  }),
+  rowMain: css.class({ display: 'flex', alignItems: 'center', minWidth: 0 }),
+  select: css.class(selectBase, { paddingBlock: 0.75, paddingRight: 0.5 }),
+  hitSelect: css.class(selectBase, {
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+    gap: 'px',
+    overflow: 'hidden',
+    $raw: { paddingBlock: '7px', paddingRight: '44px' },
+  }),
+  title: css.class({ flex: 1, minWidth: 0 }),
+  snippet: css.class({ display: 'block', width: '100%', color: 'fg-subtle', fontSize: 'xs' }),
+  age: css.class(ageBase),
+  creator: css.class({ flex: 'none', maxWidth: '7rem', color: 'fg-subtle', fontSize: 'xs' }),
+  hitTitleRow: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, width: '100%', minWidth: 0 }),
+  rowActions: css.class({
+    flex: 'none',
+    opacity: 0,
+    _groupHover: { opacity: 1 },
+    _groupFocusWithin: { opacity: 1 },
+    touch: { opacity: 1 },
+    phone: { opacity: 1 },
+  }),
+  menu: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 'px',
+    margin: 0,
+    marginInline: 1.25,
+    marginBottom: 0.5,
+    padding: 0.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+    backgroundColor: 'bg-raised',
+    boxShadow: 'popover',
+  }),
+  menuItem: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'flex-start',
+    width: '100%',
+    paddingInline: 1.25,
+    minHeight: '32px',
+    phone: { minHeight: '44px' },
+  }),
+  rename: css.class({
+    flex: 1,
+    minWidth: 0,
+    height: '32px',
+    marginInline: 0.75,
+    paddingInline: 1,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'accent',
+    borderRadius: 'md',
+    backgroundColor: 'bg',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'md',
+    phone: { height: '44px' },
+  }),
+  sentinel: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '24px', color: 'fg-subtle', fontSize: 'xs' }),
+  unread: css.class({
+    flex: 'none',
+    minWidth: '18px',
+    paddingInline: 0.5,
+    borderRadius: 'full',
+    backgroundColor: 'accent',
+    color: 'bg',
+    fontSize: 'xs',
+    fontWeight: 'medium',
+    lineHeight: 'tight',
+    textAlign: 'center',
+  }),
+  /**
+   * In the list's flow, under the rows: the list is positioned, so the toast stays inside it and above the sidebar's
+   * footer, where plugins keep their status items. Fixed to the window corner, it covered that footer's controls at
+   * 1280, and the list's `paddingInline` left it half over the sidebar's edge at 390.
+   */
+  toast: css.class({
+    position: 'absolute',
+    right: '4px',
+    bottom: '4px',
+    zIndex: 40,
+    display: 'flex',
+    alignItems: 'center',
+    gap: 2,
+    maxWidth: 'calc(100% - 8px)',
+    paddingBlock: 1.5,
+    paddingInline: 2,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-raised',
+    boxShadow: 'popover',
+    color: 'fg',
+    fontSize: 'sm',
+    animation: 'rise 160ms var(--mao-ease-out) both',
+    phone: { left: '4px', right: '4px', bottom: '4px', maxWidth: 'none' },
+  }),
+  toastMessage: css.class({ flex: 1, minWidth: 0 }),
+}
+
+/** `group` is the marker the row's hover and focus conditions (`_groupHover`, `_groupFocusWithin`) look for. */
+const rowClass = classes('group')
+
+const ThreadListDef = Html.component({
+  name: 'ThreadList',
+  model: Schema.Struct({
+    threads: Schema.Array(Thread),
+    next: Schema.NullOr(Schema.String),
+    query: Schema.String,
+    hits: Schema.Array(ThreadSearchHit),
+    searching: Schema.Boolean,
+    loadingMore: Schema.Boolean,
+    now: Schema.Number,
+    error: Schema.String,
+    unread: Schema.Array(Schema.Struct({ id: Schema.String, thread: Schema.String })),
+    opened: Schema.String,
+    menu: Schema.String,
+    renaming: Schema.NullOr(Schema.Struct({ threadId: Schema.String, title: Schema.String })),
+    toast: Schema.NullOr(Schema.Struct({ id: Schema.Int, message: Schema.String, unarchive: Schema.optionalKey(Schema.String) })),
+    toastSeq: Schema.Int,
+    collapsed: Schema.Array(Schema.String),
+    activeThreadId: Schema.String,
+    openThreadIds: Schema.Array(Schema.String),
+  }),
+  message: ThreadListMessage,
+  events: ThreadListEvents,
+})
+
+/** The toast a command raises, with the next id so an old timer never dismisses a newer toast. */
+const startToast = (toastSeq: number, toast: { readonly message: string; readonly unarchive?: string }) => {
+  const id = toastSeq + 1
+  return { toast: { id, ...toast }, toastSeq: id }
+}
+
+export const ThreadListNoDeps = ThreadListDef.make({
+  init: $ =>
+    $.set({
+      threads: [],
+      next: null,
+      query: PageUrl.readParam('q'),
+      hits: [],
+      searching: PageUrl.readParam('q') !== '',
+      loadingMore: false,
+      now: 0,
+      error: '',
+      unread: [],
+      opened: '',
+      menu: '',
+      renaming: null,
+      toast: null,
+      toastSeq: 0,
+      collapsed: [],
+      activeThreadId: shellChannel.current().activeThreadId,
+      openThreadIds: shellChannel.current().openThreadIds,
+    }).run(LoadThreadsPage.make({ append: false }), ReadClock.make()),
+  subscriptions: () => [
+    // The server's own feed: a thread created anywhere (another client, a phone) is `Upserted` as it is made.
+    Subscription.make(
+      'threads',
+      Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(threadsWatch, {})))).pipe(
+        Stream.filter(event => event._tag !== 'Snapshot'),
+        Stream.map(() => ThreadListMessage.Refresh()),
+        Stream.catch(error => Stream.make(ThreadListMessage.Failed({ message: describeError(error) }))),
+      ),
+    ),
+    // Typing restarts the entry, so the delay debounces: only the query that rests for 150 ms reaches the kernel.
+    Subscription.make(
+      'turns',
+      Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(agentEvents, {})))).pipe(
+        Stream.filter(event => event._tag !== 'Lagged' && ThreadRow.refreshesOn(event)),
+        Stream.map(() => ThreadListMessage.Refresh()),
+        Stream.catch(error => Stream.make(ThreadListMessage.Failed({ message: describeError(error) }))),
+      ),
+    ),
+    // Unread rows only: a row read anywhere (this page, another client, `mao inbox read`) arrives as a removal.
+    Subscription.make(
+      'inbox',
+      Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(inboxWatch, { status: 'unread' })))).pipe(
+        Stream.map(event => ThreadListMessage.ReceivedInbox({ event })),
+        Stream.catch(error => Stream.make(ThreadListMessage.Failed({ message: describeError(error) }))),
+      ),
+    ),
+    Subscription.make(
+      'clock',
+      Stream.tick('30 seconds').pipe(Stream.mapEffect(() => Effect.map(Clock.currentTimeMillis, now => ThreadListMessage.Ticked({ now })))),
+    ),
+    // The shell's facts: a redraw publishes them, so the row of the thread the shell shows is marked current and an open
+    // thread never wears an unread badge, without a remount (`effect-ui/shell-channel.ts`).
+    Subscription.make('shell', shellChannel.changes.pipe(Stream.map(snapshot => ThreadListMessage.ReceivedShell({ snapshot })))),
+    // `api.toast` for plugin UI (`ui/toast.ts`): the list owns the one visible toast and its timer.
+    Subscription.make(
+      'toasts',
+      Stream.callback<ThreadListMessage>(queue =>
+        Effect.gen(function* () {
+          yield* Effect.acquireRelease(
+            Effect.sync(() => toasts.subscribe(input => Queue.offerUnsafe(queue, ThreadListMessage.Toasted({ message: input.message })))),
+            unsubscribe => Effect.sync(unsubscribe),
+          )
+          return yield* Effect.never
+        }),
+      ),
+    ),
+  ],
+  update: {
+    ReceivedShell: ($, { snapshot }) => $.evolve({ activeThreadId: snapshot.activeThreadId, openThreadIds: snapshot.openThreadIds }),
+    Selected: ($, { threadId, title, newTab }) => {
+      const ids = $.model.unread.filter(row => row.thread === threadId).map(row => row.id)
+      PageUrl.writeParams({ q: null })
+      const next = $.evolve({ query: '', hits: [], searching: false, opened: threadId, menu: '', renaming: null }).emit(
+        ThreadListEvents.Selected({ threadId, title, newTab }),
+      )
+      return ids.length === 0 ? next : next.run(MarkRead.make({ ids }))
+    },
+    StartedNew: $ => {
+      PageUrl.writeParams({ q: null })
+      return $.evolve({ query: '', hits: [], opened: '', menu: '', renaming: null }).emit(ThreadListEvents.StartedNew())
+    },
+    ReceivedInbox: ($, { event }) => {
+      const unread = [...applyInbox($.model.unread, event)]
+      const before = new Set($.model.unread.map(row => row.id))
+      // Only rows new to this list: one already asked for is read once the removal arrives.
+      const seen = $.model.opened === '' ? [] : unread.filter(row => row.thread === $.model.opened && !before.has(row.id)).map(row => row.id)
+      return seen.length === 0 ? $.evolve({ unread }) : $.evolve({ unread }).run(MarkRead.make({ ids: seen }))
+    },
+    MarkedRead: $ => $.evolve({}),
+    ArchiveThread: ($, { threadId }) => $.evolve({ menu: '' }).run(ArchiveThread.make({ threadId })),
+    Archived: ($, { threadId }) => {
+      const title = $.model.threads.find(thread => thread.id === threadId)?.title ?? threadId
+      const toasted = startToast($.model.toastSeq, { message: ThreadRow.archiveToast(title), unarchive: threadId })
+      return $.evolve({
+        ...toasted,
+        threads: $.model.threads.filter(thread => thread.id !== threadId),
+        hits: $.model.hits.filter(hit => hit.thread.id !== threadId),
+      })
+        .emit(ThreadListEvents.Archived({ threadId }))
+        .run(ExpireToast.make({ id: toasted.toast.id }))
+    },
+    UndoArchive: ($, { threadId }) => $.evolve({ toast: null }).run(UnarchiveThread.make({ threadId })),
+    // The restored thread comes back through `threads.watch`; reading the page again keeps the age and order honest.
+    Unarchived: $ => $.evolve({ toast: null }).run(LoadThreadsPage.make({ append: false })),
+    Refresh: $ => $.evolve({}).run(LoadThreadsPage.make({ append: false })),
+    ReceivedPage: ($, { threads, next, append }) =>
+      $.evolve({ threads: append ? mergePage($.model.threads, threads) : threads, next, loadingMore: false, error: '' }).run(ReadClock.make()),
+    TypedQuery: ($, { value }) => {
+      PageUrl.writeParams({ q: value.trim() === '' ? null : value })
+      return $.evolve({ query: value, hits: [], searching: value.trim() !== '', error: '' }).run(
+        value.trim() === '' ? ReadClock.make() : SearchThreads.make({ query: value }),
+      )
+    },
+    ClearedQuery: $ => {
+      PageUrl.writeParams({ q: null })
+      return $.evolve({ query: '', hits: [], searching: false, error: '' })
+    },
+    FoundHits: ($, { hits }) => $.evolve({ hits, searching: false, error: '' }),
+    SearchFailed: ($, { message }) => $.evolve({ searching: false, error: message }),
+    ReachedEnd: $ =>
+      $.model.next === null || $.model.loadingMore || $.model.query.trim() !== ''
+        ? $.evolve({})
+        : $.evolve({ loadingMore: true }).run(LoadThreadsPage.make({ cursor: $.model.next, append: true })),
+    Ticked: ($, { now }) => $.evolve({ now }),
+    Failed: ($, { message }) => $.evolve({ searching: false, loadingMore: false, menu: '', renaming: null, error: message }),
+    ToggledRowMenu: ($, { threadId }) => $.evolve({ menu: $.model.menu === threadId ? '' : threadId, renaming: null }),
+    ClosedRowMenu: $ => $.evolve({ menu: '' }),
+    BeganRename: ($, { threadId, title }) => $.evolve({ menu: '', renaming: { threadId, title } }),
+    TypedRename: ($, { value }) => ($.model.renaming === null ? $.evolve({}) : $.evolve({ renaming: { ...$.model.renaming, title: value } })),
+    CommittedRename: ($, { threadId }) => {
+      const renaming = $.model.renaming
+      if (renaming === null || renaming.threadId !== threadId) return $.evolve({ renaming: null })
+      const title = ThreadRow.renameTitle(renaming.title)
+      const current = $.model.threads.find(thread => thread.id === threadId)?.title
+      // An empty name is refused in place: the field stays open with what was typed and the row says why, instead of
+      // closing on the old title as if the rename had happened (QA 2026-11-28 item 9).
+      if (title === null) return $.evolve({})
+      if (title === current) return $.evolve({ renaming: null })
+      return $.evolve({ renaming: null }).run(RenameThread.make({ threadId, title }))
+    },
+    CancelledRename: $ => $.evolve({ renaming: null }),
+    Renamed: ($, { threadId, title }) =>
+      $.evolve({
+        threads: withTitle($.model.threads, threadId, title),
+        hits: $.model.hits.map(hit => (hit.thread.id === threadId ? { ...hit, thread: { ...hit.thread, title } } : hit)),
+        renaming: null,
+      }),
+    ForkThread: ($, { threadId }) => $.evolve({ menu: '' }).run(ForkThread.make({ threadId })),
+    Forked: ($, { threadId, title }) => $.evolve({ menu: '' }).emit(ThreadListEvents.Selected({ threadId, title, newTab: false })),
+    Toasted: ($, { message }) => {
+      const toasted = startToast($.model.toastSeq, { message })
+      return $.evolve(toasted).run(ExpireToast.make({ id: toasted.toast.id }))
+    },
+    ToastExpired: ($, { id }) => ($.model.toast?.id === id ? $.evolve({ toast: null }) : $.evolve({})),
+    DismissedToast: $ => $.evolve({ toast: null }),
+    ToggledProject: ($, { project }) =>
+      $.evolve({
+        collapsed: $.model.collapsed.includes(project) ? $.model.collapsed.filter(key => key !== project) : [...$.model.collapsed, project],
+      }),
+  },
+  view: (h, model) => {
+    const unreadBadge = (threadId: string) => {
+      const count = ThreadRow.unreadCount(model.unread, threadId, model.openThreadIds)
+      return count === 0
+        ? []
+        : [
+            h.span
+              .attr('data-part', 'unread')
+              .attr('aria-label', `${count} unread`)
+              .class(styles.unread)
+              .children(count > 99 ? '99+' : String(count)),
+          ]
+    }
+
+    const menuItem = (label: string, message: ThreadListMessage) =>
+      h.button.attr('type', 'button').attr('role', 'menuitem').class(styles.menuItem).on('click', message).children(label)
+
+    /** The row's `⋯` menu: Rename (inline), Fork, Archive, Open to the side. */
+    const rowMenu = (thread: Thread) =>
+      h.div.attr('role', 'menu').attr('aria-label', `Actions for ${thread.title}`).class(styles.menu).children(
+        menuItem('Rename', ThreadListMessage.BeganRename({ threadId: thread.id, title: thread.title })),
+        menuItem('Fork', ThreadListMessage.ForkThread({ threadId: thread.id })),
+        menuItem('Archive', ThreadListMessage.ArchiveThread({ threadId: thread.id })),
+        menuItem('Open to the side', ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: true })),
+      )
+
+    const rowBody = (thread: Thread) => {
+      if (model.renaming?.threadId === thread.id)
+        return [
+          h.input
+            .attr('id', `rename-${thread.id}`)
+            .class(styles.rename)
+            .attr('type', 'text')
+            .value(model.renaming.title)
+            .attr('aria-label', `Rename ${thread.title}`)
+            .attr('autofocus', '')
+            .on('input', ({ value }) => ThreadListMessage.TypedRename({ value }))
+            .on(
+              'keydown',
+              ({ key }) =>
+                key === 'Enter'
+                  ? ThreadListMessage.CommittedRename({ threadId: thread.id })
+                  : key === 'Escape'
+                    ? ThreadListMessage.CancelledRename()
+                    : undefined,
+              { preventDefault: true },
+            ),
+          h.span.class(srOnly).children('Enter to save, Escape to cancel'),
+          // The field is empty: the row says why Enter will not save it, and stays open.
+          ...(model.renaming.title.trim() === ''
+            ? [h.span.attr('id', `rename-empty-${thread.id}`).class(inlineError).attr('role', 'alert').children('A thread needs a title.')]
+            : []),
+        ]
+      const creator = ThreadRow.creator(thread, viewer.participant)
+      return [
+        h.button
+          .attr('id', `select-${thread.id}`)
+          .class(styles.select)
+          .attr('title', 'Double-click to rename')
+          .attr('aria-current', thread.id === model.activeThreadId ? 'page' : undefined)
+          .on('click', ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: false }))
+          .on('dblclick', ThreadListMessage.BeganRename({ threadId: thread.id, title: thread.title }))
+          .on(
+            'pointerdown',
+            ({ button }) => (button === 1 ? ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: true }) : undefined),
+          )
+          .on(
+            'keydown',
+            ({ key, meta, ctrl }) =>
+              key === 'Enter' && (meta || ctrl)
+                ? ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: true })
+                : undefined,
+            { preventDefault: true },
+          )
+          .children(
+            h.span.class(classes(styles.title, truncate)).children(thread.title),
+            ...Option.match(creator, {
+              onNone: () => [],
+              onSome: (id: string) => [h.span.attr('data-creator', id).attr('title', `started by ${id}`).class(classes(styles.creator, truncate)).children(id)],
+            }),
+            ...unreadBadge(thread.id),
+            h.span.class(styles.age).children(Format.relativeTime({ now: model.now, at: thread.updatedAt })),
+          ),
+      ]
+    }
+
+    const row = (thread: Thread) =>
+      h.li
+        .key(thread.id)
+        .class(classes(rowClass, styles.row))
+        .attr('data-active', thread.id === model.activeThreadId ? 'true' : 'false')
+        .attr('data-open', model.menu === thread.id ? 'true' : 'false')
+        .attr('data-thread', thread.id)
+        .on(
+          'keydown',
+          ({ key }) => (key === 'Escape' && model.menu === thread.id ? ThreadListMessage.ClosedRowMenu() : undefined),
+          { preventDefault: true },
+        )
+        .children(
+          h.div.class(styles.rowMain).children(
+            ...rowBody(thread),
+            ...(model.renaming?.threadId === thread.id
+              ? []
+              : [
+                  h.button
+                    .attr('type', 'button')
+                    .class(classes(styles.rowActions, buttonClasses.ghostXs))
+                    .attr('aria-label', `Thread actions for ${thread.title}`)
+                    .attr('aria-haspopup', 'menu')
+                    .attr('aria-expanded', model.menu === thread.id ? 'true' : 'false')
+                    .attr('data-row-actions', thread.id)
+                    .on('click', ThreadListMessage.ToggledRowMenu({ threadId: thread.id }))
+                    .children('⋯'),
+                ]),
+          ),
+          ...(model.menu === thread.id ? [rowMenu(thread)] : []),
+        )
+
+    const hitRow = (hit: ThreadSearchHit) =>
+      h.li
+        .key(hit.thread.id)
+        .class(classes(rowClass, styles.row))
+        .attr('data-active', hit.thread.id === model.activeThreadId ? 'true' : 'false')
+        .children(
+          h.button
+            .class(styles.hitSelect)
+            .on('click', ThreadListMessage.Selected({ threadId: hit.thread.id, title: hit.thread.title, newTab: false }))
+            .children(
+              h.span.class(styles.hitTitleRow).children(
+                h.span.class(classes(styles.title, truncate)).children(hit.thread.title),
+                h.span.class(styles.age).children(Format.relativeTime({ now: model.now, at: hit.thread.updatedAt })),
+              ),
+              h.span.class(classes(styles.snippet, truncate)).children(hit.snippet),
+            ),
+        )
+
+    const projectSection = (group: ThreadProjectGroup) => {
+      const key = group.key === '' ? 'none' : group.key
+      return h.li
+        .key(`project:${group.key}`)
+        .class(styles.group)
+        .attr('data-project', key)
+        .children(
+          h.button
+            .attr('type', 'button')
+            .attr('id', `project-${key}`)
+            .class(classes(styles.groupHeader, buttonClasses.ghostXs))
+            .attr('aria-expanded', group.collapsed ? 'false' : 'true')
+            .attr('aria-controls', `project-rows-${key}`)
+            .on('click', ThreadListMessage.ToggledProject({ project: group.key }))
+            .children(
+              h.span.class(classes(iconMasks.chevron, group.collapsed ? false : styles.groupChevronOpen)).attr('aria-hidden', 'true'),
+              h.span.class(classes(styles.groupLabel, truncate)).attr('title', group.key === '' ? undefined : group.key).children(group.label),
+              h.span.class(styles.groupCount).children(String(group.threads.length)),
+            ),
+          ...(group.collapsed ? [] : [h.ul.attr('id', `project-rows-${key}`).class(styles.threads).children(...group.threads.map(row))]),
+        )
+    }
+
+    const listView = () => {
+      const searchActive = model.query.trim() !== ''
+      if (searchActive)
+        return model.hits.length === 0
+          ? h.div.attr('id', 'threads-empty-block').children(
+              h.p.attr('id', 'threads-empty').class(styles.empty).children(model.searching ? 'Searching…' : 'No threads found.'),
+              // The search found nothing: the one next action is to drop the query and see every thread again.
+              ...(model.searching
+                ? []
+                : [
+                    Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.ClearedQuery() })
+                      .attr('id', 'threads-clear-search')
+                      .class(buttonClasses.primarySm)
+                      .children('Clear search'),
+                  ]),
+            )
+          : h.ul.attr('id', 'threads').class(styles.groups).attr('aria-label', 'Search results').children(...model.hits.map(hitRow))
+      const threads = [...model.threads].filter(thread => thread.archivedAt === null)
+      const groups = ThreadRow.projectGroups(threads, model.collapsed)
+      return h.ul.attr('id', 'threads').class(styles.groups).attr('aria-label', 'Threads').children(
+        ...groups.map(projectSection),
+        ...(model.next === null
+          ? []
+          : [
+              h.li
+                .attr('id', 'threads-more')
+                .class(styles.sentinel)
+                .attr('aria-hidden', 'true')
+                .onMount(ReachedEnd({}).pipe(Mount.map(() => ThreadListMessage.ReachedEnd())))
+                .children(h.span.children(model.loadingMore ? 'Loading…' : ''), h.span.class(srOnly).children('Load more threads')),
+            ]),
+      )
+    }
+
+    /** No toast, nothing drawn: an empty `#toast` box would still take a corner over the list. */
+    const toastView = () => {
+      const toast = model.toast
+      if (toast === null) return []
+      return [
+        h.div
+          .attr('id', 'toast')
+          .class(styles.toast)
+          .attr('role', 'status')
+          .attr('aria-live', 'polite')
+          .attr('aria-atomic', 'true')
+          .children(
+            h.span.class(styles.toastMessage).children(toast.message),
+            toast.unarchive === undefined
+              ? Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.DismissedToast() })
+                  .attr('id', 'toast-dismiss')
+                  .class(buttonClasses.ghostSm)
+                  .children('Dismiss')
+              : Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.UndoArchive({ threadId: toast.unarchive }) })
+                  .attr('id', 'toast-undo')
+                  .class(buttonClasses.ghostSm)
+                  .children('Undo'),
+          ),
+      ]
+    }
+
+    return h.div.attr('id', 'thread-list').class(styles.list).children(
+      h.div.class(styles.searchBox).children(
+        h.span.class(styles.searchIcon).children(h.span.class(iconMasks.search).attr('aria-hidden', 'true')),
+        h.input
+          .attr('id', 'thread-search')
+          .class(styles.search)
+          .attr('type', 'search')
+          .attr('aria-label', 'Search threads')
+          .attr('placeholder', 'Search')
+          .value(model.query)
+          .on('input', ({ value }) => ThreadListMessage.TypedQuery({ value }))
+          .on('keydown', ({ key }) => (key === 'Escape' ? ThreadListMessage.ClearedQuery() : undefined), { preventDefault: true }),
+      ),
+      Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.StartedNew() })
+        .attr('id', 'new-thread')
+        .class(classes(buttonClasses.ghost, styles.newThread))
+        .children(h.span.class(iconMasks.plus).attr('aria-hidden', 'true'), 'New thread'),
+      model.error === ''
+        ? h.p.attr('id', 'thread-list-error').children('')
+        : h.p.attr('id', 'thread-list-error').class(inlineError).attr('role', 'alert').children(model.error),
+      listView(),
+      ...toastView(),
+    )
+  },
+})
+
+/** The thread list on Effect UI: its Commands read through the page's connection, provided by the island at mount. */
+export const ThreadList = ThreadListNoDeps.pipe(
+  Component.provide([
+    LoadThreadsPage.layer,
+    SearchThreads.layer,
+    MarkRead.layer,
+    ArchiveThread.layer,
+    UnarchiveThread.layer,
+    RenameThread.layer,
+    ForkThread.layer,
+    ExpireToast.layer,
+    ReadClock.layer,
+  ]),
+)
