@@ -34,12 +34,12 @@ export const fingerprint = (value: unknown): string => hashed(canonical(value))
  * A tool definition a model call advertises, as far as hashing is concerned: the name a record keys on, and whatever
  * else the definition carries.
  */
-export interface ToolDefinition {
+export type ToolDefinition = {
   readonly name: string
 }
 
 /** What a step record stores about the tool definitions it sent: the whole set's hash, and one per tool name. */
-export interface ToolFingerprints {
+export type ToolFingerprints = {
   readonly fingerprint: string
   readonly byName: Record<string, string>
 }

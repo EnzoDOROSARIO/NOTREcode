@@ -10,6 +10,9 @@ node bench/perf-hunt/attention-ledger.ts 200 100
 node bench/perf-hunt/preset-catalog.ts 50 20
 node bench/perf-hunt/code-declarations.ts 10 4 20
 node bench/perf-hunt/decisions-write.ts 2000
+node bench/perf-hunt/step-inputs.ts 200 290
+node --expose-gc bench/perf-hunt/frozen-prefixes.ts 10000 4096
+node --cpu-prof --cpu-prof-dir=/tmp/prof bench/steady-state/stream-turn.ts --steps 40 --deltas 50 --subscribers 5 --runs 4
 ```
 
 Each script prints one JSON line and never asserts on time. `bench/*/*.ts` is already a knip entry, and nothing here
@@ -24,6 +27,8 @@ imports `node:*`: the benches use `@effect/platform-node` and reach the process 
 | 3 | derivation | `agent-presets` re-read and re-decoded every preset file on every `agentPresets.resolve` / `list` / `find` (turn start, `agent.tools`, the CLI) through a plain `Effect` | 1.1 ms per load at 10 presets, 5.4 ms at 50, 136 ms at 200, per call | one load per generation (locations key), invalidated by this plugin's own writes | `preset-catalog.ts` |
 | 4 | derivation | `codemode`'s `code.api` rebuilt the TypeScript declarations of every allowed operation on each call, next to the `makeCache()` that already caches that exact derivation per generation | 2.37 ms per call at 40 operations | 0.002 ms (cache hit) | `code-declarations.ts` |
 | 5 | per-event I/O | `observability` decisions wrote one autocommit `INSERT` per verdict plus a retention `DELETE` per batch, with no transaction (the trace store next door uses `sql.withTransaction`) | 253-281 ms per 2000 verdicts (126-140 ms/1000, three samples), and a rejected insert left its neighbours committed | 31-32 ms per 2000 (15-16 ms/1000), all-or-nothing | `decisions-write.ts` |
+| 6 | derivation | A step record canonicalized every tool definition twice per step (once inside the set's canonical JSON, once for the per-tool hash); a fully enabled installation offers 290 tools | 4 497 µs per step at 290 tools / 182 KB | 50 µs per step (hashes unchanged) | `step-inputs.ts` |
+| 7 | leak | The frozen prompt prefixes kept one memory digest per thread for the life of the process | +7.9 MB heap after GC for 10 000 threads × 4 KB digest | +1.0 MB, 1 024 most recently prompted kept | `frozen-prefixes.ts` |
 
 Each fix is one commit, comes with a test that fails before it, and leaves the semantics unchanged except where the
 finding says otherwise (a write behind the plugin now waits for the next generation, which is what "cached per
@@ -41,6 +46,10 @@ Tests:
    declaration set; a different set does not.
 5. `plugins/observability/test/decisions.test.ts` — a trigger that rejects one row of a three-row batch leaves zero
    rows, not the two before it.
+6. `plugins/runs/test/fingerprint.test.ts` — the per-tool and per-set hashes of a 290-tool step are the ones the
+   canonical JSON gives, and a step that re-sends the same definitions does not canonicalize them again.
+7. `plugins/agent-loop/test/prompt-prefix.test.ts` — the 1 024th thread prompted evicts the least recently prompted,
+   and an evicted thread is read once more rather than served a stale digest.
 
 ## Found, measured, not fixed
 
@@ -49,11 +58,11 @@ to three times, so multiply by the step count of a turn.
 
 | # | Kind | Finding | Evidence | Cost unit |
 | - | ---- | ------- | -------- | --------- |
-| 1 | I/O | Every streamed text/reasoning token is published to the event bus, and the default (`sqlite`) bus turns each one into an `INSERT` of its own, awaited on the model's stream loop | `plugins/agent-loop/src/turn.ts:346` → `plugins/events-bus/src/sqlite.ts:64`; `plugins/agent-loop/src/engine.ts:56` awaits `onText` | per streamed chunk |
+| 1 | I/O | Every streamed text/reasoning token is published to the event bus, and the default (`sqlite`) bus turns each one into an `INSERT` of its own, awaited on the model's stream loop | `plugins/agent-loop/src/turn.ts:346` → `plugins/events-bus/src/sqlite.ts:64`; `plugins/agent-loop/src/engine.ts:56` awaits `onText`. In the CPU profile of `bench/steady-state/stream-turn.ts` (40 steps × 50 deltas × 5 subscribers × 4 runs) the sqlite statement `try` is 14.1 % of samples (470 ms of 3.3 s), the largest single entry | per streamed chunk |
 | 2 | I/O | The whole thread is re-read from SQLite (500-row pages, every `parts` JSON decoded) per `assemblePrompt`, although `assemblePrompt` accepts a `messages` array that `turn.ts` never passes | `plugins/agent-loop/src/context.ts:128`, `:20-30`; `turn.ts:301,310,333` | per model call × history size |
 | 3 | derivation | `instructions.resolve` walks the filesystem per model call (`readDirectory` recursive per rule dir per ancestor, `fs.exists` per marker up to `/`, `Glob.compile` per pattern per document); only file contents are cached | `plugins/agent-loop/src/context.ts:129` → `plugins/instructions/src/discovery.ts:114,92,202` | per model call |
 | 4 | derivation | `tools.list` rebuilds a JSON Schema for every exposed operation, input **and** output, on every call (the `write` caller throws the output schema away) | `plugins/mcp/src/catalog.ts:77,85,94-95` (`jsonSchemaOf`), `:152` | per RPC / per MCP sync |
-| 5 | derivation | The agent's tool catalog is re-derived per model call: a `tools.ids` invoke, a full `kernel.operations` scan and a `sort()` — repeated for every `tools.search` | `plugins/agent-loop/src/deferred.ts:24-40,90,139`; `plugins/mcp/src/catalog.ts:114` | per model call |
+| 5 | derivation | The agent's tool catalog is re-derived per model call: a `tools.ids` invoke, a full `kernel.operations` scan and a `sort()` — repeated for every `tools.search` | `plugins/agent-loop/src/deferred.ts:24-40,90,139`; `plugins/mcp/src/catalog.ts:114`; `selectTools` is 1.3 % of samples (43 ms) over one stream-bench run that offers a single tool, so a 290-tool installation pays a 290× larger table per step | per model call |
 | 6 | derivation | `estimateTokens` `JSON.stringify`s the entire prompt (system + every message + every tool spec) to divide by four; `budgets` repeats the same stringify once per budget | `plugins/agent-loop/src/history.ts:284-285`; `plugins/budgets/src/engine.ts:281` | per model call, × budgets |
 | 7 | derivation | `PromptPrefix.lineage` invokes `threads.tree` and then does `nodes.find` per ancestor — quadratic in the tree for a link the code itself calls immutable | `plugins/agent-loop/src/prompt-prefix.ts:56,72,78` | per model call |
 | 8 | I/O | Every `@mention` of the newest message is re-resolved through `fs.read` (up to 8 files, each a full kernel invoke) per model call, for text already stored in the message | `plugins/agent-loop/src/context.ts:159` → `plugins/agent-loop/src/mentions.ts:99,52` | per model call |
@@ -65,15 +74,16 @@ to three times, so multiply by the step count of a turn.
 | 14 | I/O | Once at capacity, a topic log evicts with `Array.shift()` (O(capacity) memmove), and the MCP event ring with `splice(0, n)`, on every event | `plugins/events-bus/src/bus.ts:97`; `plugins/mcp/src/events.ts:46` | per event |
 | 15 | leak | `code-intel`'s LSP client keeps the full text of every file it ever opened (`open`, plus `latest`/`raw`) in a `Map` that only a deletion event shrinks | `plugins/code-intel/src/lsp/client.ts:145-147,298,360,382` | per file diagnosed |
 | 16 | leak | `keep-awake` registers one finalizer and one fiber in the generation's lifetime scope on every `hold`, and `release` removes neither | `plugins/keep-awake/src/inhibitor.ts:167-169,182` | per hold |
-| 17 | leak | Per-thread semaphore maps never shrink (two plugins) | `plugins/agent-runtimes/src/plugin.ts:107-112`; `plugins/agent-loop/src/plugin.ts:131-135` | per thread ever run |
+| 17 | leak | Per-thread semaphore maps never shrink (two plugins); dropping an entry is only safe when nobody holds or waits on it, and `Semaphore` exposes no available-permit count, so a fix wants its own user count around `withPermit` | `plugins/agent-runtimes/src/plugin.ts:107-112`; `plugins/agent-loop/src/plugin.ts:131-135` | per thread ever run |
 | 18 | leak | The `ended` run-id set only loses entries a later `agent.run`/`follow` reclaims, so a turn re-driven by `runs.retry` stays | `plugins/agent-loop/src/plugin.ts:144-154,205,302` | per re-driven run |
 | 19 | derivation | A trigger's mention `RegExp` is compiled per message while its neighbour `pattern` is hoisted | `plugins/triggers/src/sources/kernel.ts:185,190` | per message per trigger |
 | 20 | I/O | `tools.surface` stringifies every tool descriptor (full input schemas) twice per call | `plugins/mcp/src/surface.ts:42,67,105` | per RPC and per sync |
+| 21 | leak | `steering` deletes a thread's entry only when a turn applies its steers, so a turn that throws between `arm` and `disarm` leaves one empty entry per aborted turn | `plugins/agent-loop/src/steering.ts:25` | per aborted turn |
 
 Why these wait: 1, 2 and 3 change the streaming or prompt contract and want their own measurement on a provider that
 streams token by token (and 1 wants either group commit in `BusTransport` or a delta coalescer); 4–8 are the same shape
 as the fixes above but need a generation-scoped cache in a plugin that does not have one yet; 9–14 are the known bus
-poll problem's neighbours (adaptive backoff, batching, cursor reuse); 15–18 want a leak test like
+poll problem's neighbours (adaptive backoff, batching, cursor reuse); 15–18 and 21 want a leak test like
 `bench/steady-state/reload-generations.ts` per owner, not a one-line change; 19–20 are trivial but were below the
 measurement line for this run.
 
