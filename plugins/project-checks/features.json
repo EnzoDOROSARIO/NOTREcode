@@ -138,7 +138,7 @@
       "id": "path-selection",
       "title": "Run only the checks the change touches",
       "summary": "A declared check takes `paths`: with a changed-path set, checks.run runs only the checks whose paths a changed file touches and records the rest on the receipt as skipped (`reason: path`), which checks.done reports. Absent or empty paths mean always run, and a run without changedPaths runs everything, so nothing has to be migrated.",
-      "surfaces": ["cli", "agent", "server"],
+      "surfaces": ["agent", "server"],
       "operations": ["checks.run", "checks.list", "checks.done"],
       "settings": ["project-checks.checks"],
       "proof": [
