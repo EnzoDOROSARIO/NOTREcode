@@ -1,5 +1,5 @@
 {
-  "antislop(no-conditional-empty-object-spread)": 503,
+  "antislop(no-conditional-empty-object-spread)": 501,
   "antislop(no-known-value-widening)": 140,
   "antislop(no-runtime-typeof)": 21,
   "antislop(no-unknown-parameters)": 172,

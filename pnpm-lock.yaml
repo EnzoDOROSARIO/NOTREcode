@@ -2637,6 +2637,9 @@ importers:
 
   plugins/compute:
     dependencies:
+      '@maocode/cli-plugin':
+        specifier: workspace:*
+        version: link:../../packages/cli-plugin
       '@maocode/fleet':
         specifier: workspace:*
         version: link:../fleet

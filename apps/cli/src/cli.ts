@@ -1192,79 +1192,6 @@ const tool = Command.make(
     ),
 ).pipe(described('tool'))
 
-const serverUrlFlag = Flag.optional(Flag.String('url')).pipe(
-  Flag.withDescription('`mao serve` address when it is not server.host:server.port (for example after `mao serve --port 0`).'),
-)
-
-/** Mirrors the compute contract literals; the operation schemas stay the source of truth (importing them costs startup). */
-const machineStates = ['requested', 'booting', 'enrolling', 'ready', 'draining', 'released', 'failed'] as const
-const computeModule = () => import('./commands/compute.ts')
-const machineArgument = Argument.String('id').pipe(Argument.withDescription('Machine id (`mao compute list`).'))
-
-const compute = (generated: Generated) =>
-  Command.make('compute').pipe(
-    described('compute'),
-    generatedCommands.withGenerated(generated, 'compute', [
-      Command.make('providers', { url: serverUrlFlag }, config =>
-        run(computeModule, module => module.compute.providers({ url: Option.getOrUndefined(config.url) })),
-      ).pipe(described('compute providers')),
-      Command.make(
-        'provision',
-        {
-          url: serverUrlFlag,
-          provider: Flag.String('provider').pipe(Flag.withDescription('A provider from `mao compute providers` (local, ssh, docker, …).')),
-          id: Flag.optional(Flag.String('id')).pipe(Flag.withDescription('Machine id and idempotency key (default: generated).')),
-          cpu: Flag.optional(Flag.Int('cpu')).pipe(Flag.withDescription('vCPUs (the local adapter: worker slots).')),
-          memoryMb: Flag.optional(Flag.Int('memory-mb')).pipe(Flag.withDescription('Memory in MiB.')),
-          image: Flag.optional(Flag.String('image')).pipe(Flag.withDescription('Image or template the machine boots.')),
-          region: Flag.optional(Flag.String('region')).pipe(Flag.withDescription('Region or host group.')),
-          idleTtlMs: Flag.optional(Flag.Int('idle-ttl-ms')).pipe(Flag.withDescription('Released after this long without work.')),
-          labels: Flag.optional(Flag.String('labels')).pipe(Flag.withDescription('Comma-separated worker labels (`gpu,region=eu`).')),
-        },
-        config =>
-          run(computeModule, module =>
-            module.compute.provision({
-              url: Option.getOrUndefined(config.url),
-              provider: config.provider,
-              machineId: Option.getOrUndefined(config.id),
-              spec: {
-                ...Option.match(config.cpu, { onNone: () => ({}), onSome: cpu => ({ cpu }) }),
-                ...Option.match(config.memoryMb, { onNone: () => ({}), onSome: memoryMb => ({ memoryMb }) }),
-                ...Option.match(config.image, { onNone: () => ({}), onSome: image => ({ image }) }),
-                ...Option.match(config.region, { onNone: () => ({}), onSome: region => ({ region }) }),
-                ...Option.match(config.idleTtlMs, { onNone: () => ({}), onSome: idleTtlMs => ({ idleTtlMs }) }),
-                ...Option.match(config.labels, { onNone: () => ({}), onSome: labels => ({ labels: commaList(labels) }) }),
-              },
-            }),
-          ),
-      ).pipe(described('compute provision')),
-      Command.make(
-        'list',
-        {
-          url: serverUrlFlag,
-          state: Flag.optional(Flag.Literals('state', machineStates)).pipe(Flag.withDescription('Only machines in this state.')),
-        },
-        config =>
-          run(computeModule, module =>
-            module.compute.list({ url: Option.getOrUndefined(config.url), states: Option.getOrUndefined(Option.map(config.state, state => [state])) }),
-          ),
-      ).pipe(described('compute list')),
-      Command.make('show', { url: serverUrlFlag, id: machineArgument }, config =>
-        run(computeModule, module => module.compute.show({ url: Option.getOrUndefined(config.url), machineId: config.id })),
-      ).pipe(described('compute show')),
-      Command.make(
-        'release',
-        {
-          url: serverUrlFlag,
-          id: machineArgument,
-          confirm: Flag.Boolean('confirm').pipe(Flag.withDefault(false), Flag.withDescription('Required: the machine and its worker directory are destroyed.')),
-        },
-        config =>
-          run(computeModule, module => module.compute.release({ url: Option.getOrUndefined(config.url), machineId: config.id, confirm: config.confirm })),
-      ).pipe(described('compute release')),
-    ]),
-  )
-
 const federation = (generated: Generated) =>
   Command.make('federation').pipe(
     described('federation'),
@@ -1802,7 +1729,6 @@ const builders = [
   ['acp', (generated: Generated) => generatedCommands.attach(generated, acp)],
   ['page', (generated: Generated) => page(generated)],
   ['tool', (generated: Generated) => generatedCommands.attach(generated, tool)],
-  ['compute', (generated: Generated) => compute(generated)],
   ['federation', (generated: Generated) => federation(generated)],
   ['share', (generated: Generated) => generatedCommands.attach(generated, share)],
   ['accept', (generated: Generated) => generatedCommands.attach(generated, accept)],

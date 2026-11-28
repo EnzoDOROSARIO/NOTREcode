@@ -10,9 +10,11 @@
     "./adapter": "./src/adapter.ts",
     "./shell": "./src/shell.ts",
     "./ssh": "./src/ssh.ts",
-    "./exposures": "./src/exposures.ts"
+    "./exposures": "./src/exposures.ts",
+    "./cli/compute": "./src/cli/compute.ts"
   },
   "dependencies": {
+    "@maocode/cli-plugin": "workspace:*",
     "@maocode/fleet": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
@@ -21,5 +23,110 @@
     "@maocode/storage-sqlite": "workspace:*",
     "effect": "catalog:",
     "xstate": "catalog:"
+  },
+  "maocode": {
+    "id": "compute",
+    "cli": [
+      {
+        "path": [
+          "compute",
+          "providers"
+        ],
+        "summary": "Compute providers the enabled adapters offer: configured or not (with the fix), cost per hour, spec fields honoured.",
+        "module": "./cli/compute",
+        "export": "computeProvidersCommand",
+        "operations": [
+          "compute.providers"
+        ],
+        "capabilities": [],
+        "json": "ProviderInfo[]",
+        "replaces": [
+          "compute.providers"
+        ],
+        "remote": {
+          "url": "each adapter reads its credentials and settings from the installation running the coordinator, so the enabled providers are the server's answer, not this machine's"
+        }
+      },
+      {
+        "path": [
+          "compute",
+          "provision"
+        ],
+        "summary": "Provision a machine and wait until its worker joined (one-time token, durable run). Spends money or machine time.",
+        "module": "./cli/compute",
+        "export": "computeProvisionCommand",
+        "operations": [
+          "compute.provision"
+        ],
+        "capabilities": [],
+        "json": "Machine",
+        "replaces": [
+          "compute.provision"
+        ],
+        "remote": {
+          "url": "the machine record, its provisioning run and the enrollment token its worker spends are the coordinator's, and the run must survive this command returning"
+        }
+      },
+      {
+        "path": [
+          "compute",
+          "list"
+        ],
+        "summary": "Provisioned machines, newest first: state, labels, accrued cost.",
+        "module": "./cli/compute",
+        "export": "computeListCommand",
+        "operations": [
+          "compute.list"
+        ],
+        "capabilities": [],
+        "json": "Machine[]",
+        "replaces": [
+          "compute.list"
+        ],
+        "remote": {
+          "url": "the machines and their accrued cost are rows the coordinator keeps, and this command only ever reads them there"
+        }
+      },
+      {
+        "path": [
+          "compute",
+          "show"
+        ],
+        "summary": "One machine: state, worker, provisioning run, reason, cost.",
+        "module": "./cli/compute",
+        "export": "computeShowCommand",
+        "operations": [
+          "compute.get"
+        ],
+        "capabilities": [],
+        "json": "Machine",
+        "replaces": [
+          "compute.get"
+        ],
+        "remote": {
+          "url": "one machine's state and worker lease live on the coordinator that provisioned it, so a local kernel has nothing to answer with"
+        }
+      },
+      {
+        "path": [
+          "compute",
+          "release"
+        ],
+        "summary": "Drain, destroy and record the cost of a machine (--confirm).",
+        "module": "./cli/compute",
+        "export": "computeReleaseCommand",
+        "operations": [
+          "compute.release"
+        ],
+        "capabilities": [],
+        "json": "Machine",
+        "replaces": [
+          "compute.release"
+        ],
+        "remote": {
+          "url": "destroying a machine drains the worker lease the coordinator holds and records the cost there; only the server that owns it can release it"
+        }
+      }
+    ]
   }
 }
