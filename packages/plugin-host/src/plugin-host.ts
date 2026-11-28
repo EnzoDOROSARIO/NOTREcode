@@ -474,6 +474,21 @@ export const makePluginHost = (options: PluginHostOptions) =>
         )
       })
 
+    /**
+     * Drops the counters of plugin versions the new generation no longer serves: `owner` is `id@version`, and every reload
+     * of a changed plugin is a new version, so without this the map grows by one key per reload for the life of the process.
+     * A probation reads the counter of the version it is probing, which the generation it was started for still serves.
+     */
+    const retainDefectCounts = (plugins: ReadonlyArray<LoadedPlugin>) =>
+      SubscriptionRef.update(meter.counts, counts => {
+        const served = new Set(plugins.map(loaded => loaded.owner))
+        const stale = [...counts.keys()].filter(owner => !served.has(owner))
+        if (stale.length === 0) return counts
+        const kept = new Map(counts)
+        for (const owner of stale) kept.delete(owner)
+        return kept
+      })
+
     /** Builds and swaps to a generation serving exactly `files`, importing only the ones not already in memory. Holds no lock itself. */
     const load = (request: { readonly files: FileHashes; readonly settle?: Settle }) =>
       Effect.gen(function* () {
@@ -533,6 +548,7 @@ export const makePluginHost = (options: PluginHostOptions) =>
                     : { append, settle: { id: restarted.id, patch: { status: 'good' } } },
               )
         yield* Ref.set(serving, Option.some({ entry, plugins }))
+        yield* retainDefectCounts(plugins)
         return { info, entry, changed, imported, before, plugins }
       })
 
