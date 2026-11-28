@@ -477,15 +477,12 @@ const writeSkill = (options: { readonly folder: string; readonly name: string; r
       text: `---\nname: ${options.name}\ndescription: ${options.description}\n---\n\n${options.body}\n`,
     })
   })
-
-/** A phone opens the app's Menu drawer first; a wide screen's rail foot holds the Settings button already. */
-const openSection = (page: Page, viewport: Viewport, label: string) =>
-  Effect.gen(function* () {
-    if (phone(viewport)) yield* Effect.promise(() => page.getByRole('button', { name: 'Menu', exact: true }).click())
-    yield* Effect.promise(() => page.getByRole('button', { name: 'Settings', exact: true }).first().click())
-    yield* Effect.promise(() => page.getByRole('dialog').waitFor())
-    yield* Effect.promise(() => page.getByRole('dialog').getByRole('tab', { name: label, exact: true }).click())
-  })
+/**
+ * One Settings section, opened from the app's controls. `openSettings` presses Settings again while the dialog stays
+ * shut: the strip those controls live in re-renders as the plugin list and the install prompt arrive, so a single click
+ * can land on the control next door and open nothing — a stall that took the whole block with it on a loaded runner.
+ */
+const openSection = (page: Page, viewport: Viewport, label: string) => Effect.andThen(openSettings(page, viewport), settingsTab(page, label))
 
 /** A wait with a deadline, instead of `dev-session`'s open-ended ones: a stall names the selector that never arrived. */
 const settleFor = 15_000
