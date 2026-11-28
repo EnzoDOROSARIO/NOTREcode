@@ -382,6 +382,7 @@ export const clientMux = <E>(options: ClientMuxOptions<E>): Effect.Effect<Portal
     const writer = yield* Semaphore.make(1)
     const permits = yield* Semaphore.make(maxStreams)
     const streams = yield* Ref.make(new Map<number, ClientStream>())
+    const ending = yield* Ref.make<Option.Option<PortalChannelClosed>>(Option.none())
     const nextId = yield* Ref.make(1)
 
     const write = (record: PortalWireRecord): Effect.Effect<void, E | PortalWireInvalid> =>
@@ -451,12 +452,13 @@ export const clientMux = <E>(options: ClientMuxOptions<E>): Effect.Effect<Portal
         const failure = Cause.findErrorOption(cause)
         if (Option.isNone(failure)) return Effect.failCause(cause)
         return Effect.gen(function* () {
-          const ending = closed(formatMessage(failure.value))
+          const closure = closed(formatMessage(failure.value))
+          yield* Ref.set(ending, Option.some(closure))
           const pending = yield* Ref.getAndSet(streams, new Map())
           for (const stream of pending.values()) {
-            yield* Deferred.done(stream.head, Exit.fail(ending))
-            yield* Queue.fail(stream.body, ending)
-            yield* Queue.fail(stream.frames, ending)
+            yield* Deferred.done(stream.head, Exit.fail(closure))
+            yield* Queue.fail(stream.body, closure)
+            yield* Queue.fail(stream.frames, closure)
           }
         })
       }),
@@ -477,6 +479,11 @@ export const clientMux = <E>(options: ClientMuxOptions<E>): Effect.Effect<Portal
         }
         yield* Ref.update(streams, map => new Map(map).set(streamId, stream))
         const release = permits.release(1).pipe(Effect.andThen(forget(streamId)))
+        const closure = yield* Ref.get(ending)
+        if (Option.isSome(closure)) {
+          yield* release
+          return yield* Effect.fail(closure.value)
+        }
         const started = yield* Effect.result(
           write({ _tag: 'Open', stream: streamId, request: open }).pipe(
             // The owner may write a full window before the viewer consumed anything.

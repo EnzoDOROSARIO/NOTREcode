@@ -151,6 +151,8 @@ describe('a portal over the LAN carrier', () => {
           assert.strictEqual(yield* Effect.promise(() => page.text()), 'hello through the LAN', 'the page crossed the portal channel')
 
           yield* owner.invoke(portalsClose, { id: portal.id }).pipe(withInvocation(alice), Effect.timeout('5 seconds'))
+          const closedPage = yield* Effect.promise(() => fetch(`${listening.address}/after-close`, { signal: AbortSignal.timeout(2000) }))
+          assert.strictEqual(closedPage.status, 502)
           const events = yield* owner.invoke(portalsAudit, { thread: thread.id }).pipe(withInvocation(alice))
           const connected = events.filter(event => event.kind === 'connected' && event.participant === viewerIdentity.did)
           assert.deepStrictEqual(
