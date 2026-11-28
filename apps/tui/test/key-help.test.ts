@@ -126,6 +126,23 @@ describe('the footer hints of the context the user is in', () => {
     assert.strictEqual(sent.composer.text, '', 'enter sent what was typed')
   })
 
+  it('`?` asks for the keys while the composer is empty, and types once a draft is there', () => {
+    const empty = base()
+    assert.strictEqual(empty.focus, 'composer')
+    const asked = type(empty, '?')
+    assert.strictEqual(asked.overlay._tag, 'Help', 'a bare ? opens the keys on a screen with nothing typed')
+    assert.strictEqual(asked.composer.text, '', 'and leaves the composer alone')
+    assert.include(texts(KeyHelp.footer(empty, 80)), '? keys', 'the footer advertises the key it takes')
+
+    const draft = base({ composer: { text: 'is this right', caret: 13 } })
+    assert.strictEqual(type(draft, '?').composer.text, 'is this right?', 'a draft keeps the ? as a character')
+    assert.strictEqual(type(draft, '?').overlay._tag, 'None')
+    assert.notInclude(texts(KeyHelp.footer(draft, 80)), '? keys')
+
+    // Another focus never types, so `?` asks there too.
+    assert.strictEqual(type(base({ focus: 'sidebar' }), '?').overlay._tag, 'Help')
+  })
+
   it('a running turn offers steer at the next step and steer now, never a plain send', () => {
     const steering = base({ run: { runId: 'r1', state: 'running', step: 2 } })
     const hints = texts(KeyHelp.footer(steering, 80))
@@ -247,7 +264,7 @@ describe('a hint only names a key its context takes', () => {
         const hints = KeyHelp.footer({ ...model, width }, width)
         assert.isBelow(KeyHelp.cost(hints), width + 1, `${width} columns fit the hints`)
         for (const entry of hints) {
-          assert.notInclude(entry.keys, '?', 'a bare ? is a typing key, never a hint')
+          if (entry.keys === '?') assert.isTrue(context === 'composer' && model.composer.text === '', 'a bare ? is a key only in an empty composer')
           assert.notMatch(entry.keys, /ctrl\s*$|\+\s*$/u, `${entry.keys} is one whole group`)
           assert.notStrictEqual(entry.verb, '', 'a hint always says what its keys do')
         }
@@ -364,8 +381,9 @@ describe('the help overlay pages', () => {
     }
   })
 
-  it('a page never draws a raw typing key as a hint to press', () => {
+  it('a page says when `?` applies, so it never reads as a key that would be typed', () => {
     for (const page of ['current', 'context', 'all'] as const)
-      for (const entry of KeyHelp.page(base(), page, 8, 0).rows) assert.notStrictEqual(entry.keys, '?', `${page}: a ? is typed, never a key`)
+      for (const entry of KeyHelp.page(base(), page, 8, 0).rows)
+        if (entry.keys === '?') assert.match(entry.what, /empty composer/u, `${page}: ? says when it is a key`)
   })
 })

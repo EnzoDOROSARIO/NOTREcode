@@ -21,4 +21,4 @@
 │                      │┌─ new thread · enter sends ───────────────────────────┐
 │                      ││                                                      │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- local  ● idle  default                 enter send · ctrl+j newline · tab focus
+ local  ● idle  default        enter send · ctrl+j newline · tab focus · ? keys

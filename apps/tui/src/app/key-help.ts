@@ -77,6 +77,8 @@ const composerHints = (model: Model): ReadonlyArray<KeyHint> => {
     hint(keys.newline, 'newline'),
     ...(commands ? [hint('/', 'commands')] : []),
     hint(keys.tab, 'focus'),
+    // With no text to type into, `?` asks for the keys; a draft keeps it as a character.
+    ...(model.composer.text === '' ? [hint('?', 'keys')] : []),
   ]
 }
 
@@ -219,6 +221,7 @@ const contextHelp: ReadonlyArray<HelpRow> = [
   { keys: keys.escape, what: 'close what is on top, then the search or the command list; in the composer with nothing open, nothing' },
   { keys: `${keys.upDown} j k`, what: 'a list row, a thread, a timeline row; in the composer they are not keys' },
   { keys: '/', what: 'composer: commands; sidebar: thread search' },
+  { keys: '?', what: 'the keys, with an empty composer (a draft keeps the ?)' },
   { keys: 'a r c x', what: 'the approval card (a r) and the review card (a c x); a screen uses its own keys' },
   { keys: keys.enter, what: 'composer sends; a list runs its row; the timeline folds a tool; a screen opens its thread' },
 ]

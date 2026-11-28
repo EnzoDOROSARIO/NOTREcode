@@ -3,7 +3,7 @@
 │ │ [enter]             send                                                 │ │
 │ │ [ctrl+j]            newline                                              │ │
 │ │ [tab]               focus                                                │ │
-│ │                                                                          │ │
+│ │ [?]                 keys                                                 │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │

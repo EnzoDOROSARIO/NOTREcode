@@ -741,8 +741,8 @@ const globalKey = (model: Model, key: KeyPress): Next | undefined => {
     case 'pagedown':
       return stay(scrollBy(model, -Math.max(1, Layout.of(model).timeline.height - 3)))
     default:
-      // `?` is a real character in the composer: it only asks for the keys where typing never happens.
-      return key.text === '?' && model.focus !== 'composer' ? openHelp(model) : undefined
+      // `?` asks for the keys on a screen with nothing typed; a composer already holding text keeps it as a character.
+      return key.text === '?' && (model.focus !== 'composer' || model.composer.text === '') ? openHelp(model) : undefined
   }
 }
 
