@@ -1,4 +1,6 @@
 export { mouseEnabled, parseArguments, type Parsed, type TuiArguments, usage } from './arguments.ts'
+export { type HotCandidate } from './hot/swap.ts'
+export { hotSource } from './hot/vite-source.ts'
 export { kernelConnection } from './kernel-connection.ts'
 export { runTui, type TuiOptions } from './runtime.ts'
 export { processInput } from './input/stdin.ts'

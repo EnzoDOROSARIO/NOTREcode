@@ -54,6 +54,10 @@ describe('apps/tui/bench: the iroh native addon stays out of the TUI bundle', ()
         assert.notInclude(bundle, '@number0/iroh-')
         assert.notMatch(bundle, /iroh\.[a-z0-9-]+\.node/u)
 
+        // `mao tui --hot` loads Vite at runtime; a release binary must neither embed the dev server nor lose the import.
+        assert.notMatch(bundle, /node_modules[\\/]vite[\\/]/u, 'the Vite dev server stays out of the bundle')
+        assert.match(bundle, /import\((["'`])vite\1\)/u, 'the --hot loader stays a runtime specifier')
+
         // The bench path itself: `--measure` draws the first frame, waits for the local runtime, prints its timings.
         const home = path.join(work, 'home')
         yield* fs.makeDirectory(home, { recursive: true })

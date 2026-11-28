@@ -9,8 +9,12 @@ import type { Connection } from '@maocode/sdk/client'
 import { Console, Deferred, Effect, Layer, Stdio, Stream } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { mouseEnabled, parseArguments, type TuiArguments, usage } from './arguments.ts'
+import type { Model } from './app/model.ts'
+import type { Frame } from './app/view.ts'
 import { processInput } from './input/stdin.ts'
 import { readMouseSetting } from './mouse-setting.ts'
+import { type HotCandidate } from './hot/swap.ts'
+import { hotSource } from './hot/vite-source.ts'
 import { runTui } from './runtime.ts'
 
 /**
@@ -51,19 +55,30 @@ const run = (options: TuiArguments, env: Readonly<Record<string, string | undefi
     const ready = yield* Deferred.make<void>()
     const timings: Record<string, number> = {}
     const setting = options.mouse === undefined ? yield* readMouseSetting({ home: options.home, env }) : undefined
-    const tui = runTui({
+    const base = {
       connection,
       color: options.color,
       mouse: mouseEnabled({ flag: options.mouse, setting, env }),
       input: processInput,
-      onFrame: (_frame, model) =>
+      onFrame: (_frame: Frame, model: Model) =>
         Effect.gen(function* () {
           timings['firstFrameMs'] ??= performance.now()
           if (model.connection === 'connecting') return
           timings['connectedMs'] ??= performance.now()
           yield* Deferred.succeed(ready, undefined)
         }),
-    })
+    }
+    const draw = (hot: Stream.Stream<HotCandidate> | undefined) => runTui(hot === undefined ? base : { ...base, hot })
+    // `--hot` serves this checkout's screen modules: the Vite server lives as long as the loop, so the loop owns the scope.
+    const tui =
+      options.hot === true
+        ? Effect.scoped(
+            Effect.gen(function* () {
+              const hot = yield* hotSource()
+              return yield* draw(hot)
+            }),
+          ).pipe(Effect.catchTag('HotSourceFailed', failure => Console.error(`${failure.message}\n${failure.hint}`)))
+        : draw(undefined)
     if (!options.measure) return yield* tui.pipe(Effect.ensuring(connection.close))
     // `--measure`: start, draw until connected, leave, and report how long each took (bench/startup.ts reads it).
     yield* Effect.raceFirst(tui, Deferred.await(ready)).pipe(Effect.ensuring(connection.close))

@@ -1,8 +1,8 @@
 import * as NodeTerminal from '@effect/platform-node/NodeTerminal'
 import { titleProcess } from '@maocode/host'
 import { loadInstallation, localInvocation, runtimePaths, Secrets } from '@maocode/runtime'
-import { kernelConnection, mouseEnabled, parseArguments, processInput, runTui, usage } from '@maocode/tui'
-import { Config, Effect, Layer, Option, Redacted, Schema } from 'effect'
+import { hotSource, kernelConnection, mouseEnabled, parseArguments, processInput, runTui, usage, type HotCandidate } from '@maocode/tui'
+import { Config, Effect, Layer, Option, Redacted, Schema, Stream } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { cliErrors } from '../errors.ts'
 import { longLived } from '../long-lived.ts'
@@ -16,6 +16,8 @@ export interface TuiOptions {
   readonly color: string | undefined
   /** `--mouse` / `--no-mouse`; undefined reads `tui.mouse` (default on). */
   readonly mouse: boolean | undefined
+  /** `--hot`: serve this checkout's screen modules through Vite, so a save swaps into the running TUI. */
+  readonly hot: boolean | undefined
 }
 
 // Esc, Ctrl+C and Ctrl+D are keys the TUI handles, so the terminal's input never ends on them.
@@ -120,6 +122,7 @@ export const tui = (options: TuiOptions) =>
       ...(options.tokenEnv === undefined ? [] : ['--token-env', options.tokenEnv]),
       ...(options.color === undefined ? [] : ['--color', options.color]),
       ...(options.mouse === undefined ? [] : [options.mouse ? '--mouse' : '--no-mouse']),
+      ...(options.hot === true ? ['--hot'] : []),
     ]
     const tokenEnv = options.tokenEnv ?? 'MAOCODE_TOKEN'
     const env = yield* environment(tokenEnv)
@@ -132,6 +135,14 @@ export const tui = (options: TuiOptions) =>
     const settings = parsed.options
     const mouse = mouseEnabled({ flag: settings.mouse, setting: yield* mouseSetting, env })
     const url = settings.url
+    // `--hot` swaps this process's screen modules: a remote server's screens are its build, so the pair cannot mean
+    // anything, and saying so here beats a TUI that silently ignores one of the two flags.
+    if (settings.hot && url !== undefined)
+      return yield* cliErrors.failure(
+        "--hot serves this checkout's screen modules, so it cannot drive a server with --url",
+        'Drop --url to swap the local screens, or drop --hot to drive that server as it is built.',
+        'invalid_value',
+      )
     if (url !== undefined) {
       const sdk = yield* Effect.promise(() => import('@maocode/sdk/client'))
       const client = yield* Effect.tryPromise({
@@ -146,6 +157,15 @@ export const tui = (options: TuiOptions) =>
     return yield* withCliRuntime(({ kernel, runtime, project }) => {
       const participant = runtime.config.participant
       const connection = kernelConnection({ kernel, participant, invocation: () => localInvocation({ participant, project }) })
-      return runTui({ connection, color: settings.color, mouse, input: processInput }).pipe(Effect.provide(terminalLayer))
+      const base = { connection, color: settings.color, mouse, input: processInput }
+      const run = (hot: Stream.Stream<HotCandidate> | undefined) => runTui(hot === undefined ? base : { ...base, hot }).pipe(Effect.provide(terminalLayer))
+      // The Vite server and its watcher live as long as the TUI: `hotSource` is scoped, so the swap loop wraps it.
+      if (settings.hot !== true) return run(undefined)
+      return Effect.scoped(
+        Effect.gen(function* () {
+          const hot = yield* hotSource().pipe(Effect.mapError(cliErrors.renderError))
+          return yield* run(hot)
+        }),
+      )
     }, longLived)
   })

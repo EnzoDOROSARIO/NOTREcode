@@ -1362,12 +1362,17 @@ const tuiCommand = (options: {
   readonly tokenEnv: string | undefined
   readonly color: string | undefined
   readonly mouse: boolean | undefined
+  readonly hot: boolean | undefined
 }) =>
   Effect.gen(function* () {
-    const thin = yield* Effect.flatMap(
-      Effect.promise(() => import('./shared-server/thin-tui.ts')),
-      module => module.runThinTui(options),
-    ).pipe(Effect.mapError(cliErrors.renderError))
+    // `--hot` serves this checkout's modules, which a shared server's connection cannot do: it runs in-process.
+    const thin =
+      options.hot === true
+        ? false
+        : yield* Effect.flatMap(
+            Effect.promise(() => import('./shared-server/thin-tui.ts')),
+            module => module.runThinTui(options),
+          ).pipe(Effect.mapError(cliErrors.renderError))
     if (thin) return
     return yield* run(
       () => import('./commands/tui.ts'),
@@ -1386,6 +1391,11 @@ const tui = Command.make(
     mouse: Flag.optional(Flag.Boolean('mouse')).pipe(
       Flag.withDescription('Clicks and wheel scrolling (default: the tui.mouse setting, on); --no-mouse leaves plain drag to select text.'),
     ),
+    hot: Flag.optional(Flag.Boolean('hot')).pipe(
+      Flag.withDescription(
+        "Serve this checkout's screen modules through Vite: saving one swaps it into the running TUI and keeps its state (development only).",
+      ),
+    ),
   },
   config =>
     tuiCommand({
@@ -1393,6 +1403,7 @@ const tui = Command.make(
       tokenEnv: Option.getOrUndefined(config.tokenEnv),
       color: Option.getOrUndefined(config.color),
       mouse: Option.getOrUndefined(config.mouse),
+      hot: Option.getOrUndefined(config.hot),
     }),
 ).pipe(described('tui'))
 
@@ -1629,7 +1640,8 @@ const rootHandler = (config: {
     }
     // `cli.defaultInterface: tui` opens the full-screen UI; a prompt, an agent, a model, -c or --resume keep the REPL.
     const plain = prompt === undefined && Option.isNone(config.agent) && Option.isNone(config.model) && !config.continueLast && Option.isNone(config.resume)
-    if (plain && (yield* defaultInterface) === 'tui') return yield* tuiCommand({ url: undefined, tokenEnv: undefined, color: undefined, mouse: undefined })
+    if (plain && (yield* defaultInterface) === 'tui')
+      return yield* tuiCommand({ url: undefined, tokenEnv: undefined, color: undefined, mouse: undefined, hot: undefined })
     return yield* replCommand({
       agent: Option.getOrUndefined(config.agent),
       model: Option.getOrUndefined(config.model),

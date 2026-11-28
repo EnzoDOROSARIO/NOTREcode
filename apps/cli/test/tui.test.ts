@@ -13,7 +13,18 @@ describe('mao tui and cli.defaultInterface', () => {
 
         const help = yield* mao('tui', '--help')
         assert.isTrue(help.success, help.output)
-        for (const flag of ['--url', '--token-env', '--color', '--mouse']) assert.include(help.stdout, flag)
+        for (const flag of ['--url', '--token-env', '--color', '--mouse', '--hot']) assert.include(help.stdout, flag)
+
+        // `--hot` swaps this checkout's modules, which a server's own build cannot: the pair is refused, not half-honoured.
+        const both = yield* runCliIn({
+          home: dirs.home,
+          project: dirs.project,
+          args: ['tui', '--hot', '--url', 'http://127.0.0.1:7340'],
+          env: { MAOCODE_TOKEN: 'test-token' },
+        })
+        assert.isFalse(both.success, '--hot with --url is refused')
+        assert.include(both.failure?.message ?? '', '--hot', 'the refusal names the flag it cannot honour')
+        assert.include(both.failure?.hint ?? '', '--url', 'the hint names the flag to drop')
 
         const set = yield* mao('config', 'set', 'cli.defaultInterface', 'tui')
         assert.isTrue(set.success, set.output)

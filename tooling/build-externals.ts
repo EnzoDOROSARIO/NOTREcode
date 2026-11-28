@@ -9,5 +9,9 @@
  * installs that platform's prebuild there. Bun cannot embed a `.node` file either. Keeping the addon external leaves
  * `plugins/carrier-iroh/src/native.ts`'s `import('@number0/iroh')` as a runtime specifier, so a release binary without the
  * binding next to it reports `IrohUnavailable` (and its hint) instead of failing the build or the whole CLI.
+ *
+ * `vite` is the loader `mao tui --hot` swaps this checkout's screen modules through, a development feature: leaving it
+ * external keeps a release binary without it and never embeds the dev server in a bundle. `apps/tui/test/bundle.system.test.ts`
+ * pins both.
  */
-export const bundleExternals: ReadonlyArray<string | RegExp> = ['bun:sqlite', /^@number0\/iroh(?:-[a-z0-9-]+)?$/u]
+export const bundleExternals: ReadonlyArray<string | RegExp> = ['bun:sqlite', /^@number0\/iroh(?:-[a-z0-9-]+)?$/u, 'vite']

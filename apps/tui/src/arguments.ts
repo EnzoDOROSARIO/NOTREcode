@@ -11,6 +11,8 @@ export interface TuiArguments {
   readonly color: ColorDepth
   /** `--mouse` / `--no-mouse`; undefined leaves it to `tui.mouse` and the terminal (`mouseEnabled`). */
   readonly mouse: boolean | undefined
+  /** `--hot`: serve this checkout's screen modules through Vite, so a save becomes a candidate for the running loop. */
+  readonly hot: boolean
   readonly measure: boolean
 }
 
@@ -39,12 +41,13 @@ export type Parsed =
 export const usage = `maocode TUI
 
   mao tui [--url <server>] [--token-env NAME] [--home DIR] [--project DIR]
-          [--color auto|truecolor|256|16|none] [--[no-]mouse] [--measure]
+          [--color auto|truecolor|256|16|none] [--[no-]mouse] [--hot] [--measure]
 
   --url        drive a server started with \`mao serve\` (token from $MAOCODE_TOKEN or --token-env)
   --color      color depth; auto reads NO_COLOR, COLORTERM and TERM
   --no-mouse   no mouse reporting (default on, \`tui.mouse\`): plain drag selects text;
                with it on, shift+drag selects (option+drag in iTerm2, fn+drag in Terminal.app)
+  --hot        serve this checkout's screen modules through Vite: saving one swaps it in, keeping state
   --measure    draw until connected, print startup timings as JSON on stderr, exit`
 
 const colorDepths: ReadonlyArray<string> = ['truecolor', '256', '16', 'none']
@@ -59,6 +62,7 @@ export const parseArguments = (argv: ReadonlyArray<string>, env: Readonly<Record
   let project: string | undefined
   let color: ColorDepth | undefined
   let mouse: boolean | undefined
+  let hot = false
   let measure = false
   for (let index = 0; index < argv.length; index++) {
     const flag = argv[index] ?? ''
@@ -75,6 +79,9 @@ export const parseArguments = (argv: ReadonlyArray<string>, env: Readonly<Record
         continue
       case '--no-mouse':
         mouse = false
+        continue
+      case '--hot':
+        hot = true
         continue
       case '--measure':
         measure = true
@@ -107,5 +114,5 @@ export const parseArguments = (argv: ReadonlyArray<string>, env: Readonly<Record
       _tag: 'Invalid',
       message: `--url needs a token: set ${tokenEnv} to a token from the server's server.tokens (or name another variable with --token-env).`,
     }
-  return { _tag: 'Run', options: { url, token, home, project, color: color ?? detectColorDepth(env), mouse, measure } }
+  return { _tag: 'Run', options: { url, token, home, project, color: color ?? detectColorDepth(env), mouse, hot, measure } }
 }
