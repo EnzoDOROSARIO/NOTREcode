@@ -166,46 +166,40 @@ describe('the setup app a binary carries, and the files it serves', () => {
     assert.strictEqual(servedContentType('/data/blob'), 'application/octet-stream')
   })
 
-  it.effect(
-    'prefers the map the build inlined, decodes it, and falls back to the checkout only without one',
-    () =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem
-        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-setup-assets-' })
-        const embedded = { '/index.html': yield* compress('embedded'), '/assets/app.js': yield* compress('js') }
+  it.effect('prefers the map the build inlined, decodes it, and falls back to the checkout only without one', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-setup-assets-' })
+      const embedded = { '/index.html': yield* compress('embedded'), '/assets/app.js': yield* compress('js') }
 
-        const binary = yield* loadSetupAssets({ directory, embedded })
-        assert.isTrue(Option.isSome(binary))
-        if (Option.isSome(binary)) {
-          assert.strictEqual(binary.value.source, 'binary')
-          assert.strictEqual(new TextDecoder().decode(binary.value.files.get('/index.html')), 'embedded')
-          assert.strictEqual(new TextDecoder().decode(binary.value.files.get('/assets/app.js')), 'js')
-        }
+      const binary = yield* loadSetupAssets({ directory, embedded })
+      assert.isTrue(Option.isSome(binary))
+      if (Option.isSome(binary)) {
+        assert.strictEqual(binary.value.source, 'binary')
+        assert.strictEqual(new TextDecoder().decode(binary.value.files.get('/index.html')), 'embedded')
+        assert.strictEqual(new TextDecoder().decode(binary.value.files.get('/assets/app.js')), 'js')
+      }
 
-        assert.isTrue(Option.isNone(yield* loadSetupAssets({ directory, embedded: null })))
+      assert.isTrue(Option.isNone(yield* loadSetupAssets({ directory, embedded: null })))
 
-        yield* fs.writeFileString(`${directory}/index.html`, 'checkout')
-        const checkout = yield* loadSetupAssets({ directory, embedded: null })
-        assert.isTrue(Option.isSome(checkout))
-        if (Option.isSome(checkout)) {
-          assert.strictEqual(checkout.value.source, 'checkout')
-          assert.strictEqual(new TextDecoder().decode(checkout.value.files.get('/index.html')), 'checkout')
-        }
-        const stillTheBinary = yield* loadSetupAssets({ directory, embedded })
-        assert.strictEqual(Option.isSome(stillTheBinary) ? stillTheBinary.value.source : 'none', 'binary')
-      }).pipe(Effect.provide(NodeServices.layer)),
-    { timeout: 10_000 },
+      yield* fs.writeFileString(`${directory}/index.html`, 'checkout')
+      const checkout = yield* loadSetupAssets({ directory, embedded: null })
+      assert.isTrue(Option.isSome(checkout))
+      if (Option.isSome(checkout)) {
+        assert.strictEqual(checkout.value.source, 'checkout')
+        assert.strictEqual(new TextDecoder().decode(checkout.value.files.get('/index.html')), 'checkout')
+      }
+      const stillTheBinary = yield* loadSetupAssets({ directory, embedded })
+      assert.strictEqual(Option.isSome(stillTheBinary) ? stillTheBinary.value.source : 'none', 'binary')
+    }).pipe(Effect.provide(NodeServices.layer)),
   )
 
-  it.effect(
-    'fails closed on a corrupt embedded map instead of serving nothing',
-    () =>
-      Effect.gen(function* () {
-        const malformed = yield* decodeEmbeddedSetupAssets({ '/index.html': Base64.encode(new TextEncoder().encode('plain, not gzip')) }).pipe(Effect.flip)
-        assert.include(malformed.message, 'not a gzip stream')
-        assert.include(malformed.hint, 'node apps/cli/build.ts')
-      }).pipe(Effect.provide(NodeServices.layer)),
-    { timeout: 10_000 },
+  it.effect('fails closed on a corrupt embedded map instead of serving nothing', () =>
+    Effect.gen(function* () {
+      const malformed = yield* decodeEmbeddedSetupAssets({ '/index.html': Base64.encode(new TextEncoder().encode('plain, not gzip')) }).pipe(Effect.flip)
+      assert.include(malformed.message, 'not a gzip stream')
+      assert.include(malformed.hint, 'node apps/cli/build.ts')
+    }).pipe(Effect.provide(NodeServices.layer)),
   )
 
   it('replaces only the placeholder module with the map, leaving the rest of the graph alone', () => {

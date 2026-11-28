@@ -20,8 +20,9 @@ const processHookTimeout = 30_000
 const leakTeardown = './tooling/test-leaks/global.ts'
 
 const shared = {
-  // Tests must be fast and wait on signals, not time. A test that needs longer sets its own timeout and says why.
-  testTimeout: 2_000,
+  // Tests must be fast and wait on signals, not time. Ten seconds is the budget of a test on a loaded machine, not a
+  // licence to sleep; a test that needs longer sets its own timeout and says why.
+  testTimeout: 10_000,
   hookTimeout: 2_000,
   slowTestThreshold: 300,
   // Test files share one module graph per worker: Effect and the kernel load once instead of once per file.

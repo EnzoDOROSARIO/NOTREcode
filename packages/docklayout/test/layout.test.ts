@@ -290,7 +290,7 @@ const randomStep = (layout: Layout, next: (max: number) => number): Layout => {
 
 describe('layout properties', () => {
   // 12 000 operations, each followed by the full invariant check: ~0.5 s, more on a loaded machine.
-  it('keeps every invariant over random operation sequences (200 seeds × 60 steps)', { timeout: 10_000 }, () => {
+  it('keeps every invariant over random operation sequences (200 seeds × 60 steps)', () => {
     for (let seed = 1; seed <= 200; seed++) {
       const next = random(seed)
       let layout = emptyLayout

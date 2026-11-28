@@ -137,53 +137,48 @@ describe.skipIf(absent)('iroh carrier', () => {
   )
 
   // A real QUIC bind and a real bounded wait: `it.live` so the clock advances, as the transport test above.
-  it.live(
-    'never configures a relay, so it can never contact n0, when iroh.relays is []',
-    () =>
-      Effect.gen(function* () {
-        const identities = yield* KeyIdentities
-        const identity = yield* identities.generate
-        const i = binding()
-        const endpoint = (yield* IrohEndpoints.bind({ iroh: i, identity, settings: offline })).endpoint
+  it.live('never configures a relay, so it can never contact n0, when iroh.relays is []', () =>
+    Effect.gen(function* () {
+      const identities = yield* KeyIdentities
+      const identity = yield* identities.generate
+      const i = binding()
+      const endpoint = (yield* IrohEndpoints.bind({ iroh: i, identity, settings: offline })).endpoint
 
-        // Structural: the mode applied is `disabled`, whose relay map is empty; `n0` is only chosen when `relays` is unset.
-        assert.strictEqual(relaySettingOf(offline), 'off')
-        assert.isTrue(IrohEndpoints.relayModeOf(i, 'off').relayMap().isEmpty())
-        assert.isAbove(IrohEndpoints.relayModeOf(i, 'n0').relayMap().urls().length, 0, 'unset relays is the n0 map')
-        assert.isNull(endpoint.addr().relayUrl(), 'no home relay is configured')
+      // Structural: the mode applied is `disabled`, whose relay map is empty; `n0` is only chosen when `relays` is unset.
+      assert.strictEqual(relaySettingOf(offline), 'off')
+      assert.isTrue(IrohEndpoints.relayModeOf(i, 'off').relayMap().isEmpty())
+      assert.isAbove(IrohEndpoints.relayModeOf(i, 'n0').relayMap().urls().length, 0, 'unset relays is the n0 map')
+      assert.isNull(endpoint.addr().relayUrl(), 'no home relay is configured')
 
-        // Live: no relay is ever announced and no relay/net-report/lookup counter moves. A leaked n0 mode would announce a
-        // home relay (or count a failed attempt) within this window, so this is a bounded observation of an absence.
-        const announced = yield* Deferred.make<ReadonlyArray<string>>()
-        const reported = yield* Deferred.make<ReadonlyArray<string> | null>()
-        const watch = endpoint.watchHomeRelay(urls => {
-          Deferred.doneUnsafe(reported, Effect.succeed(urls))
-          if (urls !== null && urls.length > 0) Deferred.doneUnsafe(announced, Effect.succeed(urls))
-        })
-        const first = yield* Deferred.await(reported).pipe(Effect.timeoutOption(Duration.millis(400)))
-        if (Option.isSome(first)) assert.isTrue(first.value === null || first.value.length === 0, `no relay was configured: ${JSON.stringify(first.value)}`)
-        const leaked = yield* Effect.race(
-          Deferred.await(announced).pipe(Effect.map(urls => urls.length > 0)),
-          Effect.sleep(Duration.millis(600)).pipe(Effect.map(() => false)),
-        )
-        yield* Effect.promise(() => watch.stop())
-        assert.isFalse(leaked, 'relays disabled, so no home relay may appear after the bind')
+      // Live: no relay is ever announced and no relay/net-report/lookup counter moves. A leaked n0 mode would announce a
+      // home relay (or count a failed attempt) within this window, so this is a bounded observation of an absence.
+      const announced = yield* Deferred.make<ReadonlyArray<string>>()
+      const reported = yield* Deferred.make<ReadonlyArray<string> | null>()
+      const watch = endpoint.watchHomeRelay(urls => {
+        Deferred.doneUnsafe(reported, Effect.succeed(urls))
+        if (urls !== null && urls.length > 0) Deferred.doneUnsafe(announced, Effect.succeed(urls))
+      })
+      const first = yield* Deferred.await(reported).pipe(Effect.timeoutOption(Duration.millis(400)))
+      if (Option.isSome(first)) assert.isTrue(first.value === null || first.value.length === 0, `no relay was configured: ${JSON.stringify(first.value)}`)
+      const leaked = yield* Effect.race(
+        Deferred.await(announced).pipe(Effect.map(urls => urls.length > 0)),
+        Effect.sleep(Duration.millis(600)).pipe(Effect.map(() => false)),
+      )
+      yield* Effect.promise(() => watch.stop())
+      assert.isFalse(leaked, 'relays disabled, so no home relay may appear after the bind')
 
-        const stats = endpoint.stats()
-        for (const counter of [
-          'socket:relay_conns_success',
-          'socket:relay_conns_failed',
-          'socket:send_relay',
-          'socket:recv_data_relay',
-          'address_lookup:lookups',
-          'net_report:reports',
-        ]) {
-          assert.strictEqual(stats[counter]?.value, 0, `${counter} must stay 0 with relays disabled`)
-        }
-      }).pipe(Effect.provide(relayCryptoLayer)),
-    // One QUIC bind plus a bounded observation of what the endpoint never announces; the 2 s default is too tight for a
-    // loaded machine, and the bound is what makes the absence a claim instead of a timing accident.
-    { timeout: 10_000 },
+      const stats = endpoint.stats()
+      for (const counter of [
+        'socket:relay_conns_success',
+        'socket:relay_conns_failed',
+        'socket:send_relay',
+        'socket:recv_data_relay',
+        'address_lookup:lookups',
+        'net_report:reports',
+      ]) {
+        assert.strictEqual(stats[counter]?.value, 0, `${counter} must stay 0 with relays disabled`)
+      }
+    }).pipe(Effect.provide(relayCryptoLayer)),
   )
 })
 

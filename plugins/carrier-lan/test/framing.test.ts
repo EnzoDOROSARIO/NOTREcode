@@ -79,37 +79,34 @@ describe('LAN carrier', () => {
     }).pipe(Effect.provide(environment)),
   )
 
-  it.live(
-    'runs over loopback using only the pinned DID on the dialer, with records both ways',
-    () =>
-      Effect.gen(function* () {
-        const carriers = makeLanCarrier(loopback)
-        const identities = yield* KeyIdentities
-        const installation = yield* identities.generate
-        const listening = yield* carriers.listen({ identity: installation, rendezvous })
-        assert.strictEqual(
-          listening.reach.addresses[0],
-          `127.0.0.1:${listening.reach.addresses[0]?.split(':')[1]}`,
-          'loopback comes first: two installations on one machine',
-        )
-        assert.isTrue(
-          listening.reach.addresses.every(address => /^\[[^\]]+\]:\d+$/u.test(address) || /^[^:]+:\d+$/u.test(address)),
-          'every candidate is host:port',
-        )
-        const accepted = yield* Effect.forkIn(listening.accept, yield* Effect.scope)
-        const client = yield* carriers.dial({ installation: installation.did, rendezvous, reach: listening.reach })
-        const host = yield* Fiber.join(accepted)
-        assert.strictEqual(client.path.kind, 'lan')
-        assert.strictEqual(host.path.kind, 'lan')
+  it.live('runs over loopback using only the pinned DID on the dialer, with records both ways', () =>
+    Effect.gen(function* () {
+      const carriers = makeLanCarrier(loopback)
+      const identities = yield* KeyIdentities
+      const installation = yield* identities.generate
+      const listening = yield* carriers.listen({ identity: installation, rendezvous })
+      assert.strictEqual(
+        listening.reach.addresses[0],
+        `127.0.0.1:${listening.reach.addresses[0]?.split(':')[1]}`,
+        'loopback comes first: two installations on one machine',
+      )
+      assert.isTrue(
+        listening.reach.addresses.every(address => /^\[[^\]]+\]:\d+$/u.test(address) || /^[^:]+:\d+$/u.test(address)),
+        'every candidate is host:port',
+      )
+      const accepted = yield* Effect.forkIn(listening.accept, yield* Effect.scope)
+      const client = yield* carriers.dial({ installation: installation.did, rendezvous, reach: listening.reach })
+      const host = yield* Fiber.join(accepted)
+      assert.strictEqual(client.path.kind, 'lan')
+      assert.strictEqual(host.path.kind, 'lan')
 
-        yield* client.send(Bytes.fromText('hello over the LAN'))
-        assert.strictEqual(Bytes.toText(yield* host.receive), 'hello over the LAN', 'the listener proves the key, then the records flow')
-        yield* host.send(Bytes.fromText('and back'))
-        assert.strictEqual(Bytes.toText(yield* client.receive), 'and back')
-        assert.isDefined(host.close)
-        yield* host.close ?? Effect.void
-        yield* Effect.flip(client.receive)
-      }).pipe(Effect.provide(environment)),
-    { timeout: 10_000 },
+      yield* client.send(Bytes.fromText('hello over the LAN'))
+      assert.strictEqual(Bytes.toText(yield* host.receive), 'hello over the LAN', 'the listener proves the key, then the records flow')
+      yield* host.send(Bytes.fromText('and back'))
+      assert.strictEqual(Bytes.toText(yield* client.receive), 'and back')
+      assert.isDefined(host.close)
+      yield* host.close ?? Effect.void
+      yield* Effect.flip(client.receive)
+    }).pipe(Effect.provide(environment)),
   )
 })
