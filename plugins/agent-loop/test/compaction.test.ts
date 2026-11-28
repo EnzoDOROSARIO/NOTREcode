@@ -29,8 +29,13 @@ const fixtureSkills = definePlugin({
   setup: Effect.succeed([contribute(skillsGet).impl({ name: 'load', run: () => Effect.succeed({ instructions: 'y'.repeat(2_400) }) })]),
 })
 
+/**
+ * Every test here boots the local runtime profile on a temp home (SQLite, every built-in) and drives scripted turns: 0.06
+ * to 0.35 s on a quiet machine, up to 0.9 s under CPU contention, and 2.17 s for the pruning test on the 2-core CI runner
+ * (run 46122832294), so the budget covers that boot rather than vitest's 2000 ms default.
+ */
 const live = <A, E>(name: string, test: () => Effect.Effect<A, E, NodeServices.NodeServices | Scope.Scope>) =>
-  it.live(name, () => Effect.scoped(Effect.provide(test(), NodeServices.layer)))
+  it.live(name, () => Effect.scoped(Effect.provide(test(), NodeServices.layer)), 10_000)
 
 const say = (threadId: string, text: string) =>
   Effect.flatMap(Effect.service(Kernel), kernel => kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text }] }))
