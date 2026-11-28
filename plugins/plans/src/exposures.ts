@@ -1,0 +1,52 @@
+import type { Exposure } from '@maocode/mcp/contracts'
+import { plansApprove, plansCancel, plansExtend, plansGet, plansList, plansPause, plansReject, plansResume, plansStart, plansWatch } from './contracts.ts'
+
+const planLine = '{id|head:8}\t{state}\t{steps} steps\t{title|firstLine|head:60}[[\t{currentStep}]]'
+
+/** One plan in full: the CLI's `mao plans show`, the TUI header and the palette print the same lines. */
+const detail = (at = '') => [
+  `plan {${at}id} · {${at}state} · {${at}steps} steps[[ · step {${at}currentStep}]]`,
+  `thread {${at}threadId} · run {${at}runId}`,
+  `{${at}title}`,
+  { each: 'steps', lines: ['  {key}\t{state}\t{rounds} rounds\t{condition._tag}[[\t{title}]]'] },
+]
+
+const threadArgument = [{ field: 'threadId', env: 'MAO_THREAD_ID' }]
+
+/**
+ * Every plan operation on every channel (agent tool, MCP tool, `mao plans …`, the web palette) from this one
+ * declaration. A run that changes the plan prints the plan; `plans.get` prints its steps and their conditions.
+ */
+export const planExposures: ReadonlyArray<Exposure> = [
+  {
+    _tag: 'Tool',
+    operation: plansGet.id,
+    cli: { path: ['plans', 'show'], aliases: [['plans', 'get']], positional: threadArgument, capabilities: [] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        { when: '{plan|missing:none}', lines: ['no plan on this thread; `mao plans start <thread>` starts one from its todos.'] },
+        { when: '{plan.plan.id}', lines: detail('plan.plan.') },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: plansList.id,
+    cli: { capabilities: [], flags: { threadId: 'thread' } },
+    render: { _tag: 'Text', lines: [{ each: '', lines: [planLine], empty: 'no plans yet; `mao plans start <thread>` starts one.' }] },
+  },
+  {
+    _tag: 'Tool',
+    operation: plansStart.id,
+    cli: { positional: threadArgument, capabilities: [] },
+    render: { _tag: 'Text', lines: [planLine] },
+  },
+  { _tag: 'Tool', operation: plansPause.id, cli: { positional: ['id'], capabilities: [] }, render: { _tag: 'Text', lines: [planLine] } },
+  { _tag: 'Tool', operation: plansResume.id, cli: { positional: ['id'] }, render: { _tag: 'Text', lines: [planLine] } },
+  { _tag: 'Tool', operation: plansCancel.id, cli: { positional: ['id'], capabilities: [] }, render: { _tag: 'Text', lines: [planLine] } },
+  { _tag: 'Tool', operation: plansExtend.id, cli: { positional: ['id'] }, render: { _tag: 'Text', lines: [planLine] } },
+  { _tag: 'Tool', operation: plansApprove.id, cli: { positional: ['id'], capabilities: [] }, render: { _tag: 'Text', lines: [planLine] } },
+  { _tag: 'Tool', operation: plansReject.id, cli: { positional: ['id'], capabilities: [] }, render: { _tag: 'Text', lines: [planLine] } },
+  { _tag: 'Tool', operation: plansWatch.id },
+]

@@ -1,8 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { todosWrite } from '@maocode/agent-plan/contracts'
-import { Kernel, type KernelShape, withInvocation } from '@maocode/kernel'
-import { runsKinds, runsList } from '@maocode/runs'
+import { CallerGrant, Kernel, type KernelShape, withInvocation } from '@maocode/kernel'
+import { runsKinds, runsList, runsStart } from '@maocode/runs'
 import { threadsCreate } from '@maocode/threads/contracts'
 import { Effect, FileSystem, Path, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -175,6 +175,23 @@ describe('plans', () => {
       const cancelled = yield* kernel.invoke(plansCancel, { id: started.id, reason: 'wrong plan' }).pipe(withInvocation(alice))
       assert.strictEqual(cancelled.id, started.id)
       assert.isTrue(['cancelled', 'completed'].includes(cancelled.state))
+    }),
+  )
+
+  scenario('refuses a caller granted runs.start but not plans.start, so a device cannot start the plan kind', kernel =>
+    Effect.gen(function* () {
+      const thread = yield* threadOf(kernel, 'a plan a device may not start')
+      const input = { planId: 'plan-1', definition: twoSteps, runId: 'run-1', threadId: thread.id }
+      const start = (runId: string) => kernel.invoke(runsStart, { kind: 'plan.run', input, runId, threadId: thread.id }).pipe(withInvocation(alice))
+      const refused = yield* start('denied').pipe(Effect.provideService(CallerGrant, new Set([runsStart.id])), Effect.flip)
+      assert.strictEqual(refused._tag, 'OperationDenied')
+      if (refused._tag !== 'OperationDenied') return
+      assert.include(refused.reason, 'plan.run')
+      assert.include(refused.reason, plansStart.id, 'names the operation a caller needs')
+      assert.deepStrictEqual(yield* kernel.invoke(runsList, {}), [], 'refused at admit: no run row was written')
+
+      const granted = yield* start('granted').pipe(Effect.provideService(CallerGrant, new Set([runsStart.id, plansStart.id])))
+      assert.deepInclude(granted, { kind: 'plan.run', state: 'completed' })
     }),
   )
 

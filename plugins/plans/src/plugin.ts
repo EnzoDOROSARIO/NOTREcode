@@ -1,5 +1,6 @@
 import { todosGet } from '@maocode/agent-plan/contracts'
-import { contribute, CurrentInvocation, definePlugin, Kernel, minIdPrefix, type Participant, resolveIdPrefix } from '@maocode/kernel'
+import { contribute, CurrentInvocation, definePlugin, Kernel, minIdPrefix, type Participant, resolveIdPrefix, whenLoaded } from '@maocode/kernel'
+import { exposeTools } from '@maocode/mcp/contracts'
 import {
   type RunDetail,
   type RunState,
@@ -39,6 +40,7 @@ import {
   plansWatch,
   PlanKeys,
 } from './contracts.ts'
+import { planExposures } from './exposures.ts'
 import { PlanRules } from './rules.ts'
 import type { PlanRunInput as PlanRunInputShape } from './contracts.ts'
 import { planRun } from './run-kind.ts'
@@ -409,6 +411,7 @@ export const plansPlugin = () =>
         contribute(plansReject).impl({ name: 'runs', strength: 'default', run: rejected }),
         contribute(plansWatch).impl({ name: 'runs', strength: 'default', run: watch }),
         ...planRun(),
+        ...[exposeTools({ name: 'plans', entries: planExposures })].map(whenLoaded),
       ]
     }),
   })
