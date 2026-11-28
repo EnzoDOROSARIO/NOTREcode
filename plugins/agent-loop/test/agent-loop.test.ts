@@ -328,6 +328,28 @@ describe('agent loop', () => {
     }),
   )
 
+  live(
+    'an unmatched model provider produces an actionable run failure',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session(
+          { home: dirs.home, workspace: dirs.workspace, turns: [] },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* startThread('hi')
+            const run = yield* kernel.invoke(agentRun, { threadId, model: 'missing-provider/example', wait: true })
+            assert.strictEqual(run.state, 'failed')
+            const detail = yield* kernel.invoke(runsGet, { runId: run.runId })
+            assert.include(detail.reason ?? '', 'missing-provider/example')
+            assert.notInclude(detail.reason ?? '', 'operations.explain')
+            assert.notInclude(detail.reason ?? '', 'ResolutionError')
+          }),
+        )
+      }),
+    15_000,
+  )
+
   live('with nothing usable, a turn naming no model fails with AgentModelMissing', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch

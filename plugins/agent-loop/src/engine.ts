@@ -1,5 +1,5 @@
-import { type Invocation, Kernel, withInvocation } from '@maocode/kernel'
-import { type ModelRequest, modelsInvoke } from '@maocode/models/contracts'
+import { type Invocation, Kernel, type ResolutionError, withInvocation } from '@maocode/kernel'
+import { ModelError, type ModelRequest, modelsInvoke } from '@maocode/models/contracts'
 import { type MessagePart, messagesList, messagesSend } from '@maocode/threads/contracts'
 import { Deferred, Effect, type Schema, Stream } from 'effect'
 
@@ -70,6 +70,18 @@ export const callModel = (input: {
         }
       }),
       withInvocation(input.as),
+      Effect.catchTag('ResolutionError', (error): Effect.Effect<never, ResolutionError | ModelError> => {
+        if (error.kind !== 'MissingImpl' || error.operationId !== modelsInvoke.id) return Effect.fail(error)
+        return Effect.fail(
+          new ModelError({
+            model: input.request.model,
+            provider: input.request.model.split('/')[0] ?? '',
+            reason: 'invalid-request',
+            message: `No configured provider can serve model ${input.request.model}.`,
+            hint: 'Run `mao models list` to see available models, or configure the provider and retry.',
+          }),
+        )
+      }),
     )
     const interrupted = finishReason === undefined && abort !== undefined && (yield* Deferred.isDone(abort))
     const steered = finishReason === undefined && !interrupted && cut !== undefined && (yield* Deferred.isDone(cut))
