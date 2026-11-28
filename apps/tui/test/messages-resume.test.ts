@@ -61,4 +61,24 @@ describe('a messages snapshot after a generation change', () => {
       'the same message twice is one row',
     )
   })
+
+  it('merges a long snapshot in one pass: seq is read O(n log n) times, not once per message per message', () => {
+    const count = 2_000
+    let reads = 0
+    // Plain messages with a counting getter: the update must not copy and re-sort the transcript per arrived message.
+    const counted = Array.from({ length: count }, (_, index) => {
+      const plain = message(count - index, 'x')
+      return Object.defineProperty({ ...plain }, 'seq', {
+        enumerable: true,
+        get: () => {
+          reads++
+          return plain.seq
+        },
+      })
+    })
+    const merged = step(model([]), snapshot(counted, count), [])
+    assert.strictEqual(merged.model.messages.length, count)
+    assert.strictEqual(merged.model.messages[0]?.id, 'm1')
+    assert.isBelow(reads, 40 * count * Math.log2(count))
+  })
 })
