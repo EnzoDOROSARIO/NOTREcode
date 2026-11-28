@@ -422,6 +422,11 @@ const serveInstall = Command.make(
     project: Flag.optional(Flag.String('project')).pipe(
       Flag.withDescription("Directory the server treats as its project instead of the installation home (the unit's WorkingDirectory and MAOCODE_PROJECT)."),
     ),
+    profile: Flag.optional(Flag.String('profile')).pipe(
+      Flag.withDescription(
+        "User profile the unit starts on (`--profile <name>` in its ExecStart) instead of the installation's own choice; refused when nothing declares that name. `mao profile list` shows them.",
+      ),
+    ),
   },
   config =>
     run(
@@ -434,6 +439,7 @@ const serveInstall = Command.make(
           host: Option.getOrUndefined(config.host),
           port: Option.getOrUndefined(config.port),
           project: Option.getOrUndefined(config.project),
+          profile: Option.getOrUndefined(config.profile),
         }),
     ),
 ).pipe(described('serve install'))

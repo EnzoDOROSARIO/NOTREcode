@@ -1,5 +1,5 @@
 import { Host, type HostShape } from '@maocode/host'
-import { ConfigStores, OwnerTokens, runtimePaths } from '@maocode/runtime'
+import { ConfigStores, OwnerTokens, ProfileName, runtimePaths, UserProfiles } from '@maocode/runtime'
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
@@ -143,6 +143,8 @@ export interface InstallOptions {
   readonly port: number | undefined
   /** The project the server acts on; the installation home when absent. */
   readonly project: string | undefined
+  /** The user profile the unit starts on (`serve --profile <name>`); the installation's own choice when absent. */
+  readonly profile: string | undefined
 }
 
 const InstallationHints = Schema.Struct({
@@ -206,7 +208,31 @@ const notStartedFailure = (input: { readonly flavor: ServiceFlavor; readonly url
       : `Read why with \`launchctl print gui/$(id -u)/com.maocode.serve\` and the agent's log at ${input.logFile}; fix what it reports and re-run \`mao serve install --now\`.`,
   )
 
-const serviceArgs = (resolved: { readonly host: string; readonly port: number }) => ['serve', '--host', resolved.host, '--port', String(resolved.port)]
+const serviceArgs = (resolved: { readonly host: string; readonly port: number }, profile: string | undefined) => [
+  'serve',
+  '--host',
+  resolved.host,
+  '--port',
+  String(resolved.port),
+  ...(profile === undefined ? [] : ['--profile', profile]),
+]
+
+/**
+ * Why the unit cannot start on this profile, or `null`. `serve --profile` is strict (it fails the boot, unlike an
+ * installation default a deleted file only reports as `missing`), so a name nothing declares here would break every
+ * start of the installed unit. A built-in needs no file; a person's lives in the home or the committed project.
+ */
+const profileProblem = (input: { readonly home: string; readonly project: string; readonly profile: string }) =>
+  Effect.gen(function* () {
+    if (!Schema.is(ProfileName)(input.profile))
+      return `${JSON.stringify(input.profile)} is not a profile name: lower-case letters, digits and dashes`
+    if (UserProfiles.reserved.includes(input.profile)) return null
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const files = [path.join(input.home, 'profiles', `${input.profile}.json`), path.join(input.project, '.maocode', 'profiles', `${input.profile}.json`)]
+    const found = yield* Effect.forEach(files, file => fs.exists(file).pipe(Effect.orElseSucceed(() => false)))
+    return found.some(Boolean) ? null : `no profile is named ${input.profile}`
+  })
 
 /** `mao serve install`: resolve the address, write the unit, report linger, act only when `--now`/`--remove` asks. */
 export const installServe = (options: InstallOptions) =>
@@ -233,11 +259,20 @@ export const installServe = (options: InstallOptions) =>
     const resolved = { host: options.host ?? hints.host ?? '127.0.0.1', port: options.port ?? hints.port ?? 7340 }
     const directory = options.directory ?? unitsDirectory({ flavor, userHome, xdgConfigHome: environment.XDG_CONFIG_HOME ?? undefined })
     const file = path.join(directory, fileNameOf(flavor))
-    const runnable = currentCommand(host, serviceArgs(resolved))
+    const workingDirectory = path.resolve(options.project ?? hints.home)
+    if (options.profile !== undefined) {
+      const problem = yield* profileProblem({ home: hints.home, project: workingDirectory, profile: options.profile })
+      if (problem !== null)
+        return yield* failure(
+          problem,
+          '`mao profile list` shows the profiles this installation has (minimal and full ship with it); pass one of them, or `mao profile create <name>` first, then install again.',
+        )
+    }
+    const runnable = currentCommand(host, serviceArgs(resolved, options.profile))
     const unit = {
       command: runnable,
       home: hints.home,
-      workingDirectory: path.resolve(options.project ?? hints.home),
+      workingDirectory,
       host: resolved.host,
       port: resolved.port,
     }
@@ -273,6 +308,7 @@ export const installServe = (options: InstallOptions) =>
       .pipe(Effect.mapError(error => failure(`cannot write ${file}: ${error.message}`, 'Check that you own that directory, then retry.')))
     yield* out.line(`${flavor === 'systemd' ? 'unit' : 'agent'}: wrote ${file}`)
     yield* out.line(`exec: ${runnable.executable} ${runnable.args.join(' ')}`)
+    if (options.profile !== undefined) yield* out.line(`profile: serve starts with --profile ${options.profile}`)
     if (resolved.host === '0.0.0.0' || resolved.host === '::')
       yield* out.status(
         `address: ${resolved.host} is a wildcard, which a browser cannot open: pass --host <the address this machine is reached at> so \`mao web login\` has an origin to mint for`,

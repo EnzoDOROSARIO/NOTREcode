@@ -257,6 +257,52 @@ describe('mao serve install', () => {
     60_000,
   )
 
+  live(
+    'profile: --profile writes the name into the unit, and an unknown one is refused before the unit is touched',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const flavor = serveUnit.flavorOf(globalThis.process?.platform ?? 'unknown')
+        assert.isTrue(flavor !== undefined, 'this platform has a service flavor')
+        if (flavor === undefined) return
+        const directory = path.join(dirs.root, 'units')
+        const file = path.join(directory, serveUnit.fileNameOf(flavor))
+        const install = (...args: ReadonlyArray<string>) =>
+          runCliIn({ home: dirs.home, project: dirs.project, args: ['serve', 'install', '--dir', directory, '--host', '127.0.0.1', '--port', '9000', ...args] })
+
+        // A profile stored for this installation, as `mao profile use` would have one.
+        yield* fs.makeDirectory(path.join(dirs.home, 'profiles'), { recursive: true })
+        yield* fs.writeFileString(
+          path.join(dirs.home, 'profiles', 'alex.json'),
+          JSON.stringify({ format: 'maocode.profile', version: 1, name: 'alex', config: { plugins: { builtin: { backlog: { enabled: true } } } } }),
+        )
+
+        const written = yield* install('--profile', 'alex')
+        assert.isTrue(written.success, written.output)
+        assert.include(written.stdout, 'profile: serve starts with --profile alex')
+        const text = yield* fs.readFileString(file)
+        if (flavor === 'systemd') assert.match(text, /ExecStart=.*serve --host 127\.0\.0\.1 --port 9000 --profile alex/u)
+        else assert.include(text, '<string>--profile</string>\n    <string>alex</string>')
+
+        // A built-in name needs no file: the unit starts on the defaults-to-full switch the installation ships.
+        const builtin = yield* install('--profile', 'full')
+        assert.isTrue(builtin.success, builtin.output)
+        const rebuilt = yield* fs.readFileString(file)
+        if (flavor === 'systemd') assert.include(rebuilt, '--port 9000 --profile full')
+        else assert.include(rebuilt, '<string>full</string>')
+
+        // An unknown name would make every start fail: refuse it here, and leave the unit as it was.
+        const unknown = yield* install('--profile', 'nope')
+        assert.isFalse(unknown.success)
+        assert.include(unknown.failure?.message, 'no profile is named nope')
+        assert.include(unknown.failure?.hint, 'mao profile list')
+        if (flavor === 'systemd') assert.include(yield* fs.readFileString(file), '--profile full')
+      }),
+    60_000,
+  )
+
   it.live.skipIf((globalThis.process?.env.MAOCODE_SERVE_INSTALL_LIVE ?? '') !== '1' || globalThis.process?.platform !== 'linux')(
     'the real systemctl --user path, behind MAOCODE_SERVE_INSTALL_LIVE=1',
     () =>
