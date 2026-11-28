@@ -16,7 +16,14 @@ describe('mao plugins create', () => {
         const home = path.join(root, 'home')
         const project = path.join(root, 'project')
         yield* fs.makeDirectory(project, { recursive: true })
-        const created = yield* runCliIn({ home, project, args: ['plugins', 'create', 'notes-demo', '--description', 'Demo notes.', '--activate'] })
+        // `--grant trusted`: this test claims the scaffold, its tests and the activation. Isolated is the default and the
+        // activation would be refused on a host whose network sandbox cannot run (the GitHub runner forbids unprivileged
+        // user namespaces); the isolation tiers have their own tests.
+        const created = yield* runCliIn({
+          home,
+          project,
+          args: ['plugins', 'create', 'notes-demo', '--description', 'Demo notes.', '--activate', '--grant', 'trusted'],
+        })
         assert.isTrue(created.success, `${created.output}${created.failure?.message ?? ''}`)
         assert.include(created.stdout, 'tests passed (exit 0)')
         assert.include(created.stdout, 'activated notes-demo 0.1.0')
@@ -25,7 +32,7 @@ describe('mao plugins create', () => {
         assert.include(answered.stdout, 'Hello, Ada!')
         yield* recordOutput({
           name: 'plugins-create',
-          command: 'mao plugins create notes-demo --description "Demo notes." --activate',
+          command: 'mao plugins create notes-demo --description "Demo notes." --activate --grant trusted',
           text: `${created.output}\n$ mao ops run notes-demo.hello '{"name":"Ada"}'\n${answered.output}`.replaceAll(/generation \d+/gu, 'generation <n>'),
           replace: [[root, '<tmp>']],
         })
