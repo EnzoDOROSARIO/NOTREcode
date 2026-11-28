@@ -18,6 +18,13 @@ const scratchHome = Effect.gen(function* () {
   const root = path.join(import.meta.dirname, '..', '.runtime', `${Date.now()}-${Math.random().toString(36).slice(2)}`)
   yield* fs.makeDirectory(root, { recursive: true })
   yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(root, { recursive: true })))
+  // The guide's plugin is installed untrusted, with the empty grant its manifest asks for, and this test claims that it
+  // still loads and serves: a host that cannot take the network away (the GitHub runner forbids unprivileged user
+  // namespaces) would refuse the child instead, so the installation runs such plugins with the network anyway.
+  yield* fs.writeFileString(
+    path.join(root, 'config.json'),
+    JSON.stringify({ plugins: { isolationNetwork: { allowUnenforced: true } } }),
+  )
   return root
 })
 
@@ -75,6 +82,9 @@ describe('the guide’s hello plugin, installed', () => {
             entry: 'src/plugin.ts',
             grant: { read: [], write: [], childProcess: false, net: false, secrets: [], operations: [] },
             smoke: [{ operation: 'hello.greet', input: { name: 'Ada' } }],
+            // Still an untrusted child with that grant; a host whose network sandbox cannot run keeps the network rather
+            // than refusing it, so the check proves the bridge and the grant instead of this machine's sandbox.
+            options: { network: { allowUnenforced: true } },
           },
         })
         const isolated = report.checks.find(result => result.check === 'isolated-grants')
