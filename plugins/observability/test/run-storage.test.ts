@@ -18,11 +18,7 @@ const witness = (sent: Queue.Queue<NotificationEvent>, reports: Queue.Queue<Repo
     setup: Effect.succeed([
       contribute(notifyPublish).impl({
         name: 'record',
-        run: input =>
-          Effect.as(
-            Queue.offer(sent, input),
-            PublishReceipt.make({ _tag: 'Accepted' }),
-          ),
+        run: input => Effect.as(Queue.offer(sent, input), PublishReceipt.make({ _tag: 'Accepted' })),
       }),
       contribute(healthReport).observe({
         name: 'record',
