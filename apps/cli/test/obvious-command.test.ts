@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, type Scope } from 'effect'
+import { Effect, FileSystem, Schema, type Scope } from 'effect'
 import { mistypedCommand } from '../src/obvious-command.ts'
 import { recordOutput, runMainIn, scratch } from './harness.ts'
 
@@ -67,5 +67,33 @@ describe('mao refuses an obvious command typo before booting', () => {
         assert.include(result.stderr, 'Did you mean mao threads?')
       }),
     10_000,
+  )
+
+  live(
+    'refuses a word no command has when more words follow or --help asks for that command, instead of parsing a turn',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        // A plugin command nobody installed: the words after it are not positionals of the root command, and its second
+        // word is not a subcommand of anything.
+        const words = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['hello', 'greet', 'Ada'], terminal: true })
+        assert.strictEqual(words.exitCode, 2)
+        assert.include(words.stderr, 'unknown command "hello"')
+        assert.include(words.stderr, 'mao plugins list', 'the hint says how a plugin command appears')
+        // --help asks for that command's help: the root's help is not an answer.
+        const help = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['hello', '--help'], terminal: true })
+        assert.strictEqual(help.exitCode, 2)
+        assert.include(help.stderr, 'unknown command "hello"')
+        assert.notInclude(help.stdout, 'USAGE', 'the root help never stands in for a missing command')
+        // Neither refusal started a turn: a word nobody answers with stays a usage error, never a thread, and a group's
+        // own verbs keep working in the same home.
+        const threads = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['threads', 'list', '--json'], terminal: true })
+        assert.strictEqual(threads.exitCode, 0, threads.output)
+        assert.deepStrictEqual(
+          Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ threads: Schema.Array(Schema.Unknown) })))(threads.stdout).threads,
+          [],
+        )
+      }),
+    20_000,
   )
 })

@@ -806,6 +806,12 @@ const plugins = (generated: Generated) =>
             module => module.runPluginsRevert({ id: config.id, restoreFiles: config.restoreFiles, target: targetOf(config) }),
           ),
       ).pipe(described('plugins revert')),
+      Command.make('forget', { ...remoteFlags }, config =>
+        run(
+          pluginsModule,
+          module => module.runPluginsForget(targetOf(config)),
+        ),
+      ).pipe(described('plugins forget')),
       ...pluginManagerCommands,
     ]),
   )
@@ -2597,6 +2603,9 @@ const handWrittenPaths: ReadonlyArray<ReadonlyArray<string>> = [
   ...Object.keys(commandGroups).map(path => path.split(' ')),
 ].filter(path => (path[0] ?? '').length > 0)
 
+/** The root words of the hand-written tree: a word one of them is carries no verdict here (its group may know it). */
+const handWrittenRoots = new Set(handWrittenPaths.map(([root = '']) => root))
+
 /** Every path and alias of a generated command set, to judge a word once the exposed table is known. */
 const generatedPathsOf = (generated: Generated): ReadonlyArray<ReadonlyArray<string>> =>
   generated.commands.flatMap(command => [command.path, ...command.aliases])
@@ -2635,13 +2644,39 @@ const refuseMistypedCommand = <Known extends GeneratedCommandsKnown, R>(options:
     if (words === undefined || words.length === 0) return
     if (words[0] !== undefined && isKnownCommand(words, handWrittenPaths)) return
     const generated = yield* options.generated
-    const mistyped = mistypedCommand({ words, paths: [...handWrittenPaths, ...generated.paths] })
-    if (mistyped === undefined || (mistyped.index > 0 && !generated.current)) return generated
+    const asksForACommand = words.length > 1 || options.args.some(arg => arg === '--help' || arg === '-h')
+    const paths = [...handWrittenPaths, ...generated.paths]
+    // A command the whole table knows (`mao hello greet Ada`, a generated command) is not judged at all; the boot's table
+    // is what knows it, and it is the one that answers.
+    if (isKnownCommand(words, paths)) return generated
+    const mistyped = mistypedCommand({ words, paths })
+    /**
+     * A root word one keystroke from a command (or a prefix of one) is a typo whether or not this process has read the
+     * installation's table; a looser guess waits for it, because the word may be a command a plugin adds. A word below a
+     * group waits too, unless the table is current: that is where generated verbs live (`mao threads export`).
+     */
+    const certainTypo = mistyped !== undefined && mistyped.certain && (mistyped.index === 0 || generated.current)
+    if (certainTypo) {
+      const asPrompt = `${words.join(' ')}`
+      return yield* Effect.fail(
+        cliErrors.failure(
+          `unknown command "${mistyped.word}"`,
+          `Did you mean mao ${mistyped.suggestion}? To send it as a prompt anyway: mao -- ${asPrompt} (or quote it: mao "${asPrompt}"). Run mao --help for every command.`,
+          'unknown_command',
+        ),
+      )
+    }
+    // A word that names no command is a prompt only when it is the whole command line (`mao "explain this"`): a second
+    // word, or `--help`, asks for a command that does not exist, so name it instead of answering with the root's help.
+    // Only a root word nobody owns is judged here: a group's own verbs (`mao threads list`) are the parser's business,
+    // because the table lists the operations a command calls, not every subcommand a group builds.
+    const [word = ''] = words
+    if (!generated.current || !asksForACommand || handWrittenRoots.has(word)) return generated
     const asPrompt = `${words.join(' ')}`
     return yield* Effect.fail(
       cliErrors.failure(
-        `unknown command "${mistyped.word}"`,
-        `Did you mean mao ${mistyped.suggestion}? To send it as a prompt anyway: mao -- ${asPrompt} (or quote it: mao "${asPrompt}"). Run mao --help for every command.`,
+        `unknown command "${word}"`,
+        `To send it as a prompt: mao -- ${asPrompt} (or quote it: mao "${asPrompt}"). Run mao --help for every command; a plugin's own commands appear once its plugin is installed and enabled (mao plugins list).`,
         'unknown_command',
       ),
     )

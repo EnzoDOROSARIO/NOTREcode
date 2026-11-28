@@ -34,18 +34,23 @@ const childrenOf = (paths: ReadonlyArray<ReadonlyArray<string>>, prefix: Readonl
 /**
  * What the word probably meant: a unique prefix first (`serv` → `serve`), then the words within edit distance 2 when
  * one is strictly closest. More than one equally close word means no single guess; the caller falls back to help.
+ *
+ * `certain` marks the guesses worth refusing on their own: a prefix somebody typed on purpose, or one edit away from a
+ * real word. Two edits is a coincidence as often as a typo (`hello` → `help` is two), and a command a plugin adds may
+ * be exactly that word, so the caller waits for the table that knows.
  */
-const closestWord = (word: string, candidates: ReadonlyArray<string>): string | undefined => {
+const closestWord = (word: string, candidates: ReadonlyArray<string>): { readonly suggestion: string; readonly certain: boolean } | undefined => {
   const lower = word.toLowerCase()
   const prefixed = candidates.filter(candidate => candidate.toLowerCase().startsWith(lower))
-  if (prefixed.length === 1) return prefixed[0]
+  if (prefixed.length === 1) return { suggestion: prefixed[0] ?? '', certain: true }
   const ranked = candidates
     .map(candidate => ({ candidate, distance: distance(lower, candidate.toLowerCase()) }))
     .filter(entry => entry.distance <= 2)
     .sort((left, right) => left.distance - right.distance)
   const best = ranked[0]
   if (best === undefined) return undefined
-  return ranked.filter(entry => entry.distance === best.distance).length === 1 ? best.candidate : undefined
+  if (ranked.filter(entry => entry.distance === best.distance).length !== 1) return undefined
+  return { suggestion: best.candidate, certain: best.distance <= 1 }
 }
 
 /**
@@ -68,6 +73,8 @@ export interface MistypedCommand {
   readonly suggestion: string
   /** Where the word sits in the typed words: `0` is the command name itself, `1` a subcommand, and so on. */
   readonly index: number
+  /** A prefix or one edit away: a typo the caller can refuse without the installation's own command table. */
+  readonly certain: boolean
 }
 
 /**
@@ -87,9 +94,9 @@ export const mistypedCommand = (options: {
     if (children.includes(word)) continue
     // A positional argument (`mao ops run threads.list`) is not a command word: nothing is valid below that path.
     if (children.length === 0) return undefined
-    const suggestion = closestWord(word, children)
-    if (suggestion === undefined) return undefined
-    return { word, suggestion: [...prefix, suggestion].join(' '), index }
+    const guess = closestWord(word, children)
+    if (guess === undefined) return undefined
+    return { word, suggestion: [...prefix, guess.suggestion].join(' '), index, certain: guess.certain }
   }
   return undefined
 }
