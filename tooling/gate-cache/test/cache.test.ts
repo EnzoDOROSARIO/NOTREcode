@@ -17,6 +17,18 @@ const tree = (files: Record<string, string>) =>
   })
 
 describe('gate cache inputs', () => {
+  it.effect('fails closed when input metadata cannot be read', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* tree({ 'plugins/a/src/x.ts': 'x' })
+      yield* fs.symlink(path.join(root, 'missing'), path.join(root, 'plugins/a/src/broken.ts'))
+      const result = yield* Effect.flip(GateCache.fingerprint({ root, globs: ['plugins/**/*.ts'] }))
+      assert.strictEqual(result._tag, 'GateCacheFailure')
+      assert.include(result.message, 'broken.ts')
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
   it.effect('selects `**` across directories and `*` within one segment', () =>
     Effect.gen(function* () {
       const root = yield* tree({
