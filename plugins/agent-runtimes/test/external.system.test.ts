@@ -13,9 +13,10 @@ import { scratch, session, type RuntimeMode } from './harness.ts'
 
 /**
  * These spawn the fake CLI (Node) once or twice per test, in the thread workspace: the claims are about process
- * spawning, the CLI JSON stream, durable runs and interrupt. Sized for a few process starts plus the real SQLite boot.
+ * spawning, the CLI JSON stream, durable runs and interrupt. Sized for a shared worker under load, which boots a kernel
+ * and a SQLite database before the CLI answers, not for the turn itself.
  */
-const spawns = (count: number) => 4_000 + count * 2_000
+const spawns = (count: number) => 15_000 + count * 5_000
 
 /** Every test needs the real platform for temp directories and SQLite, plus the fake CLI processes. */
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout: number) =>
