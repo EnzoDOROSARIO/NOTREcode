@@ -266,14 +266,16 @@ describe.concurrent('external agent runtimes', () => {
           const started = yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code' })
           assert.isTrue(started.started)
           const working = yield* Deferred.make<void>()
+          // The watch subscribes after the run starts, so a message the CLI already wrote arrives in its snapshot, not
+          // as a delta: both say the CLI is awake.
+          const saysWorking = (messages: ReadonlyArray<Message>) =>
+            messages.some(message => message.parts.some(part => part._tag === 'Text' && part.text.includes('working')))
           const watch = yield* Effect.forkChild(
             kernel
               .stream(messagesWatch, { thread: threadId })
               .pipe(
                 Stream.runForEach(event =>
-                  event._tag === 'Delta' && event.message.parts.some(part => part._tag === 'Text' && part.text.includes('working'))
-                    ? Deferred.succeed(working, undefined)
-                    : Effect.void,
+                  saysWorking(event._tag === 'Delta' ? [event.message] : event.messages) ? Deferred.succeed(working, undefined) : Effect.void,
                 ),
               ),
             { startImmediately: true },
