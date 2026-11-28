@@ -64,6 +64,22 @@ describe('declarationsFor', () => {
 })
 
 describe('code.api', () => {
+  it.effect('reuses the declarations a generation already built for the same operations', () =>
+    Effect.gen(function* () {
+      const ledger = yield* makeLedger
+      const program = Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const first = yield* kernel.invoke(codeApi, { operations: ['math.add'] })
+        const again = yield* kernel.invoke(codeApi, { operations: ['math.add'] })
+        const other = yield* kernel.invoke(codeApi, { operations: ['math.add', 'notes.get'] })
+        assert.strictEqual(again.operations, first.operations, 'the same operation set of one generation is generated once')
+        assert.notStrictEqual(other.operations, first.operations, 'a different set is a different declaration')
+        assert.strictEqual(again.declarations, first.declarations)
+      })
+      yield* program.pipe(Effect.provide(kernelLayer({ ledger })))
+    }),
+  )
+
   it.effect('lists the unary operations the caller may call and skips streams and code mode itself', () =>
     Effect.gen(function* () {
       const ledger = yield* makeLedger

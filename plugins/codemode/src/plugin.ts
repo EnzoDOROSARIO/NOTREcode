@@ -1,11 +1,11 @@
-import { claimApprovalIssuer, contribute, definePlugin, type Kernel } from '@maocode/kernel'
+import { claimApprovalIssuer, contribute, definePlugin, Kernel } from '@maocode/kernel'
 import { Effect, Option } from 'effect'
 import { allowedOperations } from './allowlist.ts'
 import { codeApi, codemodeOperations, codeRun, type CodemodeSettings, type ToolMode } from './contracts.ts'
-import { declarationsFor } from './declarations.ts'
 import { makeJournal } from './journal.ts'
 import { makeProgramRunner } from './program.ts'
 import { defaultLimits, makeSandbox } from './sandbox.ts'
+import { declarationsCache } from './declarations.ts'
 import { toolModeContribution } from './tool-mode.ts'
 
 export interface CodemodeOptions {
@@ -32,12 +32,15 @@ export const codemodePlugin = (settings: CodemodeSettings = {}, options: Codemod
       const runner = makeProgramRunner({ sandbox, journal, limits, approvals })
 
       const run = contribute(codeRun).impl({ name: 'sandbox', strength: 'default', run: runner.run })
+      const declarationsOf = declarationsCache()
       const api = contribute(codeApi).impl({
         name: 'declarations',
         strength: 'default',
         run: input =>
-          Effect.map(allowedOperations(input.operations), allowed => {
-            const generated = declarationsFor(allowed.declared)
+          Effect.gen(function* () {
+            const allowed = yield* allowedOperations(input.operations)
+            const generation = (yield* (yield* Kernel).generation).id
+            const generated = declarationsOf(generation, allowed.declared)
             return { declarations: generated.text, operations: generated.operations, skipped: [...allowed.skipped, ...generated.skipped] }
           }),
       })

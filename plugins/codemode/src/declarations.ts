@@ -248,3 +248,20 @@ export const declarationsFor = (operations: ReadonlyArray<AnyOperation>): Declar
   ].join('\n')
   return { text, operations: [...namespaces.values()].flatMap(entries => entries.map(entry => entry.operation.id)), skipped }
 }
+
+/**
+ * Declarations per operation set and kernel generation: the prompt is rebuilt every step and `code.api` answers once per
+ * caller step, while the types only change when the operation set or the generation does.
+ */
+export const declarationsCache = () => {
+  const entries = new Map<string, Declarations>()
+  return (generation: number, operations: ReadonlyArray<AnyOperation>) => {
+    const key = `${generation}:${operations.map(operation => operation.id).join(',')}`
+    const cached = entries.get(key)
+    if (cached !== undefined) return cached
+    if (entries.size >= 32) entries.clear()
+    const fresh = declarationsFor(operations)
+    entries.set(key, fresh)
+    return fresh
+  }
+}

@@ -1,10 +1,10 @@
 import { toolNameOf } from '@maocode/agent-loop'
-import { type AnyOperation, contribute, CurrentInvocation, Kernel } from '@maocode/kernel'
+import { contribute, CurrentInvocation, Kernel } from '@maocode/kernel'
 import { type ModelRequest, modelsInvoke, type ToolSpec } from '@maocode/models/contracts'
 import { Effect, Option, Stream } from 'effect'
 import { agentIdOf } from './allowlist.ts'
 import { codeApi, codeRun, type ToolMode } from './contracts.ts'
-import { type Declarations, declarationsFor } from './declarations.ts'
+import { declarationsCache } from './declarations.ts'
 
 const runTool = toolNameOf(codeRun.id)
 const apiTool = toolNameOf(codeApi.id)
@@ -28,20 +28,6 @@ export const codemodePrompt = (declarations: string, options: { readonly deferre
     '```',
   ].join('\n')
 
-/** Declarations per operation set and kernel generation: the prompt is rebuilt every step, the types rarely change. */
-const makeCache = () => {
-  const entries = new Map<string, Declarations>()
-  return (generation: number, operations: ReadonlyArray<AnyOperation>) => {
-    const key = `${generation}:${operations.map(operation => operation.id).join(',')}`
-    const cached = entries.get(key)
-    if (cached !== undefined) return cached
-    if (entries.size >= 32) entries.clear()
-    const fresh = declarationsFor(operations)
-    entries.set(key, fresh)
-    return fresh
-  }
-}
-
 /**
  * The agent-loop integration: an `around` on `models.invoke` for agent participants that applies the agent's tool
  * mode to the request the loop built. `tools` removes `code_run`/`code_api`; `codemode` keeps only `code_run` and adds
@@ -54,7 +40,7 @@ export const toolModeContribution = (settings: {
   /** A thread's own tool mode (`codemode.toolMode` set with `config.set --thread`); it wins over the agent's and the default. */
   readonly threadMode?: ((thread: string) => Effect.Effect<Option.Option<ToolMode>, never, Kernel>) | undefined
 }) => {
-  const declarations = makeCache()
+  const declarations = declarationsCache()
   const warned = new Set<string>()
 
   const rewrite = (request: ModelRequest) =>
