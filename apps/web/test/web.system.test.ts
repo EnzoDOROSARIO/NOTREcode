@@ -138,6 +138,8 @@ describe('maocode web app', () => {
             yield* click(page, 'button', 'Settings')
             yield* click(page, 'tab', 'Plugins')
             yield* seeText(page, '#plugins', 'Generation')
+            // A phone pushes the picked section's panel over the list: Back returns to the list before the next section.
+            if (phone(viewport)) yield* Effect.promise(() => page.locator('#settings-section-back').click())
             yield* click(page, 'tab', 'Usage')
             yield* seeText(page, '#usage-by-thread', 'Say hi')
             yield* seeText(page, '#usage-by-model', 'scripted/alt')
