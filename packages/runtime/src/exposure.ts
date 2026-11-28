@@ -137,6 +137,8 @@ export const clientOperations: ReadonlyArray<string> = [
   'reviews.requestChanges',
   'reviews.reject',
   'reviews.comment',
+  // A line comment on a thread's whole change set (no open review needed): same readers and writers as a review comment.
+  'reviews.threadComment',
   'envelopes.create',
   'envelopes.get',
   'envelopes.list',
@@ -487,6 +489,9 @@ export const uiOperations: ReadonlyArray<string> = [
   'workspaces.diff',
   'checkpoints.list',
   'checkpoints.diff',
+  // The Review panel: a thread's whole change set against its base, with the line comments on it (a read of the same
+  // tree `workspaces.diff` returns, so a full client gets it and a `@default` token does not).
+  'reviews.threadDiff',
   // Invitations (invites built-in): the thread header's Invite sheet creates, lists and revokes them, and an invitee
   // redeems an installation link. A guest never reaches any of them (see `guestOperations`).
   'invites.create',

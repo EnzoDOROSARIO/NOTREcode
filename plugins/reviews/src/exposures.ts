@@ -11,6 +11,8 @@ import {
   reviewsReject,
   reviewsRequestChanges,
   reviewsSubmit,
+  reviewsThreadComment,
+  reviewsThreadDiff,
 } from './contracts.ts'
 
 /** A decision's result: the review, and what integrating did (its note, else whether the base moved). */
@@ -92,6 +94,47 @@ export const reviewExposures: ReadonlyArray<Exposure> = [
   },
   { _tag: 'Tool', operation: reviewsComment.id },
   { _tag: 'Tool', operation: reviewsSubmit.id },
+  {
+    _tag: 'Tool',
+    operation: reviewsThreadDiff.id,
+    // `threads diff` already compares two threads' message branches (`threads.diff`), so the change set reads as what it
+    // returns: the thread's changes, with the review group's spelling as the alias.
+    cli: {
+      capabilities: [],
+      path: ['threads', 'changes'],
+      positional: ['threadId'],
+      aliases: [
+        ['review', 'diff'],
+        ['reviews', 'thread-diff'],
+      ],
+    },
+    render: {
+      _tag: 'Text',
+      lines: [
+        'thread {threadId}\t{source|map:jj=workspace,none=no workspace}\tbase {base|default:none}\t{stats.files} files\t+{stats.additions} -{stats.deletions}{truncated|yes:\t(truncated)}',
+        { when: '{stats.binary|unless:0}', lines: ['binary files: {stats.binary}'] },
+        { when: '{note}', lines: ['note: {note}'] },
+        {
+          each: 'files',
+          lines: ['{status|map:added=A,modified=M,deleted=D,renamed=R}\t[[{oldPath} → ]]{path}\t+{additions} -{deletions}{binary|yes:\tbinary}'],
+        },
+        {
+          when: '{comments|count|unless:0}',
+          lines: [
+            '',
+            'comments:',
+            { each: 'comments', lines: ['  {file}:{line}{side|map:old= (old),*=}\t{author}\t{delivered|yes:sent}{delivered|no:pending}\t{body}'] },
+          ],
+        },
+        { when: '{repos|count|unless:0}', lines: ['', 'repos:', { each: 'repos', lines: ['  {name}\tbase {base}'] }] },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: reviewsThreadComment.id,
+    render: { _tag: 'Text', lines: ['{file}:{line}{side|map:old= (old),*=}\t{delivered|yes:sent}{delivered|no:pending}\t{body}'] },
+  },
 ]
 
 const envelopeLine =

@@ -2,7 +2,8 @@ import { Kernel } from '@maocode/kernel'
 import { type Message, messagesList } from '@maocode/threads/contracts'
 import { workspacesDiff } from '@maocode/workspace-jj/contracts'
 import { Effect, Option, Schema } from 'effect'
-import type { ChangeSet, CommandRun, DiffFile } from './contracts.ts'
+import type { ChangeSet, CommandRun, DiffFile, ThreadDiff } from './contracts.ts'
+import { ReviewsFailure } from './contracts.ts'
 import { parseGitPatch } from './diff.ts'
 import { EnvelopeScopes } from './scope.ts'
 
@@ -93,6 +94,65 @@ const defaultChanges = (input: { readonly threadId: string; readonly runId: stri
     return { source: files.length === 0 ? 'none' : 'tool-calls', files, truncated: false } satisfies ChangeSet
   })
 
+const noFiles: ThreadDiff['stats'] = { files: 0, additions: 0, deletions: 0, binary: 0 }
+
+/** Totals over a change set: file count, added and removed lines, and how many files are binary. */
+const statsOf = (files: ReadonlyArray<DiffFile>): ThreadDiff['stats'] => ({
+  files: files.length,
+  additions: files.reduce((total, file) => total + file.additions, 0),
+  deletions: files.reduce((total, file) => total + file.deletions, 0),
+  binary: files.filter(file => file.binary).length,
+})
+
+/**
+ * The whole change set of a thread's workspace against the base it branched from, with no run to narrow it: the files
+ * grouped by path, their hunks, renames, binary markers and totals. `source: 'none'` carries what to do about it.
+ */
+const threadChanges = (input: { readonly threadId: string; readonly maxBytes: number }) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const empty = { base: '', files: [], stats: noFiles, repos: [], truncated: false } as const
+    if (Option.isNone(yield* Effect.option(kernel.operation(workspacesDiff.id))))
+      return {
+        ...empty,
+        source: 'none',
+        note: 'workspace-jj is not loaded: a thread needs its own workspace, so its change set cannot be read.',
+      } satisfies Omit<ThreadDiff, 'threadId' | 'comments'>
+    const outcome = yield* Effect.result(kernel.invoke(workspacesDiff, { thread: input.threadId, maxBytes: input.maxBytes }))
+    if (outcome._tag === 'Failure') {
+      if (outcome.failure._tag === 'WorkspaceNotFound')
+        return {
+          ...empty,
+          source: 'none',
+          note: 'This thread has no workspace yet: create one with `mao workspaces create --thread <thread> --project <path>` (or let the agent create one) and its change set appears here.',
+        } satisfies Omit<ThreadDiff, 'threadId' | 'comments'>
+      return yield* Effect.fail(
+        new ReviewsFailure({
+          message: `reading the thread's change set failed: ${outcome.failure._tag}`,
+          hint: 'Check the thread workspace (`mao workspaces status --thread <thread>`), then retry.',
+        }),
+      )
+    }
+    const value = outcome.success
+    // A multi-repo workspace reports one patch per repository: its files are prefixed with the repository name, which is
+    // also their path under the thread workspace root, so line comments and quote checks still resolve.
+    const files =
+      value.repos.length > 0
+        ? value.repos.flatMap(repo =>
+            parseGitPatch(repo.patch).map(file => ({
+              ...file,
+              path: `${repo.name}/${file.path}`,
+              oldPath: file.oldPath === null ? null : `${repo.name}/${file.oldPath}`,
+            })),
+          )
+        : parseGitPatch(value.patch)
+    const repos: ThreadDiff['repos'] = value.repos.map(repo => ({ name: repo.name, base: repo.base }))
+    return { base: value.base, source: 'jj', files, stats: statsOf(files), repos, truncated: value.truncated, note: null } satisfies Omit<
+      ThreadDiff,
+      'threadId' | 'comments'
+    >
+  })
+
 /** A unified rendering of the files, for a reviewer agent's prompt. Capped at `limit` characters. */
 const renderChanges = (changes: ChangeSet, limit = 60_000) => {
   const out: Array<string> = []
@@ -116,5 +176,7 @@ export class RunChanges {
   static readonly commands = commandsOf
   static readonly summary = summaryOf
   static readonly diff = defaultChanges
+  static readonly thread = threadChanges
+  static readonly stats = statsOf
   static readonly render = renderChanges
 }

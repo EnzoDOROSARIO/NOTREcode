@@ -93,6 +93,31 @@
       ]
     },
     {
+      "id": "thread-diff",
+      "title": "Review a thread's whole change set in one diff",
+      "summary": "reviews.threadDiff reads the thread workspace's jj range against the base it branched from and groups it by file with hunks, added and removed lines, renames and binary markers, the totals and the line comments on it; a thread with no workspace says so instead of reporting an empty change. reviews.threadComment anchors a comment to file:line of that change set with no review open, refuses a line the diff does not show, and the comment rides the next message a person sends to the thread. \`mao threads changes <thread>\` prints the grouped list.",
+      "surfaces": ["web", "cli", "tui", "agent"],
+      "operations": ["reviews.threadDiff", "reviews.threadComment"],
+      "settings": ["reviews.maxPatchBytes"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/reviews/test/thread-diff.system.test.ts",
+          "test": "groups every file against the base with stats, renames and binary markers"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/reviews/test/thread-diff.system.test.ts",
+          "test": "a comment anchors to a hunk line, shows its hunk and reaches the next message"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/reviews/test/thread-diff.system.test.ts",
+          "test": "a thread with no workspace says so instead of reporting an empty change set"
+        }
+      ]
+    },
+    {
       "id": "agent-reviewer",
       "title": "A reviewer agent goes first, and its quotes are checked",
       "summary": "In the `agent` and `agent-then-human` modes a reviewer agent reads the change and submits a verdict before a person sees it. Every quote in its verdict must be an exact substring of the cited file: a hallucinated quote is refused with a hint and does not decide the review.",
