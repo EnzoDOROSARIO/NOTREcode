@@ -4,7 +4,9 @@ home    <root>/home
 who     local (human)
 project <root>/project
 sqlite  <root>/home/data/maocode.sqlite
-plugins off · builtins <builtins>
+plugins off: no plugin file loads, the builtins below do
+builtins <builtins>
+model   offline/default (nothing answers yet: mao setup)
 approvals ask
 trust   trusted (nothing-to-load)
 inbox   0 unread · 0 need you

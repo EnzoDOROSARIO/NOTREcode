@@ -34,9 +34,9 @@ const recorded = (text: string, dirs: Scratch, url: string | undefined) =>
     .replace(/\b1\d{12}\b/gu, '<ms>')
     .replace(uuid, '<id>')
     .replace(/boot \d+ ms/gu, 'boot <ms> ms')
-    // `status` lists the profile's built-ins, the plugin set again: a built-in that lands moved this line, so keep the
-    // load state and the line's shape and drop what it enumerated.
-    .replace(/^(plugins [a-z]+ · builtins ).*$/gmu, '$1<builtins>')
+    // `status` lists the profile's built-ins on its own line beside the plugin load state: a built-in that lands moved
+    // that line, so keep the line's shape and drop what it enumerated.
+    .replace(/^(builtins ).*$/gmu, '$1<builtins>')
     .replace(MessageSeq, '<seq>\t')
     .replace(/\bmessage seq \d+/gu, 'message seq <n>')
 
