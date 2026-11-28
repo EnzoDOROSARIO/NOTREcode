@@ -78,6 +78,7 @@
     "@maocode/share-links",
     "@maocode/skills",
     "@maocode/spaces",
+    "@maocode/starters",
     "@maocode/storage-sqlite",
     "@maocode/task-collab",
     "@maocode/team",
@@ -165,6 +166,7 @@
           "self-improve": {},
           "agent-presets": {},
           "keep-awake": {},
+          "starters": {},
           "leftovers": {},
           "activity": {}
         }

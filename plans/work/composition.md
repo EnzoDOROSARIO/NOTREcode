@@ -201,22 +201,24 @@ library, which removes a plugin's code from the CLI's static graph without a man
 plugin packages a build ships, plus a default profile — which is what the profile feature already is. The two are kept
 apart in the file:
 
-1. `packages`: 89 `@maocode/*` plugin package names, the minimal list of what this build ships or makes installable. The
-   inventory compares it with the bundle's own plugin packages on every run (89 listed, 89 contained, the same set), so
-   the list cannot claim a set the binary does not contain nor leave one out.
+1. `packages`: 90 `@maocode/*` plugin package names, the minimal list of what this build ships or makes installable. The
+   inventory compares it with the bundle's own plugin packages on every run (the measured bundle had 89 listed, 89
+   contained, the same set; `starters` joined both after that measurement), so the list cannot claim a set the binary does
+   not contain nor leave one out.
 2. `profile`: a `maocode.profile` document, decoded with `UserProfileFile` from `packages/runtime/src/config.ts` — the
-   format `mao --profile` reads. Its `plugins.builtin` record names the 67 built-in ids in boot order, each with no
+   format `mao --profile` reads. Its `plugins.builtin` record names the 68 built-in ids in boot order, each with no
    setting, so a built-in keeps its own default and nothing is duplicated. (The profile code already reads that record's
    keys as the built-in ids a profile switches: `ActiveProfile.builtinIds`.)
 
 `packages/runtime/src/builtins.ts` still declares each entry (id, config Schema, lazy loader) and reads the set and
 their order from that profile: `fromDistribution` maps the declared entries onto it and throws when the two disagree, so
-an edited profile cannot quietly drop a built-in or name one that has no entry.
+an edited profile cannot quietly drop a built-in or name one that has no entry — which is exactly what main's `starters`
+built-in did before `distribution.json` listed it, at import time, in every entry point.
 
 Chunk 3 lands the layering itself: `UserProfiles.overlay` applies the distribution's settings first, the installation
 over them, the selected profile over both, and `mergeConfig` then the project — so a profile overrides the base and a
 project overrides the profile, as before, one level lower. An entry with no field states "shipped, default unchanged",
-so naming the built-in set in `plugins.builtin` adds no installation setting (and hands no boot 67 ids to validate).
+so naming the built-in set in `plugins.builtin` adds no installation setting (and hands no boot 68 ids to validate).
 `profiles.list` returns it as `base`, beside the profiles: it is a layer, not a choice, so it is not one of the names a
 person switches to. Tests: `plugins/config/test/profiles.test.ts` (the overlay order, a boot's `layers`, the listed
 base) — a `profiles.get` detail now starts at `distribution` then `project` then `home`.
@@ -228,7 +230,6 @@ static imports: making them distribution entries is the migration chunk (chunk 3
 ### Gate
 
 `tooling/composition/test/boundary.test.ts` (5 tests) is the guard: the real tree, the classification fixtures, and the
-distribution the allowlist names (its default profile against the registry, its package list against the workspace). It was red on `main@origin` before this work — it expected 41 built-in ids and the registry resolves 42, `tui` being
-enabled by default (added by `582fc4b0`) — so the registry change was first validated by comparing the resolved id list
-with the pristine one (67 declared, same order, same 42 enabled), and the stale expectation is corrected in its own
-commit: 10 tests green.
+distribution the allowlist names (its default profile against the registry, its package list against the workspace). `packages/runtime/test/builtins.test.ts` (10 tests) pins the enabled-by-default id list the registry resolves; main
+already carries `tui` (`582fc4b0`) and `starters` in it, so the list needed no change once the distribution listed both.
+The drift check makes the pair self-enforcing: a built-in declared without its distribution entry throws at import.
