@@ -163,7 +163,7 @@ const openThread = (page: Page, viewport: (typeof viewports)[number], title: str
   Effect.gen(function* () {
     if (viewport.touch) yield* Effect.promise(() => page.locator('[data-wb-switch]', { hasText: /^Threads$/u }).click())
     yield* Effect.promise(async () => {
-      const row = page.locator('#threads li', { hasText: title })
+      const row = page.locator('#threads li[data-thread]', { hasText: title })
       await row.waitFor({ state: 'attached', timeout: 0 })
       await row.locator('button').first().click()
       await page.locator('#thread-title', { hasText: title }).waitFor({ timeout: 0 })

@@ -127,8 +127,8 @@ const connected = (page: Page) => Effect.promise(() => page.locator('#connection
 
 const seeThread = (page: Page, title: string) =>
   Effect.promise(async () => {
-    await page.locator('#threads li', { hasText: title }).waitFor({ state: 'attached', timeout: 0 })
-    const creator = await page.locator('#threads li', { hasText: title }).locator('[data-creator]').getAttribute('data-creator')
+    await page.locator('#threads li[data-thread]', { hasText: title }).waitFor({ state: 'attached', timeout: 0 })
+    const creator = await page.locator('#threads li[data-thread]', { hasText: title }).locator('[data-creator]').getAttribute('data-creator')
     assert.strictEqual(creator, 'mac', 'the row says who started it')
   })
 

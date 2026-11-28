@@ -62,8 +62,8 @@ const fixtureServer = Effect.gen(function* () {
 const openThread = (page: Page, viewport: Viewport) =>
   Effect.gen(function* () {
     yield* openThreads(page, viewport)
-    yield* seeText(page, '#threads li', title)
-    yield* Effect.promise(() => page.locator('#threads li button', { hasText: title }).first().click())
+    yield* seeText(page, '#threads li[data-thread]', title)
+    yield* Effect.promise(() => page.locator('#threads li[data-thread] button', { hasText: title }).first().click())
     yield* seeText(page, '#thread-title', title)
   })
 
