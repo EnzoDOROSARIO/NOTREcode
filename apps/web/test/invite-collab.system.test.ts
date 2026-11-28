@@ -1,0 +1,465 @@
+import { assert, describe, it } from '@effect/vitest'
+import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
+import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test'
+import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { platform } from './dev-session.ts'
+
+/**
+ * Two browsers, one thread, one real `mao serve` (plan invite-collab C8): the owner at 1280 px invites one person named
+ * Bea from the thread's Invite panel, and a second browser context at 390 px opens the link with no account and lands in
+ * the same thread. Both composers bind to the thread's one shared draft, text typed in either field reaches the other
+ * with a named caret, the guest's Send lands in the owner's timeline as Bea, the guest's `@guest` ceiling refuses an
+ * owner-only operation on its own token, and the owner's revoke takes the guest's access away — the page says so and
+ * offers the sign-in screen again.
+ *
+ * The two contexts share nothing (`localStorage` included), so this is the whole product path: the invite link, the
+ * guest credential, the members rule and the shared composer, not a dev token handed to a second tab.
+ *
+ * The invitation's origin is a tailnet name, the only plain-http origin `invites.create` builds a browser link on
+ * (`plugins/invites/src/plugin.ts` `reachableOrigin`), mapped to this machine's loopback for Chromium. The port comes
+ * from a server this test binds and releases, so `publicUrl` names the port `mao serve` really serves.
+ *
+ * `MAOCODE_SCREENSHOTS=1` writes `apps/web/artifacts/invite-{desktop,phone}-0{1-invite,2-joined,3-typing,4-revoked}.png`.
+ */
+
+const cliMain = `${import.meta.dirname}/../../cli/src/main.ts`
+const webBuild = `${import.meta.dirname}/../src/build.ts`
+const repoRoot = `${import.meta.dirname}/../../..`
+const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
+
+const ownerViewport = { width: 1280, height: 800 }
+const guestViewport = { width: 390, height: 844 }
+
+/** A tailnet name resolves to this machine, as a tailnet member's browser would resolve it. */
+const tailnetHost = 'mates.tail1234.ts.net'
+const browserArgs = [`--host-resolver-rules=MAP ${tailnetHost} 127.0.0.1`] as const
+
+/** A loopback port the OS hands out and takes back again: `mao serve` then binds that exact port. */
+const reservePort: Effect.Effect<number> = Effect.scoped(
+  NodeSocketServer.make({ host: '127.0.0.1', port: 0 }).pipe(Effect.map(server => (server.address._tag === 'InetAddressV4' ? server.address.port : 0))),
+).pipe(Effect.orDie)
+
+const spawn = (options: { readonly args: ReadonlyArray<string>; readonly cwd: string; readonly env: Readonly<Record<string, string>> }) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    return yield* spawner.spawn(
+      ChildProcess.make(globalThis.process.execPath, options.args, {
+        cwd: options.cwd,
+        env: { ...options.env },
+        extendEnv: false,
+        stdin: 'ignore',
+        stdout: 'pipe',
+        stderr: 'pipe',
+      }),
+    )
+  })
+
+/** The page this checkout serves: `mao serve` answers `apps/web/dist` when the checkout has one. */
+const buildPage = (outside: string) =>
+  Effect.gen(function* () {
+    const child = yield* spawn({
+      args: [webBuild],
+      cwd: repoRoot,
+      env: { HOME: outside, MAOCODE_HOME: outside, MAOCODE_OPEN: '0', PATH: globalThis.process.env['PATH'] ?? '' },
+    })
+    yield* child.stdout.pipe(Stream.decodeText, Stream.runDrain, Effect.forkScoped)
+    const stderr = yield* child.stderr.pipe(Stream.decodeText, Stream.mkString)
+    const code = Number(yield* child.exitCode)
+    if (code !== 0) return yield* Effect.die(new Error(`the web build exited ${code}: ${stderr}`))
+  })
+
+/** `mao serve` prints its address on stdout once bound; stderr is drained so the server never blocks on a pipe. */
+const startServe = (options: { readonly home: string; readonly outside: string; readonly env: Readonly<Record<string, string>> }) =>
+  Effect.gen(function* () {
+    const child = yield* spawn({
+      args: [cliMain, 'serve'],
+      cwd: options.outside,
+      env: {
+        ...options.env,
+        PATH: globalThis.process.env['PATH'] ?? '',
+        HOME: options.home,
+        MAOCODE_HOME: options.home,
+        MAOCODE_PROJECT: options.outside,
+        MAOCODE_OPEN: '0',
+      },
+    })
+    yield* child.stderr.pipe(Stream.decodeText, Stream.runDrain, Effect.forkScoped)
+    const line = yield* child.stdout.pipe(
+      Stream.decodeText,
+      Stream.splitLines,
+      Stream.filter(candidate => candidate.startsWith('http://')),
+      Stream.runHead,
+    )
+    if (Option.isNone(line)) return yield* Effect.die(new Error(`mao serve exited ${yield* child.exitCode} before printing its address`))
+    return { child, url: line.value }
+  })
+
+/**
+ * One call on the server's HTTP channel, as the token names: the page's own path, driven here so the test can act as the
+ * owner (create the thread, mint a link) and as the guest (prove what its ceiling refuses) without a browser.
+ */
+const call = (options: { readonly url: string; readonly token: string; readonly operation: string; readonly body: unknown }) =>
+  Effect.map(
+    Effect.gen(function* () {
+      const response = yield* Effect.tryPromise(() =>
+        fetch(`${options.url}/invoke/${options.operation}`, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${options.token}`, 'content-type': 'application/json' },
+          body: JSON.stringify(options.body),
+        }),
+      )
+      return { status: response.status, body: yield* Effect.tryPromise(() => response.text()) }
+    }),
+    answered => ({ ...answered, ok: answered.status === 200 }),
+  )
+
+/** A call that must succeed: its JSON text, decoded at the call site with that contract's own Schema. */
+const callOk = (options: { readonly url: string; readonly token: string; readonly operation: string; readonly body: unknown }) =>
+  Effect.gen(function* () {
+    const answered = yield* call(options)
+    if (!answered.ok) return yield* Effect.die(new Error(`${options.operation} answered ${answered.status}: ${answered.body}`))
+    return answered.body
+  })
+
+const MintedLink = Schema.Struct({ link: Schema.String })
+const CreatedThread = Schema.Struct({ id: Schema.String })
+/** One refusal as the transport answers it: the operation it named and the recovery path it offers. */
+const Refused = Schema.fromJsonString(Schema.Struct({ reason: Schema.String, hint: Schema.String }))
+
+const connected = (page: Page) => Effect.promise(() => page.locator('#connection[data-status="connected"]').waitFor({ state: 'attached', timeout: 0 }))
+
+const screenshots = globalThis.process?.env.MAOCODE_SCREENSHOTS === '1'
+
+const shoot = (page: Page, name: string) =>
+  Effect.gen(function* () {
+    if (!screenshots) return
+    const path = yield* Path.Path
+    const fs = yield* FileSystem.FileSystem
+    const directory = path.resolve(import.meta.dirname, '..', 'artifacts')
+    yield* fs.makeDirectory(directory, { recursive: true })
+    yield* Effect.promise(() =>
+      page.screenshot({ path: path.join(directory, name), fullPage: true, animations: 'disabled', style: '#foldkit-devtools { display: none }' }),
+    )
+  })
+
+/** Opens the thread the Invite panel acts on from the palette, as a person finds it. */
+const openInvitePanel = (page: Page) =>
+  Effect.promise(async () => {
+    await page.keyboard.press(`${modKey}+k`)
+    await page.locator('#palette-input').waitFor({ timeout: 0 })
+    await page.fill('#palette-input', 'Invite people')
+    const row = page.locator('#palette-list [role="option"]', { hasText: 'Invite people to this thread' }).first()
+    await row.waitFor({ timeout: 0 })
+    await row.click()
+    await page.locator('[data-invites-panel] [data-invite="open"]').waitFor({ timeout: 0 })
+  })
+
+const waitFor = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).first().waitFor({ state: 'attached', timeout: 30_000 }))
+
+/** The sheet's answer to Create: the link, or the refusal text that says why there is none. */
+const createdLink = (page: Page) =>
+  Effect.promise(async () => {
+    await page.locator('[data-invite-sheet] [data-invite="link"], [data-invite-sheet] [role="alert"]').first().waitFor({ state: 'attached', timeout: 30_000 })
+    const link = page.locator('[data-invite="link"]')
+    if ((await link.count()) > 0) return link.inputValue()
+    const panel = await page.locator('[data-invites-panel]').innerHTML()
+    const alerts = await page.locator('[role="alert"]').allInnerTexts()
+    throw new Error(`the invitation was refused: ${panel} alerts=${JSON.stringify(alerts)}`)
+  })
+
+/**
+ * A predicate in the page, as a function: the served page ships a strict CSP (`script-src 'self' data:`), so a string
+ * predicate — which Playwright evaluates with `eval` — is refused there, while `Runtime.callFunctionOn` is not. The
+ * label names the condition, because Playwright's own timeout says only which helper timed out.
+ */
+const waitForText = (page: Page, label: string, predicate: (argument: string) => boolean, argument: string, drew?: () => Promise<string>) =>
+  Effect.promise(() =>
+    page.waitForFunction(predicate, argument, { timeout: 30_000 }).then(
+      () => undefined,
+      async (cause: unknown) => {
+        const why = cause instanceof Error ? String(cause.message.split('\n')[0]) : String(cause)
+        // What the region holds instead, read after the deadline: a missing label then says what the page drew.
+        const instead =
+          drew === undefined
+            ? ''
+            : await drew().then(
+                text => ` — ${text}`,
+                () => ' — the region is unreadable',
+              )
+        throw new Error(`waiting for ${label}: ${why}${instead}`)
+      },
+    ),
+  )
+
+/** The thread panel is open: its composer is on screen, signed in, on the thread the shell focused. */
+const waitForComposer = (page: Page) => waitFor(page, '#message-draft')
+
+/** The composer's field, as the shared document left it. */
+const waitForField = (page: Page, value: string) =>
+  waitForText(
+    page,
+    `#message-draft holding ${JSON.stringify(value)}`,
+    (expected: string) => {
+      const field = document.querySelector<HTMLTextAreaElement>('#message-draft')
+      return field !== null && field.value === expected
+    },
+    value,
+  )
+
+/** The composer bound to the thread's shared draft (`data-shared="on"`). */
+const waitForShared = (page: Page) =>
+  Effect.promise(() =>
+    page
+      .waitForFunction(() => document.querySelector<HTMLTextAreaElement>('#message-draft')?.dataset['shared'] === 'on', undefined, { timeout: 30_000 })
+      .then(
+        () => undefined,
+        (cause: unknown) => {
+          throw new Error(`waiting for the composer bound to the shared draft: ${cause instanceof Error ? cause.message.split('\n')[0] : String(cause)}`)
+        },
+      ),
+  )
+
+/** The chip's own label names the other person: `2 watching` carries every watcher's name. */
+const waitForChipName = (page: Page, name: string) =>
+  waitForText(
+    page,
+    `the presence chip naming ${name}`,
+    (expected: string) => (document.querySelector('[data-presence="watching"] button')?.getAttribute('title') ?? '').includes(expected),
+    name,
+  )
+
+/** A line in the owner's timeline, as the transcript draws it. */
+const waitForTimeline = (page: Page, text: string) =>
+  waitForText(
+    page,
+    `the timeline containing ${JSON.stringify(text)}`,
+    (expected: string) => (document.querySelector('#messages')?.textContent ?? '').includes(expected),
+    text,
+    () =>
+      page
+        .locator('#messages')
+        .innerText()
+        .then(drawn => `the transcript drew: ${drawn.replaceAll('\n', ' | ').slice(0, 1_500)}`),
+  )
+
+const sessionTokenOf = (page: Page) =>
+  Effect.promise(() =>
+    page.evaluate(() => {
+      const raw = globalThis.localStorage.getItem('maocode.session') ?? ''
+      const decoded: unknown = JSON.parse(raw)
+      if (typeof decoded !== 'object' || decoded === null || !('token' in decoded) || typeof decoded.token !== 'string')
+        throw new Error(`no session token in localStorage: ${raw}`)
+      return decoded.token
+    }),
+  )
+
+describe('web: two browsers, one invitation', () => {
+  it.layer(platform, { excludeTestServices: true })(it => {
+    it.effect(
+      'the owner invites Bea, both share the thread and its composer, the guest is capped, and a revoke ends its access',
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-invite-collab-' })
+          const serveHome = path.join(scratch, 'serve-home')
+          const outside = path.join(scratch, 'outside')
+          const scriptFile = path.join(scratch, 'turns.json')
+          for (const directory of [serveHome, outside]) yield* fs.makeDirectory(directory, { recursive: true })
+          yield* fs.writeFileString(scriptFile, JSON.stringify([{ text: ['Noted.'] }]))
+          const ownerToken = `owner-${crypto.randomUUID()}`
+          const port = yield* reservePort
+          assert.isAbove(port, 0, 'the OS named a free port for the served page')
+          const publicUrl = `http://${tailnetHost}:${String(port)}`
+          yield* fs.writeFileString(
+            path.join(serveHome, 'config.json'),
+            `${JSON.stringify(
+              {
+                participant: { id: 'owner', kind: 'human' },
+                server: {
+                  host: '127.0.0.1',
+                  port,
+                  tokens: [{ token: 'secret:OWNER', participant: { id: 'owner', kind: 'human' } }],
+                  // `@admin` mints the owner's login link over the transport; the guest never needs it: its own session
+                  // carries `@guest` as its ceiling, whatever the server exposes.
+                  expose: ['@default', '@ui', '@admin'],
+                },
+                // One second, so `2 watching` and the shared composer appear inside the test's own deadline. The
+                // invitation link is built on the tailnet origin (`invites.create` refuses a loopback one), which
+                // Chromium resolves to this machine.
+                plugins: {
+                  builtin: {
+                    presence: { config: { heartbeatMillis: 1000 } },
+                    'web-app': { config: { publicUrl } },
+                  },
+                },
+              },
+              null,
+              2,
+            )}\n`,
+          )
+
+          yield* buildPage(outside)
+          const serve = yield* Effect.acquireRelease(
+            startServe({ home: serveHome, outside, env: { MAOCODE_SECRET_OWNER: ownerToken, MAOCODE_SCRIPTED_MODEL: scriptFile } }),
+            ({ child }) => child.kill().pipe(Effect.ignore),
+          )
+          const browser = yield* Effect.acquireRelease(
+            Effect.promise(() => chromium.launch({ args: [...browserArgs] })),
+            (instance: Browser) => Effect.promise(() => instance.close()),
+          )
+          const pageErrors: Array<string> = []
+          const watching = (page: Page, label: string) => {
+            page.on('pageerror', error => pageErrors.push(`${label}: ${error.message}`))
+            page.on('console', message => {
+              if (message.type() === 'error') pageErrors.push(`${label}: ${message.text()}`)
+            })
+          }
+
+          // The thread the invitation names: created as the owner, by the same operation the shell's own button calls.
+          const thread = Schema.decodeUnknownSync(Schema.fromJsonString(CreatedThread))(
+            yield* callOk({ url: serve.url, token: ownerToken, operation: 'threads.create', body: { title: 'pairing' } }),
+          )
+
+          const ownerContext: BrowserContext = yield* Effect.acquireRelease(
+            Effect.promise(() => browser.newContext({ viewport: ownerViewport, reducedMotion: 'reduce' })),
+            (instance: BrowserContext) => Effect.promise(() => instance.close()),
+          )
+          const owner = yield* Effect.acquireRelease(
+            Effect.promise(() => ownerContext.newPage()),
+            (current: Page) => Effect.promise(() => current.close()),
+          )
+          watching(owner, 'owner')
+          const ownerLink = Schema.decodeUnknownSync(Schema.fromJsonString(MintedLink))(
+            yield* callOk({ url: serve.url, token: ownerToken, operation: 'web.login', body: {} }),
+          )
+          yield* Effect.promise(() => owner.goto(ownerLink.link))
+          yield* connected(owner)
+          yield* waitFor(owner, `#threads li[data-thread]`)
+          assert.include(yield* Effect.promise(() => owner.locator('#threads li[data-thread]').innerText()), 'pairing')
+          yield* Effect.promise(() => owner.locator('#threads li[data-thread]').first().locator('button').first().click())
+          yield* waitForComposer(owner)
+
+          // The Invite panel: one member for one named person, then the link its guest opens.
+          yield* openInvitePanel(owner)
+          yield* Effect.promise(() => owner.locator('[data-invite="open"]').click())
+          yield* waitFor(owner, '[data-invite-sheet]')
+          yield* Effect.promise(() => owner.locator('[data-invite-role="member"]').click())
+          yield* Effect.promise(() => owner.locator('[data-invite-target="person"]').click())
+          yield* Effect.promise(() => owner.fill('#invite-name', 'Bea'))
+          yield* Effect.promise(() => owner.locator('[data-invite="create"]').click())
+          const inviteLink = yield* createdLink(owner)
+          assert.match(
+            inviteLink,
+            new RegExp(`^${publicUrl.replaceAll('.', '\\.')}/?\\?thread=${thread.id}#login=[A-Za-z0-9_-]{43}$`, 'u'),
+            `the link names the thread and the origin a guest's browser reaches: ${inviteLink}`,
+          )
+          yield* shoot(owner, 'invite-desktop-01-invite.png')
+          // The sheet is a modal over the whole page, so a person closes it once the link is copied.
+          yield* Effect.promise(() => owner.locator('[data-invite="close"]').click())
+
+          // A second context holds nothing of the owner's: its own storage, its own credential.
+          const guestContext: BrowserContext = yield* Effect.acquireRelease(
+            Effect.promise(() => browser.newContext({ viewport: guestViewport, reducedMotion: 'reduce', hasTouch: true, isMobile: true })),
+            (instance: BrowserContext) => Effect.promise(() => instance.close()),
+          )
+          const guest = yield* Effect.acquireRelease(
+            Effect.promise(() => guestContext.newPage()),
+            (current: Page) => Effect.promise(() => current.close()),
+          )
+          watching(guest, 'guest')
+          yield* Effect.promise(() => guest.goto(inviteLink))
+          yield* connected(guest)
+          // The fragment is a one-use credential: it never stays in the address bar.
+          assert.notInclude(yield* Effect.sync(() => guest.url()), '#login=', 'the guest link’s code leaves the address bar')
+          assert.strictEqual(yield* Effect.promise(() => guest.locator('#login').count()), 0, 'the guest link signs in without a code field')
+          // The link names the thread, so the guest lands in it, and the guest's whole thread list is that one row.
+          yield* waitForComposer(guest)
+          yield* Effect.promise(() => guest.locator('[data-wb-switch]', { hasText: /^Threads$/u }).click())
+          yield* waitFor(guest, '#threads li[data-thread]')
+          const guestRows = yield* Effect.promise(() => guest.locator('#threads li[data-thread]').count())
+          assert.strictEqual(guestRows, 1, 'the guest’s thread list has exactly the invited thread')
+          assert.include(yield* Effect.promise(() => guest.locator('#threads li[data-thread]').innerText()), 'pairing')
+          yield* shoot(guest, 'invite-phone-01-invite.png')
+          yield* Effect.promise(() => guest.locator('#threads li[data-thread]').first().locator('button').first().click())
+          yield* waitForComposer(guest)
+
+          // Back to the thread on the owner's page: opening the Invite panel made it a tab of the same group, and the
+          // header's chip heartbeats only on the thread a person is looking at.
+          yield* Effect.promise(() => owner.locator('#threads li[data-thread]').first().locator('button').first().click())
+          // Presence names the guest on the owner's chip, and both composers bind to the thread's one shared draft.
+          yield* waitFor(owner, '[data-presence="watching"]')
+          yield* waitForChipName(owner, 'Bea')
+          yield* Effect.promise(() => owner.locator('[data-presence="watching"] button').click())
+          yield* waitFor(owner, 'ul[aria-label="Watching this thread"]')
+          assert.include(yield* Effect.promise(() => owner.locator('ul[aria-label="Watching this thread"]').innerText()), 'Bea')
+          yield* Effect.promise(() => owner.keyboard.press('Escape'))
+          yield* Effect.all([waitForShared(owner), waitForShared(guest)], { concurrency: 'unbounded' })
+          yield* shoot(owner, 'invite-desktop-02-joined.png')
+          yield* shoot(guest, 'invite-phone-02-joined.png')
+
+          // One document: the owner's text reaches the guest, then the guest's reaches the owner.
+          yield* Effect.promise(() => owner.fill('#message-draft', 'hello '))
+          yield* waitForField(guest, 'hello ')
+          yield* Effect.promise(() => guest.press('#message-draft', 'End'))
+          yield* Effect.promise(() => guest.keyboard.type('world', { delay: 20 }))
+          yield* Effect.all([waitForField(owner, 'hello world'), waitForField(guest, 'hello world')], {
+            concurrency: 'unbounded',
+          })
+          // Each page draws the other's caret under its name, beside its own.
+          yield* waitFor(owner, '[data-cursor-participant^="guest:"]')
+          yield* waitFor(guest, '[data-cursor-participant="owner"]')
+          yield* shoot(owner, 'invite-desktop-03-typing.png')
+          yield* shoot(guest, 'invite-phone-03-typing.png')
+
+          // Whoever presses Send sends as themselves: the guest's message is Bea's in the owner's timeline, and the
+          // cleared field reaches the owner too.
+          yield* Effect.promise(() => guest.press('#message-draft', 'Enter'))
+          yield* Effect.all([waitForField(owner, ''), waitForField(guest, '')], { concurrency: 'unbounded' })
+          yield* waitFor(owner, '#messages')
+          yield* waitForTimeline(owner, 'hello world')
+          yield* waitForTimeline(owner, 'Bea')
+
+          // The guest's own ceiling: the credential its page holds reaches its thread, never the installation.
+          const guestToken = yield* sessionTokenOf(guest)
+          for (const operation of ['threads.create', 'config.get', 'drafts.list']) {
+            const denied = yield* call({ url: serve.url, token: guestToken, operation, body: operation === 'threads.create' ? { title: 'x' } : {} })
+            assert.strictEqual(denied.status, 403, `the guest’s ${operation} is refused (HTTP ${denied.status}: ${denied.body})`)
+            const refused = Schema.decodeUnknownSync(Refused)(denied.body)
+            assert.include(refused.reason, 'not exposed', 'a guest sees the unexposed refusal, never a probe of what exists')
+            assert.isTrue(refused.hint.length > 0, `the ${operation} refusal names a recovery path`)
+          }
+          // The same calls as the owner, so the refusal above is the ceiling and not an unexposed operation.
+          for (const operation of ['config.get', 'drafts.list']) {
+            const allowed = yield* call({ url: serve.url, token: ownerToken, operation, body: {} })
+            assert.strictEqual(allowed.status, 200, `the owner’s ${operation} succeeds (HTTP ${allowed.status}: ${allowed.body})`)
+          }
+
+          // Revoke: the grant goes first on the server, and the guest's page says so and offers the sign-in screen.
+          yield* openInvitePanel(owner)
+          yield* Effect.promise(() => owner.locator('[data-invite="revoke"]').click())
+          yield* waitFor(owner, '[data-confirm-revoke]')
+          yield* Effect.promise(() => owner.locator('[data-confirm-revoke] [data-action="confirm"]').click())
+          yield* waitFor(owner, '[data-invite-state="revoked"]')
+          yield* shoot(owner, 'invite-desktop-04-revoked.png')
+          yield* waitFor(guest, '#login')
+          yield* shoot(guest, 'invite-phone-04-revoked.png')
+          const guestAfter = yield* call({ url: serve.url, token: guestToken, operation: 'threads.get', body: { thread: thread.id } })
+          assert.strictEqual(guestAfter.status, 401, `the revoked guest token reaches nothing (HTTP ${guestAfter.status}: ${guestAfter.body})`)
+          assert.strictEqual(Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ _tag: Schema.String })))(guestAfter.body)._tag, 'Unauthenticated')
+
+          // The phone shows one view at a time without scrolling sideways.
+          const overflow = yield* Effect.promise(() =>
+            guest.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth })),
+          )
+          assert.strictEqual(overflow.scroll, overflow.client, 'the guest page does not scroll sideways at 390 px')
+
+          assert.deepStrictEqual(pageErrors, [], 'no page errors on either page')
+        }).pipe(Effect.scoped),
+      // Justified: a whole web build, a real `mao serve`, two Chromium contexts and the presence heartbeat before the
+      // share binds; the work is cross-process and the machine may be loaded.
+      240_000,
+    )
+  })
+})
