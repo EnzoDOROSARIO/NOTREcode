@@ -1,8 +1,9 @@
-import type { KernelShape, WireError } from '@maocode/kernel'
+import type { KernelShape } from '@maocode/kernel'
 import { Cause, Effect, Exit, Option, Ref } from 'effect'
 import type { CliFailure } from '../errors.ts'
 import type { CliEnvironment, CliRequirements, CliRuntimeOptions } from '../runtime.ts'
 import type { ExposedOperation } from './manifest.ts'
+import { watchedKernel } from './watched-kernel.ts'
 
 /**
  * The built-in entries a one-shot call boots, or `None` for every enabled one: what the current manifest recorded for a
@@ -11,9 +12,6 @@ import type { ExposedOperation } from './manifest.ts'
  */
 export const narrowedBuiltins = (options: { readonly exposed: ExposedOperation; readonly bundled: boolean }) =>
   options.exposed.kind === 'query' && options.bundled ? Option.fromNullishOr(options.exposed.builtins) : Option.none()
-
-/** The call reached an operation whose entry, or whose keyed implementation's entry, the narrowed boot left out. */
-const reachedLeftOut = (error: WireError) => error._tag === 'ResolutionError' && (error.kind === 'UnknownOperation' || error.kind === 'MissingImpl')
 
 /**
  * Runs `use` on a runtime that boots only `only` (and what it requires). When the call reaches an entry left out, or
@@ -29,13 +27,11 @@ export const withNarrowedRuntime = <A>(options: {
     const { withCliRuntime } = yield* Effect.promise(() => import('../runtime.ts'))
     const entered = yield* Ref.make(false)
     const missed = yield* Ref.make(false)
-    const watched = (kernel: KernelShape): KernelShape => ({
-      ...kernel,
-      invokeEncoded: (operationId, input, invokeOptions) =>
-        kernel.invokeEncoded(operationId, input, invokeOptions).pipe(Effect.tapError(error => (reachedLeftOut(error) ? Ref.set(missed, true) : Effect.void))),
-    })
     const narrowed = yield* Effect.exit(
-      withCliRuntime(({ kernel }) => Effect.andThen(Ref.set(entered, true), options.use(watched(kernel))), { ...options.runtime, onlyBuiltins: options.only }),
+      withCliRuntime(({ kernel }) => Effect.andThen(Ref.set(entered, true), options.use(watchedKernel(kernel, missed))), {
+        ...options.runtime,
+        onlyBuiltins: options.only,
+      }),
     )
     if (Exit.isSuccess(narrowed)) return narrowed.value
     const rerun = !Cause.hasInterruptsOnly(narrowed.cause) && ((yield* Ref.get(missed)) || !(yield* Ref.get(entered)))

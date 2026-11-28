@@ -111,6 +111,16 @@ describe('narrowed query boot from the bundle', () => {
             [...accounts.chunks].some(name => name.startsWith('context-env-')),
             'accounts list loaded the CLI shell tools plugin',
           )
+
+          // A hand-written query derives its boot set from the operations its command-table row names: the same sources,
+          // booting every built-in, answer it identically, and the trace counts the plugins each boot set up.
+          const traced = { ...env, MAOCODE_BOOT_TRACE: '1' }
+          const derived = yield* mao(['config', 'get', '--json'], { MAOCODE_BOOT_TRACE: '1' })
+          const full = yield* node([path.join(project, 'apps/cli/src/main.ts'), 'config', 'get', '--json'], { cwd: work, env: traced })
+          assert.strictEqual(full.exitCode, 0, full.stderr)
+          assert.strictEqual(derived.stdout, full.stdout, 'a derived boot answers like the full one')
+          const setups = (stderr: string) => stderr.split('\n').filter(line => line.includes('plugin setup')).length
+          assert.isBelow(setups(derived.stderr), setups(full.stderr) / 5, 'config get booted only the entries it derived')
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
     // Bundles every plugin with rolldown, then exercises real CLI processes.

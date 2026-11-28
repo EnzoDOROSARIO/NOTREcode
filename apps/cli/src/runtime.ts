@@ -16,10 +16,12 @@ import {
   type RuntimeServices,
   type RuntimeShape,
 } from '@maocode/runtime'
-import { Context, Config, Effect, FileSystem, Option, type Stdio, type Layer, type Terminal } from 'effect'
+import { Cause, Config, Context, Effect, Exit, FileSystem, Option, Ref, Stdio, type Layer, type Terminal } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import type { SqlClient } from 'effect/sql'
 import { cliErrors } from './errors.ts'
+import { commandBuiltins, invokedCommand } from './exposed/command-boot.ts'
+import { watchedKernel } from './exposed/watched-kernel.ts'
 import { Output } from './output.ts'
 import type { Capability, PlatformServices } from './profile.ts'
 import { projectPath } from './project.ts'
@@ -143,6 +145,45 @@ const boot = <A, E>(
   })
 
 /**
+ * The built-in entries a hand-written command boots: the operations its command-table row names, each with the boot set
+ * the shipped snapshot records for it. `None` boots every enabled entry, and it is the answer whenever the derivation is
+ * unsure (`./exposed/command-boot.ts`). Read from this process's argv, so a REPL or a bare `mao` narrows nothing.
+ */
+const commandOnlyBuiltins: Effect.Effect<Option.Option<ReadonlyArray<string>>, never, Stdio.Stdio> = Effect.gen(function* () {
+  const args = yield* (yield* Stdio.Stdio).args
+  return yield* commandBuiltins({ command: invokedCommand(args), bundled: globalThis.MAO_BUILD_ID !== undefined })
+})
+
+/**
+ * Runs `use` on the narrowed layer. When the call reaches an entry that boot left out, or the narrowed generation does
+ * not boot at all, the same command runs once more on the full layer: only a query narrows, so the rerun repeats no
+ * effect. A failure the call met on its own (a missing thread, a refused guard) stays a failure.
+ */
+const bootNarrowed = <A, E>(options: {
+  readonly only: ReadonlyArray<string>
+  readonly narrowed: Effect.Effect<ProfileLayer, never, CliRequirements>
+  readonly full: Effect.Effect<ProfileLayer, never, CliRequirements>
+  readonly project: string
+  readonly use: (services: CliServices) => Effect.Effect<A, E, CliEnvironment>
+}): Effect.Effect<A, import('./errors.ts').CliFailure | E, CliRequirements> =>
+  Effect.gen(function* () {
+    const entered = yield* Ref.make(false)
+    const missed = yield* Ref.make(false)
+    const narrowed = yield* Effect.exit(
+      Effect.flatMap(options.narrowed, layer =>
+        boot(layer, options.project, services =>
+          Effect.andThen(Ref.set(entered, true), options.use({ ...services, kernel: watchedKernel(services.kernel, missed) })),
+        ),
+      ),
+    )
+    if (Exit.isSuccess(narrowed)) return narrowed.value
+    const rerun = !Cause.hasInterruptsOnly(narrowed.cause) && ((yield* Ref.get(missed)) || !(yield* Ref.get(entered)))
+    if (!rerun) return yield* Effect.failCause(narrowed.cause)
+    yield* Effect.logDebug('the narrowed boot did not serve this command; running it on every built-in', narrowed.cause)
+    return yield* Effect.flatMap(options.full, layer => boot(layer, options.project, options.use))
+  }).pipe(Effect.withSpan('cli command narrowed', { attributes: { builtins: options.only.length } }))
+
+/**
  * The core profile: the runtime's built-in plugins only (threads, runs, usage, decisions, runtime.info) plus what the
  * command adds. Commands that need no capability use it, so they never import a model provider, the tools or the agent
  * loop. Chosen as a layer type rather than inferred: `local` returns a structural layer whose exact output is long.
@@ -156,13 +197,20 @@ export const withCoreRuntime = <A, E>(
     if (shared !== undefined) return shared.value
     const project = yield* projectPath.pipe(Effect.mapError(cliErrors.renderError))
     const only = yield* ProfileBuiltins
-    const layer: ProfileLayer = local({
+    const pluginLoad = options.pluginLoad ?? 'off'
+    const coreOptions = {
       project,
       builtins: [...builtinPlugins, pluginManagerBuiltin, ...capabilityPlaceholders].filter(entry => only === undefined || only.includes(entry.id)),
-      pluginLoad: options.pluginLoad ?? 'off',
+      pluginLoad,
       ...(options.plugins === undefined ? {} : { plugins: options.plugins }),
-    })
-    return yield* boot(layer, project, use)
+    }
+    // A narrowed boot recovers no run: recovery is a write, and a narrowed boot is a query's.
+    const layerOf = (narrowed: ReadonlyArray<string> | undefined): Effect.Effect<ProfileLayer> =>
+      Effect.succeed(narrowed === undefined ? local(coreOptions) : local({ ...coreOptions, onlyBuiltins: narrowed, recoverRuns: false }))
+    // Only a one-shot boot that loads no plugin file may narrow: a plugin file can extend any operation.
+    const derived = pluginLoad === 'off' ? yield* commandOnlyBuiltins : Option.none()
+    if (Option.isNone(derived)) return yield* boot(yield* layerOf(undefined), project, use)
+    return yield* bootNarrowed({ only: derived.value, narrowed: layerOf(derived.value), full: layerOf(undefined), project, use })
   })
 
 export interface CliRuntimeOptions {
@@ -237,22 +285,31 @@ export const withCliRuntime = <A, E>(
     const scripted = enabled.has('models') ? yield* loadScriptedTurns : undefined
     const only = yield* ProfileBuiltins
     const pinned: Pick<CliRuntimeOptions, 'builtins'> = only === undefined ? {} : { builtins: only }
-    const narrowed: Pick<CliRuntimeOptions, 'onlyBuiltins'> =
-      options.onlyBuiltins === undefined || pluginLoad !== 'off' ? {} : { onlyBuiltins: options.onlyBuiltins }
-    const scopedRead = pluginLoad === 'off' && (options.onlyBuiltins !== undefined || (options.readOnly === true && options.capabilities !== undefined))
-    const layer: ProfileLayer = yield* cliRuntimeLayer({
+    // A read that limits capabilities must not recover a run pinned to a full generation: recovery is a write.
+    const scopedRead = options.readOnly === true && options.capabilities !== undefined
+    const baseOptions = {
       project,
       recoverRuns: !scopedRead,
       scriptedTurns: scripted?.turns,
       scriptedModel: scripted?.model,
       ...pinned,
-      ...narrowed,
       ...(capabilityList === undefined ? {} : { capabilities: capabilityList }),
       pluginLoad,
       ...(options.plugins === undefined ? {} : { plugins: options.plugins }),
       ...(options.mode === undefined ? {} : { mode: options.mode }),
       autoWorkspace: options.autoWorkspace ?? false,
       ...(options.server === undefined ? {} : { server: options.server }),
-    })
-    return yield* boot(layer, project, use)
+    }
+    const layerOf = (narrowed: ReadonlyArray<string> | undefined): Effect.Effect<ProfileLayer, never, CliRequirements> =>
+      cliRuntimeLayer(
+        narrowed !== undefined
+          ? { ...baseOptions, onlyBuiltins: narrowed, recoverRuns: false }
+          : options.onlyBuiltins === undefined
+            ? baseOptions
+            : { ...baseOptions, onlyBuiltins: options.onlyBuiltins, recoverRuns: false },
+      )
+    // A generated query passes its own boot set; a hand-written one derives it from its command-table row.
+    const derived = pluginLoad === 'off' && options.onlyBuiltins === undefined ? yield* commandOnlyBuiltins : Option.none()
+    if (Option.isNone(derived)) return yield* boot(yield* layerOf(undefined), project, use)
+    return yield* bootNarrowed({ only: derived.value, narrowed: layerOf(derived.value), full: layerOf(undefined), project, use })
   })

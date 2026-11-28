@@ -14,7 +14,10 @@ import type { ExposedOperation } from '../../apps/cli/src/exposed/manifest.ts'
 
 const target = 'apps/cli/src/exposed/builtin-operations.gen.ts'
 
-/** The fields help reads: the command spelling, the summary, the flags' schemas. A rendering is the call's, not help's. */
+/**
+ * The fields help reads (the command spelling, the summary, the flags' schemas) plus the boot set the narrowed one-shot
+ * reads: a rendering is the call's, not help's, so the rest stays out of the shipped snapshot.
+ */
 type Projection = { -readonly [K in keyof ExposedOperation]: ExposedOperation[K] }
 
 const projectedOf = (operation: ExposedOperation): Projection => {
@@ -29,6 +32,9 @@ const projectedOf = (operation: ExposedOperation): Projection => {
   if (operation.title !== undefined) projected.title = operation.title
   if (operation.cli !== undefined) projected.cli = operation.cli
   if (operation.origin !== undefined) projected.origin = operation.origin
+  // Kept for the one-shot boot: a hand-written command derives the built-ins its operations need from this list
+  // (`apps/cli/src/exposed/command-boot.ts`), so that derivation costs no boot and no manifest read.
+  if (operation.builtins !== undefined) projected.builtins = operation.builtins
   return projected
 }
 
