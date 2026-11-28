@@ -881,6 +881,7 @@
 | `mao reviews changes` (generated) | What a run changed in its thread: the JJ workspace diff against its base when the thread has one (workspaces.diff), else the files its tool calls wrote. | `reviews.changes` | the operation's encoded output (`mao ops describe reviews.changes` has its schema) |
 | `mao reviews mode` (generated) | The review mode a run that just stopped gets: the thread setting, then trigger, delegation, agent, project and default rules, then any plugin finalize. | `reviews.mode` | the operation's encoded output (`mao ops describe reviews.mode` has its schema) |
 | `mao reviews submit` (generated) | Reviewer agents only: your verdict on the review you were given. | `reviews.submit` | the operation's encoded output (`mao ops describe reviews.submit` has its schema) |
+| `mao reviews thread-comment` (generated) | Comments on `file:line` of a thread's change set, with or without a review open (`side: "old"` for a deleted line). | `reviews.threadComment` | the operation's encoded output (`mao ops describe reviews.threadComment` has its schema) |
 
 ## runs
 
@@ -1065,6 +1066,7 @@
 | `mao threads access` (generated) | Who may do what on a thread: shared or private, its explicit grants, and the caller's own rights. | `threads.access` | the operation's encoded output (`mao ops describe threads.access` has its schema) |
 | `mao threads archive` (generated) | Archive a thread: hidden from lists, read-only, nothing deleted. | `threads.archive` | the operation's encoded output (`mao ops describe threads.archive` has its schema) |
 | `mao threads brief` (generated) | Preview the brief `threads.handoff` with mode summarize would post: the original request, files touched, tool activity, the most recent messages within the byte budget and how to read the rest. | `handoff.brief` | the operation's encoded output (`mao ops describe handoff.brief` has its schema) |
+| `mao threads changes` (generated) | A thread's whole change set against the base its workspace branched from: every file with its hunks, added and removed lines, renames and binary markers, the totals, and the line comments on it. | `reviews.threadDiff` | the operation's encoded output (`mao ops describe reviews.threadDiff` has its schema) |
 | `mao threads diff` (generated) | Compare two branches: the messages each thread has after their common prefix (the fork point). | `threads.diff` | the operation's encoded output (`mao ops describe threads.diff` has its schema) |
 | `mao threads digest` | A compact Markdown digest: participants, one line per turn, tool and file counts, final state, attention (no model call). | `threads.get` `messages.list` `runs.list` | ThreadDigest {thread, participants[], turns[], tools[], files[], state{messages, lastSeq, lastAt, lastAuthor, run, unansweredCalls}, attention[], truncated} |
 | `mao threads export` (generated) | Export one thread with all its messages as a versioned JSON document that `threads.import` accepts. | `threads.export` | the operation's encoded output (`mao ops describe threads.export` has its schema) |

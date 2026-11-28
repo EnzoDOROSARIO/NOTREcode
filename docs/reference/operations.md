@@ -6480,6 +6480,35 @@ Reviewer agents only: your verdict on the review you were given. Every comment c
 
 Schemas: [input](schemas/reviews.submit.input.json) · [output](schemas/reviews.submit.output.json)
 
+### `reviews.threadComment`
+
+mutation · exposed · `mao reviews thread-comment` · render: Text
+
+Comments on `file:line` of a thread's change set, with or without a review open (`side: "old"` for a deleted line). It reaches the agent with the next message you send to the thread. Runs only when the user asked; agents and automations are refused.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `threadId` | `--thread-id` | string | yes | The thread whose change set is commented on. |
+| `file` | `--file` | string | yes |  |
+| `line` | `--line` | integer | yes | (≥ 1) |
+| `side` | `--side` | new \| old |  |  |
+| `body` | `--body` | string | yes |  |
+
+Schemas: [input](schemas/reviews.threadComment.input.json) · [output](schemas/reviews.threadComment.output.json)
+
+### `reviews.threadDiff`
+
+query · exposed · `mao threads changes` · render: Text
+
+A thread's whole change set against the base its workspace branched from: every file with its hunks, added and removed lines, renames and binary markers, the totals, and the line comments on it. Read-only. A patch over `maxBytes` (default 60000) is cut at a file boundary and `truncated` is true.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `threadId` | `--thread-id` | string | yes | The thread whose workspace is reviewed. |
+| `maxBytes` | `--max-bytes` | integer |  | (1000–5000000) |
+
+Schemas: [input](schemas/reviews.threadDiff.input.json) · [output](schemas/reviews.threadDiff.output.json)
+
 ## revocations
 
 ### `revocations.accept`

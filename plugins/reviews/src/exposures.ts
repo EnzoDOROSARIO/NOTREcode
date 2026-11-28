@@ -100,9 +100,11 @@ export const reviewExposures: ReadonlyArray<Exposure> = [
     // `threads diff` already compares two threads' message branches (`threads.diff`), so the change set reads as what it
     // returns: the thread's changes, with the review group's spelling as the alias.
     cli: {
-      capabilities: [],
+      // The change set lives in the thread workspace: the one-shot command boots workspace-jj to read it.
+      capabilities: ['workspace'],
       path: ['threads', 'changes'],
-      positional: ['threadId'],
+      positional: [{ field: 'threadId', env: 'MAO_THREAD_ID' }],
+      flags: { threadId: 'thread' },
       aliases: [
         ['review', 'diff'],
         ['reviews', 'thread-diff'],
