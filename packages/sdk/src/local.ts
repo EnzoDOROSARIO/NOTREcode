@@ -1,5 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { AgentLoopSettings, agentLoopPlugin, ThreadSettings } from '@maocode/agent-loop'
+import { withConfigBuiltin } from '@maocode/config/builtin'
 import { instructionsPlugin } from '@maocode/instructions'
 import { CurrentInvocation, Kernel, type Plugin, withInvocation } from '@maocode/kernel'
 import { memoryPlugin } from '@maocode/memory'
@@ -41,6 +42,12 @@ export interface LocalOptions {
   readonly pluginLoad?: 'watch' | 'once' | 'off'
   /** Built-ins turned on unless the config says otherwise. Default: all of `localCapabilities`. */
   readonly capabilities?: ReadonlyArray<LocalCapability>
+  /**
+   * The `config` built-in as well (`config.*`, `profiles.*`): the settings registry covers every entry this connection
+   * boots, so `profiles.list` names the built-ins a profile switches and `mao`-style settings reads work in a full
+   * client (the TUI's Settings › Profile equivalent). Default false: a script pays for no settings registry.
+   */
+  readonly config?: boolean
   /** Scripted model turns: adds the `scripted/*` provider (and makes it the default model) for demos and tests. */
   readonly scripted?: ReadonlyArray<ScriptedStep>
   /** More built-in entries, after the SDK's. */
@@ -99,14 +106,17 @@ const configLayer = (options: LocalOptions) => {
 }
 
 /** The local runtime layer `connectLocal` boots: the chosen profile with the runtime's and the SDK's built-ins. */
-const localRuntimeLayer = (options: LocalOptions = {}) =>
-  runtimeLayer(options.profile ?? 'local', {
+const localRuntimeLayer = (options: LocalOptions = {}) => {
+  const entries = [...builtinPlugins, pluginManagerBuiltin, ...capabilityBuiltins(options), ...(options.builtins ?? [])]
+  return runtimeLayer(options.profile ?? 'local', {
     ...(options.project === undefined ? {} : { project: options.project }),
-    builtins: [...builtinPlugins, pluginManagerBuiltin, ...capabilityBuiltins(options), ...(options.builtins ?? [])],
+    // `config` last, as in `mao`: its registry covers every entry before it.
+    builtins: options.config === true ? withConfigBuiltin(entries) : entries,
     pluginLoad: options.pluginLoad ?? 'off',
     ...(options.plugins === undefined ? {} : { plugins: options.plugins }),
     ...(options.server === undefined ? {} : { server: options.server }),
   }).pipe(Layer.provideMerge(Layer.mergeAll(options.platform ?? NodeServices.layer, configLayer(options))))
+}
 
 /**
  * The in-process channel: a runtime booted on the first call (not before), shared by every later call and closed by

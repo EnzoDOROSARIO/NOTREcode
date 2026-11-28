@@ -8,7 +8,8 @@
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
     "./builtin": "./src/builtin.ts",
-    "./cli/config": "./src/cli/config.ts"
+    "./cli/config": "./src/cli/config.ts",
+    "./tui/profiles": "./src/tui/profiles.ts"
   },
   "dependencies": {
     "@maocode/cli-plugin": "workspace:*",
@@ -196,6 +197,18 @@
         "remote": {
           "localOnly": "opens $EDITOR on a local file"
         }
+      }
+    ],
+    "tui": [
+      {
+        "screen": "profiles",
+        "title": "Profiles",
+        "slash": "profiles",
+        "module": "./tui/profiles",
+        "operations": [
+          "profiles.list",
+          "profiles.use"
+        ]
       }
     ]
   }

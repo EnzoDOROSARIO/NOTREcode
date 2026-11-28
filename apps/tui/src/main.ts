@@ -41,7 +41,8 @@ const connectionFor = (options: TuiArguments): Connection => {
   const local: { home?: string; project?: string } = {}
   if (options.home !== undefined) local.home = options.home
   if (options.project !== undefined) local.project = options.project
-  return lazyConnection('local', () => import('@maocode/sdk').then(sdk => sdk.localConnection(local)))
+  // The `config` built-in, so Settings › Profile is a palette row and switching applies live here too.
+  return lazyConnection('local', () => import('@maocode/sdk').then(sdk => sdk.localConnection({ ...local, config: true })))
 }
 
 const run = (options: TuiArguments, env: Readonly<Record<string, string | undefined>>) =>
