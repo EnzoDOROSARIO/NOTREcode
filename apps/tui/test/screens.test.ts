@@ -1,4 +1,5 @@
 import { describe, expect, it } from '@effect/vitest'
+import type { InboxItem } from '@maocode/inbox/contracts'
 import type { ToolDescriptor } from '@maocode/mcp/contracts'
 import type { Message, MessagePart, Thread } from '@maocode/threads/contracts'
 import { type Model, TuiModel } from '../src/app/model.ts'
@@ -239,6 +240,54 @@ describe('screens', () => {
     snapshot('error', ready(80, 24, { error: 'ThreadNotFound → List threads with threads.list and pass an existing id.' })))
 
   it('the monochrome theme keeps the same layout', () => snapshot('mono', inThread(80, 24), monoTheme))
+
+  // A release notice is the card as a prompt: one key, and the confirmation it asks for printed under it.
+  it('the inbox shows a release notice with its Update key, and the confirmation once pressed', async () => {
+    const notice: InboxItem = {
+      id: 'n2',
+      participant: { id: 'owner', kind: 'human' as const, installation: null },
+      thread: null,
+      runId: null,
+      kind: 'notification' as const,
+      needsYou: false,
+      title: 'Claude Code 2.1.0 is available (you run 2.0.3)',
+      body: 'Installed 2.0.3; the npm registry says 2.1.0, and that reading is untrusted.',
+      url: null,
+      source: null,
+      status: 'unread' as const,
+      createdAt: 0,
+      updatedAt: 0,
+      notification: {
+        producer: 'ai-accounts',
+        kind: 'harness.update-available',
+        kindVersion: 1,
+        eventId: 'e2',
+        severity: 'info' as const,
+        subject: { kind: 'harness.update-available', id: 'claude', label: 'Claude Code 2.1.0' },
+        actions: [
+          {
+            id: 'update',
+            label: 'Update',
+            operation: 'harness.updateNow',
+            fields: [],
+            style: 'primary' as const,
+            confirmation: { title: 'Update this CLI?', confirm: 'Update', cancel: 'Cancel' },
+          },
+        ],
+        groupKey: 'harness.update-available',
+      },
+      seenAt: null,
+      archivedAt: null,
+      snooze: null,
+      expiresAt: Number.MAX_SAFE_INTEGER,
+      resolvedAt: null,
+      resolution: null,
+    }
+    const inboxOf = (confirming?: string) =>
+      ready(80, 24, { inboxItems: [notice], overlay: { _tag: 'Inbox', index: 0, confirming }, inbox: { unread: 1, needsYou: 0, byKind: [] } })
+    await snapshot('inbox-update', inboxOf())
+    await snapshot('inbox-update-confirm', inboxOf('update'))
+  })
 
   it('the status line and the title that open what they name, with the inbox waiting', async () => {
     const status = (width: number, height: number, change: Partial<Model>) =>

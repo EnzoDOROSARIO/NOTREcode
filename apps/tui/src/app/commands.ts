@@ -53,6 +53,12 @@ const isMissing = (error: unknown) => error instanceof ResolutionError || (error
 const failure = (error: unknown, feature: Feature | undefined): Msg =>
   feature !== undefined && isMissing(error) ? { _tag: 'Unavailable', feature } : { _tag: 'Failed', message: describe(error) }
 
+/** The `inbox.act` input: the row and event reference, plus `confirm` only when the card already printed its prompt. */
+const decideInput = (command: Extract<Command, { _tag: 'DecideInbox' }>) => {
+  const input = { id: command.id, eventId: command.eventId, action: command.action }
+  return command.confirm === true ? { ...input, confirm: true as const } : input
+}
+
 const featureOf = (command: Command): Feature | undefined => {
   switch (command._tag) {
     case 'LoadInbox':
@@ -148,8 +154,11 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
       return Effect.asVoid(connection.invoke(inboxMarkRead, { ids: [command.id] }))
     case 'DecideInbox':
       return Effect.andThen(
-        connection.invoke(inboxAct, { id: command.id, eventId: command.eventId, action: command.action }),
-        emit({ _tag: 'Notice', text: command.action === 'approve' ? 'Sign-in approved' : 'Sign-in denied' }),
+        connection.invoke(inboxAct, decideInput(command)),
+        emit({
+          _tag: 'Notice',
+          text: command.action === 'approve' ? 'Sign-in approved' : command.action === 'deny' ? 'Sign-in denied' : 'Update started',
+        }),
       )
     case 'LoadBudget':
       return Effect.flatMap(connection.invoke(budgetsStatus, command.thread === null ? {} : { thread: command.thread }), statuses =>

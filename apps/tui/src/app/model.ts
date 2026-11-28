@@ -47,7 +47,8 @@ export type Overlay =
   | { readonly _tag: 'None' }
   | { readonly _tag: 'Palette'; readonly query: Field; readonly index: number }
   | { readonly _tag: 'Picker'; readonly query: Field; readonly index: number }
-  | { readonly _tag: 'Inbox'; readonly index: number }
+  /** `confirming` names the action whose prompt the card shows: the next press of its key sends it. */
+  | { readonly _tag: 'Inbox'; readonly index: number; readonly confirming?: string | undefined }
   /** The keys: the context the user is in, the whole context, or every key (`key-help.ts`). */
   | { readonly _tag: 'Help'; readonly page: HelpPage; readonly scroll: number }
   | { readonly _tag: 'OpForm'; readonly tool: ToolDescriptor; readonly input: Field; readonly confirming: boolean; readonly error: string }
@@ -294,7 +295,7 @@ export type Command =
   | { readonly _tag: 'LoadInbox' }
   | { readonly _tag: 'LoadInboxItems' }
   | { readonly _tag: 'MarkRead'; readonly id: string }
-  | { readonly _tag: 'DecideInbox'; readonly id: string; readonly eventId: string; readonly action: 'approve' | 'deny' }
+  | { readonly _tag: 'DecideInbox'; readonly id: string; readonly eventId: string; readonly action: string; readonly confirm?: boolean }
   | { readonly _tag: 'LoadBudget'; readonly thread: string | null }
   | { readonly _tag: 'LoadContext'; readonly thread: string }
   | { readonly _tag: 'LoadGoal'; readonly thread: string }

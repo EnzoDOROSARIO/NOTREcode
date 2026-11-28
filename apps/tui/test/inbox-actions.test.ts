@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { InboxItem } from '@maocode/inbox/contracts'
+import { InboxActions, type InboxItem } from '@maocode/inbox/contracts'
 import type { Model } from '../src/app/model.ts'
 import { TuiModel } from '../src/app/model.ts'
 import { darkTheme } from '../src/app/theme.ts'
@@ -68,5 +68,77 @@ describe('the inbox card for a sign-in request', () => {
       assert.notInclude(Canvas.toPlainText(view(model, darkTheme).screen), 'a Approve')
       assert.deepStrictEqual(pressChar(model, 'a').commands, [])
     }
+  })
+})
+
+const updateNotice = (change: Partial<InboxItem> = {}): InboxItem =>
+  accessRequest({
+    id: 'n2',
+    needsYou: false,
+    title: 'Claude Code 2.1.0 is available (you run 2.0.3)',
+    body: 'Update all from Settings › Harnesses.',
+    notification: {
+      producer: 'ai-accounts',
+      kind: 'harness.update-available',
+      kindVersion: 1,
+      eventId: 'e2',
+      severity: 'info',
+      subject: { kind: 'harness.update-available', id: 'claude', label: 'Claude Code 2.1.0' },
+      actions: [
+        {
+          id: 'update',
+          label: 'Update',
+          operation: 'harness.updateNow',
+          fields: [],
+          style: 'primary',
+          confirmation: { title: 'Update this CLI?', confirm: 'Update', cancel: 'Cancel' },
+        },
+      ],
+      groupKey: 'harness.update-available',
+    },
+    ...change,
+  })
+
+describe('a release notice', () => {
+  it('asks once and sends the confirmed action only on the second press', () => {
+    const model = inbox(updateNotice())
+    const card = Canvas.toPlainText(view(model, darkTheme).screen)
+    assert.include(card, 'u Update')
+
+    const asked = pressChar(model, 'u')
+    assert.deepStrictEqual(asked.commands, [])
+    const asking = Canvas.toPlainText(view(asked.model, darkTheme).screen)
+    assert.include(asking, 'Update this CLI?')
+    assert.include(asking, 'u Update')
+
+    assert.deepStrictEqual(pressChar(asked.model, 'u').commands, [{ _tag: 'DecideInbox', id: 'n2', eventId: 'e2', action: 'update', confirm: true }])
+  })
+
+  it('keeps the plain actions of another kind in one press', () => {
+    const model = inbox(accessRequest())
+    assert.deepStrictEqual(pressChar(model, 'u').commands, [])
+    assert.notInclude(Canvas.toPlainText(view(model, darkTheme).screen), 'u Update')
+  })
+
+  it('drops the action once the notice is resolved or expired', () => {
+    for (const item of [updateNotice({ resolvedAt: 1, resolution: 'resolved' }), updateNotice({ expiresAt: 1 })]) {
+      const model = inbox(item)
+      assert.notInclude(Canvas.toPlainText(view(model, darkTheme).screen), 'u Update')
+      assert.deepStrictEqual(pressChar(model, 'u').commands, [])
+    }
+  })
+})
+
+describe('the confirmed-action contract', () => {
+  it('lists only the actions that carry a confirmation, and sends them with confirm', () => {
+    const item = updateNotice()
+    assert.deepStrictEqual(
+      InboxActions.confirmed(item, 0).map(action => action.id),
+      ['update'],
+    )
+    assert.deepStrictEqual(InboxActions.oneClick(item, 0), [])
+    assert.deepStrictEqual(InboxActions.callConfirmed(item, 'update', 0), { id: 'n2', eventId: 'e2', action: 'update', confirm: true })
+    assert.strictEqual(InboxActions.callConfirmed(item, 'approve', 0), undefined)
+    assert.strictEqual(InboxActions.callConfirmed(updateNotice({ resolvedAt: 1, resolution: 'resolved' }), 'update', 0), undefined)
   })
 })

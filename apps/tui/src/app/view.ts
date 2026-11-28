@@ -508,17 +508,33 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit
         action: item.id,
       }))
       const selected = model.inboxItems[overlay.index]
-      const actions = selected?.notification?.kind === 'web.access-request' ? InboxActions.oneClick(selected, Date.now()) : []
-      const keys = actions.flatMap(action => (action.id === 'approve' ? [`a ${action.label}`] : action.id === 'deny' ? [`d ${action.label}`] : []))
+      const now = Date.now()
+      // `a`/`d` are the sign-in answer; a confirmed action takes `u`, and only the first one, so the single key the card
+      // shows is the single action the key sends.
+      const confirmed = selected === undefined ? [] : InboxActions.confirmed(selected, now).slice(0, 1)
+      const keys =
+        selected === undefined
+          ? []
+          : [
+              ...InboxActions.oneClick(selected, now).flatMap(action =>
+                action.id === 'approve' ? [`a ${action.label}`] : action.id === 'deny' ? [`d ${action.label}`] : [],
+              ),
+              ...confirmed.map(action => `u ${action.label}`),
+            ]
+      const asking = confirmed.find(action => action.id === overlay.confirming)
       const inner = { x: rect.x + 2, y: rect.y + 1, width: rect.width - 4, height: rect.height - 2 }
       if (keys.length === 0) {
         drawList(screen, inner, rows, overlay.index, theme, hits)
         return { cursor: null, rect }
       }
-      drawList(screen, { ...inner, height: inner.height - 2 }, rows, overlay.index, theme, hits)
-      const code = selected?.notification?.subject.label ?? ''
-      Canvas.put(screen, inner.x, inner.y + inner.height - 2, `Match code: ${code}`, { ...theme.overlay, bold: true }, inner.x + inner.width)
-      Canvas.put(screen, inner.x, inner.y + inner.height - 1, keys.join('   '), theme.overlay, inner.x + inner.width)
+      const prompt = asking?.confirmation?.title
+      const code = selected?.notification?.kind === 'web.access-request' ? (selected.notification.subject.label ?? '') : ''
+      const footer = 1 + (code === '' ? 0 : 1) + (prompt === undefined ? 0 : 1)
+      drawList(screen, { ...inner, height: inner.height - footer }, rows, overlay.index, theme, hits)
+      const bottom = inner.y + inner.height
+      Canvas.put(screen, inner.x, bottom - 1, keys.join('   '), theme.overlay, inner.x + inner.width)
+      if (code !== '') Canvas.put(screen, inner.x, bottom - 2, `Match code: ${code}`, { ...theme.overlay, bold: true }, inner.x + inner.width)
+      if (prompt !== undefined) Canvas.put(screen, inner.x, bottom - 1 - (code === '' ? 1 : 2), prompt, { ...theme.overlay, bold: true }, inner.x + inner.width)
       return { cursor: null, rect }
     }
     case 'Help': {

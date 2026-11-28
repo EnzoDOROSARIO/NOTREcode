@@ -432,6 +432,9 @@ const updateHelp = (model: Model, overlay: Extract<Overlay, { _tag: 'Help' }>, k
 }
 
 const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>, key: KeyPress): Next => {
+  // A shown confirmation takes the escape: the card clears its prompt instead of losing the inbox around it.
+  if (key.id === 'escape' && overlay._tag === 'Inbox' && overlay.confirming !== undefined)
+    return stay({ ...model, overlay: { ...overlay, confirming: undefined } })
   // A result opened from a screen goes back to that screen, reloaded where it was; every other overlay just closes.
   if (key.id === 'escape')
     return overlay._tag === 'OpResult' && overlay.screen !== ''
@@ -464,13 +467,23 @@ const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>
     }
     case 'Inbox': {
       const delta = listKey(key)
-      if (delta !== 0) return stay({ ...model, overlay: { ...overlay, index: moveIndex(overlay.index, delta, model.inboxItems.length) } })
+      if (delta !== 0)
+        return stay({ ...model, overlay: { ...overlay, index: moveIndex(overlay.index, delta, model.inboxItems.length), confirming: undefined } })
       const item = model.inboxItems[overlay.index]
       if (item === undefined) return stay(model)
       if (item.notification?.kind === 'web.access-request' && key.id === 'char' && (key.text === 'a' || key.text === 'd')) {
         const action = key.text === 'a' ? 'approve' : 'deny'
         const call = InboxActions.call(item, action, Date.now())
-        return call === undefined ? stay(model) : run(model, { _tag: 'DecideInbox', ...call, action })
+        return call === undefined ? stay(model) : run(model, { _tag: 'DecideInbox', ...call })
+      }
+      // A confirmed action asks first: the card shows its prompt on the first press, and the same key sends it.
+      if (key.id === 'char' && key.text === 'u') {
+        const [action] = InboxActions.confirmed(item, Date.now())
+        const call = action === undefined ? undefined : InboxActions.callConfirmed(item, action.id, Date.now())
+        if (action === undefined || call === undefined) return stay(model)
+        return overlay.confirming === action.id
+          ? run(model, { _tag: 'DecideInbox', ...call })
+          : stay({ ...model, overlay: { ...overlay, confirming: action.id } })
       }
       if (key.id === 'return') {
         const opened = item.thread === null ? stay({ ...model, overlay: { _tag: 'None' } }) : openThread(model, item.thread)
