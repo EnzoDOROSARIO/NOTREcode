@@ -4,4 +4,5 @@ import type { ContributedScreen } from '@maocode/cli-plugin/tui'
 // oxfmt-ignore
 export const contributedScreens: ReadonlyArray<ContributedScreen> = [
   { screen: "budgets", title: "Budgets", slash: "budgets", operations: ["budgets.status","budgets.resume"], load: () => import('@maocode/budgets/tui/budgets').then(module => module.default) },
+  { screen: "leftovers", title: "Leftovers", slash: "leftovers", operations: ["leftovers.list","leftovers.remove"], load: () => import('@maocode/leftovers/tui/leftovers').then(module => module.default) },
 ]

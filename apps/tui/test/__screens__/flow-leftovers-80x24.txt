@@ -1,0 +1,24 @@
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/ search              ││                                                      │
+│ no threads yet       ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│ ┌─ Leftovers · owner gone · 3 ─────────────────────────────────────────────┐ │
+│ │ › ✗ web                 owned · its owner is gone · a dev server         │ │
+│ │   ● agent run r1        run · parked since then                          │ │
+│ │   ! thread workspace t1 workspace · Land its changes first.              │ │
+│ │                                                                          │ │
+│ │ [x] Remove twice  [esc] close                                            │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ new thread · enter sends ───────────────────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default      esc close · ↑↓ move · tab section · x Remove twice

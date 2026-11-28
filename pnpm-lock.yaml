@@ -3465,6 +3465,9 @@ importers:
 
   plugins/leftovers:
     dependencies:
+      '@maocode/cli-plugin':
+        specifier: workspace:*
+        version: link:../../packages/cli-plugin
       '@maocode/host':
         specifier: workspace:*
         version: link:../../packages/host

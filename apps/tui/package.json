@@ -23,6 +23,7 @@
     "@maocode/host": "workspace:*",
     "@maocode/inbox": "workspace:*",
     "@maocode/kernel": "workspace:*",
+    "@maocode/leftovers": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/models": "workspace:*",
     "@maocode/portals": "workspace:*",

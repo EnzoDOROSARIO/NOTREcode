@@ -7,11 +7,28 @@
   "exports": {
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
-    "./exposures": "./src/exposures.ts"
+    "./exposures": "./src/exposures.ts",
+    "./tui/leftovers": "./src/tui/leftovers.ts"
   },
   "dependencies": {
+    "@maocode/cli-plugin": "workspace:*",
     "@maocode/host": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "effect": "catalog:"
+  },
+  "maocode": {
+    "id": "leftovers",
+    "tui": [
+      {
+        "screen": "leftovers",
+        "title": "Leftovers",
+        "slash": "leftovers",
+        "module": "./tui/leftovers",
+        "operations": [
+          "leftovers.list",
+          "leftovers.remove"
+        ]
+      }
+    ]
   }
 }
