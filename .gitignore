@@ -8,3 +8,5 @@ dist/
 .runtime/
 # Built by `pnpm run docs:build` from the registry; never checked in (the three reference pages are).
 docs/reference/catalog.json
+# The machines `pnpm run test:remote` fans out to belong to whoever runs it, not to the repository.
+.maocode/test-workers.json

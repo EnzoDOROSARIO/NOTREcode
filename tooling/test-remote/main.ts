@@ -169,17 +169,19 @@ const program = Effect.gen(function* () {
   if (project === '--help' || project === '-h') return yield* Console.log(usage).pipe(Effect.as(0))
   if ((project !== 'system' && project !== 'acceptance') || files.some(file => file.startsWith('-')))
     return yield* new RemoteTestFailure({ message: 'choose system or acceptance and pass only file filters', hint: usage })
+  const path = yield* Path.Path
+  const fs = yield* FileSystem.FileSystem
+  const root = path.resolve('.')
   const configured = yield* Config.all({
     workers: Config.String('MAOCODE_TEST_REMOTE_WORKERS').pipe(Config.withDefault('')),
     worker: Config.String('MAOCODE_TEST_REMOTE_WORKER').pipe(Config.withDefault('')),
     ssh: Config.String('MAOCODE_TEST_REMOTE_SSH').pipe(Config.withDefault('')),
   })
-  const parsed = parseRemoteWorkers({ workers: configured.workers, worker: configured.worker, ssh: configured.ssh })
-  if (parsed._tag === 'Invalid') return yield* new RemoteTestFailure({ message: parsed.message, hint: parsed.hint })
-
-  const path = yield* Path.Path
-  const fs = yield* FileSystem.FileSystem
-  const root = path.resolve('.')
+  // The one file that carries the same list: untracked, so which machines a run reaches never lands in the repository.
+  const workersFile = path.join(root, '.maocode/test-workers.json')
+  const file = (yield* fs.exists(workersFile)) ? yield* fs.readFileString(workersFile) : undefined
+  const parsed = parseRemoteWorkers({ workers: configured.workers, worker: configured.worker, ssh: configured.ssh, file })
+  if (parsed._tag !== 'Workers') return yield* new RemoteTestFailure({ message: parsed.message, hint: parsed.hint })
   const inventory = yield* gitIgnoredInventory(root)
   const temp = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-test-remote-' })
   const bundle = path.join(temp, 'worker.mjs')

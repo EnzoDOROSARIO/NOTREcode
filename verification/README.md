@@ -38,19 +38,27 @@ failing shard's exit code. It never falls back to running tests on the Mac.
 Several machines run the same project as shards, one per worker, in parallel:
 
 ```sh
-MAOCODE_TEST_REMOTE_WORKERS='cachyos=astahmer@cachyos-x8664-alex,m1=m1-perso,pi=raspberrypi@raspberrypi' \
-  pnpm run test:remote -- system
+MAOCODE_TEST_REMOTE_WORKERS='worker-a=you@worker-a,worker-b=you@worker-b' pnpm run test:remote -- system
 ```
 
-Each worker runs `vitest run --shard=<i>/n` (with `--passWithNoTests`, so a file filter that leaves a chunk empty is not
-a failure), and the merged report names every shard, the worker that ran it, its exit status and time. A worker that
+The workers come from configuration only; the repository names no machine. `MAOCODE_TEST_REMOTE_WORKERS` carries
+`name=ssh-target` pairs, or write the same list to the untracked `.maocode/test-workers.json` (gitignored) so a repeated
+run need not retype it:
+
+```json
+{ "workers": [{ "name": "worker-a", "ssh": "you@worker-a" }] }
+```
+
+With neither configured the command refuses and prints both forms; it never falls back to a machine of its own. Each
+worker runs `vitest run --shard=<i>/n` (with `--passWithNoTests`, so a file filter that leaves a chunk empty is not a
+failure), and the merged report names every shard, the worker that ran it, its exit status and time. A worker that
 never joins is reported with its reason and the plan is made again over the workers that did, so no file is skipped; a
-worker lost mid-run has its shard re-run on another one, and the report shows both names (`moved from pi`).
+worker lost mid-run has its shard re-run on another one, and the report shows both names (`moved from worker-a`).
 
 One-time setup (safe to rerun) uses the user's existing SSH config and the tools in the worker's Nix profile:
 
 ```sh
-ssh -o BatchMode=yes astahmer@cachyos-x8664-alex '
+ssh -o BatchMode=yes you@worker-a '
   set -eu
   export PATH="$HOME/.nix-profile/bin:$HOME/.local/bin:$PATH"
   command -v node pnpm bash tar flock sha256sum
@@ -62,11 +70,11 @@ ssh -o BatchMode=yes astahmer@cachyos-x8664-alex '
 
 Use Node 24.11 or later in the 24.x line, a pnpm 12 launcher (the workspace pins its actual pnpm version), GNU userland,
 and OpenSSH with remote forwarding allowed. A Linux host already has GNU userland; a macOS worker needs GNU tar and
-`flock`, which the `nixfiles` `gnuUserland` module provides. Set `MAOCODE_TEST_REMOTE_WORKERS` to the `name=ssh-target`
-pairs a run fans out to; without it, `MAOCODE_TEST_REMOTE_SSH` names another trusted SSH alias or `user@host` and
-`MAOCODE_TEST_REMOTE_WORKER` the name a run enrolls under (default `cachyos`). Every worker needs the same Nix profile
-tools and its own SSH config entry, plus the browser and binaries the selected tests use. Only send trusted
-workspaces: tests run as the remote SSH user, not in a sandbox.
+`flock`, which the `nixfiles` `gnuUserland` module provides. For a single machine, `MAOCODE_TEST_REMOTE_SSH` names its
+SSH alias or `user@host` and `MAOCODE_TEST_REMOTE_WORKER` the name it enrolls under; both are required, because the
+repository holds no machine of its own. Every worker needs the same Nix profile tools and its own SSH config entry,
+plus the browser and binaries the selected tests use. Only send trusted workspaces: tests run as the remote SSH user,
+not in a sandbox.
 
 Each run starts a private loopback coordinator and one SSH reverse tunnel per worker, enrolls them, and drains them at
 the end.
@@ -118,7 +126,7 @@ Results are gitignored: they name a machine and a date, not a decision. The deci
 | `web-tools/fetch-public`                | network                                                                                                    | none    | WT2    | `web.fetch` reads example.com through real DNS and the address guard; `localhost` is refused                                                                                                  |
 | `fleet/loopback-two-processes`          | `pnpm`, `jj`, `git`                                                                                        | machine | F1     | Acceptance 9 and 10: two real processes over loopback share a thread and a shard (the stand-in for two machines)                                                                              |
 | `compute/docker-real`                   | `docker` daemon, `pnpm`                                                                                    | machine | CP1    | A real container worker joins through host.docker.internal, runs a command and is removed on release                                                                                          |
-| `compute/ssh-real`                      | `MAOCODE_VERIFY_SSH_TARGET` or `MULTI_HOST_SSH_TARGET`, `ssh`, `scp`                                       | machine | CP2    | A bundled worker on a real host over ssh joins, runs `fleet.run` there and is removed (the Raspberry Pi: `raspberrypi@raspberrypi.local`)                                                     |
+| `compute/ssh-real`                      | `MAOCODE_VERIFY_SSH_TARGET` or `MULTI_HOST_SSH_TARGET`, `ssh`, `scp`                                       | machine | CP2    | A bundled worker on a real host over ssh joins, runs `fleet.run` there and is removed (any arm64 LAN box: `you@worker-a`)                                                                     |
 | `compute/hetzner-real`                  | `MAOCODE_VERIFY_SPEND=1`, `MAOCODE_SECRET_HCLOUD_TOKEN`, `MAOCODE_VERIFY_PUBLIC_HOST`                      | money   | CP3    | A real cx23 server boots, enrolls, runs a command and is deleted in a finalizer; spends about €0.01                                                                                           |
 | `compute/microvm-lifecycle`             | `MAOCODE_VERIFY_FC_TARGET` (else the CP2 target), `ssh`, `scp`; KVM, Node 22+, user namespaces on the host | machine | CP6    | Gated on ≥1 GB memory, ≥3 GB disk, low load; a rootless Firecracker microVM under `~/.cache/maocode-fc-check` enrolls, runs `fleet.run`, is released; everything removed, 0 leftovers checked |
 | `compute/microvm-real`                  | `MAOCODE_VERIFY_MICROVM_HOSTS` (`name=user@host,…`), else the CP2 target and `VPS_DEPLOY_HOST`; `ssh`      | machine | CP5    | Read-only probe of your own hosts: OS, KVM, engines, and the engine/isolation `--provider microvm` would choose; installs and starts nothing                                                  |

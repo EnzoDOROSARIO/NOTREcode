@@ -1,56 +1,77 @@
 import { assert, describe, it } from '@effect/vitest'
-import { defaultWorkerId, parseRemoteWorkers, parseWorkerId } from '../worker.ts'
+import { parseRemoteWorkers, parseWorkerList, parseWorkersFile } from '../worker.ts'
 
-it('defaults to the CachyOS worker and refuses a name the fleet cannot enroll', () => {
-  assert.equal(parseWorkerId(undefined), defaultWorkerId)
-  assert.equal(parseWorkerId('   '), defaultWorkerId)
-  assert.equal(parseWorkerId(' m1-perso '), 'm1-perso')
-  assert.equal(parseWorkerId('worker_2'), 'worker_2')
-  assert.isUndefined(parseWorkerId('m1 perso'))
-  assert.isUndefined(parseWorkerId('-m1-perso'))
-})
+describe('the workers a run enrolls', () => {
+  it('refuses to invent one: nothing configured names no machine and says where to put one', () => {
+    const parsed = parseRemoteWorkers({ workers: '', worker: '', ssh: '', file: undefined })
+    assert.equal(parsed._tag, 'Unconfigured')
+    const hint = parsed._tag === 'Unconfigured' ? parsed.hint : ''
+    assert.include(hint, 'MAOCODE_TEST_REMOTE_WORKERS')
+    assert.include(hint, '.maocode/test-workers.json')
+  })
 
-describe('the workers a run fans out to', () => {
-  it('keeps the one-worker variables working, target included', () => {
-    assert.deepEqual(parseRemoteWorkers({ workers: '', worker: 'm1', ssh: 'm1-perso' }), {
+  it('keeps the one-worker pair working and refuses half of it', () => {
+    assert.deepEqual(parseRemoteWorkers({ workers: '', worker: 'worker-b', ssh: 'worker-b-lan', file: undefined }), {
       _tag: 'Workers',
-      workers: [{ workerId: 'm1', sshTarget: 'm1-perso' }],
+      workers: [{ workerId: 'worker-b', sshTarget: 'worker-b-lan' }],
     })
-    assert.deepEqual(parseRemoteWorkers({ workers: undefined, worker: undefined, ssh: undefined }), {
-      _tag: 'Workers',
-      workers: [{ workerId: defaultWorkerId, sshTarget: 'astahmer@cachyos-x8664-alex' }],
-    })
+    const noTarget = parseRemoteWorkers({ workers: '', worker: 'worker-b', ssh: '', file: undefined })
+    assert.equal(noTarget._tag, 'Invalid')
+    assert.include(noTarget._tag === 'Invalid' ? noTarget.message : '', 'MAOCODE_TEST_REMOTE_SSH is not')
+
+    const noName = parseRemoteWorkers({ workers: '', worker: '', ssh: 'you@worker-b', file: undefined })
+    assert.equal(noName._tag, 'Invalid')
+    assert.include(noName._tag === 'Invalid' ? noName.message : '', 'MAOCODE_TEST_REMOTE_WORKER is not')
   })
 
   it('reads several workers from name=ssh-target pairs, in order', () => {
-    assert.deepEqual(
-      parseRemoteWorkers({
-        workers: ' cachyos=astahmer@cachyos-x8664-alex , m1=m1-perso,pi=raspberrypi@raspberrypi ',
-        worker: 'ignored',
-        ssh: 'ignored',
-      }),
-      {
-        _tag: 'Workers',
-        workers: [
-          { workerId: 'cachyos', sshTarget: 'astahmer@cachyos-x8664-alex' },
-          { workerId: 'm1', sshTarget: 'm1-perso' },
-          { workerId: 'pi', sshTarget: 'raspberrypi@raspberrypi' },
-        ],
-      },
-    )
+    assert.deepEqual(parseRemoteWorkers({ workers: ' worker-a=you@worker-a , worker-b=worker-b ', worker: 'ignored', ssh: 'ignored', file: undefined }), {
+      _tag: 'Workers',
+      workers: [
+        { workerId: 'worker-a', sshTarget: 'you@worker-a' },
+        { workerId: 'worker-b', sshTarget: 'worker-b' },
+      ],
+    })
   })
 
   it('refuses a pair without a target, a repeated name and an unusable name', () => {
-    const noTarget = parseRemoteWorkers({ workers: 'm1', worker: '', ssh: '' })
+    const noTarget = parseWorkerList('worker-b')
     assert.equal(noTarget._tag, 'Invalid')
     assert.include(noTarget._tag === 'Invalid' ? noTarget.message : '', 'names no ssh target')
 
-    const repeated = parseRemoteWorkers({ workers: 'm1=m1-perso,m1=m1-perso', worker: '', ssh: '' })
+    const repeated = parseWorkerList('worker-b=worker-b,worker-b=worker-b')
     assert.equal(repeated._tag, 'Invalid')
-    assert.include(repeated._tag === 'Invalid' ? repeated.message : '', 'names "m1" twice')
+    assert.include(repeated._tag === 'Invalid' ? repeated.message : '', 'names "worker-b" twice')
 
-    const unusable = parseRemoteWorkers({ workers: ' m1=m1-perso,m1 perso=x', worker: '', ssh: '' })
+    const unusable = parseWorkerList(' worker-b=worker-b,worker b=x')
     assert.equal(unusable._tag, 'Invalid')
     assert.include(unusable._tag === 'Invalid' ? unusable.message : '', 'unusable worker')
+  })
+
+  it('reads the untracked file, and says so when it is not that list', () => {
+    assert.deepEqual(parseRemoteWorkers({ workers: '', worker: '', ssh: '', file: '{"workers":[{"name":"worker-a","ssh":"you@worker-a"}]}' }), {
+      _tag: 'Workers',
+      workers: [{ workerId: 'worker-a', sshTarget: 'you@worker-a' }],
+    })
+
+    const notJson = parseWorkersFile('worker-a=you@worker-a')
+    assert.equal(notJson._tag, 'Invalid')
+    assert.include(notJson._tag === 'Invalid' ? notJson.message : '', '.maocode/test-workers.json is not a list of workers')
+
+    const empty = parseWorkersFile('{"workers":[]}')
+    assert.equal(empty._tag, 'Invalid')
+    assert.include(empty._tag === 'Invalid' ? empty.message : '', 'names no worker')
+  })
+
+  it('lets the environment win over the file', () => {
+    assert.deepEqual(
+      parseRemoteWorkers({
+        workers: 'worker-c=worker-c',
+        worker: '',
+        ssh: '',
+        file: '{"workers":[{"name":"worker-a","ssh":"you@worker-a"}]}',
+      }),
+      { _tag: 'Workers', workers: [{ workerId: 'worker-c', sshTarget: 'worker-c' }] },
+    )
   })
 })
