@@ -2851,6 +2851,34 @@ Schemas: [input](schemas/handoff.list.input.json) · [output](schemas/handoff.li
 
 ## harness
 
+### `harness.update`
+
+mutation · exposed · **destructive** · `mao harness update` · render: Text
+
+Update the selected local harness CLIs through the installer that owns them, then re-read each executable to prove the version changed: an exit code alone is not success. Runs only when the user asked: it needs the planId `harness.updatePlan` printed and confirm:true, refuses a plan whose owner or target changed since, and never modifies a Nix store path or a manual install.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `planId` | `--plan-id` | string | yes | The planId `harness.updatePlan` printed for the changes the person approved. |
+| `confirm` | `--yes` | boolean | yes | Set by --yes. |
+| `providers` | `--providers` | claude \| codex \| opencode \| copilot \| vibe \| gemini \| cursor |  | Only these CLIs, as a subset of the approved plan. Default: every target the plan marked ready. Repeat the flag for each value. |
+
+Schemas: [input](schemas/harness.update.input.json) · [output](schemas/harness.update.output.json)
+
+### `harness.updatePlan`
+
+query · exposed · `mao harness plan` · render: Text
+
+Preview updating the local harness CLIs: one row per CLI with the installer that owns it, the exact argv maocode would run, the version it targets and how to undo it. Changes nothing and installs nothing; a Nix- or manually-installed CLI is described, never modified. Pass the printed planId to harness.update.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `providers` | `--providers` | claude \| codex \| opencode \| copilot \| vibe \| gemini \| cursor |  | Only these CLIs. Default: every CLI the inventory reports, missing ones included. Repeat the flag for each value. |
+| `targetVersion` | `--target-version` | string |  | The version to install, when the registry is not the answer (for example a specific prerelease). Default: the registry's latest. |
+| `refresh` | `--refresh` | boolean |  | Allow a public registry lookup so a target version exists on the first run. Default: cached metadata only. |
+
+Schemas: [input](schemas/harness.updatePlan.input.json) · [output](schemas/harness.updatePlan.output.json)
+
 ### `harness.versionTargets`
 
 query · local

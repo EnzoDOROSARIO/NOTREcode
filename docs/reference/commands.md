@@ -388,6 +388,8 @@
 
 | Command | What | Calls | `--json` |
 | ------- | ---- | ----- | -------- |
+| `mao harness plan` (generated) | Preview updating the local harness CLIs: one row per CLI with the installer that owns it, the exact argv maocode would run, the version it targets and how to undo it. | `harness.updatePlan` | the operation's encoded output (`mao ops describe harness.updatePlan` has its schema) |
+| `mao harness update` (generated) | Update the selected local harness CLIs through the installer that owns them, then re-read each executable to prove the version changed: an exit code alone is not success. | `harness.update` | the operation's encoded output (`mao ops describe harness.update` has its schema) |
 | `mao harness versions` (generated) | Inventory local harness CLI versions and path-based install ownership without reading provider profiles. | `harness.versions` | the operation's encoded output (`mao ops describe harness.versions` has its schema) |
 
 ## health

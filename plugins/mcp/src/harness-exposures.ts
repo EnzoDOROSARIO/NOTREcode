@@ -671,6 +671,41 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     },
   },
 
+  // Replacing a CLI: preview first, then the approved plan. Both are owner-only (`@admin`) and the update needs
+  // `--confirm`; a Nix- or manually-installed CLI is only ever described.
+  {
+    _tag: 'Tool',
+    operation: 'harness.updatePlan',
+    cli: { path: ['harness', 'plan'], capabilities: ['ai-accounts'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        { each: 'targets', lines: ['{provider}\t{state}\t{fromVersion|default:-} → {targetVersion|default:-}\t{installOwner}'] },
+        { each: 'targets', where: { field: 'state', equals: 'ready' }, lines: ['  {provider}: {hint}'] },
+        { each: 'targets', where: { field: 'state', equals: 'manual' }, lines: ['  {provider}: {hint}'] },
+        {
+          status:
+            'plan {planId} (expires {expiresAt|time}): `mao harness update --plan-id {planId} --yes` runs the ready rows; --json shows the exact argv, its effects, how to undo it and what a manual row needs instead.',
+        },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'harness.update',
+    destructive: true,
+    cli: { path: ['harness', 'update'], capabilities: ['ai-accounts'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        { each: 'outcomes', lines: ['{provider}\t{state}\t{fromVersion|default:-} → {targetVersion|default:-}\tverified {verifiedVersion|default:-}'] },
+        { each: 'outcomes', where: { field: 'state', equals: 'failed' }, lines: ['  {provider}: {message} {hint}'] },
+        { each: 'outcomes', where: { field: 'state', equals: 'busy' }, lines: ['  {provider}: {hint}'] },
+        { each: 'outcomes', where: { field: 'state', equals: 'manual' }, lines: ['  {provider}: {hint}'] },
+      ],
+    },
+  },
+
   // Memory, prompts, instructions.
   { _tag: 'Tool', operation: 'memory.note' },
   {

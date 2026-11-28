@@ -18,6 +18,15 @@ describe('accounts exposure', () => {
     assert.notInclude(exposureOf(['@default', '@ui', '@guest', '@admin', '@tools']), 'harness.versionTargets')
   })
 
+  it('keeps replacing a harness CLI on the installation owner, never a default client or a guest', () => {
+    const guests = new Set(guestOperations)
+    for (const operation of ['harness.updatePlan', 'harness.update']) {
+      assert.include(exposureOf(['@admin']), operation)
+      for (const exposure of ['@default', '@ui', '@tools']) assert.notInclude(exposureOf([exposure]), operation)
+      assert.isFalse(guests.has(operation), `${operation} would let a guest rewrite an executable on this machine`)
+    }
+  })
+
   it('serves the account reads to a UI client, and the writes only to the installation owner', () => {
     assert.includeMembers([...uiOperations], [...reads])
     assert.includeMembers([...adminOperations], [...writes])

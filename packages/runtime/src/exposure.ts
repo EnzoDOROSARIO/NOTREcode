@@ -272,6 +272,10 @@ export const adminOperations: ReadonlyArray<string> = [
   'accounts.adopt',
   // Local executable paths and opt-in public registry requests belong to the installation owner.
   'harness.versions',
+  // Previewing and then replacing a CLI on this machine rewrites an executable every turn runs: owner only, and the
+  // update itself still needs `confirm: true` plus the planId the person approved.
+  'harness.updatePlan',
+  'harness.update',
   // Settings › Accounts' writes: adding one creates a profile directory on this machine, and signing in prints the
   // provider's command. An interactive login stays local (`accounts.login` refuses it to a transport caller).
   'accounts.add',
