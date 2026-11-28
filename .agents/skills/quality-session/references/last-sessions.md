@@ -11,7 +11,7 @@ adds a row and moves the "next session starts at" line.
 | 2026-11-28 | remote     | macOS → Linux    | `.tmp/qa-remote-2026-11-28.md`, `qa-remote-shots/`       | the documented `mao web servers` / `mao web open` flow had no implementation; the TUI could not reuse a pairing; `threads new --server` filed the thread under the server's own project, silently     | `339e2ef0d5cb..04a71bb7ed20` |
 
 Ranges are anchors, not boundaries: the four sessions ran in parallel and merged interleaved, so a range also holds
-neighbouring surfaces' commits (125 commits landed on that one day). Read a row as "the fixes this report produced sit
+neighbouring surfaces' commits (over a hundred landed on that one day). Read a row as "the fixes this report produced sit
 in this span".
 
 Earlier sessions predate this skill and record no range: `.tmp/qa-cli-2026-11-26.md`, `.tmp/qa-web-2026-11-26.md`.
