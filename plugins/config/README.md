@@ -155,9 +155,26 @@ tools, agent-loop…): forcing those on would slow every one-shot command.
 | `profiles.import` `{ document \| share, name?, place?, apply?, confirm? }`                                                       | mutation | Preview (diff, built-ins this side lacks, whether it replaces one), then `apply` + `confirm` writes it.                                                                                                                           |
 | `profiles.remove` `{ name, place?, confirm: true }`                                                                              | mutation | Deletes a stored profile and clears the installation's choice of it.                                                                                                                                                              |
 
-All eight are exposed (`profileExposures`): agent tools, MCP tools, `mao profiles …` and palette actions. `mao setup`
+All eight are exposed (`profileExposures`): agent tools, MCP tools, `mao profiles …` and palette actions. `mao profile
+use <name>` and `mao profile list` are aliases of those two, unlisted in help so one spelling is documented. `mao setup`
 offers two steps from the `config` built-in: **Pick a profile** (`profiles.use`, choices from `profiles.list`) and
 **Make your own profile** (`profiles.create --from-current`, left for the user in an unattended setup).
+
+### Switching, in each channel
+
+| Channel | Where                                                                                                                                                                                   |
+| ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CLI     | `mao profile use <name>` (installation default, `--this-project` for this project only), `mao profile use --clear`, `mao profile list` (the active one and where every row comes from). |
+| Web     | Settings › Profile: the same list, one button per profile, applied through `profiles.use`.                                                                                              |
+| TUI     | The palette's **Open Profiles** row and `/profiles` (`src/tui/profiles.ts`): rows from `profiles.list`, `u` switches the selected one, `d` returns to the defaults.                     |
+| Service | `mao serve install --profile <name>` writes `--profile <name>` into the unit's `ExecStart` (or the launchd `ProgramArguments`), so an installed server starts on it.                    |
+
+Every switch applies **live** in the running process: `profiles.use` writes `profile.default` and applies the next
+plugin generation make-before-break, so enabled and disabled plugins, their settings and the server's routes change
+without a restart, open threads keep running, and a run in flight keeps the plan it was pinned to. Only a setting whose
+`apply` is `restart` (the database file, `dataDir`) waits, and `runtime.info.pendingRestart` names it. A generation the
+runtime refuses keeps the previous plugins serving and fails the call with the plugin's own message, which is the only
+refusal: a plugin that cannot be rebuilt is reported, never silently half-applied.
 
 ### This repository's `alex` profile
 
@@ -176,7 +193,7 @@ convert (`mao dsh policies ~/.dsh/profiles/web` previews any added later).
 
 ## Wiring
 
-`withConfigBuiltin(list, { enabledByDefault })` (`@maocode/config/builtin`) appends the `config` built-in; its registry covers every entry in `list` and itself. The CLI adds it as the `config` capability (`apps/cli/src/profile.ts`), the web dev app always (`apps/web/src/server/profile.ts`, with `config.*` in its `server.expose`). The plugin module is imported only when the entry is enabled, and the registry and service are built on the first `config.*` call, so a boot that never touches configuration pays for neither.
+`withConfigBuiltin(list, { enabledByDefault })` (`@maocode/config/builtin`) appends the `config` built-in; its registry covers every entry in `list` and itself. The CLI adds it as the `config` capability (`apps/cli/src/profile.ts`), the web dev app always (`apps/web/src/server/profile.ts`, with `config.*` in its `server.expose`), and `@maocode/sdk`'s `localConnection({ config: true })` for a full local client (the TUI, whose palette switches profiles). The plugin module is imported only when the entry is enabled, and the registry and service are built on the first `config.*` call, so a boot that never touches configuration pays for neither.
 
 ## Design decisions
 
@@ -214,9 +231,9 @@ Also: `apps/cli/test/config.test.ts` (recorded session), `apps/cli/test/config-t
 
 ## Open
 
-0. **Profiles**: the web Settings page has no profile picker yet (every other channel does); `layout` and `theme` are
-   carried but not applied by the web app; `config.resolve` now reports a profile-set value as `profile`, like
-   `config.get`, and a profile file edited in an editor applies live through the file store's watchers.
+0. **Profiles**: every channel has the picker now (CLI, web Settings, TUI palette, the service unit's `--profile`); the
+   SDK's local runtime reaches `profiles.*` only with `config: true`; `config.resolve` reports a profile-set value as
+   `profile`, like `config.get`, and a profile file edited in an editor applies live through the file store's watchers.
 1. **A SQLite store sees another process's writes at the next apply**: its `changes` carry the writes made through it. Polling `config_documents.updated_at` would make a second writer live too.
 2. **The web thread header does not set thread values yet**; `mao config set --thread`, `config.set` from an agent or MCP, and the Settings page with a thread id do.
 3. **Built-in field descriptions** for the CLI capability built-ins live in `builtinFieldNotes` (registry) because their Schemas carry them as comments; annotating those Schemas (`description`, `default`) would retire the table.

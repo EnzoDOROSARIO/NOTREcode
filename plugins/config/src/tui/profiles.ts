@@ -32,8 +32,7 @@ const profileOf = (row: ScreenRow) => ScreenSpecs.decode(RowKey, row.data).profi
  * the same read `mao profile list` prints, so the two channels never disagree.
  */
 const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> =>
-  ScreenSpecs
-    .decode(ProfileList, output)
+  ScreenSpecs.decode(ProfileList, output)
     .profiles.map(profile => ({
       key: profile.name,
       label: `${profile.active ? '●' : '○'} ${profile.name}`,
@@ -54,7 +53,7 @@ const useText = (output: Schema.Json): string => {
  * (`u`, applied live — an enabled or disabled plugin appears without restarting the TUI) and one to go back to the
  * defaults (`d`). The screen is the palette's "Open Profiles" row and `/profiles`.
  */
-export const profilesScreen: ScreenSpec = {
+const profilesScreen: ScreenSpec = {
   id: 'profiles',
   title: 'Profiles',
   slash: 'profiles',

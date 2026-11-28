@@ -74,14 +74,18 @@ describe('the profiles screen', () => {
         // The palette lists the screen without loading it, then Enter opens it through `profiles.list`.
         yield* term.press('ctrl+p')
         yield* term.type('open profiles')
-        const palette = yield* frameMatching(frames, seen => seen.model.overlay._tag === 'Palette' && seen.text.includes('Open Profiles'), 'the Profiles palette row')
+        const palette = yield* frameMatching(
+          frames,
+          seen => seen.model.overlay._tag === 'Palette' && seen.text.includes('Open Profiles'),
+          'the Profiles palette row',
+        )
         assert.include(palette.text, 'profiles.list', 'the row names the operation it loads')
         assert.match(palette.text, /› Open Profiles/u, 'the row the query ranks first is the screen, not a profiles.* operation')
         yield* term.press('return')
         const opened = yield* frameMatching(frames, inScreen, 'the profile rows')
         assert.include(opened.text, 'Profiles · 3', 'the built-ins and the one on disk, active one included')
         assert.include(opened.text, '○ alex')
-        assert.include(opened.text, 'home · Alex', "a row says where its profile comes from: alex lives in the home")
+        assert.include(opened.text, 'home · Alex', 'a row says where its profile comes from: alex lives in the home')
         assert.include(opened.text, '○ full')
         assert.include(opened.text, 'builtin')
         assert.include(opened.text, '[u] Use  [d] Defaults  [esc] close')
@@ -89,7 +93,11 @@ describe('the profiles screen', () => {
 
         // `u` writes profile.default through `profiles.use`, and the answer names what changed.
         yield* term.type('u')
-        const used = yield* frameMatching(frames, seen => seen.model.overlay._tag === 'OpResult' && seen.text.includes('profile.default = alex'), 'the switch result')
+        const used = yield* frameMatching(
+          frames,
+          seen => seen.model.overlay._tag === 'OpResult' && seen.text.includes('profile.default = alex'),
+          'the switch result',
+        )
         assert.include(used.text, 'alex applies from now on')
         assert.strictEqual(Schema.decodeUnknownSync(ActiveProfile)(yield* connection.invokeEncoded('profiles.list', {})).active?.name, 'alex')
 

@@ -12,5 +12,5 @@
   "maocode(no-deeply-nested-ternary)": 19,
   "maocode(no-direct-json-parse)": 14,
   "maocode(no-raw-error-in-effect)": 10,
-  "maocode(no-wall-clock-in-tests)": 89
+  "maocode(no-wall-clock-in-tests)": 88
 }

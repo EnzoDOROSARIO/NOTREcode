@@ -127,8 +127,7 @@ describe('mao config against a running mao serve', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-        const home = path.join(import.meta.dirname, '..', '.runtime', `${Date.now()}-${Math.random().toString(36).slice(2)}`)
-        yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(home, { recursive: true })))
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-profile-live-' })
         yield* fs.makeDirectory(path.join(home, 'profiles'), { recursive: true })
         const profileFile = path.join(home, 'profiles', 'live.json')
         const writeProfile = (builtins: Readonly<Record<string, { readonly enabled: boolean }>>) =>
@@ -201,8 +200,7 @@ describe('mao config against a running mao serve', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-        const home = path.join(import.meta.dirname, '..', '.runtime', `${Date.now()}-${Math.random().toString(36).slice(2)}`)
-        yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(home, { recursive: true })))
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-profile-live-' })
         yield* fs.makeDirectory(path.join(home, 'profiles'), { recursive: true })
         yield* fs.writeFileString(
           path.join(home, 'profiles', 'alex.json'),
@@ -259,11 +257,8 @@ describe('mao config against a running mao serve', () => {
 
         // The open thread, and the message on it, outlive the generation swap that applied the profile.
         const kept = yield* client.invoke(messagesList, { thread: thread.id })
-        const textOf = (message: (typeof kept.messages)[number]) =>
-          message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join(' ')
-        transcript.push(
-          `server: thread "${thread.title}" still lists ${kept.messages.length} message(s): "${kept.messages.map(textOf).join(' · ')}"`,
-        )
+        const textOf = (message: (typeof kept.messages)[number]) => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join(' ')
+        transcript.push(`server: thread "${thread.title}" still lists ${kept.messages.length} message(s): "${kept.messages.map(textOf).join(' · ')}"`)
         assert.deepStrictEqual(
           kept.messages.map(message => message.id),
           written.messages.map(message => message.id),

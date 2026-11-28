@@ -224,8 +224,7 @@ const serviceArgs = (resolved: { readonly host: string; readonly port: number },
  */
 const profileProblem = (input: { readonly home: string; readonly project: string; readonly profile: string }) =>
   Effect.gen(function* () {
-    if (!Schema.is(ProfileName)(input.profile))
-      return `${JSON.stringify(input.profile)} is not a profile name: lower-case letters, digits and dashes`
+    if (!Schema.is(ProfileName)(input.profile)) return `${JSON.stringify(input.profile)} is not a profile name: lower-case letters, digits and dashes`
     if (UserProfiles.reserved.includes(input.profile)) return null
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path

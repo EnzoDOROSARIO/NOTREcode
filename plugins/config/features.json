@@ -121,7 +121,18 @@
           "file": "plugins/config/test/profiles.test.ts",
           "test": "full leaves out the plugins that act on remote services on their own"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/profiles-session.txt" }
+        { "kind": "cli", "recording": "apps/cli/artifacts/profiles-session.txt" },
+        {
+          "kind": "system",
+          "file": "apps/tui/test/screen-profiles.test.ts",
+          "test": "switches the profile from the palette while a thread is open, and the plugin it turns on loads live"
+        },
+        {
+          "kind": "system",
+          "file": "apps/cli/test/config-live.system.test.ts",
+          "test": "mao profile use switches the running server live, and a thread open on it keeps its messages"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/profile-switch-live.txt" }
       ]
     }
   ]
