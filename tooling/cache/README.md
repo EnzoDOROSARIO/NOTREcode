@@ -1,0 +1,37 @@
+# cache
+
+`node tooling/cache/main.ts` runs a check or a set of test files only when no trusted pass exists for exactly the same
+inputs, on this machine or on a shared remote. Prototype (`cache/v1`); the design and measured numbers are in the
+remote-cache plan.
+
+## Usage
+
+```sh
+node tooling/cache/main.ts run typecheck lint regen-check   # one JSON line per task: hit, or ran and stored
+node tooling/cache/main.ts vitest [--project unit] [filter…] # per test file: only the files without a cached pass run
+node tooling/cache/main.ts key typecheck                    # the key and how many input files it covers
+node tooling/cache/main.ts keygen                           # a new Ed25519 seed (secret) and its public key
+```
+
+| Flag             | Effect                                                                           |
+| ---------------- | -------------------------------------------------------------------------------- |
+| `--no-read`      | run everything, still storing passes (the uncached baseline)                     |
+| `--trust signed` | count only entries signed by a key in `trusted-keys.json` (what a gate must use) |
+
+| Variable                                                         | Meaning                                                                                                |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `MAOCODE_CACHE_DIR`                                              | local store, default `~/.cache/maocode/task-cache`                                                     |
+| `MAOCODE_CACHE_URL`, `MAOCODE_CACHE_TOKEN`, `MAOCODE_CACHE_TEAM` | a remote speaking Turborepo's `/v8/artifacts/:hash` API (e.g. ducktors/turborepo-remote-cache over R2) |
+| `MAOCODE_CACHE_SIGNER`, `MAOCODE_CACHE_SIGNING_KEY`              | this writer's name and Ed25519 seed; without them nothing is signed or uploaded                        |
+
+## Keys
+
+1. The tree is read once from git: `ls-files -s` blob ids, plus `git hash-object` for what `status` reports dirty or
+   untracked. Ignored files never count.
+2. A task key hashes the task, its argv, the Node version, the platform, the installed dependency tree
+   (`node_modules/.pnpm/lock.yaml`), its environment allowlist and every file under its roots plus every top-level file.
+3. A test file has a manifest (keyed by the file, its project and the global test inputs) listing the repository files
+   its last passing run imported, from Vite's module graph; the result key hashes those files' current content.
+4. Only passes are stored, and only when the inputs did not change while the task ran, no test was retried or flaky and
+   the run had no unhandled error. Only the `unit` project is cached: `system` tests spawn processes the module graph
+   cannot see.
