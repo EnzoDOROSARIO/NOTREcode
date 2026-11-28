@@ -1,6 +1,19 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { click, fill, openMenu, openSession, platform, press, seeAttached, seeText, seeVisible, settingsTab, type Viewport } from './dev-session.ts'
+import {
+  click,
+  fill,
+  openMenu,
+  openSession,
+  openSettings,
+  platform,
+  press,
+  seeAttached,
+  seeText,
+  seeVisible,
+  settingsTab,
+  type Viewport,
+} from './dev-session.ts'
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -30,7 +43,7 @@ describe('web: backlog board', () => {
               // feedback 2026-11-25 item 7: a launcher that only says "turn the plugin on" was a dead end).
               yield* seeAttached(page, '#open-settings')
               assert.strictEqual(yield* Effect.promise(() => page.locator('#open-board').count()), 0, 'no Board while the backlog is off')
-              yield* click(page, 'button', 'Settings')
+              yield* openSettings(page, viewport)
               yield* settingsTab(page, 'Plugins')
               yield* fill(page, '#plugin-search', 'backlog')
               yield* Effect.promise(() => page.locator('#plugin-toggle-backlog').click())
