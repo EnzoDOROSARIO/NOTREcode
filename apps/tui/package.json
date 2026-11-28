@@ -32,6 +32,7 @@
     "@maocode/reviews": "workspace:*",
     "@maocode/runs": "workspace:*",
     "@maocode/sdk": "workspace:*",
+    "@maocode/side-chat": "workspace:*",
     "@maocode/team": "workspace:*",
     "@maocode/threads": "workspace:*",
     "@maocode/tools-core": "workspace:*",
