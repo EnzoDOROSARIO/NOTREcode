@@ -169,7 +169,9 @@ const withoutRemotePair = (args: ReadonlyArray<string>, url: string) => {
 /**
  * One `mao serve --port 0` for the scratch home, serving `options.expose` to the `secret:ME` token; `check` runs a
  * command locally and with `--remote-url <url>`, and both must print the same transcript (ids, paths, times and the url
- * normalized). The server, and any process supervisor a case started in that home, stop with the caller's scope.
+ * normalized). A command whose remote answer names something this machine has no counterpart for passes that line as
+ * `remoteOnly`, so the difference is stated where it happens instead of hidden in a looser comparison. The server, and
+ * any process supervisor a case started in that home, stop with the caller's scope.
  */
 export const remoteParity = (dirs: Scratch, options: { readonly expose: ReadonlyArray<string>; readonly env?: Record<string, string> }) =>
   Effect.gen(function* () {
@@ -185,7 +187,12 @@ export const remoteParity = (dirs: Scratch, options: { readonly expose: Readonly
       }),
     )
     const mismatches: Array<string> = []
-    const check = (name: string, args: ReadonlyArray<string>, extra: Readonly<Record<string, string>> = {}) =>
+    /*
+     * `remoteOnly` is a line only the remote run prints: a server-side answer about something this machine cannot
+     * mirror (`threads new` over `--remote-url` names the project the server filed the thread under). Every other line
+     * still has to match, and the call site says why the difference is the answer rather than a defect.
+     */
+    const check = (name: string, args: ReadonlyArray<string>, extra: Readonly<Record<string, string>> = {}, remoteOnly?: RegExp) =>
       Effect.gen(function* () {
         const run = (overRemote: boolean) =>
           runCliIn({
@@ -210,7 +217,11 @@ export const remoteParity = (dirs: Scratch, options: { readonly expose: Readonly
         const local = yield* run(false)
         const remote = yield* run(true)
         const [here, there] = [transcript(local), transcript(remote)]
-        if (here !== there) mismatches.push(`${name}\n--- local\n${here}\n--- remote\n${there}`)
+        const compared = remoteOnly === undefined ? there : there.replace(remoteOnly, '')
+        // The stated line is part of the case: a remote run that stops printing it leaves a stale whitelist, not a pass.
+        if (remoteOnly !== undefined && compared === there)
+          mismatches.push(`${name}\n--- remote\n${there}\n--- expected a remote-only line matching ${String(remoteOnly)}`)
+        if (here !== compared) mismatches.push(`${name}\n--- local\n${here}\n--- remote\n${compared}`)
         return { local, remote }
       })
     return { check, mismatches, url }

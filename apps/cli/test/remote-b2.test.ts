@@ -197,7 +197,9 @@ describe('batch B2 commands print the same text locally and over --remote-url', 
         const check = parity.check
         yield* Effect.addFinalizer(() => Effect.ignore(mao(dirs, ['ops', 'run', 'processes.shutdown', '{"confirm":true}'], env)))
 
-        const created = yield* check('b2-threads-new', ['threads', 'new', 'remote parity thread'])
+        // A remote thread filed under the server's own project says which one it used (QA remote #3): a line the local
+        // run, which files under the directory it runs in, has no reason to print, so it is the one stated difference.
+        const created = yield* check('b2-threads-new', ['threads', 'new', 'remote parity thread'], {}, /^project .*\n/mu)
         const thread = created.local.stdout.split('\n')[0] ?? ''
         yield* check('b2-threads-messages', ['threads', 'messages', thread])
         yield* check('b2-threads-messages-missing', ['threads', 'messages', 'no-such-thread'])

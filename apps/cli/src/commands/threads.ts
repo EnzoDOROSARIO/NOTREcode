@@ -44,11 +44,18 @@ const create = (target: RemoteTarget, title: string, project: string | undefined
             : yield* projectPath.pipe(Effect.mapError(cliErrors.renderError))
       const input = chosen === undefined ? { title } : { title, project: chosen }
       const thread = yield* caller.invoke(threadsCreate, input)
+      // A remote thread's project is the server's own when --project is omitted: the caller's directory means nothing
+      // there. Say which one it used, so nobody files days of work under a worktree the server happened to sit in.
+      const defaulted = target._tag === 'Remote' && project === undefined
       yield* render(
         thread,
         Effect.gen(function* () {
           yield* out.line(thread.id)
           yield* out.line(thread.title)
+          if (defaulted)
+            yield* out.status(
+              `project ${thread.project ?? '(none)'} (the server's own project: pass --project with a directory on that server to file it elsewhere)`,
+            )
         }),
       )
     }),

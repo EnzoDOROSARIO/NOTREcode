@@ -42,6 +42,14 @@ describe('a remote thread records a project on the server, never the caller’s 
         const created = Schema.decodeUnknownSync(Thread)(implicit.stdout)
         assert.strictEqual(created.project, server.project)
 
+        // The text answer says which project it used and how to file it elsewhere: the caller's directory means nothing
+        // on the server, and a thread under a project the caller never created is a surprise, not a default (QA #3).
+        const named = yield* mao(['threads', 'new', 'remote named', '--remote-url', url])
+        assert.isTrue(named.success, named.output)
+        assert.include(named.output, `project ${server.project}`, 'the project it used is named')
+        assert.include(named.output, 'the server', "and that it is the server's own")
+        assert.include(named.output, '--project', 'with the flag that files it elsewhere')
+
         // An explicit path on the server is recorded as given, and checked there by the server.
         const explicit = yield* mao(['threads', 'new', 'remote explicit', '--project', server.project, '--remote-url', url, '--json'])
         assert.isTrue(explicit.success, explicit.output)
@@ -59,7 +67,7 @@ describe('a remote thread records a project on the server, never the caller’s 
         const listed = yield* runCliIn({ home: client.home, project: client.project, args: ['threads', 'list', '--remote-url', url, '--json'], env })
         assert.isTrue(listed.success, listed.output)
         const rows = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ threads: Schema.Array(ThreadFields) })))(listed.stdout).threads
-        assert.deepStrictEqual(rows.map(row => row.title).sort(), ['remote default', 'remote explicit'])
+        assert.deepStrictEqual(rows.map(row => row.title).sort(), ['remote default', 'remote explicit', 'remote named'])
       }),
     // One serve, then four remote commands and one read: full CLI boots on two scratch homes.
     180_000,
