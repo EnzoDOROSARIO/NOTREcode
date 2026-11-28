@@ -155,7 +155,7 @@ jobs:
 
       - name: Typecheck
         if: needs.changes.outputs.full-ci == 'true' || needs.changes.outputs.docs-only != 'true'
-        run: node --run typecheck
+        run: node --run typecheck:all
 
       - name: Lint (ratchet, workspace cycles, unused code)
         if: needs.changes.outputs.full-ci == 'true' || needs.changes.outputs.docs-only != 'true'

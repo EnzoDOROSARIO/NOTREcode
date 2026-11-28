@@ -1,28 +1,42 @@
-#!/usr/bin/env node
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Host } from '@maocode/host'
-import { Console, Effect, FileSystem, Path, Runtime, Schema, Stdio, Stream } from 'effect'
+import { Console, Effect, FileSystem, Option, Path, Runtime, Schema, Stdio, Stream } from 'effect'
+import * as Digest from 'effect/crypto/Digest'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { GateCache } from '../gate-cache/cache.ts'
+import { WorkspaceGraph } from '../workspace-cycles/cycles.ts'
+import { expandInclude, plan } from './affected.ts'
 import { typecheckInputs } from './inputs.ts'
+import { checkersOverride, defaultCheckerCount } from './limits.ts'
 
 /**
- * `node --run typecheck`: tsrs over the whole repository, skipped when nothing it reads has changed since its last green
- * run. TypeScript is a function of the sources, the tsconfigs and the pin in the lockfile, so an unchanged input set has
- * an unchanged verdict: the same work avoidance `regen --check` uses, on the same cache (`tooling/gate-cache`).
+ * `node --run typecheck`: typecheck what a change can affect, with a bounded amount of memory, and skip the run when
+ * nothing it reads has changed since its last green one.
  *
- * Project-scoped runs are not the answer here, measured: tsrs takes no scope flag (`tsrs -p` cannot be mixed with files,
- * TS5042), and a narrowed tsconfig checks the packages it lists plus what they import — not the packages that import
- * them, which is exactly where a changed signature breaks. The full run is 1.4 s on this machine.
+ * Measured on this Mac (bench/typecheck/README.md): the whole repository at tsrs' own ten checkers peaks at 2.18 GiB,
+ * which is what several agents running this at once did to a 16 GiB Linux box. Four checkers peak at 1.51 GiB, and a
+ * change in one plugin costs 0.35 GiB and 0.4 s instead of 2.18 GiB and 1.7 s, because the run covers that plugin, the
+ * packages that depend on it and tsrs' persisted incremental state.
+ *
+ * `node --run typecheck:all` is the whole-repository run the landing checklist and CI use. Both read their answer from
+ * `tooling/gate-cache`: a green run whose inputs did not move is skipped, and a red run is never cached.
  */
 
-const usage = `node tooling/typecheck/main.ts [--no-cache] [-- <tsrs flags>]
-
-\`node --run typecheck\`: typecheck the whole repository with tsrs, unless nothing it reads has changed since its last
-green run (the cache is under node_modules/.cache/maocode-gates).
---no-cache            run tsrs even when no input changed
--- <flags>             pass everything after -- to tsrs`
+const usage = [
+  'node tooling/typecheck/main.ts [--all] [--no-cache] [-- <tsrs flags>]',
+  '',
+  '`node --run typecheck`: typecheck the packages a change can reach, plus the incremental state tsrs keeps for them.',
+  '`node --run typecheck:all`: typecheck the whole repository, as CI and `node --run land` do.',
+  '',
+  '--all        typecheck the whole repository',
+  '--no-cache   run tsrs even when no input changed',
+  '-- <flags>   pass everything after -- to tsrs, over the whole repository, uncached',
+  '',
+  'Environment:',
+  '  MAOCODE_TYPECHECK_BASE      the revision the changed files are read against (default: origin/main, then main)',
+  '  MAOCODE_TYPECHECK_CHECKERS  tsrs checker threads, 1 to 32 (default: 4)',
+].join('\n')
 
 class UsageError extends Schema.TaggedError<UsageError>()('UsageError', { message: Schema.String, hint: Schema.String }) {
   override readonly [Runtime.errorExitCode] = 2
@@ -41,18 +55,127 @@ const repoRoot = Effect.gen(function* () {
   return path.resolve(import.meta.dirname, '..', '..')
 })
 
-/** tsrs runs as `node --run typecheck` always ran it: the same project, the same flags, plus whatever `--` adds. */
-const typecheck = (extra: ReadonlyArray<string>) =>
+/** Where the generated scoped tsconfigs and the incremental state live: ignored with `node_modules`, never committed. */
+const storeOf = (root: string) =>
+  Effect.gen(function* () {
+    const path = yield* Path.Path
+    return path.join(root, 'node_modules', '.cache', 'maocode-typecheck')
+  })
+
+/** A command's stdout, or `None` when it exits non-zero: a repository this cannot read is a run that covers everything. */
+const capture = (options: { readonly command: string; readonly args: ReadonlyArray<string>; readonly cwd: string }) =>
   Effect.scoped(
     Effect.gen(function* () {
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const handle = yield* spawner.spawn(ChildProcess.make(options.command, options.args, { cwd: options.cwd, stdin: 'ignore' }))
+      const [stdout] = yield* Effect.all([Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr))], {
+        concurrency: 2,
+      })
+      const code = yield* handle.exitCode
+      return code === 0 ? Option.some(stdout) : Option.none<string>()
+    }),
+  )
+
+/** The revision the changed files are read against: the configured base, `origin/main`, then `main`. */
+const baseOf = (options: { readonly root: string; readonly configured: string | undefined }) =>
+  Effect.gen(function* () {
+    const candidates = [options.configured, 'origin/main', 'main'].filter((candidate): candidate is string => candidate !== undefined && candidate !== '')
+    for (const candidate of candidates) {
+      const merged = yield* capture({ command: 'git', args: ['merge-base', 'HEAD', candidate], cwd: options.root })
+      if (Option.isSome(merged) && merged.value.trim() !== '') return Option.some(merged.value.trim())
+    }
+    return Option.none<string>()
+  })
+
+/**
+ * The changed files against a base commit: everything tracked that differs from it, plus every untracked file. A
+ * deleted path counts: deleting a module breaks the imports of it, and the packages that import it are its dependents.
+ */
+const changedFilesOf = (options: { readonly root: string; readonly base: string }) =>
+  Effect.gen(function* () {
+    const tracked = yield* capture({ command: 'git', args: ['diff', '--name-only', '--no-renames', '-z', options.base], cwd: options.root })
+    const untracked = yield* capture({ command: 'git', args: ['ls-files', '--others', '--exclude-standard', '-z'], cwd: options.root })
+    const names = [...Option.getOrElse(tracked, () => '').split('\u0000'), ...Option.getOrElse(untracked, () => '').split('\u0000')]
+    return [...new Set(names.filter(name => name !== ''))].toSorted()
+  })
+
+/** The workspace packages, their repo-relative directories and their workspace dependencies. */
+const packageScopesOf = (root: string) =>
+  Effect.gen(function* () {
+    const path = yield* Path.Path
+    const manifests = yield* WorkspaceGraph.load(root)
+    const edges = WorkspaceGraph.edges(manifests)
+    return manifests.flatMap(manifest =>
+      manifest.name === undefined
+        ? []
+        : [
+            {
+              name: manifest.name,
+              directory: path.relative(root, manifest.directory).split(path.sep).join('/'),
+              dependencies: edges.filter(edge => edge.from === manifest.name).map(edge => edge.to),
+            },
+          ],
+    )
+  })
+
+/** A short stable name for one scope: the generated config and its incremental state are named after it. */
+const scopeNameOf = (include: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const digest = yield* Digest.Digest
+    const key = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(include.join('\n')))
+    return key.slice(0, 16)
+  }).pipe(Effect.provide(Digest.layerWebCrypto))
+
+/**
+ * The tsconfig an `affected` run checks: the root compiler options, and the `include` directories of the affected
+ * packages as absolute paths, because tsconfig patterns resolve against the config's own directory and tsrs matches an
+ * absolute entry where a `../` entry selects nothing (measured).
+ */
+const writeScopedConfig = (options: { readonly root: string; readonly include: ReadonlyArray<string>; readonly name: string }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const store = yield* storeOf(options.root)
+    const file = path.join(store, `tsconfig-${options.name}.json`)
+    const body = {
+      extends: path.join(options.root, 'tsconfig.base.json'),
+      include: options.include.map(directory => path.join(options.root, directory)),
+    }
+    yield* fs.makeDirectory(store, { recursive: true })
+    yield* fs.writeFileString(file, `${JSON.stringify(body, undefined, 2)}\n`)
+    return file
+  })
+
+/** tsrs over one config, with the checker bound and the incremental state it keeps between runs. */
+const typecheck = (options: {
+  readonly root: string
+  readonly config: string
+  readonly buildInfo: string
+  readonly checkers: number
+  readonly extra: ReadonlyArray<string>
+}) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const host = yield* Host
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-      const root = yield* repoRoot
-      const args = ['--noEmit', '--fast', '-p', 'tsconfig.json', ...extra]
+      const args = [
+        '--noEmit',
+        '--fast',
+        '--checkers',
+        String(options.checkers),
+        '--incremental',
+        '--tsBuildInfoFile',
+        options.buildInfo,
+        '-p',
+        options.config,
+        ...options.extra,
+      ]
+      yield* fs.makeDirectory(path.dirname(options.buildInfo), { recursive: true })
       const handle = yield* spawner.spawn(
-        ChildProcess.make(host.execPath, [path.join(root, 'node_modules', 'tsrs', 'bin', 'tsrs'), ...args], {
-          cwd: root,
+        ChildProcess.make(host.execPath, [path.join(options.root, 'node_modules', 'tsrs', 'bin', 'tsrs'), ...args], {
+          cwd: options.root,
           stdin: 'ignore',
         }),
       )
@@ -60,39 +183,86 @@ const typecheck = (extra: ReadonlyArray<string>) =>
         concurrency: 2,
       })
       for (const line of `${stdout}${stderr}`.split('\n')) if (line !== '') yield* Console.error(line)
-      if ((yield* handle.exitCode) !== 0)
-        return yield* new TypecheckFailed({ message: 'tsrs found type errors', hint: 'Fix the errors above, then run node --run typecheck again.' })
+      if ((yield* handle.exitCode) !== 0) {
+        return yield* new TypecheckFailed({
+          message: 'tsrs found type errors',
+          hint: 'Fix the errors above, then run node --run typecheck again.',
+        })
+      }
       return true
     }),
   )
 
 interface Arguments {
+  readonly all: boolean
   readonly noCache: boolean
   readonly extra: ReadonlyArray<string>
 }
 
+const flags = new Set(['--all', '--no-cache'])
+
 const parse = (args: ReadonlyArray<string>): Effect.Effect<Arguments, UsageError> => {
   const separator = args.indexOf('--')
   const head = separator === -1 ? args : args.slice(0, separator)
-  const unknown = head.filter(arg => arg !== '--no-cache')
+  const unknown = head.filter(arg => !flags.has(arg))
   if (unknown.length > 0) return Effect.fail(new UsageError({ message: `unknown argument ${unknown.join(' ')}`, hint: usage }))
-  return Effect.succeed({ noCache: head.includes('--no-cache'), extra: separator === -1 ? [] : args.slice(separator + 1) })
+  return Effect.succeed({
+    all: head.includes('--all'),
+    noCache: head.includes('--no-cache'),
+    extra: separator === -1 ? [] : args.slice(separator + 1),
+  })
 }
 
 const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
+  const host = yield* Host
   const root = yield* repoRoot
   const options = yield* parse((yield* (yield* Stdio.Stdio).args).filter(arg => arg !== ''))
+  const env = yield* host.env
+  const override = checkersOverride(env['MAOCODE_TYPECHECK_CHECKERS'])
+  if (Option.isNone(override) && env['MAOCODE_TYPECHECK_CHECKERS'] !== undefined && env['MAOCODE_TYPECHECK_CHECKERS'] !== '')
+    return yield* new UsageError({
+      message: `MAOCODE_TYPECHECK_CHECKERS=${env['MAOCODE_TYPECHECK_CHECKERS']} is not a checker count`,
+      hint: 'Set it to a whole number of checker threads between 1 and 32, or unset it for the default of four.',
+    })
+  const checkers = Option.getOrElse(override, () => defaultCheckerCount)
   const text = yield* fs.readFileString(path.join(root, 'tsconfig.json'))
   const config = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({ include: Schema.Array(Schema.String) })))(text)
+
+  const scoped = options.all
+    ? undefined
+    : yield* Effect.gen(function* () {
+        const base = yield* baseOf({ root, configured: env['MAOCODE_TYPECHECK_BASE'] })
+        if (Option.isNone(base))
+          return { mode: 'all' as const, reason: 'no revision to compare against (git merge-base origin/main, main)', packages: [], include: [] }
+        const changed = yield* changedFilesOf({ root, base: base.value })
+        const packages = yield* packageScopesOf(root)
+        const include = yield* expandInclude({ root, include: config.include })
+        return plan({ changed, packages, include })
+      })
+
+  const chosen = scoped ?? { mode: 'all' as const, reason: '', packages: [], include: [] }
+  if (options.all) yield* Console.log('typecheck: whole repository (--all)')
+  else if (chosen.mode === 'all') yield* Console.log(`typecheck: whole repository (${chosen.reason})`)
+  else yield* Console.log(`typecheck: affected (${chosen.reason}): ${chosen.packages.join(', ')}`)
+
+  const store = yield* storeOf(root)
+  const name = chosen.mode === 'affected' ? yield* scopeNameOf(chosen.include) : 'all'
+  const configPath = chosen.mode === 'affected' ? yield* writeScopedConfig({ root, include: chosen.include, name }) : 'tsconfig.json'
+  const buildInfo = path.join(store, `${name}.tsbuildinfo`)
   if (options.extra.length > 0) {
-    yield* typecheck(options.extra)
+    yield* typecheck({ root, config: configPath, buildInfo, checkers, extra: options.extra })
     return
   }
   const outcome = yield* GateCache.runCached({
-    scope: { gate: 'typecheck', root, globs: typecheckInputs(config.include), noCache: options.noCache },
-    run: typecheck(options.extra),
+    scope: {
+      gate: 'typecheck',
+      root,
+      globs: typecheckInputs(chosen.mode === 'affected' ? chosen.include : config.include),
+      noCache: options.noCache,
+    },
+    run: typecheck({ root, config: configPath, buildInfo, checkers, extra: [] }),
   })
   if (outcome.cached) yield* Console.log('typecheck: skipped, no input changed since the last green run (--no-cache runs it)')
 })

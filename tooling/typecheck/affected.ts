@@ -1,0 +1,163 @@
+import { Effect, FileSystem, Path } from 'effect'
+
+/**
+ * Which packages a typecheck run has to cover.
+ *
+ * `tsrs -p <project>` checks the packages a project lists plus what they import, so a narrowed project misses the
+ * packages that import the changed one: a changed signature breaks its dependents, which is exactly the error a
+ * typecheck gate exists to catch. tsrs cannot be handed a project and files (`TS5042`), so the scope is a generated
+ * tsconfig whose `include` holds the directories of the changed packages and of every package that depends on them,
+ * transitively, over the pnpm workspace graph.
+ *
+ * A change the closure cannot bound keeps the whole-repository run: a file outside every workspace package (the root
+ * tsconfigs, the lockfile, `vitest.config.ts`), a base the repository cannot diff against, or a closure wide enough
+ * that narrowing buys nothing, which is what a shared package looks like.
+ */
+
+/** One directory the root tsconfig's `include` selects, with the entry that selected it. */
+export interface IncludeDirectory {
+  readonly entry: string
+  readonly directory: string
+}
+
+/** A workspace package as this scope needs it: its repo-relative directory and its workspace dependencies. */
+export interface PackageScope {
+  readonly name: string
+  readonly directory: string
+  readonly dependencies: ReadonlyArray<string>
+}
+
+/** What one run covers. */
+export interface TypecheckPlan {
+  readonly mode: 'all' | 'affected'
+  /** Why the run covers what it covers: printed, never parsed. */
+  readonly reason: string
+  /** The packages an `affected` run covers, sorted; empty when the run covers the whole repository. */
+  readonly packages: ReadonlyArray<string>
+  /** The repo-relative `include` directories of an `affected` run; empty for `all`, which uses the root tsconfig. */
+  readonly include: ReadonlyArray<string>
+}
+
+/** A closure that covers this share of the workspace is the whole repository in all but name. */
+const defaultCoverageLimit = 0.6
+
+const all = (reason: string): TypecheckPlan => ({ mode: 'all', reason, packages: [], include: [] })
+
+const isInside = (file: string, directory: string): boolean => file === directory || file.startsWith(`${directory}/`)
+
+/** The package a file belongs to: the deepest package directory above it, so a test package owns its own files. */
+const ownerOf = (file: string, packages: ReadonlyArray<PackageScope>): PackageScope | undefined =>
+  packages.reduce<PackageScope | undefined>(
+    (best, candidate) => (isInside(file, candidate.directory) && (best === undefined || candidate.directory.length > best.directory.length) ? candidate : best),
+    undefined,
+  )
+
+/** The reverse of the workspace graph: for each package, the packages that depend on it. */
+const dependentsOf = (packages: ReadonlyArray<PackageScope>): Map<string, ReadonlyArray<string>> => {
+  const dependents = new Map<string, Array<string>>()
+  for (const pkg of packages)
+    for (const dependency of pkg.dependencies) if (dependency !== pkg.name) dependents.set(dependency, [...(dependents.get(dependency) ?? []), pkg.name])
+  return dependents
+}
+
+/** Every package reachable from `roots` by following dependents: the packages one change can break. */
+const closureOf = (options: { readonly roots: ReadonlyArray<string>; readonly dependents: Map<string, ReadonlyArray<string>> }): ReadonlySet<string> => {
+  const reached = new Set(options.roots)
+  const queue = [...options.roots]
+  for (let next = queue.pop(); next !== undefined; next = queue.pop())
+    for (const dependent of options.dependents.get(next) ?? [])
+      if (!reached.has(dependent)) {
+        reached.add(dependent)
+        queue.push(dependent)
+      }
+  return reached
+}
+
+/**
+ * The scope a set of changed files needs. `changed` and every directory are repository-relative, so the decision is a
+ * pure function of the workspace graph and the `include` directories the caller expanded from disk.
+ */
+export const plan = (options: {
+  readonly changed: ReadonlyArray<string>
+  readonly packages: ReadonlyArray<PackageScope>
+  readonly include: ReadonlyArray<IncludeDirectory>
+  readonly coverageLimit?: number
+}): TypecheckPlan => {
+  if (options.changed.length === 0) return all('no file changed since the base')
+  const roots: Array<PackageScope> = []
+  for (const file of options.changed) {
+    const owner = ownerOf(file, options.packages)
+    if (owner === undefined) return all(`${file} is outside every workspace package`)
+    if (!roots.some(candidate => candidate.name === owner.name)) roots.push(owner)
+  }
+  const reached = closureOf({ roots: roots.map(root => root.name), dependents: dependentsOf(options.packages) })
+  const affected = options.packages.filter(pkg => reached.has(pkg.name))
+  const limit = options.coverageLimit ?? defaultCoverageLimit
+  if (affected.length >= Math.ceil(options.packages.length * limit))
+    return all(`${affected.length} of ${options.packages.length} workspace packages depend on the change`)
+  const include = [
+    ...new Set(options.include.filter(entry => reached.has(ownerOf(entry.directory, options.packages)?.name ?? '')).map(entry => entry.directory)),
+  ].toSorted()
+  if (include.length === 0) return all('no included directory belongs to an affected package')
+  return {
+    mode: 'affected',
+    reason: `${affected.length} of ${options.packages.length} workspace packages depend on the change`,
+    packages: affected.map(pkg => pkg.name).toSorted(),
+    include,
+  }
+}
+
+/** One `include` segment against one directory name: `*` stays inside the name, as a tsconfig pattern does. */
+const matches = (segment: string, name: string): boolean => {
+  const [head, ...tail] = segment.split('*')
+  if (head === undefined) return false
+  if (!name.startsWith(head)) return false
+  let cursor = head.length
+  for (const part of tail) {
+    const index = part === '' ? cursor : name.indexOf(part, cursor)
+    if (index === -1) return false
+    cursor = index + part.length
+  }
+  return segment.endsWith('*') || cursor === name.length
+}
+
+/**
+ * Every directory under `root` the root tsconfig's `include` selects: a literal path, or `*` segments expanded from
+ * disk. Entries that select files (`deploy/*.ts`, `vitest.config.ts`) select no directory and are dropped here; a run
+ * that needs them is the whole-repository run, because they are outside every workspace package.
+ */
+export const expandInclude = (options: {
+  readonly root: string
+  readonly include: ReadonlyArray<string>
+}): Effect.Effect<ReadonlyArray<IncludeDirectory>, never, FileSystem.FileSystem | Path.Path> =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const expand = (directories: ReadonlyArray<string>, segments: ReadonlyArray<string>): Effect.Effect<ReadonlyArray<string>, never, FileSystem.FileSystem> =>
+      Effect.gen(function* () {
+        const [segment, ...rest] = segments
+        if (segment === undefined) return directories
+        if (!segment.includes('*'))
+          return yield* expand(
+            directories.map(directory => path.join(directory, segment)),
+            rest,
+          )
+        const next: Array<string> = []
+        for (const directory of directories) {
+          const entries = yield* fs.readDirectory(directory).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+          for (const entry of entries) if (matches(segment, entry)) next.push(path.join(directory, entry))
+        }
+        return yield* expand(next, rest)
+      })
+    const found = yield* Effect.forEach(options.include, entry =>
+      Effect.gen(function* () {
+        const selected: Array<IncludeDirectory> = []
+        for (const candidate of yield* expand([options.root], entry.split('/'))) {
+          const info = yield* fs.stat(candidate).pipe(Effect.orElseSucceed((): { readonly type: string } | undefined => undefined))
+          if (info?.type === 'Directory') selected.push({ entry, directory: path.relative(options.root, candidate).split(path.sep).join('/') })
+        }
+        return selected
+      }),
+    )
+    return found.flat()
+  })

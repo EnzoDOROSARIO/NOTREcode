@@ -54,7 +54,8 @@ one hash and one extra process (1.96 s against 1.43 s), regen and map pay only a
    `-p <project>` or files, and `-p` cannot be mixed with files (`error TS5042`). A narrowed tsconfig scoped to one
    plugin and its two dependencies typechecks in 0.33 s, but it checks the packages it lists plus what they import,
    never the packages that import them — which is exactly where a changed signature breaks. Package-scoped typechecking
-   would need a reverse-dependency closure over the whole workspace graph, and the whole gate is 1.4 s.
+   needed a reverse-dependency closure over the whole workspace graph, and the whole gate was 1.4 s; `node --run typecheck`
+   now does that, at four checkers and with tsrs' incremental state ([bench/typecheck](../typecheck/README.md)).
 4. `lint` (5.6 s) is three tools over the whole tree; cycles and knip already keep their own caches
    (`node_modules/.cache/knip`, jiti's transform cache), and the ratchet decodes every finding each run. Left alone:
    caching it would mean hashing the same 3000 files the tool reads, for a gate whose slowest step is the tool itself.

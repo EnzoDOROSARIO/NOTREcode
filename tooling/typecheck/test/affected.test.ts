@@ -1,0 +1,100 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { Effect, FileSystem, Path } from 'effect'
+import { type IncludeDirectory, type PackageScope, expandInclude, plan } from '../affected.ts'
+
+/** A workspace: the plugin and package directories, and the include directories the root tsconfig selects. */
+const packages: ReadonlyArray<PackageScope> = [
+  { name: '@maocode/kernel', directory: 'packages/kernel', dependencies: [] },
+  { name: '@maocode/plugin-a', directory: 'plugins/a', dependencies: ['@maocode/kernel'] },
+  { name: '@maocode/plugin-b', directory: 'plugins/b', dependencies: ['@maocode/plugin-a', '@maocode/kernel'] },
+  { name: '@maocode/plugin-c', directory: 'plugins/c', dependencies: ['@maocode/kernel'] },
+  { name: '@maocode/plugin-a-test', directory: 'plugins/a/test', dependencies: ['@maocode/plugin-a'] },
+  { name: '@maocode/plugin-b-test', directory: 'plugins/b/test', dependencies: ['@maocode/plugin-b'] },
+  { name: '@maocode/plugin-c-test', directory: 'plugins/c/test', dependencies: ['@maocode/plugin-c'] },
+]
+
+const include: ReadonlyArray<IncludeDirectory> = packages.flatMap(pkg => [
+  { entry: `${pkg.directory}/src`, directory: `${pkg.directory}/src` },
+  { entry: `${pkg.directory}/test`, directory: `${pkg.directory}/test` },
+])
+
+const scope = (changed: ReadonlyArray<string>, coverageLimit?: number) =>
+  coverageLimit === undefined ? plan({ changed, packages, include }) : plan({ changed, packages, include, coverageLimit })
+
+describe('affected scope', () => {
+  it('covers the changed package and every package that depends on it, transitively', () => {
+    const planned = scope(['plugins/a/src/x.ts'])
+    assert.strictEqual(planned.mode, 'affected')
+    assert.deepStrictEqual(planned.packages, ['@maocode/plugin-a', '@maocode/plugin-a-test', '@maocode/plugin-b', '@maocode/plugin-b-test'])
+  })
+
+  it('includes the directories of the affected packages only, so tsrs checks no more than the change can reach', () => {
+    const planned = scope(['plugins/a/src/x.ts'])
+    const expected = ['plugins/a/src', 'plugins/a/test', 'plugins/b/src', 'plugins/b/test']
+    assert.deepStrictEqual(planned.include.filter(directory => expected.includes(directory)).toSorted(), expected)
+    for (const directory of planned.include) assert.notInclude(['plugins/c/src', 'plugins/c/test'], directory)
+  })
+
+  it('covers the whole repository when a shared package reaches most of the workspace', () => {
+    const planned = scope(['packages/kernel/src/index.ts'])
+    assert.strictEqual(planned.mode, 'all')
+    assert.include(planned.reason, 'workspace packages depend on the change')
+  })
+
+  it('covers the whole repository when a changed file belongs to no package: the lockfile, a tsconfig, a root script', () => {
+    for (const file of ['pnpm-lock.yaml', 'tsconfig.json', 'vitest.config.ts']) {
+      const planned = scope([file])
+      assert.strictEqual(planned.mode, 'all', file)
+      assert.include(planned.reason, 'outside every workspace package')
+    }
+  })
+
+  it('covers the whole repository when nothing changed, rather than running a program with no file in it', () => {
+    assert.deepStrictEqual(scope([]), { mode: 'all', reason: 'no file changed since the base', packages: [], include: [] })
+  })
+
+  it('covers the whole repository when no include directory belongs to the affected packages', () => {
+    const planned = plan({ changed: ['plugins/a/src/x.ts'], packages, include: [] })
+    assert.strictEqual(planned.mode, 'all')
+  })
+
+  it('narrows further as the coverage limit allows, and gives up the narrowing when it would cover most packages', () => {
+    assert.strictEqual(scope(['plugins/a/src/x.ts'], 0.5).mode, 'all')
+    assert.strictEqual(scope(['plugins/a/src/x.ts'], 1).mode, 'affected')
+  })
+})
+
+/** A scratch tree with the directories a test names. */
+const tree = (directories: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-typecheck-' })
+    for (const directory of directories) yield* fs.makeDirectory(path.join(root, directory), { recursive: true })
+    return root
+  })
+
+describe('include directories', () => {
+  it.effect('expands `*` segments from disk and keeps only directories', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* tree(['plugins/a/src', 'plugins/b/src', 'plugins/a/test', 'deploy'])
+      yield* fs.writeFileString(path.join(root, 'deploy/main.ts'), 'export const x = 1\n')
+      const found = yield* expandInclude({ root, include: ['plugins/*/src', 'plugins/a/test', 'deploy/*.ts', 'missing/*/src'] })
+      assert.deepStrictEqual(found.map(entry => entry.directory).toSorted(), ['plugins/a/src', 'plugins/a/test', 'plugins/b/src'])
+      assert.deepStrictEqual(
+        found.map(entry => entry.entry),
+        ['plugins/*/src', 'plugins/*/src', 'plugins/a/test'],
+      )
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('answers nothing for a tree where no entry selects a directory', () =>
+    Effect.gen(function* () {
+      const root = yield* tree([])
+      assert.deepStrictEqual(yield* expandInclude({ root, include: ['plugins/*/src', 'vitest.config.ts'] }), [])
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+})

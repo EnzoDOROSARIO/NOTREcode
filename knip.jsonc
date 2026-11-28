@@ -31,8 +31,9 @@
         "tooling/composition/inventory.ts",
       ],
       "project": ["bench/**/*.{ts,mjs}", "tooling/**/*.{ts,mjs}", "*.ts"],
-      // tooling/lint-ratchet spawns node_modules/.bin/oxlint by path.
-      "ignoreDependencies": ["oxlint"],
+      // tooling/lint-ratchet spawns node_modules/.bin/oxlint by path, and tooling/typecheck spawns
+      // node_modules/tsrs/bin/tsrs by path.
+      "ignoreDependencies": ["oxlint", "tsrs"],
     },
     "packages/*": {
       // `node <pkg>/bench/<name>.ts`: speed claims live in bench scripts (AGENTS.md "Performance").

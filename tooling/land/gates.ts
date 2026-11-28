@@ -90,7 +90,7 @@ const gateList = (input: Pick<GatesInput, 'regen' | 'budgetRange'>): ReadonlyArr
   },
   {
     name: 'typecheck',
-    command: ['node', '--run', 'typecheck'],
+    command: ['node', '--run', 'typecheck:all'],
     timeout: '600 seconds',
     hint: 'Fix the type errors it printed.',
     paths: codeTrees,

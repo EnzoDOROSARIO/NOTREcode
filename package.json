@@ -6,7 +6,7 @@
   "scripts": {
     "check": "pnpm run typecheck && pnpm run lint && pnpm run fmt:check && pnpm run test",
     "typecheck": "node tooling/typecheck/main.ts",
-    "typecheck:all": "tsrs --noEmit --fast -p tsconfig.json",
+    "typecheck:all": "node tooling/typecheck/main.ts --all",
     "typecheck:tsc": "tsc --noEmit -p tsconfig.json",
     "lint": "node tooling/lint-ratchet/main.ts && node --run lint:cycles && node --run lint:unused",
     "lint:cycles": "node tooling/workspace-cycles/main.ts",
