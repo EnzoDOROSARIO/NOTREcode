@@ -93,7 +93,6 @@ const contentTypes = new Map<string, string>([
 ])
 
 const lastSegment = (path: string): string => path.slice(path.lastIndexOf('/') + 1)
-const hasExtension = (path: string): boolean => lastSegment(path).includes('.')
 
 const contentTypeOf = (path: string): string =>
   contentTypes.get(
@@ -354,11 +353,10 @@ const serve = (options: WebAppRouteOptions) =>
     }
     const assets = yield* options.assets
     if (Option.isNone(assets)) return missingBuild()
-    const index = assets.value.get('/index.html')
     const found = assets.value.get(path === '/' ? '/index.html' : path)
     if (found !== undefined) return yield* path === '/' || path === '/index.html' ? serveIndex(request, found) : serveAsset(request, path, found)
-    // A client-routed page (`/threads/abc`): index for anything without an extension, 404 for a missing file.
-    if (!hasExtension(path) && index !== undefined) return yield* serveIndex(request, index)
+    // The page is `/` alone: the app keeps its state in the fragment and the query, so it has no client-routed paths to
+    // fall back for. A path that names no built file is a typo, and saying so (404) is the only answer that helps.
     return notFound()
   })
 

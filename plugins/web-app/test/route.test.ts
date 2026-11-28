@@ -145,9 +145,13 @@ describe('web app route', () => {
       assert.strictEqual(page.headers['referrer-policy'], 'no-referrer')
       assert.strictEqual(page.headers['x-content-type-options'], 'nosniff')
 
-      const clientRoute = yield* answer(client, HttpClientRequest.get(`${url}/threads/abc`))
-      assert.strictEqual(clientRoute.status, 200, 'a client-routed page gets index.html')
-      assert.include(clientRoute.body, 'maocode-served')
+      // No client-routed paths exist (the app keeps its state in the fragment and the query), so a path nobody built is
+      // a typo: a 404 with the address that works, never the page with a 200.
+      const typo = yield* answer(client, HttpClientRequest.get(`${url}/nope`))
+      assert.strictEqual(typo.status, 404)
+      assert.include(typo.body, 'Open / for the web UI')
+      const threadPath = yield* answer(client, HttpClientRequest.get(`${url}/threads/abc`))
+      assert.strictEqual(threadPath.status, 404, 'a path no file backs is not the app')
 
       const head = yield* answer(client, HttpClientRequest.head(`${url}/`))
       assert.strictEqual(head.status, 200)

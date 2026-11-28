@@ -58,6 +58,23 @@ const keyOf = (target: ConfigTarget) => {
   }
 }
 
+/**
+ * The directory one watcher watches for `directory`, or `none` when there is nothing to watch yet. A directory that does
+ * not exist is picked up through its parent (a fresh installation's home appears later); a directory whose parent does
+ * not exist either has nothing to watch, and watching a path that is not there only produces a warning: a project
+ * without `.maocode` is the normal case, and `.maocode/profiles` sits under a parent nobody created.
+ */
+export const watchTargetOf = (options: {
+  readonly directory: string
+  readonly parent: string
+  readonly exists: boolean
+  readonly parentExists: boolean
+}): Option.Option<string> => {
+  if (options.exists) return Option.some(options.directory)
+  if (options.parent === options.directory) return Option.none()
+  return options.parentExists ? Option.some(options.parent) : Option.none()
+}
+
 export interface FileConfigStoreOptions {
   readonly home: string
   /** Where thread documents live (`<dataDir>/config/threads`). Default `<home>/data`. */
@@ -102,37 +119,41 @@ const makeFileConfigStore = (options: FileConfigStoreOptions) =>
     /**
      * One directory's edits, mapped to the target they belong to. When the directory does not exist yet, its parent is
      * watched instead and the directory is picked up once it appears: a boot of a fresh installation has no home until
-     * the first write creates it, so watching only an existing directory made that first edit wait for a restart. A
-     * directory whose parent is missing too stays unwatched, as before.
+     * the first write creates it, so watching only an existing directory made that first edit wait for a restart.
+     *
+     * The parent has to exist too: a project without a `.maocode` is the normal case, and its `.maocode/profiles`
+     * directory has a parent that is not there yet, so watching it failed and warned about a directory the user now has
+     * to wonder about. A directory with nothing to watch stays unwatched and quiet.
      */
     const watchFiles = (directory: string, targetOf: (fileName: string) => Option.Option<ConfigTarget>) =>
       Stream.unwrap(
-        Effect.map(
-          Effect.orElseSucceed(fs.exists(directory), () => false),
-          exists => {
-            const parent = path.dirname(directory)
-            const name = path.basename(directory)
-            const watchable = exists || parent !== directory
-            return watchable
-              ? fs.watch(exists ? directory : parent).pipe(
-                  Stream.flatMap(event => {
-                    const changed = path.basename(event.path)
-                    if (!exists && changed !== name) return Stream.empty
-                    return Option.match(targetOf(changed), { onNone: () => Stream.empty, onSome: target => Stream.make(target) })
-                  }),
-                  Stream.catchTag('PlatformError', error =>
-                    Stream.drain(
-                      Stream.fromEffect(
-                        Effect.logWarning(
-                          `stopped watching ${exists ? directory : parent} for config edits (${error.message}); edits apply at the next \`config.set\` or restart`,
-                        ),
-                      ),
-                    ),
-                  ),
-                )
-              : Stream.empty
-          },
-        ),
+        Effect.gen(function* () {
+          const exists = yield* Effect.orElseSucceed(fs.exists(directory), () => false)
+          const parent = path.dirname(directory)
+          const name = path.basename(directory)
+          const parentExists = yield* Effect.orElseSucceed(fs.exists(parent), () => false)
+          const target = watchTargetOf({ directory, parent, exists, parentExists })
+          if (Option.isNone(target)) return Stream.empty
+          const watched = target.value
+          return fs.watch(watched).pipe(
+            Stream.flatMap(event => {
+              const changed = path.basename(event.path)
+              if (!exists && changed !== name) return Stream.empty
+              return Option.match(targetOf(changed), { onNone: () => Stream.empty, onSome: target => Stream.make(target) })
+            }),
+            Stream.catchTag('PlatformError', error =>
+              Stream.drain(
+                Stream.fromEffect(
+                  // A directory that is not there yet has nothing to watch, so its absence is not a fault; a watcher
+                  // that leaves a directory which exists costs the live edits the user expects.
+                  error.reason._tag === 'NotFound'
+                    ? Effect.void
+                    : Effect.logWarning(`stopped watching ${watched} for config edits (${error.message}); edits apply at the next \`config.set\` or restart`),
+                ),
+              ),
+            ),
+          )
+        }),
       )
     const watchConfig = (directory: string, target: ConfigTarget) =>
       watchFiles(directory, fileName => (fileName === 'config.json' ? Option.some(target) : Option.none()))
