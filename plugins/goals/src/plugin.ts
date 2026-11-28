@@ -6,6 +6,7 @@ import { messagesList, messagesSend, threadsGet } from '@maocode/threads/contrac
 import { triggersAdmit, triggersCreate, triggersDisable, triggersEnable, triggersFire } from '@maocode/triggers/contracts'
 import { Clock, Effect, Option, PubSub, Schema, Semaphore, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
+import { publishStoppedGoal } from './notification.ts'
 import {
   type BlockOutcome,
   type ContinueOutcome,
@@ -154,17 +155,17 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
           return found.value
         })
 
-      /** Best effort: the inbox records why a goal stopped; a kernel without it (or a failed send) changes nothing. */
+      /** One neutral event: a center records why a goal stopped if one is loaded, and nothing happens when it is not. */
       const notify = (goal: Goal, title: string, body: string) =>
-        Effect.gen(function* () {
-          const kernel = yield* Kernel
-          yield* kernel.invokeEncoded('notifications.send', {
-            participant: { id: goal.owner, kind: 'human', installation: null },
-            title: title.slice(0, 200),
-            body: body.slice(0, 2_000),
-            thread: goal.threadId,
-            source: { kind: 'goal', id: goal.id },
-          })
+        publishStoppedGoal({
+          participant: goal.owner,
+          goalId: goal.id,
+          threadId: goal.threadId,
+          phase: goal.phase === 'blocked' ? 'blocked' : 'paused',
+          reason: goal.reason?.code ?? 'unknown',
+          revision: goal.revision,
+          title,
+          body,
         }).pipe(
           Effect.catchCause(cause => Effect.logDebug(`goal ${goal.id}: no inbox notification (load the inbox plugin to get one)`, cause)),
           Effect.withSpan('goal notify', { attributes: { goalId: goal.id } }),

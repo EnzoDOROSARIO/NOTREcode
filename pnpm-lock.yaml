@@ -3193,6 +3193,9 @@ importers:
       '@maocode/runs':
         specifier: workspace:*
         version: link:../runs
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite
@@ -3223,6 +3226,9 @@ importers:
       '@maocode/inbox':
         specifier: workspace:*
         version: link:../../inbox
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
       '@maocode/kernel-test':
         specifier: workspace:*
         version: link:../../../packages/kernel/test
@@ -3232,6 +3238,12 @@ importers:
       '@maocode/runtime':
         specifier: workspace:*
         version: link:../../../packages/runtime
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
 
   plugins/handoff:
     dependencies:
