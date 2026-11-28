@@ -1,4 +1,5 @@
 import {
+  agentEventsTopic,
   type AgentInfo,
   AgentLoopFailure,
   AgentNotFound,
@@ -10,6 +11,7 @@ import {
   NothingToRun,
   SteerUnsupported,
 } from '@maocode/agent-loop'
+import { EventBuses } from '@maocode/events-bus'
 import { contribute, CurrentInvocation, definePlugin, Kernel, whenLoaded } from '@maocode/kernel'
 import { runKind, runsCancel, runsGet, runsList, runsStart, type RunSummary, runsWatch } from '@maocode/runs'
 import { messagesSend, ThreadArchived, threadsGet } from '@maocode/threads/contracts'
@@ -91,6 +93,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition) =>
     setup: Effect.gen(function* () {
       const definition = yield* Schema.decodeUnknownEffect(ExternalAgentDefinitionSchema)(options)
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const bus = yield* EventBuses.resolve()
       // A CLI whose stream cannot name its session or its usage writes a report file instead: its directory and its
       // contents are the caller's filesystem, once per attempt.
       const fileSystem = yield* FileSystem.FileSystem
@@ -115,6 +118,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition) =>
         protocol,
         model: definition.model,
         accountAttempts: definition.accountAttempts ?? 3,
+        publish: event => bus.publish(agentEventsTopic, event),
         spawner,
         fileSystem,
         path,

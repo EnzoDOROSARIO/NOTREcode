@@ -1,3 +1,4 @@
+import type { AgentEvent } from '@maocode/agent-loop'
 import { type Invocation, Kernel, withInvocation } from '@maocode/kernel'
 import type { TerminalNotification } from '@maocode/inbox/osc'
 import { usageRecord } from '@maocode/observability'
@@ -69,6 +70,7 @@ export interface TurnDeps {
   readonly model: string | undefined
   /** Accounts tried per turn when the account plugin reports a refused one (quota, sign-in). */
   readonly accountAttempts: number
+  readonly publish: (event: AgentEvent) => Effect.Effect<void>
   readonly register: (runId: string, kill: Effect.Effect<void>) => void
   readonly unregister: (runId: string) => void
 }
@@ -197,6 +199,9 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               )
             continue
           }
+          const base = { runId, threadId: input.threadId, step: 0 }
+          if (event._tag === 'ToolCall') yield* deps.publish({ _tag: 'ToolCalled', ...base, callId: event.callId, operationId: event.tool, input: event.input })
+          if (event._tag === 'ToolResult') yield* deps.publish({ _tag: 'ToolFinished', ...base, callId: event.callId, isError: event.isError })
           const part = partOf(event)
           if (part !== undefined) parts.push(part)
           if (event._tag === 'ToolCall') yield* Ref.update(toolCalls, count => count + 1)

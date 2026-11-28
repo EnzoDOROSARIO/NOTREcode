@@ -15,7 +15,7 @@ const diagnosticOf = (event: TurnEvent): string | undefined => {
     case 'tool_call':
       return `[tool ${event.operationId}]`
     case 'tool_result':
-      return event.isError ? '[failed]' : undefined
+      return event.isError ? '[failed]' : '[done]'
     case 'approval':
       return `[approval needed: ${event.reason}]`
     case 'compacted':

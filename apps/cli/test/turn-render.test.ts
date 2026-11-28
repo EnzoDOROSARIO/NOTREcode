@@ -56,6 +56,13 @@ describe('turn rendering', () => {
     }),
   )
 
+  it.live('a successful tool result confirms the call finished', () =>
+    Effect.gen(function* () {
+      const stderr = yield* rendered([{ type: 'tool_result', callId: 'c1', isError: false }], false)
+      assert.include(stderr, '[done]')
+    }),
+  )
+
   it.live('--verbose shows the run trace the default hides', () =>
     Effect.gen(function* () {
       const stderr = yield* rendered([activity, { type: 'run', state: 'queued', reason: null }], true)

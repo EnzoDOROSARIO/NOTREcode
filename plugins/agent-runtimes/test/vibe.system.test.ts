@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { agentInterrupt, agentRun, agentsList } from '@maocode/agent-loop'
+import { agentEvents, agentInterrupt, agentRun, agentsList } from '@maocode/agent-loop'
 import { contribute, definePlugin, Kernel, type Plugin } from '@maocode/kernel'
 import { usageReport } from '@maocode/observability'
 import type { RuntimeServices } from '@maocode/runtime'
@@ -99,6 +99,31 @@ const withVibe = (
   })
 
 describe.concurrent('vibe -p --output streaming', () => {
+  live(
+    'publishes tool progress to the live agent event stream',
+    () =>
+      withVibe('vibe', () =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* threadWith('read the readme')
+          const progress = yield* Effect.forkChild(
+            kernel.stream(agentEvents, { threadId }).pipe(
+              Stream.filter(event => event._tag === 'ToolCalled'),
+              Stream.runHead,
+              Effect.timeoutOption('5 seconds'),
+            ),
+            { startImmediately: true },
+          )
+          const run = yield* kernel.invoke(agentRun, { threadId, agent: 'vibe', wait: true })
+          assert.strictEqual(run.state, 'completed')
+          const event = yield* Fiber.join(progress)
+          assert.strictEqual(event._tag, 'Some')
+          if (event._tag === 'Some') assert.strictEqual(event.value._tag, 'Some')
+        }),
+      ),
+    30_000,
+  )
+
   live(
     'runs in the thread workspace in the leased profile, posts text, reasoning and the tool pair, reads the session and the usage from its report, and asks for DeepSeek V4.1 Flash',
     () =>
