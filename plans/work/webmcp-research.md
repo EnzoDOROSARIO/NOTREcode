@@ -1,4 +1,4 @@
-> Status (2026-11-27): **Chunk 1 landed** (authority and consent hardening: pairing ids, per-call re-checks, human-only decisions, `--remote --pairing`, diagnostic-only dev adapters). Chunks 2 (page QA semantics) and 3 (browser bridge, no-Playwright verification) remain candidates.
+> Status (2026-11-28): **Chunks 1 and 2 landed** (chunk 1: authority and consent hardening — pairing ids, per-call re-checks, human-only decisions, `--remote --pairing`, diagnostic-only dev adapters; chunk 2: page QA semantics — opt-in `page.visibleErrors`, `page.accessibilitySnapshot` checked against Chromium's tree, render revision and `page.wait`). Chunk 3 (browser bridge, no-Playwright verification) remains a candidate.
 
 # WebMCP research for maocode QA
 

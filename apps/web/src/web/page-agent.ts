@@ -1,17 +1,20 @@
 import { toolsSurface } from '@maocode/mcp/contracts'
 import { WebMcpBridge } from '@maocode/webmcp/bridge'
+import { PageReads } from '@maocode/webmcp/reads'
 import { type PageTool, polyfillKey, type TabDispatch, type TabResult, webmcpPage, webmcpTab } from '@maocode/webmcp/contracts'
-import { Clock, Duration, Effect, Queue, Schema, Stream } from 'effect'
+import { Clock, Deferred, Duration, Effect, Queue, Schema, Stream } from 'effect'
 import { KernelClient } from './kernel-client.ts'
 import { registry } from './layout.ts'
 import type { ShellMessage, ShellMessages, ShellModel } from './main.ts'
 import { shellPageActions } from './page-actions.ts'
 
 /** What `page.state` reports: what the user sees, never drafts, tokens or message bodies. */
-const stateOf = (model: ShellModel) => {
+const stateOf = (model: ShellModel, revision: number) => {
   const layout = model.panels.layout
   const current = model.threads[model.currentPanel]
   return {
+    /** Monotonic: every applied page action moves it, so a caller can wait for the next one instead of sleeping. */
+    revision,
     connection: model.status,
     thread: { panel: model.currentPanel, threadId: current?.threadView.threadId ?? '' },
     overlays: { palette: model.palette.open, picker: model.picker.open, settings: model.settings.isOpen, sidebar: model.sidebarOpen },
@@ -39,21 +42,28 @@ const stateOf = (model: ShellModel) => {
 }
 
 /**
- * The page has applied a dispatch once its Model changed and then held still for two ticks (a layout change syncs the
- * thread panels next). A dispatch that changes nothing (closing a closed palette) settles after half a second; a busy
- * page after two.
+ * One render frame: the browser's paint clock is the event completion waits on, never a guessed sleep. A runtime
+ * without animation frames (a test) falls back on Effect's clock, which the TestClock can drive.
  */
-const settled = (model: () => ShellModel, before: ShellModel) =>
+const nextFrame = (): Effect.Effect<void> =>
+  'requestAnimationFrame' in globalThis
+    ? Effect.promise(() => new Promise<void>(resolve => globalThis.requestAnimationFrame(() => resolve())))
+    : Effect.sleep(Duration.millis(16))
+
+/**
+ * The page has applied a dispatch once its Model changed and the browser painted the new tree. A dispatch that changes
+ * nothing (closing a closed palette) settles after thirty frames, half a second.
+ */
+const applied = (options: { readonly model: () => ShellModel; readonly before: ShellModel }) =>
   Effect.gen(function* () {
-    let last = before
-    let still = 0
-    for (let tick = 0; tick < 120; tick++) {
-      yield* Effect.sleep(Duration.millis(16))
-      const now = model()
-      const changed = now !== before
-      still = changed && now === last ? still + 1 : 0
-      last = now
-      if ((changed && still >= 2) || (!changed && tick >= 30)) return
+    let changed = false
+    for (let frame = 0; frame < 30 && !changed; frame++) {
+      yield* nextFrame()
+      changed = options.model() !== options.before
+    }
+    if (changed) {
+      yield* nextFrame()
+      yield* nextFrame()
     }
   })
 
@@ -92,18 +102,61 @@ export const pageAgent = (options: { readonly messages: ShellMessages; readonly 
       if (diagnostics !== undefined) yield* Effect.addFinalizer(() => diagnostics.clear)
       const dispatched = yield* Queue.unbounded<ShellMessage>()
       const current = () => options.model().webmcpPairing?.id === pairing && options.model().status === 'connected'
+      let revision = 0
+      /** What `page.wait` calls wait on: each gate opens on the first update past its own `after`. */
+      const pending = new Set<{ readonly after: number; readonly gate: Deferred.Deferred<void> }>()
+      /**
+       * The render revision: every Model change — a page action, a server push, a kernel answer — counts once. The
+       * watcher below calls this on each frame, and a dispatch calls it before answering, so an answer's revision
+       * already includes the update it caused and `page.wait` can catch what lands later.
+       */
+      let seen = options.model()
+      const note = Effect.gen(function* () {
+        const now = options.model()
+        if (now === seen) return
+        seen = now
+        revision += 1
+        yield* Effect.forEach([...pending], entry => (revision > entry.after ? Deferred.succeed(entry.gate, undefined) : Effect.void), {
+          discard: true,
+        })
+      })
+      /**
+       * `page.wait`: resolves on the update event past `after`, or when Effect's bounded clock passes with none. The
+       * gate and the bound are Effect's own, so a canceled pairing cancels the wait.
+       */
+      const wait = (input: { readonly after: number; readonly timeoutMs: number }) =>
+        Effect.runPromise(
+          Effect.gen(function* () {
+            if (revision > input.after) return { waited: true, revision }
+            const gate = yield* Deferred.make<void>()
+            const entry = { after: input.after, gate }
+            pending.add(entry)
+            yield* Deferred.await(gate).pipe(
+              Effect.timeoutOption(Duration.millis(input.timeoutMs)),
+              Effect.ensuring(Effect.sync(() => void pending.delete(entry))),
+            )
+            return { waited: revision > input.after, revision }
+          }),
+        )
       const page = {
         dispatch: (messages: ReadonlyArray<ShellMessage>) =>
           Effect.suspend(() => {
             if (!current()) return Effect.void
             const before = options.model()
-            return Queue.offerAll(dispatched, messages).pipe(Effect.andThen(settled(options.model, before)))
+            return Queue.offerAll(dispatched, messages).pipe(Effect.andThen(applied({ model: options.model, before })), Effect.andThen(note))
           }),
-        state: () => stateOf(options.model()),
+        state: () => stateOf(options.model(), revision),
       }
-      const pageTools = [
+      const reads = { document: () => globalThis.document, state: page.state, revision: () => revision, wait }
+      const actionTools = [
         WebMcpBridge.stateTool(page.state),
         ...shellPageActions(options.messages, options.model).map(action => WebMcpBridge.pageTool({ action, page })),
+      ]
+      const pageReads = PageReads.readTools(reads)
+      /** What the tab registers now: page actions and `page.state` under the page actions policy, the reads under their own. */
+      const registered = (access: { readonly pageActions: boolean; readonly reads: boolean }) => [
+        ...(access.pageActions ? actionTools : []),
+        ...(access.reads ? pageReads : []),
       ]
       const refusal = (message: string): TabResult => ({ _tag: 'Refused', message })
       const run = (dispatch: TabDispatch): Effect.Effect<TabResult, unknown> =>
@@ -116,7 +169,7 @@ export const pageAgent = (options: { readonly messages: ShellMessages; readonly 
           if (dispatch._tag === 'List') {
             const view = [...new Set(Object.values(options.model().panels.layout.panels).map(panel => panel.kind))]
             const listed = access.operations ? (yield* client.invoke(toolsSurface, { channel: 'webmcp', surface: access.surface, view })).tools : []
-            const local = access.pageActions ? pageTools : []
+            const local = registered(access)
             const catalog = listed.map(tool =>
               WebMcpBridge.operationTool({ tool, kernel: { invoke: () => Effect.die('Diagnostic WebMCP callbacks cannot invoke the kernel') } }),
             )
@@ -129,8 +182,8 @@ export const pageAgent = (options: { readonly messages: ShellMessages; readonly 
                 .filter(tool => JSON.stringify(tool).length < 16_384),
             }
           }
-          if (!access.pageActions) return refusal('Page actions are off for this tab.')
-          const tool = pageTools.find(tool => tool.name === dispatch.tool)
+          if (!access.pageActions && !access.reads) return refusal('Page actions and page reads are off for this tab.')
+          const tool = registered(access).find(tool => tool.name === dispatch.tool)
           if (tool === undefined) return refusal('This action is not available to automation. Use its in-page control, or list the paired tools again.')
           const answer = yield* Effect.promise(() => tool.execute(dispatch.input))
           if (!current()) return refusal('Pairing ended while the page was responding.')
@@ -148,11 +201,14 @@ export const pageAgent = (options: { readonly messages: ShellMessages; readonly 
         const result = yield* run(claim.dispatch)
         yield* client.invoke(webmcpTab, { _tag: 'Finish', pairing, ticket: offer.ticket, result })
       })
-      const untilExpired = poll.pipe(Effect.forever, Effect.timeout(Duration.millis(Math.max(0, opened.expiresAt - (yield* Clock.currentTimeMillis)))))
+      const remaining = Math.max(0, opened.expiresAt - (yield* Clock.currentTimeMillis))
+      const untilExpired = poll.pipe(Effect.forever, Effect.timeout(Duration.millis(remaining)))
       const work = Stream.fromEffect(untilExpired).pipe(Stream.drain)
+      /** The render clock: a Model change bumps the revision whether a page action, a server push or a reply caused it. */
+      const watchRenders = Effect.forever(nextFrame().pipe(Effect.andThen(note), Effect.ignore)).pipe(Effect.timeout(Duration.millis(remaining)))
       return Stream.concat(
         Stream.make(options.messages.WebMcpPaired({ id: pairing, origin, participant: opened.participant })),
-        Stream.merge(Stream.fromQueue(dispatched), work),
+        Stream.merge(Stream.fromQueue(dispatched), Stream.merge(Stream.fromEffect(watchRenders).pipe(Stream.drain), work)),
       )
     }).pipe(
       Effect.catch(() =>

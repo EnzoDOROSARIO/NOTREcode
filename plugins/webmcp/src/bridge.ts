@@ -52,12 +52,12 @@ const JsonObject = Schema.Record(Schema.String, Schema.Json)
 const isJsonObject = Schema.is(JsonObject)
 const toJson = Schema.decodeUnknownOption(Schema.Json)
 
-const answer = (value: unknown): ToolAnswer => ({
+export const answer = (value: unknown): ToolAnswer => ({
   content: [{ type: 'text', text: JSON.stringify(value ?? null, null, 2) }],
   ...(isJsonObject(value) ? { structuredContent: value } : {}),
 })
 
-const refusal = (text: string): ToolAnswer => ({ content: [{ type: 'text', text }], isError: true })
+export const refusal = (text: string): ToolAnswer => ({ content: [{ type: 'text', text }], isError: true })
 
 /** A decode refusal is a Schema error with newlines and indentation: an agent (and a terminal) reads one line. */
 const oneLine = (text: string): string => text.replace(/\s+/gu, ' ').trim()
@@ -218,4 +218,4 @@ const makeRegistry = (modelContext: ModelContext) => {
 }
 
 /** The bridge's entry points, for the shell glue (`apps/web/src/web/page-agent.ts`) and its tests. */
-export const WebMcpBridge = { findModelContext, describeFailure, operationTool, pageTool, stateTool, makeRegistry }
+export const WebMcpBridge = { findModelContext, describeFailure, operationTool, pageTool, stateTool, makeRegistry, answer, refusal }

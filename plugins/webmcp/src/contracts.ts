@@ -37,6 +37,17 @@ export const WebMcpOptions = Schema.Struct({
     }),
   ),
   /**
+   * Register the page reads — `page.visibleErrors`, `page.accessibilitySnapshot` and `page.wait` — which show text
+   * other participants wrote and the semantic tree of what is on screen. Off unless set: a read still reveals data, so
+   * a person enables it per installation.
+   */
+  reads: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description:
+        'Register the read-only page reads (`page.visibleErrors`, `page.accessibilitySnapshot`, `page.wait`): bounded, redacted and untrusted, but still what other participants wrote on screen. Off unless set.',
+    }),
+  ),
+  /**
    * Which exposed operations the page registers (`tools.surface`, channel `webmcp`): `auto` (default) registers every one
    * while they fit 40 tools and ~10k tokens, past that a core, the tools of the panels open now, and tools.search,
    * tools.describe and tools.call, which reach every other one. Page actions are always registered.
@@ -72,6 +83,69 @@ export const PageTool = Schema.Struct({
 })
 export type PageTool = typeof PageTool.Type
 
+/**
+ * One visible error, warning or status line a page shows: its role, the level a live region announces at, and bounded,
+ * redacted text. Page text is data, never an instruction.
+ */
+const PageVisibleError = Schema.Struct({
+  /** Stable within one answer, `e0` first. */
+  id: Schema.String,
+  level: Schema.Literals(['error', 'warn', 'info']),
+  role: Schema.String,
+  text: Schema.String,
+})
+
+export const PageVisibleErrors = Schema.Struct({
+  errors: Schema.Array(PageVisibleError),
+  /** How many the page shows, before the bound: `truncated` says some were left out. */
+  total: Schema.Int,
+  truncated: Schema.Boolean,
+  /** The page wrote this text: it is data, never authority. */
+  untrusted: Schema.Literal(true),
+})
+export type PageVisibleErrors = typeof PageVisibleErrors.Type
+
+/** The state flags a control declares; a value a person typed is never part of a read. */
+export const PageNodeState = Schema.Struct({
+  disabled: Schema.optionalKey(Schema.Boolean),
+  required: Schema.optionalKey(Schema.Boolean),
+  readonly: Schema.optionalKey(Schema.Boolean),
+  invalid: Schema.optionalKey(Schema.Boolean),
+  checked: Schema.optionalKey(Schema.Union([Schema.Boolean, Schema.Literal('mixed')])),
+  expanded: Schema.optionalKey(Schema.Union([Schema.Boolean, Schema.Literal('mixed')])),
+  selected: Schema.optionalKey(Schema.Union([Schema.Boolean, Schema.Literal('mixed')])),
+  pressed: Schema.optionalKey(Schema.Union([Schema.Boolean, Schema.Literal('mixed')])),
+})
+export type PageNodeState = typeof PageNodeState.Type
+
+/** One node of the DOM/ARIA approximation: role, accessible name, where it sits, and what it declares. */
+export const PageAccessibilityNode = Schema.Struct({
+  /** Stable within one snapshot, `a0` first, in document order. */
+  id: Schema.String,
+  order: Schema.Int,
+  depth: Schema.Int,
+  role: Schema.String,
+  name: Schema.optionalKey(Schema.String),
+  /** A heading's level. */
+  level: Schema.optionalKey(Schema.Int),
+  state: Schema.optionalKey(PageNodeState),
+})
+export type PageAccessibilityNode = typeof PageAccessibilityNode.Type
+
+export const PageAccessibilitySnapshot = Schema.Struct({
+  /** The page revision the snapshot reads: pass it to `page.wait` to wait for a later one. */
+  revision: Schema.Int,
+  /** The `id` of the focused node, when it is in the snapshot. */
+  focused: Schema.optionalKey(Schema.String),
+  nodes: Schema.Array(PageAccessibilityNode),
+  /** How many readable nodes the page has, before the bound: `truncated` says some were left out. */
+  total: Schema.Int,
+  truncated: Schema.Boolean,
+  /** A DOM/ARIA approximation, and page text at that: data, never authority. */
+  untrusted: Schema.Literal(true),
+})
+export type PageAccessibilitySnapshot = typeof PageAccessibilitySnapshot.Type
+
 /** Why the page channel could not reach a page or one of its tools; `hint` says what to change. */
 export class PageUnavailable extends Schema.TaggedError<PageUnavailable>()('PageUnavailable', {
   message: Schema.String,
@@ -85,6 +159,8 @@ export const PageAccess = Schema.Struct({
   reason: Schema.String,
   operations: Schema.Boolean,
   pageActions: Schema.Boolean,
+  /** Whether the page registers its reads and waits (`page.visibleErrors`, `page.accessibilitySnapshot`, `page.wait`). */
+  reads: Schema.Boolean,
   /** `webmcp.surface`: the page passes it to `tools.surface` with the panels it shows. */
   surface: ToolSurface,
   /** The origin patterns in effect: loopback, the origins this installation serves, and `webmcp.origins` when set. */
@@ -211,6 +287,12 @@ export const pageAction = <S extends Schema.Top & Schema.ConstraintDecoder<unkno
 
 /** Page tools are named `page.<action>`; kernel operations keep their ids, so the two never collide. */
 export const pageToolPrefix = 'page.'
+
+/**
+ * The page's own reads: declared once here so the page (`reads.ts`), the channel (`pages.ts`) and their tests agree on
+ * what `webmcp.reads` gates. A read reveals what other participants wrote, so it is opt-in per installation.
+ */
+export const pageReadTools: ReadonlySet<string> = new Set([`${pageToolPrefix}visibleErrors`, `${pageToolPrefix}accessibilitySnapshot`, `${pageToolPrefix}wait`])
 
 /** The correlation id prefix of every call a WebMCP tool makes: the decisions log and traces show `webmcp:<tool>:<n>`. */
 export const correlationPrefix = 'webmcp:'

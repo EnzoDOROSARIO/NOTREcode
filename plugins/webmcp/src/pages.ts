@@ -1,7 +1,7 @@
 import { CallerGrant, CallerOwner, CallerSession, type CallerSessionShape, CurrentInvocation, Kernel } from '@maocode/kernel'
 import { toolsList } from '@maocode/mcp/contracts'
 import { Clock, Deferred, Effect, Schema } from 'effect'
-import { PageUnavailable, pageCallOp, pageToolsOp, type TabDispatch, type TabResult, webmcpPage, webmcpTab } from './contracts.ts'
+import { PageUnavailable, pageCallOp, pageReadTools, pageToolsOp, type TabDispatch, type TabResult, webmcpPage, webmcpTab } from './contracts.ts'
 
 const ttlMillis = 5 * 60_000
 const maxTabs = 32
@@ -229,7 +229,8 @@ export const makePageChannel = () => {
       if (answer._tag !== 'Listed') return yield* unavailable('The paired tab did not provide a tool list.')
       const declared = yield* approvals
       const tools = yield* Effect.filter(answer.tools, tool => {
-        if (tool.name.startsWith('page.')) return Effect.succeed(config.pageActions && !/^page\.(?:approval|review)\./u.test(tool.name))
+        if (tool.name.startsWith('page.'))
+          return Effect.succeed((pageReadTools.has(tool.name) ? config.reads : config.pageActions) && !/^page\.(?:approval|review)\./u.test(tool.name))
         if (!config.operations || (control({ operation: tool.name, approvals: declared }) && tool.name !== 'tools.call')) return Effect.succeed(false)
         return checked({ tab, caller: caller.session, channel: pageToolsOp.id, operation: tool.name }).pipe(
           Effect.match({ onSuccess: () => true, onFailure: () => false }),
@@ -249,6 +250,8 @@ export const makePageChannel = () => {
       const target = yield* targetOf({ tool: input.tool, input: input.input ?? {} })
       const page = { id: tab.id, title: 'Paired maocode tab', url: tab.origin }
       if (input.tool === target.operation && input.tool.startsWith('page.') && !['page.tools', 'page.call'].includes(input.tool)) {
+        if (pageReadTools.has(input.tool) && !policy.reads)
+          return yield* unavailable('Page reads are off for this tab: set webmcp.reads (plugins.builtin.webmcp.config.reads) and pair again.')
         if (!policy.pageActions) return yield* unavailable('Page actions are disabled for this tab.')
         if (/^page\.(?:approval|review)\./u.test(input.tool))
           return yield* unavailable('A person must decide the exact pending approval or review using its in-page controls.')

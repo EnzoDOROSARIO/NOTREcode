@@ -20,7 +20,7 @@ import { human } from '@maocode/kernel-test/invocation'
 import { Effect, FileSystem, Fiber, Layer, Path, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
 import { type ModelContextTool, WebMcpBridge } from '../src/bridge.ts'
-import { defaultOrigins, pageAction, pageCallOp, pageToolsOp, webmcpPage, webmcpTab, WebMcpOptions } from '../src/contracts.ts'
+import { defaultOrigins, type PageTool, pageAction, pageCallOp, pageToolsOp, webmcpPage, webmcpTab, WebMcpOptions } from '../src/contracts.ts'
 import { originAllowed } from '../src/origins.ts'
 import { makeWebMcpPlugin, settingsSection } from '../src/plugin.ts'
 import { Devtools } from '../src/devtools.ts'
@@ -117,7 +117,7 @@ describe('webmcp.page', () => {
     Effect.gen(function* () {
       const kernel = yield* makeKernel([makeWebMcpPlugin()])
       const local = yield* kernel.invoke(webmcpPage, { origin: 'http://127.0.0.1:5173' })
-      assert.deepStrictEqual(local, { allowed: true, reason: '', operations: true, pageActions: true, surface: {}, origins: defaultOrigins })
+      assert.deepStrictEqual(local, { allowed: true, reason: '', operations: true, pageActions: true, reads: false, surface: {}, origins: defaultOrigins })
       const lan = yield* kernel.invoke(webmcpPage, { origin: 'http://192.168.1.10:3080' })
       assert.isFalse(lan.allowed)
       assert.include(lan.reason, 'webmcp.origins')
@@ -135,6 +135,7 @@ describe('webmcp.page', () => {
         reason: '',
         operations: false,
         pageActions: true,
+        reads: false,
         surface: { mode: 'progressive' },
         origins: ['https://mao.example.com'],
       })
@@ -323,6 +324,75 @@ describe('current WebMCP authority', () => {
       yield* TestClock.adjust('5 minutes')
       const expired = yield* Effect.flip(withSession(caller, kernel.invoke(pageCallOp, { pairing, tool: 'page.state' })))
       assert.include(JSON.stringify(expired), 'revoked, expired or from an earlier kernel generation')
+    }).pipe(Effect.scoped),
+  )
+})
+
+describe('page reads', () => {
+  /** A page tool as the tab would report it: a read (or a wait) on what the page shows. */
+  const listed = (name: string): PageTool => ({ name, description: name, readOnly: true, consequential: false })
+
+  it.effect('are listed and called only when the installation opted in, and are refused otherwise', () =>
+    Effect.gen(function* () {
+      const owner = { id: 'owner', kind: 'human' } as const
+      const exact = new Set([webmcpTab.id, pageToolsOp.id, pageCallOp.id, 'tools.call'])
+      const authority = { participant: owner, scope: {}, owner: true, grant: exact }
+      /** One transport: the tab and the caller must come from the same authenticated connection source. */
+      const source = {}
+      const credential = (connection?: { readonly pairedAt: number }): CallerSessionShape => ({
+        source,
+        connection,
+        check: operation =>
+          exact.has(operation)
+            ? Effect.succeed(authority)
+            : Effect.fail(new OperationDenied({ operationId: operation, by: 'transport', reason: 'outside the current credential ceiling' })),
+      })
+      const connection = { pairedAt: 0 }
+      const browser = credential(connection)
+      const asTab = <A, E>(effect: Effect.Effect<A, E>) =>
+        effect.pipe(Effect.provideService(CallerSession, browser), Effect.provideService(CurrentInvocation, human(owner.id, { correlationId: 'test' })))
+      type Kernel = Effect.Success<ReturnType<typeof makeKernel>>
+      const paired = (kernel: Kernel) => asTab(kernel.invoke(webmcpTab, { _tag: 'Open', origin: 'http://127.0.0.1' }))
+      /** The tab's answer to a list or a call: what a browser would send back. */
+      const answerOnce = (kernel: Kernel, pairing: string, result: Extract<typeof webmcpTab.input.Type, { _tag: 'Finish' }>['result']) =>
+        Effect.gen(function* () {
+          const offered = yield* asTab(kernel.invoke(webmcpTab, { _tag: 'Poll', pairing }))
+          if (offered._tag !== 'Offered') return yield* Effect.die('fixture did not offer a request')
+          yield* asTab(kernel.invoke(webmcpTab, { _tag: 'Claim', pairing, ticket: offered.ticket }))
+          yield* asTab(kernel.invoke(webmcpTab, { _tag: 'Finish', pairing, ticket: offered.ticket, result }))
+        })
+      const caller = credential()
+      const listing = (kernel: Kernel, pairing: string, tools: ReadonlyArray<PageTool>) =>
+        Effect.gen(function* () {
+          const pending = yield* kernel
+            .invoke(pageToolsOp, { pairing })
+            .pipe(
+              Effect.provideService(CallerSession, caller),
+              Effect.provideService(CurrentInvocation, human(owner.id, { correlationId: 'test' })),
+              Effect.forkScoped,
+            )
+          yield* answerOnce(kernel, pairing, { _tag: 'Listed', tools })
+          return (yield* Fiber.join(pending)).tools.map(tool => tool.name)
+        })
+      const names = ['page.visibleErrors', 'page.accessibilitySnapshot', 'page.wait']
+
+      const off = yield* makeKernel([makeWebMcpPlugin({ reads: false })])
+      const offOpen = yield* paired(off)
+      if (offOpen._tag !== 'Opened') return yield* Effect.die('fixture failed to pair')
+      const withoutReads = yield* listing(off, offOpen.pairing, names.map(listed))
+      assert.notInclude(withoutReads, 'page.visibleErrors', 'reads are opt-in: off unless the installation enables them')
+      const refused = yield* Effect.flip(
+        off
+          .invoke(pageCallOp, { pairing: offOpen.pairing, tool: 'page.visibleErrors' })
+          .pipe(Effect.provideService(CallerSession, caller), Effect.provideService(CurrentInvocation, human(owner.id, { correlationId: 'test' }))),
+      )
+      assert.include(JSON.stringify(refused), 'reads')
+
+      const on = yield* makeKernel([makeWebMcpPlugin({ reads: true })])
+      const onOpen = yield* paired(on)
+      if (onOpen._tag !== 'Opened') return yield* Effect.die('fixture failed to pair')
+      const withReads = yield* listing(on, onOpen.pairing, names.map(listed))
+      for (const name of names) assert.include(withReads, name, name + ' is a tool once reads are on')
     }).pipe(Effect.scoped),
   )
 })

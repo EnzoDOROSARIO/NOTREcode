@@ -1024,6 +1024,7 @@ WebMCP: agents in the browser call the exposed operations and the page actions (
 | `webmcp.operations` | boolean |  | installation, project | live |  | Register the exposed kernel operations as WebMCP tools for the page’s participant. Default true. |
 | `webmcp.origins` | string[] |  | installation, project | live |  | Origins whose page registers WebMCP tools, as `scheme://host[:port]` (`:*` matches any port). Replaces the defaults: loopback, and the origins this installation serves (server.host:server.port, a wildcard bind’s LAN addresses, federation.publicUrl). Add a hosted or foreign origin here. |
 | `webmcp.pageActions` | boolean |  | installation, project | live |  | Register the page actions (panels, threads, settings, palette, theme) and the read-only `page.state` as tools. Default true. |
+| `webmcp.reads` | boolean |  | installation, project | live |  | Register the read-only page reads (`page.visibleErrors`, `page.accessibilitySnapshot`, `page.wait`): bounded, redacted and untrusted, but still what other participants wrote on screen. Off unless set. |
 | `webmcp.surface` | object |  | installation, project | live |  | Which exposed operations the page registers as WebMCP tools: `mode` auto (default: all while they fit maxTools 40 and maxTokens 10000, else a core plus the open panels’ tools and tools.search/describe/call), flat or progressive; `core` lists ids or prefix.* always registered. |
 
 ## workspace

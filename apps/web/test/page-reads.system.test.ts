@@ -1,0 +1,133 @@
+import { assert, describe, it } from '@effect/vitest'
+import { pageCallOp, PageAccessibilitySnapshot, PageVisibleErrors } from '@maocode/webmcp/contracts'
+import { Effect, Schema } from 'effect'
+import { openSession, platform, seeAttached, type Viewport, webmcpBrowser } from './dev-session.ts'
+import { pageCaller, pairedTools } from './paired-page.ts'
+
+const variants: ReadonlyArray<Viewport> = [
+  { name: 'desktop', width: 1280, height: 800 },
+  { name: 'phone', width: 390, height: 844, touch: true },
+]
+
+/** `page.state`, decoded for its revision alone: a read's answer carries the rest. */
+const State = Schema.Struct({ revision: Schema.Int })
+const Waited = Schema.Struct({ waited: Schema.Boolean, revision: Schema.Int })
+const snapshotOf = (answer: { readonly structuredContent: unknown }) => Schema.decodeUnknownSync(PageAccessibilitySnapshot)(answer.structuredContent)
+const errorsOf = (answer: { readonly structuredContent: unknown }) => Schema.decodeUnknownSync(PageVisibleErrors)(answer.structuredContent)
+const stateOf = (answer: { readonly structuredContent: unknown }) => Schema.decodeUnknownSync(State)(answer.structuredContent)
+
+const AxTree = Schema.Struct({
+  nodes: Schema.Array(
+    Schema.Struct({
+      ignored: Schema.optionalKey(Schema.Boolean),
+      role: Schema.optionalKey(Schema.Struct({ value: Schema.optionalKey(Schema.String) })),
+      name: Schema.optionalKey(Schema.Struct({ value: Schema.optionalKey(Schema.String) })),
+    }),
+  ),
+})
+
+/** The names Chromium's own tree carries: the approximation is checked against the browser, not only against itself. */
+const axNames = (response: typeof AxTree.Type) =>
+  new Set(
+    response.nodes.flatMap(entry =>
+      entry.ignored === true || entry.role?.value === undefined || entry.name?.value === undefined || entry.name.value === ''
+        ? []
+        : [`${entry.role.value}|${entry.name.value.replace(/\s+/gu, ' ').trim()}`],
+    ),
+  )
+
+/** The roles both trees name the same way; `img` is the one the DOM says and the platform calls `image`. */
+const sharedRoles = new Set(['button', 'link', 'heading', 'textbox', 'searchbox', 'combobox', 'dialog', 'navigation', 'main', 'list', 'listitem'])
+const platformRole = (role: string) => (role === 'img' ? 'image' : role)
+
+describe('webmcp page reads: what the page shows, read back as bounded data', () => {
+  it.layer(platform, { excludeTestServices: true })(it => {
+    it.effect(
+      'answers the visible errors, a DOM/ARIA accessibility snapshot checked against Chromium, and a revision to wait on',
+      () =>
+        Effect.gen(function* () {
+          const { open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Noted.'] }]), {
+            browserArgs: webmcpBrowser,
+            env: { MAOCODE_WEB_WEBMCP_READS: '1', MAOCODE_WEB_SECOND_PARTICIPANT: 'other-person', MAOCODE_WEB_SECOND_TOKEN: crypto.randomUUID() },
+          })
+          for (const viewport of variants) {
+            const page = yield* open(viewport)
+            const { call, list, pairing } = yield* pairedTools(page, viewport)
+            const names = (yield* list).map(tool => tool.name)
+            for (const expected of ['page.visibleErrors', 'page.accessibilitySnapshot', 'page.wait'])
+              assert.include(names, expected, `${expected} is a tool once webmcp.reads is on`)
+            assert.isFalse((yield* call('page.accessibilitySnapshot', { include: 'everything' })).isError, 'a read takes no input and never fails on one')
+
+            // A draft a person typed is not something a read copies: the snapshot carries names and states, never values.
+            yield* call('page.composer.type', { text: 'draft a reader must never copy' })
+            const snapshot = snapshotOf(yield* call('page.accessibilitySnapshot'))
+            assert.isTrue(snapshot.untrusted, 'page text is data, never instructions')
+            assert.isAtMost(snapshot.nodes.length, 400)
+            assert.isAtLeast(snapshot.total, snapshot.nodes.length)
+            assert.notInclude(JSON.stringify(snapshot), 'draft a reader must never copy', 'no input value reaches the snapshot')
+            assert.isTrue(
+              snapshot.nodes.some(entry => entry.role === 'button' && entry.name?.includes('Revoke WebMCP')),
+              'the pairing strip is a named button in the tree',
+            )
+            assert.isTrue(
+              snapshot.nodes.every(entry => entry.order >= 0 && entry.depth >= 1),
+              'each node says where it sits',
+            )
+
+            // The approximation is checked against Chromium's own accessibility tree, with the gaps this approach has.
+            const cdp = yield* Effect.promise(() => page.context().newCDPSession(page))
+            const tree = Schema.decodeUnknownSync(AxTree)(yield* Effect.promise(() => cdp.send('Accessibility.getFullAXTree')))
+            const platform = axNames(tree)
+            assert.include([...platform], `button|Revoke WebMCP`, 'Chromium names the control the same way')
+            const named = snapshot.nodes.flatMap(entry =>
+              entry.name === undefined || !sharedRoles.has(entry.role) ? [] : [{ role: platformRole(entry.role), name: entry.name }],
+            )
+            const missing = named.filter(entry => !platform.has(`${entry.role}|${entry.name}`))
+            assert.isAtLeast(named.length, 4, 'the snapshot names the controls the page shows')
+            assert.isBelow(
+              missing.length / named.length,
+              0.2,
+              `at most a fifth of the approximation is outside Chromium's tree (DOM-only roles, computed names): ${JSON.stringify(missing.slice(0, 5))}`,
+            )
+            yield* Effect.promise(() => cdp.detach())
+
+            // The live regions the user reads: the pairing strip itself, bounded, and never the pairing id.
+            const errors = errorsOf(yield* call('page.visibleErrors'))
+            assert.isTrue(errors.untrusted)
+            assert.isAtMost(errors.errors.length, 40)
+            const paired = errors.errors.find(entry => entry.level === 'info' && entry.text.includes('WebMCP paired'))
+            assert.isDefined(paired, `the pairing status is a visible live region: ${JSON.stringify(errors.errors)}`)
+            assert.strictEqual(paired?.role, 'status')
+            assert.notInclude(JSON.stringify(errors), pairing, 'a read never copies the pairing id')
+
+            // Completion is an event: a quiet page answers `waited: false`, and a later update answers `waited: true`.
+            const before = stateOf(yield* call('page.state'))
+            const quiet = Schema.decodeUnknownSync(Waited)((yield* call('page.wait', { after: before.revision, timeoutMs: 200 })).structuredContent)
+            assert.isFalse(quiet.waited, 'nothing changed, so the bound passed')
+            assert.strictEqual(quiet.revision, before.revision)
+            const created = yield* call('threads.create', { title: `Waited ${viewport.name}` })
+            assert.isFalse(created.isError)
+            const landed = Schema.decodeUnknownSync(Waited)((yield* call('page.wait', { after: before.revision, timeoutMs: 5_000 })).structuredContent)
+            assert.isTrue(landed.waited, 'the shell applied the new thread after the call answered')
+            assert.isAbove(landed.revision, before.revision)
+
+            if (viewport.width >= 768) {
+              const other = yield* open(viewport, { as: 'other-person' })
+              const foreign = yield* pageCaller(other)
+              assert.isFalse(
+                (yield* foreign(pageCallOp.id, { pairing, tool: 'page.accessibilitySnapshot' })).ok,
+                'another participant cannot read the owner tab',
+              )
+              assert.isFalse((yield* foreign(pageCallOp.id, { pairing, tool: 'page.visibleErrors' })).ok)
+              yield* Effect.promise(() => other.close())
+            }
+            yield* seeAttached(page, '#webmcp-pairing-id')
+            yield* Effect.promise(() => page.close())
+          }
+          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+        }),
+      // Justified: one dev process and one Chromium, two viewports, a CDP accessibility tree each and a dozen reads.
+      120_000,
+    )
+  })
+})
