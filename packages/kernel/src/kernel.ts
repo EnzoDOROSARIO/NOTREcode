@@ -20,6 +20,7 @@ import {
   type ReloadOptions,
 } from './kernel-service.ts'
 import { CurrentPin } from './pin.ts'
+import { BootTrace } from './boot-trace.ts'
 import { DecisionLog, hashString } from './explain.ts'
 import type { AnyOperation, OperationDef, StreamKind, UnaryKind } from './operation.ts'
 import { isStreamingOperation, isUnaryOperation } from './operation-kind.ts'
@@ -265,7 +266,7 @@ const buildGeneration = (id: number, plugins: ReadonlyArray<Plugin<unknown>>, pr
       plugin =>
         Effect.gen(function* () {
           const scope = yield* Scope.make()
-          const exit = yield* Effect.exit(runSetup(plugin, scope))
+          const exit = yield* BootTrace.phase('plugin setup', Effect.exit(runSetup(plugin, scope)), plugin.id)
           return { plugin, scope, exit }
         }),
       { concurrency: 'unbounded' },
@@ -300,72 +301,81 @@ const buildGeneration = (id: number, plugins: ReadonlyArray<Plugin<unknown>>, pr
         register(plugin.id, contribution.operationId, contribution.spec)
       }
     }
-    // Before cross-cutting contributions: those depend on which other plugins loaded, not on this plugin.
-    const hashes = pluginHashes(loaded, plugins, registered)
-    for (const { pluginId, each } of crossCutting) {
-      for (const operation of operations.values()) if (each.select(operation)) register(pluginId, operation.id, each.build(operation))
-    }
-    const arrangements = [...offered].filter(([pluginId]) => loaded.some(plugin => plugin.id === pluginId)).sort(([left], [right]) => left.localeCompare(right))
-    const { contributions, disabled } = applyArrangements(
-      registered,
-      arrangements.map(([, spec]) => spec),
+    const registration = yield* BootTrace.phase(
+      'registry build',
+      Effect.sync(() => {
+        // Before cross-cutting contributions: those depend on which other plugins loaded, not on this plugin.
+        const hashes = pluginHashes(loaded, plugins, registered)
+        for (const { pluginId, each } of crossCutting) {
+          for (const operation of operations.values()) if (each.select(operation)) register(pluginId, operation.id, each.build(operation))
+        }
+        const arrangements = [...offered]
+          .filter(([pluginId]) => loaded.some(plugin => plugin.id === pluginId))
+          .sort(([left], [right]) => left.localeCompare(right))
+        const { contributions, disabled } = applyArrangements(
+          registered,
+          arrangements.map(([, spec]) => spec),
+        )
+        errors.push(...validate(operations, contributions, settings.scopes))
+        for (const operationId of operations.keys()) {
+          if (!(contributions.get(operationId) ?? []).some(item => item.spec.phase === 'impl'))
+            diagnostics.push(`operation ${operationId} has no implementation`)
+        }
+        // Guards and observers do not change what a pinned run does (guards always come from the current generation), so
+        // only plugins that define operations or contribute behavior are part of the identity a durable run pins.
+        const definers = new Set(plugins.filter(plugin => (plugin.operations ?? []).length > 0).map(plugin => plugin.id))
+        const behavioral = new Set(
+          [...contributions.values()]
+            .flat()
+            .filter(item => item.spec.phase !== 'admit' && item.spec.phase !== 'observe')
+            .map(item => item.pluginId),
+        )
+        const pluginKeys = loaded
+          .filter(plugin => definers.has(plugin.id) || behavioral.has(plugin.id))
+          .map(plugin => `${plugin.id}@${plugin.version}`)
+          .sort()
+        const operationKeys = [...operations.values()].map(operation => `${operation.id}@${operation.version ?? ''}`).sort()
+        const before = new Map((previous?.plugins ?? []).map(plugin => [plugin.id, plugin.version]))
+        const after = new Map(loaded.map(plugin => [plugin.id, plugin.version]))
+        const generation: Generation = {
+          id,
+          info: {
+            id,
+            // An arrangement changes what runs, so it is part of what a pin names; without one the identity is unchanged.
+            identity: identityOf([
+              ...pluginKeys,
+              '|',
+              ...operationKeys,
+              ...(arrangements.length === 0 ? [] : ['|', ...arrangements.map(([pluginId, spec]) => `${pluginId}:${spec.identity}`)]),
+            ]),
+            plugins: loaded.map(plugin => ({ ...plugin, hash: hashes.get(plugin.id) ?? '' })),
+            changes: {
+              added: [...after.keys()].filter(key => !before.has(key)).sort(),
+              removed: [...before.keys()].filter(key => !after.has(key)).sort(),
+              changed: [...after]
+                .filter(([key, version]) => before.has(key) && before.get(key) !== version)
+                .map(([key]) => key)
+                .sort(),
+            },
+            diagnostics,
+          },
+          plugins,
+          pluginKeys,
+          scopes,
+          operations,
+          contributions,
+          raw: registered,
+          disabled,
+          invariant: new Map(),
+          plans: settings.planCache(),
+          inflight: 0,
+          pins: 0,
+          retired: false,
+        }
+        return { generation, errors }
+      }),
     )
-    errors.push(...validate(operations, contributions, settings.scopes))
-    for (const operationId of operations.keys()) {
-      if (!(contributions.get(operationId) ?? []).some(item => item.spec.phase === 'impl')) diagnostics.push(`operation ${operationId} has no implementation`)
-    }
-    // Guards and observers do not change what a pinned run does (guards always come from the current generation), so
-    // only plugins that define operations or contribute behavior are part of the identity a durable run pins.
-    const definers = new Set(plugins.filter(plugin => (plugin.operations ?? []).length > 0).map(plugin => plugin.id))
-    const behavioral = new Set(
-      [...contributions.values()]
-        .flat()
-        .filter(item => item.spec.phase !== 'admit' && item.spec.phase !== 'observe')
-        .map(item => item.pluginId),
-    )
-    const pluginKeys = loaded
-      .filter(plugin => definers.has(plugin.id) || behavioral.has(plugin.id))
-      .map(plugin => `${plugin.id}@${plugin.version}`)
-      .sort()
-    const operationKeys = [...operations.values()].map(operation => `${operation.id}@${operation.version ?? ''}`).sort()
-    const before = new Map((previous?.plugins ?? []).map(plugin => [plugin.id, plugin.version]))
-    const after = new Map(loaded.map(plugin => [plugin.id, plugin.version]))
-    const generation: Generation = {
-      id,
-      info: {
-        id,
-        // An arrangement changes what runs, so it is part of what a pin names; without one the identity is unchanged.
-        identity: identityOf([
-          ...pluginKeys,
-          '|',
-          ...operationKeys,
-          ...(arrangements.length === 0 ? [] : ['|', ...arrangements.map(([pluginId, spec]) => `${pluginId}:${spec.identity}`)]),
-        ]),
-        plugins: loaded.map(plugin => ({ ...plugin, hash: hashes.get(plugin.id) ?? '' })),
-        changes: {
-          added: [...after.keys()].filter(key => !before.has(key)).sort(),
-          removed: [...before.keys()].filter(key => !after.has(key)).sort(),
-          changed: [...after]
-            .filter(([key, version]) => before.has(key) && before.get(key) !== version)
-            .map(([key]) => key)
-            .sort(),
-        },
-        diagnostics,
-      },
-      plugins,
-      pluginKeys,
-      scopes,
-      operations,
-      contributions,
-      raw: registered,
-      disabled,
-      invariant: new Map(),
-      plans: settings.planCache(),
-      inflight: 0,
-      pins: 0,
-      retired: false,
-    }
-    return { generation, errors }
+    return registration
   })
 
 const closeGeneration = (generation: Generation) => Effect.forEach(generation.scopes, scope => Scope.close(scope, Exit.void), { discard: true })

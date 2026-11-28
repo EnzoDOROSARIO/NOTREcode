@@ -1,5 +1,5 @@
 import { type EventBusSettings, layerFromSettings } from '@maocode/events-bus'
-import { definePlugin, Kernel, type KernelShape, layer as kernelLayer, type ObserverFailureHandler, type Plugin } from '@maocode/kernel'
+import { BootTrace, definePlugin, Kernel, type KernelShape, layer as kernelLayer, type ObserverFailureHandler, type Plugin } from '@maocode/kernel'
 import { sqlDecisionRing } from '@maocode/observability/decisions-sql'
 import { reportHealth } from '@maocode/observability/health'
 import { sqlUsageStore } from '@maocode/observability/usage-store-sql'
@@ -310,7 +310,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       }).pipe(Effect.provide(Digest.layerWebCrypto))
       const bootTrust = paths.project === null ? null : yield* trust.status(paths.project)
       const includeProject = bootTrust === null || bootTrust.status === 'trusted'
-      const layers = yield* ConfigLayers.load({ project: options.project, installation, includeProject, store, safe })
+      const layers = yield* BootTrace.phase('config decode', ConfigLayers.load({ project: options.project, installation, includeProject, store, safe }))
       const loaded = layers.config
       // Project sources are installation sources plus what a (trusted) project contributes; the plugin host gates the latter.
       const installationConfig = (yield* ConfigLayers.load({ project: null, installation, store, safe })).config
@@ -333,7 +333,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       const config = withOverrides(loaded, activeSources)
       const catalog = options.builtins ?? builtinPlugins
       const only = options.onlyBuiltins === undefined ? {} : { only: options.onlyBuiltins }
-      const builtins = yield* resolveBuiltins({ builtins: catalog, config, ...only })
+      const builtins = yield* BootTrace.phase('plugin resolution', resolveBuiltins({ builtins: catalog, config, ...only }))
       const hostedRef = yield* Ref.make(yield* loadHostedExtras({ profile, config }))
       const federationMount = yield* makeFederationMount
       const webAppMount = yield* makeWebAppMount
@@ -450,7 +450,10 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       }
 
       // Storage is provided to the kernel layer, so one connection lives exactly as long as the runtime.
-      const storage = (options.sqlite ?? (filename => platformSqlite({ filename, synchronous: config.storage?.sqlite?.synchronous })))(config.sqlite)
+      const storage = BootTrace.layer(
+        'DB open/migrate',
+        (options.sqlite ?? (filename => platformSqlite({ filename, synchronous: config.storage?.sqlite?.synchronous })))(config.sqlite),
+      )
       // One connection registry per serving process: the transport reports sessions and their in-flight calls to it and
       // the server-clients plugin reads and persists them. A profile that serves nothing pays no tracking.
       const connections =

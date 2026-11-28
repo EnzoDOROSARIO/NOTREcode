@@ -35,9 +35,11 @@ claimProcessName()
 titleProcess(titleFromArgs(args))
 // The build `mao-lkg` starts takes the full path even here: its boot warns when the installation's data is newer.
 const launchedAsLkg = (globalThis.process?.env.MAOCODE_LKG_ID ?? '') !== ''
+/** The opt-in boot trace is armed here: its first row predates the runtime it measures (`start.ts`). */
+const bootTrace = (globalThis.process?.env.MAOCODE_BOOT_TRACE ?? '') === '1'
 if (args.length === 1 && args[0] === '--version' && !launchedAsLkg) console.log(`mao ${versionLabel}`)
 // A compiled binary embeds its modules in `$bunfs`, so the supervisor, a `.ts` entry the processes plugin spawns through
 // `node` from a source checkout, cannot start there. It runs the same daemon module from inside the bundle instead:
 // `mao __supervisor --home <MAOCODE_HOME>` (`@maocode/processes/supervisor/daemon`).
 else if (args[0] === '__supervisor') import('@maocode/processes/supervisor/daemon').then(module => module.runSupervisor()).catch(bootFailed)
-else import('./start.ts').then(module => module.start({ onBootFailure: bootFailed }), bootFailed)
+else import('./start.ts').then(module => module.start({ onBootFailure: bootFailed, bootTrace }), bootFailed)

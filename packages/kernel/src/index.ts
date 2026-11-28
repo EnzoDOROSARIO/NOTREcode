@@ -28,6 +28,7 @@ export {
   type InvokeError,
   type ResolutionErrorKind,
 } from './errors.ts'
+export { BootTrace } from './boot-trace.ts'
 export { errorHints } from './hints.ts'
 export { minIdPrefix, resolveIdPrefix, type IdPrefixResolution } from './id-prefix.ts'
 export { CurrentPin } from './pin.ts'

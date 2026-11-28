@@ -16,6 +16,8 @@
       // `node tooling/plugin-islands/main.ts` regenerates the island import table the web app ships.
       "entry": [
         "bench/*/*.ts",
+        // `node bench/forge/f1-f5/measure-boot.ts`: one experiment may hold more than one script.
+        "bench/*/*/*.ts",
         "bench/*/entries/*.{ts,mjs}",
         "tooling/test-leaks/global.ts",
         "tooling/ui-scenes/main.ts",

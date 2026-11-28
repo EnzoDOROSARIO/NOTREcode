@@ -2,6 +2,7 @@ import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem'
 import * as NodePath from '@effect/platform-node/NodePath'
 import * as NodeStdio from '@effect/platform-node/NodeStdio'
 import { Host, silenceWarnings } from '@maocode/host'
+import { BootTrace } from '@maocode/kernel'
 import { Cause, Config, Console, Context, Effect, Exit, Fiber, FileSystem, Layer, Option, Path, Scope, Stdio, Stream, Terminal } from 'effect'
 import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner'
 import { runMain } from './cli.ts'
@@ -50,6 +51,8 @@ const stopsOnSignal = (args: ReadonlyArray<string>): boolean => args[0] === 'ser
 
 /** Everything before a command is dispatched. A failure here is a boot failure: the last-known-good fallback may run. */
 const boot = Effect.gen(function* () {
+  // Elapsed since this process started: everything before `start.ts` ran, which no effect of ours wraps.
+  BootTrace.instant('pre-runtime')
   // node:sqlite emits an ExperimentalWarning on every call; a CLI must not print it.
   yield* silenceWarnings(warning => warning.name === 'ExperimentalWarning' && warning.message.includes('SQLite'))
   const stdio = yield* Stdio.Stdio
@@ -75,17 +78,19 @@ const boot = Effect.gen(function* () {
 const main = (onBootFailure: (error: unknown) => void) =>
   Effect.gen(function* () {
     const host = yield* Host
-    const booted = yield* Effect.exit(boot)
+    const booted = yield* Effect.exit(BootTrace.phase('cli boot', boot))
     if (Exit.isFailure(booted)) return onBootFailure(Cause.squash(booted.cause))
     const command = yield* runMain(booted.value.args, { environment: booted.value.environment }).pipe(Effect.forkChild)
     // A service stop reaches the command as an interrupt either way; `stopsOnSignal` then reports it as success.
     const stops = stopsOnSignal(booted.value.args)
     yield* interruptOnSignal(command, { quiet: stops }).pipe(Effect.forkChild({ startImmediately: true }))
-    const exit = yield* Fiber.await(command)
-    if (Exit.isSuccess(exit)) return yield* host.setExitCode(exit.value)
-    if (Cause.hasInterruptsOnly(exit.cause)) return yield* host.setExitCode(stops ? 0 : errorCodes.cancelled)
+    /** The command itself, including the runtime boot it runs inside; the table above splits that boot up. */
+    const exit = yield* BootTrace.phase('command dispatch', Fiber.await(command))
+    const finish = (code: number) => Effect.andThen(BootTrace.enabled() ? Console.error(BootTrace.report()) : Effect.void, host.setExitCode(code))
+    if (Exit.isSuccess(exit)) return yield* finish(exit.value)
+    if (Cause.hasInterruptsOnly(exit.cause)) return yield* finish(stops ? 0 : errorCodes.cancelled)
     yield* Console.error(`error: ${Cause.pretty(exit.cause)}`)
-    yield* host.setExitCode(1)
+    yield* finish(1)
   })
 
 // Compose against the same platform interfaces without evaluating process or terminal code for a non-interactive read.
@@ -126,7 +131,9 @@ const terminal = Layer.effect(
 )
 
 /** Runs the CLI on the process's own stdio. `main.ts` loads this module lazily, so a load failure is a boot failure too. */
-export const start = (options: { readonly onBootFailure: (error: unknown) => void }) => {
+export const start = (options: { readonly onBootFailure: (error: unknown) => void; readonly bootTrace: boolean }) => {
+  // Before the runtime exists: `pre-runtime` and the first rows are recorded by the work that follows.
+  if (options.bootTrace) BootTrace.enable()
   const platform = Layer.mergeAll(childProcesses, terminal, stdioOutput).pipe(
     Layer.provideMerge(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer, NodeStdio.layer)),
   )
