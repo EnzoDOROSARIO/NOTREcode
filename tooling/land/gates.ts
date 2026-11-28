@@ -1,6 +1,7 @@
 import { Clock, Console, Duration, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { exitCodes } from './jj.ts'
+import type { LandSelection } from './selection.ts'
 
 /**
  * The gates a land must clear, each read structurally: a process exit code for typecheck, lint, format, docs, the map,
@@ -29,9 +30,6 @@ interface Gate {
   readonly timeout: Duration.Input
   readonly hint: string
 }
-
-/** The always-run tests: a change cannot be green while these are red, whatever it touched. */
-const alwaysRun = ['packages/transport/test/no-node-imports.test.ts', 'docs/test/docs-current.system.test.ts'] as const
 
 /**
  * `regen` replaces `docs` plus `sdk` once `node --run regen` exists (chunk A); until then the same coverage runs as two
@@ -263,6 +261,8 @@ interface TestsInput {
   /** Files the stack changed, for `vitest related`. Empty skips the affected run. */
   readonly changedFiles: ReadonlyArray<string>
   readonly acceptFlaky: boolean
+  /** Which projects run here, which tests always run, and where the heavy suites went. */
+  readonly selection: LandSelection
   readonly timeout?: Duration.Input | undefined
 }
 
@@ -271,9 +271,16 @@ interface TestsOutcome {
   readonly flaky: ReadonlyArray<string>
 }
 
-const testArgs = (label: string, files: ReadonlyArray<string>, extra: ReadonlyArray<string>) => {
-  const filters = ['--project', 'unit', '--project', 'system']
-  return label === 'related' ? ['related', ...files, '--run', ...filters, '--passWithNoTests', ...extra] : ['run', ...files, ...filters, ...extra]
+const testArgs = (input: {
+  readonly label: string
+  readonly files: ReadonlyArray<string>
+  readonly projects: ReadonlyArray<string>
+  readonly extra: ReadonlyArray<string>
+}) => {
+  const filters = input.projects.flatMap(project => ['--project', project])
+  return input.label === 'related'
+    ? ['related', ...input.files, '--run', ...filters, '--passWithNoTests', ...input.extra]
+    : ['run', ...input.files, ...filters, ...input.extra]
 }
 
 /**
@@ -288,7 +295,7 @@ const runTests = (input: TestsInput) =>
       cwd: input.cwd,
       env: input.env,
       label: input.files.length > 0 ? `lead paths (${input.files.length})` : 'batch',
-      args: testArgs('batch', [...input.files, ...alwaysRun], []),
+      args: testArgs({ label: 'batch', files: [...input.files, ...input.selection.alwaysRun], projects: input.selection.projects, extra: [] }),
       timeout,
     })
     const affected =
@@ -298,7 +305,7 @@ const runTests = (input: TestsInput) =>
             cwd: input.cwd,
             env: input.env,
             label: 'related',
-            args: testArgs('related', input.changedFiles, []),
+            args: testArgs({ label: 'related', files: input.changedFiles, projects: input.selection.projects, extra: [] }),
             timeout,
           })
     const failed = [
@@ -321,10 +328,19 @@ const runTests = (input: TestsInput) =>
     const { flaky, stillFailing } = yield* classifyReruns({
       failedFiles: failed,
       rerun: file =>
-        Effect.map(runVitest({ cwd: input.cwd, env: input.env, label: `rerun ${file}`, args: testArgs('batch', [file], []), timeout }), rerun => {
-          const failures = runVitestFailures(rerun)
-          return failures
-        }),
+        Effect.map(
+          runVitest({
+            cwd: input.cwd,
+            env: input.env,
+            label: `rerun ${file}`,
+            args: testArgs({ label: 'batch', files: [file], projects: input.selection.projects, extra: [] }),
+            timeout,
+          }),
+          rerun => {
+            const failures = runVitestFailures(rerun)
+            return failures
+          },
+        ),
     })
     if (stillFailing.length > 0) {
       return yield* new GatesFailed({
@@ -355,10 +371,28 @@ interface GatesOutcome {
   readonly flaky: ReadonlyArray<string>
 }
 
+/**
+ * The heavy suite's gate: on the configured remote workers the whole system project runs as one shard per worker, so no
+ * file filter is needed and `--passWithNoTests` keeps a thin shard green. On this machine it runs as a project, which is
+ * what `--local-heavy` selected.
+ */
+const heavyGate = (selection: LandSelection): ReadonlyArray<Gate> =>
+  selection.heavy === 'remote'
+    ? [
+        {
+          name: 'remote-system',
+          command: ['node', '--run', 'test:remote', '--', 'system'],
+          timeout: '3600 seconds',
+          hint: 'Configure the workers (verification/README.md), or pass --local-heavy to run system here, or --no-push to land nothing.',
+        },
+      ]
+    : []
+
 /** Every gate, then the tests: static gates run three at a time, their output printed in a fixed order. */
 const runAll = (input: GatesInput) =>
   Effect.gen(function* () {
     const gates = gateList(input)
+    if (input.selection.notice !== '') yield* Console.error(input.selection.notice)
     const outcomes = yield* Effect.forEach(
       gates,
       gate => Effect.map(runGate({ gate, cwd: input.cwd, env: input.env }), outcome => ({ gate, outcome })).pipe(Effect.map(({ outcome }) => outcome)),
@@ -374,7 +408,19 @@ const runAll = (input: GatesInput) =>
       })
     }
     const tests = yield* runTests(input)
-    return { outcomes: [...outcomes, ...tests.outcomes], flaky: tests.flaky } satisfies GatesOutcome
+    const heavy = yield* Effect.forEach(heavyGate(input.selection), gate => runGate({ gate, cwd: input.cwd, env: input.env }), {
+      concurrency: 1,
+    })
+    const heavyFailed = heavy.filter(outcome => !outcome.ok)
+    if (heavyFailed.length > 0) {
+      return yield* new GatesFailed({
+        message: `${heavyFailed.map(outcome => outcome.name).join(', ')} failed.`,
+        hint: 'The unit half is green; the system suite is not. Fix it, or rerun with --no-push to keep the work here.',
+        failures: heavyFailed.map(outcome => `${outcome.name}: ${outcome.detail}`),
+        code: exitCodes.gates,
+      })
+    }
+    return { outcomes: [...outcomes, ...tests.outcomes, ...heavy], flaky: tests.flaky } satisfies GatesOutcome
   })
 
 /** Every gate this tool runs, in one namespace: definitions, the runner, report parsing and flakes. */

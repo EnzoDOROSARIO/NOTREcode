@@ -244,6 +244,12 @@ E1. `tooling/land/affected.ts`: changed files = `jj diff -r 'main@origin..tip' -
 `docs-current.system`, `obvious:check`). Any change to `vitest.config.ts`, `package.json`, `pnpm-lock.yaml` or
 `packages/runtime/src/**` → full suite (fan-in too high).
 
+E1 amended 2026-11-28 (`tooling/land/selection.ts`): a land runs `--project unit` and the `no-node-imports` always-run
+test on this machine, never the system suite, which spawns real CLIs, real jj repositories and a browser and once
+exhausted the file descriptors of a laptop. The system project and its `docs-current.system` always-run test go to the
+configured remote workers as shards (`remote-system` gate, one shard per worker) or stay with CI with a printed note;
+`--local-heavy` puts them back on this machine and says how much load that is.
+
 E2. Timeouts: one env `MAOCODE_TIMEOUT_SCALE` (default 1). `vitest.config.ts` multiplies `testTimeout`/`hookTimeout`; a helper
 `timeoutMs(ms)` (in the test harness package the repo already shares) multiplies explicit per-test timeouts. The land tool
 sets the scale from load: `max(1, loadavg1 / cpus)` capped at 5, read via `Host` (no new `node:os` reader). A failure under

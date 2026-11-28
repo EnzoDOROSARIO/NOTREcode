@@ -21,12 +21,12 @@ export type RemoteWorkers =
 const workerIdPattern = /^[a-z0-9][\w-]*$/iu
 const sshTargetPattern = /^(?:[\w.-]+@)?[a-z0-9][\w.-]*$/iu
 
-export const workersHint =
+const workersHint =
   'Set MAOCODE_TEST_REMOTE_WORKERS="worker-a=you@worker-a,worker-b=you@worker-b", or write the same list to the untracked ' +
   '.maocode/test-workers.json as {"workers":[{"name":"worker-a","ssh":"you@worker-a"}]}. Neither is committed.'
 
 /** The untracked file that carries the same list as the environment variable, so a repeated run need not retype it. */
-export const workersFileSchema = Schema.fromJsonString(
+const workersFileSchema = Schema.fromJsonString(
   Schema.Struct({
     workers: Schema.Array(Schema.Struct({ name: Schema.String, ssh: Schema.String })),
   }),
@@ -57,7 +57,7 @@ const toWorker = (pair: WorkerPair, source: string) => {
 }
 
 /** The list itself, read the same way whichever of the two sources carried it. */
-export const parseWorkerPairs = (pairs: ReadonlyArray<WorkerPair>, source: string): RemoteWorkers => {
+const parseWorkerPairs = (pairs: ReadonlyArray<WorkerPair>, source: string): RemoteWorkers => {
   const workers: Array<RemoteWorker> = []
   for (const pair of pairs) {
     const worker = toWorker(pair, source)

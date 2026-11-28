@@ -1,19 +1,23 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Cause, Clock, Console, Effect, Exit, FileSystem, Option, Path, Schema, Stdio } from 'effect'
+import { Cause, Clock, Config, Console, Effect, Exit, FileSystem, Option, Path, Schema, Stdio } from 'effect'
 import { type GateOutcome, Gates, GatesFailed } from './gates.ts'
 import { type Commit, type Context, exitCodes, Land, type Prepared, StepRefused, trunkBookmark } from './jj.ts'
 import { LandLockUnknown, withLock } from './queue.ts'
+import { localHeavyWarning, planSelection } from './selection.ts'
 
 /**
- * `node --run land -- <workspace> [test paths…] [--accept-flaky] [--no-push] [--keep-workspace]` replaces the hand-run
- * `/tmp/mao-land-one.sh`: one lock, every jj write verified, generated files restored from main@origin and regenerated
- * once at the tip, every gate read structurally, and a push the tool proves with a fresh fetch before it reports success.
+ * `node --run land -- <workspace> [test paths…] [--accept-flaky] [--no-push] [--keep-workspace] [--local-heavy]`
+ * replaces `/tmp/mao-land-one.sh`: one lock, every jj write verified, generated files restored from main@origin and
+ * regenerated once at the tip, every gate read structurally, and a push the tool proves with a fresh fetch before it
+ * reports success. The system suite stays off this machine unless `--local-heavy` says otherwise.
  */
 
 const usage =
-  'Usage: node --run land -- <workspace> [test paths…] [--accept-flaky] [--no-push] [--keep-workspace] [--help]\n' +
-  'Lands the commits above main@origin that `<workspace>@` holds, gated, then pushes main. Exit codes: 1 no tip, ' +
+  'Usage: node --run land -- <workspace> [test paths…] [--accept-flaky] [--no-push] [--keep-workspace] [--local-heavy] [--help]\n' +
+  'Lands the commits above main@origin that `<workspace>@` holds, gated, then pushes main. The fast gates and the unit\n' +
+  'tests run here; the system suite goes to the configured remote workers or stays with CI, unless --local-heavy runs it\n' +
+  'on this machine. Exit codes: 1 no tip, ' +
   '2 conflicts, 3 bad description, 4 rebase, 5 push, 6 gates, 7 jj command, 8 usage.'
 
 class LandUsage extends Schema.TaggedError<LandUsage>()('LandUsage', { message: Schema.String, hint: Schema.String }) {}
@@ -24,6 +28,8 @@ interface Options {
   readonly acceptFlaky: boolean
   readonly push: boolean
   readonly removeWorkspace: boolean
+  /** Run the system suite on this machine: off by default, because it loads the host for the whole land. */
+  readonly localHeavy: boolean
 }
 
 const parseArgs = (args: ReadonlyArray<string>) =>
@@ -39,6 +45,7 @@ const parseArgs = (args: ReadonlyArray<string>) =>
       acceptFlaky: args.includes('--accept-flaky'),
       push: !args.includes('--no-push'),
       removeWorkspace: !args.includes('--keep-workspace'),
+      localHeavy: args.includes('--local-heavy'),
     } satisfies Options
   })
 
@@ -71,6 +78,19 @@ const scriptOf = (fs: FileSystem.FileSystem, path: Path.Path, cwd: string, name:
       yield* fs.readFileString(path.join(cwd, 'package.json')),
     )
     return manifest.scripts[name]
+  })
+
+/**
+ * Whether a remote worker is configured: `MAOCODE_TEST_REMOTE_WORKERS` names one or several, or the untracked
+ * `.maocode/test-workers.json` does. Read before the gates so the land knows which half of the suite it may run here.
+ */
+const remoteWorkersConfigured = (context: Context) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const listed = yield* Config.String('MAOCODE_TEST_REMOTE_WORKERS').pipe(Config.withDefault(''))
+    if (listed.trim() !== '') return true
+    return yield* fs.exists(path.join(context.cwd, '.maocode/test-workers.json'))
   })
 
 /**
@@ -177,6 +197,8 @@ const land = (options: Options, context: Context) =>
     const regenerated = yield* trace('regen', regenerate(context, prepared.tip), changed => `${changed.length} file(s) folded into the tip`)
     const changedFiles = yield* Land.changedPaths(context, `main@origin..${prepared.tip.changeId}`)
     const regen = yield* scriptOf(fs, path, context.cwd, 'regen')
+    if (options.localHeavy) yield* Console.error(localHeavyWarning)
+    const selection = planSelection({ localHeavy: options.localHeavy, workersConfigured: yield* remoteWorkersConfigured(context) })
     const gates = yield* trace(
       'gates',
       Gates.runAll({
@@ -185,6 +207,7 @@ const land = (options: Options, context: Context) =>
         files: options.testFiles,
         changedFiles,
         acceptFlaky: options.acceptFlaky,
+        selection,
         budgetRange: { base: yield* Land.mainAtOrigin(context), tip: yield* Land.commitIdOf(context, prepared.tip.changeId) },
         regen: regen !== undefined,
       }),
