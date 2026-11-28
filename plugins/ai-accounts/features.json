@@ -224,7 +224,7 @@
         }
       },
       "evidenceVersion": 1,
-      "operations": ["harness.updatePlan", "harness.update"],
+      "operations": ["harness.updatePlan", "harness.update", "harness.updateNow"],
       "settings": ["ai-accounts.managerTimeoutMs", "ai-accounts.updatePlanTtlMs"],
       "proof": [
         {
@@ -250,6 +250,16 @@
           "kind": "system",
           "file": "plugins/ai-accounts/test/harness-update.system.test.ts",
           "test": "serializes two updates of one install, so the second sees the first one done"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/ai-accounts/test/harness-update.system.test.ts",
+          "test": "plans and runs in one call, for a surface that already took the confirmation"
+        },
+        {
+          "kind": "unit",
+          "file": "packages/runtime/test/accounts-exposure.test.ts",
+          "test": "serves the one-call update — a notification action — to the installation owner only, like the plan it replaces"
         },
         {
           "kind": "unit",

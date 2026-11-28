@@ -502,7 +502,20 @@ export const makeVersionUpdate = (deps: VersionUpdateDeps) => {
     return { planId: input.planId, startedAt, finishedAt: yield* Clock.currentTimeMillis, outcomes }
   })
 
-  return { plan, run }
+  /**
+   * Plan, then run what the plan just marked ready, in one call: the surface that asked already took the person's
+   * confirmation (an inbox card, a row's own button), so there is no separate planId to hand back.
+   */
+  const updateNow = Effect.fn('harness update now')(function* (input: {
+    readonly providers?: ReadonlyArray<Provider> | undefined
+    readonly targetVersion?: string | undefined
+    readonly refresh?: boolean | undefined
+  }): Effect.fn.Return<HarnessUpdateReport, HarnessUpdateUnavailable | HarnessUpdatePlanStale, Kernel> {
+    const planned = yield* plan(input)
+    return yield* run({ planId: planned.planId, providers: input.providers })
+  })
+
+  return { plan, run, updateNow }
 }
 
 const rollbackHint = (rollback: string) => (rollback.startsWith('npm install') ? `Undo with \`${rollback}\` if this version does not work.` : rollback)

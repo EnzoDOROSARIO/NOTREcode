@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { type KernelShape, type OperationDef, type UnaryKind } from '@maocode/kernel'
 import { Effect, Exit, Fiber, FileSystem, Path, PlatformError, Schedule, type Scope } from 'effect'
 import { harnessVersions } from '../src/version-contract.ts'
-import { harnessUpdate, harnessUpdatePlan } from '../src/version-update-contract.ts'
+import { harnessUpdate, harnessUpdateNow, harnessUpdatePlan } from '../src/version-update-contract.ts'
 import { accountsKernel, withEnv } from './harness.ts'
 
 /** The two CLIs this file installs as real npm global packages, and the banner each one prints. */
@@ -287,6 +287,23 @@ describe('harness update', () => {
           // The second CLI was never handed to the installer.
           assert.deepEqual(yield* work.installerLog(), ['install --global --ignore-scripts @anthropic-ai/claude-code@2.1.400'])
           assert.strictEqual(yield* work.version('codex'), 'codex-cli 0.159.2')
+        }),
+      ).pipe(Effect.provide(NodeServices.layer)),
+    20_000,
+  )
+
+  it.live(
+    'plans and runs in one call, for a surface that already took the confirmation',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const work = yield* workspace()
+          const { kernel } = yield* accountsKernel({ accounts: { cli: {} } })
+          // No planId to hand on: the call makes the plan, then runs the row it marked ready.
+          const report = yield* invoke(kernel, harnessUpdateNow, { providers: ['claude' as const], targetVersion: '2.1.400', confirm: true as const }, work.env)
+          assert.include(report.outcomes[0], { state: 'updated', verifiedVersion: '2.1.400', targetVersion: '2.1.400' })
+          assert.strictEqual(yield* work.version('claude'), '2.1.400 (Claude Code)')
+          assert.deepEqual(yield* work.installerLog(), ['install --global --ignore-scripts @anthropic-ai/claude-code@2.1.400'])
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
     20_000,

@@ -45,7 +45,7 @@ import { makeUpdatePlans, updatePlanMigrations } from './update-plans.ts'
 import { subscriptionRoute } from './subscription-route.ts'
 import { harnessVersions } from './version-contract.ts'
 import { makeVersionInventory } from './version-inventory.ts'
-import { harnessUpdate, harnessUpdatePlan } from './version-update-contract.ts'
+import { harnessUpdate, harnessUpdateNow, harnessUpdatePlan } from './version-update-contract.ts'
 import { makeVersionUpdate } from './version-update.ts'
 
 import { AiAccountsOptions } from './options.ts'
@@ -87,6 +87,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
       harnessVersionTargets,
       harnessVersions,
       harnessUpdatePlan,
+      harnessUpdateNow,
       harnessUpdate,
     ],
     setup: Effect.gen(function* () {
@@ -174,6 +175,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         contribute(harnessVersionTargets).impl({ name: 'runtime-targets', run: () => Effect.succeed([]) }),
         contribute(harnessVersions).impl({ name: 'local-inventory', run: input => inventory.read({ refresh: input.refresh }) }),
         contribute(harnessUpdatePlan).impl({ name: 'local-installer', run: input => update.plan(input) }),
+        contribute(harnessUpdateNow).impl({ name: 'local-installer', run: input => update.updateNow(input) }),
         contribute(harnessUpdate).impl({ name: 'local-installer', run: input => update.run(input) }),
         contribute(accountsRank).impl({ name: 'priority', match: { keys: ['priority'] }, run: input => Effect.succeed(rankBy.priority(input.candidates)) }),
         contribute(accountsRank).impl({

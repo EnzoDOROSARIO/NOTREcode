@@ -2865,6 +2865,21 @@ Update the selected local harness CLIs through the installer that owns them, the
 
 Schemas: [input](schemas/harness.update.input.json) · [output](schemas/harness.update.output.json)
 
+### `harness.updateNow`
+
+mutation · local
+
+Update the selected local harness CLIs in one call: plan, then run only the rows that plan marked ready, then re-read each executable to prove its version changed. Runs only when the user asked: it needs confirm:true and is the operation the Update action of a harness.update-available notification runs. A Nix- or manually-installed CLI is described, never modified.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `confirm` | `--yes` | boolean | yes | Set by --yes. |
+| `providers` | `--providers` | claude \| codex \| opencode \| copilot \| vibe \| gemini \| cursor |  | Only these CLIs. Default: every CLI the plan it makes reports. Repeat the flag for each value. |
+| `targetVersion` | `--target-version` | string |  | The version to install, when the registry is not the answer. Default: the registry's latest. |
+| `refresh` | `--refresh` | boolean |  | Allow a public registry lookup, so the plan has a target version on its first run. Default: cached metadata only. |
+
+Schemas: [input](schemas/harness.updateNow.input.json) · [output](schemas/harness.updateNow.output.json)
+
 ### `harness.updatePlan`
 
 query · exposed · `mao harness plan` · render: Text

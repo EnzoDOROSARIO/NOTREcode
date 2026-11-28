@@ -27,6 +27,14 @@ describe('accounts exposure', () => {
     }
   })
 
+  it('serves the one-call update — a notification action — to the installation owner only, like the plan it replaces', () => {
+    // A card's Update action runs harness.updateNow under whoever clicked it, so a paired device holding @default would
+    // otherwise rewrite an executable with one press and no preview.
+    assert.include([...adminOperations], 'harness.updateNow')
+    for (const exposure of ['@default', '@ui', '@tools']) assert.notInclude(exposureOf([exposure]), 'harness.updateNow')
+    assert.isFalse(new Set(guestOperations).has('harness.updateNow'))
+  })
+
   it('serves the account reads to a UI client, and the writes only to the installation owner', () => {
     assert.includeMembers([...uiOperations], [...reads])
     assert.includeMembers([...adminOperations], [...writes])

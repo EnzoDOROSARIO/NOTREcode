@@ -276,6 +276,9 @@ export const adminOperations: ReadonlyArray<string> = [
   // update itself still needs `confirm: true` plus the planId the person approved.
   'harness.updatePlan',
   'harness.update',
+  // Planning and running an update in one call, which is what a notification's Update action and a panel's per-row
+  // button ask for: the same executable write, so the same owner-only group, never a paired device's shortcut.
+  'harness.updateNow',
   // Settings › Accounts' writes: adding one creates a profile directory on this machine, and signing in prints the
   // provider's command. An interactive login stays local (`accounts.login` refuses it to a transport caller).
   'accounts.add',
