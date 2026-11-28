@@ -32,6 +32,28 @@ describe('thread view messages', () => {
     )
   })
 
+  it('a long snapshot merges in one pass: seq is read O(n log n) times, not once per message per message', () => {
+    const count = 2_000
+    let reads = 0
+    // Plain objects with a counting getter: the update must not copy and re-sort the list per arrived message.
+    const counted = Array.from({ length: count }, (_, index) => {
+      const plain = message(count - index)
+      return Object.defineProperty({ ...plain }, 'seq', {
+        enumerable: true,
+        get: () => {
+          reads++
+          return plain.seq
+        },
+      })
+    })
+    const model = { ...threadViewInitial('t1', 'Long'), messages: [] }
+    const event: MessagesEvent = { _tag: 'Snapshot', thread: 't1', messages: counted, cursor: count }
+    const next = ThreadView.update(model, { _tag: 'ReceivedMessages', event }, undefined)
+    assert.strictEqual(next.model.messages.length, count)
+    assert.strictEqual(next.model.messages[0]?.id, 'm1')
+    assert.isBelow(reads, 40 * count * Math.log2(count))
+  })
+
   it('a delta upserts by id and keeps seq order', () => {
     const model = { ...threadViewInitial('t1', 'Fix login'), messages: [message(1), message(3)] }
     const next = ThreadView.update(model, received({ _tag: 'Delta', message: message(2), cursor: 2 }), undefined)

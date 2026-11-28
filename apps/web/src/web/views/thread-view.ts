@@ -333,6 +333,18 @@ const upsert = (messages: ReadonlyArray<ThreadMessage>, next: ThreadMessage): Re
   return messages.map(message => (message.id === next.id ? next : message))
 }
 
+/**
+ * Merges a batch by id and sorts once: a snapshot of a long thread arrives as one batch, and upserting it one message
+ * at a time copied and re-sorted the whole list per message (10 000 messages froze the page for 3 s).
+ */
+const upsertAll = (messages: ReadonlyArray<ThreadMessage>, arrived: ReadonlyArray<ThreadMessage>): ReadonlyArray<ThreadMessage> => {
+  const [only] = arrived
+  if (arrived.length === 1 && only !== undefined) return upsert(messages, only)
+  const byId = new Map(messages.map(message => [message.id, message]))
+  for (const next of arrived) byId.set(next.id, next)
+  return [...byId.values()].sort((left, right) => left.seq - right.seq)
+}
+
 const steerOrder = { queued: 0, delivered: 1, applied: 2 } as const
 
 /** Events can arrive before the steer's own answer: a state never moves back. */
@@ -474,7 +486,7 @@ const update = (model: Model, message: Message) =>
     ReceivedMessages: ({ event }) => {
       const arrived = event._tag === 'Snapshot' ? event.messages : [event.message]
       // A resumed watch snapshots only the messages after its cursor, so merge by id instead of replacing.
-      const loaded = withThumbs({ ...model, messages: arrived.reduce(upsert, model.messages), error: '' }, arrived)
+      const loaded = withThumbs({ ...model, messages: upsertAll(model.messages, arrived), error: '' }, arrived)
       // A playback has no participants service to ask, and its archive holds no answer: it keeps the participant ids
       // the recording named. Asking would generate a message the recording never witnessed, so the run would stop as a
       // divergence (`replay/player.ts`) over a label that is only decorative.
