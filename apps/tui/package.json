@@ -34,6 +34,7 @@
     "@maocode/sdk": "workspace:*",
     "@maocode/team": "workspace:*",
     "@maocode/threads": "workspace:*",
+    "@maocode/tools-core": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {

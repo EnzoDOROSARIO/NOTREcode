@@ -2644,6 +2644,19 @@ Searches file contents with a JavaScript regular expression, line by line. `incl
 
 Schemas: [input](schemas/fs.grep.input.json) · [output](schemas/fs.grep.output.json)
 
+### `fs.mentions`
+
+query · internal: composer completion source; agents use fs.glob
+
+The workspace paths a composer's `@` completion offers for a typed query: a case-insensitive fuzzy match on the path, best match first (a contiguous or word-start match wins). Skips .gitignore'd files and VCS directories, as fs.glob does, and caps the list; an unmatched query is an empty list, never an error.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `query` | `--query` | string |  | What was typed after `@`; empty lists the first paths of the walk. |
+| `limit` | `--limit` | integer |  | (≥ 1) |
+
+Schemas: [input](schemas/fs.mentions.input.json) · [output](schemas/fs.mentions.output.json)
+
 ### `fs.read`
 
 query · internal: agent tool scoped to a thread workspace; a person uses their editor

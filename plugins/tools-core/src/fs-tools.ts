@@ -11,6 +11,7 @@ import {
   fsEdit,
   fsGlob,
   fsGrep,
+  fsMentions,
   fsRead,
   fsWrite,
   InvalidPattern,
@@ -19,6 +20,7 @@ import {
   PatchFailed,
 } from './contracts.ts'
 import { applyEdits, editHint } from './edits.ts'
+import { Fuzzy } from './fuzzy.ts'
 import { isBinary, type ToolLimits } from './limits.ts'
 import { applyChunks, parsePatch } from './patch.ts'
 import type { ReadLedger } from './read-ledger.ts'
@@ -300,6 +302,25 @@ export const fsContributions = (options: { readonly resolve: Resolver; readonly 
         }),
     })
 
+    /**
+     * The composer's \`@\` completion: the same walk as fs.glob (so .gitignore, nested rules, VCS and dependency
+     * directories are honoured once), then the fuzzy ranking every palette uses. The whole filtered list is counted
+     * before the cap, so a client can say what it left out.
+     */
+    const mentions = contribute(fsMentions).impl({
+      name: 'mentions',
+      strength: 'default',
+      run: input =>
+        Effect.gen(function* () {
+          const scope = yield* searchBase(undefined)
+          if (!scope.directory) return yield* notFound(scope.target, 'as a directory')
+          const files = yield* walkFiles({ root: scope.target.root, base: scope.base }).pipe(Effect.mapError(toFsFailure(scope.target.relative)))
+          const ranked = Fuzzy.rank(files, input.query ?? '')
+          const limit = input.limit ?? limits.mentionResults
+          return { paths: ranked.slice(0, limit), total: ranked.length, truncated: ranked.length > limit }
+        }),
+    })
+
     const grep = contribute(fsGrep).impl({
       name: 'grep',
       strength: 'default',
@@ -347,5 +368,5 @@ export const fsContributions = (options: { readonly resolve: Resolver; readonly 
         }),
     })
 
-    return [read, write, edit, applyPatch, glob, grep]
+    return [read, write, edit, applyPatch, glob, mentions, grep]
   })

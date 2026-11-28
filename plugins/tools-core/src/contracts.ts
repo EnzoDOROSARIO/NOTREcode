@@ -215,6 +215,19 @@ export const fsGlob = defineOperation({
   error: GlobError,
 })
 
+export const fsMentions = defineOperation({
+  id: 'fs.mentions',
+  kind: 'query',
+  description:
+    "The workspace paths a composer's `@` completion offers for a typed query: a case-insensitive fuzzy match on the path, best match first (a contiguous or word-start match wins). Skips .gitignore'd files and VCS directories, as fs.glob does, and caps the list; an unmatched query is an empty list, never an error.",
+  input: Schema.Struct({
+    query: Schema.optionalKey(Schema.String.annotate({ description: 'What was typed after `@`; empty lists the first paths of the walk.' })),
+    limit: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
+  }),
+  output: Schema.Struct({ paths: Schema.Array(Schema.String), total: Count, truncated: Schema.Boolean }),
+  error: GlobError,
+})
+
 export const GrepMatch = Schema.Struct({ path: Schema.String, line: LineNumber, text: Schema.String })
 
 export const fsGrep = defineOperation({
@@ -347,6 +360,7 @@ export const toolOperations = [
   fsApplyPatch,
   fsGlob,
   fsGrep,
+  fsMentions,
   shellRun,
   shellEnvironment,
   shellOutput,

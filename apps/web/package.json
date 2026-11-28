@@ -54,6 +54,7 @@
     "@maocode/skills": "workspace:*",
     "@maocode/team": "workspace:*",
     "@maocode/threads": "workspace:*",
+    "@maocode/tools-core": "workspace:*",
     "@maocode/transport": "workspace:*",
     "@maocode/triggers": "workspace:*",
     "@maocode/web-app": "workspace:*",

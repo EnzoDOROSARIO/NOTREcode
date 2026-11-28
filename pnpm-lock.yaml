@@ -706,6 +706,9 @@ importers:
       '@maocode/threads':
         specifier: workspace:*
         version: link:../../plugins/threads
+      '@maocode/tools-core':
+        specifier: workspace:*
+        version: link:../../plugins/tools-core
       effect:
         specifier: 'catalog:'
         version: 4.1.5
@@ -848,6 +851,9 @@ importers:
       '@maocode/threads':
         specifier: workspace:*
         version: link:../../plugins/threads
+      '@maocode/tools-core':
+        specifier: workspace:*
+        version: link:../../plugins/tools-core
       '@maocode/transport':
         specifier: workspace:*
         version: link:../../packages/transport

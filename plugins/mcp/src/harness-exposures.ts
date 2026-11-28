@@ -1351,6 +1351,9 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Internal', operation: 'fs.applyPatch', reason: 'agent tool scoped to a thread workspace; a person uses their editor' },
   { _tag: 'Internal', operation: 'fs.glob', reason: 'agent tool scoped to a thread workspace; a person uses their shell' },
   { _tag: 'Internal', operation: 'fs.grep', reason: 'agent tool scoped to a thread workspace; a person uses their shell' },
+  // Not a tool: a source for the composer's `@` completion list, which a full client asks for (`@ui`). An agent that
+  // wants paths already has fs.glob, and a person at a shell has completion of their own.
+  { _tag: 'Internal', operation: 'fs.mentions', reason: 'composer completion source; agents use fs.glob' },
   {
     _tag: 'Internal',
     operation: 'shell.run',

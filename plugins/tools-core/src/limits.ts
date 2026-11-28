@@ -11,6 +11,8 @@ export interface ToolLimits {
   /** fs.grep skips files larger than this. */
   readonly grepFileBytes: number
   readonly globResults: number
+  /** Paths fs.mentions offers a composer's `@` completion: a menu, not a listing. */
+  readonly mentionResults: number
   readonly grepMatches: number
   /** Bytes kept per stream (stdout, stderr) of a shell command: the tail. */
   readonly shellOutputBytes: number
@@ -25,6 +27,7 @@ export const defaultLimits: ToolLimits = {
   fileBytes: 10 * 1024 * 1024,
   grepFileBytes: 1024 * 1024,
   globResults: 100,
+  mentionResults: 50,
   grepMatches: 100,
   shellOutputBytes: 30_000,
   shellTimeoutMs: 120_000,
