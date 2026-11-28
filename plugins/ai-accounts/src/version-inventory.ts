@@ -7,14 +7,23 @@ import type { AiAccountsOptions } from './options.ts'
 import { HarnessInventoryUnavailable, type VersionRow } from './version-contract.ts'
 import { boundedText, makeVersionRegistry, type Registry } from './version-registry.ts'
 
-type Provider = VersionRow['provider']
+export type Provider = VersionRow['provider']
+
+/** The read side of the inventory, and the one signal an update asks it for: is a CLI being run right now. */
+export interface HarnessInventory {
+  readonly read: (input: {
+    readonly refresh?: boolean | undefined
+    readonly providers?: ReadonlyArray<Provider> | undefined
+  }) => Effect.Effect<ReadonlyArray<VersionRow>, HarnessInventoryUnavailable>
+  readonly busy: (provider: Provider) => boolean
+}
 
 /**
  * One harness CLI to inventory: the executable the runtime uses by default, the version banner it prints, and the
  * registry package an update would come from when that is evidenced. `label` is the alternative spellings its
  * `--version` line may prefix (`codex-cli 0.159.2`), matched case-insensitively.
  */
-interface Adapter {
+export interface HarnessAdapter {
   readonly provider: Provider
   readonly executable: string
   /** The `agent-runtimes` protocol this CLI serves: a configured runtime for it decides the executable, args included. */
@@ -25,7 +34,7 @@ interface Adapter {
   readonly registry?: Registry
 }
 
-const adapters: ReadonlyArray<Adapter> = [
+export const harnessAdapters: ReadonlyArray<HarnessAdapter> = [
   {
     provider: 'claude',
     executable: 'claude',
@@ -67,7 +76,7 @@ const calendarVersion = /^20\d{2}\.\d{1,2}\.\d{1,2}-[0-9a-f]{6,}$/u
  * (`Run 'copilot version' …`). Only a line matching the adapter's own banner counts, so an unrelated version in a
  * wrapper's output never becomes the installed one; an unrecognized grammar stays `parse-failed` plus raw output.
  */
-const parseVersion = (adapter: Adapter, text: string) => {
+const parseVersion = (adapter: HarnessAdapter, text: string) => {
   const linePattern = new RegExp(`^(?:(?:${adapter.label})\\s+)?v?(\\d[0-9A-Za-z.!+-]{0,79}?)(?:\\s+\\([^)]{1,40}\\))?\\.?$`, 'iu')
   for (const line of text.split('\n')) {
     const rawVersion = line.trim()
@@ -165,7 +174,7 @@ interface ProbedState {
  * rest. A CLI's whole output is never carried: a wrapper can print anything, credentials included, and `rawVersion` is
  * a row a caller reads.
  */
-const bannerOf = (adapter: Adapter, text: string) => {
+const bannerOf = (adapter: HarnessAdapter, text: string) => {
   for (const line of text.split('\n')) {
     const trimmed = line.trim()
     if (trimmed.length === 0 || trimmed.length > 200) continue
@@ -174,7 +183,7 @@ const bannerOf = (adapter: Adapter, text: string) => {
   }
 }
 
-const withBanner = (adapter: Adapter, state: ProbedState, text: string): ProbedState => {
+const withBanner = (adapter: HarnessAdapter, state: ProbedState, text: string): ProbedState => {
   const rawVersion = bannerOf(adapter, text)
   return rawVersion === undefined ? state : { ...state, rawVersion }
 }
@@ -234,7 +243,7 @@ export const makeVersionInventory = Effect.fnUntraced(function* (options: AiAcco
   /** Runs `[args…, --version]` and reads only its exit code and bounded output; a start failure is its own state. */
   const probe = Effect.fn('harness version probe')(function* (input: {
     readonly location: Location
-    readonly adapter: Adapter
+    readonly adapter: HarnessAdapter
     readonly args: ReadonlyArray<string>
     readonly searchPath: string
     readonly home: string
@@ -276,8 +285,29 @@ export const makeVersionInventory = Effect.fnUntraced(function* (options: AiAcco
     return yield* bounded
   })
 
-  return (input: { readonly refresh?: boolean }) =>
-    Effect.scoped(
+  /**
+   * Providers whose version banner is being read right now. An update refuses to replace a CLI this process is running:
+   * a probe is a real child of the same executable, and swapping the bytes under it is the collision the plan forbids.
+   */
+  const reading = new Map<Provider, number>()
+  const count = (provider: Provider, delta: number) => {
+    const next = (reading.get(provider) ?? 0) + delta
+    if (next <= 0) reading.delete(provider)
+    else reading.set(provider, next)
+  }
+  const whileReading = <A, E, R>(provider: Provider, effect: Effect.Effect<A, E, R>) =>
+    Effect.acquireUseRelease(
+      Effect.sync(() => count(provider, 1)),
+      () => effect,
+      () => Effect.sync(() => count(provider, -1)),
+    )
+
+  const readRows = Effect.fn('harness version rows')(function* (input: {
+    readonly refresh?: boolean | undefined
+    /** Only these rows: an update re-reads the one CLI it is about to touch, not every adapter. */
+    readonly providers?: ReadonlyArray<Provider> | undefined
+  }) {
+    return yield* Effect.scoped(
       Effect.gen(function* () {
         // An unset or undecodable PATH inventories nothing rather than failing: every row then reports `missing`.
         const searchPath = Option.getOrElse(() => '')(yield* Effect.orElseSucceed(Config.option(Config.String('PATH')), () => Option.none<string>()))
@@ -296,7 +326,7 @@ export const makeVersionInventory = Effect.fnUntraced(function* (options: AiAcco
         const targets = yield* kernel.invoke(harnessVersionTargets, {})
         const probesPath = directories.join(separator)
 
-        const read = (adapter: Adapter): Effect.Effect<ReadonlyArray<VersionRow>, HarnessInventoryUnavailable> =>
+        const read = (adapter: HarnessAdapter): Effect.Effect<ReadonlyArray<VersionRow>, HarnessInventoryUnavailable> =>
           Effect.gen(function* () {
             const matching = targets.filter(target => target.protocol === adapter.protocol)
             const runtime = matching.find(target => target.agent === adapter.protocol) ?? (matching.length === 1 ? matching[0] : undefined)
@@ -322,10 +352,13 @@ export const makeVersionInventory = Effect.fnUntraced(function* (options: AiAcco
             const state: ProbedState =
               location === undefined
                 ? { installedState: 'missing', versionKind: 'unknown' }
-                : yield* probe({ location, adapter, args, searchPath: probesPath, home }).pipe(
-                    // `probe` already names a start failure `probe-failed`; one that still escapes keeps its meaning.
-                    Effect.mapError(() => inventoryError(`Reading \`${executable} --version\` failed.`)),
-                    Effect.annotateSpans({ provider: adapter.provider }),
+                : yield* whileReading(
+                    adapter.provider,
+                    probe({ location, adapter, args, searchPath: probesPath, home }).pipe(
+                      // `probe` already names a start failure `probe-failed`; one that still escapes keeps its meaning.
+                      Effect.mapError(() => inventoryError(`Reading \`${executable} --version\` failed.`)),
+                      Effect.annotateSpans({ provider: adapter.provider }),
+                    ),
                   )
             const owner = ownerOf({ location, wrapped: args.length > 0 })
             const registry = yield* latest(location === undefined ? undefined : adapter.registry, input.refresh === true)
@@ -367,7 +400,12 @@ export const makeVersionInventory = Effect.fnUntraced(function* (options: AiAcco
 
         // Two probes at a time: Node-based launchers measured 1.7–2.5 s cold, and running seven at once on a loaded
         // machine pushed a healthy one past the per-probe limit. The plan wants this configurable.
-        return (yield* Effect.forEach(adapters, read, { concurrency: options.versionProbeConcurrency ?? 2 })).flat()
+        const selected =
+          input.providers === undefined ? harnessAdapters : harnessAdapters.filter(adapter => input.providers?.includes(adapter.provider) === true)
+        return (yield* Effect.forEach(selected, read, { concurrency: options.versionProbeConcurrency ?? 2 })).flat()
       }),
     )
+  })
+
+  return { read: readRows, busy: (provider: Provider) => (reading.get(provider) ?? 0) > 0 }
 })

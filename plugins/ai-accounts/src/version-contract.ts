@@ -1,10 +1,10 @@
 import { defineOperation } from '@maocode/kernel'
 import { Schema } from 'effect'
 
-const VersionProvider = Schema.Literals(['claude', 'codex', 'opencode', 'copilot', 'vibe', 'gemini', 'cursor'])
-const InstallOwner = Schema.Literals(['npm', 'brew', 'nix', 'binary', 'manual'])
+export const VersionProvider = Schema.Literals(['claude', 'codex', 'opencode', 'copilot', 'vibe', 'gemini', 'cursor'])
+export const InstallOwner = Schema.Literals(['npm', 'brew', 'nix', 'binary', 'manual'])
 
-const VersionRow = Schema.Struct({
+export const VersionRow = Schema.Struct({
   provider: VersionProvider,
   executable: Schema.String,
   resolvedPath: Schema.optionalKey(Schema.String),

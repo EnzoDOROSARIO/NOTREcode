@@ -151,7 +151,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
 
       const strategies = [
         contribute(harnessVersionTargets).impl({ name: 'runtime-targets', run: () => Effect.succeed([]) }),
-        contribute(harnessVersions).impl({ name: 'local-inventory', run: inventory }),
+        contribute(harnessVersions).impl({ name: 'local-inventory', run: input => inventory.read({ refresh: input.refresh }) }),
         contribute(accountsRank).impl({ name: 'priority', match: { keys: ['priority'] }, run: input => Effect.succeed(rankBy.priority(input.candidates)) }),
         contribute(accountsRank).impl({
           name: 'most-remaining',
