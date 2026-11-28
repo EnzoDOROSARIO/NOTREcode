@@ -39,6 +39,8 @@ const spawnDaemon = (options: { readonly home: string; readonly env?: Readonly<R
     )
   })
 
+type ServerSlot = { readonly file: ServerFile; readonly directory: string }
+
 /** The slot this home holds a decodable `server.json` in. */
 const readServer = (home: string) =>
   Effect.gen(function* () {
@@ -68,6 +70,43 @@ const eventually = <A, E, R>(read: Effect.Effect<A | undefined, E, R>, message: 
     )
     if (Option.isNone(found) || found.value === undefined) return yield* Effect.fail(new Error(message))
     return found.value
+  })
+
+/** The daemon's stderr, line by line: a case waits on a `booted` line, and a start failure names what the daemon said. */
+const daemonLog = (daemon: ChildProcessSpawner.ChildProcessHandle) =>
+  Effect.gen(function* () {
+    const log = yield* Ref.make<ReadonlyArray<string>>([])
+    yield* daemon.stderr.pipe(
+      Stream.decodeText,
+      Stream.splitLines,
+      Stream.runForEach(line => Ref.update(log, lines => [...lines, line])),
+      Effect.forkScoped,
+    )
+    return log
+  })
+
+/**
+ * The daemon's ready signal: `server.json`, which it publishes once its router listens and the token is on disk. A
+ * `server run` imports the whole CLI from sources before that (3 s on an idle machine, over the 10 s clock the wait
+ * this replaces put on the file when the suite loads the machine), so it follows the daemon rather than a clock: it
+ * answers when the file lands, fails at once with what the daemon printed when the process exits first, and is
+ * otherwise bounded by the case's own ceiling.
+ */
+const readySlot = (options: { readonly home: string; readonly daemon: ChildProcessSpawner.ChildProcessHandle; readonly log: Ref.Ref<ReadonlyArray<string>> }) =>
+  Effect.gen(function* () {
+    const ready = readServer(options.home).pipe(
+      Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: (slot): slot is ServerSlot => slot !== undefined }),
+    )
+    const exited = Effect.gen(function* () {
+      const code = yield* options.daemon.exitCode
+      const lines = yield* Ref.get(options.log)
+      const printed = lines.length === 0 ? '' : `:\n${lines.slice(-10).join('\n')}`
+      return yield* Effect.fail(new Error(`the daemon exited ${code} before it published server.json${printed}`))
+    })
+    // `repeat` keeps the `undefined` its predicate narrows away, so this branch is the type's way out, not a runtime one.
+    const slot = yield* Effect.raceFirst(ready, exited)
+    if (slot === undefined) return yield* Effect.fail(new Error('server.json did not appear'))
+    return slot
   })
 
 const exitWithin = (child: ChildProcessSpawner.ChildProcessHandle, duration: `${number} seconds`) =>
@@ -114,18 +153,12 @@ describe('mao server run: one daemon, one runtime per project', () => {
         const daemon = yield* spawnDaemon({ home: dirs.home, env: knobs(60_000) })
         yield* Effect.addFinalizer(() => daemon.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore))
         // The daemon's diagnostics: one `booted` line per runtime boot is the observable single-flight proof.
-        const log = yield* Ref.make<ReadonlyArray<string>>([])
-        yield* daemon.stderr.pipe(
-          Stream.decodeText,
-          Stream.splitLines,
-          Stream.runForEach(line => Ref.update(log, lines => [...lines, line])),
-          Effect.forkScoped,
-        )
+        const log = yield* daemonLog(daemon)
         const boots = () => Ref.get(log).pipe(Effect.map(lines => lines.filter(line => line.includes('booted')).length))
         const someBoots = (atLeast: number) =>
           eventually(boots().pipe(Effect.map(count => (count >= atLeast ? count : undefined))), `the daemon logged ${atLeast} project boot(s)`)
 
-        const slot = yield* eventually(readServer(dirs.home), 'server.json did not appear')
+        const slot = yield* readySlot({ home: dirs.home, daemon, log })
         const info = yield* fs.stat(path.join(slot.directory, 'server.json'))
         assert.strictEqual(info.mode & 0o777, 0o600, 'server.json is 0600')
         const token = (yield* fs.readFileString(path.join(slot.directory, 'token'))).trim()
@@ -254,15 +287,9 @@ describe('mao server run: one daemon, one runtime per project', () => {
         )
         const daemon = yield* spawnDaemon({ home: dirs.home, env: { ...knobs(60_000), MAOCODE_SCRIPTED_MODEL: script } })
         yield* Effect.addFinalizer(() => daemon.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore))
-        const log = yield* Ref.make<ReadonlyArray<string>>([])
-        yield* daemon.stderr.pipe(
-          Stream.decodeText,
-          Stream.splitLines,
-          Stream.runForEach(line => Ref.update(log, lines => [...lines, line])),
-          Effect.forkScoped,
-        )
+        const log = yield* daemonLog(daemon)
         const boots = () => Ref.get(log).pipe(Effect.map(lines => lines.filter(line => line.includes('booted')).length))
-        const slot = yield* eventually(readServer(dirs.home), 'server.json did not appear')
+        const slot = yield* readySlot({ home: dirs.home, daemon, log })
         const token = (yield* fs.readFileString(path.join(slot.directory, 'token'))).trim()
         const paReal = yield* fs.realPath(pa)
         const attach = () => dial({ url: wsFor({ file: slot.file, project: paReal }), token })
@@ -325,7 +352,8 @@ describe('mao server run: one daemon, one runtime per project', () => {
         yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ approvals: { mode: 'full-access' } }))
         const daemon = yield* spawnDaemon({ home: dirs.home, env: { ...knobs(60_000), MAOCODE_SCRIPTED_MODEL: script } })
         yield* Effect.addFinalizer(() => daemon.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore))
-        const slot = yield* eventually(readServer(dirs.home), 'server.json did not appear')
+        const log = yield* daemonLog(daemon)
+        const slot = yield* readySlot({ home: dirs.home, daemon, log })
         const token = (yield* fs.readFileString(path.join(slot.directory, 'token'))).trim()
         const paReal = yield* fs.realPath(pa)
         const probe = 'from-the-terminal-9f2'
@@ -373,7 +401,8 @@ describe('mao server run: one daemon, one runtime per project', () => {
         yield* fs.makeDirectory(pa, { recursive: true })
         const daemon = yield* spawnDaemon({ home: dirs.home, env: knobs(4_000) })
         yield* Effect.addFinalizer(() => daemon.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore))
-        const slot = yield* eventually(readServer(dirs.home), 'server.json did not appear')
+        const log = yield* daemonLog(daemon)
+        const slot = yield* readySlot({ home: dirs.home, daemon, log })
         const token = (yield* fs.readFileString(path.join(slot.directory, 'token'))).trim()
         const paReal = yield* fs.realPath(pa)
         // A terminal attaches, works, then closes: the daemon exits on its idle window.
@@ -399,7 +428,8 @@ describe('mao server run: one daemon, one runtime per project', () => {
         // terminal saw `Disconnected: 1001`). 800 millis stays above the attach this test makes from the slot files.
         const daemon = yield* spawnDaemon({ home: dirs.home, env: knobs(800) })
         yield* Effect.addFinalizer(() => daemon.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore))
-        const slot = yield* eventually(readServer(dirs.home), 'server.json did not appear')
+        const log = yield* daemonLog(daemon)
+        const slot = yield* readySlot({ home: dirs.home, daemon, log })
         const token = (yield* fs.readFileString(path.join(slot.directory, 'token'))).trim()
         const paReal = yield* fs.realPath(pa)
         const info = yield* Effect.scoped(
@@ -420,7 +450,8 @@ describe('mao server run: one daemon, one runtime per project', () => {
         // A long daemon idle window: this test checks per-project unloading, not the daemon's own exit.
         const daemon = yield* spawnDaemon({ home: dirs.home, env: knobs(60_000) })
         yield* Effect.addFinalizer(() => daemon.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore))
-        yield* eventually(readServer(dirs.home), 'server.json did not appear')
+        const log = yield* daemonLog(daemon)
+        yield* readySlot({ home: dirs.home, daemon, log })
         yield* fs.remove(dirs.home, { recursive: true })
         assert.strictEqual(yield* exitWithin(daemon, '10 seconds'), 0, 'the daemon exits once its home is gone')
       }).pipe(Effect.scoped, Effect.provide(platform)),
