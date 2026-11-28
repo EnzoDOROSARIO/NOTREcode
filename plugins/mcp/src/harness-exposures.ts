@@ -191,7 +191,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       _tag: 'Table',
       columns: [
         { label: 'run', value: '{runId}' },
-        { label: 'state', value: '{state}[[: {reason}]]' },
+        { label: 'state', value: '{state}[[: {reason|firstLine|brief:40}]]' },
         { label: 'kind', value: '{kind}' },
         { label: 'thread', value: '{threadId|default:-}' },
         { label: 'updated', value: '{updatedAt|time}' },
