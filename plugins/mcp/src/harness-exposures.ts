@@ -707,8 +707,10 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     },
   },
 
-  // Maintenance consent: who may ask this machine to update its CLIs (`harness.grant`), and what each batch did
-  // (`harness.receipts`). Every write is the owner's; a refusal names the grant command that fixes it.
+  // Maintenance consent, receipts and the fleet: who may ask this machine to update its CLIs (`harness.grant`), which
+  // machines this one may ask (`harness.peerEnroll`), what each batch did (`harness.receipts`), and one plan across them
+  // (`harness.fleetPlan` / `harness.fleetUpdate`). Every write is the owner's, and `mao harness update fleet` spells the
+  // fleet run the way `mao harness update` spells the local one.
   {
     _tag: 'Tool',
     operation: 'harness.grants',
@@ -728,12 +730,57 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: 'harness.grantRevoke', destructive: true },
   {
     _tag: 'Tool',
+    operation: 'harness.peers',
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: '',
+          lines: ['{peerId}\t{kind}\t{principal}\t{machineId}[[\t{note}]]'],
+          empty: 'no machine is enrolled; `mao harness peer-enroll` names one this installation may ask to update itself.',
+        },
+      ],
+    },
+  },
+  { _tag: 'Tool', operation: 'harness.peerEnroll', destructive: true },
+  { _tag: 'Tool', operation: 'harness.peerRemove', destructive: true },
+  {
+    _tag: 'Tool',
     operation: 'harness.receipts',
     render: {
       _tag: 'Text',
       lines: [
         { each: '', lines: ['{receiptId}\t{state}\t{peerId} ({machineId})\t{finishedAt|time}\t{planId}'] },
         { each: 'outcomes', lines: ['  {provider}\t{state}\t{fromVersion|default:-} → {verifiedVersion|default:-}'] },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'harness.fleetPlan',
+    cli: { path: ['harness', 'plan', 'fleet'], capabilities: ['ai-accounts'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        { each: 'machines', lines: ['{peerId}\t{state}\tgrant {grant}\t{summary.ready} ready / {summary.current} current\t{planId|default:-}'] },
+        { each: 'machines', where: { field: 'state', equals: 'no-grant' }, lines: ['  {peerId}: {hint}'] },
+        { each: 'machines', where: { field: 'state', equals: 'unreachable' }, lines: ['  {peerId}: {hint}'] },
+        { status: 'plan {planId} (expires {expiresAt|time}): `mao harness update fleet --plan-id {planId} --yes` asks each ready machine to update itself.' },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'harness.fleetUpdate',
+    destructive: true,
+    cli: { path: ['harness', 'update', 'fleet'], capabilities: ['ai-accounts'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        { each: 'outcomes', lines: ['{peerId}\t{state}\t{message}'] },
+        { each: 'outcomes', where: { field: 'state', equals: 'refused' }, lines: ['  {peerId}: {hint}'] },
+        { each: 'outcomes', where: { field: 'state', equals: 'unknown-outcome' }, lines: ['  {peerId}: {hint}'] },
+        { status: 'batch {batchId}: `mao harness receipts` keeps what every machine did.' },
       ],
     },
   },

@@ -2,7 +2,7 @@ import type { Migration } from '@maocode/storage-sqlite'
 import { Clock, Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { VersionProvider } from './version-contract.ts'
-import { type GrantVerdict, MaintenanceGrant, MaintenanceReceipt, MaintenanceStoreFailure } from './maintenance-contract.ts'
+import { FleetPlan, type GrantVerdict, MaintenanceGrant, MaintenancePeer, MaintenanceReceipt, MaintenanceStoreFailure } from './maintenance-contract.ts'
 
 /**
  * The durable side of maintenance consent: who may ask this installation to update its CLIs, which machines this one may
@@ -28,6 +28,21 @@ export const maintenanceMigrations: ReadonlyArray<Migration> = [
     ),
   },
   {
+    id: '004-ai-accounts-maintenance-peers',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        sql`CREATE TABLE ai_harness_peers (
+          peer_id TEXT PRIMARY KEY,
+          kind TEXT NOT NULL,
+          principal TEXT NOT NULL,
+          machine_id TEXT NOT NULL,
+          added_at INTEGER NOT NULL,
+          note TEXT NOT NULL
+        )`,
+      ),
+    ),
+  },
+  {
     id: '005-ai-accounts-maintenance-batches',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
       Effect.asVoid(
@@ -41,6 +56,19 @@ export const maintenanceMigrations: ReadonlyArray<Migration> = [
           started_at INTEGER NOT NULL,
           finished_at INTEGER NOT NULL,
           receipt TEXT NOT NULL
+        )`,
+      ),
+    ),
+  },
+  {
+    id: '006-ai-accounts-maintenance-fleet-plans',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        sql`CREATE TABLE ai_harness_fleet_plans (
+          plan_id TEXT PRIMARY KEY,
+          plan TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          expires_at INTEGER NOT NULL
         )`,
       ),
     ),
@@ -64,7 +92,18 @@ const GrantRow = Schema.Struct({
   note: Schema.String,
 })
 
+const PeerRow = Schema.Struct({
+  peer_id: Schema.String,
+  kind: MaintenancePeer.fields.kind,
+  principal: Schema.String,
+  machine_id: Schema.String,
+  added_at: Schema.Number,
+  note: Schema.String,
+})
+
 const ReceiptRow = Schema.Struct({ receipt: Schema.String })
+
+const FleetPlanRow = Schema.Struct({ plan: Schema.String })
 
 const decodeProviders = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.NullOr(Schema.Array(VersionProvider))))
 
@@ -134,6 +173,35 @@ export const makeMaintenanceStore = (sql: SqlClient.SqlClient) => {
     return Option.fromUndefinedOr(grants.find(grant => grant.grantId === grantId))
   })
 
+  const listPeers = Effect.fn('maintenance peers')(function* (): Effect.fn.Return<ReadonlyArray<MaintenancePeer>, MaintenanceStoreFailure> {
+    const rows = yield* sql`SELECT peer_id, kind, principal, machine_id, added_at, note FROM ai_harness_peers ORDER BY added_at ASC`.pipe(
+      Effect.mapError(storeFailure('read the enrolled machines')),
+    )
+    return yield* Effect.forEach(rows, row =>
+      Schema.decodeUnknownEffect(PeerRow)(row).pipe(
+        Effect.map((each): MaintenancePeer => ({
+          peerId: each.peer_id,
+          kind: each.kind,
+          principal: each.principal,
+          machineId: each.machine_id,
+          addedAt: each.added_at,
+          note: each.note,
+        })),
+        Effect.mapError(storeFailure('read an enrolled machine')),
+      ),
+    )
+  })
+
+  const putPeer = (peer: MaintenancePeer) =>
+    sql`INSERT OR REPLACE INTO ai_harness_peers (peer_id, kind, principal, machine_id, added_at, note)
+      VALUES (${peer.peerId}, ${peer.kind}, ${peer.principal}, ${peer.machineId}, ${peer.addedAt}, ${peer.note})`.pipe(
+      Effect.asVoid,
+      Effect.mapError(storeFailure('enroll the machine')),
+    )
+
+  const removePeer = (peerId: string) =>
+    sql`DELETE FROM ai_harness_peers WHERE peer_id = ${peerId}`.pipe(Effect.asVoid, Effect.mapError(storeFailure('remove the enrolled machine')))
+
   const recordReceipt = (receipt: MaintenanceReceipt) =>
     Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis
@@ -157,7 +225,28 @@ export const makeMaintenanceStore = (sql: SqlClient.SqlClient) => {
     )
   })
 
-  return { listGrants, putGrant, revokeGrant, recordReceipt, listReceipts }
+  const keepFleetPlan = (plan: FleetPlan) =>
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis
+      yield* sql`DELETE FROM ai_harness_fleet_plans WHERE expires_at <= ${now}`
+      yield* sql`DELETE FROM ai_harness_fleet_plans WHERE plan_id NOT IN (
+        SELECT plan_id FROM ai_harness_fleet_plans ORDER BY created_at DESC LIMIT 8
+      )`
+      yield* sql`INSERT OR REPLACE INTO ai_harness_fleet_plans (plan_id, plan, created_at, expires_at)
+        VALUES (${plan.planId}, ${JSON.stringify(plan)}, ${plan.createdAt}, ${plan.expiresAt})`
+    }).pipe(Effect.asVoid, Effect.mapError(storeFailure('keep the fleet plan')))
+
+  const getFleetPlan = (planId: string) =>
+    Effect.gen(function* () {
+      const rows = yield* sql`SELECT plan FROM ai_harness_fleet_plans WHERE plan_id = ${planId}`
+      const [first] = rows
+      if (first === undefined) return Option.none<FleetPlan>()
+      const row = yield* Schema.decodeUnknownEffect(FleetPlanRow)(first)
+      const plan = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(FleetPlan))(row.plan)
+      return Option.some(plan)
+    }).pipe(Effect.mapError(storeFailure('read the fleet plan')))
+
+  return { listGrants, putGrant, revokeGrant, listPeers, putPeer, removePeer, recordReceipt, listReceipts, keepFleetPlan, getFleetPlan }
 }
 
 export type MaintenanceStore = ReturnType<typeof makeMaintenanceStore>

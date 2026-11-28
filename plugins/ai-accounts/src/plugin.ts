@@ -49,9 +49,14 @@ import { makeVersionInventory } from './version-inventory.ts'
 import { harnessUpdate, harnessUpdateNow, harnessUpdatePlan, HarnessUpdateUnavailable } from './version-update-contract.ts'
 import { makeVersionUpdate } from './version-update.ts'
 import {
+  harnessFleetPlan,
+  harnessFleetUpdate,
   harnessGrant,
   harnessGrantRevoke,
   harnessGrants,
+  harnessPeerEnroll,
+  harnessPeerRemove,
+  harnessPeers,
   harnessReceipts,
   type MaintenanceRefused,
   type MaintenanceStoreFailure,
@@ -249,7 +254,21 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           name: 'sqlite',
           run: input => maintenance.requireOwner().pipe(Effect.andThen(maintenance.revokeGrant(input.grantId))),
         }),
+        contribute(harnessPeers).impl({ name: 'sqlite', run: () => maintenance.peers() }),
+        contribute(harnessPeerEnroll).impl({
+          name: 'sqlite',
+          run: input => maintenance.requireOwner().pipe(Effect.andThen(maintenance.enrollPeer(input))),
+        }),
+        contribute(harnessPeerRemove).impl({
+          name: 'sqlite',
+          run: input => maintenance.requireOwner().pipe(Effect.andThen(maintenance.removePeer(input.peerId)), Effect.as({ removed: true })),
+        }),
         contribute(harnessReceipts).impl({ name: 'sqlite', run: input => maintenance.receiptsOf(input.limit) }),
+        contribute(harnessFleetPlan).impl({ name: 'peers', run: input => maintenance.fleetPlan(input) }),
+        contribute(harnessFleetUpdate).impl({
+          name: 'peers',
+          run: input => maintenance.fleetUpdate({ planId: input.planId, peers: input.peers }),
+        }),
         contribute(releasesVerify).impl({ name: 'sha256-sum', run: input => releaseTrust.verify(input) }),
         contribute(accountsRank).impl({ name: 'priority', match: { keys: ['priority'] }, run: input => Effect.succeed(rankBy.priority(input.candidates)) }),
         contribute(accountsRank).impl({

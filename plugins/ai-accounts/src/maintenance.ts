@@ -1,10 +1,18 @@
 import { CallerGrant, CallerOwner, CallerSession, CurrentInvocation } from '@maocode/kernel'
-import { Clock, Effect, Option } from 'effect'
+import { Clock, Context, Effect, Option, Schema } from 'effect'
 import { fnv1a } from './fingerprint.ts'
+import { HarnessUpdateOutcome, HarnessUpdateTarget } from './harness-update-schema.ts'
 import {
+  FleetMachine,
+  type FleetMachineState,
+  type FleetOutcome,
+  type FleetPlan,
+  FleetPlanStale,
+  type FleetReport,
   type GrantVerdict,
   MaintenanceGrant,
   MaintenanceNotOwner,
+  MaintenancePeer,
   type MaintenanceReceipt,
   MaintenanceRefused,
   type MaintenanceStoreFailure,
@@ -12,8 +20,48 @@ import {
 import { GrantPolicy, type MaintenanceStore } from './maintenance-store.ts'
 import type { Provider } from './version-inventory.ts'
 
+/** The operations a fleet plan calls on another machine. Each one runs there, under that machine's own grant check. */
+export type MaintenancePeerOperation = 'harness.grants' | 'harness.updatePlan' | 'harness.update'
+
+/**
+ * A channel to another machine, or why there is none. `unreachable` means nothing was sent; `lost` means the request went
+ * out and the answer did not arrive, which is an unknown outcome to reconcile — never a reason to replay an installer.
+ */
+export class MaintenanceChannelFailure extends Schema.TaggedError<MaintenanceChannelFailure>()('MaintenanceChannelFailure', {
+  peerId: Schema.String,
+  kind: Schema.Literals(['unreachable', 'lost']),
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export interface MaintenancePeersShape {
+  /**
+   * Answers one operation on one enrolled machine, as an authenticated transport would: the peer sees the calling
+   * principal its channel authenticated, never a value this input names. Pairing, the fleet worker channel and federation
+   * provide an implementation; without one, a plan reports every machine unreachable instead of falling back to a shell.
+   */
+  readonly invoke: (request: {
+    readonly peer: MaintenancePeer
+    readonly operation: MaintenancePeerOperation
+    readonly input: unknown
+  }) => Effect.Effect<unknown, MaintenanceChannelFailure>
+}
+
+/** The channel to enrolled machines. Absent, a fleet plan lists every machine unreachable and nothing is dispatched. */
+export class MaintenancePeers extends Context.Service<MaintenancePeers, MaintenancePeersShape>()('maocode/ai-accounts/MaintenancePeers') {}
+
 const defaultGrantTtlMs = 12 * 60 * 60 * 1000
 const defaultReceiptLimit = 20
+
+const GrantsAnswer = Schema.Struct({ machineId: Schema.String, grants: Schema.Array(MaintenanceGrant) })
+const PeerPlanAnswer = Schema.Struct({
+  planId: Schema.String,
+  summary: Schema.Struct({ ready: Schema.Number, current: Schema.Number, manual: Schema.Number, missing: Schema.Number }),
+  targets: Schema.Array(HarnessUpdateTarget),
+})
+const PeerReportAnswer = Schema.Struct({ planId: Schema.String, outcomes: Schema.Array(HarnessUpdateOutcome) })
+
+const emptySummary = { ready: 0, current: 0, manual: 0, missing: 0 }
 
 /**
  * The one sentence that fixes a refusal: the grant command for a missing or foreign row, then what each other verdict
@@ -31,9 +79,25 @@ const grantHints = (input: { readonly verdict: GrantVerdict; readonly recipient:
   return hints[input.verdict]
 }
 
+/** A plan request with only the fields the person chose: an explicit undefined would cross the wire as null. */
+interface PlanRequest {
+  readonly providers?: ReadonlyArray<Provider> | undefined
+  readonly targetVersion?: string | undefined
+  readonly refresh?: boolean | undefined
+}
+const planPayload = (input: {
+  readonly providers: ReadonlyArray<Provider> | null
+  readonly targetVersion: string | null
+  readonly refresh: boolean | null
+}): PlanRequest => ({
+  ...(input.providers === null ? undefined : { providers: [...input.providers] }),
+  ...(input.targetVersion === null ? undefined : { targetVersion: input.targetVersion }),
+  ...(input.refresh === null ? undefined : { refresh: input.refresh }),
+})
+
 /**
- * Maintenance consent: who may ask this installation to update its CLIs, kept with the receipts of what came back. It
- * never runs an installer itself: a machine's own `harness.update` does, after its own grant check.
+ * Consent, receipts and the fleet coordinator for harness updates. It never runs an installer itself: a machine's own
+ * `harness.update` does, after its own grant check, and this side keeps a durable receipt of what came back.
  */
 export const makeMaintenance = (deps: { readonly store: MaintenanceStore; readonly machineId: string; readonly planTtlMs: number }) => {
   const now = Clock.currentTimeMillis
@@ -80,7 +144,7 @@ export const makeMaintenance = (deps: { readonly store: MaintenanceStore; readon
     const invocation = yield* CurrentInvocation
     return yield* new MaintenanceNotOwner({
       message: `${invocation.participant.id} is not this installation's owner, so it cannot change maintenance consent.`,
-      hint: 'Change grants and enrollments from this machine: `mao harness grants` shows the consent that stands.',
+      hint: 'Change grants and enrollments from this machine: `mao harness grants` and `mao harness peers` show the consent that stands.',
     })
   })
 
@@ -124,11 +188,364 @@ export const makeMaintenance = (deps: { readonly store: MaintenanceStore; readon
     })
   })
 
-  const receiptsOf = Effect.fn('maintenance receipts read')(function* (
-    limit: number | undefined,
-  ): Effect.fn.Return<ReadonlyArray<MaintenanceReceipt>, MaintenanceStoreFailure> {
+  const enrollPeer = Effect.fn('maintenance enroll')(function* (input: {
+    readonly peerId: string
+    readonly kind: MaintenancePeer['kind']
+    readonly principal: string
+    readonly machineId: string
+    readonly note?: string | undefined
+  }) {
+    const peer: MaintenancePeer = {
+      peerId: input.peerId,
+      kind: input.kind,
+      principal: input.principal,
+      machineId: input.machineId,
+      addedAt: yield* now,
+      note: input.note ?? '',
+    }
+    yield* deps.store.putPeer(peer)
+    return peer
+  })
+
+  const dispatch = Effect.fn('maintenance dispatch')(function* (input: {
+    readonly peer: MaintenancePeer
+    readonly operation: MaintenancePeerOperation
+    readonly payload: unknown
+  }) {
+    const channel = yield* Effect.serviceOption(MaintenancePeers)
+    if (Option.isNone(channel))
+      return yield* new MaintenanceChannelFailure({
+        peerId: input.peer.peerId,
+        kind: 'unreachable' as const,
+        message: `no channel reaches ${input.peer.peerId}: this installation has no authenticated transport to it.`,
+        hint: 'Enroll it through pairing or start the fleet worker, then plan again: an unreachable machine is never updated through a shell fallback.',
+      })
+    return yield* channel.value.invoke({ peer: input.peer, operation: input.operation, input: input.payload })
+  })
+
+  const rowOf = (peer: MaintenancePeer, fields: Omit<FleetMachine, 'peerId' | 'kind' | 'principal' | 'machineId'>): FleetMachine => ({
+    peerId: peer.peerId,
+    kind: peer.kind,
+    principal: peer.principal,
+    machineId: peer.machineId,
+    ...fields,
+  })
+
+  /** One machine's row: reachable, granted, and its own preview. Read-only: nothing is installed anywhere. */
+  const machineRow = Effect.fn('maintenance machine row')(function* (input: {
+    readonly peer: MaintenancePeer
+    readonly providers?: ReadonlyArray<Provider> | undefined
+    readonly targetVersion?: string | undefined
+    readonly refresh?: boolean | undefined
+  }): Effect.fn.Return<FleetMachine> {
+    const peer = input.peer
+    const unreachable = (message: string, hint: string) =>
+      rowOf(peer, { reachable: false, grant: 'missing', state: 'unreachable', planId: null, targets: [], summary: emptySummary, hint: `${message} ${hint}` })
+    const answered = yield* Effect.result(dispatch({ peer, operation: 'harness.grants', payload: {} }))
+    if (answered._tag === 'Failure') return unreachable(answered.failure.message, answered.failure.hint)
+    const grantsAnswer = yield* Effect.option(Schema.decodeUnknownEffect(GrantsAnswer)(answered.success))
+    if (Option.isNone(grantsAnswer))
+      return unreachable(
+        `${peer.peerId} answered something this version cannot read.`,
+        `Update maocode on ${peer.peerId} and enroll it again: \`mao harness peers --json\` shows what is enrolled here.`,
+      )
+    // A machine that answers as another id is not the machine enrolled: a copied enrollment never reaches its machine.
+    if (grantsAnswer.value.machineId !== peer.machineId)
+      return rowOf(peer, {
+        reachable: true,
+        grant: 'foreign',
+        state: 'unsupported',
+        planId: null,
+        targets: [],
+        summary: emptySummary,
+        hint: `${peer.peerId} answers as ${grantsAnswer.value.machineId}, not as the ${peer.machineId} enrolled here: enroll it again (\`mao harness peer-enroll\`).`,
+      })
+    const verdict = GrantPolicy.verdict({
+      grants: grantsAnswer.value.grants,
+      recipient: peer.principal,
+      machineId: peer.machineId,
+      providers: input.providers,
+      now: yield* now,
+    })
+    if (verdict !== 'valid')
+      return rowOf(peer, {
+        reachable: true,
+        grant: verdict,
+        state: 'no-grant',
+        planId: null,
+        targets: [],
+        summary: emptySummary,
+        hint: `Its owner has not granted this installation (${verdict}): run \`mao harness grant --recipient ${peer.principal} --yes\` on ${peer.peerId}, then plan again.`,
+      })
+    // Only the fields the person actually chose: an explicit `undefined` would cross the wire as null and the target
+    // would refuse its own input schema.
+    const planned = yield* Effect.result(
+      dispatch({
+        peer,
+        operation: 'harness.updatePlan',
+        payload: planPayload({ providers: input.providers ?? null, targetVersion: input.targetVersion ?? null, refresh: input.refresh ?? null }),
+      }),
+    )
+    if (planned._tag === 'Failure') return unreachable(planned.failure.message, planned.failure.hint)
+    const plan = yield* Effect.option(Schema.decodeUnknownEffect(PeerPlanAnswer)(planned.success))
+    if (Option.isNone(plan))
+      return unreachable(
+        `${peer.peerId} answered no readable plan.`,
+        `Update maocode on ${peer.peerId}, then plan again: a machine whose answer cannot be read is not updated.`,
+      )
+    const summary = plan.value.summary
+    const ready = summary.ready > 0
+    return rowOf(peer, {
+      reachable: true,
+      grant: verdict,
+      state: ready ? 'ready' : 'nothing-to-do',
+      planId: plan.value.planId,
+      targets: plan.value.targets,
+      summary,
+      hint: ready
+        ? `${summary.ready} CLI${summary.ready === 1 ? '' : 's'} on ${peer.peerId} can be updated by its own installer.`
+        : `${peer.peerId} has nothing to update: ${summary.current} up to date, ${summary.manual} manual, ${summary.missing} not installed.`,
+    })
+  })
+
+  const fleetPlan = Effect.fn('maintenance fleet plan')(function* (input: {
+    readonly providers?: ReadonlyArray<Provider> | undefined
+    readonly targetVersion?: string | undefined
+    readonly refresh?: boolean | undefined
+  }): Effect.fn.Return<FleetPlan, MaintenanceStoreFailure> {
+    const peers = yield* deps.store.listPeers()
+    // One at a time: a plan is a read, and a fleet is not asked in parallel by a preview.
+    const machines = yield* Effect.forEach(peers, peer => machineRow({ peer, ...input }), { concurrency: 1 })
+    const createdAt = yield* now
+    const plan: FleetPlan = {
+      planId: fnv1a(`${machines.map(machine => `${machine.peerId}:${machine.machineId}:${machine.planId ?? ''}:${machine.grant}`).join('|')}|${createdAt}`),
+      createdAt,
+      expiresAt: createdAt + deps.planTtlMs,
+      providers: input.providers === undefined ? null : [...input.providers],
+      targetVersion: input.targetVersion ?? null,
+      machines,
+      summary: { machines: machines.length, ready: machines.filter(machine => machine.state === 'ready').length },
+    }
+    yield* deps.store.keepFleetPlan(plan)
+    return plan
+  })
+
+  const stateOf = (outcomes: ReadonlyArray<HarnessUpdateOutcome>): FleetMachineState => {
+    if (outcomes.some(outcome => outcome.state === 'failed')) return 'failed'
+    if (outcomes.some(outcome => outcome.state === 'updated')) return 'updated'
+    if (outcomes.length > 0 && outcomes.every(outcome => outcome.state === 'already-current')) return 'already-current'
+    return 'unsupported'
+  }
+
+  const receiptId = (batchId: string, peerId: string) => `receipt-${fnv1a(`${batchId}|${peerId}`)}`
+
+  const keepReceipt = (receipt: MaintenanceReceipt) => deps.store.recordReceipt(receipt)
+
+  /** One machine: re-check its grant, ask it for a fresh plan, then run that plan there, keeping what it answered. */
+  const runMachine = Effect.fn('maintenance run machine')(function* (input: {
+    readonly machine: FleetMachine
+    readonly batchId: string
+    readonly planId: string
+    readonly providers: ReadonlyArray<Provider> | null
+    readonly targetVersion: string | null
+  }): Effect.fn.Return<FleetOutcome, MaintenanceStoreFailure> {
+    const machine = input.machine
+    const startedAt = yield* now
+    const outcome = (fields: {
+      readonly state: FleetMachineState
+      readonly outcomes?: ReadonlyArray<HarnessUpdateOutcome> | undefined
+      readonly message: string
+      readonly hint: string
+    }): FleetOutcome => ({
+      peerId: machine.peerId,
+      machineId: machine.machineId,
+      state: fields.state,
+      outcomes: fields.outcomes === undefined ? [] : [...fields.outcomes],
+      receiptId: receiptId(input.batchId, machine.peerId),
+      message: fields.message,
+      hint: fields.hint,
+    })
+    const remember = (finished: FleetOutcome) =>
+      keepReceipt({
+        receiptId: finished.receiptId,
+        batchId: input.batchId,
+        planId: input.planId,
+        peerId: finished.peerId,
+        machineId: finished.machineId,
+        state: finished.state,
+        startedAt,
+        finishedAt: startedAt,
+        outcomes: finished.outcomes,
+      }).pipe(Effect.as(finished))
+    if (machine.state === 'unreachable')
+      return yield* remember(outcome({ state: 'unreachable', message: `nothing reached ${machine.peerId}.`, hint: machine.hint }))
+    if (machine.state === 'unsupported')
+      return yield* remember(outcome({ state: 'unsupported', message: `${machine.peerId} cannot be updated from here.`, hint: machine.hint }))
+    if (machine.state === 'no-grant')
+      return yield* remember(outcome({ state: 'refused', message: `${machine.peerId}'s owner has not granted this installation.`, hint: machine.hint }))
+    if (machine.state === 'nothing-to-do')
+      return yield* remember(outcome({ state: 'already-current', message: `${machine.peerId} has nothing to update.`, hint: machine.hint }))
+    if (machine.planId === null) return yield* remember(outcome({ state: 'failed', message: `${machine.peerId} has no plan to run.`, hint: machine.hint }))
+    const peer: MaintenancePeer = {
+      peerId: machine.peerId,
+      kind: machine.kind,
+      principal: machine.principal,
+      machineId: machine.machineId,
+      addedAt: 0,
+      note: '',
+    }
+    // A revocation after the plan must stop queued work: the grant is read again right before the side effect, here.
+    const grantsRecheck = yield* Effect.result(dispatch({ peer, operation: 'harness.grants', payload: {} }))
+    if (grantsRecheck._tag === 'Failure')
+      return yield* remember(
+        outcome({
+          state: grantsRecheck.failure.kind === 'lost' ? 'unknown-outcome' : 'unreachable',
+          message: `the grant of ${machine.peerId} could not be read again: ${grantsRecheck.failure.message}`,
+          hint: 'Plan again once the machine answers: nothing was dispatched without re-reading its grant.',
+        }),
+      )
+    const answered = yield* Effect.option(Schema.decodeUnknownEffect(GrantsAnswer)(grantsRecheck.success))
+    const verdict = Option.isNone(answered)
+      ? ('missing' as const)
+      : GrantPolicy.verdict({
+          grants: answered.value.grants,
+          recipient: machine.principal,
+          machineId: machine.machineId,
+          providers: undefined,
+          now: yield* now,
+        })
+    if (verdict !== 'valid')
+      return yield* remember(
+        outcome({
+          state: 'refused',
+          message: `${machine.peerId} no longer grants this installation (${verdict}), so it was not asked to update.`,
+          hint: 'Plan again and ask that owner for a fresh grant: a revoked or expired grant stops queued work.',
+        }),
+      )
+    // The plan the person approved was a preview: it expires and its rows drift, so the update runs on a plan this
+    // machine prints now, over the same selection. A machine that is already current says so instead of installing twice.
+    const fresh = yield* Effect.result(
+      dispatch({
+        peer,
+        operation: 'harness.updatePlan',
+        payload: planPayload({ providers: input.providers, targetVersion: input.targetVersion, refresh: null }),
+      }),
+    )
+    if (fresh._tag === 'Failure')
+      return yield* remember(
+        outcome({
+          state: fresh.failure.kind === 'lost' ? 'unknown-outcome' : 'unreachable',
+          message: `${machine.peerId} did not answer a fresh plan: ${fresh.failure.message}`,
+          hint: 'Nothing was dispatched: a machine whose plan cannot be read is not updated.',
+        }),
+      )
+    const current = yield* Effect.option(Schema.decodeUnknownEffect(PeerPlanAnswer)(fresh.success))
+    if (Option.isNone(current))
+      return yield* remember(
+        outcome({
+          state: 'unknown-outcome',
+          message: `${machine.peerId} answered something this version cannot read as a plan.`,
+          hint: 'Update maocode on that machine, then plan again.',
+        }),
+      )
+    if (current.value.summary.ready === 0)
+      return yield* remember(
+        outcome({
+          state: 'already-current',
+          message: `${machine.peerId} has nothing to update: ${current.value.summary.current} up to date, ${current.value.summary.manual} manual.`,
+          hint: machine.hint,
+        }),
+      )
+    const run = yield* Effect.result(dispatch({ peer, operation: 'harness.update', payload: { planId: current.value.planId, confirm: true } }))
+    if (run._tag === 'Failure')
+      return yield* remember(
+        outcome({
+          state: run.failure.kind === 'lost' ? 'unknown-outcome' : 'unreachable',
+          message: `the update of ${machine.peerId} did not answer: ${run.failure.message}`,
+          hint:
+            run.failure.kind === 'lost'
+              ? 'Check `mao harness receipts`: the machine may have finished it. A lost answer is reconciled there, never replayed blind.'
+              : 'Nothing was dispatched: plan again once the machine answers.',
+        }),
+      )
+    const report = yield* Effect.option(Schema.decodeUnknownEffect(PeerReportAnswer)(run.success))
+    if (Option.isNone(report))
+      return yield* remember(
+        outcome({
+          state: 'unknown-outcome',
+          message: `${machine.peerId} answered something this version cannot read after its update.`,
+          hint: '`mao harness receipts` keeps the dispatch; check the versions on that machine with `mao harness versions` there.',
+        }),
+      )
+    const state = stateOf(report.value.outcomes)
+    return yield* remember(
+      outcome({
+        state,
+        outcomes: report.value.outcomes,
+        message:
+          state === 'updated'
+            ? `${machine.peerId} updated ${report.value.outcomes.filter(each => each.state === 'updated').length} CLI(s).`
+            : state === 'already-current'
+              ? `${machine.peerId} already reported the target version.`
+              : `${machine.peerId} reported ${report.value.outcomes.map(each => `${each.provider}: ${each.state}`).join(', ')}.`,
+        hint: machine.hint,
+      }),
+    )
+  })
+
+  const fleetUpdate = Effect.fn('maintenance fleet update')(function* (input: {
+    readonly planId: string
+    readonly peers?: ReadonlyArray<string> | undefined
+  }): Effect.fn.Return<FleetReport, FleetPlanStale | MaintenanceStoreFailure> {
+    const stored = yield* deps.store.getFleetPlan(input.planId)
+    if (Option.isNone(stored))
+      return yield* new FleetPlanStale({
+        planId: input.planId,
+        message: 'No fleet plan with that id is pending: it expired, or this installation never printed it.',
+        hint: 'Run `mao harness plan --fleet` again and approve the plan it prints: nothing was changed anywhere.',
+      })
+    const plan = stored.value
+    if (plan.expiresAt <= (yield* now))
+      return yield* new FleetPlanStale({
+        planId: input.planId,
+        message: 'The approved fleet plan expired; nothing was changed.',
+        hint: 'Run `mao harness plan --fleet` again: a stale approval is not one to act on.',
+      })
+    const known = new Set(plan.machines.map(machine => machine.peerId))
+    const unknown = (input.peers ?? []).filter(peerId => !known.has(peerId))
+    if (unknown.length > 0)
+      return yield* new FleetPlanStale({
+        planId: input.planId,
+        message: `The approved plan does not include ${unknown.join(', ')}; nothing was changed.`,
+        hint: 'Plan again with those machines in it: an approval names the exact machines it allows.',
+      })
+    const machines = input.peers === undefined ? plan.machines : plan.machines.filter(machine => input.peers?.includes(machine.peerId) === true)
+    const startedAt = yield* now
+    const batchId = `batch-${fnv1a(`${plan.planId}|${startedAt}`)}`
+    // Rolling, one machine at a time: a shared store or a person's session is not updated under itself by a fan-out.
+    const outcomes = yield* Effect.forEach(
+      machines,
+      machine => runMachine({ machine, batchId, planId: plan.planId, providers: plan.providers, targetVersion: plan.targetVersion }),
+      { concurrency: 1 },
+    )
+    return { planId: plan.planId, batchId, startedAt, finishedAt: yield* now, outcomes }
+  })
+
+  const receiptsOf = Effect.fn('maintenance receipts read')(function* (limit: number | undefined) {
     return yield* deps.store.listReceipts(limit ?? defaultReceiptLimit)
   })
 
-  return { requireOwner, requireGrant, grants, issueGrant, revokeGrant, receiptsOf }
+  return {
+    requireOwner,
+    requireGrant,
+    grants,
+    issueGrant,
+    revokeGrant,
+    enrollPeer,
+    fleetPlan,
+    fleetUpdate,
+    receiptsOf,
+    removePeer: deps.store.removePeer,
+    peers: deps.store.listPeers,
+  }
 }

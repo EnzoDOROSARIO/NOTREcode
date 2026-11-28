@@ -2,9 +2,16 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
-import { type HarnessUpdatePlan, type HarnessUpdateTarget, type HarnessUpdateReport } from '@maocode/ai-accounts/harness'
+import {
+  type FleetMachine,
+  type FleetPlan,
+  type FleetReport,
+  type HarnessUpdatePlan,
+  type HarnessUpdateTarget,
+  type HarnessUpdateReport,
+} from '@maocode/ai-accounts/harness'
 import { Effect } from 'effect'
-import { HarnessesEvents, HarnessesMessage, HarnessesNoDeps, LoadHarnesses, RunUpdate } from '../src/web/views/harnesses-component.ts'
+import { HarnessesEvents, HarnessesMessage, HarnessesNoDeps, LoadHarnesses, RunFleetUpdate, RunUpdate } from '../src/web/views/harnesses-component.ts'
 
 /**
  * Settings › Harnesses as scenes: one row per CLI, a button only where maocode can drive the installer, and two presses
@@ -101,6 +108,38 @@ const updatedReport = (report: Partial<HarnessUpdateReport> = {}): HarnessUpdate
   ...report,
 })
 
+const machineOf = (patch: Partial<FleetMachine> & Pick<FleetMachine, 'peerId'>): FleetMachine => ({
+  kind: 'worker',
+  principal: 'installation:coordinator',
+  machineId: `${patch.peerId}-machine`,
+  reachable: true,
+  grant: 'valid',
+  state: 'ready',
+  planId: `${patch.peerId}-plan`,
+  targets: [target({ provider: 'claude' })],
+  summary: { ready: 1, current: 0, manual: 0, missing: 0 },
+  hint: `1 CLI on ${patch.peerId} can be updated by its own installer.`,
+  ...patch,
+})
+
+const fleetReportOf = (outcomes: FleetReport['outcomes']): FleetReport => ({
+  planId: 'fleet-plan-1',
+  batchId: 'batch-1',
+  startedAt: 0,
+  finishedAt: 1,
+  outcomes,
+})
+
+const fleetOf = (machines: ReadonlyArray<FleetMachine> = []): FleetPlan => ({
+  planId: 'fleet-plan-1',
+  createdAt: 0,
+  expiresAt: 600_000,
+  providers: null,
+  targetVersion: null,
+  machines,
+  summary: { machines: machines.length, ready: machines.filter(machine => machine.state === 'ready').length },
+})
+
 const byId = (id: string) => Locator.attr('id', id)
 const byRole = (role: 'button', name: string) => HtmlLocator.role(role, { name })
 /** The row after it was updated: the same CLI, now on the version the installer wrote. */
@@ -110,7 +149,7 @@ describe('Harnesses on Effect UI', () => {
   it.effect('scene: a ready row offers Update, a current one says so, and a Nix row shows its step instead of a button', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(HarnessesNoDeps, {})
-      s.resolve(LoadHarnesses, HarnessesMessage.Loaded({ plan: planOf([claude, nix, current]) }))
+      s.resolve(LoadHarnesses, HarnessesMessage.Loaded({ fleet: fleetOf(), fleetError: '', plan: planOf([claude, nix, current]) }))
         .expect(Locator.text('1 CLI can be updated now.'))
         .toExist()
         .expect(byId('harnesses-installed-claude'))
@@ -143,7 +182,7 @@ describe('Harnesses on Effect UI', () => {
   it.effect('scene: one row needs two presses — the confirmation names the exact argv, then runs that plan for that CLI', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(HarnessesNoDeps, {})
-      s.resolve(LoadHarnesses, HarnessesMessage.Loaded({ plan: planOf([claude, codex]) }))
+      s.resolve(LoadHarnesses, HarnessesMessage.Loaded({ fleet: fleetOf(), fleetError: '', plan: planOf([claude, codex]) }))
         .click(byId('harnesses-update-claude'))
         // The first press only asks: the block names what would run, and nothing is pending.
         .expect(byId('harnesses-confirm'))
@@ -157,7 +196,7 @@ describe('Harnesses on Effect UI', () => {
       s.expectNone()
       s.click(byId('harnesses-confirm-yes'))
         .expectExact(RunUpdate.make({ planId: 'plan-1', providers: ['claude'] }))
-        .resolve(RunUpdate, HarnessesMessage.Updated({ report: updatedReport(), plan: afterUpdate }))
+        .resolve(RunUpdate, HarnessesMessage.Updated({ report: updatedReport(), plan: afterUpdate, fleet: fleetOf() }))
         .emitted(HarnessesEvents.Changed())
         .expect(byId('harnesses-done'))
         .toHaveText('Claude Code: updated 2.1.314 → 2.1.400')
@@ -171,7 +210,7 @@ describe('Harnesses on Effect UI', () => {
   it.effect('scene: Update all is one plan and one confirmation, and runs every ready row it printed', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(HarnessesNoDeps, {})
-      s.resolve(LoadHarnesses, HarnessesMessage.Loaded({ plan: planOf([claude, codex, nix]) }))
+      s.resolve(LoadHarnesses, HarnessesMessage.Loaded({ fleet: fleetOf(), fleetError: '', plan: planOf([claude, codex, nix]) }))
         .click(byId('harnesses-update-all'))
         .expect(byId('harnesses-confirm'))
         .toExist()
@@ -180,7 +219,7 @@ describe('Harnesses on Effect UI', () => {
       s.click(byId('harnesses-confirm-yes'))
         // No provider list: the plan's ready rows are the approved set, so a row cannot be added after the fact.
         .expectExact(RunUpdate.make({ planId: 'plan-1', providers: null }))
-        .resolve(RunUpdate, HarnessesMessage.Updated({ report: updatedReport(), plan: afterUpdate }))
+        .resolve(RunUpdate, HarnessesMessage.Updated({ report: updatedReport(), plan: afterUpdate, fleet: fleetOf() }))
         .emitted(HarnessesEvents.Changed())
         .expect(Locator.text('Nothing to update: 2 up to date, 1 manual.'))
         .toExist()
@@ -192,7 +231,7 @@ describe('Harnesses on Effect UI', () => {
   it.effect('scene: Cancel drops the confirmation, and a refused update states why with the rows still offered', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(HarnessesNoDeps, {})
-      s.resolve(LoadHarnesses, HarnessesMessage.Loaded({ plan: planOf([claude]) }))
+      s.resolve(LoadHarnesses, HarnessesMessage.Loaded({ fleet: fleetOf(), fleetError: '', plan: planOf([claude]) }))
         .click(byId('harnesses-update-claude'))
         .click(byId('harnesses-confirm-no'))
         .expect(byId('harnesses-confirm'))
@@ -211,21 +250,78 @@ describe('Harnesses on Effect UI', () => {
   it.effect('scene: Check for updates reads the plan again with a registry lookup allowed', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(HarnessesNoDeps, {})
-      s.resolve(LoadHarnesses, HarnessesMessage.Loaded({ plan: planOf([current]) }))
+      s.resolve(LoadHarnesses, HarnessesMessage.Loaded({ fleet: fleetOf(), fleetError: '', plan: planOf([current]) }))
         .expect(Locator.text('Every CLI this installation can update is current.'))
         .toExist()
         .click(byId('harnesses-check'))
         .expectExact(LoadHarnesses.make({ refresh: true }))
-        .resolve(LoadHarnesses, HarnessesMessage.Loaded({ plan: planOf([claude]) }))
+        .resolve(LoadHarnesses, HarnessesMessage.Loaded({ fleet: fleetOf(), fleetError: '', plan: planOf([claude]) }))
         .expect(byId('harnesses-update-claude'))
         .toExist()
+    }),
+  )
+
+  it.effect('scene: the machines block lists every enrolled machine, and one confirmation dispatches to each ready one', () =>
+    Effect.gen(function* () {
+      const ready = machineOf({ peerId: 'peer-a' })
+      // A machine whose owner granted nothing: a row, its grant state, and the step that fixes it instead of a button.
+      const ungranted = machineOf({
+        peerId: 'peer-b',
+        state: 'no-grant',
+        grant: 'missing',
+        planId: null,
+        targets: [],
+        summary: { ready: 0, current: 0, manual: 0, missing: 0 },
+        hint: 'Its owner has not granted this installation (missing): run `mao harness grant --recipient installation:coordinator --yes` on peer-b, then plan again.',
+      })
+      const s = yield* HtmlScene.make(HarnessesNoDeps, {})
+      s.resolve(LoadHarnesses, HarnessesMessage.Loaded({ plan: planOf([current]), fleet: fleetOf([ready, ungranted]), fleetError: '' }))
+        .expect(byId('harnesses-fleet-summary'))
+        .toHaveText('2 machines enrolled, 1 can update now.')
+        .expect(byId('harnesses-machine-state-peer-a'))
+        .toHaveText('update available')
+        .expect(byId('harnesses-machine-grant-peer-b'))
+        .toHaveText('grant missing')
+        .expect(byId('harnesses-machine-hint-peer-b'))
+        .toExist()
+        .expect(byRole('button', 'Update all machines'))
+        .toExist()
+        .click(byId('harnesses-update-all-machines'))
+        // The first press only asks: one machine would run its own installer, and nothing is pending yet.
+        .expect(byId('harnesses-fleet-confirm'))
+        .toExist()
+        .expect(byRole('button', 'Update 1'))
+        .toExist()
+      s.expectNone()
+      s.click(byId('harnesses-fleet-confirm-yes'))
+        .expectExact(RunFleetUpdate.make({ planId: 'fleet-plan-1' }))
+        .resolve(
+          RunFleetUpdate,
+          HarnessesMessage.FleetUpdated({
+            report: fleetReportOf([
+              {
+                peerId: 'peer-a',
+                machineId: 'peer-a-machine',
+                state: 'updated',
+                outcomes: [],
+                receiptId: 'receipt-1',
+                message: 'peer-a updated 1 CLI(s).',
+                hint: 'ok',
+              },
+            ]),
+            fleet: fleetOf([]),
+          }),
+        )
+        .emitted(HarnessesEvents.Changed())
+        .expect(byId('harnesses-fleet-done'))
+        .toHaveText('peer-a (peer-a-machine): updated — peer-a updated 1 CLI(s).')
     }),
   )
 
   it.effect('scene: a machine nothing can be installed on says what is there, never that everything is current', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(HarnessesNoDeps, {})
-      s.resolve(LoadHarnesses, HarnessesMessage.Loaded({ plan: planOf([nix, missing]) }))
+      s.resolve(LoadHarnesses, HarnessesMessage.Loaded({ fleet: fleetOf(), fleetError: '', plan: planOf([nix, missing]) }))
         .expect(byId('harnesses-summary'))
         .toHaveText('Nothing to update: 1 manual, 1 not installed.')
         .expect(byId('harnesses-update-all'))

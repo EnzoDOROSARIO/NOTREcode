@@ -2882,6 +2882,34 @@ Schemas: [input](schemas/handoff.list.input.json) · [output](schemas/handoff.li
 
 ## harness
 
+### `harness.fleetPlan`
+
+query · exposed · `mao harness plan fleet` · render: Text
+
+Preview updating the harness CLIs of every enrolled machine, in one plan: each machine's reachability, its own preview and whether its owner granted this installation. Changes nothing and installs nothing anywhere; an unreachable machine or a missing grant stays a visible row with the step that fixes it. Pass the printed planId to harness.fleetUpdate.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `providers` | `--providers` | claude \| codex \| opencode \| copilot \| vibe \| gemini \| cursor |  | Only these CLIs, on every machine. Default: every CLI each machine reports. Repeat the flag for each value. |
+| `targetVersion` | `--target-version` | string |  | The version to install everywhere, when the registries are not the answer. |
+| `refresh` | `--refresh` | boolean |  | Allow public registry lookups so a target version exists. Default: cached metadata only. |
+
+Schemas: [input](schemas/harness.fleetPlan.input.json) · [output](schemas/harness.fleetPlan.output.json)
+
+### `harness.fleetUpdate`
+
+mutation · exposed · **destructive** · `mao harness update fleet` · render: Text
+
+Run an approved fleet plan: ask each enrolled machine, one at a time, to run its own harness update after re-checking the grant its owner issued here, and keep a durable receipt per machine. This installation never ships a credential and never runs an installer elsewhere; a refusal, an unreachable machine or a lost connection is reported as what it is. Runs only when the user asked: it needs the planId `harness.fleetPlan` printed and confirm:true.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `planId` | `--plan-id` | string | yes | The planId `harness.fleetPlan` printed for the changes the person approved. |
+| `peers` | `--peers` | string[] |  | Only these enrolled machines, as a subset of the plan. Default: every machine the plan lists. Repeat the flag for each value. |
+| `confirm` | `--yes` | boolean | yes | Set by --yes. |
+
+Schemas: [input](schemas/harness.fleetUpdate.input.json) · [output](schemas/harness.fleetUpdate.output.json)
+
 ### `harness.grant`
 
 mutation · exposed · **destructive** · `mao harness grant`
@@ -2919,6 +2947,44 @@ This installation's maintenance consent, read as plain rows: the machine id a gr
 
 Schemas: [input](schemas/harness.grants.input.json) · [output](schemas/harness.grants.output.json)
 
+### `harness.peerEnroll`
+
+mutation · exposed · **destructive** · `mao harness peer-enroll`
+
+Owner only: name a machine this installation may ask to update its own CLIs — a fleet worker or a paired `mao serve`. Enrollment records who answers there; the machine still has to grant this installation (harness.grant on that machine). Runs only when the user asked: it needs confirm:true.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `peerId` | `--peer-id` | string | yes | The peer id the fleet or pairing surface lists. |
+| `kind` | `--kind` | worker \| server | yes |  |
+| `principal` | `--principal` | string | yes | The principal this installation is known as there, as its channel authenticates it. |
+| `machineId` | `--machine-id` | string | yes | The peer installation id (`mao harness grants --json` on that machine prints it). |
+| `note` | `--note` | string |  | A label a person recognizes (`the CachyOS box`). |
+| `confirm` | `--yes` | boolean | yes | Set by --yes. |
+
+Schemas: [input](schemas/harness.peerEnroll.input.json) · [output](schemas/harness.peerEnroll.output.json)
+
+### `harness.peerRemove`
+
+mutation · exposed · **destructive** · `mao harness peer-remove`
+
+Owner only: stop coordinating one enrolled machine here, so no fleet plan lists it. The grant on that machine is that owner's to revoke (harness.grantRevoke there). Runs only when the user asked: it needs confirm:true.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `peerId` | `--peer-id` | string | yes | The enrolled peer this installation no longer coordinates. |
+| `confirm` | `--yes` | boolean | yes | Set by --yes. |
+
+Schemas: [input](schemas/harness.peerRemove.input.json) · [output](schemas/harness.peerRemove.output.json)
+
+### `harness.peers`
+
+query · exposed · `mao harness peers` · render: Text
+
+The machines this installation may coordinate: each enrolled fleet worker or paired server, who answers there, and the machine id that enrollment named. Being enrolled is not a permission: the update still needs a grant on that machine.
+
+Schemas: [input](schemas/harness.peers.input.json) · [output](schemas/harness.peers.output.json)
+
 ### `harness.receipts`
 
 query · exposed · `mao harness receipts` · render: Text
@@ -2935,7 +3001,7 @@ Schemas: [input](schemas/harness.receipts.input.json) · [output](schemas/harnes
 
 mutation · exposed · **destructive** · `mao harness update` · render: Text
 
-Update the selected local harness CLIs through the installer that owns them, then re-read each executable to prove the version changed: an exit code alone is not success. Runs only when the user asked: it needs the planId `harness.updatePlan` printed and confirm:true, refuses a plan whose owner or target changed since, and never modifies a Nix store path or a manual install. A transport-authenticated caller needs a grant its owner issued here (harness.grant); a refusal names the step.
+Update the selected local harness CLIs through the installer that owns them, then re-read each executable to prove the version changed: an exit code alone is not success. Runs only when the user asked: it needs the planId `harness.updatePlan` printed and confirm:true, refuses a plan whose owner or target changed since, and never modifies a Nix store path or a manual install. For an enrolled machine (`mao harness update fleet`), each machine runs its own update after checking the grant its owner issued here.
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
@@ -2964,7 +3030,7 @@ Schemas: [input](schemas/harness.updateNow.input.json) · [output](schemas/harne
 
 query · exposed · `mao harness plan` · render: Text
 
-Preview updating the local harness CLIs: one row per CLI with the installer that owns it, the exact argv maocode would run, the version it targets and how to undo it. Changes nothing and installs nothing; a Nix- or manually-installed CLI is described, never modified. Pass the printed planId to harness.update.
+Preview updating the local harness CLIs: one row per CLI with the installer that owns it, the exact argv maocode would run, the version it targets and how to undo it. Changes nothing and installs nothing; a Nix- or manually-installed CLI is described, never modified. Pass the printed planId to harness.update. For every enrolled machine instead, run `mao harness plan fleet` (harness.fleetPlan).
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |

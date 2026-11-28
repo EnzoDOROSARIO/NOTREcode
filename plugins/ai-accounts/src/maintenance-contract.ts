@@ -1,7 +1,7 @@
 import { defineOperation } from '@maocode/kernel'
 import { Schema } from 'effect'
 import { VersionProvider } from './version-contract.ts'
-import { HarnessUpdateOutcome } from './harness-update-schema.ts'
+import { HarnessUpdateOutcome, HarnessUpdateTarget } from './harness-update-schema.ts'
 
 /**
  * A target owner's permission for one other machine to ask this installation to update its CLIs. It names the recipient
@@ -28,9 +28,77 @@ export type MaintenanceGrant = typeof MaintenanceGrant.Type
 export const GrantVerdict = Schema.Literals(['valid', 'missing', 'expired', 'revoked', 'foreign', 'uncovered'])
 export type GrantVerdict = typeof GrantVerdict.Type
 
+/**
+ * One machine this installation may coordinate, as enrolled by its owner: a fleet worker or a paired `mao serve`. The
+ * enrollment names who answers there; the grant that lets this installation ask lives on that machine, never here.
+ */
+export const MaintenancePeer = Schema.Struct({
+  peerId: Schema.String,
+  kind: Schema.Literals(['worker', 'server']),
+  /** The principal this installation asks as, as the peer's channel authenticates it. */
+  principal: Schema.String,
+  /** The peer's own installation id, learned when it enrolled: a row naming another machine's id is not that machine. */
+  machineId: Schema.String,
+  addedAt: Schema.Number,
+  note: Schema.String,
+})
+export type MaintenancePeer = typeof MaintenancePeer.Type
+
+/** One machine in a fleet plan: reachable or not, granted or not, and the rows its own inventory reported. */
+export const FleetMachine = Schema.Struct({
+  peerId: Schema.String,
+  kind: MaintenancePeer.fields.kind,
+  principal: Schema.String,
+  machineId: Schema.String,
+  reachable: Schema.Boolean,
+  grant: GrantVerdict,
+  state: Schema.Literals(['ready', 'nothing-to-do', 'no-grant', 'unreachable', 'unsupported']),
+  /** The plan the peer printed, which the fleet update dispatches: its own planId, never this machine's. */
+  planId: Schema.NullOr(Schema.String),
+  targets: Schema.Array(HarnessUpdateTarget),
+  summary: Schema.Struct({ ready: Schema.Number, current: Schema.Number, manual: Schema.Number, missing: Schema.Number }),
+  hint: Schema.String,
+})
+export type FleetMachine = typeof FleetMachine.Type
+
+export const FleetPlan = Schema.Struct({
+  planId: Schema.String,
+  createdAt: Schema.Number,
+  expiresAt: Schema.Number,
+  /** The CLIs the person approved, kept so each dispatch asks for a plan over the same selection. */
+  providers: Schema.NullOr(Schema.Array(VersionProvider)),
+  /** The version the person chose, kept for the same reason; null means the registry's latest, per machine. */
+  targetVersion: Schema.NullOr(Schema.String),
+  machines: Schema.Array(FleetMachine),
+  summary: Schema.Struct({ machines: Schema.Number, ready: Schema.Number }),
+})
+export type FleetPlan = typeof FleetPlan.Type
+
 /** How one machine's update ended. `unknown-outcome` means the connection dropped mid-run: reconcile its receipt first. */
-const FleetMachineState = Schema.Literals(['updated', 'already-current', 'refused', 'unreachable', 'failed', 'unsupported', 'unknown-outcome'])
-type FleetMachineState = typeof FleetMachineState.Type
+export const FleetMachineState = Schema.Literals(['updated', 'already-current', 'refused', 'unreachable', 'failed', 'unsupported', 'unknown-outcome'])
+export type FleetMachineState = typeof FleetMachineState.Type
+
+export const FleetOutcome = Schema.Struct({
+  peerId: Schema.String,
+  machineId: Schema.String,
+  state: FleetMachineState,
+  /** What the peer's own update reported, one row per CLI: the target machine's answer, not this one's guess. */
+  outcomes: Schema.Array(HarnessUpdateOutcome),
+  /** The durable receipt both sides keep for this dispatch, so a lost answer reconciles instead of replaying. */
+  receiptId: Schema.String,
+  message: Schema.String,
+  hint: Schema.String,
+})
+export type FleetOutcome = typeof FleetOutcome.Type
+
+export const FleetReport = Schema.Struct({
+  planId: Schema.String,
+  batchId: Schema.String,
+  startedAt: Schema.Number,
+  finishedAt: Schema.Number,
+  outcomes: Schema.Array(FleetOutcome),
+})
+export type FleetReport = typeof FleetReport.Type
 
 /**
  * What one machine did for one batch, kept after the process that asked is gone: the state, the peer's own plan and
@@ -66,6 +134,12 @@ export class MaintenanceRefused extends Schema.TaggedError<MaintenanceRefused>()
   machineId: Schema.String,
   recipient: Schema.String,
   verdict: GrantVerdict,
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export class FleetPlanStale extends Schema.TaggedError<FleetPlanStale>()('FleetPlanStale', {
+  planId: Schema.String,
   message: Schema.String,
   hint: Schema.String,
 }) {}
@@ -134,4 +208,86 @@ export const harnessReceipts = defineOperation({
   error: MaintenanceConsentError,
 })
 
-export const maintenanceOperations = [harnessGrants, harnessGrant, harnessGrantRevoke, harnessReceipts] as const
+export const harnessPeers = defineOperation({
+  id: 'harness.peers',
+  kind: 'query',
+  description:
+    'The machines this installation may coordinate: each enrolled fleet worker or paired server, who answers there, and the machine id that enrollment named. Being enrolled is not a permission: the update still needs a grant on that machine.',
+  input: Schema.Struct({}),
+  output: Schema.Array(MaintenancePeer),
+  error: MaintenanceConsentError,
+})
+
+export const harnessPeerEnroll = defineOperation({
+  id: 'harness.peerEnroll',
+  kind: 'mutation',
+  description:
+    'Owner only: name a machine this installation may ask to update its own CLIs — a fleet worker or a paired `mao serve`. Enrollment records who answers there; the machine still has to grant this installation (harness.grant on that machine). Runs only when the user asked: it needs confirm:true.',
+  input: Schema.Struct({
+    peerId: Schema.String.annotate({ description: 'The peer id the fleet or pairing surface lists.' }),
+    kind: MaintenancePeer.fields.kind,
+    principal: Schema.String.annotate({ description: 'The principal this installation is known as there, as its channel authenticates it.' }),
+    machineId: Schema.String.annotate({ description: 'The peer installation id (`mao harness grants --json` on that machine prints it).' }),
+    note: Schema.optionalKey(Schema.String).annotate({ description: 'A label a person recognizes (`the CachyOS box`).' }),
+    confirm: Confirm,
+  }),
+  output: MaintenancePeer,
+  error: MaintenanceConsentError,
+})
+
+export const harnessPeerRemove = defineOperation({
+  id: 'harness.peerRemove',
+  kind: 'mutation',
+  description:
+    "Owner only: stop coordinating one enrolled machine here, so no fleet plan lists it. The grant on that machine is that owner's to revoke (harness.grantRevoke there). Runs only when the user asked: it needs confirm:true.",
+  input: Schema.Struct({
+    peerId: Schema.String.annotate({ description: 'The enrolled peer this installation no longer coordinates.' }),
+    confirm: Confirm,
+  }),
+  output: Schema.Struct({ removed: Schema.Boolean }),
+  error: MaintenanceConsentError,
+})
+
+export const harnessFleetPlan = defineOperation({
+  id: 'harness.fleetPlan',
+  kind: 'query',
+  description:
+    "Preview updating the harness CLIs of every enrolled machine, in one plan: each machine's reachability, its own preview and whether its owner granted this installation. Changes nothing and installs nothing anywhere; an unreachable machine or a missing grant stays a visible row with the step that fixes it. Pass the printed planId to harness.fleetUpdate.",
+  input: Schema.Struct({
+    providers: Schema.optionalKey(Providers).annotate({ description: 'Only these CLIs, on every machine. Default: every CLI each machine reports.' }),
+    targetVersion: Schema.optionalKey(Schema.String).annotate({ description: 'The version to install everywhere, when the registries are not the answer.' }),
+    refresh: Schema.optionalKey(Schema.Boolean).annotate({
+      description: 'Allow public registry lookups so a target version exists. Default: cached metadata only.',
+    }),
+  }),
+  output: FleetPlan,
+  error: MaintenanceStoreFailure,
+})
+
+export const harnessFleetUpdate = defineOperation({
+  id: 'harness.fleetUpdate',
+  kind: 'mutation',
+  description:
+    'Run an approved fleet plan: ask each enrolled machine, one at a time, to run its own harness update after re-checking the grant its owner issued here, and keep a durable receipt per machine. This installation never ships a credential and never runs an installer elsewhere; a refusal, an unreachable machine or a lost connection is reported as what it is. Runs only when the user asked: it needs the planId `harness.fleetPlan` printed and confirm:true.',
+  input: Schema.Struct({
+    planId: Schema.String.annotate({ description: 'The planId `harness.fleetPlan` printed for the changes the person approved.' }),
+    peers: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
+      description: 'Only these enrolled machines, as a subset of the plan. Default: every machine the plan lists.',
+    }),
+    confirm: Confirm,
+  }),
+  output: FleetReport,
+  error: Schema.Union([FleetPlanStale, MaintenanceStoreFailure]),
+})
+
+export const maintenanceOperations = [
+  harnessGrants,
+  harnessGrant,
+  harnessGrantRevoke,
+  harnessReceipts,
+  harnessPeers,
+  harnessPeerEnroll,
+  harnessPeerRemove,
+  harnessFleetPlan,
+  harnessFleetUpdate,
+] as const

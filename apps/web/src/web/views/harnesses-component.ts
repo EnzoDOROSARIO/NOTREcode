@@ -2,6 +2,10 @@ import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import {
+  type FleetMachine,
+  type FleetReport,
+  harnessFleetPlan,
+  harnessFleetUpdate,
   type HarnessUpdatePlan,
   type HarnessUpdateReport,
   type HarnessUpdateTarget,
@@ -107,6 +111,7 @@ const styles = {
     backgroundColor: 'bg-raised',
   }),
   notice: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', whiteSpace: 'pre-wrap' }),
+  machines: css.class({ display: 'flex', flexDirection: 'column', gap: 2, marginBlockStart: '2' }),
 }
 
 const HarnessesModel = Schema.Struct({
@@ -116,17 +121,27 @@ const HarnessesModel = Schema.Struct({
   confirming: Schema.String,
   /** The last report, one line per CLI: what an update did, so the person sees it without reopening a log. */
   done: Schema.String,
+  /** Every enrolled machine: what it would update, whether its owner granted this installation, and reachability. */
+  fleet: Schema.NullOr(harnessFleetPlan.output),
+  /** Why the machines could not be read, when they could not: the CLI rows stay usable either way. */
+  fleetError: Schema.String,
+  /** Whether the fleet confirmation is open: one approval covers every ready machine it names. */
+  fleetConfirming: Schema.Boolean,
+  /** The last fleet report, one line per machine. */
+  fleetDone: Schema.String,
   busy: Schema.Boolean,
   error: Schema.String,
 })
 
 export const HarnessesMessage = UiSchema.TaggedEnum({
-  Loaded: { plan: harnessUpdatePlan.output },
-  /** An update finished: the report, and the plan as it stands afterwards. */
-  Updated: { report: harnessUpdate.output, plan: harnessUpdatePlan.output },
+  Loaded: { plan: harnessUpdatePlan.output, fleet: Schema.NullOr(harnessFleetPlan.output), fleetError: Schema.String },
+  FleetUpdated: { report: harnessFleetUpdate.output, fleet: harnessFleetPlan.output },
+  /** An update finished: the report, and the plan and machines as they stand afterwards. */
+  Updated: { report: harnessUpdate.output, plan: harnessUpdatePlan.output, fleet: harnessFleetPlan.output },
   ClickedCheck: {},
   ClickedUpdate: { provider: Schema.String },
   ClickedUpdateAll: {},
+  ClickedFleetAll: {},
   ClickedConfirm: {},
   ClickedCancel: {},
   Failed: { message: Schema.String },
@@ -141,9 +156,20 @@ const failed = (error: unknown) => Effect.succeed(HarnessesMessage.Failed({ mess
 type Kernel = Context.Service.Shape<typeof KernelClient>
 
 /** Every row's state and the planId to approve: one read, no install. */
-const readPlan = (client: Kernel, options: { readonly refresh: boolean }) =>
-  client.invoke(harnessUpdatePlan, options.refresh ? { refresh: true } : {}).pipe(
-    Effect.map(plan => HarnessesMessage.Loaded({ plan })),
+const readPanel = (client: Kernel, options: { readonly refresh: boolean }) =>
+  Effect.all(
+    [
+      client.invoke(harnessUpdatePlan, options.refresh ? { refresh: true } : {}),
+      // The machines block is a second read: a fleet that cannot be read (no grant, no channel, an older server) must
+      // not blank the CLI rows this machine can still show, so its failure is carried as text in the block.
+      client.invoke(harnessFleetPlan, options.refresh ? { refresh: true } : {}).pipe(
+        Effect.map(fleet => ({ fleet, fleetError: '' })),
+        Effect.catch(error => Effect.succeed({ fleet: null, fleetError: describeError(error) })),
+      ),
+    ],
+    { concurrency: 'unbounded' },
+  ).pipe(
+    Effect.map(([plan, machines]) => HarnessesMessage.Loaded({ plan, fleet: machines.fleet, fleetError: machines.fleetError })),
     Effect.catch(error => failed(error)),
   )
 
@@ -155,6 +181,107 @@ const outcomeLine = (report: HarnessUpdateReport) =>
     })
     .join('\n')
 
+/** The fleet state labels: what one machine is, in the person's words. */
+const fleetStateLabels = {
+  ready: 'update available',
+  'nothing-to-do': 'up to date',
+  'no-grant': 'no grant',
+  unreachable: 'unreachable',
+  unsupported: 'not updatable from here',
+} satisfies Record<FleetMachine['state'], string>
+
+/** One line per machine: what its own installer did, or why it was not asked. */
+const fleetOutcomeLine = (report: FleetReport) =>
+  report.outcomes.map(outcome => `${outcome.peerId} (${outcome.machineId}): ${outcome.state} — ${outcome.message}`).join('\n')
+
+/** Every enrolled machine's row and the one confirmation that dispatches to all of them. */
+const machinesBlock = (h: H, model: typeof HarnessesModel.Type, scope: string) => {
+  const fleet = model.fleet
+  const id = (name: string) => `${scope}-${name}`
+  const ready = fleet?.machines.filter(machine => machine.state === 'ready') ?? []
+  const row = (machine: FleetMachine) =>
+    h.li
+      .attr('data-peer', machine.peerId)
+      .attr('data-state', machine.state)
+      .class(styles.row)
+      .children(
+        h.div.class(styles.rowHead).children(
+          h.div.class(styles.name).children(h.span.children(machine.peerId), h.span.class(styles.path).children(`${machine.kind} · ${machine.machineId}`)),
+          h.span
+            .attr('id', id(`machine-state-${machine.peerId}`))
+            .attr('data-state', machine.state)
+            .class(styles.chip)
+            .children(fleetStateLabels[machine.state]),
+        ),
+        h.div
+          .class(styles.facts)
+          .children(
+            h.span.attr('id', id(`machine-grant-${machine.peerId}`)).children(`grant ${machine.grant}`),
+            h.span.children(`${machine.summary.ready} to update`),
+            h.span.children(`${machine.summary.current} up to date`),
+          ),
+        machine.state === 'ready' || machine.state === 'nothing-to-do'
+          ? null
+          : h.p
+              .attr('id', id(`machine-hint-${machine.peerId}`))
+              .class(styles.hint)
+              .children(machine.hint),
+      )
+  return h.div
+    .attr('id', id('machines'))
+    .class(styles.machines)
+    .children(
+      h.div.class(styles.head).children(
+        h.p
+          .attr('id', id('fleet-summary'))
+          .class(styles.hint)
+          .children(
+            fleet === null
+              ? 'Reading the enrolled machines…'
+              : fleet.machines.length === 0
+                ? 'No machine is enrolled: `mao harness peer-enroll` names one this installation may ask to update itself.'
+                : `${fleet.machines.length} machine${fleet.machines.length === 1 ? '' : 's'} enrolled, ${fleet.summary.ready} can update now.`,
+          ),
+        ready.length === 0
+          ? null
+          : Button(h, { props: { type: 'button', disabled: model.busy }, onPress: HarnessesMessage.ClickedFleetAll() })
+              .attr('id', id('update-all-machines'))
+              .class(buttonClasses.primarySm)
+              .children(model.fleetConfirming ? `Confirm ${ready.length}` : 'Update all machines'),
+      ),
+      fleet === null || fleet.machines.length === 0
+        ? null
+        : h.ul
+            .attr('id', id('machine-rows'))
+            .class(styles.rows)
+            .children(...fleet.machines.map(row)),
+      model.fleetConfirming && fleet !== null
+        ? h.div
+            .attr('id', id('fleet-confirm'))
+            .class(styles.confirm)
+            .children(
+              h.p
+                .class(styles.hint)
+                .children(
+                  `Update ${ready.length} machine${ready.length === 1 ? '' : 's'}? Each one runs its own installer after checking the grant its owner issued here; nothing is installed from this machine.`,
+                ),
+              ...ready.map(machine => h.span.class(styles.hint).children(`${machine.peerId}: ${machine.hint}`)),
+              h.div.class(styles.actions).children(
+                Button(h, { props: { type: 'button', disabled: model.busy }, onPress: HarnessesMessage.ClickedFleetAll() })
+                  .attr('id', id('fleet-confirm-yes'))
+                  .class(buttonClasses.primarySm)
+                  .children(`Update ${ready.length}`),
+                Button(h, { props: { type: 'button', disabled: model.busy }, onPress: HarnessesMessage.ClickedCancel() })
+                  .attr('id', id('fleet-confirm-no'))
+                  .class(buttonClasses.secondarySm)
+                  .children('Cancel'),
+              ),
+            )
+        : null,
+      model.fleetDone === '' ? null : h.pre.attr('id', id('fleet-done')).class(styles.notice).children(model.fleetDone),
+    )
+}
+
 export class LoadHarnesses extends Command.Service<LoadHarnesses>()('harnesses/LoadHarnesses', {
   args: { refresh: Schema.Boolean },
   success: HarnessesMessage,
@@ -163,7 +290,24 @@ export class LoadHarnesses extends Command.Service<LoadHarnesses>()('harnesses/L
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      return ({ refresh }: { readonly refresh: boolean }) => readPlan(client, { refresh })
+      return ({ refresh }: { readonly refresh: boolean }) => readPanel(client, { refresh })
+    }),
+  )
+}
+
+/** One confirmation, then one dispatch: each machine runs its own update after re-checking its owner's grant. */
+export class RunFleetUpdate extends Command.Service<RunFleetUpdate>()('harnesses/RunFleetUpdate', {
+  args: { planId: Schema.String },
+  success: HarnessesMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ planId }: { readonly planId: string }) =>
+        client.invoke(harnessFleetUpdate, { planId, confirm: true as const }).pipe(
+          Effect.flatMap(report => client.invoke(harnessFleetPlan, {}).pipe(Effect.map(fleet => HarnessesMessage.FleetUpdated({ report, fleet })))),
+          Effect.catch(error => failed(error)),
+        )
     }),
   )
 }
@@ -183,10 +327,10 @@ export class RunUpdate extends Command.Service<RunUpdate>()('harnesses/RunUpdate
             harnessUpdate,
             providers === null ? { planId, confirm: true as const } : { planId, confirm: true as const, providers },
           )
-          // An update that landed changed what the rows are: read the plan again before drawing them.
-          const plan = yield* client.invoke(harnessUpdatePlan, {})
+          // An update that landed changed what the rows are: read the plan and the machines again before drawing them.
+          const [plan, fleet] = yield* Effect.all([client.invoke(harnessUpdatePlan, {}), client.invoke(harnessFleetPlan, {})])
           yield* Effect.logDebug(`harness update: ${outcomeLine(report)}`)
-          return HarnessesMessage.Updated({ report, plan })
+          return HarnessesMessage.Updated({ report, plan, fleet })
         }).pipe(Effect.catch(error => failed(error)))
     }),
   )
@@ -243,11 +387,22 @@ const confirmBlock = (h: H, model: typeof HarnessesModel.Type, plan: HarnessUpda
 }
 
 export const HarnessesNoDeps = HarnessesDef.make({
-  init: $ => $.set({ plan: null, confirming: '', done: '', busy: false, error: '' }).run(LoadHarnesses.make({ refresh: false })),
+  init: $ =>
+    $.set({ plan: null, confirming: '', done: '', busy: false, error: '', fleet: null, fleetError: '', fleetConfirming: false, fleetDone: '' }).run(
+      LoadHarnesses.make({ refresh: false }),
+    ),
   update: {
-    Loaded: ($, { plan }) => $.evolve({ plan, busy: false, confirming: '', error: '' }),
-    Updated: ($, { report, plan }) => $.evolve({ plan, busy: false, confirming: '', done: outcomeLine(report), error: '' }).emit(HarnessesEvents.Changed()),
-    ClickedCheck: $ => $.evolve({ busy: true, confirming: '', done: '', error: '' }).run(LoadHarnesses.make({ refresh: true })),
+    Loaded: ($, { plan, fleet, fleetError }) => $.evolve({ plan, fleet, fleetError, busy: false, confirming: '', error: '' }),
+    Updated: ($, { report, plan, fleet }) =>
+      $.evolve({ plan, fleet, busy: false, confirming: '', done: outcomeLine(report), error: '', fleetError: '' }).emit(HarnessesEvents.Changed()),
+    ClickedCheck: $ => $.evolve({ busy: true, confirming: '', done: '', error: '', fleetConfirming: false }).run(LoadHarnesses.make({ refresh: true })),
+    FleetUpdated: ($, { report, fleet }) =>
+      $.evolve({ fleet, busy: false, fleetConfirming: false, fleetDone: fleetOutcomeLine(report), error: '' }).emit(HarnessesEvents.Changed()),
+    // "Update all machines" asks first: one plan, one confirmation, every machine whose owner granted this installation.
+    ClickedFleetAll: $ =>
+      $.model.fleetConfirming && $.model.fleet !== null
+        ? $.evolve({ busy: true }).run(RunFleetUpdate.make({ planId: $.model.fleet.planId }))
+        : $.evolve({ fleetConfirming: true, done: '', fleetDone: '', error: '' }),
     ClickedUpdate: ($, { provider }) => $.evolve({ confirming: provider, done: '', error: '' }),
     // "Update all" asks first, then confirms: one plan, one confirmation, every ready row it printed.
     ClickedUpdateAll: $ =>
@@ -264,7 +419,7 @@ export const HarnessesNoDeps = HarnessesDef.make({
         RunUpdate.make({ planId: plan.planId, providers: $.model.confirming === '*' ? null : targets.map(target => target.provider) }),
       )
     },
-    ClickedCancel: $ => $.evolve({ confirming: '', error: '' }),
+    ClickedCancel: $ => $.evolve({ confirming: '', fleetConfirming: false, error: '' }),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
   },
   view: (h, model) => {
@@ -340,6 +495,7 @@ export const HarnessesNoDeps = HarnessesDef.make({
               .class(styles.rows)
               .children(...plan.targets.map(row)),
         model.confirming === '*' && plan !== null ? confirmBlock(h, model, plan) : null,
+        machinesBlock(h, model, scope),
         model.done === '' ? null : h.pre.attr('id', id('done')).class(styles.notice).children(model.done),
         model.error === ''
           ? h.p.attr('id', id('error'))
@@ -352,4 +508,4 @@ export const HarnessesNoDeps = HarnessesDef.make({
 })
 
 /** Harnesses on Effect UI: its Commands read and write through the page's connection, provided by the island. */
-export const Harnesses = HarnessesNoDeps.pipe(Component.provide([LoadHarnesses.layer, RunUpdate.layer]))
+export const Harnesses = HarnessesNoDeps.pipe(Component.provide([LoadHarnesses.layer, RunUpdate.layer, RunFleetUpdate.layer]))
