@@ -28,6 +28,14 @@ const rowActions = (page: Page, text: string) => rowOf(page, text).locator('[dat
 const menuItem = (page: Page, name: string) => page.getByRole('menuitem', { name, exact: true })
 const tabTitles = (page: Page) => Effect.promise(() => page.locator('[data-wb-tab]').allInnerTexts())
 
+/** Waits until no tab carries `text`: a tab closes on the list's report, a moment after the row's own update. */
+const closedTab = (page: Page, text: string) =>
+  Effect.promise(() =>
+    page.waitForFunction(needle => !Array.from(document.querySelectorAll('[data-wb-tab]')).some(tab => (tab.textContent ?? '').includes(needle)), text, {
+      timeout: 5_000,
+    }),
+  )
+
 describe('thread row actions and the archive toast', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
@@ -92,11 +100,9 @@ describe('thread row actions and the archive toast', () => {
           yield* Effect.promise(() => menuItem(page, 'Archive').click())
           yield* seeText(page, '#toast', 'Archived')
           yield* seeAttached(page, '#toast-undo')
-          assert.strictEqual(
-            (yield* tabTitles(page)).some(title => title.includes('(fork)')),
-            false,
-            'the archived thread no longer has an open tab',
-          )
+          // The tab closes on the list's own report (`ArchivedThread`), one update after the toast: wait for it
+          // rather than read the tabs in the same tick.
+          yield* closedTab(page, '(fork)')
           assert.notInclude(yield* Effect.promise(() => page.locator('#threads').innerText()), '(fork)', 'nor a row')
           yield* paths.shoot(page, 'thread-actions-desktop-03-toast.png')
 
