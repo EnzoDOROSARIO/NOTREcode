@@ -16,7 +16,7 @@ only into the side thread, and the only write into the parent is `threads.side.p
 
 ## Surfaces
 
-1. Web: the side panel, opened from the thread header or the palette (`Ask in a side chat`), 390 px as a sheet.
+1. Web: the side panel, opened from the palette (`Ask in a side chat`), 390 px as a sheet.
 2. TUI: the `side` screen (`/side`), rows are the side chat's messages, `a` asks and `p` promotes.
 3. CLI, MCP and agents: `mao threads side open|ask|promote`, the exposed tools of the same three operations.
 
