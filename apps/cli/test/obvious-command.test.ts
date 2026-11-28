@@ -96,4 +96,21 @@ describe('mao refuses an obvious command typo before booting', () => {
       }),
     20_000,
   )
+
+  live(
+    'runs a known command with its argument, instead of naming that argument an unknown command',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        // `mao context <threadId>`: the root word names the command, so the word after it is that command's argument.
+        const result = yield* runMainIn({
+          home: dirs.home,
+          project: dirs.project,
+          args: ['context', '00000000-0000-4000-8000-000000000000'],
+          terminal: true,
+        })
+        assert.notInclude(result.stderr, 'unknown command')
+      }),
+    20_000,
+  )
 })

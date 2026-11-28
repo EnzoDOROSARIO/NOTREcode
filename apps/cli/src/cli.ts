@@ -2614,9 +2614,6 @@ const handWrittenPaths: ReadonlyArray<ReadonlyArray<string>> = [
   ...Object.keys(commandGroups).map(path => path.split(' ')),
 ].filter(path => (path[0] ?? '').length > 0)
 
-/** The root words of the hand-written tree: a word one of them is carries no verdict here (its group may know it). */
-const handWrittenRoots = new Set(handWrittenPaths.map(([root = '']) => root))
-
 /** Every path and alias of a generated command set, to judge a word once the exposed table is known. */
 const generatedPathsOf = (generated: Generated): ReadonlyArray<ReadonlyArray<string>> =>
   generated.commands.flatMap(command => [command.path, ...command.aliases])
@@ -2694,10 +2691,12 @@ const refuseMistypedCommand = <Known extends GeneratedCommandsKnown, R>(options:
     }
     // A word that names no command is a prompt only when it is the whole command line (`mao "explain this"`): a second
     // word, or `--help`, asks for a command that does not exist, so name it instead of answering with the root's help.
-    // Only a root word nobody owns is judged here: a group's own verbs (`mao threads list`) are the parser's business,
-    // because the table lists the operations a command calls, not every subcommand a group builds.
+    // Only the root word is judged here: once it names a command, the words after it are that command's arguments
+    // (`mao context <threadId>`, `mao mode <thread> plan`), never command words the table has to list. A group's own
+    // verbs (`mao threads list`) are the parser's business for the same reason: the table lists the operations a
+    // command calls, not every subcommand a group builds.
     const [word = ''] = words
-    if (!generated.current || !asksForACommand || handWrittenRoots.has(word)) return generated
+    if (!generated.current || !asksForACommand || isKnownCommand([word], paths)) return generated
     // A word the installation's config names as a plugin is a command the person expected: say which plugin and how to
     // get it back, instead of the generic line about plugins a first-run reader has no plugin in yet.
     const plugin = yield* installedPluginState(word)
