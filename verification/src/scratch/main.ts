@@ -42,8 +42,14 @@ const checkMap = (parsed: Parsed) =>
       .pipe(Effect.mapError(() => new ScratchFailure({ message: `${layout.featureMap} is missing`, hint: 'Restore the skill reference.' })))
     const parsedMap = FeatureMap.parse(text)
     const registryFile = parsed.flags.get('--registry')
-    const operations = registryFile === undefined ? yield* Registry.operations() : yield* Registry.fromFile(registryFile)
     const registryOut = parsed.flags.get('--registry-out')
+    // Cached only on the plain run: a saved listing is the caller's input, and --registry-out writes on every run.
+    const cacheable = registryFile === undefined && registryOut === undefined
+    const operations = cacheable
+      ? yield* Registry.operationsCached({ root: layout.root, noCache: parsed.switches.has('--no-cache') })
+      : registryFile === undefined
+        ? yield* Registry.operations()
+        : yield* Registry.fromFile(registryFile)
     if (registryOut !== undefined)
       yield* fs
         .writeFileString(registryOut, `${JSON.stringify(operations.map(id => ({ id })))}\n`)

@@ -1,6 +1,8 @@
 import { Host } from '@maocode/host'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { GateCache } from '../../../tooling/gate-cache/cache.ts'
+import { registryInputs } from '../../../tooling/gate-cache/inputs.ts'
 import { ScratchFailure } from './instance.ts'
 
 /**
@@ -79,5 +81,17 @@ export class Registry {
       ),
     )
     return listing.map(entry => entry.id)
+  })
+
+  /**
+   * The same listing, skipping the boot when the sources that decide it are unchanged since the last green read: three
+   * CLI processes, seconds, against one hash of the registry inputs. `root` is the checkout whose sources are hashed.
+   */
+  static readonly operationsCached = Effect.fn('registry operations cached')(function* (options: { readonly root: string; readonly noCache: boolean }) {
+    return yield* GateCache.value({
+      scope: { gate: 'map registry', root: options.root, globs: registryInputs, noCache: options.noCache },
+      schema: Schema.Array(Schema.String),
+      compute: Registry.operations(),
+    })
   })
 }

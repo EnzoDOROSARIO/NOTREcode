@@ -49,7 +49,8 @@ One scripted scratch maocode instance: web + kernel on --port 0, its own MAOCODE
   down --dir <dir> [--dry-run]             stop its process group, delete the scratch dir, prove nothing is left
   map --check [--registry <ops.json>]      fail when the feature map and the operation registry drift (every built-in on:
                                            \`mao ops --json\` + \`tools.list {scope: all}\`; --registry reads a saved listing,
-                                           --registry-out saves the one it used)
+                                           --registry-out saves the one it used). The registry read is cached on the
+                                           registry's sources: --no-cache boots it again
 
 --dir defaults to $MAOCODE_VERIFY_DIR. --json prints the result as JSON. Evidence defaults to verification/results/scratch/<time>/.
 --turns <file> replays that JSON array of turns instead of the default scripted replies, so a {"toolCalls": […]} turn draws a real tool row.
@@ -74,7 +75,7 @@ const valued = new Set([
   '--url',
   '--token',
 ])
-const switched = new Set(['--json', '--dry-run', '--check', '--update', '--help'])
+const switched = new Set(['--json', '--dry-run', '--check', '--update', '--help', '--no-cache'])
 
 /** Commands that own a local scratch instance and have no remote equivalent. */
 const localOnlyCommands: ReadonlySet<string> = new Set(['up', 'down', 'doctor', 'mao', 'map', 'processes'])
