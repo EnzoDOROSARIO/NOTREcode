@@ -1,11 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Option } from 'effect'
+import { Effect, FileSystem, Option, Path } from 'effect'
 import { Base64 } from 'effect/encoding'
 import { setupAssetsPlugin } from '../setup-assets.ts'
 import { decodeEmbeddedSetupAssets, loadSetupAssets } from '../src/commands/setup-bridge-assets.ts'
 import { makeSetupBridge } from '../src/commands/setup-bridge.ts'
 import { servedContentType, servedFile } from '../src/served-assets.ts'
+import { runCliIn, scratch } from './harness.ts'
 
 /** The session lifetime the bridge uses, spelled here so a change to it has to change this test. */
 const ttlMs = 30 * 60_000
@@ -216,4 +217,39 @@ describe('the setup app a binary carries, and the files it serves', () => {
     )
     assert.isNull(plugin.load('/repo/apps/cli/src/commands/setup-web.ts'))
   })
+})
+
+// The command resolves the setup app from its own `import.meta.url`, so a checkout that built it cannot stand in for one
+// that did not: the skip names which checkout this is, instead of a test that runs and asserts nothing.
+const setupAppBuilt = await Effect.runPromise(
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const dist = yield* path.fromFileUrl(new URL('../../setup/dist', import.meta.url))
+    return yield* fs.exists(path.join(dist, 'index.html'))
+  }).pipe(
+    Effect.orElseSucceed(() => false),
+    Effect.provide(NodeServices.layer),
+  ),
+)
+
+/**
+ * 028274d9c: `--page` names the page the command serves or refuses. Asking for the setup app in a checkout that never
+ * built `apps/setup/dist` used to fall back to the docs profile builder, so the page someone named was not the page they
+ * got; it is a refusal that names the build command instead.
+ */
+describe.skipIf(setupAppBuilt)('mao setup --web --page app', () => {
+  it.live(
+    'refuses with the build command when apps/setup/dist is missing',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const refused = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['setup', '--web', '--page', 'app'] })
+        assert.isFalse(refused.success, refused.output)
+        assert.strictEqual(refused.failure?.message, 'the setup app is not built')
+        assert.include(refused.failure?.hint ?? '', 'node apps/setup/src/build.ts', 'the hint names the build that makes the page')
+        assert.include(refused.failure?.hint ?? '', '--page builder', 'and the page that needs no build')
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie),
+    30_000,
+  )
 })
