@@ -34,6 +34,7 @@
     "effect": "catalog:"
   },
   "devDependencies": {
+    "@maocode/kernel-test": "workspace:*",
     "rolldown": "catalog:"
   }
 }

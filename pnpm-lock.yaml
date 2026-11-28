@@ -1296,6 +1296,9 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.5
+      oxc-parser:
+        specifier: 'catalog:'
+        version: 0.148.0
 
   packages/language-host:
     dependencies:
@@ -1668,6 +1671,9 @@ importers:
         specifier: 'catalog:'
         version: 4.1.5
     devDependencies:
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../kernel/test
       rolldown:
         specifier: 'catalog:'
         version: 1.3.3
@@ -1683,6 +1689,10 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.5
+    devDependencies:
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../kernel/test
 
   packages/web-plugin:
     dependencies:

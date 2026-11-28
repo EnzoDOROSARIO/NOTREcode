@@ -15,5 +15,8 @@
     "@effect/platform-node": "catalog:",
     "@maocode/kernel": "workspace:*",
     "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@maocode/kernel-test": "workspace:*"
   }
 }
