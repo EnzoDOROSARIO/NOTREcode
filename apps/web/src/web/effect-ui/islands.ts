@@ -156,4 +156,12 @@ export const islands: ReadonlyArray<IslandEntry> = [
     place: 'panel',
     load: () => import('../views/islands/access-component.ts').then(module => ({ component: module.AccessRequests, events: module.AccessRequestsEvents })),
   },
+  {
+    id: 'discover',
+    label: 'Discover',
+    icon: h => icon('search', h, 'sm'),
+    place: 'panel',
+    // The catalog is one per installation, so the panel needs no param; two panels still keep their own selected plugin.
+    load: () => import('../views/discover-component.ts').then(module => ({ component: module.Discover, events: module.DiscoverEvents })),
+  },
 ]

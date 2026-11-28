@@ -785,6 +785,9 @@ importers:
       '@maocode/design':
         specifier: workspace:*
         version: link:../../packages/design
+      '@maocode/discover-ui':
+        specifier: workspace:*
+        version: link:../../packages/discover-ui
       '@maocode/docklayout':
         specifier: workspace:*
         version: link:../../packages/docklayout

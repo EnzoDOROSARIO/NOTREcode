@@ -42,8 +42,9 @@ const schemaConstructors = [
 
 const repositoryRoot = new URL('../../..', import.meta.url).pathname
 
-/** Bundled plugin islands share the page's atomic stylesheet even though their JavaScript loads later. */
-const scannedSources = [/\/apps\/web\/src\//, /\/packages\/(?:docklayout|design|web-plugin)\/src\//, /\/plugins\/[^/]+\/src\/ui\//]
+/** Bundled plugin islands share the page's atomic stylesheet even though their JavaScript loads later; the Discover
+ * panel draws the shared catalog views (`@maocode/discover-ui/view`), so that package's atoms are the page's too. */
+const scannedSources = [/\/apps\/web\/src\//, /\/packages\/(?:discover-ui|docklayout|design|web-plugin)\/src\//, /\/plugins\/[^/]+\/src\/ui\//]
 
 /**
  * The stylesheet comes from a scan, not the module graph: rooted at the repository so an atom only the layout uses is

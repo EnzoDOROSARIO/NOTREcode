@@ -60,6 +60,7 @@ describe('command palette rows', () => {
         'action:island.team',
         'action:island.notification-inbox',
         'action:island.access-requests',
+        'action:island.discover',
       ],
     )
     assert.deepStrictEqual(rows[0]?.action, { _tag: 'Page', name: 'thread.new', input: {} })
@@ -116,6 +117,7 @@ describe('command palette rows', () => {
         ['action:island.team', 'Open Team', { _tag: 'Page', name: 'island.team', input: {} }],
         ['action:island.notification-inbox', 'Open Notifications', { _tag: 'Page', name: 'island.notification-inbox', input: {} }],
         ['action:island.access-requests', 'Open Access requests', { _tag: 'Page', name: 'island.access-requests', input: {} }],
+        ['action:island.discover', 'Open Discover', { _tag: 'Page', name: 'island.discover', input: {} }],
       ],
     )
     // No thread, nothing to wake on: the wake row is gone, whatever else the query's fuzzy match reaches.
@@ -198,8 +200,9 @@ describe('command palette rows', () => {
     assert.strictEqual(Palette.nextKey(rows, 'action:island.portals', 1), 'action:island.team')
     assert.strictEqual(Palette.nextKey(rows, 'action:island.team', 1), 'action:island.notification-inbox')
     assert.strictEqual(Palette.nextKey(rows, 'action:island.notification-inbox', 1), 'action:island.access-requests')
-    assert.strictEqual(Palette.nextKey(rows, 'action:island.access-requests', 1), 'action:thread.new')
-    assert.strictEqual(Palette.nextKey(rows, 'action:thread.new', -1), 'action:island.access-requests')
+    assert.strictEqual(Palette.nextKey(rows, 'action:island.access-requests', 1), 'action:island.discover')
+    assert.strictEqual(Palette.nextKey(rows, 'action:island.discover', 1), 'action:thread.new')
+    assert.strictEqual(Palette.nextKey(rows, 'action:thread.new', -1), 'action:island.discover')
   })
 })
 

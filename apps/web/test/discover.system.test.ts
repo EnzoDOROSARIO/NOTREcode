@@ -1,0 +1,133 @@
+import { assert, describe, it } from '@effect/vitest'
+import type { Page } from '@playwright/test'
+import { Effect, Schema } from 'effect'
+import { invokeOperation } from '@maocode/kernel-test/child'
+import { fill, openSession, platform, pressKey, seeVisible, type Viewport } from './dev-session.ts'
+
+/**
+ * Discover, on the real app: reached from the palette, its list read from the installation's own `plugins.list`, its
+ * one switch writing through `plugins.disable`/`plugins.enable`, and the catalog it does not carry said out loud rather
+ * than filled with invented prose. The refusal a switch answers with is a real one: switching off a built-in that other
+ * loaded plugins require, where the operation names the dependents. Desktop 1280 and phone 390; screenshots with
+ * `MAOCODE_SCREENSHOTS=1`.
+ */
+
+const viewports: ReadonlyArray<Viewport> = [
+  { name: 'desktop', width: 1280, height: 800 },
+  { name: 'phone', width: 390, height: 844, touch: true },
+]
+
+const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
+
+/** The installation's own plugin list, as `plugins.list` answers it over the app's door. */
+const Listed = Schema.Array(Schema.Struct({ id: Schema.String, status: Schema.String, missing: Schema.Array(Schema.Struct({ id: Schema.String })) }))
+const asked = Schema.Struct({ server: Schema.String, token: Schema.String })
+
+/** The page's own door: the transport URL and token the dev entry injected. */
+const door = (page: Page) =>
+  Effect.gen(function* () {
+    const askedFor = yield* Effect.promise(async () => ({
+      server: await page.locator('meta[name="maocode-server"]').getAttribute('content'),
+      token: await page.locator('meta[name="maocode-token"]').getAttribute('content'),
+    }))
+    const { server, token } = yield* Schema.decodeUnknownEffect(asked)(askedFor)
+    return (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })
+  })
+
+/** Opens the palette by keyboard and runs the row this panel's label names. */
+const openDiscover = (page: Page) =>
+  Effect.gen(function* () {
+    yield* pressKey(page, `${modKey}+k`)
+    yield* seeVisible(page, '#palette-input')
+    yield* fill(page, '#palette-input', 'Open Discover')
+    yield* Effect.promise(() => page.locator('#palette-list [role="option"]', { hasText: 'Open Discover' }).first().click())
+  })
+
+/** A DOM signal, bounded: a view that never shows it names the selector instead of spending the test's deadline. */
+const seeWithin = (page: Page, selector: string, text: string) =>
+  Effect.promise(() => page.locator(selector, { hasText: text }).first().waitFor({ timeout: 5_000 }))
+
+const click = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).first().click())
+/** The row's state, waited for: a write answers before the list it re-reads does, so the switch is bounded, not slept on. */
+const seeState = (page: Page, plugin: string, state: 'enabled' | 'disabled') =>
+  Effect.promise(() => page.locator(`#discover-plugins li[data-plugin="${plugin}"] [data-state="${state}"]`).first().waitFor({ timeout: 5_000 }))
+
+describe('web: Discover', () => {
+  it.layer(platform, { excludeTestServices: true })(it => {
+    it.effect(
+      'opens from the palette, switches a built-in off and back on, and shows the refusal a dependent plugin gives',
+      () =>
+        Effect.gen(function* () {
+          const { paths, open, pageErrors } = yield* openSession('[]')
+          for (const viewport of viewports) {
+            const page = yield* open(viewport)
+            const shoot = (name: string) => paths.shoot(page, `discover-${viewport.name}-${name}.png`)
+            const call = yield* door(page)
+            const plugins = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Listed))(yield* call('plugins.list', {}))
+            // The shell's own core stays on: this proves the switch on a capability the pages around it do not run on.
+            const core = new Set([
+              'config',
+              'plugin-manager',
+              'threads',
+              'runs',
+              'usage',
+              'decisions',
+              'models',
+              'tools',
+              'agent-loop',
+              'workspace',
+              'checkpoints',
+              'processes',
+              'instructions',
+            ])
+            const switched = plugins.find(plugin => plugin.status === 'enabled' && plugin.missing.length === 0 && !core.has(plugin.id))
+            assert.isDefined(switched, 'the dev profile loads at least one built-in outside the shell core that needs nothing')
+            if (switched === undefined) return
+            // A built-in other loaded plugins require: switching it off is refused, naming who needs it. It stays on, so
+            // this refusal writes nothing and the rest of the run keeps its installation.
+            const required = ['models', 'runs', 'threads', 'tools']
+            const depended = plugins.find(plugin => plugin.status === 'enabled' && required.includes(plugin.id))
+            assert.isDefined(depended, 'the dev profile loads a built-in another loaded plugin requires')
+            if (depended === undefined) return
+
+            yield* openDiscover(page)
+            yield* seeVisible(page, '#discover')
+            // No catalog is carried: the panel says so and names the build that writes one.
+            yield* seeWithin(page, '#discover [data-tone="info"]', 'no catalog')
+            yield* seeWithin(page, '#discover [data-tone="info"]', 'docs:build')
+            yield* seeVisible(page, `#discover-plugins li[data-plugin="${switched.id}"]`)
+            // Nothing sticks out of a 390 px window, and the page's own scroll is vertical only.
+            const overflow = yield* Effect.promise(() => page.evaluate(() => document.documentElement.scrollWidth - globalThis.innerWidth))
+            assert.isAtMost(overflow, 0, `the Discover panel does not scroll sideways (${overflow} px over)`)
+            yield* shoot('01-list')
+
+            // The switch writes through plugins.disable, and the panel reports the file and generation it wrote.
+            yield* click(page, `#discover-plugins li[data-plugin="${switched.id}"] button`)
+            yield* seeVisible(page, '#discover-detail')
+            yield* shoot('02-detail')
+            yield* click(page, '#discover-toggle')
+            yield* seeWithin(page, '#discover-notice [data-tone="info"]', 'generation')
+            yield* seeState(page, switched.id, 'disabled')
+            yield* shoot('03-switched')
+
+            // Back on: the same operation, the other direction, and the row says so again. The switch's own label is the
+            // signal — the notice keeps its text, so it cannot say a second write landed.
+            yield* click(page, '#discover-toggle')
+            yield* seeWithin(page, '#discover-toggle', 'Disable')
+            yield* seeState(page, switched.id, 'enabled')
+
+            // A real refusal: switching off a plugin other loaded plugins require, where the operation names them.
+            yield* click(page, `#discover-plugins li[data-plugin="${depended.id}"] button`)
+            yield* click(page, '#discover-toggle')
+            yield* seeWithin(page, '#discover-notice [data-tone="error"]', `require ${depended.id}`)
+            yield* shoot('04-refused')
+            // Nothing was written: the plugin other plugins need is still on.
+            yield* seeState(page, depended.id, 'enabled')
+            yield* Effect.promise(() => page.close())
+          }
+          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+        }),
+      120_000,
+    )
+  })
+})
