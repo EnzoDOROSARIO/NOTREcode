@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
+import { invokeOperation } from '@maocode/kernel-test/child'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { fill, openSession, openSettings, openThreads, platform, pressKey, seeAttached, seeText, settingsTab, type Viewport } from './dev-session.ts'
 
@@ -62,21 +63,6 @@ const makeProject = Effect.gen(function* () {
   return project
 })
 
-/** One unary operation over the dev server's HTTP door (`POST /invoke/<id>`), as the page's own connection calls it. */
-const invoke = (options: { readonly server: string; readonly token: string; readonly operation: string; readonly input: Schema.Json }) =>
-  Effect.gen(function* () {
-    const response = yield* Effect.tryPromise(() =>
-      fetch(`${options.server}/invoke/${options.operation}`, {
-        method: 'POST',
-        headers: { authorization: `Bearer ${options.token}`, 'content-type': 'application/json' },
-        body: JSON.stringify(options.input),
-      }),
-    )
-    const body = yield* Effect.tryPromise(() => response.text())
-    if (response.status !== 200) return yield* Effect.die(new Error(`${options.operation} answered ${response.status}: ${body}`))
-    return body
-  })
-
 const Created = Schema.Struct({ id: Schema.String })
 const CreatedWorkspace = Schema.Struct({ path: Schema.String })
 const CheckpointIds = Schema.Array(Schema.Struct({ id: Schema.String }))
@@ -94,7 +80,7 @@ const fixture = (options: { readonly page: Page; readonly project: string }) =>
     const token = yield* Effect.promise(() => options.page.locator('meta[name="maocode-token"]').getAttribute('content'))
     assert.isNotNull(server, 'the page carries its transport URL')
     assert.isNotNull(token, 'the page carries its token')
-    const call = (operation: string, input: Schema.Json) => invoke({ server, token, operation, input })
+    const call = (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })
     const decode = <A>(schema: Schema.Codec<A, unknown>, body: string) => Schema.decodeUnknownEffect(Schema.fromJsonString(schema))(body)
     const thread = (yield* decode(Created, yield* call('threads.create', { title, project: options.project }))).id
     const workspace = yield* decode(CreatedWorkspace, yield* call('workspaces.create', { thread, project: options.project }))
@@ -180,7 +166,7 @@ const HealthAnswer = Schema.Struct({
  * A real background failure for the Health tab: spans go to an OTLP endpoint nothing listens on, so the export fails
  * and reports `tracing.otlp` through `health.report` — no fixture, no direct database write.
  */
-type DoorCall = (operation: string, input: Schema.Json) => ReturnType<typeof invoke>
+type DoorCall = (operation: string, input: Schema.Json) => ReturnType<typeof invokeOperation>
 
 const failTraceExport = (call: DoorCall) =>
   Effect.gen(function* () {
@@ -210,7 +196,7 @@ const door = (page: Page) =>
     const token = yield* Effect.promise(() => page.locator('meta[name="maocode-token"]').getAttribute('content'))
     assert.isNotNull(server, 'the page carries its transport URL')
     assert.isNotNull(token, 'the page carries its token')
-    return (operation: string, input: Schema.Json) => invoke({ server, token, operation, input })
+    return (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })
   })
 
 /** The Activity filter chips: every one is a 44 px target on a phone. */

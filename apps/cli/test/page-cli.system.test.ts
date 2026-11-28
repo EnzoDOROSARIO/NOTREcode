@@ -2,6 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { chromium } from '@playwright/test'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
+import { runChild } from '@maocode/kernel-test/child'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { recordOutput } from './harness.ts'
 
@@ -9,24 +10,13 @@ const Ready = Schema.fromJsonString(Schema.Struct({ url: Schema.String, wsUrl: S
 
 const repository = Effect.map(Path.Path, path => path.resolve(import.meta.dirname, '..', '..', '..'))
 
-/** A child's whole stdout and stderr and its exit code, read concurrently so neither pipe stalls the process. */
-const run = (options: {
-  readonly command: string
-  readonly args: ReadonlyArray<string>
-  readonly cwd: string
-  readonly env: Readonly<Record<string, string>>
-}) =>
-  Effect.gen(function* () {
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const child = yield* spawner.spawn(
-      ChildProcess.make(options.command, options.args, { cwd: options.cwd, env: options.env, extendEnv: true, killSignal: 'SIGKILL' }),
-    )
-    const [stdout, stderr, exitCode] = yield* Effect.all(
-      [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
-      { concurrency: 'unbounded' },
-    )
-    return { stdout, stderr, exitCode, success: exitCode === 0, output: `${stdout}${stderr}` }
-  })
+/** A child's whole stdout and stderr, its exit code, and the two derived views the assertions read. */
+const run = (options: { readonly command: string; readonly args: ReadonlyArray<string>; readonly cwd: string; readonly env: Record<string, string> }) =>
+  Effect.map(runChild({ ...options, killSignal: 'SIGKILL' }), ran => ({
+    ...ran,
+    success: ran.exitCode === 0,
+    output: `${ran.stdout}${ran.stderr}`,
+  }))
 
 const startDev = (options: { readonly cwd: string; readonly node: string; readonly home: string }) =>
   Effect.gen(function* () {

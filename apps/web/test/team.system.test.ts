@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
-import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
-import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { Effect, FileSystem, Path, Schema } from 'effect'
+import { invokeOperation, jj } from '@maocode/kernel-test/child'
 import { fill, openSession, platform, pressKey, seeAttached, seeText, type Viewport } from './dev-session.ts'
 
 /**
@@ -20,24 +20,6 @@ const script = JSON.stringify([{ text: ['Nothing to run here.'] }])
 const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 const title = 'Team scratch thread'
 const phone = (viewport: Viewport) => viewport.width < 768
-const jjEnvironment = { JJ_USER: 'Maocode Test', JJ_EMAIL: 'test@maocode.local' }
-
-/** Runs `jj` in a directory; the child inherits PATH so the test uses the installed `jj`. */
-const jj = (args: ReadonlyArray<string>, cwd: string) =>
-  Effect.gen(function* () {
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    return yield* Effect.scoped(
-      Effect.gen(function* () {
-        const child = yield* spawner.spawn(ChildProcess.make('jj', [...args], { cwd, env: jjEnvironment, extendEnv: true }))
-        const [stdout, stderr, exitCode] = yield* Effect.all(
-          [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
-          { concurrency: 'unbounded' },
-        )
-        if (exitCode !== 0) return yield* Effect.die(new Error(`jj ${args.join(' ')} failed in ${cwd}: ${stderr}`))
-        return stdout
-      }),
-    )
-  })
 
 /**
  * A real JJ repository with a `main` bookmark and a github remote: the repository key `team.create` normalises.
@@ -48,29 +30,14 @@ const makeProject = Effect.gen(function* () {
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-team-' })
   const project = path.join(root, 'project')
   yield* fs.makeDirectory(project, { recursive: true })
-  yield* jj(['git', 'init'], project)
-  yield* jj(['git', 'remote', 'add', 'origin', 'git@github.com:acme/app.git'], project)
+  yield* jj({ args: ['git', 'init'], cwd: project })
+  yield* jj({ args: ['git', 'remote', 'add', 'origin', 'git@github.com:acme/app.git'], cwd: project })
   yield* fs.writeFileString(path.join(project, 'notes.txt'), 'hello world\n')
-  yield* jj(['describe', '-m', 'base'], project)
-  yield* jj(['bookmark', 'create', 'main', '-r', '@'], project)
-  yield* jj(['new'], project)
+  yield* jj({ args: ['describe', '-m', 'base'], cwd: project })
+  yield* jj({ args: ['bookmark', 'create', 'main', '-r', '@'], cwd: project })
+  yield* jj({ args: ['new'], cwd: project })
   return project
 })
-
-/** One unary operation over the dev server's HTTP door (`POST /invoke/<id>`), as the page's own connection calls it. */
-const invoke = (options: { readonly server: string; readonly token: string; readonly operation: string; readonly input: Schema.Json }) =>
-  Effect.gen(function* () {
-    const response = yield* Effect.tryPromise(() =>
-      fetch(`${options.server}/invoke/${options.operation}`, {
-        method: 'POST',
-        headers: { authorization: `Bearer ${options.token}`, 'content-type': 'application/json' },
-        body: JSON.stringify(options.input),
-      }),
-    )
-    const body = yield* Effect.tryPromise(() => response.text())
-    if (response.status !== 200) return yield* Effect.die(new Error(`${options.operation} answered ${response.status}: ${body}`))
-    return body
-  })
 
 const Created = Schema.Struct({ id: Schema.String })
 const Roster = Schema.Struct({
@@ -93,7 +60,7 @@ const fixture = (options: { readonly page: Page; readonly project: string }) =>
     const token = yield* Effect.promise(() => options.page.locator('meta[name="maocode-token"]').getAttribute('content'))
     assert.isNotNull(server, 'the page carries its transport URL')
     assert.isNotNull(token, 'the page carries its token')
-    const call = (operation: string, input: Schema.Json) => invoke({ server, token, operation, input })
+    const call = (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })
     const decode = <A>(schema: Schema.Codec<A, unknown>, body: string) => Schema.decodeUnknownEffect(Schema.fromJsonString(schema))(body)
     const thread = (yield* decode(Created, yield* call('threads.create', { title, project: options.project }))).id
     const roster = yield* decode(Roster, yield* call('team.create', { project: options.project }))

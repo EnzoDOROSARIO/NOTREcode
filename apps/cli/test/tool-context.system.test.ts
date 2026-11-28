@@ -2,6 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { chromium } from '@playwright/test'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Option, Path, Queue, Schema, Stream } from 'effect'
+import { runChild } from '@maocode/kernel-test/child'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { recordOutput } from './harness.ts'
 
@@ -86,17 +87,11 @@ const run = (options: {
   readonly cwd: string
   readonly env: Readonly<Record<string, string>>
 }) =>
-  Effect.gen(function* () {
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const child = yield* spawner.spawn(
-      ChildProcess.make(options.command, options.args, { cwd: options.cwd, env: options.env, extendEnv: true, killSignal: 'SIGKILL' }),
-    )
-    const [stdout, stderr, exitCode] = yield* Effect.all(
-      [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
-      { concurrency: 'unbounded' },
-    )
-    return { stdout, success: exitCode === 0, output: `${stdout}${stderr}` }
-  })
+  Effect.map(runChild({ command: options.command, args: options.args, cwd: options.cwd, env: options.env, killSignal: 'SIGKILL' }), ran => ({
+    ...ran,
+    success: ran.exitCode === 0,
+    output: `${ran.stdout}${ran.stderr}`,
+  }))
 
 const Ready = Schema.fromJsonString(Schema.Struct({ url: Schema.String, wsUrl: Schema.String }))
 

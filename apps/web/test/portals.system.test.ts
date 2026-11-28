@@ -2,6 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, Schema } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
+import { invokeOperation } from '@maocode/kernel-test/child'
 import { makeNodeHttpServer } from '@maocode/transport'
 import { fill, openSession, openThreads, platform, pressKey, seeAttached, seeText, type Viewport } from './dev-session.ts'
 
@@ -23,21 +24,6 @@ const script = JSON.stringify([{ text: ['Nothing to run here.'] }])
 const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 const phone = (viewport: Viewport) => viewport.width < 768
 
-/** One unary operation over the dev server's HTTP door (`POST /invoke/<id>`), as the page's own connection calls it. */
-const invoke = (options: { readonly server: string; readonly token: string; readonly operation: string; readonly input: Schema.Json }) =>
-  Effect.gen(function* () {
-    const response = yield* Effect.tryPromise(() =>
-      fetch(`${options.server}/invoke/${options.operation}`, {
-        method: 'POST',
-        headers: { authorization: `Bearer ${options.token}`, 'content-type': 'application/json' },
-        body: JSON.stringify(options.input),
-      }),
-    )
-    const body = yield* Effect.tryPromise(() => response.text())
-    if (response.status !== 200) return yield* Effect.die(new Error(`${options.operation} answered ${response.status}: ${body}`))
-    return body
-  })
-
 /** The page's transport URL and token, then the thread the panels read. */
 const fixture = (page: Page) =>
   Effect.gen(function* () {
@@ -45,7 +31,7 @@ const fixture = (page: Page) =>
     const token = yield* Effect.promise(() => page.locator('meta[name="maocode-token"]').getAttribute('content'))
     assert.isNotNull(server, 'the page carries its transport URL')
     assert.isNotNull(token, 'the page carries its token')
-    const body = yield* invoke({ server, token, operation: 'threads.create', input: { title } })
+    const body = yield* invokeOperation({ server, token, operation: 'threads.create', input: { title } })
     const Created = Schema.Struct({ id: Schema.String })
     const created = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Created))(body)
     return { thread: created.id, server, token }

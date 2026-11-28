@@ -1,24 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
-import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { runChild } from '@maocode/kernel-test/child'
+import { Effect, FileSystem, Path, Schema } from 'effect'
 
 const root = new URL('../../../', import.meta.url)
 
 const node = (args: ReadonlyArray<string>, options: { readonly cwd: string; readonly env: Record<string, string> }) =>
-  Effect.gen(function* () {
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    return yield* Effect.scoped(
-      Effect.gen(function* () {
-        const child = yield* spawner.spawn(ChildProcess.make('node', [...args], { cwd: options.cwd, env: options.env, extendEnv: true }))
-        const [stdout, stderr, exitCode] = yield* Effect.all(
-          [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
-          { concurrency: 'unbounded' },
-        )
-        return { stdout, stderr, exitCode }
-      }),
-    )
-  })
+  runChild({ command: 'node', args, cwd: options.cwd, env: options.env })
 
 /** What V8 writes per process under `NODE_V8_COVERAGE`: one entry per script it compiled, so every chunk the run loaded. */
 const Coverage = Schema.fromJsonString(Schema.Struct({ result: Schema.Array(Schema.Struct({ url: Schema.String })) }))

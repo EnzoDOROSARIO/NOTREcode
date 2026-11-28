@@ -1,25 +1,14 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
-import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { runChild } from '@maocode/kernel-test/child'
+import { ChildProcessSpawner } from 'effect/process'
+import { Effect, FileSystem, Path, Schema } from 'effect'
 
 const root = new URL('../../../', import.meta.url)
 
-/** Runs a Node child and collects both streams and the exit code; the claim is about the built artifact, not semantics. */
+/** The built CLI under `node`: the claim is about the artifact, so this names the executable and nothing more. */
 const node = (args: ReadonlyArray<string>, options: { readonly cwd: string; readonly env: Record<string, string> }) =>
-  Effect.gen(function* () {
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    return yield* Effect.scoped(
-      Effect.gen(function* () {
-        const child = yield* spawner.spawn(ChildProcess.make('node', [...args], { cwd: options.cwd, env: options.env, extendEnv: true }))
-        const [stdout, stderr, exitCode] = yield* Effect.all(
-          [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
-          { concurrency: 'unbounded' },
-        )
-        return { stdout, stderr, exitCode }
-      }),
-    )
-  })
+  runChild({ command: 'node', args, cwd: options.cwd, env: options.env })
 
 /** Matches `import{…}from"./x.mjs"`, `import"./x.mjs"` and `export{…}from"./x.mjs"`, not `import(`./x.mjs`)`. */
 const staticImport = /(?:import|export)\s*(?:[\w$*{},\s]*?from\s*)?["'`](\.\/[^"'`]+)["'`]/g

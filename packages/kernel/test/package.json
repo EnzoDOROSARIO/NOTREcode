@@ -6,7 +6,8 @@
   "type": "module",
   "exports": {
     "./database": "./database.ts",
-    "./invocation": "./invocation.ts"
+    "./invocation": "./invocation.ts",
+    "./child": "./child.ts"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
