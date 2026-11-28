@@ -230,7 +230,8 @@ const listenOn = (settings: ReturnType<typeof bound>) => (input: ListeningIdenti
                   else pendingByAddress.set(source, count - 1)
                 }),
             )
-            if (!(yield* Queue.offer(accepted, bytes.carrier))) return yield* refused('the LAN listener is busy')
+            const carrier: Carrier = { ...bytes.carrier, close: Effect.sync(() => net.destroy()).pipe(Effect.asVoid) }
+            if (!(yield* Queue.offer(accepted, carrier))) return yield* refused('the LAN listener is busy')
             yield* bytes.closed
           }).pipe(
             Effect.scoped,

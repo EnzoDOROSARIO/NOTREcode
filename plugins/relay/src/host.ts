@@ -505,6 +505,7 @@ export const listenDirect = (
         yield* listening.value.accept.pipe(
           Effect.flatMap(peer =>
             serveDevice({ ...options, client: `${carrier.kind}:${(accepted += 1)}`, carrier: peer }).pipe(
+              Effect.ensuring(peer.close ?? Effect.void),
               Effect.catchTag('ChannelError', error => Effect.logDebug('relay device refused', error.reason)),
               Effect.catchTag('DeviceClosed', closed => Effect.logDebug('relay direct device closed', { code: closed.code, reason: closed.reason })),
               Effect.forkScoped,

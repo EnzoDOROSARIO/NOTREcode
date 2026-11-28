@@ -106,6 +106,9 @@ describe('LAN carrier', () => {
         assert.strictEqual(Bytes.toText(yield* host.receive), 'hello over the LAN', 'the listener proves the key, then the records flow')
         yield* host.send(Bytes.fromText('and back'))
         assert.strictEqual(Bytes.toText(yield* client.receive), 'and back')
+        assert.isDefined(host.close)
+        yield* host.close ?? Effect.void
+        yield* Effect.flip(client.receive)
       }).pipe(Effect.provide(environment)),
     { timeout: 10_000 },
   )

@@ -43,6 +43,8 @@ export class CarrierWriteFailed extends Data.TaggedError('CarrierWriteFailed')<{
  */
 export interface Carrier {
   readonly path: CarrierPath
+  /** Releases an accepted carrier when its host finishes serving it. */
+  readonly close?: Effect.Effect<void>
   /** The next record from the peer, or why the carrier ended. */
   readonly receive: Effect.Effect<Uint8Array, CarrierClosed | CarrierMalformed>
   /** Hands one record to the peer. */
