@@ -178,7 +178,16 @@ export const webApproveAccess = defineOperation({
   kind: 'mutation',
   description:
     'Approve one pending sign-in request: the browser’s next status poll receives a session token that acts as the approving owner. Takes the owner-facing request id, or the two-word match code the waiting page shows, after comparing it with the browser. Refuses a denied or expired request, and a viewer role until a read-only exposure group exists. Runs only when the user asked.',
-  input: Schema.Struct({ id: Bounded(100), as: Schema.optionalKey(AccessRequestRole) }),
+  input: Schema.Struct({
+    id: Bounded(100).annotate({
+      description: 'The request id `mao web requests` prints, or the two-word match code the waiting page shows.',
+    }),
+    as: Schema.optionalKey(
+      AccessRequestRole.annotate({
+        description: 'owner signs the browser in as the approving owner; viewer needs a read-only exposure group this installation lacks (default: owner).',
+      }),
+    ),
+  }),
   output: Schema.Struct({ request: AccessRequest, participant: WebParticipant }),
   error: WebFailure,
 })
@@ -188,7 +197,11 @@ export const webDenyAccess = defineOperation({
   kind: 'mutation',
   description:
     'Refuse one pending sign-in request, by its id or its two-word match code: the browser’s next status poll says the owner refused, and the request can never be approved afterwards. Runs only when the user asked.',
-  input: Schema.Struct({ id: Bounded(100) }),
+  input: Schema.Struct({
+    id: Bounded(100).annotate({
+      description: 'The request id `mao web requests` prints, or the two-word match code the waiting page shows.',
+    }),
+  }),
   output: Schema.Struct({ request: AccessRequest }),
   error: WebFailure,
 })

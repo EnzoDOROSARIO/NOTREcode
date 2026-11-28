@@ -918,7 +918,7 @@
 
 | Command | What | Calls | `--json` |
 | ------- | ---- | ----- | -------- |
-| `mao setup` | Guided setup: trust, a model account, a first thread and each plugin's onboarding; --json (or a pipe) prints the steps; --web serves the setup page to pick, review and apply plugins and settings, and --page builder\|app picks which of its two pages (the setup app when it is built, the docs profile builder otherwise). | `onboarding.status` | OnboardingReport {complete, steps: [{plugin, id, title, status, optional, hint, command, action}]} |
+| `mao setup` | Guided setup: trust, a model account, a first thread and each plugin's onboarding; a pipe prints the one step that blocks and its action, --json prints every step as data, and either exits non-zero while the installation is incomplete; --web serves the setup page to pick, review and apply plugins and settings, and --page builder\|app picks which of its two pages (the setup app when it is built, the docs profile builder otherwise). | `onboarding.status` | OnboardingReport {complete, steps: [{plugin, id, title, status, optional, hint, command, action}]} |
 
 ## share
 

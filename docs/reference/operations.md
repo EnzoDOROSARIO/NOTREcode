@@ -5373,7 +5373,7 @@ Who watches a thread right now. `attended` means at least one human does; agents
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
-| `thread` | `--thread` | string | yes |  |
+| `thread` | `--thread` | string | yes | Thread id, as `mao threads list` prints it; omitted reads $MAO_THREAD_ID. |
 
 Schemas: [input](schemas/presence.get.input.json) · [output](schemas/presence.get.output.json)
 
@@ -7481,7 +7481,7 @@ Archive a thread: hidden from lists, read-only, nothing deleted. Runs only when 
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
-| `thread` | `--thread` | string | yes |  |
+| `thread` | `--thread` | string | yes | Thread id, as `mao threads list` prints it; omitted reads $MAO_THREAD_ID. |
 
 Schemas: [input](schemas/threads.archive.input.json) · [output](schemas/threads.archive.output.json)
 
@@ -7546,7 +7546,7 @@ Read one thread by id, archived or not.
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
-| `thread` | `--thread` | string | yes |  |
+| `thread` | `--thread` | string | yes | Thread id, as `mao threads list` prints it; omitted reads $MAO_THREAD_ID. |
 
 Schemas: [input](schemas/threads.get.input.json) · [output](schemas/threads.get.output.json)
 
@@ -7718,7 +7718,7 @@ Restore an archived thread. Runs only when the user asked.
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
-| `thread` | `--thread` | string | yes |  |
+| `thread` | `--thread` | string | yes | Thread id, as `mao threads list` prints it; omitted reads $MAO_THREAD_ID. |
 
 Schemas: [input](schemas/threads.unarchive.input.json) · [output](schemas/threads.unarchive.output.json)
 
@@ -8347,8 +8347,8 @@ Approve one pending sign-in request: the browser’s next status poll receives a
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
-| `id` | `--id` | string | yes |  |
-| `as` | `--as` | owner \| viewer |  |  |
+| `id` | `--id` | string | yes | The request id `mao web requests` prints, or the two-word match code the waiting page shows. |
+| `as` | `--as` | owner \| viewer |  | owner signs the browser in as the approving owner; viewer needs a read-only exposure group this installation lacks (default: owner). |
 
 Schemas: [input](schemas/web.approveAccess.input.json) · [output](schemas/web.approveAccess.output.json)
 
@@ -8360,7 +8360,7 @@ Refuse one pending sign-in request, by its id or its two-word match code: the br
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |
-| `id` | `--id` | string | yes |  |
+| `id` | `--id` | string | yes | The request id `mao web requests` prints, or the two-word match code the waiting page shows. |
 
 Schemas: [input](schemas/web.denyAccess.input.json) · [output](schemas/web.denyAccess.output.json)
 

@@ -125,7 +125,9 @@ export class ThreadLinkCycle extends Schema.TaggedError<ThreadLinkCycle>()('Thre
 export const ReadError = Schema.Union([ThreadNotFound, ThreadsStorageFailure])
 const WriteError = Schema.Union([ThreadNotFound, ThreadArchived, ThreadsStorageFailure])
 
-const ThreadId = Schema.Struct({ thread: Schema.String })
+const ThreadId = Schema.Struct({
+  thread: Schema.String.annotate({ description: 'Thread id, as `mao threads list` prints it; omitted reads $MAO_THREAD_ID.' }),
+})
 
 export const threadsCreate = defineOperation({
   id: 'threads.create',
