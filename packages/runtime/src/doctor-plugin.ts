@@ -1,6 +1,6 @@
 import { contribute, definePlugin, Kernel } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
-import { healthList } from '@maocode/observability'
+import { healthList } from '@maocode/observability/health'
 import { pluginsHistory } from '@maocode/plugin-host/contracts'
 import { Cause, Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'

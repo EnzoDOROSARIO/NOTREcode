@@ -1,7 +1,7 @@
 import type { KeyIdentity } from '@maocode/federation/identity'
 import { KeyIdentities } from '@maocode/federation/identity'
 import { Kernel, type KernelShape } from '@maocode/kernel'
-import { ServerConnections } from '@maocode/server-clients'
+import { ServerConnections } from '@maocode/server-clients/contracts'
 import { Authenticate, serveSocket, Unauthenticated } from '@maocode/transport'
 import { Cause, Clock, Data, Duration, Effect, Option, type PubSub, Queue, Ref, Schedule, Stream } from 'effect'
 import { Digest, Signature } from 'effect/crypto'

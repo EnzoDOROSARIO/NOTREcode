@@ -1,6 +1,6 @@
 import { Kernel, type KernelShape, type Plugin } from '@maocode/kernel'
 import { pluginManagerBuiltin } from '@maocode/plugin-manager/builtin'
-import { type DecisionRing, type UsageStore } from '@maocode/observability'
+import type { DecisionRing, UsageStore } from '@maocode/observability'
 import {
   Runtime,
   RuntimeConfig,

@@ -1,6 +1,6 @@
 import { agentsList } from '@maocode/agent-loop/contracts'
 import { type KernelShape } from '@maocode/kernel'
-import { usageReport } from '@maocode/observability'
+import { usageReport } from '@maocode/observability/contracts'
 import { messagesList, threadsCreate, threadsGet, threadsList } from '@maocode/threads/contracts'
 import { approvalsSetMode } from '@maocode/tools-core/contracts'
 import { Clock, Effect, FileSystem, Schema, SchemaRepresentation, Stdio, Stream } from 'effect'

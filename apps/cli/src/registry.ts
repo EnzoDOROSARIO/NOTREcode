@@ -20,7 +20,7 @@ import { operations as integrationQueueOperations } from '@maocode/integration-q
 import { operations as mcpOperations } from '@maocode/mcp/contracts'
 import { operations as memoryOperations } from '@maocode/memory/contracts'
 import { modelsInvoke, modelsList } from '@maocode/models/contracts'
-import { decisionsRecent, usageRecord, usageReport } from '@maocode/observability'
+import { decisionsRecent, usageRecord, usageReport } from '@maocode/observability/contracts'
 import { operations as pluginManagerOperations } from '@maocode/plugin-manager/contracts'
 import { operations as portalsOperations } from '@maocode/portals/contracts'
 import { processOperations } from '@maocode/processes/contracts'
