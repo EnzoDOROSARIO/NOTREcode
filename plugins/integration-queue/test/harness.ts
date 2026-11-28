@@ -157,6 +157,7 @@ export const seededEntry = (input: { readonly id: string; readonly thread: strin
   settledAt: null,
   checkRunId: null,
   conflicts: [],
+  failedChecks: [],
   note: null,
 })
 

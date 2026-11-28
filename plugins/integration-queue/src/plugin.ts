@@ -12,7 +12,7 @@ import {
   withInvocation,
 } from '@maocode/kernel'
 import type { Participant } from '@maocode/kernel'
-import { checksDone, checksRun, NoChecksDeclared } from '@maocode/project-checks/contracts'
+import { type CheckRun, checksDone, checksRun, NoChecksDeclared } from '@maocode/project-checks/contracts'
 import { activity, RunScope, runKind } from '@maocode/runs/authoring'
 import { runsCancel, runsGet, runsStart, type RunSummary } from '@maocode/runs/contracts'
 import { migrate } from '@maocode/storage-sqlite'
@@ -77,6 +77,10 @@ const ChecksOutput = Schema.Struct({
   verdict: Schema.Literals(['passed', 'skipped', 'refused']),
   checkRunId: Schema.NullOr(Schema.String),
   reason: Schema.String,
+  /** The checks that failed in the batch and passed in the isolated rerun: the landing accepted a flake, and names it. */
+  flaky: Schema.Array(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed<ReadonlyArray<string>>([]))),
+  /** The required checks that failed last: the rerun's failures when it ran, the batch's otherwise. */
+  failed: Schema.Array(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed<ReadonlyArray<string>>([]))),
 })
 type ChecksOutput = typeof ChecksOutput.Type
 
@@ -130,6 +134,9 @@ const refusedText = (entry: IntegrationEntry, reason: string) =>
 
 const failedText = (entry: IntegrationEntry, note: string | null) =>
   `Integration ${entry.id.slice(0, 8)} onto ${entry.base} could not land: ${note ?? 'the landing did not say why'}. Enqueue again.`
+
+const flakyText = (entry: IntegrationEntry, flaky: ReadonlyArray<string>) =>
+  `Integration ${entry.id.slice(0, 8)} onto ${entry.base} landed with a flake: ${flaky.join(', ')} failed in the batch and passed alone. Read the receipt with \`mao checks get\` if it fails again.`
 
 const exhaustedText = (entry: IntegrationEntry, note: string | null) =>
   `Integration ${entry.id.slice(0, 8)} onto ${entry.base} could not land: its base moved under all ${entry.attempts} attempt(s) (\`integration-queue.maxAttempts\`). ${note ?? 'the landing did not say why'} Enqueue again once the base settles.`
@@ -186,6 +193,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
           readonly note: string | null
           readonly conflicts?: ReadonlyArray<string> | undefined
           readonly checkRunId?: string | null | undefined
+          readonly failedChecks?: ReadonlyArray<string> | undefined
         },
       ) =>
         Effect.gen(function* () {
@@ -196,6 +204,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
             note: outcome.note,
             conflicts: outcome.conflicts ?? entry.conflicts,
             checkRunId: outcome.checkRunId ?? entry.checkRunId,
+            failedChecks: outcome.failedChecks,
             now,
           })
           if (settled !== undefined) yield* PubSub.publish(changes, settled)
@@ -251,31 +260,90 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
           return true
         }).pipe(Effect.catchCause(cause => Effect.as(Effect.logWarning(`integration ${entry.id}: the recovery was not posted`, cause), false)))
 
-      const checksUnavailable = (reason: string): ChecksOutput => ({ verdict: requireChecks ? 'refused' : 'skipped', checkRunId: null, reason })
+      const checksUnavailable = (reason: string): ChecksOutput => ({
+        verdict: requireChecks ? 'refused' : 'skipped',
+        checkRunId: null,
+        reason,
+        flaky: [],
+        failed: [],
+      })
 
       /** A checks run that died leaves no receipt: no landing, and the cause goes into the entry's note. */
       const checksCrashed = (cause: unknown): ChecksOutput => ({
         verdict: 'refused',
         checkRunId: null,
         reason: `the checks crashed before deciding: ${describeFailure(cause)}`,
+        flaky: [],
+        failed: [],
       })
 
-      /** Runs the project checks on the rebased tree; no declared checks is data, not a failure. */
-      const runChecks = (kernel: KernelShape, entry: IntegrationEntry) =>
-        Effect.gen(function* () {
+      /** The required checks a receipt says failed, in declared order: the isolated rerun runs exactly these. */
+      const failingChecks = (receipt: CheckRun) => receipt.results.filter(result => result.required && result.status !== 'passed').map(result => result.checkId)
+
+      /**
+       * Runs the project checks on the rebased tree; no declared checks is data, not a failure. A batch that fails is
+       * rerun once, alone: exactly the checks that failed, so the isolated run answers after one command and no second
+       * rerun follows however it ends (`gates.ts` classifies a land's flakes the same way). The rerun passing is a
+       * `FLAKY_UNDER_LOAD`-style flake: the entry lands and says so; failing again is a real red.
+       */
+      const runChecks = (kernel: KernelShape, entry: IntegrationEntry) => {
+        const attempt = (checkIds?: ReadonlyArray<string>) =>
+          Effect.gen(function* () {
+            const receipt = yield* kernel.invoke(
+              checksRun,
+              checkIds === undefined ? { threadId: entry.thread } : { threadId: entry.thread, checks: [...checkIds] },
+            )
+            const done = yield* kernel.invoke(checksDone, { threadId: entry.thread })
+            return { receipt, done }
+          })
+        return Effect.gen(function* () {
           if (Option.isNone(yield* Effect.option(kernel.operation(checksRun.id)))) return checksUnavailable('no project-checks plugin is loaded')
-          const receipt = yield* kernel.invoke(
-            checksRun,
-            settings.checks === undefined ? { threadId: entry.thread } : { threadId: entry.thread, checks: [...settings.checks] },
+          return yield* attempt(settings.checks === undefined ? undefined : [...settings.checks]).pipe(
+            Effect.flatMap(first => {
+              const failed = failingChecks(first.receipt)
+              if (first.done.done)
+                return Effect.succeed({
+                  verdict: 'passed' as const,
+                  checkRunId: first.receipt.id,
+                  reason: first.done.reason,
+                  flaky: [],
+                  failed: [],
+                } satisfies ChecksOutput)
+              // A receipt that is not done without a failed check (a stale revision, a skipped required check) has nothing
+              // to rerun: the reason says what to fix.
+              if (failed.length === 0)
+                return Effect.succeed({
+                  verdict: 'refused' as const,
+                  checkRunId: first.receipt.id,
+                  reason: first.done.reason,
+                  flaky: [],
+                  failed,
+                } satisfies ChecksOutput)
+              return Effect.map(attempt(failed), second =>
+                second.done.done
+                  ? ({
+                      verdict: 'passed' as const,
+                      checkRunId: second.receipt.id,
+                      reason: second.done.reason,
+                      flaky: failed,
+                      failed: [],
+                    } satisfies ChecksOutput)
+                  : ({
+                      verdict: 'refused' as const,
+                      checkRunId: second.receipt.id,
+                      reason: second.done.reason,
+                      flaky: [],
+                      failed: failingChecks(second.receipt),
+                    } satisfies ChecksOutput),
+              )
+            }),
+            Effect.catchTag('NoChecksDeclared', (error: NoChecksDeclared) => Effect.succeed(checksUnavailable(error.message))),
+            // Only `NoChecksDeclared` and a missing plugin mean "nothing to check". A crash or a storage failure leaves no
+            // verdict, so the landing is refused with its cause instead of going ahead untested.
+            Effect.catchCause(cause => Effect.succeed(checksCrashed(Cause.squash(cause)))),
           )
-          const done = yield* kernel.invoke(checksDone, { threadId: entry.thread })
-          return { verdict: done.done ? ('passed' as const) : ('refused' as const), checkRunId: receipt.id, reason: done.reason }
-        }).pipe(
-          Effect.catchTag('NoChecksDeclared', (error: NoChecksDeclared) => Effect.succeed(checksUnavailable(error.message))),
-          // Only `NoChecksDeclared` and a missing plugin mean "nothing to check". A crash or a storage failure leaves no
-          // verdict, so the landing is refused with its cause instead of going ahead untested.
-          Effect.catchCause(cause => Effect.succeed(checksCrashed(Cause.squash(cause)))),
-        )
+        })
+      }
 
       /** The run ended: continue its target's queue, unless the pump that started it is still here and will loop itself. */
       const pumpAfterRun = (runId: Option.Option<string>, target: string) =>
@@ -382,6 +450,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
             settledAt: null,
             checkRunId: null,
             conflicts: [],
+            failedChecks: [],
             note: null,
           }
           yield* store.insert(entry)
@@ -505,7 +574,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
               const finish = (
                 status: SettledRunStatus,
                 note: string | null,
-                extra: { readonly conflicts?: ReadonlyArray<string>; readonly checkRunId?: string | null },
+                extra: { readonly conflicts?: ReadonlyArray<string>; readonly checkRunId?: string | null; readonly failedChecks?: ReadonlyArray<string> },
               ) =>
                 Effect.gen(function* () {
                   const settled = yield* settle(entry, { ...extra, status, note })
@@ -534,7 +603,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
               if (rebase.upToDate) return yield* finish('skipped', 'the workspace has no changes above its base', {})
               if (rebase.conflicts.length > 0) return yield* finish('conflicted', parkedNote(entry, rebase.conflicts), { conflicts: rebase.conflicts })
               const checks = yield* activity('checks', () => runChecks(kernel, entry), { output: ChecksOutput })
-              if (checks.verdict === 'refused') return yield* finish('refused', checks.reason, { checkRunId: checks.checkRunId })
+              if (checks.verdict === 'refused') return yield* finish('refused', checks.reason, { checkRunId: checks.checkRunId, failedChecks: checks.failed })
               const land = yield* activity(
                 'land',
                 Effect.gen(function* () {
@@ -548,7 +617,11 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
                 { output: LandOutput },
               )
               if (land.error !== null) return yield* finish('failed', `the landing failed: ${land.error}`, {})
-              if (land.baseAdvanced) return yield* finish('landed', null, { checkRunId: checks.checkRunId })
+              if (land.baseAdvanced)
+                return yield* finish('landed', checks.flaky.length === 0 ? null : flakyText(entry, checks.flaky), {
+                  checkRunId: checks.checkRunId,
+                  failedChecks: checks.flaky,
+                })
               // A moved base is a lost race, not a dead end: requeue the same entry while it has attempts left, and only
               // park it for a person once the base has moved that many times.
               if (land.baseMoved && entry.attempts < maxAttempts) {

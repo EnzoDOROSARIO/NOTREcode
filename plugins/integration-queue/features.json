@@ -112,6 +112,25 @@
           "test": "a base that keeps moving settles the entry failed once the attempt bound is reached"
         }
       ]
+    },
+    {
+      "id": "flaky-retry",
+      "title": "A check that failed once is rerun alone",
+      "summary": "A batch of checks that fails is rerun once, alone: exactly the checks that failed, so the second answer costs one command. Passing again is a flake: the entry lands with a note naming it and the entry keeps the failed check ids; failing again refuses the landing and points at the receipt that decided it.",
+      "surfaces": ["agent", "server"],
+      "operations": ["integrations.enqueue", "integrations.list"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/integration-queue/test/requeue.system.test.ts",
+          "test": "a check that fails once is rerun alone, and the entry lands with a flake note"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/integration-queue/test/requeue.system.test.ts",
+          "test": "a check that fails alone too refuses the landing after one rerun"
+        }
+      ]
     }
   ]
 }

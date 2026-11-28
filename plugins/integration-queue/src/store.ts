@@ -47,6 +47,13 @@ export const migrations: ReadonlyArray<Migration> = [
       sql`ALTER TABLE integration_entries ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0`.pipe(Effect.asVoid),
     ),
   },
+  {
+    id: '003-integration-failed-checks',
+    // What failed last, so a refusal names the check without opening the receipt and a flake stays visible on the entry.
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      sql`ALTER TABLE integration_entries ADD COLUMN failed_checks TEXT NOT NULL DEFAULT '[]'`.pipe(Effect.asVoid),
+    ),
+  },
 ]
 
 const storageFailure = (cause: { readonly message: string }) =>
@@ -71,17 +78,19 @@ const Row = Schema.Struct({
   settled_at: Schema.NullOr(Schema.Number),
   check_run_id: Schema.NullOr(Schema.String),
   conflicts: Schema.String,
+  failed_checks: Schema.String,
   note: Schema.NullOr(Schema.String),
 })
 type Row = typeof Row.Type
 
 const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))
 
-/** `requested_by` and `conflicts` are JSON text so a row stays readable; both decode through their Schemas. */
+/** `requested_by`, `conflicts` and `failed_checks` are JSON text so a row stays readable; all decode through their Schemas. */
 const toEntry = (row: Row) =>
   Effect.gen(function* () {
     const requestedBy = yield* decodeJson(row.requested_by).pipe(Effect.flatMap(Schema.decodeUnknownEffect(ParticipantRef)))
     const conflicts = yield* decodeJson(row.conflicts).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Schema.String))))
+    const failedChecks = yield* decodeJson(row.failed_checks).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Schema.String))))
     return {
       id: row.id,
       thread: row.thread,
@@ -98,6 +107,7 @@ const toEntry = (row: Row) =>
       settledAt: row.settled_at,
       checkRunId: row.check_run_id,
       conflicts: [...conflicts],
+      failedChecks: [...failedChecks],
       note: row.note,
     } satisfies IntegrationEntry
   })
@@ -118,10 +128,13 @@ export const makeEntryStore = (sql: SqlClient.SqlClient) => {
 
   const insert = (entry: IntegrationEntry) =>
     sql`INSERT INTO integration_entries (id, thread, project, base, target, status, attempts, run_id, description, requested_by, enqueued_at,
-        started_at, settled_at, check_run_id, conflicts, note)
+        started_at, settled_at, check_run_id, conflicts, failed_checks, note)
       VALUES (${entry.id}, ${entry.thread}, ${entry.project}, ${entry.base}, ${entry.target}, ${entry.status}, ${entry.attempts}, ${entry.runId},
         ${entry.description}, ${JSON.stringify(entry.requestedBy)}, ${entry.enqueuedAt}, ${entry.startedAt}, ${entry.settledAt},
-        ${entry.checkRunId}, ${JSON.stringify(entry.conflicts)}, ${entry.note})`.pipe(Effect.asVoid, Effect.mapError(storageFailure))
+        ${entry.checkRunId}, ${JSON.stringify(entry.conflicts)}, ${JSON.stringify(entry.failedChecks)}, ${entry.note})`.pipe(
+      Effect.asVoid,
+      Effect.mapError(storageFailure),
+    )
 
   const get = (id: string) => Effect.map(read(sql`SELECT * FROM integration_entries WHERE id = ${id}`), rows => rows[0])
 
@@ -191,10 +204,12 @@ export const makeEntryStore = (sql: SqlClient.SqlClient) => {
     readonly note: string | null
     readonly conflicts: ReadonlyArray<string>
     readonly checkRunId: string | null
+    readonly failedChecks?: ReadonlyArray<string> | undefined
     readonly now: number
   }) =>
     read(
       sql`UPDATE integration_entries SET status = ${input.status}, note = ${input.note}, conflicts = ${JSON.stringify([...input.conflicts])},
+        failed_checks = COALESCE(${input.failedChecks === undefined ? null : JSON.stringify([...input.failedChecks])}, failed_checks),
         check_run_id = ${input.checkRunId}, settled_at = ${input.now}
         WHERE id = ${input.id} AND status IN ('queued', 'running')
         RETURNING *`,

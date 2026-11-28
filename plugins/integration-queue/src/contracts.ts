@@ -46,6 +46,11 @@ export const IntegrationEntry = Schema.Struct({
   checkRunId: Schema.NullOr(Schema.String),
   /** `changeId description` for each revision the rebase left conflicted. */
   conflicts: Schema.Array(Schema.String),
+  /**
+   * The required checks that failed last: the batch's failures, or the ones an isolated rerun still reported. A check id
+   * here that the receipt passed is a flake the landing accepted, and the note says so.
+   */
+  failedChecks: Schema.Array(Schema.String),
   /** What happened, or how to recover when the entry parked. */
   note: Schema.NullOr(Schema.String),
 })
