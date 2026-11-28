@@ -100,10 +100,8 @@ const walk = (options: {
         Effect.gen(function* () {
           if (skipped.has(name)) return []
           const relative = options.directory === '' ? name : `${options.directory}/${name}`
-          const info = yield* fs.stat(path.join(options.root, relative)).pipe(Effect.option)
-          if (Option.isNone(info)) return []
-          // A symlink whose target is gone cannot be hashed: the gate fails on its own read, not on a wrong key.
-          if (info.value.type === 'Directory') return yield* walk({ root: options.root, directory: relative })
+          const info = yield* fs.stat(path.join(options.root, relative)).pipe(Effect.mapError(error => unreadable(relative, error)))
+          if (info.type === 'Directory') return yield* walk({ root: options.root, directory: relative })
           return [relative]
         }),
       { concurrency: 8 },

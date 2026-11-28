@@ -6,6 +6,13 @@ describe('typecheck inputs', () => {
     assert.deepStrictEqual(typecheckInputs(['plugins/*/src', 'packages/*/test']), [
       'plugins/*/src/**/*.ts',
       'packages/*/test/**/*.ts',
+      'plugins/*/src/**/*.tsx',
+      'plugins/*/src/**/*.mts',
+      'plugins/*/src/**/*.cts',
+      'packages/*/test/**/*.tsx',
+      'packages/*/test/**/*.mts',
+      'packages/*/test/**/*.cts',
+      '**/package.json',
       'package.json',
       'pnpm-lock.yaml',
       'tsconfig.base.json',

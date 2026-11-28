@@ -7,5 +7,9 @@ const pinned: ReadonlyArray<string> = ['package.json', 'pnpm-lock.yaml', 'tsconf
 
 export const typecheckInputs = (include: ReadonlyArray<string>): ReadonlyArray<string> => [
   ...include.map(entry => (/\.(?:ts|tsx|mts|cts)$/u.test(entry) ? entry : `${entry.replace(/\/+$/u, '')}/**/*.ts`)),
+  ...include
+    .filter(entry => !/\.(?:ts|tsx|mts|cts)$/u.test(entry))
+    .flatMap(entry => ['tsx', 'mts', 'cts'].map(extension => `${entry.replace(/\/+$/u, '')}/**/*.${extension}`)),
+  '**/package.json',
   ...pinned,
 ]
