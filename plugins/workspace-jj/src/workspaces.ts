@@ -757,11 +757,13 @@ export const workspaceContributions = ({
                 baseCommit,
                 baseMoved: false,
               }
-              if (conflicts.length > 0)
+              if (conflicts.length > 0) {
+                yield* jj.text(['workspace', 'update-stale'], { cwd: repo.path })
                 return {
                   ...none,
                   note: 'The rebase left conflicts. Resolve them in the thread workspace (`jj status`, `jj resolve`), then run `workspaces.integrate` again; the base bookmark was not moved.',
                 } satisfies WorkspaceRepoIntegration
+              }
               if (input.land === false) {
                 // Refresh the thread's files so the checks the caller runs next read the rebased tree.
                 yield* jj.text(['workspace', 'update-stale'], { cwd: repo.path })
