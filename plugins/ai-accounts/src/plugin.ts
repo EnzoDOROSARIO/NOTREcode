@@ -5,7 +5,7 @@ import {
   type ExternalAccountLease,
   ExternalAccountUnavailable,
   harnessVersionTargets,
-} from '@maocode/agent-runtimes'
+} from '@maocode/agent-runtime-contracts'
 import { contribute, definePlugin, Kernel, KernelHandle } from '@maocode/kernel'
 import { Secrets } from '@maocode/models'
 import { RuntimeProfile } from '@maocode/runtime-contracts/profile'

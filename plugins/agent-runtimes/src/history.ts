@@ -1,7 +1,7 @@
 import { Kernel } from '@maocode/kernel'
 import { type Message, messagesList } from '@maocode/threads/contracts'
 import { Effect, Schema } from 'effect'
-import { sessionMarkerKind } from './contracts.ts'
+import { sessionMarkerKind } from '@maocode/agent-runtime-contracts'
 
 const Page = 500
 const participantIdOf = (agent: string) => `agent:${agent}`

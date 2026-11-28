@@ -21,14 +21,17 @@ import { Effect, FileSystem, Option, Path, Schema, Semaphore, Stream } from 'eff
 import {
   type ExternalAgentDefinition,
   ExternalAgentDefinition as ExternalAgentDefinitionSchema,
+  type ExternalProtocol,
   externalTurnKindOf,
   ExternalTurnInput,
   ExternalTurnOutput,
-} from './contracts.ts'
+  harnessVersionTargets,
+  protocolRegistry,
+  UnknownProtocol,
+} from '@maocode/agent-runtime-contracts'
 import { ExternalThreadHistory } from './history.ts'
-import { protocolOf } from './protocols.ts'
+import { builtinProtocols } from './protocols.ts'
 import { externalTurnBody } from './turn.ts'
-import { harnessVersionTargets } from './version-targets.ts'
 
 const activeStates = ['queued', 'running', 'waitingApproval', 'paused'] as const
 const runErrorTags = ['RunNotFound', 'UnknownRunKind', 'RunStateConflict', 'JournalError', 'StaleEpoch'] as const
@@ -86,7 +89,7 @@ const selectedDefaultAgent = Effect.gen(function* () {
  * `agents.list`/`agents.get` entry, and an `agent.interrupt` that kills the CLI's process group. The two built-ins
  * (`claudeCodeRuntime`, `codexRuntime`) only choose the protocol, id and defaults.
  */
-export const externalAgentPlugin = (options: ExternalAgentDefinition) =>
+export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { readonly protocols?: ReadonlyArray<ExternalProtocol> }) =>
   definePlugin({
     id: `agent-runtimes-${options.id}`,
     version: '0.1.0',
@@ -99,7 +102,16 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition) =>
       const fileSystem = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const forkScope = yield* Effect.scope
-      const protocol = protocolOf(definition.protocol)
+      // The protocols this runtime may name: the five adapters, or a provider's own list instead of them.
+      const registry = protocolRegistry(extra?.protocols ?? builtinProtocols)
+      const resolved = registry.of(definition.protocol)
+      if (Option.isNone(resolved))
+        return yield* new UnknownProtocol({
+          protocol: definition.protocol,
+          known: registry.known(),
+          hint: `Set this runtime's protocol to one of the loaded ids (${registry.known().join(', ')}), or pass the protocol that speaks this CLI.`,
+        })
+      const protocol = resolved.value
       const binary = definition.binary ?? protocol.binary
       const args = definition.args ?? []
       /** How to stop each CLI this process started, by run. */

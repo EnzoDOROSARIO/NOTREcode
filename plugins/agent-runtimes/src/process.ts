@@ -3,7 +3,7 @@ import { Kernel, type InvokeError } from '@maocode/kernel'
 import { makeOscScanner, type TerminalNotification } from '@maocode/inbox/osc'
 import { shellEnvironment } from '@maocode/tools-core/contracts'
 import { Effect, Option, PlatformError, Ref, Stream } from 'effect'
-import { ExternalAgentFailure, type ExternalEvent, type ExternalProtocol } from './contracts.ts'
+import { ExternalAgentFailure, type ExternalEvent, type ExternalProtocol } from '@maocode/agent-runtime-contracts'
 
 /** stderr kept for the run's reason line: enough for the CLI's own error, never the whole transcript. */
 const stderrLines = 20

@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Option, Schema } from 'effect'
-import { opencodeProtocol, protocolOf } from '../src/index.ts'
+import { opencodeProtocol } from '../src/index.ts'
 
 /** Recorded line shapes: `opencode run --format json` writes `{ type, timestamp, sessionID, part | error }`. */
 const eventsOf = (line: typeof Schema.Json.Type) => {
@@ -110,6 +110,6 @@ describe('opencode run --format json', () => {
   })
 
   it('resolves its own CLI name', () => {
-    assert.strictEqual(protocolOf('opencode').binary, 'opencode')
+    assert.strictEqual(opencodeProtocol.binary, 'opencode')
   })
 })

@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Option, Schema } from 'effect'
-import { copilotProtocol, protocolOf, type ExternalEvent } from '../src/index.ts'
+import { copilotProtocol, type ExternalEvent } from '../src/index.ts'
 
 /** Recorded line shapes: `copilot -p --output-format json` writes `{ type, data, id, timestamp }`. */
 const eventsOf = (line: typeof Schema.Json.Type) => {
@@ -131,6 +131,6 @@ describe('copilot --output-format json', () => {
   })
 
   it('resolves its own CLI name', () => {
-    assert.strictEqual(protocolOf('copilot').binary, 'copilot')
+    assert.strictEqual(copilotProtocol.binary, 'copilot')
   })
 })

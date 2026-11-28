@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Option, Schema } from 'effect'
-import { protocolOf, vibeDefaultModel, vibeProtocol, type ExternalEvent } from '../src/index.ts'
+import { vibeDefaultModel, vibeProtocol, type ExternalEvent } from '../src/index.ts'
 
 /**
  * Recorded line shapes: Vibe 3.x `--output streaming` writes one completed history entry per line
@@ -212,8 +212,8 @@ describe('vibe --output streaming', () => {
   })
 
   it('resolves its own CLI name and default model', () => {
-    assert.strictEqual(protocolOf('vibe').binary, 'vibe')
-    assert.strictEqual(protocolOf('vibe').defaultModel, 'deepseek-v4-1-flash-1017')
+    assert.strictEqual(vibeProtocol.binary, 'vibe')
+    assert.strictEqual(vibeProtocol.defaultModel, 'deepseek-v4-1-flash-1017')
     assert.strictEqual(vibeProtocol.report?.flag, '--output-dir')
     assert.strictEqual(vibeProtocol.report?.file, 'export.json')
   })

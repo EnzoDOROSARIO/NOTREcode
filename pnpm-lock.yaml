@@ -1101,6 +1101,18 @@ importers:
         specifier: 'catalog:'
         version: 4.1.5
 
+  packages/agent-runtime-contracts:
+    dependencies:
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../kernel
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../runtime-contracts
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
+
   packages/capability-builtins:
     dependencies:
       '@maocode/agent-loop':
@@ -2179,6 +2191,9 @@ importers:
       '@maocode/agent-loop':
         specifier: workspace:*
         version: link:../agent-loop
+      '@maocode/agent-runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/agent-runtime-contracts
       '@maocode/events-bus':
         specifier: workspace:*
         version: link:../events-bus
@@ -2248,9 +2263,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(redis@6.3.1)
-      '@maocode/agent-runtimes':
+      '@maocode/agent-runtime-contracts':
         specifier: workspace:*
-        version: link:../agent-runtimes
+        version: link:../../packages/agent-runtime-contracts
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -3501,6 +3516,10 @@ importers:
         version: 4.1.5
 
   plugins/handoff/test:
+    dependencies:
+      '@maocode/agent-runtimes':
+        specifier: workspace:*
+        version: link:../../agent-runtimes
     devDependencies:
       '@effect/platform-node':
         specifier: 'catalog:'
@@ -3508,9 +3527,6 @@ importers:
       '@maocode/agent-loop':
         specifier: workspace:*
         version: link:../../agent-loop
-      '@maocode/agent-runtimes':
-        specifier: workspace:*
-        version: link:../../agent-runtimes
       '@maocode/handoff':
         specifier: workspace:*
         version: link:..

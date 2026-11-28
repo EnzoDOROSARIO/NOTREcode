@@ -4,7 +4,7 @@ import { Option, Schema } from 'effect'
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 
 /** The prefix of the run kinds external CLI turns run as. */
-export const externalTurnKind = 'agent.external'
+const externalTurnKind = 'agent.external'
 
 /**
  * The run kind of one agent's CLI turns (`agent.external.claude-code`). One kind per agent, so several external runtimes
@@ -27,8 +27,13 @@ export const codexProtocolId = 'codex'
 export const opencodeProtocolId = 'opencode'
 export const copilotProtocolId = 'copilot'
 export const vibeProtocolId = 'vibe'
-export const ExternalProtocolId = Schema.Literals([claudeCodeProtocolId, codexProtocolId, opencodeProtocolId, copilotProtocolId, vibeProtocolId])
-export type ExternalProtocolId = typeof ExternalProtocolId.Type
+/**
+ * The id a protocol is registered under: the five built-ins above, or a third party's own (`amp`, `my-cli`). A protocol
+ * id is a plugin setting (`protocol`), so it stays a plain string the registry resolves; `UnknownProtocol` names the ids
+ * a boot actually loaded when it does not.
+ */
+const ExternalProtocolId = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]*$/))
+type ExternalProtocolId = typeof ExternalProtocolId.Type
 
 /** Plugin options shared by both runtimes. `args` come before the protocol's own flags. */
 export const ExternalRuntimeOptions = Schema.Struct({
@@ -178,7 +183,10 @@ export interface ExternalProtocolReport {
   readonly read: (json: Schema.Json) => ReadonlyArray<ExternalEvent>
 }
 
-/** @internal One decoded JSON line, as the protocol parser returns it. */
+/**
+ * One CLI adapter: how to build its argument list, what to write to its stdin, and how to decode its output lines. The
+ * runtime ships five; a team with its own CLI fills the same shape and registers it, without touching this package.
+ */
 export interface ExternalProtocol {
   readonly id: ExternalProtocolId
   /** The CLI to run, resolved on `PATH`; a runtime setting overrides it. */
@@ -270,3 +278,10 @@ export const agentExternalAccountFailed = defineOperation({
   output: Schema.Struct({ retry: Schema.Boolean }),
   matchKey: input => input.agent,
 })
+
+/** No protocol with this id was loaded, so an `agent.external` runtime cannot build its command line. */
+export class UnknownProtocol extends Schema.TaggedError<UnknownProtocol>()('UnknownProtocol', {
+  protocol: Schema.String,
+  known: Schema.Array(Schema.String),
+  hint: Schema.String,
+}) {}

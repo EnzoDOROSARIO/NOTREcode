@@ -10,42 +10,15 @@ import {
   vibeAgentId,
   vibeProtocolId,
   type ExternalRuntimeOptions,
-} from './contracts.ts'
+} from '@maocode/agent-runtime-contracts'
 import { externalAgentPlugin } from './plugin.ts'
 
-export {
-  agentExternalAccount,
-  agentExternalAccountFailed,
-  agentExternalRateLimits,
-  claudeCodeAgentId,
-  claudeCodeProtocolId,
-  codexAgentId,
-  codexProtocolId,
-  copilotAgentId,
-  copilotProtocolId,
-  opencodeAgentId,
-  opencodeProtocolId,
-  vibeAgentId,
-  vibeProtocolId,
-  ExternalAccountLease,
-  ExternalAccountUnavailable,
-  ExternalAgentDefinition,
-  ExternalAgentFailure,
-  ExternalEvent,
-  ExternalProcessResult,
-  ExternalRateLimitWindow,
-  ExternalRuntimeOptions,
-  ExternalTurnInput,
-  ExternalTurnOutput,
-  externalTurnKind,
-  externalTurnKindOf,
-  sessionMarkerKind,
-} from './contracts.ts'
-export type { ExternalProtocol } from './contracts.ts'
+// The contract this adapter implements, re-exported so a consumer or a test reads a runtime's types beside its
+// constructors; @maocode/agent-runtime-contracts stays the source and is what a provider imports alone.
+export * from '@maocode/agent-runtime-contracts'
+export { builtinProtocols, claudeCodeProtocol, codexProtocol, copilotProtocol, opencodeProtocol, vibeProtocol } from './protocols.ts'
 export { externalAgentPlugin } from './plugin.ts'
-export { claudeCodeProtocol, codexProtocol, copilotProtocol, opencodeProtocol, vibeProtocol, protocolOf } from './protocols.ts'
 export { vibeDefaultModel } from './protocol-vibe.ts'
-export { harnessVersionTargets } from './version-targets.ts'
 
 /** Claude Code headless (`claude -p --output-format stream-json --input-format stream-json --verbose`). */
 export const claudeCodeRuntime = (options: ExternalRuntimeOptions = {}) =>

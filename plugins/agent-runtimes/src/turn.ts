@@ -21,7 +21,7 @@ import {
   type ExternalTurnInput,
   sessionMarkerKind,
   vibeProtocolId,
-} from './contracts.ts'
+} from '@maocode/agent-runtime-contracts'
 import { ExternalThreadHistory } from './history.ts'
 import { publishAgentOsc } from './notification.ts'
 import { runExternalProcess } from './process.ts'

@@ -1,4 +1,4 @@
-import { harnessVersionTargets } from '@maocode/agent-runtimes'
+import { harnessVersionTargets } from '@maocode/agent-runtime-contracts'
 import { Kernel } from '@maocode/kernel'
 import { Clock, Config, Effect, FileSystem, Option, Path, PlatformError } from 'effect'
 import { HttpClient } from 'effect/http'

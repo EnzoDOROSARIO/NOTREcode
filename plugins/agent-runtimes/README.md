@@ -4,6 +4,11 @@ Drive an external agent CLI as a maocode runtime: the same thread, the same isol
 and the same interrupt. Claude Code and OpenAI Codex are built in; the spawn/parse core is generic over a CLI protocol
 ([plans/09-decisions.md](../../plans/09-decisions.md) "Agent runtimes", [plans/11-feature-gap.md](../../plans/11-feature-gap.md) G15).
 
+The contract lives in [`@maocode/agent-runtime-contracts`](../../packages/agent-runtime-contracts/README.md): the operations, the
+option Schemas, the turn and event types and the `ExternalProtocol` port. This package is the five protocol adapters (Claude
+Code, Codex, OpenCode, Copilot, Vibe) and the runtime that drives them, so a team with its own CLI imports the contract and
+registers a protocol instead of forking this package.
+
 The native `agent-run` loop is one implementation of `agent.run`. This plugin adds more implementations without forking
 it: `agent.run`'s `matchKey` is the agent id, so `claude-code` and `codex` are separate `impl` contributions at
 `strength: 'normal'` over the native `'default'` one.
@@ -14,9 +19,9 @@ it: `agent.run`'s `matchKey` is the agent id, so `claude-code` and `codex` are s
 | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `claudeCodeRuntime(options?)`                                                                                                                                         | Plugin: `agent.run` for agent id `claude-code` through `claude -p` (+ `--resume`), plus an `agents.list`/`agents.get` entry.                                                                       |
 | `codexRuntime(options?)`                                                                                                                                              | Plugin: `agent.run` for agent id `codex` through `codex exec --json` (+ `exec resume`), plus an `agents.list`/`agents.get` entry.                                                                  |
-| `externalAgentPlugin(definition)`                                                                                                                                     | The generic runtime: any id, one of the two protocols, its own binary and extra args.                                                                                                              |
+| `externalAgentPlugin(definition, { protocols? })`                                                                                                                     | The generic runtime: any agent id, a protocol id it resolves, its own binary and extra args. `protocols` replaces the five it ships with, for a provider whose CLI speaks its own protocol.        |
 | `ExternalRuntimeOptions`, `ExternalAgentDefinition`, `ExternalProtocol`                                                                                               | Config schemas/types: `binary`, `args`, `model` usage label, `resume` (default true).                                                                                                              |
-| `claudeCodeProtocol`, `codexProtocol`, `protocolOf(id)`, `ExternalEvent`, `ExternalProcessResult`                                                                     | The CLI protocols and normalized event types; useful for tests and for another adapter without spawning.                                                                                           |
+| `claudeCodeProtocol`, `codexProtocol`, `copilotProtocol`, `opencodeProtocol`, `vibeProtocol`, `builtinProtocols`                                                      | The CLI protocols themselves; useful for tests and for another adapter without spawning.                                                                                                           |
 | `externalTurnKind`, `externalTurnKindOf`, `claudeCodeAgentId`, `codexAgentId`, `sessionMarkerKind`, `ExternalAgentFailure`, `ExternalTurnInput`, `ExternalTurnOutput` | Constants and schemas: the durable run kind of an agent (`agent.external.<agent id>`, e.g. `agent.external.claude-code`), agent ids, the thread marker kind, the run failure and its input/output. |
 
 ### Operations it defines or extends

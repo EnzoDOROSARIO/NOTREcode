@@ -1,5 +1,5 @@
 import { Option, Schema } from 'effect'
-import { type ExternalEvent, type ExternalProtocol, type ExternalProtocolArgs, opencodeProtocolId } from './contracts.ts'
+import { type ExternalEvent, type ExternalProtocol, type ExternalProtocolArgs, opencodeProtocolId } from '@maocode/agent-runtime-contracts'
 import { jsonOf, short } from './protocol-lines.ts'
 
 const OpencodeText = Schema.Struct({ type: Schema.Literal('text'), text: Schema.String })

@@ -13,7 +13,7 @@
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
-    "@maocode/agent-runtimes": "workspace:*",
+    "@maocode/agent-runtime-contracts": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/models": "workspace:*",
     "@maocode/runtime-contracts": "workspace:*",

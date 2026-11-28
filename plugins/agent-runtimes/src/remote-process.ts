@@ -1,7 +1,7 @@
 import { Kernel, type WireError } from '@maocode/kernel'
 import { makeOscScanner } from '@maocode/inbox/osc'
 import { Cause, Effect, Exit, Fiber, Ref, Schema, Stream } from 'effect'
-import { ExternalAgentFailure } from './contracts.ts'
+import { ExternalAgentFailure } from '@maocode/agent-runtime-contracts'
 import type { ProcessRequest } from './process.ts'
 
 /** stderr kept for the run's reason line: enough for the CLI's own error, never the whole transcript. */

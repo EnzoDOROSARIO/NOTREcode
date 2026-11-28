@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { harnessVersionTargets } from '@maocode/agent-runtimes'
+import { harnessVersionTargets } from '@maocode/agent-runtime-contracts'
 import { contribute, definePlugin } from '@maocode/kernel'
 import { Effect, FileSystem, Path } from 'effect'
 import type { AiAccountsOptions } from '../src/options.ts'

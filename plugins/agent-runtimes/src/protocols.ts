@@ -2,14 +2,10 @@ import { Option, Schema } from 'effect'
 import {
   claudeCodeProtocolId,
   codexProtocolId,
-  copilotProtocolId,
-  opencodeProtocolId,
-  vibeProtocolId,
-  type ExternalProtocolId,
   type ExternalEvent,
   type ExternalProtocol,
   type ExternalRateLimitWindow,
-} from './contracts.ts'
+} from '@maocode/agent-runtime-contracts'
 import { copilotProtocol } from './protocol-copilot.ts'
 import { opencodeProtocol } from './protocol-opencode.ts'
 import { vibeProtocol } from './protocol-vibe.ts'
@@ -321,12 +317,5 @@ export const codexProtocol: ExternalProtocol = {
   parseLine: codexEvents,
 }
 
-const protocols = {
-  [claudeCodeProtocolId]: claudeCodeProtocol,
-  [codexProtocolId]: codexProtocol,
-  [opencodeProtocolId]: opencodeProtocol,
-  [copilotProtocolId]: copilotProtocol,
-  [vibeProtocolId]: vibeProtocol,
-} satisfies Record<ExternalProtocolId, ExternalProtocol>
-
-export const protocolOf = (id: ExternalProtocolId): ExternalProtocol => protocols[id]
+/** The five protocol adapters this package ships; a distribution registers its own beside them. */
+export const builtinProtocols: ReadonlyArray<ExternalProtocol> = [claudeCodeProtocol, codexProtocol, opencodeProtocol, copilotProtocol, vibeProtocol]

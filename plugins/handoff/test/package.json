@@ -4,6 +4,9 @@
   "private": true,
   "license": "MIT",
   "type": "module",
+  "dependencies": {
+    "@maocode/agent-runtimes": "workspace:*"
+  },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@maocode/agent-loop": "workspace:*",

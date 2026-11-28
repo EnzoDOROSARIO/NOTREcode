@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { agentExternalAccount, agentExternalAccountFailed, agentExternalRateLimits } from '@maocode/agent-runtimes'
+import { agentExternalAccount, agentExternalAccountFailed, agentExternalRateLimits } from '@maocode/agent-runtime-contracts'
 import { CallerGrant, contribute, defineOperation, definePlugin, type KernelShape } from '@maocode/kernel'
 import { Effect, FileSystem, Path, Schema, Tracer } from 'effect'
 import { TestClock } from 'effect/testing'
