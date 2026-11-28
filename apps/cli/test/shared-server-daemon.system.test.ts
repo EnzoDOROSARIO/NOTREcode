@@ -79,6 +79,14 @@ const exitWithin = (child: ChildProcessSpawner.ChildProcessHandle, duration: `${
 const wsFor = (options: { readonly file: ServerFile; readonly project: string }) =>
   `${options.file.url.replace(/^http/, 'ws')}?project=${encodeURIComponent(options.project)}`
 
+/**
+ * The daemon answers a WebSocket upgrade only once it booted the project runtime the URL names (every built-in plugin
+ * loads from sources), so a project's first attach waits for that whole boot: 2.7 s on an idle machine, past the
+ * client's 10 s dial timeout on a loaded one. Every attach below can dial a project the daemon still has to boot, so
+ * each dial gets room under the test's own ceiling; a refusal still fails at once, and nothing here is retried.
+ */
+const dial = (options: { readonly url: string; readonly token: string }) => connect(options.url, { token: options.token, openTimeout: '30 seconds' })
+
 describe('mao server run: one daemon, one runtime per project', () => {
   it.live(
     'boots a project per attach (once under concurrent asks), isolates trust and config, unloads an idle project, refuses no-project requests, and exits when its last terminal leaves',
@@ -123,7 +131,7 @@ describe('mao server run: one daemon, one runtime per project', () => {
         const token = (yield* fs.readFileString(path.join(slot.directory, 'token'))).trim()
         assert.strictEqual(token.length, 64, 'the token is 32 bytes hex')
         // The slot token is the only credential: a terminal that does not hold it reaches no project runtime.
-        const refused = yield* Effect.flip(Effect.scoped(connect(wsFor({ file: slot.file, project: paReal }), { token: `${token}00` })))
+        const refused = yield* Effect.flip(Effect.scoped(dial({ url: wsFor({ file: slot.file, project: paReal }), token: `${token}00` })))
         assert.strictEqual(refused._tag, 'Unauthenticated', 'an unknown token is refused before any operation runs')
 
         yield* Effect.scoped(
@@ -131,8 +139,8 @@ describe('mao server run: one daemon, one runtime per project', () => {
             const pbScope = yield* Scope.make()
             const [paClient, pbClient] = yield* Effect.all(
               [
-                connect(wsFor({ file: slot.file, project: paReal }), { token }),
-                Scope.provide(pbScope)(connect(wsFor({ file: slot.file, project: pbReal }), { token })),
+                dial({ url: wsFor({ file: slot.file, project: paReal }), token }),
+                Scope.provide(pbScope)(dial({ url: wsFor({ file: slot.file, project: pbReal }), token })),
               ],
               { concurrency: 2 },
             )
@@ -145,9 +153,12 @@ describe('mao server run: one daemon, one runtime per project', () => {
 
             // Two more terminals attach to pa at once: they share its boot instead of starting another runtime.
             yield* Effect.scoped(
-              Effect.all([connect(wsFor({ file: slot.file, project: paReal }), { token }), connect(wsFor({ file: slot.file, project: paReal }), { token })], {
-                concurrency: 2,
-              }),
+              Effect.all(
+                [dial({ url: wsFor({ file: slot.file, project: paReal }), token }), dial({ url: wsFor({ file: slot.file, project: paReal }), token })],
+                {
+                  concurrency: 2,
+                },
+              ),
             )
             // One round trip first, so a boot line the daemon logged during the attaches has been read before asserting.
             assert.strictEqual((yield* paClient.invoke(serverInfo, {})).projects.length, 2)
@@ -254,7 +265,7 @@ describe('mao server run: one daemon, one runtime per project', () => {
         const slot = yield* eventually(readServer(dirs.home), 'server.json did not appear')
         const token = (yield* fs.readFileString(path.join(slot.directory, 'token'))).trim()
         const paReal = yield* fs.realPath(pa)
-        const attach = () => connect(wsFor({ file: slot.file, project: paReal }), { token })
+        const attach = () => dial({ url: wsFor({ file: slot.file, project: paReal }), token })
 
         // Start a turn and let it park: the run holds no lease while it waits, and no terminal stays attached.
         const runId = yield* Effect.scoped(
@@ -321,7 +332,7 @@ describe('mao server run: one daemon, one runtime per project', () => {
         const pathEnv = globalThis.process?.env?.PATH ?? '/usr/bin'
         const messages = yield* Effect.scoped(
           Effect.gen(function* () {
-            const client = yield* connect(wsFor({ file: slot.file, project: paReal }), { token })
+            const client = yield* dial({ url: wsFor({ file: slot.file, project: paReal }), token })
             // The session must outlive the turn: interrupting its stream starts the detach grace and drops the binding.
             const attached = yield* Deferred.make<string>()
             const session = yield* client
@@ -366,7 +377,7 @@ describe('mao server run: one daemon, one runtime per project', () => {
         const token = (yield* fs.readFileString(path.join(slot.directory, 'token'))).trim()
         const paReal = yield* fs.realPath(pa)
         // A terminal attaches, works, then closes: the daemon exits on its idle window.
-        yield* Effect.scoped(connect(wsFor({ file: slot.file, project: paReal }), { token }).pipe(Effect.flatMap(client => client.invoke(runtimeInfo, {}))))
+        yield* Effect.scoped(dial({ url: wsFor({ file: slot.file, project: paReal }), token }).pipe(Effect.flatMap(client => client.invoke(runtimeInfo, {}))))
         assert.strictEqual(yield* exitWithin(daemon, '15 seconds'), 0, 'the daemon exits once idle')
         assert.isFalse(yield* fs.exists(path.join(slot.directory, 'server.json')), 'the daemon removed its slot files')
       }).pipe(Effect.scoped, Effect.provide(platform)),
@@ -392,7 +403,7 @@ describe('mao server run: one daemon, one runtime per project', () => {
         const token = (yield* fs.readFileString(path.join(slot.directory, 'token'))).trim()
         const paReal = yield* fs.realPath(pa)
         const info = yield* Effect.scoped(
-          connect(wsFor({ file: slot.file, project: paReal }), { token }).pipe(Effect.flatMap(client => client.invoke(runtimeInfo, {}))),
+          dial({ url: wsFor({ file: slot.file, project: paReal }), token }).pipe(Effect.flatMap(client => client.invoke(runtimeInfo, {}))),
         )
         assert.strictEqual(info.project, paReal, 'the attach that outlasted the idle window reached its project')
       }).pipe(Effect.scoped, Effect.provide(platform)),
