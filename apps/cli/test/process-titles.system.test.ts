@@ -73,7 +73,7 @@ describe('process names', () => {
           [
             '--input-type=module',
             '-e',
-            `import { titleProcess } from ${JSON.stringify(runner)}; titleProcess(${JSON.stringify(title)}); setTimeout(() => {}, 60_000)`,
+            `import { claimProcessName, titleProcess } from ${JSON.stringify(runner)}; claimProcessName(); titleProcess(${JSON.stringify(title)}); setTimeout(() => {}, 60_000)`,
           ],
           { killSignal: 'SIGKILL' },
         ),

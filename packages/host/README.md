@@ -15,4 +15,6 @@ The host process, for what Effect has no service for. Command-line arguments and
 
 `Host` is a `Context.Reference` whose default is the Node adapter (`src/node.ts`), so plugin setup needs no extra service. Provide another with `Layer.succeed(Host, …)` in a test or on another runtime; `layerNode` provides the Node one explicitly. `silenceWarnings(matches)` drops matching process warnings at a CLI entry point.
 
+`titleProcess(title)` names the process for `ps`, `top` and a desktop monitor (`process.title`, plus `/proc/self/comm` on Linux), and `claimProcessName()` is what lets it: only a module the runtime started as the entry point claims, so a test runner that imports and starts a command in-process keeps its own name. `apps/cli/src/main.ts`, the supervisor's `daemon.ts` entry and the isolated plugin child are the claimants.
+
 `src/node.ts` is the only maocode source file that reads `globalThis.process`; `packages/transport/test/no-node-imports.test.ts` enforces it.

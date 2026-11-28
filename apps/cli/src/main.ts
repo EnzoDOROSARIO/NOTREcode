@@ -6,7 +6,7 @@
  * shares), the hint is printed without it. A bare `mao --version` answers here, loading no chunk; `--json --version`,
  * a build `mao-lkg` started and everything else take the full path.
  */
-import { titleProcess } from '@maocode/host/process-name'
+import { claimProcessName, titleProcess } from '@maocode/host/process-name'
 import { versionLabel } from './version.ts'
 
 /** A system monitor shows `mao <command>` from the first millisecond, before the command's own module loads. */
@@ -30,7 +30,8 @@ const bootFailed = (error: unknown) =>
 const args = globalThis.process?.argv.slice(2) ?? []
 // Named before anything else loads: `ps -o comm=` and a desktop monitor read the kernel's name, not argv, so an unnamed
 // process shows `MainThread` (Node's main thread) or the executable's file name (Bun). Each command refines this once it
-// knows its port, project or plugin.
+// knows its port, project or plugin. This entry owns the name: a test runner that imports a command keeps its own.
+claimProcessName()
 titleProcess(titleFromArgs(args))
 // The build `mao-lkg` starts takes the full path even here: its boot warns when the installation's data is newer.
 const launchedAsLkg = (globalThis.process?.env.MAOCODE_LKG_ID ?? '') !== ''

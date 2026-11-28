@@ -10,7 +10,7 @@
  */
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { titleProcess } from '@maocode/host'
+import { claimProcessName, titleProcess } from '@maocode/host'
 import {
   type AnyOperation,
   type Contribution,
@@ -418,4 +418,7 @@ const main = Effect.gen(function* () {
   )
 })
 
+// The host spawns this file as the child's own entry (`node --permission … <this file>`), so its name is this process's
+// to set; `init` names it once the plugin's id arrives.
+claimProcessName()
 NodeRuntime.runMain(Effect.scoped(main).pipe(Effect.provide(NodeServices.layer)))

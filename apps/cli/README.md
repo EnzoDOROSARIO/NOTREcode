@@ -71,6 +71,10 @@ How the name is set, and what each platform keeps (`packages/host/src/process-na
    path ends in `mao` — `deploy/install/install.sh` does that, and `mao setup --web` runs its cached `mao-<os>-<arch>` asset,
    which reads as itself for the few seconds setup takes. On Linux the `/proc/self/comm` write names a compiled binary
    `mao <command>` whatever the file is called.
+5. Only an entry point renames the process, and it says so first (`claimProcessName`): `apps/cli/src/main.ts` (every
+   command, `mao server run`, `mao __supervisor`), the supervisor's own `daemon.ts` entry, and the isolated plugin child.
+   A module a test runner imports and starts in-process — `mao tui` in a vitest worker — leaves the name it borrowed
+   alone, so `ps` shows the runner and not `mao tui`; `apps/cli/test/process-titles.test.ts` pins that.
 
 `apps/cli/test/process-titles.system.test.ts` spawns the daemon and reads `ps -o comm=,args=` — the same two fields a
 desktop monitor shows.

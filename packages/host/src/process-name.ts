@@ -2,6 +2,21 @@
 import { writeFileSync } from 'node:fs'
 
 /**
+ * Whether an entry point of this process owns its name (`claimProcessName`). A module imported into somebody else's
+ * process — a test runner that starts `mao tui` in-process, a daemon that hosts a command — must leave it alone.
+ */
+let claimed = false
+
+/**
+ * Takes ownership of this process's name, for the modules a runtime starts as an entry point: `apps/cli/src/main.ts`
+ * (every `mao` command, `mao server run`, `mao __supervisor`), the supervisor's own `daemon.ts` entry, and the isolated
+ * plugin child. A library module never claims: named from one, `titleProcess` leaves the process as the runtime named it.
+ */
+export const claimProcessName = (): void => {
+  claimed = true
+}
+
+/**
  * How `ps -o comm=`, `top`, `htop` and a desktop system monitor name this process, and how `ps -o args=` shows its work.
  *
  * What each reads:
@@ -20,8 +35,12 @@ import { writeFileSync } from 'node:fs'
  *
  * Titles stay short (two or three words plus one identifier): the kernel keeps 15 bytes of `comm`, and macOS has only
  * the argv space that started the process.
+ *
+ * Only a claimed process is renamed (`claimProcessName`): a test runner that imports `mao tui` and starts it in-process,
+ * or a daemon hosting a command, keeps the name it already has.
  */
 export const titleProcess = (title: string): void => {
+  if (!claimed) return
   const host = globalThis.process
   if (host === undefined) return
   host.title = title

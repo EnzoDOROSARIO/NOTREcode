@@ -1,6 +1,6 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Host, titleProcess } from '@maocode/host'
+import { claimProcessName, Host, titleProcess } from '@maocode/host'
 import { migrate } from '@maocode/storage-sqlite'
 import { platformSqlite } from '@maocode/storage-sqlite/platform'
 import { Cause, Clock, Context, Deferred, Duration, Effect, Exit, Fiber, FileSystem, Layer, Option, Path, Ref, Schema, Scope, Semaphore, Stdio } from 'effect'
@@ -492,5 +492,9 @@ const program = Effect.gen(function* () {
 export const runSupervisor = (): void => NodeRuntime.runMain({})(Effect.scoped(program))
 
 // `node …/supervisor/daemon.ts --home <home>`. A compiled binary's argv[1] is its `$bunfs` entry, never this file, so the
-// import that `mao __supervisor` does stays side-effect free.
-if (globalThis.process?.argv[1]?.endsWith('daemon.ts') === true) runSupervisor()
+// import that `mao __supervisor` does stays side-effect free. Started this way the file is the entry, so it claims the
+// process's name before `program` titles it; `mao __supervisor` claimed already, in `main.ts`.
+if (globalThis.process?.argv[1]?.endsWith('daemon.ts') === true) {
+  claimProcessName()
+  runSupervisor()
+}
