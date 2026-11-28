@@ -1,0 +1,17 @@
+{
+  "name": "@maocode/keep-awake-test",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@maocode/host": "workspace:*",
+    "@maocode/keep-awake": "workspace:*",
+    "@maocode/kernel": "workspace:*",
+    "@maocode/runs": "workspace:*",
+    "@maocode/storage-sqlite": "workspace:*",
+    "effect": "catalog:"
+  }
+}

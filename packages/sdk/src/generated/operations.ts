@@ -103,6 +103,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "invites.create",
   "invites.list",
   "invites.revoke",
+  "keepAwake.status",
   "leftovers.list",
   "leftovers.remove",
   "mcp.servers.add",
@@ -625,6 +626,7 @@ export interface ExposedOperations {
   readonly "invites.create": { readonly kind: "mutation"; readonly input: { readonly thread: string; readonly role: "viewer" | "member"; readonly target: "person" | "anyone"; readonly name?: string; readonly ttlSeconds?: number; readonly maxUses?: number; readonly approve?: boolean; readonly origin?: string }; readonly output: { readonly invite: Invite; readonly link: string; readonly warnings: ReadonlyArray<string> } }
   readonly "invites.list": { readonly kind: "query"; readonly input: { readonly thread: string }; readonly output: { readonly thread: string; readonly invites: ReadonlyArray<Invite> } }
   readonly "invites.revoke": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly confirm: true }; readonly output: Invite }
+  readonly "keepAwake.status": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly enabled: boolean; readonly inhibited: boolean; readonly inhibitor: "caffeinate" | "systemd-inhibit" | "powershell" | "none"; readonly keepDisplayAwake: boolean; readonly unavailable: string | null; readonly holders: ReadonlyArray<{ readonly key: string; readonly label: string; readonly operation: string; readonly subject: string | null; readonly since: number }> } }
   readonly "leftovers.list": { readonly kind: "query"; readonly input: { readonly kinds?: ReadonlyArray<string>; readonly olderThanDays?: number; readonly project?: string }; readonly output: { readonly items: ReadonlyArray<{ readonly id: string; readonly kind: string; readonly title: string; readonly detail: string; readonly since: number | null; readonly removable: boolean; readonly blocker: string | null; readonly owner: { readonly thread: string | null; readonly by: { readonly id: string; readonly kind: string } | null; readonly test: boolean; readonly pid: number | null; readonly since: number } | null; readonly ownerGone: boolean }>; readonly kinds: ReadonlyArray<{ readonly kind: string; readonly state: "ok" | "unavailable" | "failed"; readonly count: number; readonly message: string | null }> } }
   readonly "leftovers.remove": { readonly kind: "mutation"; readonly input: { readonly ids: ReadonlyArray<string>; readonly confirm: true; readonly olderThanDays?: number; readonly project?: string }; readonly output: { readonly outcomes: ReadonlyArray<{ readonly id: string; readonly removed: boolean; readonly message: string }> } }
   readonly "mcp.servers.add": { readonly kind: "mutation"; readonly input: { readonly server: Server; readonly replace?: boolean }; readonly output: McpServersAddOutput }

@@ -473,6 +473,12 @@
 | ------- | ---- | ----- | -------- |
 | `mao join` | Join a pairing someone started elsewhere: pass the `mao-door-1:` code `mao get-help --method code` printed (the owner decides) or a `mao pair` link, and compare the code with their screen. | `pairing.accept` | PairingAccepted {installation, deviceId, sas, path, credentials} |
 
+## keep-awake
+
+| Command | What | Calls | `--json` |
+| ------- | ---- | ----- | -------- |
+| `mao keep-awake` (generated) | Keep awake | `keepAwake.status` | the operation's encoded output (`mao ops describe keepAwake.status` has its schema) |
+
 ## leftovers
 
 | Command | What | Calls | `--json` |

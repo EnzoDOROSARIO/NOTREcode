@@ -1,0 +1,51 @@
+{
+  "plugin": "keep-awake",
+  "features": [
+    {
+      "id": "keep-awake",
+      "title": "Keep the machine awake while maocode works",
+      "summary": "A machine maocode works on stays awake until the work ends. While a durable run, a fleet command or a test run is in flight here, maocode holds one OS sleep assertion: `caffeinate -i -w <pid>` on macOS (plus `-d` when you also want the display, and `-s` for system sleep on AC power), a `systemd-inhibit --what=idle:sleep --mode=block` child on Linux, and a PowerShell child calling `SetThreadExecutionState` on Windows. The count is a reference count: two runs at once still hold one assertion, and the last one to finish releases it. It is also released when the plugin unloads, and every child watches maocode's pid, so a crashed maocode never leaves a machine awake. `mao keep-awake status` (the `keepAwake.status` operation on the CLI, MCP and the palette) says which tool would be held and which work is holding it, whose run or worker it is, and since when: never a command line or a path. Default is `auto`, so a one-shot query holds nothing while work does; `mode: on` keeps a machine awake for the whole process and `mode: off` never holds. A platform without the tool warns once with the way to install it and the work carries on.",
+      "surfaces": ["server"],
+      "operations": ["keepAwake.status"],
+      "settings": ["keep-awake.mode", "keep-awake.keepDisplayAwake", "keep-awake.systemSleepOnAc", "keep-awake.watched", "keep-awake.commands"],
+      "vision": ["11.33"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/keep-awake/test/keep-awake.system.test.ts",
+          "test": "pmset lists maocode’s assertion while a run is in flight and not after it ends"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/keep-awake/test/keep-awake.test.ts",
+          "test": "counts a second work of the same key without asking the platform twice, and releases once"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/keep-awake/test/keep-awake.test.ts",
+          "test": "releases the assertion when the scope closes with work still in flight"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/keep-awake/test/keep-awake.test.ts",
+          "test": "reports who holds it and why, and never a command line or a path"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/keep-awake/test/keep-awake.test.ts",
+          "test": "builds the macOS, Linux and Windows invocations, and no others"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/keep-awake/test/keep-awake.test.ts",
+          "test": "a call in flight holds the assertion, and releasing it gives the assertion back"
+        },
+        {
+          "kind": "unit",
+          "file": "packages/runtime/test/keep-awake-builtin.test.ts",
+          "test": "is on by default, holds nothing with no work, and exposes its status on every channel"
+        }
+      ]
+    }
+  ]
+}

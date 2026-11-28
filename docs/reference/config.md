@@ -442,6 +442,19 @@ Invitations into a thread: a browser link for one person or anyone, a viewer or 
 | `invites.maxUses` | integer |  | installation, project | live |  | How many browser sessions an "anyone with the link" invitation signs in by default (1 to 10); a one-person invitation is always a single use. |
 | `invites.ttlSeconds` | integer |  | installation, project | live |  | How long an invitation link stays redeemable when the invitation does not say: 86400 (24 hours) by default, 604800 (7 days) at most. |
 
+## keep-awake
+
+Keep this machine from sleeping while maocode works on it: one OS sleep inhibitor held while a run, a fleet command or a test run is in flight, released when the last one ends, on process exit or when the plugin unloads. keepAwake.status says who holds it and why.
+
+| Key | Type | Default | Scopes | Applies | Env | Description |
+| --- | ---- | ------- | ------ | ------- | --- | ----------- |
+| `keep-awake.commands` | object |  | installation, project | live |  | The programs to run instead of the ones on PATH, by platform: `caffeinate` (macOS), `systemdInhibit` (Linux), `powershell` (Windows). |
+| `keep-awake.enabled` | boolean | `true` | installation, project | live |  | Load the keep-awake plugin. Keep this machine from sleeping while maocode works on it: one OS sleep inhibitor held while a run, a fleet command or a test run is in flight, released when the last one ends, on process exit or when the plugin unloads. keepAwake.status says who holds it and why. |
+| `keep-awake.keepDisplayAwake` | boolean |  | installation, project | live |  | Also keep the display awake. Default false: only idle sleep is prevented. |
+| `keep-awake.mode` | "auto" \| "on" \| "off" |  | installation, project | live |  | `auto` (default) holds only while a run, a fleet command or a test run is in flight here, so a one-shot query holds nothing; `on` keeps the machine awake for the whole process; `off` never holds. |
+| `keep-awake.systemSleepOnAc` | boolean |  | installation, project | live |  | macOS only: also prevent system sleep, which `caffeinate -s` applies on AC power. Default false. |
+| `keep-awake.watched` | object[] |  | installation, project | live |  | The operations whose call means this machine is doing work, by id, with the words keepAwake.status shows. Default: runs.drive, fleet.run, fleet.exec, tests.run. |
+
 ## leftovers
 
 What the installation no longer needs: orphaned processes, thread workspaces of archived or purged threads, parked runs, expired artifacts, and anything a starter recorded as owned whose owner is gone. One preview, and a removal that only touches what the preview still shows; processes are stopped through processes.stop, never by pid, and an owned record is only removed on the proof it carries.

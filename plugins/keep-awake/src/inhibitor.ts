@@ -1,0 +1,203 @@
+import { Host } from '@maocode/host'
+import { Context, Effect, Exit, Layer, Option, Ref, Scope } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import type { InhibitorKind } from './contracts.ts'
+
+/** What one hold asks the OS: why the machine must stay awake, and which kinds of sleep to prevent. */
+export interface InhibitorRequest {
+  /** One line saying what is running (`a run is in flight`), passed as the reason where the tool takes one. */
+  readonly reason: string
+  /** Also keep the display awake. */
+  readonly keepDisplayAwake: boolean
+  /** macOS only: also prevent system sleep, which `caffeinate -s` applies on AC power. */
+  readonly systemSleepOnAc: boolean
+}
+
+/** One held assertion. `release` is idempotent and also happens when the plugin's scope closes. */
+export interface InhibitorHandle {
+  readonly release: Effect.Effect<void>
+}
+
+/**
+ * The OS sleep inhibitor, as a service so a test substitutes its own through a Layer: the plugin only ever asks for a
+ * hold and releases it. The real implementation is `systemInhibitorLayer`.
+ */
+export interface SleepInhibitorShape {
+  /** The tool this machine would hold, by name; `none` on a platform without one. */
+  readonly kind: InhibitorKind
+  /** Why the last hold could not start, with the recovery hint; `Option.none` when it worked or was never tried. */
+  readonly unavailable: Effect.Effect<Option.Option<string>>
+  /**
+   * Holds one assertion for as long as the returned handle lives. A missing tool never fails the call: it warns once
+   * and answers a handle that holds nothing, so the work it was protecting still runs.
+   */
+  readonly hold: (request: InhibitorRequest) => Effect.Effect<InhibitorHandle>
+}
+
+export const SleepInhibitor = Context.Service<SleepInhibitorShape>('@maocode/keep-awake/SleepInhibitor')
+
+/** The programs to run instead of the ones on PATH, by platform. */
+export interface InhibitorCommands {
+  readonly caffeinate?: string | undefined
+  readonly systemdInhibit?: string | undefined
+  readonly powershell?: string | undefined
+}
+
+export interface InhibitorInvocation {
+  readonly command: string
+  readonly args: ReadonlyArray<string>
+}
+
+const hints = {
+  caffeinate: 'caffeinate ships with macOS; check `command -v caffeinate`. Meanwhile a long run may be cut short if the machine sleeps.',
+  'systemd-inhibit': 'systemd-inhibit ships with systemd; check `command -v systemd-inhibit`. Meanwhile a long run may be cut short if the machine sleeps.',
+  powershell:
+    'Windows keeps the machine awake through PowerShell calling SetThreadExecutionState; check that `powershell` is on PATH. Meanwhile a long run may be cut short if the machine sleeps.',
+}
+
+/** `--why` and the other one-line reason arguments: one line, bounded, with no control characters. */
+const whyText = (reason: string): string => {
+  const oneLine = reason.replaceAll(/\s+/gu, ' ').trim()
+  return oneLine.length <= 200 ? oneLine : `${oneLine.slice(0, 199)}…`
+}
+
+const esContinuous = 0x8000_0000
+const esSystemRequired = 0x0000_0001
+const esDisplayRequired = 0x0000_0002
+
+/**
+ * The PowerShell child that calls SetThreadExecutionState and re-asserts it while maocode runs: `ES_CONTINUOUS` keeps
+ * the assertion until the child resets it or exits, and the loop ends as soon as maocode's pid is gone, so a crashed
+ * maocode never leaves the machine awake.
+ */
+const powershellScript = (options: { readonly pid: number; readonly keepDisplayAwake: boolean }): string => {
+  const flags = esContinuous | esSystemRequired | (options.keepDisplayAwake ? esDisplayRequired : 0)
+  return [
+    `Add-Type -Namespace Maocode -Name Power -MemberDefinition '[DllImport("kernel32.dll", SetLastError = true)] public static extern uint SetThreadExecutionState(uint esFlags);'`,
+    `$flags = ${String(flags)}`,
+    `while (Get-Process -Id ${String(options.pid)} -ErrorAction SilentlyContinue) { [void][Maocode.Power]::SetThreadExecutionState($flags); Start-Sleep -Milliseconds 30000 }`,
+    `[void][Maocode.Power]::SetThreadExecutionState(${String(esContinuous)})`,
+  ].join('\n')
+}
+
+/**
+ * The argv that holds one assertion on `platform`, or `null` on a platform with no known tool. Arguments only, no shell
+ * interpretation of the reason; every child also ends when `pid` exits, so an assertion never outlives maocode:
+ *
+ * 1. macOS: `caffeinate -i -w <pid>`, plus `-d` for the display and `-s` for system sleep on AC power.
+ * 2. Linux: `systemd-inhibit --what=idle:sleep --who=maocode --mode=block`, holding a `sh` child that exits with `pid`.
+ * 3. Windows: PowerShell, whose child calls `SetThreadExecutionState(ES_CONTINUOUS|ES_SYSTEM_REQUIRED)`.
+ */
+export const invocationOf = (options: {
+  readonly platform: string
+  readonly pid: number
+  readonly request: InhibitorRequest
+  readonly commands?: InhibitorCommands | undefined
+}): InhibitorInvocation | null => {
+  const why = whyText(options.request.reason)
+  switch (options.platform) {
+    case 'darwin':
+      return {
+        command: options.commands?.caffeinate ?? 'caffeinate',
+        args: ['-i', ...(options.request.keepDisplayAwake ? ['-d'] : []), ...(options.request.systemSleepOnAc ? ['-s'] : []), '-w', String(options.pid)],
+      }
+    case 'linux':
+      // `idle` already covers the display: the desktop session sees the inhibitor and stops dimming and blanking.
+      return {
+        command: options.commands?.systemdInhibit ?? 'systemd-inhibit',
+        args: [
+          '--what=idle:sleep',
+          '--who=maocode',
+          `--why=${why}`,
+          '--mode=block',
+          'sh',
+          '-c',
+          'while kill -0 "$1" 2>/dev/null; do sleep 2; done',
+          'maocode',
+          String(options.pid),
+        ],
+      }
+    case 'win32':
+      return {
+        command: options.commands?.powershell ?? 'powershell',
+        args: ['-NoProfile', '-NonInteractive', '-Command', powershellScript({ pid: options.pid, keepDisplayAwake: options.request.keepDisplayAwake })],
+      }
+    default:
+      return null
+  }
+}
+
+const kindOf = (platform: string): InhibitorKind => {
+  switch (platform) {
+    case 'darwin':
+      return 'caffeinate'
+    case 'linux':
+      return 'systemd-inhibit'
+    case 'win32':
+      return 'powershell'
+    default:
+      return 'none'
+  }
+}
+
+/** One held child: its own scope holds the process, so closing that scope kills it, and release closes that scope. */
+const heldChild = (options: {
+  readonly spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
+  readonly invocation: InhibitorInvocation
+  readonly lifetime: Scope.Scope
+  readonly onUnavailable: (message: string) => Effect.Effect<void>
+}): Effect.Effect<InhibitorHandle> =>
+  Effect.gen(function* () {
+    const childScope = yield* Scope.make()
+    // The generation's scope owns the child too, so an unload kills it even if a release never ran.
+    yield* Scope.addFinalizer(options.lifetime, Scope.close(childScope, Exit.void))
+    const spawned = yield* options.spawner.spawn(ChildProcess.make(options.invocation.command, [...options.invocation.args], { stdin: 'ignore' })).pipe(
+      Scope.provide(childScope),
+      Effect.map(Option.some),
+      Effect.catchTag('PlatformError', error =>
+        Effect.as(options.onUnavailable(`the sleep inhibitor ${options.invocation.command} could not start (${error.message})`), Option.none()),
+      ),
+    )
+    if (Option.isNone(spawned)) {
+      yield* Scope.close(childScope, Exit.void)
+      return { release: Effect.void }
+    }
+    // The child outlives this call: a fiber waits for it to exit, then closes its scope.
+    yield* spawned.value.exitCode.pipe(Effect.ensuring(Scope.close(childScope, Exit.void)), Effect.forkIn(options.lifetime))
+    return { release: Scope.close(childScope, Exit.void).pipe(Effect.asVoid) }
+  })
+
+/** The real inhibitor, holding one child per assertion and killing it on release or when the plugin's scope closes. */
+export const systemInhibitorLayer = (options: { readonly commands?: InhibitorCommands | undefined }) =>
+  Layer.effect(
+    SleepInhibitor,
+    Effect.gen(function* () {
+      const host = yield* Host
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      // The layer's own scope: every held child lives here and dies with the generation that loaded the plugin.
+      const lifetime = yield* Scope.Scope
+      const unavailable = yield* Ref.make(Option.none<string>())
+      const warned = yield* Ref.make(false)
+      const kind = kindOf(host.platform)
+
+      /** Warns once, and keeps the last reason in the status: a missing tool must not fail the work it was protecting. */
+      const onUnavailable = (message: string) =>
+        Effect.gen(function* () {
+          yield* Ref.set(unavailable, Option.some(message))
+          if (yield* Ref.getAndSet(warned, true)) return
+          yield* Effect.logWarning(message, { hint: kind === 'none' ? hints.caffeinate : hints[kind] })
+        })
+
+      const hold = (request: InhibitorRequest): Effect.Effect<InhibitorHandle> =>
+        Effect.gen(function* () {
+          const invocation = invocationOf({ platform: host.platform, pid: host.pid, request, commands: options.commands })
+          if (invocation === null) {
+            yield* onUnavailable(`no sleep inhibitor for ${host.platform}`)
+            return { release: Effect.void }
+          }
+          return yield* heldChild({ spawner, invocation, lifetime, onUnavailable })
+        })
+
+      return { kind, unavailable: Ref.get(unavailable), hold } satisfies SleepInhibitorShape
+    }),
+  )

@@ -1,0 +1,73 @@
+# @maocode/keep-awake
+
+Keep a machine awake while maocode works on it, locally or as a fleet worker's coordinator. One OS sleep assertion, held
+while work is in flight, released when the last piece ends.
+
+The motivating failure: a remote worker went to sleep mid-task, and a run that was minutes from finishing was cut
+short. Nothing about the run was wrong; the machine simply stopped executing.
+
+## What holds it
+
+The plugin observes four operations, so it never changes what they do:
+
+| Operation    | What the machine is doing                                           |
+| ------------ | ------------------------------------------------------------------- |
+| `runs.drive` | a durable run this process drives: an agent turn, a `mao serve` run |
+| `fleet.run`  | a shell command on a fleet worker                                   |
+| `fleet.exec` | a program streamed on a fleet worker                                |
+| `tests.run`  | a test run split across workers, and the shards it waits on         |
+
+A call in flight is one holder. The count is a reference count: two runs at once hold one assertion, and the last
+release gives it back. `plugins.builtin.keep-awake.config.watched` names another set (each entry an operation id and the
+words the status shows).
+
+Released when: the last piece of work ends, the plugin's generation unloads (its scope closes), or this process exits.
+Every child watches maocode's pid, so a `SIGKILL`ed maocode cannot leave a machine awake.
+
+## What it holds, per OS
+
+| Platform | Command                                                                                                                                          |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| macOS    | `caffeinate -i -w <pid>`, `-d` for the display when `keepDisplayAwake`, `-s` for system sleep on AC power when `systemSleepOnAc`                 |
+| Linux    | `systemd-inhibit --what=idle:sleep --who=maocode --why=<reason> --mode=block sh -c 'while kill -0 "$1"; do sleep 2; done' maocode <pid>`         |
+| Windows  | `powershell -NoProfile -NonInteractive -Command '<SetThreadExecutionState loop>'`, `ES_CONTINUOUS\|ES_SYSTEM_REQUIRED` (+ `ES_DISPLAY_REQUIRED`) |
+
+`idle` already covers the display on Linux: the desktop session sees the inhibitor and stops dimming and blanking.
+A platform with none of them (`kind: none`), or one whose tool is not installed, logs one warning with the recovery
+hint and the work carries on: keeping a machine awake is best effort, never a reason to refuse work.
+
+## The status query
+
+`keepAwake.status` (`mao keep-awake status`, the MCP tool and the palette) answers, on every channel:
+
+```json
+{
+  "enabled": true,
+  "inhibited": true,
+  "inhibitor": "caffeinate",
+  "keepDisplayAwake": false,
+  "unavailable": null,
+  "holders": [{ "key": "runs.drive:run-1", "label": "a run in flight", "operation": "runs.drive", "subject": "run-1", "since": 1795884155886 }]
+}
+```
+
+`subject` is the run, worker or thread id from the call's input, and nothing else from that input: a fleet command's
+text and a test run's paths never reach the status. `unavailable` says why the platform tool could not start.
+
+## Settings
+
+`plugins.builtin.keep-awake.config` (installation or project layer), on by default:
+
+1. `mode`: `auto` (default) holds only while the watched work runs, so a one-shot `mao threads list` holds nothing; `on`
+   holds for the whole process (a machine left to serve); `off` never holds, while the status still reports what runs.
+2. `keepDisplayAwake`: macOS `-d`, Windows `ES_DISPLAY_REQUIRED`. Default false.
+3. `systemSleepOnAc`: macOS `-s` only, which macOS applies on AC power. Default false.
+4. `watched`: the operation ids that mean "this machine is working", with their labels.
+5. `commands`: the programs to run instead of the ones on PATH, by platform.
+
+## Scope
+
+The plugin covers work started through operations on a machine whose runtime loads it, which is `mao serve` and every
+one-shot command that drives a run, a fleet command or a test run. A worker daemon (`mao worker join`) boots no plugins,
+so it holds nothing itself yet; the coordinator that sends it work does, and a worker machine needs its own inhibitor
+path in the fleet worker (see VISION 11.33, `missing:`).

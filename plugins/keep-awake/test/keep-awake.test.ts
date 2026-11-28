@@ -1,0 +1,214 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { contribute, defineOperation, definePlugin, type KernelShape, makeKernel } from '@maocode/kernel'
+import { Deferred, Effect, Fiber, Layer, Option, Ref, Schema } from 'effect'
+import { type KeepAwakeStatus, invocationOf, keepAwakePlugin, keepAwakeStatus, makeKeepAwake, SleepInhibitor, type SleepInhibitorShape } from '../src/index.ts'
+
+const work = defineOperation({
+  id: 'keepAwakeProbe.work',
+  kind: 'mutation',
+  description: 'The work the tests drive: answers once its gate opens, so the plugin observes a call that is in flight.',
+  input: Schema.Struct({ runId: Schema.String }),
+  output: Schema.Struct({ done: Schema.Boolean }),
+})
+
+/**
+ * The observed operation, held open between two deferreds, so a call is genuinely in flight while the test reads the
+ * status: the plugin only ever observes it, so the call still answers what the test released.
+ */
+const probePlugin = (gate: { readonly started: Deferred.Deferred<void>; readonly release: Deferred.Deferred<void> }) =>
+  definePlugin({
+    id: 'keep-awake-probe',
+    version: '1.0.0',
+    operations: [work],
+    setup: Effect.succeed([
+      contribute(work).impl({
+        name: 'work',
+        run: () =>
+          Effect.gen(function* () {
+            yield* Deferred.succeed(gate.started, undefined)
+            yield* Deferred.await(gate.release)
+            return { done: true }
+          }),
+      }),
+    ]),
+  })
+
+const watched = [{ operation: 'keepAwakeProbe.work', label: 'a probe work' }]
+
+/** Waits for the detached observation to land: polls the status the plugin reports, bounded so a lost tap fails. */
+const awaitStatus = (kernel: KernelShape, done: (status: KeepAwakeStatus) => boolean) =>
+  Effect.gen(function* () {
+    for (let attempt = 0; attempt < 200; attempt++) {
+      const status = yield* kernel.invoke(keepAwakeStatus, {})
+      if (done(status)) return status
+      // No timer: a detached observer only needs to be scheduled, and a yield hands it the runtime.
+      yield* Effect.yieldNow
+    }
+    return yield* Effect.die(new Error('keepAwake.status never reported what the observation should'))
+  })
+
+/** A real inhibitor service substituted through a Layer: it counts what it was asked to hold and release. */
+const fakeInhibitor = () =>
+  Effect.gen(function* () {
+    const holds = yield* Ref.make(0)
+    const releases = yield* Ref.make(0)
+    const reasons = yield* Ref.make<ReadonlyArray<string>>([])
+    const service: SleepInhibitorShape = {
+      kind: 'caffeinate',
+      unavailable: Effect.succeed(Option.none()),
+      hold: request =>
+        Effect.gen(function* () {
+          yield* Ref.update(holds, count => count + 1)
+          yield* Ref.update(reasons, list => [...list, request.reason])
+          return { release: Ref.update(releases, count => count + 1) }
+        }),
+    }
+    return { service, holds: () => Ref.get(holds), releases: () => Ref.get(releases), reasons: () => Ref.get(reasons) }
+  })
+
+const counter = (options: { readonly enabled: boolean; readonly inhibitor: SleepInhibitorShape }) =>
+  makeKeepAwake({ ...options, keepDisplayAwake: false, systemSleepOnAc: false })
+
+const aRun = { key: 'runs.drive:run-1', label: 'a run in flight', operation: 'runs.drive', subject: 'run-1' }
+
+describe('makeKeepAwake: one assertion, reference-counted', () => {
+  it.live('counts a second work of the same key without asking the platform twice, and releases once', () =>
+    Effect.gen(function* () {
+      const fake = yield* fakeInhibitor()
+      const keepAwake = yield* counter({ enabled: true, inhibitor: fake.service })
+      yield* keepAwake.retain(aRun)
+      yield* keepAwake.retain(aRun)
+      assert.strictEqual(yield* fake.holds(), 1, 'one assertion, not one per piece of work')
+      yield* keepAwake.release(aRun.key)
+      assert.strictEqual(yield* fake.releases(), 0, 'the work still holding keeps it')
+      yield* keepAwake.release(aRun.key)
+      assert.strictEqual(yield* fake.releases(), 1)
+      assert.deepStrictEqual((yield* keepAwake.status).holders, [])
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('reports who holds it and why, and never a command line or a path', () =>
+    Effect.gen(function* () {
+      const fake = yield* fakeInhibitor()
+      const keepAwake = yield* counter({ enabled: true, inhibitor: fake.service })
+      yield* keepAwake.retain(aRun)
+      yield* keepAwake.retain({ key: 'fleet.run', label: 'a command on a fleet worker', operation: 'fleet.run', subject: null })
+      const status = yield* keepAwake.status
+      assert.strictEqual(status.inhibited, true)
+      assert.strictEqual(status.inhibitor, 'caffeinate')
+      assert.deepStrictEqual(
+        status.holders.map(holder => ({ label: holder.label, operation: holder.operation, subject: holder.subject })),
+        [
+          { label: 'a run in flight', operation: 'runs.drive', subject: 'run-1' },
+          { label: 'a command on a fleet worker', operation: 'fleet.run', subject: null },
+        ],
+      )
+      assert.deepStrictEqual(yield* fake.reasons(), ['a run in flight (runs.drive)'])
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('holds nothing when the plugin is off, and still says what is running', () =>
+    Effect.gen(function* () {
+      const fake = yield* fakeInhibitor()
+      const keepAwake = yield* counter({ enabled: false, inhibitor: fake.service })
+      yield* keepAwake.retain(aRun)
+      const status = yield* keepAwake.status
+      assert.strictEqual(status.enabled, false)
+      assert.strictEqual(status.inhibited, false)
+      assert.strictEqual(status.holders.length, 1)
+      assert.strictEqual(yield* fake.holds(), 0)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('releases the assertion when the scope closes with work still in flight', () =>
+    Effect.gen(function* () {
+      const fake = yield* fakeInhibitor()
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const keepAwake = yield* counter({ enabled: true, inhibitor: fake.service })
+          yield* keepAwake.retain(aRun)
+          assert.strictEqual(yield* fake.holds(), 1)
+        }),
+      )
+      assert.strictEqual(yield* fake.releases(), 1)
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+})
+
+describe('keep-awake argv', () => {
+  const request = { reason: 'a run is in flight', keepDisplayAwake: false, systemSleepOnAc: false }
+
+  it('builds the macOS, Linux and Windows invocations, and no others', () => {
+    assert.deepStrictEqual(invocationOf({ platform: 'darwin', pid: 42, request }), { command: 'caffeinate', args: ['-i', '-w', '42'] })
+    assert.deepStrictEqual(invocationOf({ platform: 'darwin', pid: 42, request: { ...request, keepDisplayAwake: true, systemSleepOnAc: true } })?.args, [
+      '-i',
+      '-d',
+      '-s',
+      '-w',
+      '42',
+    ])
+    const linux = invocationOf({ platform: 'linux', pid: 42, request })
+    assert.strictEqual(linux?.command, 'systemd-inhibit')
+    assert.deepStrictEqual(linux?.args.slice(0, 4), ['--what=idle:sleep', '--who=maocode', '--why=a run is in flight', '--mode=block'])
+    assert.strictEqual(linux?.args.at(-1), '42', 'the held child polls maocode, so an assertion never outlives it')
+    const windows = invocationOf({ platform: 'win32', pid: 42, request })
+    assert.strictEqual(windows?.command, 'powershell')
+    assert.match(windows?.args.at(-1) ?? '', /SetThreadExecutionState/u)
+    assert.match(windows?.args.at(-1) ?? '', /Get-Process -Id 42/u)
+    assert.strictEqual(invocationOf({ platform: 'aix', pid: 42, request }), null)
+  })
+
+  it('keeps the reason one bounded line', () => {
+    const why = (reason: string) => invocationOf({ platform: 'linux', pid: 42, request: { ...request, reason } })?.args[2]
+    assert.strictEqual(why('  a run\nis in flight  '), '--why=a run is in flight')
+    assert.strictEqual(why('x'.repeat(500))?.length, '--why='.length + 200)
+  })
+})
+
+describe('the keep-awake plugin', () => {
+  it.live('a call in flight holds the assertion, and releasing it gives the assertion back', () =>
+    Effect.gen(function* () {
+      const fake = yield* fakeInhibitor()
+      const started = yield* Deferred.make<void>()
+      const release = yield* Deferred.make<void>()
+      const kernel = yield* makeKernel([probePlugin({ started, release }), keepAwakePlugin({ watched })], {}).pipe(
+        Effect.provide(Layer.succeed(SleepInhibitor, fake.service)),
+      )
+      const running = yield* Effect.forkChild(kernel.invoke(work, { runId: 'run-1' }))
+      yield* Deferred.await(started)
+
+      // Observers are detached (the kernel never puts an observation on the result path): the holder appears a tick later.
+      const held = yield* awaitStatus(kernel, status => status.holders.length > 0)
+      assert.deepStrictEqual(
+        held.holders.map(holder => holder.subject),
+        ['run-1'],
+      )
+      assert.strictEqual(yield* fake.holds(), 1)
+
+      yield* Deferred.succeed(release, undefined)
+      assert.deepStrictEqual(yield* Fiber.join(running), { done: true }, 'the observed call still answered what it does')
+      const after = yield* awaitStatus(kernel, status => status.holders.length === 0)
+      assert.strictEqual(after.inhibited, false)
+      assert.strictEqual(yield* fake.releases(), 1)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live("mode 'on' holds from boot, and closing the kernel's scope releases it", () =>
+    Effect.gen(function* () {
+      const fake = yield* fakeInhibitor()
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const kernel = yield* makeKernel([keepAwakePlugin({ mode: 'on' })], {}).pipe(Effect.provide(Layer.succeed(SleepInhibitor, fake.service)))
+          const status = yield* kernel.invoke(keepAwakeStatus, {})
+          assert.strictEqual(status.inhibited, true)
+          assert.deepStrictEqual(
+            status.holders.map(holder => holder.operation),
+            ['keep-awake'],
+          )
+        }),
+      )
+      assert.strictEqual(yield* fake.releases(), 1)
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+})

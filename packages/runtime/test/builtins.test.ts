@@ -74,75 +74,82 @@ describe('built-in plugins', () => {
     }).pipe(Effect.provide(platform)),
   )
 
-  it.live('the inbox is on by default and loads after threads and runs, whose operations it observes', () =>
-    Effect.gen(function* () {
-      const dirs = yield* scratch
-      yield* session({
-        home: dirs.home,
-        profile: { project: dirs.project, pluginLoad: 'off' },
-        use: Effect.gen(function* () {
-          const kernel = yield* Kernel
-          const ids = (yield* kernel.invoke(runtimeInfo, {})).plugins.builtin
-          assert.deepStrictEqual(ids, [
-            'threads',
-            'runs',
-            'inbox',
-            'notification-routing',
-            'mcp',
-            'usage',
-            'decisions',
-            'health',
-            'triggers',
-            'delegation',
-            'goals',
-            'handoff',
-            'reviews',
-            'agent-mail',
-            'thread-notify',
-            'skills',
-            'web-tools',
-            'artifacts',
-            'backup',
-            'doctor',
-            'secrets',
-            'secret-stores',
-            'drafts',
-            'members',
-            'presence',
-            'participants',
-            'server-clients',
-            'docklayout',
-            'webmcp',
-            'web',
-            'web-app',
-            'invites',
-            'compositions',
-            'agent-plan',
-            'self-improve',
-            'agent-presets',
-            'leftovers',
-            'activity',
-          ])
-          assert.isAbove(ids.indexOf('inbox'), ids.indexOf('threads'))
-          assert.isAbove(ids.indexOf('inbox'), ids.indexOf('runs'))
+  it.live(
+    'the inbox is on by default and loads after threads and runs, whose operations it observes',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session({
+          home: dirs.home,
+          profile: { project: dirs.project, pluginLoad: 'off' },
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const ids = (yield* kernel.invoke(runtimeInfo, {})).plugins.builtin
+            assert.deepStrictEqual(ids, [
+              'threads',
+              'runs',
+              'inbox',
+              'notification-routing',
+              'mcp',
+              'usage',
+              'decisions',
+              'health',
+              'triggers',
+              'delegation',
+              'goals',
+              'decide',
+              'plans',
+              'handoff',
+              'reviews',
+              'agent-mail',
+              'thread-notify',
+              'skills',
+              'web-tools',
+              'artifacts',
+              'backup',
+              'doctor',
+              'secrets',
+              'secret-stores',
+              'drafts',
+              'members',
+              'presence',
+              'participants',
+              'server-clients',
+              'docklayout',
+              'webmcp',
+              'web',
+              'web-app',
+              'invites',
+              'compositions',
+              'agent-plan',
+              'self-improve',
+              'agent-presets',
+              'keep-awake',
+              'leftovers',
+              'activity',
+            ])
+            assert.isAbove(ids.indexOf('inbox'), ids.indexOf('threads'))
+            assert.isAbove(ids.indexOf('inbox'), ids.indexOf('runs'))
 
-          // Live storage: a notification for the local participant lands in its inbox and its counts.
-          yield* kernel.invoke(notificationsSend, { participant: { id: 'local', kind: 'human', installation: null }, title: 'Build done', body: 'green' })
-          const listed = yield* kernel.invoke(inboxList, {})
-          assert.deepStrictEqual(
-            listed.items.map(item => [item.kind, item.title]),
-            [['notification', 'Build done']],
-          )
-          assert.strictEqual((yield* kernel.invoke(inboxCounts, {})).unread, 1)
+            // Live storage: a notification for the local participant lands in its inbox and its counts.
+            yield* kernel.invoke(notificationsSend, { participant: { id: 'local', kind: 'human', installation: null }, title: 'Build done', body: 'green' })
+            const listed = yield* kernel.invoke(inboxList, {})
+            assert.deepStrictEqual(
+              listed.items.map(item => [item.kind, item.title]),
+              [['notification', 'Build done']],
+            )
+            assert.strictEqual((yield* kernel.invoke(inboxCounts, {})).unread, 1)
 
-          // Desktop notifications and Web Push stay off: nothing but the inbox's own default observes the delivery point.
-          const plan = yield* kernel.invoke(operationsExplain, { operation: 'notifications.deliver' })
-          assert.notInclude(JSON.stringify(plan), 'desktop-notifications')
-          assert.notInclude(JSON.stringify(plan), 'web-push')
-          assert.isFalse(yield* isPresent('push.publicKey'), 'push.* exists only once inbox.webPush is configured')
-        }),
-      })
-    }).pipe(Effect.provide(platform)),
+            // Desktop notifications and Web Push stay off: nothing but the inbox's own default observes the delivery point.
+            const plan = yield* kernel.invoke(operationsExplain, { operation: 'notifications.deliver' })
+            assert.notInclude(JSON.stringify(plan), 'desktop-notifications')
+            assert.notInclude(JSON.stringify(plan), 'web-push')
+            assert.isFalse(yield* isPresent('push.publicKey'), 'push.* exists only once inbox.webPush is configured')
+          }),
+        })
+      }).pipe(Effect.provide(platform)),
+    // Boots the local runtime (SQLite, every built-in): ~1.1 s idle, at 2 s on a loaded machine.
+    15_000,
   )
 
   it.live(
