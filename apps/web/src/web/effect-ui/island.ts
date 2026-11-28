@@ -7,6 +7,18 @@ import { KernelClient, pageClient } from '../kernel-client.ts'
 
 export { IslandEvents, IslandParams } from '@maocode/web-plugin'
 
+declare global {
+  /** The Vite environment this page reads; the repository has no `vite/client` types (`tsconfig` `types: ["node"]`). */
+  interface ImportMetaEnv {
+    /** `true` while a dev server transforms the module, a literal `false` in a build. */
+    readonly DEV: boolean
+  }
+
+  interface ImportMeta {
+    readonly env: ImportMetaEnv
+  }
+}
+
 /**
  * An Effect UI component as a Foldkit island: the page stays Foldkit while one view of it is an Effect UI root of its
  * own. The two runtimes share nothing but this bridge — an island reads its data through kernel operations and reports
@@ -26,26 +38,43 @@ export interface MountIslandOptions<Props, Events, R> {
 }
 
 /**
+ * The islands' Effect UI devtools layer when `vite dev` runs with `MAOCODE_EFFECT_UI_DEVTOOLS=1` (`src/vite-config.ts`
+ * starts the loopback server and serves its `<meta name="effect-ui-devtools">` tag; the layer reads that tag itself).
+ * A production build holds none of it: `import.meta.env.DEV` is a literal `false` there, so the bundler drops the
+ * branch, the import and the chunk with it (`test/bundle-budget.test.ts`).
+ */
+const islandDevtools = (): Effect.Effect<Layer.Layer<never>> => {
+  if (!import.meta.env.DEV) return Effect.succeed(Layer.empty)
+  if (document.querySelector('meta[name="effect-ui-devtools"]') === null) return Effect.succeed(Layer.empty)
+  return Effect.promise(() => import('./devtools.ts')).pipe(Effect.map(module => module.islandDevtools))
+}
+
+/**
  * Mounts an Effect UI component into `element` for the life of the caller's Scope, and forwards its events to
  * `onEvent`. A component has no outward channel of its own (its events stop at `onEmit`), so the mount wraps it in a
  * one-message host whose update runs a Command that calls `onEvent`.
  */
-export const mountIsland = <Props, Events, R>(options: MountIslandOptions<Props, Events, R>): Effect.Effect<void, never, Scope.Scope> => {
-  const IslandMessage = UiSchema.TaggedEnum({ Emitted: { event: options.events } })
-  const ForwardEvent = Command.make('ForwardIslandEvent', { args: { event: options.events } }, ({ event }) =>
-    Effect.sync(() => options.onEvent(event)).pipe(Effect.as(Component.noop)),
-  )
-  const Island = Html.component({
-    name: 'Island',
-    model: Schema.Struct({}),
-    message: IslandMessage,
-  }).make({
-    init: () => ({}),
-    update: { Emitted: ($, { event }) => $.run(ForwardEvent.make({ event })) },
-    view: h => options.component(h, { props: options.props, onEmit: event => IslandMessage.Emitted({ event }) }),
+export const mountIsland = <Props, Events, R>(options: MountIslandOptions<Props, Events, R>): Effect.Effect<void, never, Scope.Scope> =>
+  Effect.gen(function* () {
+    const devtools = yield* islandDevtools()
+    const IslandMessage = UiSchema.TaggedEnum({ Emitted: { event: options.events } })
+    const ForwardEvent = Command.make('ForwardIslandEvent', { args: { event: options.events } }, ({ event }) =>
+      Effect.sync(() => options.onEvent(event)).pipe(Effect.as(Component.noop)),
+    )
+    const Island = Html.component({
+      name: 'Island',
+      model: Schema.Struct({}),
+      message: IslandMessage,
+    }).make({
+      init: () => ({}),
+      update: { Emitted: ($, { event }) => $.run(ForwardEvent.make({ event })) },
+      view: h => options.component(h, { props: options.props, onEmit: event => IslandMessage.Emitted({ event }) }),
+    })
+    return yield* BrowserHost.mountEffect(Island, {}, options.element, { head: false }).pipe(
+      Effect.provide(Layer.merge(options.layer, devtools)),
+      Effect.asVoid,
+    )
   })
-  return BrowserHost.mountEffect(Island, {}, options.element, { head: false }).pipe(Effect.provide(options.layer), Effect.asVoid)
-}
 
 /** What a component module exports for its island: the component and its events schema, side by side. */
 export interface IslandModule<Events, R = KernelClient, Props = {}> {

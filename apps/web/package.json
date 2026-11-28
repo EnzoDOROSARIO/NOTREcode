@@ -75,6 +75,7 @@
     "yumcss": "catalog:"
   },
   "devDependencies": {
+    "@effect/ui-devtools": "catalog:",
     "@foldkit/devtools": "catalog:",
     "@foldkit/vite-plugin": "catalog:",
     "@maocode/host": "workspace:*",

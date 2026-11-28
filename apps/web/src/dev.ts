@@ -4,7 +4,7 @@ import { Account } from '@maocode/models'
 import { Runtime, server, withLocalParticipant } from '@maocode/runtime'
 import { Config, ConfigProvider, Console, Context, Effect, FileSystem, Layer, Option, Path, Schema, Stdio } from 'effect'
 import { Command, Flag } from 'effect/cli'
-import { createServer } from 'vite'
+import { createServer, loadEnv } from 'vite'
 import { demoToolsPlugin } from './server/demo-tool.ts'
 import { webBuiltins } from './server/profile.ts'
 import { loadScriptedTurns } from './server/scripted.ts'
@@ -229,7 +229,9 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
   })
 
   const open = yield* opensBrowser
-  const shared = webViteConfig({ root })
+  // Vite's own environment read, so the islands' devtools flag reaches the config without this entry touching the process
+  // global: `loadEnv` merges the `MAOCODE_*` variables of the shell with the root's `.env` files.
+  const shared = webViteConfig({ root, env: loadEnv('development', root, 'MAOCODE_') })
   const startVite = Effect.acquireRelease(
     Effect.promise(() =>
       createServer({

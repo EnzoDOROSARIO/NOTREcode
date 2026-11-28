@@ -1,4 +1,5 @@
 import { foldkit } from '@foldkit/vite-plugin'
+import { DevToolsVite } from '@effect/ui-devtools/node'
 import type { InlineConfig } from 'vite'
 import { yumcssExtractVite } from 'yumcss/vite'
 import { css } from './web/design/css.ts'
@@ -76,23 +77,60 @@ const lazyOnly = [
 ]
 const vendorModule = (id: string) => id.includes('/node_modules/') && !lazyOnly.some(path => id.includes(path))
 
-export const webViteConfig = (options: { readonly root: string }): InlineConfig => ({
-  root: options.root,
-  configFile: false,
-  logLevel: 'warn',
-  plugins: [cssExtractor(), foldkit({ devToolsMcpPort: false })],
-  // @foldkit/vite-plugin force-includes its own Effect entries but not the ones the transport client uses.
-  // Without these the page fetches hundreds of raw Effect modules on every load instead of prebundled chunks.
-  optimizeDeps: { include: ['effect/http', 'effect/socket'] },
-  build: {
-    // One atomic stylesheet: the lazily loaded view bodies use the same `yumcss:css` classes as the page.
-    cssCodeSplit: false,
-    // Libraries (Effect, Foldkit) in their own chunk: a change to the app's views does not invalidate the cached vendor
-    // code. A group takes every matching module, also one only a lazy chunk uses, so Effect's crypto (the relay
-    // handshake, loaded with the pairing page) stays out of it.
-    rolldownOptions: {
-      treeshake: { manualPureFunctions: [...schemaConstructors, 'defineOperation'] },
-      output: { codeSplitting: { groups: [{ name: 'vendor', test: vendorModule }] } },
+/** Set to `1` in the dev server's environment to turn the islands' Effect UI devtools on; anything else leaves them off. */
+const devtoolsEnv = 'MAOCODE_EFFECT_UI_DEVTOOLS'
+
+/** The port of the devtools MCP server, `DevToolsServer.defaultPort` (4774) unless set. */
+const devtoolsPortEnv = 'MAOCODE_EFFECT_UI_DEVTOOLS_PORT'
+
+/**
+ * Effect UI's devtools (`@effect/ui-devtools`) for the islands, for a local dev server only: the inspector overlay the
+ * island layer mounts (`web/effect-ui/island.ts`), its message log and time travel, and a loopback MCP server an agent
+ * reads the island state, the logs and the entries from. Three rules hold it to a dev tool:
+ *
+ * 1. Off unless `MAOCODE_EFFECT_UI_DEVTOOLS=1`; the plugin also refuses every `command` but `serve`, so a build never
+ *    runs it (`bundle-budget.test.ts` proves no devtools code reaches a production bundle).
+ * 2. `dispatch: false`: no MCP client sends a message into an island, and the package's own WebMCP bridge stays off
+ *    (`webMcp: false` in the island layer). `plugins/webmcp` is the only way an agent drives a tab.
+ * 3. Loopback only, as `DevToolsServer.layer` has no option to listen elsewhere; when the port is taken the plugin warns
+ *    and serves no devtools rather than reaching another project's server.
+ */
+const effectUiDevtools = (env: Readonly<Record<string, string | undefined>>): DevToolsVite.Plugin | undefined => {
+  if (env[devtoolsEnv] !== '1') return undefined
+  const requested = Number(env[devtoolsPortEnv])
+  const port = Number.isInteger(requested) && requested > 0 ? requested : undefined
+  return DevToolsVite.plugin({
+    port,
+    dispatch: false,
+    // The island layer mounts the overlay, so it draws only with an island open; the plugin owns the server and the tag.
+    overlay: false,
+  })
+}
+
+/**
+ * `env` is the dev server's environment: only `vite dev` can turn the islands' devtools on (`effectUiDevtools`), and
+ * `buildWeb` passes none, so the production build never carries them.
+ */
+export const webViteConfig = (options: { readonly root: string; readonly env?: Readonly<Record<string, string | undefined>> }): InlineConfig => {
+  const devtools = effectUiDevtools(options.env ?? {})
+  return {
+    root: options.root,
+    configFile: false,
+    logLevel: 'warn',
+    plugins: [cssExtractor(), foldkit({ devToolsMcpPort: false }), ...(devtools === undefined ? [] : [devtools])],
+    // @foldkit/vite-plugin force-includes its own Effect entries but not the ones the transport client uses.
+    // Without these the page fetches hundreds of raw Effect modules on every load instead of prebundled chunks.
+    optimizeDeps: { include: ['effect/http', 'effect/socket'] },
+    build: {
+      // One atomic stylesheet: the lazily loaded view bodies use the same `yumcss:css` classes as the page.
+      cssCodeSplit: false,
+      // Libraries (Effect, Foldkit) in their own chunk: a change to the app's views does not invalidate the cached vendor
+      // code. A group takes every matching module, also one only a lazy chunk uses, so Effect's crypto (the relay
+      // handshake, loaded with the pairing page) stays out of it.
+      rolldownOptions: {
+        treeshake: { manualPureFunctions: [...schemaConstructors, 'defineOperation'] },
+        output: { codeSplitting: { groups: [{ name: 'vendor', test: vendorModule }] } },
+      },
     },
-  },
-})
+  }
+}

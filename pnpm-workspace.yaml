@@ -21,6 +21,7 @@ catalog:
   # Effect UI is not on npm: one snapshot sha for all its packages, upgraded in its own commit (plans/30-effect-ui.md).
   '@effect/ui': https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec
   '@effect/ui-kit': https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec
+  '@effect/ui-devtools': https://pkg.pr.new/Effect-TS/ui/@effect/ui-devtools@4d6d7ec
   '@foldkit/ui': 0.171.0
   'foldkit-bundle': 0.14.0
   'foldkit-surface': 0.17.0

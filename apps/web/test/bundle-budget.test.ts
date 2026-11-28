@@ -124,4 +124,29 @@ describe('web bundle budget', () => {
     // A real Vite production build of the whole UI; ~3 s on an M-series laptop, so the 2 s default is too tight.
     30_000,
   )
+  it.effect(
+    'the production build carries no Effect UI devtools code, flag or not',
+    () =>
+      Effect.gen(function* () {
+        const files = yield* buildWeb({ write: false })
+        // `@effect/ui-devtools` is a dev tool (`MAOCODE_EFFECT_UI_DEVTOOLS=1`, vite-config.ts): its overlay, its MCP
+        // client and the island branch that imports them are gone from a build, whatever the shell exports.
+        const devtoolsModule = files
+          .filter(file => file.kind === 'chunk')
+          .flatMap(chunk => chunk.modules.map(module => module.id))
+          .filter(id => /\/node_modules\/@effect\/ui-devtools\//u.test(id))
+        assert.deepStrictEqual(devtoolsModule, [], 'a production build holds the devtools package: gate it on import.meta.env.DEV')
+        const named = files.filter(file => file.kind === 'chunk' && /devtools/iu.test(file.fileName)).map(file => file.fileName)
+        assert.deepStrictEqual(named, [], 'a production build emits a devtools chunk: keep the import behind the dev flag')
+        const text = files.filter(file => file.kind === 'chunk').map(chunk => `${chunk.fileName}\n${chunk.text}`)
+        const found = text.filter(chunk => chunk.includes('effect-ui-devtools') || chunk.includes('/@effect/ui-devtools'))
+        assert.deepStrictEqual(
+          found.map(chunk => chunk.slice(0, chunk.indexOf('\n'))),
+          [],
+          'a devtools server or overlay name survives in a chunk',
+        )
+      }),
+    // A real Vite production build of the whole UI; ~3 s on an M-series laptop, so the 2 s default is too tight.
+    30_000,
+  )
 })

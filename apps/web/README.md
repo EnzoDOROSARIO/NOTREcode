@@ -32,6 +32,19 @@ MAOCODE_OPEN=0 MAOCODE_SECRET_OPENCODE_GO_KEY=… node apps/web/src/dev.ts --pro
 
 The dev app also loads a `demo-tools` plugin: the `demo.write` operation has a real `ask` guard, so approving it in the inline approval card exercises `runs.approve` / `runs.reject` end to end. Point the agent at it in a script with the tool name `demo_write`.
 
+### Effect UI devtools (dev only)
+
+An Effect UI island (`src/web/effect-ui/island.ts`) can carry Effect UI's own devtools: an inspector overlay with the island's message log, its Model at each entry with what changed and time travel, and a loopback MCP server (`http://127.0.0.1:4774/mcp`) that hands an agent the island state, the logs and the entries.
+
+```sh
+MAOCODE_EFFECT_UI_DEVTOOLS=1 MAOCODE_SCRIPTED_MODEL=apps/web/.runtime/turns.json pnpm --filter @maocode/web run dev
+```
+
+1. **Off unless asked.** `MAOCODE_EFFECT_UI_DEVTOOLS=1` is the only switch (`effectUiDevtools` in `src/vite-config.ts`; anything else, unset included, leaves the plugin out), and `MAOCODE_EFFECT_UI_DEVTOOLS_PORT` moves the server from its 4774. The plugin refuses every Vite command but `serve`, and the island layer imports the package only behind `import.meta.env.DEV` (`test/effect-ui-devtools.test.ts`).
+2. **Never in production.** `node src/build.ts` passes no environment to `webViteConfig`, and a build started in a shell that exports the flag still carries no devtools module, chunk or name, which `test/bundle-budget.test.ts` asserts rather than trusting the flag.
+3. **Loopback, read-only for agents.** `DevToolsServer.layer` listens on `127.0.0.1` only and has no option to listen elsewhere; `dispatch: false` keeps every MCP tool a read, and `webMcp: false` (`src/web/effect-ui/devtools.ts`) stops the package registering tools in the page, so `plugins/webmcp` stays the only way an agent drives a tab. When the port is taken the plugin warns and the app runs without devtools instead of reaching another project's server.
+4. **Per island.** The overlay mounts with each island, so it draws while an island is open and shows that island's log; each island is its own Effect UI root, hence its own MCP session.
+
 ## What it provides
 
 ### Entry points
