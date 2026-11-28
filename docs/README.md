@@ -51,11 +51,13 @@ empty environment) and read files.
    against the defaults; copy a `mao config import 'mao1.…'` string, a `mao profiles import 'maoprofile1.…'` string, the
    `.maocode/profiles/<name>.json` file or plain `mao config set` lines. The choice lives in the URL fragment, so a setup
    is a link.
-3. **`mao setup --web`** serves the same page on `127.0.0.1` with a one-time token and adds an apply flow: Check (the
-   installation answers; start from what it already sets) → Preset → Review (the server previews the result against
-   the current config through `config.import` or `profiles.import`) → Apply → Done. Apply refuses a plan when the
-   config changed since its review, and a plan applies once. The API checks the Host (loopback only), the Origin and
-   the token; see [apps/cli/artifacts/setup-web.txt](../apps/cli/artifacts/setup-web.txt).
+3. **`mao setup --web`** serves the same page on `127.0.0.1` with a one-time bootstrap token and adds an apply flow:
+   Check (the installation answers; start from what it already sets) → Preset → Review (the server previews the result
+   against the current config through `config.import` or `profiles.import`) → Apply → Done. Apply refuses a plan when
+   the config changed since its review, and a plan applies once. The fragment's token is traded once for an `HttpOnly`
+   session cookie plus a CSRF token; the API checks the Host (loopback only), the Origin, the session and the CSRF
+   token, and answers 401 with no session where it answers 403 for a session used wrongly; see
+   [apps/cli/artifacts/setup-web.txt](../apps/cli/artifacts/setup-web.txt).
 
 ## Design decisions
 
@@ -107,10 +109,11 @@ empty environment) and read files.
    shows its use cases, screenshots and terminal recordings, the builder diff follows toggles and a setting, survives a
    reload, and the strings it prints preview the same three changes in a real `mao config import` and
    `mao profiles import`.
-7. `setup-web.system.test.ts`: `mao setup --web` refuses a wrong token and a foreign Origin, previews without writing,
-   applies once, refuses a drifted plan with 409 and writes nothing, saves and uses a profile; then Chromium walks Check
-   → Preset → Review → Apply → Done on both viewports and the installation config holds the choice.
-8. `apps/cli/test/setup-web.test.ts`: the request guard (Host, Origin, POST without Origin, token).
+7. `setup-web.system.test.ts`: `mao setup --web` answers 401 to a call with no session and 403 to a session with another
+   Origin or another CSRF token, previews without writing, applies once, refuses a drifted plan with 409 and writes
+   nothing, saves and uses a profile; then Chromium walks Check → Preset → Review → Apply → Done on both viewports and
+   the installation config holds the choice.
+8. `apps/cli/test/setup-web.test.ts`: the request guard (Host, Origin, POST without Origin, session and CSRF token).
 9. `guide/hello-plugin/test/hello.test.ts`, `hello-plugin.system.test.ts`, `hello-panel.test.ts`: the executable guide.
 10. `command-mentions.test.ts`, and the `docs:check` gate it feeds: every `mao …` an Overview, Start, Guides or catalog
     page tells someone to run names a command the registry publishes (`/start/quick-start (line 65) mentions mao thread

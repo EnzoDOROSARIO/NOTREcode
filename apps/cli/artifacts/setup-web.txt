@@ -1,11 +1,18 @@
 $ mao setup --web   (one session: the server, then the requests the setup page sends)
-setup: http://127.0.0.1:<port>/builder/?token=<token>
-open it in a browser; Ctrl+C stops the server
+setup: http://127.0.0.1:<port>/#<bootstrap>
+open the URL above in a browser; Ctrl+C stops the server
 
-$ curl http://127.0.0.1:<port>/api/setup/state            # no token
-{"error":"missing or wrong setup token","hint":"Open the exact URL mao setup --web printed; restart it for a new token."}
+$ curl http://127.0.0.1:<port>/api/setup/state            # no session yet
+{"error":"no setup session","hint":"Open the URL mao setup --web printed; the page exchanges its fragment for a session."}
 
-$ curl -H "x-maocode-setup-token: <token>" -H "Origin: http://evil.example" -d <review> …/api/setup/review
+$ curl -d {"bootstrap":"<bootstrap>"} …/api/setup/session   # once: 200 plus Set-Cookie
+{"csrf":"<csrf>","expiresAt":<ms>}
+set-cookie: maocode_setup_session=<session>; HttpOnly; SameSite=Strict; Path=/; Max-Age=1800
+
+$ curl -H "Cookie: maocode_setup_session=<session>" …/api/setup/state   # the cookie without the CSRF token
+{"error":"missing or wrong CSRF token","hint":"The setup page repeats the token the exchange answered; reload it and try again."}
+
+$ curl -H "Cookie: …" -H "x-maocode-csrf: <csrf>" -H "Origin: http://evil.example" -d <review> …/api/setup/review
 {"error":"refused Origin http://evil.example","hint":"Only the setup page this command serves may call it."}
 
 $ curl … -d {"target":"installation","document":<backlog on>} …/api/setup/review   # Review
