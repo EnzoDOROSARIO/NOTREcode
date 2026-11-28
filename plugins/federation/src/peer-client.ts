@@ -112,7 +112,7 @@ const signEnvelope = (deps: FederationDeps, options: SignOptions): Effect.Effect
 
 /** A signed request as it goes out: the envelope, its signature, and the versions the sender speaks. */
 interface SignedBody {
-  readonly payload: unknown
+  readonly payload: Json
   readonly signature: string
   readonly protocol: ProtocolRange
 }
@@ -132,10 +132,10 @@ const post = (deps: FederationDeps, url: string, body: RequestBody, budgetMs: nu
     Effect.withSpan('federation peer request', { attributes: { url, timeoutMs: budgetMs } }),
   )
 
-/** A host's typed refusal, as the local caller sees it: a denial names the host, a domain error keeps its JSON. */
 /** An answer body or a typed wire error a stream line carried: both are what a peer said when a call failed. */
 type WireAnswer = Json | WireError
 
+/** A host's typed refusal, as the local caller sees it: a denial names the host, a domain error keeps its JSON. */
 const failWire = (operation: string, host: string, json: WireAnswer): Effect.Effect<never, PeerCallFailed | OperationDenied | HostUnreachable> => {
   const wire = decodeWireError(json)
   if (Option.isNone(wire)) {
