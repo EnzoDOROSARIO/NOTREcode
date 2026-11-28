@@ -136,11 +136,13 @@ export const PluginCliCommand = Schema.Struct({
   /** `false`: a command that streams or owns a process, so it is not offered as a REPL slash command. Default `true`. */
   repl: Schema.optionalKey(Schema.Boolean),
   /**
-   * `localOnly`: this command stays in this process, for this reason, and its help lists none of `--remote`,
-   * `--remote-url`, `--server` (a command that opens the user's editor on this machine's file, say). Omitted, it reaches
-   * the installation's running `mao serve` like every generated command.
+   * How this command reaches another installation, or why it cannot. `localOnly`: it stays in this process, and its help
+   * lists none of `--remote`, `--remote-url`, `--server` (a command that opens the user's editor on this machine's file,
+   * say). `url`: it runs here but its work runs on a server it names itself with `--url` (`mao fleet enroll`), so it takes
+   * no `--remote` either, and the reason says why the work cannot stay here. Omitted, it reaches the installation's
+   * running `mao serve` like every generated command.
    */
-  remote: Schema.optionalKey(Schema.Struct({ localOnly: Schema.NonEmptyString })),
+  remote: Schema.optionalKey(Schema.Union([Schema.Struct({ localOnly: Schema.NonEmptyString }), Schema.Struct({ url: Schema.NonEmptyString })])),
   /**
    * One of the everyday commands `mao --help` lists: the plugin that declares the command says so here, so a plugin's
    * entry points come from its manifest and never from a list inside the CLI.

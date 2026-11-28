@@ -5,6 +5,7 @@ import type { Caller } from './caller.ts'
 import type { Confirm } from './confirm.ts'
 import { failure } from './errors.ts'
 import type { Output } from './output.ts'
+import type { Server } from './server.ts'
 
 export { Caller, type CallerShape } from './caller.ts'
 export { Confirm, type ConfirmOptions } from './confirm.ts'
@@ -13,6 +14,7 @@ export { isoTime } from './format.ts'
 export { readInput } from './input.ts'
 export { Output, type OutputShape, render, renderElement } from './output.ts'
 export { projectPath } from './project.ts'
+export { Server, type ServerShape, type ServerTarget } from './server.ts'
 export { CliSettings, type CliSettingsShape } from './settings.ts'
 export { readTerminalLine } from './terminal.ts'
 export { CliVersion } from './version.ts'
@@ -28,7 +30,7 @@ type PlatformServices = FileSystem.FileSystem | Path.Path | ChildProcessSpawner.
  * `Scope.Scope` is the command's own lifetime: `prepare` can acquire a directory for a session and have it released when
  * the command returns. Everything else a command reads about the installation comes from an operation (`config.resolve`).
  */
-export type CommandServices = Caller | Confirm | Output | PlatformServices | Scope.Scope
+export type CommandServices = Caller | Confirm | Output | Server | PlatformServices | Scope.Scope
 
 /**
  * What a command may use before the profile boots: the platform, the output and its own scope. No caller, no kernel — the
@@ -71,6 +73,12 @@ export interface CliPreparation<P> {
   readonly plugins?: ReadonlyArray<CliPlugin>
   /** How the profile loads plugin files; omitted keeps the CLI's own one-shot rule. */
   readonly pluginLoad?: 'watch' | 'once' | 'off'
+  /**
+   * `'none'`: this command boots no profile at all — a worker daemon that dials out and owns its own process needs no
+   * kernel, storage or server of its own. `run` then works with the CLI's own services, and reaching the kernel through
+   * `Caller` fails: a command that declares this never calls an operation.
+   */
+  readonly boot?: 'none'
   /** Variables the boot reads ahead of the environment (`MAOCODE_HOME` for a throwaway installation). */
   readonly environment?: Readonly<Record<string, string>>
   /** Handed back to `run`: the session the plugins guard, the queue they fill. */

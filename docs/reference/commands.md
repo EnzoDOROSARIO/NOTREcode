@@ -1222,7 +1222,7 @@
 
 | Command | What | Calls | `--json` |
 | ------- | ---- | ----- | -------- |
-| `mao worker join` | Enroll with the coordinator and serve its snapshots, shards and commands; no inbound port. | fleet worker daemon (no kernel, no storage) | not applicable (daemon; lines on stderr) |
+| `mao worker join` | Enroll with the coordinator and serve its snapshots, shards and commands; no inbound port. |  | not applicable (daemon; lines on stderr) |
 
 ## workspaces
 

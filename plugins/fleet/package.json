@@ -7,15 +7,99 @@
   "exports": {
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
-    "./worker-main": "./src/worker-main.ts"
+    "./worker-main": "./src/worker-main.ts",
+    "./cli/fleet": "./src/cli/fleet.ts",
+    "./cli/tests": "./src/cli/tests.ts",
+    "./cli/worker": "./src/cli/worker.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
+    "@maocode/cli-plugin": "workspace:*",
     "@maocode/host": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/runs": "workspace:*",
     "@maocode/tools-core": "workspace:*",
     "effect": "catalog:"
+  },
+  "maocode": {
+    "id": "fleet",
+    "cli": [
+      {
+        "path": [
+          "fleet",
+          "enroll"
+        ],
+        "summary": "Issue a short-lived token and print the `mao worker join` command for the other machine.",
+        "module": "./cli/fleet",
+        "export": "fleetEnrollCommand",
+        "operations": [
+          "fleet.enroll"
+        ],
+        "capabilities": [],
+        "json": "Enrollment",
+        "replaces": [
+          "fleet.enroll"
+        ],
+        "remote": {
+          "url": "the token it prints is the running coordinator's, which `mao serve` hosts: a one-shot command has no coordinator, so the call belongs on the server this installation runs"
+        }
+      },
+      {
+        "path": [
+          "fleet",
+          "workers"
+        ],
+        "summary": "Workers connected to the coordinator, with capabilities and cached blobs.",
+        "module": "./cli/fleet",
+        "export": "fleetWorkersCommand",
+        "operations": [
+          "fleet.workers"
+        ],
+        "capabilities": [],
+        "json": "Worker[]",
+        "replaces": [
+          "fleet.workers"
+        ],
+        "remote": {
+          "url": "the connected workers are leases the running coordinator holds, so only the server that hosts it can list them"
+        }
+      },
+      {
+        "path": [
+          "worker",
+          "join"
+        ],
+        "summary": "Enroll with the coordinator and serve its snapshots, shards and commands; no inbound port.",
+        "module": "./cli/worker",
+        "export": "workerJoinCommand",
+        "operations": [],
+        "capabilities": [],
+        "json": "not applicable (daemon; lines on stderr)",
+        "repl": false,
+        "remote": {
+          "localOnly": "the worker dials out from this machine and serves its work over that one socket: it needs no kernel, storage or server of its own, so there is no installation here to point at another one"
+        }
+      },
+      {
+        "path": [
+          "tests",
+          "run"
+        ],
+        "summary": "Plan, snapshot and run each test file as its own process; prints the placement and results as JSON.",
+        "module": "./cli/tests",
+        "export": "testsRunCommand",
+        "operations": [
+          "tests.plan",
+          "tests.run"
+        ],
+        "capabilities": [],
+        "json": "{plan, results}",
+        "repl": false,
+        "remote": {
+          "url": "placement compares this workspace's snapshot against the workers the coordinator leased, and a lost shard comes back to the server that planned it"
+        }
+      }
+    ]
   }
 }

@@ -707,20 +707,6 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     remote: { localOnly: 'an editor spawns mao acp on its own machine and talks to it over stdio' },
   },
   {
-    path: 'fleet enroll',
-    summary: 'Issue a short-lived token and print the `mao worker join` command for the other machine.',
-    target: ops('fleet.enroll'),
-    json: 'Enrollment',
-    remote: { via: 'url' },
-  },
-  {
-    path: 'fleet workers',
-    summary: 'Workers connected to the coordinator, with capabilities and cached blobs.',
-    target: ops('fleet.workers'),
-    json: 'Worker[]',
-    remote: { via: 'url' },
-  },
-  {
     path: 'compute providers',
     summary: 'Compute providers the enabled adapters offer: configured or not (with the fix), cost per hour, spec fields honoured.',
     target: ops('compute.providers'),
@@ -753,21 +739,6 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     summary: 'Drain, destroy and record the cost of a machine (--confirm).',
     target: ops('compute.release'),
     json: 'Machine',
-    remote: { via: 'url' },
-  },
-  {
-    path: 'worker join',
-    summary: 'Enroll with the coordinator and serve its snapshots, shards and commands; no inbound port.',
-    target: local('fleet worker daemon (no kernel, no storage)'),
-    json: 'not applicable (daemon; lines on stderr)',
-    repl: false,
-  },
-  {
-    path: 'tests run',
-    summary: 'Plan, snapshot and run each test file as its own process; prints the placement and results as JSON.',
-    target: ops('tests.plan', 'tests.run'),
-    json: '{plan, results}',
-    repl: false,
     remote: { via: 'url' },
   },
   {

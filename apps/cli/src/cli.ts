@@ -640,6 +640,11 @@ const plugins = (generated: Generated) =>
   )
 
 const packsModule = () => import('./commands/packs.ts')
+const commaList = (value: string) =>
+  value
+    .split(',')
+    .map(item => item.trim())
+    .filter(item => item.length > 0)
 const optionalList = (value: Option.Option<string>) => Option.match(value, { onNone: () => [], onSome: commaList })
 const packArgument = Argument.String('pack').pipe(
   Argument.withDescription(
@@ -1191,31 +1196,6 @@ const serverUrlFlag = Flag.optional(Flag.String('url')).pipe(
   Flag.withDescription('`mao serve` address when it is not server.host:server.port (for example after `mao serve --port 0`).'),
 )
 
-const fleet = (generated: Generated) =>
-  Command.make('fleet').pipe(
-    described('fleet'),
-    generatedCommands.withGenerated(generated, 'fleet', [
-      Command.make('enroll', { url: serverUrlFlag }, config =>
-        run(
-          () => import('./commands/fleet.ts'),
-          module => module.fleet.enroll({ url: Option.getOrUndefined(config.url) }),
-        ),
-      ).pipe(described('fleet enroll')),
-      Command.make('workers', { url: serverUrlFlag }, config =>
-        run(
-          () => import('./commands/fleet.ts'),
-          module => module.fleet.workers({ url: Option.getOrUndefined(config.url) }),
-        ),
-      ).pipe(described('fleet workers')),
-    ]),
-  )
-
-const commaList = (value: string) =>
-  value
-    .split(',')
-    .map(item => item.trim())
-    .filter(item => item.length > 0)
-
 /** Mirrors the compute contract literals; the operation schemas stay the source of truth (importing them costs startup). */
 const machineStates = ['requested', 'booting', 'enrolling', 'ready', 'draining', 'released', 'failed'] as const
 const computeModule = () => import('./commands/compute.ts')
@@ -1282,73 +1262,6 @@ const compute = (generated: Generated) =>
         config =>
           run(computeModule, module => module.compute.release({ url: Option.getOrUndefined(config.url), machineId: config.id, confirm: config.confirm })),
       ).pipe(described('compute release')),
-    ]),
-  )
-
-const worker = (generated: Generated) =>
-  Command.make('worker').pipe(
-    described('worker'),
-    generatedCommands.withGenerated(generated, 'worker', [
-      Command.make(
-        'join',
-        {
-          url: Argument.String('url').pipe(Argument.withDescription('Coordinator WebSocket URL from `mao fleet enroll`.')),
-          token: Flag.String('token').pipe(
-            Flag.withDescription('Enrollment token from `mao fleet enroll`; falls back to MAOCODE_ENROLLMENT_TOKEN.'),
-            Flag.withFallbackConfig(Config.String('MAOCODE_ENROLLMENT_TOKEN')),
-          ),
-          id: Flag.optional(Flag.String('id')).pipe(Flag.withDescription('Worker id, unique per coordinator (default: a random one).')),
-          slots: Flag.Int('slots').pipe(Flag.withDefault(1), Flag.withDescription('Concurrent test processes this worker runs (default 1).')),
-          home: Flag.optional(Flag.String('home')).pipe(Flag.withDescription('Blob cache and materialized snapshots (default: under TMPDIR).')),
-          tools: Flag.optional(Flag.String('tools')).pipe(Flag.withDescription('Comma-separated advertised tools (default: node).')),
-          labels: Flag.optional(Flag.String('labels')).pipe(
-            Flag.withDescription('Comma-separated advertised labels (`gpu,region=eu`); `fleet.run --labels` matches them.'),
-          ),
-        },
-        config =>
-          run(
-            () => import('./commands/worker.ts'),
-            module =>
-              module.join({
-                url: config.url,
-                token: config.token,
-                id: Option.getOrUndefined(config.id),
-                slots: config.slots,
-                home: Option.getOrUndefined(config.home),
-                tools: Option.getOrUndefined(Option.map(config.tools, commaList)),
-                labels: Option.getOrUndefined(Option.map(config.labels, commaList)),
-              }),
-          ),
-      ).pipe(described('worker join')),
-    ]),
-  )
-
-const tests = (generated: Generated) =>
-  Command.make('tests').pipe(
-    described('tests'),
-    generatedCommands.withGenerated(generated, 'tests', [
-      Command.make(
-        'run',
-        {
-          files: Argument.variadic(Argument.String('files')).pipe(Argument.withDescription('Test files, relative to --workspace (or the server project).')),
-          workspace: Flag.optional(Flag.String('workspace')).pipe(Flag.withDescription('Snapshot root passed to tests.plan/tests.run.')),
-          remote: Flag.Boolean('remote').pipe(Flag.withDefault(false), Flag.withDescription('Require worker placement instead of letting tests.plan decide.')),
-          slots: Flag.Int('slots').pipe(Flag.withDefault(1), Flag.withDescription('Concurrent test processes when work falls back to the server.')),
-          url: serverUrlFlag,
-        },
-        config =>
-          run(
-            () => import('./commands/tests.ts'),
-            module =>
-              module.run({
-                files: config.files,
-                workspace: Option.getOrUndefined(config.workspace),
-                remote: config.remote,
-                slots: config.slots,
-                url: Option.getOrUndefined(config.url),
-              }),
-          ),
-      ).pipe(described('tests run')),
     ]),
   )
 
@@ -1889,10 +1802,7 @@ const builders = [
   ['acp', (generated: Generated) => generatedCommands.attach(generated, acp)],
   ['page', (generated: Generated) => page(generated)],
   ['tool', (generated: Generated) => generatedCommands.attach(generated, tool)],
-  ['fleet', (generated: Generated) => fleet(generated)],
   ['compute', (generated: Generated) => compute(generated)],
-  ['worker', (generated: Generated) => worker(generated)],
-  ['tests', (generated: Generated) => tests(generated)],
   ['federation', (generated: Generated) => federation(generated)],
   ['share', (generated: Generated) => generatedCommands.attach(generated, share)],
   ['accept', (generated: Generated) => generatedCommands.attach(generated, accept)],

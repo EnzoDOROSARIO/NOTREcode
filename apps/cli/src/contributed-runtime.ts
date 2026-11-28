@@ -1,11 +1,13 @@
-import { Caller, type CliCommand, type CliInput, type CliPlugin, Confirm } from '@maocode/cli-plugin'
+import { Caller, type CallerShape, type CliCommand, type CliInput, type CliPlugin, Confirm, failure, Server, type ServerShape } from '@maocode/cli-plugin'
 import type { Plugin } from '@maocode/kernel'
-import type { RuntimeServices } from '@maocode/runtime'
-import { ConfigProvider, Effect, Scope } from 'effect'
+import { Runtime, type RuntimeServices, Secrets } from '@maocode/runtime'
+import { ConfigProvider, Effect, Scope, Stream } from 'effect'
+import { ChildProcessSpawner } from 'effect/process'
 import { type Capability, capabilities } from './capabilities.ts'
 import { callerOf, withCaller } from './caller.ts'
 import { confirm } from './confirm.ts'
 import { cliErrors } from './errors.ts'
+import { invokeServer, serverTarget } from './remote.ts'
 import type { RemoteTarget } from './remote-flags.ts'
 import { type CliRequirements, withCoreRuntime } from './runtime.ts'
 
@@ -28,6 +30,47 @@ interface BootOptions {
   pluginLoad?: 'watch' | 'once' | 'off'
 }
 
+/**
+ * The installation's running `mao serve`, for a command that declared `remote.url`: the address its own `--url` named, or
+ * the one `server.host:server.port` gives, with that server's token resolved here and never sent anywhere else. It is the
+ * same resolution and the same wire errors a hand-written command had when it called `invokeServer` itself.
+ */
+const serverService = Effect.gen(function* () {
+  const runtime = yield* Runtime
+  const secrets = yield* Secrets
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  return {
+    invoke: (operation, input, target = {}) =>
+      serverTarget(target).pipe(
+        Effect.provideService(Runtime, runtime),
+        Effect.provideService(Secrets, secrets),
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Effect.flatMap(server => invokeServer(server, operation, input)),
+      ),
+  } satisfies ServerShape
+})
+
+/** What a `boot: 'none'` command gets instead of a kernel and a server: it declared it needs neither, so reaching one is its bug. */
+const noProfile = () =>
+  failure(
+    'this command boots no profile',
+    'Report it: the command declared `boot: none` in its `prepare` and then reached for the kernel or a server. Drop the declaration, or stop calling.',
+    'operation_failed',
+  )
+
+/** A `Caller` no booted command reads: reaching it means a command that declared `boot: 'none'` asked for a kernel anyway. */
+const bootlessCaller: CallerShape = {
+  remote: false,
+  invoke: () => Effect.fail(noProfile()),
+  invokeTyped: () => Effect.fail(noProfile()),
+  invokeEncoded: () => Effect.fail(noProfile()),
+  stream: () => Stream.fail(noProfile()),
+  streamEncoded: () => Stream.fail(noProfile()),
+}
+
+/** The `Server` a bootless command gets: the same answer, because it resolved no address and holds no token. */
+const bootlessServer: ServerShape = { invoke: () => Effect.fail(noProfile()) }
+
 export const runContribution = (options: {
   readonly command: CliCommand
   readonly input: CliInput
@@ -48,26 +91,35 @@ export const runContribution = (options: {
         options.command.prepare === undefined
           ? undefined
           : yield* options.command.prepare(options.input).pipe(Effect.mapError(cliErrors.renderError), Effect.provideService(Scope.Scope, scope))
-      const run = (caller: typeof Caller.Service) =>
+      const run = (services: { readonly caller: typeof Caller.Service; readonly server: ServerShape }) =>
         options.command.run({ ...options.input, prepared: prepared?.value }).pipe(
           Effect.mapError(cliErrors.renderError),
           Effect.provideService(Scope.Scope, scope),
-          Effect.provideService(Caller, caller),
+          Effect.provideService(Caller, services.caller),
+          Effect.provideService(Server, services.server),
           Effect.provideService(Confirm, question => confirm(question).pipe(Effect.provideContext(context), Effect.mapError(cliErrors.renderError))),
         )
+      /** A booted command's services: this process's or the server's caller, and the installation's running `mao serve`. */
+      const booted = (caller: typeof Caller.Service) =>
+        Effect.gen(function* () {
+          const server = yield* serverService
+          return yield* run({ caller, server })
+        })
       const wanted = options.entry.capabilities
       const boot: BootOptions = {}
       if (prepared?.plugins !== undefined) boot.plugins = bootedPlugins(prepared.plugins)
       if (prepared?.pluginLoad !== undefined) boot.pluginLoad = prepared.pluginLoad
       const start = Effect.gen(function* () {
-        if (options.target._tag === 'Local' && wanted?.length === 0) return yield* withCoreRuntime(({ kernel }) => run(callerOf(kernel)), boot)
+        // A command that owns its own process (a worker daemon) boots nothing: no kernel, no storage, no recovery.
+        if (prepared?.boot === 'none') return yield* run({ caller: bootlessCaller, server: bootlessServer })
+        if (options.target._tag === 'Local' && wanted?.length === 0) return yield* withCoreRuntime(({ kernel }) => booted(callerOf(kernel)), boot)
         if (wanted !== undefined && !wanted.every(isCapability))
           return yield* cliErrors.failure(
             `${options.entry.plugin} declares an unknown CLI capability`,
             'Update the plugin or run `mao plugins info` to inspect its requirements.',
           )
         if (wanted !== undefined) boot.capabilities = wanted
-        return yield* withCaller(options.target, boot, run)
+        return yield* withCaller(options.target, boot, booted)
       })
       // A throwaway installation (`mao get-help --join --temporary-home`) is read by the boot itself, so the override wraps it.
       return yield* prepared?.environment === undefined

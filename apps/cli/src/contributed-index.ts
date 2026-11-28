@@ -11,6 +11,15 @@ const completeOf = (entry: { readonly complete?: ArgumentCompletion | undefined 
 /** A streaming row (`threads tail`) is not a REPL slash command; every other row leaves the field out. */
 const replOf = (entry: { readonly repl?: boolean | undefined }): Pick<CommandEntry, 'repl'> => (entry.repl === false ? { repl: false } : {})
 
+/**
+ * A manifest row reaches a server the same way a hand-written one does: `localOnly` stays in this process, `url` names
+ * its server with its own flag (`mao fleet enroll --url`), and every other row takes `--remote` like a generated command.
+ */
+const remoteOf = (remote: { readonly localOnly: string } | { readonly url: string } | undefined): NonNullable<CommandEntry['remote']> => {
+  if (remote === undefined) return { via: 'remote' }
+  return 'localOnly' in remote ? { localOnly: remote.localOnly } : { via: 'url' }
+}
+
 export const contributedEntries: ReadonlyArray<CommandEntry> = contributedIndex.map(entry => {
   const replaces = entry.replaces
   const declared: CommandEntry = {
@@ -19,7 +28,7 @@ export const contributedEntries: ReadonlyArray<CommandEntry> = contributedIndex.
     target: { kind: 'operations', operations: entry.operations },
     json: entry.json,
     plugin: entry.plugin,
-    remote: entry.remote ?? { via: 'remote' },
+    remote: remoteOf(entry.remote),
     ...featuredOf(entry),
     ...completeOf(entry),
     ...replOf(entry),

@@ -20,7 +20,6 @@ const coreCommands = {
   'drafts.ts': 'moves to plugins/drafts (plugin-first-cli streams batch)',
   'drop.ts': 'moves to plugins/drop (plugin-first-cli artifacts batch)',
   'federation.ts': 'moves to plugins/federation (plugin-first-cli federation batch)',
-  'fleet.ts': 'moves to plugins/fleet (plugin-first-cli fleet/compute batch)',
   'guide.ts': 'keep: the guide is help text (`mao guide`)',
   'headless.ts': 'keep: `-p/--print` one-shot turn entry',
   'identity.ts': 'moves to plugins/federation (plugin-first-cli federation batch)',
@@ -45,13 +44,11 @@ const coreCommands = {
   'setup-web.ts': 'keep: web setup runs before plugin loading',
   'setup.ts': 'keep: guided onboarding runs before any plugin',
   'status.ts': 'keep: runtime.info is the runtime core, not a plugin',
-  'tests.ts': 'moves to plugins/fleet (plugin-first-cli fleet/compute batch)',
   'tools.ts': 'keep: the generic any-operation call (`mao tool`)',
   'trust.ts': 'keep: trust gates plugin loading itself',
   'tui.ts': 'keep: the TUI entry',
   'upgrade.ts': 'keep: upgrade must run without a kernel',
   'wake.ts': 'moves to plugins/triggers (plugin-first-cli streams batch)',
-  'worker.ts': 'moves to plugins/compute (plugin-first-cli fleet/compute batch)',
   'workspaces.ts': 'moves to plugins/workspace-jj (plugin-first-cli workspaces batch)',
 } satisfies Record<string, string>
 
