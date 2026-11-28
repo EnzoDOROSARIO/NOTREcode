@@ -1,7 +1,7 @@
 # 32 — Plans as steps with win conditions
 
 Status: `DECIDED` 2026-11-28 for the five rows in §1 (the user answered the open decisions of
-[`.tmp/plans/goals-as-steps.md`](../../maocode-threads/thread-410c9f/.tmp/plans/goals-as-steps.md)). The feature itself is
+`.tmp/plans/goals-as-steps.md` (an unversioned working note)). The feature itself is
 `◐` in [VISION.md](../VISION.md) §8.7: the data and the operations are built, the engine that runs a step's rounds is
 chunk B.
 
