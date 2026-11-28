@@ -391,6 +391,30 @@ describe('mao -p with an external agent', () => {
     // Two CLI boots plus a real child process (the fake Codex CLI): the same budget as the external turn above.
     30_000,
   )
+
+  /**
+   * The fresh-install line belongs to the native loop: it says the offline demo stands in for the model this
+   * installation lacks. A turn an external runtime answers brings its own account, so `-p` warned about a missing model
+   * on every turn of a machine whose default agent is Codex, while the native loop still has to warn.
+   */
+  live(
+    'names no missing model when the default agent is a runtime, and still warns when the native loop has none',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* codexDefaultRuntime(dirs)
+        const runtime = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['-p', 'reply with the word ok', '--yes'] })
+        assert.isTrue(runtime.success, runtime.output)
+        assert.include(runtime.stdout, 'prompt:reply with the word ok')
+        assert.notInclude(runtime.stderr, 'No model yet')
+        const native = yield* scratch
+        const fresh = yield* runCliIn({ home: native.home, project: native.project, args: ['-p', 'hi'] })
+        assert.isTrue(fresh.success, fresh.output)
+        assert.include(fresh.stderr, 'No model yet')
+      }),
+    // Two CLI boots, each with a real child process (the fake Codex CLI), like the two tests above.
+    30_000,
+  )
 })
 
 describe('mao -p on a fresh install', () => {

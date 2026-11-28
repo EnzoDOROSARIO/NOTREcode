@@ -1,7 +1,17 @@
-import { agentEvents, agentInterrupt, agentRun, isAgentProgress, turnRunKind, type AgentEvent } from '@maocode/agent-loop/contracts'
+import { agentEvents, agentInterrupt, agentRun, agentsList, isAgentProgress, turnRunKind, type AgentEvent } from '@maocode/agent-loop/contracts'
 import { modelsRecommend } from '@maocode/models/contracts'
 import { type OperationDef, type StreamKind, type UnaryKind } from '@maocode/kernel'
-import { type PendingApproval, type RunEvent, type RunState, type RunSummary, runsApprove, runsGet, runsReject, runsWatch } from '@maocode/runs/contracts'
+import {
+  type PendingApproval,
+  type RunEvent,
+  type RunState,
+  type RunSummary,
+  runsApprove,
+  runsGet,
+  runsKinds,
+  runsReject,
+  runsWatch,
+} from '@maocode/runs/contracts'
 import { type AttachmentInput, type MessagePart, messagesSend } from '@maocode/threads/contracts'
 import { Deferred, Effect, Fiber, Option, Queue, Ref, Schema, Semaphore, Stream } from 'effect'
 import { cliErrors, type CliFailure } from './errors.ts'
@@ -165,19 +175,45 @@ export interface TurnModel {
   readonly offline: boolean
 }
 
+/** The run kinds an external agent runtime registers: `agent.external.<agent id>`, one per agent it answers for. */
+const externalTurnPrefix = 'agent.external.'
+
+/**
+ * The agent ids a runtime answers for, read off the run kinds it registered. A turn they take runs in the CLI they
+ * spawn, with its own account, so it needs no model of this installation's. An installation that cannot list its kinds
+ * names none, which leaves the native loop's answer below in charge.
+ */
+const runtimeAgents = (calls: ReplCalls): Effect.Effect<ReadonlyArray<string>> =>
+  calls.invoke(runsKinds, {}).pipe(
+    Effect.map(kinds => kinds.flatMap(info => (info.kind.startsWith(externalTurnPrefix) ? [info.kind.slice(externalTurnPrefix.length)] : []))),
+    Effect.orElseSucceed(() => []),
+  )
+
+/** The agent an unnamed turn runs: `agents.list` marks exactly one, whichever plugin serves it. */
+const defaultAgent = (calls: ReplCalls): Effect.Effect<string | undefined> =>
+  calls.invoke(agentsList, {}).pipe(
+    Effect.map(agents => agents.find(agent => agent.isDefault)?.id),
+    Effect.orElseSucceed(() => undefined),
+  )
+
 /**
  * The model a turn uses when the caller named none. `models.recommend` says whether anything answers; when nothing does
  * (a fresh install), the offline demo does, so a first message never dead-ends on AgentModelMissing. A boot without the
  * models plugin (or a failing query) leaves the model unnamed: the agent's own error, which names `mao setup`, stays
- * visible instead of a demo pretending to be the answer.
+ * visible instead of a demo pretending to be the answer. A turn an external runtime answers is neither: that CLI brings
+ * its own account, so naming the demo would override it and its hint would name a model the turn does not need.
  */
-export const firstTurnModel = (calls: ReplCalls, requested: string | undefined): Effect.Effect<TurnModel> =>
+export const firstTurnModel = (calls: ReplCalls, requested: string | undefined, agent: string | undefined): Effect.Effect<TurnModel> =>
   requested !== undefined
     ? Effect.succeed({ model: requested, offline: false })
-    : calls.invoke(modelsRecommend, {}).pipe(
-        Effect.map(recommendation => (recommendation.usable ? { model: undefined, offline: false } : { model: freshInstall.model, offline: true })),
-        Effect.orElseSucceed(() => ({ model: undefined, offline: false })),
-      )
+    : Effect.gen(function* () {
+        const running = agent ?? (yield* defaultAgent(calls))
+        if (running !== undefined && (yield* runtimeAgents(calls)).includes(running)) return { model: undefined, offline: false }
+        return yield* calls.invoke(modelsRecommend, {}).pipe(
+          Effect.map(recommendation => (recommendation.usable ? { model: undefined, offline: false } : { model: freshInstall.model, offline: true })),
+          Effect.orElseSucceed(() => ({ model: undefined, offline: false })),
+        )
+      })
 
 /**
  * Answers parked approvals until the run is terminal or someone chose to leave it parked. `runs.approve`/`runs.reject`

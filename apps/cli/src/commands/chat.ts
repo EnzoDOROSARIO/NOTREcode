@@ -76,7 +76,7 @@ const chatTurn = (options: ChatOptions, calls: ReplCalls, project: string, threa
 
     if (expanded.attached.length > 0) yield* out.status(`[attached ${expanded.attached.join(', ')}]`)
     // Nothing configured yet: the offline demo answers, and one line says how to connect a real model.
-    const turnModel = yield* firstTurnModel(calls, options.model)
+    const turnModel = yield* firstTurnModel(calls, options.model, options.agent)
     if (turnModel.offline) yield* out.status(freshInstall.hint)
     const transcript = turns.transcript()
     const outcome = yield* turns.run({

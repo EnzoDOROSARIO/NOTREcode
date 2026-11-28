@@ -229,7 +229,7 @@ export const runHeadless = (options: HeadlessOptions) => {
           const agents = yield* kernel.invoke(agentsList, {}).pipe(Effect.mapError(cliErrors.renderError))
           const agent = agents.find(candidate => (options.agent === undefined ? candidate.isDefault : candidate.id === options.agent))
           // Nothing configured yet: the offline demo answers, and one line says how to connect a real model.
-          const turnModel = yield* firstTurnModel(kernel, options.model)
+          const turnModel = yield* firstTurnModel(kernel, options.model, agent?.id)
           if (turnModel.offline) yield* out.status(freshInstall.hint)
           const model = turnModel.model ?? agent?.model ?? null
 

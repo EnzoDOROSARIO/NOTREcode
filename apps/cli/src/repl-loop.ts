@@ -179,7 +179,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
       const opened = (thread: { readonly id: string; readonly project: string | null }, runId: string | null = null) =>
         options.onThread?.({ threadId: thread.id, project: thread.project ?? options.project, runId }) ?? Effect.void
       // Nothing configured yet: every turn runs on the offline demo, and the banner says how to connect a real model.
-      const turnModel = yield* firstTurnModel(calls, options.options.model)
+      const turnModel = yield* firstTurnModel(calls, options.options.model, options.options.agent)
       /** The last messages of a thread: what a resume prints before the prompt, and `/switch` prints too. */
       const showHistory = (thread: { readonly id: string; readonly title: string }) =>
         Effect.gen(function* () {
