@@ -85,6 +85,42 @@ describe('test-leak scan', () => {
     )
   })
 
+  it('reports a pid whose home this run created even while the directory still exists', () => {
+    const home = '/var/folders/x/T/maocode-cli-JehgtG/home'
+    const lookup = { output: snapshot, roots, prefixes: ['maocode-cli-'], gone: () => false, createdByRun: new Set([home]) }
+    assert.deepStrictEqual(
+      TestLeaks.leakedOf(lookup).map(named => named.pid),
+      [501],
+    )
+    // Without the run's own record of the home, a live directory is a live test: not a leak.
+    assert.deepStrictEqual(TestLeaks.leakedOf({ output: snapshot, roots, prefixes: ['maocode-cli-'], gone: () => false }), [])
+  })
+
+  it('keeps only the temporary directories whose name carries a harness prefix', () => {
+    const homes = TestLeaks.temporaryHomes({
+      entries: [
+        { root: '/tmp', name: 'maocode-cli-JehgtG' },
+        { root: '/tmp', name: 'maocode-verify-abc' },
+        { root: '/tmp', name: 'someone-else' },
+        { root: '/tmp', name: 'xmaocode-cli-JehgtG' },
+      ],
+      prefixes: ['maocode-cli-', 'maocode-verify-'],
+    })
+    assert.deepStrictEqual(
+      homes.map(home => home.path),
+      ['/tmp/maocode-cli-JehgtG', '/tmp/maocode-verify-abc'],
+    )
+  })
+
+  it('names every leftover directory, why it matters and a recovery that removes exactly those paths', () => {
+    const report = TestLeaks.homeReport([{ path: '/tmp/maocode-cli-a' }, { path: '/tmp/maocode-cli-b' }])
+    assert.include(report, '/tmp/maocode-cli-a')
+    assert.include(report, '/tmp/maocode-cli-b')
+    assert.include(report, 'rm -rf <path>')
+    assert.include(report, 'never a prefix or a wildcard')
+    assert.include(report, 'only reports')
+  })
+
   it('names every pid, the reason and a recovery that stops exactly those pids', () => {
     const report = TestLeaks.leakReport([{ pid: 501, command: 'node daemon.ts --home /tmp/maocode-cli-x/home', home: '/tmp/maocode-cli-x/home' }])
     assert.include(report, '501')

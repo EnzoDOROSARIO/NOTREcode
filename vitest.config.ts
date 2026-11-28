@@ -13,8 +13,9 @@ const system = ['poc/interop/test/*.test.ts']
 const processHookTimeout = 30_000
 
 /**
- * Every unit and system run ends by checking what it left running (tooling/test-leaks/global.ts): a child still naming a
- * test temporary home this run deleted fails the run, naming its pid and the recovery. It reports, never kills.
+ * Every unit and system run ends by checking what it left behind (tooling/test-leaks/global.ts): a child naming a test
+ * temporary home this run created, and a temporary home this run created and never removed, both fail the run with their
+ * pid or path and the recovery. It reports, never kills or deletes.
  */
 const leakTeardown = './tooling/test-leaks/global.ts'
 

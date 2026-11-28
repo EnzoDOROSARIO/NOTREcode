@@ -1,23 +1,28 @@
 # test-leaks
 
-The vitest global teardown that fails a unit or system run which leaves a test process behind. One night of test runs
-left 39 orphaned `plugins/processes/src/supervisor/daemon.ts` processes (~3 GB) after their temporary `MAOCODE_HOME`
-directories were deleted; the supervisor fix stops that one daemon, and this check makes sure the next kind of leak is
-named instead of accumulating.
+The vitest global teardown that fails a unit or system run which leaves a test process or a temporary home behind. One
+night of test runs left 39 orphaned `plugins/processes/src/supervisor/daemon.ts` processes (~3 GB) after their temporary
+`MAOCODE_HOME` directories were deleted; the supervisor fix stops that one daemon, and this check makes sure the next kind
+of leak is named instead of accumulating.
 
 ## What it does
 
-1. `setup` snapshots the live pids before the first test runs (`global.ts`).
-2. `teardown` reads `ps -A -ww -o pid= -o command=`, keeps the processes whose `--home` names a temporary home this repo's
-   test harnesses made, and reports each one whose home no longer exists.
-3. It fails the run with every pid, why it matters, and the exact recovery: `ps -p <pid> -o command=`, then `kill <pid>`
-   for the pids you started. It never signals a process itself (executor rule 10), and it fails closed when `ps`, a temp
-   root or a harness source cannot be read.
+1. `setup` snapshots the live pids and the harness-prefixed directories under the temporary roots before the first test
+   runs (`global.ts`).
+2. `teardown` reads `ps -A -ww -o pid= -o command=` and keeps the processes whose `--home` names a temporary home this
+   repo's test harnesses made. A process that appeared during the run and names one is a leak whether that home was
+   deleted or is still there; one that predates the run is another session's.
+3. It lists the temporary directories that appeared during the run and still exist, and fails on the ones nothing alive
+   names that are older than a minute — a parallel run's home is young and has its own processes, so the check never
+   blames someone else's work.
+4. It fails the run with every pid and path, why it matters, and the exact recovery: `ps -p <pid> -o command=` then
+   `kill <pid>` for the pids you started, and `rm -rf <path>` for each named directory. It never signals or deletes
+   anything itself (executor rule 10), and it fails closed when `ps`, a temp root or a harness source cannot be read.
 
 The prefixes come from the harness sources at teardown time (`prefix: '…'` in `*/test/**/*.ts` and
-`verification/src/**/*.ts`), so a new test harness is covered without maintaining a list. A home that still exists is
-treated as a live test, and a pid present before the run belongs to another session on the same machine: the check
-reports what this run leaked, not other runs' leftovers.
+`verification/src/**/*.ts`), so a new test harness is covered without maintaining a list. A pid present before the run
+belongs to another session on the same machine: the check reports what this run leaked, not other runs' leftovers, and
+names those as a warning instead.
 
 ## Where it runs
 
@@ -28,7 +33,9 @@ decision.
 ## Testing it
 
 The pure parsing and classification live under `TestLeaks` (`leaks.ts`) and are covered by
-`test/leaks.test.ts`. To prove the teardown itself fails, add a throwaway test that spawns a detached child with
-`--home <a temp home you then delete>` (see the probe described in the commit that added this check), run
-`pnpm exec vitest run --project unit <that test>`, and confirm the run exits 1 naming the pid. Remove the test and stop
-that exact pid afterwards.
+`test/leaks.test.ts` (`leakedOf` with a run-created home, `temporaryHomes`, `homeReport`, `leakReport`). To prove the
+teardown itself fails, add a throwaway test that spawns a detached child with `--home <a temp home you then delete>` (see
+the probe described in the commit that added this check), run `pnpm exec vitest run --project unit <that test>`, and
+confirm the run exits 1 naming the pid. A second throwaway test that creates a `maocode-cli-…` directory, sleeps past the
+grace period and leaves it proves the directory half the same way. Remove both and stop or delete exactly what they
+created afterwards.
