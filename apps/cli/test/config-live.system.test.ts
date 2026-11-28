@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
 import { configResolve, runtimeInfo } from '@maocode/runtime'
-import { threadsCreate } from '@maocode/threads/contracts'
+import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { connect } from '@maocode/transport/client'
 import { Deferred, Effect, FileSystem, Layer, Option, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -191,6 +191,103 @@ describe('mao config against a running mao serve', () => {
         })
       }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeSocket.layerWebSocketConstructor))),
     // One CLI server process from source (~1 s), one watched profile edit at a real file-system event.
+    30_000,
+  )
+
+  it.live(
+    'mao profile use switches the running server live, and a thread open on it keeps its messages',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+        const home = path.join(import.meta.dirname, '..', '.runtime', `${Date.now()}-${Math.random().toString(36).slice(2)}`)
+        yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(home, { recursive: true })))
+        yield* fs.makeDirectory(path.join(home, 'profiles'), { recursive: true })
+        yield* fs.writeFileString(
+          path.join(home, 'profiles', 'alex.json'),
+          JSON.stringify({ format: 'maocode.profile', version: 1, name: 'alex', config: { plugins: { builtin: { backlog: { enabled: true } } } } }),
+        )
+        yield* fs.writeFileString(
+          path.join(home, 'config.json'),
+          JSON.stringify({ server: { tokens: [{ token: 'secret:T', participant: { id: 'alice', kind: 'human' } }] } }),
+        )
+        const child = yield* spawner.spawn(
+          ChildProcess.make('node', [path.join(import.meta.dirname, '..', 'src', 'main.ts'), 'serve', '--port', '0'], {
+            env: { MAOCODE_HOME: home, MAOCODE_PROJECT: home, MAOCODE_SECRET_T: 'token' },
+            extendEnv: true,
+            killSignal: 'SIGKILL',
+          }),
+        )
+        const wsUrl = yield* Deferred.make<string>()
+        yield* Effect.forkScoped(
+          child.stdout.pipe(
+            Stream.decodeText,
+            Stream.splitLines,
+            Stream.runForEach(line => (line.startsWith('ws://') ? Deferred.succeed(wsUrl, line) : Effect.void)),
+          ),
+        )
+        const client = yield* connect(yield* Deferred.await(wsUrl), { token: 'token' })
+        const generationNow = Effect.map(Stream.runHead(client.generations), Option.getOrThrow)
+        const transcript: Array<string> = ['# mao serve boots on the defaults; a thread is opened and written to first.']
+        const before = yield* client.invoke(runtimeInfo, {})
+        const baseline = (yield* generationNow).id
+        transcript.push(`server: builtins=[${before.plugins.builtin.join(',')}] (generation ${baseline}, pid ${child.pid})`)
+        assert.notInclude(before.plugins.builtin, 'backlog', 'no profile was selected yet')
+
+        // A thread with a message on it before the switch: it must still be there afterwards, on the same process.
+        const thread = yield* client.invoke(threadsCreate, { title: 'open through the switch' })
+        yield* client.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'keep me' }] })
+        const written = yield* client.invoke(messagesList, { thread: thread.id })
+
+        // The switch is another process writing profile.default, exactly as `mao profile use alex` does.
+        const used = yield* runCliIn({ home, project: home, args: ['profile', 'use', 'alex'] })
+        assert.isTrue(used.success, used.output)
+        transcript.push(`$ mao profile use alex\n${used.stdout.trimEnd()}`)
+        assert.include(used.stdout, 'profile.default = alex')
+
+        const applied = yield* client.generations.pipe(
+          Stream.filter(info => info.id > baseline),
+          Stream.runHead,
+          Effect.timeout('10 seconds'),
+          Effect.map(Option.getOrThrow),
+        )
+        const after = yield* client.invoke(runtimeInfo, {})
+        transcript.push(`server: builtins=[${after.plugins.builtin.join(',')}] (generation ${applied.id}, still pid ${child.pid})`)
+        assert.include(after.plugins.builtin, 'backlog', 'the profile switched a built-in on in the running server')
+        assert.strictEqual(after.home, before.home, 'the same installation, no restart')
+
+        // The open thread, and the message on it, outlive the generation swap that applied the profile.
+        const kept = yield* client.invoke(messagesList, { thread: thread.id })
+        const textOf = (message: (typeof kept.messages)[number]) =>
+          message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join(' ')
+        transcript.push(
+          `server: thread "${thread.title}" still lists ${kept.messages.length} message(s): "${kept.messages.map(textOf).join(' · ')}"`,
+        )
+        assert.deepStrictEqual(
+          kept.messages.map(message => message.id),
+          written.messages.map(message => message.id),
+          'the open thread kept its messages through the switch',
+        )
+
+        // The same installation now names alex, from either channel.
+        const listed = yield* runCliIn({ home, project: home, args: ['profile', 'list'] })
+        assert.isTrue(listed.success, listed.output)
+        assert.include(listed.stdout, 'active: alex (installation, home)')
+        transcript.push(`$ mao profile list\n${listed.stdout.split('\n').slice(0, 2).join('\n')}`)
+
+        yield* recordOutput({
+          name: 'profile-switch-live',
+          command: 'mao serve --port 0 (running, a thread open) while another shell runs mao profile use alex',
+          text: transcript.join('\n'),
+          replace: [
+            [home, '<home>'],
+            [thread.id, '<thread>'],
+            [String(child.pid), '<pid>'],
+          ],
+        })
+      }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeSocket.layerWebSocketConstructor))),
+    // One CLI server process from source (~1 s), one CLI write, one watched reload.
     30_000,
   )
 })
