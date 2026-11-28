@@ -376,7 +376,7 @@
 │                              │┌─ message · enter sends · ctrl+j newline ─────────────────────────────────────────────┐
 │                              ││                                                                                      │
 └──────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────────┘
- remote  ✓ done  default  ctx 0.1% · cache 0%  ✉ 1                     enter send · ctrl+j newline · tab focus · ? keys
+ remote  ✓ done  default  ctx 0.1% · cache 0%  ✉ 1      enter send · ctrl+t inbox · ctrl+j newline · tab focus · ? keys
 
 --- frame 14 120x40
 ┌─ threads 1 ──────────────────┐┌─ Say hello ──────────────────────────────────────────────────────────────────────────┐
@@ -418,7 +418,7 @@
 │                              │┌─ message · enter sends · ctrl+j newline ─────────────────────────────────────────────┐
 │                              ││                                                                                      │
 └──────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────────┘
- remote  ✓ done  default  ctx 0.1% · cache 0%  ✉ 1                     ↑↓ thread · enter open · / search · esc composer
+ remote  ✓ done  default  ctx 0.1% · cache 0%  ✉ 1      ↑↓ thread · ctrl+t inbox · enter open · / search · esc composer
 
 --- frame 15 120x40
 ┌─ threads 1 ──────────────────┐┌─ new thread ─────────────────────────────────────────────────────────────────────────┐
@@ -460,7 +460,7 @@
 │                              │┌─ new thread · enter sends ───────────────────────────────────────────────────────────┐
 │                              ││                                                                                      │
 └──────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────────┘
- remote  ● idle  default  ✉ 1                                          enter send · ctrl+j newline · tab focus · ? keys
+ remote  ● idle  default  ✉ 1                           enter send · ctrl+t inbox · ctrl+j newline · tab focus · ? keys
 
 --- frame 16 120x40
 ┌─ threads 1 ──────────────────┐┌─ new thread ─────────────────────────────────────────────────────────────────────────┐
@@ -502,4 +502,4 @@
 │                              │┌─ new thread · enter sends ───────────────────────────────────────────────────────────┐
 │                              ││ Wait for the gate                                                                    │
 └──────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────────┘
- remote  ● idle  default  ✉ 1                                                   enter send · ctrl+j newline · tab focus
+ remote  ● idle  default  ✉ 1                                    enter send · ctrl+t inbox · ctrl+j newline · tab focus

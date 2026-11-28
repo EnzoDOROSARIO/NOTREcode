@@ -114,6 +114,16 @@ const pressOf = (keys: string): KeyPress | null => {
 
 const isSteering = (model: Model) => model.run !== null && model.run.state !== 'waitingApproval'
 
+/** Whether the inbox holds something to open: an unread row, or one nobody has seen yet (the badge shows either). */
+const inboxWaiting = (model: Model) => model.inbox !== null && !model.unavailable.includes('inbox') && (model.inbox.unread > 0 || (model.inbox.unseen ?? 0) > 0)
+
+/**
+ * The inbox key, right after the panel's first hint, while the inbox holds something: the badge and its key are then one
+ * thing to find. A waiting card keeps its own keys, since those decide what the run does next.
+ */
+const withInbox = (model: Model, hints: ReadonlyArray<KeyHint>): ReadonlyArray<KeyHint> =>
+  inboxWaiting(model) ? [...hints.slice(0, 1), hint(keys.inbox, 'inbox'), ...hints.slice(1)] : hints
+
 const cardHints = (model: Model): ReadonlyArray<KeyHint> => {
   if (model.question !== null)
     return model.question.options.length === 0
@@ -213,11 +223,17 @@ const hintsOf = (model: Model, context: KeyContext = contextOf(model)): Readonly
     case 'card':
       return cardHints(model)
     case 'composer':
-      return composerHints(model)
+      return withInbox(model, composerHints(model))
     case 'timeline':
-      return [hint(keys.escape, 'composer'), hint(keys.enter, 'expand'), hint(keys.upDown, 'select'), hint(keys.tab, 'focus'), hint(keys.pageUp, 'scroll')]
+      return withInbox(model, [
+        hint(keys.escape, 'composer'),
+        hint(keys.enter, 'expand'),
+        hint(keys.upDown, 'select'),
+        hint(keys.tab, 'focus'),
+        hint(keys.pageUp, 'scroll'),
+      ])
     case 'sidebar':
-      return sidebarHints(model)
+      return withInbox(model, sidebarHints(model))
   }
 }
 
@@ -255,7 +271,7 @@ const globalHelp: ReadonlyArray<HelpRow> = [
   { keys: keys.newThread, what: 'new thread' },
   { keys: keys.search, what: 'search threads' },
   { keys: keys.sidebar, what: 'toggle sidebar' },
-  { keys: keys.inbox, what: 'inbox' },
+  { keys: keys.inbox, what: 'inbox: click the ✉ badge on the status line, or ctrl+t' },
   { keys: keys.help, what: 'these keys' },
   { keys: keys.quit, what: 'quit' },
   { keys: keys.interrupt, what: 'interrupt the run, else clear the composer, else quit' },

@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { ToolDescriptor } from '@maocode/mcp/contracts'
 import type { Message, Thread } from '@maocode/threads/contracts'
+import { KeyHelp } from '../src/app/key-help.ts'
 import { type Model, TuiModel } from '../src/app/model.ts'
 import { darkTheme } from '../src/app/theme.ts'
 import { view } from '../src/app/view.ts'
@@ -155,5 +156,33 @@ describe('the status line and the panel headers open what they name', () => {
     assert.strictEqual(tui.model.composer.text, 'go on', 'a release is not a press')
     tui.bytes('\u001b[<0;' + String(x) + ';' + String(y + 1) + 'M')
     assert.strictEqual(tui.model.composer.text, '', 'enter sent what was typed')
+  })
+})
+
+const texts = (hints: ReadonlyArray<{ readonly keys: string; readonly verb: string }>): ReadonlyArray<string> =>
+  hints.map(entry => entry.keys + ' ' + entry.verb)
+
+describe('the inbox says it is there, and how to open it', () => {
+  it('the badge shows at 0 when something unseen waits', () => {
+    const model = base({ inbox: { unread: 0, unseen: 2, needsYou: 0, byKind: [] } })
+    assert.include(statusLine(model), '✉ 0', 'the count is 0 but the badge still says there is something')
+  })
+
+  it('the badge stays away when nothing waits', () => {
+    assert.notInclude(statusLine(base({ inbox: { unread: 0, unseen: 0, needsYou: 0, byKind: [] } })), '✉')
+    assert.notInclude(statusLine(base()), '✉', 'without counts there is nothing to open')
+  })
+
+  it('the footer offers the inbox key while the inbox holds something', () => {
+    const waiting = base({ inbox: { unread: 2, needsYou: 1, byKind: [] }, width: 120 })
+    assert.include(texts(KeyHelp.footer(waiting, 120)), 'ctrl+t inbox')
+    assert.notInclude(texts(KeyHelp.footer(base({ width: 120 }), 120)), 'ctrl+t inbox', 'nothing waits, so no key is advertised')
+    const bare = base({ inbox: { unread: 0, unseen: 2, needsYou: 0, byKind: [] }, width: 120 })
+    assert.include(texts(KeyHelp.footer(bare, 120)), 'ctrl+t inbox', 'an unseen row is something to open too')
+  })
+
+  it('the keys page says the badge is a way in', () => {
+    const row = KeyHelp.global.find(entry => entry.keys === 'ctrl+t')
+    assert.match(row?.what ?? '', /click the ✉ badge/u)
   })
 })
