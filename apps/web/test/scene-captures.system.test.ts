@@ -51,6 +51,11 @@ describe('the scene captures', () => {
           'scene-inbox-error-1280-dark.png',
           'scene-inbox-populated-1280-dark.png',
           'scene-inbox-phone-390-dark.png',
+          'scene-portals-empty-1280-dark.png',
+          'scene-portals-loading-1280-dark.png',
+          'scene-portals-error-1280-dark.png',
+          'scene-portals-populated-1280-dark.png',
+          'scene-portals-phone-390-dark.png',
         ])
         assert.strictEqual(new Set(names).size, names.length, 'two scenes never share a capture')
         for (const file of files) assert.strictEqual(path.dirname(file), path.join(appRoot(path), 'artifacts'))
@@ -99,8 +104,7 @@ describe('the scene captures', () => {
           assert.lengthOf(written, index.flatMap(entry => entry.scenes.scenes).length)
           if (capturing) for (const capture of written) assert.isTrue(yield* fs.exists(capture.file), `${capture.file} exists after writing it`)
         }),
-      // One browser page and one wait per declared scene, over the in-memory build: 10 s each, for every plugin's scenes.
-      600_000,
+      120_000,
     )
   })
 })

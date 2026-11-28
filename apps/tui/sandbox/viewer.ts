@@ -13,10 +13,10 @@ import { sceneConnection } from './connection.ts'
 import { Sandbox, type SandboxScene } from './model.ts'
 
 /**
- * The terminal scene browser (`plans/sandbox.md` §4.6, §5C): every TUI core screen with the scenes its plugin
- * declares, the arrows to pick one, and `enter` to open the real screen on the scene's fixtures through the same fake
- * kernel the web showcase and the `.effect` tests use. `esc` closes the screen and hands the terminal back to the picker,
- * `q` leaves the picker.
+ * The terminal scene browser (`plans/sandbox.md` §4.6, §5C): every TUI core screen this connection can open, with the
+ * scenes its plugin declares, the arrows to pick one, and `enter` to open the real screen on the scene's fixtures through
+ * the same fake kernel the web showcase and the `.effect` tests use. `esc` closes the screen and hands the terminal back to
+ * the picker, `q` leaves the picker.
  *
  * It is a repository script, never a `mao` command: it lives outside `apps/tui/src`, no shipped entry imports it, and
  * `apps/tui/test/sandbox.test.ts` proves both bundles stay free of it. The real runtime, the real screen specs and the
@@ -84,7 +84,12 @@ const openScene = (options: SandboxOptions & { readonly chunks: Queue.Queue<stri
 /** What the picker returns: the scene `enter` chose, or nothing when `q` left it. */
 const pick = (options: SandboxOptions & { readonly chunks: Queue.Queue<string, Cause.Done>; readonly index: ReadonlyArray<SceneIndexEntry> }) =>
   Effect.gen(function* () {
-    const screens = Sandbox.screens({ screens: ScreenRegistry.core, index: options.index })
+    // A scene opens its screen by that screen's own slash command, so a screen this connection refuses takes the picker
+    // nowhere: it is left out rather than offered as a row that does nothing.
+    const screens = Sandbox.screens({
+      screens: Sandbox.openable(ScreenRegistry.core, { channel: 'local', selected: null, tools: null }),
+      index: options.index,
+    })
     const rows = Sandbox.rows(screens)
     const decode = makeRawDecoder()
     let selected = 0

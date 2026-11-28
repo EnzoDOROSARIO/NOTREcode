@@ -1,3 +1,4 @@
+import type { ScreenAvailability } from '@maocode/cli-plugin/tui'
 import type { PluginScenes } from '../../../tooling/ui-scenes/contracts.ts'
 import type { SceneIndexEntry } from '../../../tooling/ui-scenes/discovery.ts'
 import type { ScreenSpec } from '../src/app/screens/spec.ts'
@@ -43,6 +44,13 @@ const minimum = { columns: 40, rows: 8 }
  * screen the runtime does not know.
  */
 export class Sandbox {
+  /**
+   * The screens a scene can open: a screen whose own guard refuses (a thread-gated `/portals` with no thread open) would
+   * answer its slash command with nothing, so the picker leaves it out instead of offering a row that opens nothing.
+   */
+  static readonly openable = (screens: ReadonlyArray<ScreenSpec>, availability: ScreenAvailability): ReadonlyArray<ScreenSpec> =>
+    screens.filter(screen => screen.when === undefined || screen.when(availability))
+
   /** Every registered screen with its scenes, in registry order: a screen with no declaration keeps an empty list. */
   static readonly screens = (input: {
     readonly screens: ReadonlyArray<ScreenSpec>

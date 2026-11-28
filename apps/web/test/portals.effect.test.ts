@@ -2,9 +2,11 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import type { Portal, PortalListed } from '@maocode/portals/contracts'
+import type { Portal } from '@maocode/portals/contracts'
+import { PortalListed } from '@maocode/portals/contracts'
 import type { Process } from '@maocode/processes/contracts'
-import { Effect } from 'effect'
+import { Effect, Schema } from 'effect'
+import scenes from '../../../plugins/portals/ui/scenes.ts'
 import {
   ClosePortal,
   CopyLink,
@@ -67,6 +69,19 @@ const loaded = (portals: ReadonlyArray<PortalListed>, now = 1_700_000_100_000) =
 
 const processes = (rows: ReadonlyArray<Process>) => PortalsMessage.LoadedProcesses({ processes: [...rows], error: '' })
 
+/** The success fixture of one operation in one scene, or a failed test: a case never runs on a scene that lacks it. */
+const outputOf = (scene: string, operation: string) => {
+  const found = scenes.scenes.find(each => each.id === scene)
+  assert.isDefined(found, `scene ${scene} is declared`)
+  const answered = found.fixtures.find(each => each.operation === operation)
+  assert.isDefined(answered, `${operation} is answered in scene ${scene}`)
+  assert.isTrue(answered.reply.ok, `${operation} succeeds in scene ${scene}`)
+  return answered.reply.ok ? answered.reply.output : undefined
+}
+
+/** The rows a scene draws, decoded through `portals.list`'s own output Schema, as the panel's Loaded takes them. */
+const rowsOf = (scene: string): ReadonlyArray<PortalListed> => Schema.decodeUnknownSync(Schema.Array(PortalListed))(outputOf(scene, 'portals.list'))
+
 describe('Portals on Effect UI', () => {
   it.effect('scene: with no thread open it says where portals come from', () =>
     Effect.gen(function* () {
@@ -75,6 +90,36 @@ describe('Portals on Effect UI', () => {
         .resolve(LoadProcesses, processes([process('dev')]))
         .expect(Locator.text('Open a thread to see its portals'))
         .toExist()
+    }),
+  )
+
+  it.effect('scene: a thread with no portal says how to open one, without claiming the read failed', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(PortalsNoDeps, {})
+      s.resolve(LoadPortals, loaded(rowsOf('portals-empty')))
+        .resolve(LoadProcesses, processes([]))
+        .expect(Locator.text('No portal on this thread yet: open a port below, or run `mao portals open <thread> --port 5173`.'))
+        .toExist()
+    }),
+  )
+
+  it.effect('scene: the populated thread draws its closed and expired portals, each reading as the state it is in', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(PortalsNoDeps, {})
+      s.resolve(LoadPortals, loaded(rowsOf('portals-populated')))
+        .resolve(LoadProcesses, processes([]))
+        // The closed row keeps what the owner's port carried, and says when it stopped rather than how long is left.
+        .expect(inPortal('ptl_a1b2c3d4e5f6', Locator.text('Preview the sandbox viewer')))
+        .toExist()
+        .expect(inPortal('ptl_a1b2c3d4e5f6', Locator.text('closed · local · 127.0.0.1:5173 · dev-server')))
+        .toExist()
+        .expect(inPortal('ptl_a1b2c3d4e5f6', Locator.text('closed')))
+        .toExist()
+        // The expired row is a reader's view: no port, no process name, and nothing left to extend or close.
+        .expect(inPortal('ptl_z9y8x7w6v5u4', Locator.text('expired · pat')))
+        .toExist()
+        .expect(inPortal('ptl_z9y8x7w6v5u4', button('Extend')))
+        .toBeAbsent()
     }),
   )
 

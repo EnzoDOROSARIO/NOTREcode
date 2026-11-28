@@ -24,45 +24,67 @@ export interface SceneIsland {
    * module loads here, so opening a scene is what costs a plugin's UI, and its events are dropped: a scene shows a
    * state, it does not drive the page around it.
    */
-  readonly draw: (scene: SceneDraw) => Effect.Effect<void, never, Scope.Scope>
+  readonly draw: (scene: SceneDraw) => Effect.Effect<void, Error, Scope.Scope>
 }
 
 /** The scene's fake kernel as the service a mounted component reads (`KernelClient`). */
 const kernelLayer = (client: Context.Service.Shape<typeof KernelClient>) => Layer.succeed(KernelClient, KernelClient.of(client))
+
+/** One plugin's view module, loaded when a person opens a scene: a module the page cannot load fails that scene alone. */
+const loading = <Module>(load: () => Promise<Module>): Effect.Effect<Module, Error> =>
+  Effect.tryPromise({ try: load, catch: error => new Error(`the island did not load: ${String(error)}`) })
+
+/** The thread the Portals panel reads: a panel is one thread's portals, and a scene declares them for one thread. */
+const sceneThread = 't1'
 
 /** The islands the viewer draws, by plugin: a plugin it does not draw yet has no entry, and its scenes say so. */
 const drawn = {
   health: {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {
-        const module = yield* Effect.promise(() => import('../src/web/views/islands/health-component.ts'))
+        const module = yield* loading(() => import('../src/web/views/islands/health-component.ts'))
         yield* mountIsland({ component: module.Health, events: module.HealthEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
       }),
   },
   budgets: {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {
-        const module = yield* Effect.promise(() => import('../src/web/views/budgets-component.ts'))
+        const module = yield* loading(() => import('../src/web/views/budgets-component.ts'))
         yield* mountIsland({ component: module.Budgets, events: module.BudgetsEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
       }),
   },
   backlog: {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {
-        const module = yield* Effect.promise(() => import('../src/web/views/backlog-component.ts'))
+        const module = yield* loading(() => import('../src/web/views/backlog-component.ts'))
         yield* mountIsland({ component: module.Backlog, events: module.BacklogEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
       }),
   },
   inbox: {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {
-        const module = yield* Effect.promise(() => import('../src/web/views/islands/notification-inbox.ts'))
+        const module = yield* loading(() => import('../src/web/views/islands/notification-inbox.ts'))
         yield* mountIsland({
           component: module.NotificationInbox,
           events: module.NotificationInboxEvents,
           props: {},
           element,
           layer: kernelLayer(client),
+          onEvent: () => {},
+        })
+      }),
+  },
+  portals: {
+    draw: ({ element, client }: SceneDraw) =>
+      Effect.gen(function* () {
+        const module = yield* loading(() => import('../src/web/views/islands/portals-component.ts'))
+        yield* mountIsland({
+          component: module.Portals,
+          events: module.PortalsEvents,
+          props: {},
+          element,
+          // The panel reads its thread from `IslandParams`, so a scene provides the one thread it declares portals for.
+          layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, { threadId: sceneThread })),
           onEvent: () => {},
         })
       }),
