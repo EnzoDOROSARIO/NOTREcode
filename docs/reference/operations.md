@@ -1331,6 +1331,7 @@ Runs the project's declared checks (all, or the ids in `checks`) in the thread's
 | ----- | ---- | ---- | -------- | ----------- |
 | `threadId` | `--thread-id` | string |  | Thread whose workspace the checks run in; defaults to the calling thread. |
 | `checks` | `--checks` | string[] |  | Repeat the flag for each value. |
+| `changedPaths` | `--changed-paths` | string[] |  | Changed files; only the checks whose paths they cover run. Omit to run every declared check. Repeat the flag for each value. |
 
 Schemas: [input](schemas/checks.run.input.json) · [output](schemas/checks.run.output.json)
 

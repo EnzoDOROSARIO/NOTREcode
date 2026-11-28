@@ -25,8 +25,8 @@ import { makeEntryStore } from '../src/store.ts'
  * runs, threads, jj workspaces, the file/shell tools, project checks and the queue itself.
  */
 const installationRoot = '/maocode-installation'
-export const jjEnvironment = { JJ_USER: 'Maocode Test', JJ_EMAIL: 'test@maocode.local' }
-export const gitEnvironment = {
+const jjEnvironment = { JJ_USER: 'Maocode Test', JJ_EMAIL: 'test@maocode.local' }
+const gitEnvironment = {
   ...jjEnvironment,
   GIT_AUTHOR_NAME: 'Maocode Test',
   GIT_AUTHOR_EMAIL: 'test@maocode.local',
@@ -39,7 +39,7 @@ export const alice = human('alice', { correlationId: 'test' })
 export const asThread = (thread: string): Invocation => ({ ...alice, scope: { thread } })
 
 /** The absolute path of an installed binary: a spawned command gets one, which keeps these tests fast on Nix. */
-export const executable = (name: string) =>
+const executable = (name: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -115,7 +115,7 @@ export const recordingTracer = () => {
 }
 
 /** A thread store whose `messages.send` fails: the queue must log the unsent recovery, not drop it silently. */
-export const brokenMessagesPlugin = definePlugin({
+const brokenMessagesPlugin = definePlugin({
   id: 'fixture-broken-messages',
   version: '1.0.0',
   setup: Effect.succeed([
@@ -128,7 +128,7 @@ export const brokenMessagesPlugin = definePlugin({
 })
 
 /** A project-checks stand-in whose `checks.run` dies: the queue must refuse, never call it "nothing to check". */
-export const crashingChecksPlugin = definePlugin({
+const crashingChecksPlugin = definePlugin({
   id: 'fixture-crashing-checks',
   version: '1.0.0',
   setup: Effect.succeed([
@@ -212,7 +212,7 @@ export const preparedThread = (
     return { id: thread.id, workspace: workspace.path }
   })
 
-export interface Watched {
+interface Watched {
   readonly latest: ReadonlyMap<string, IntegrationEntry>
   /** One entry per target that had two `running` rows at once; empty when the claim holds. */
   readonly overlaps: ReadonlyArray<string>
@@ -223,7 +223,7 @@ export interface Watched {
  * completes once the collector has started, so a test enqueues after that instead of sleeping. The watch re-sends the
  * current rows when it subscribes, so a transition that happened in between is not lost.
  */
-export const watchUntilSettled = (kernel: KernelShape, count: number, ready: Deferred.Deferred<void>) => {
+const watchUntilSettled = (kernel: KernelShape, count: number, ready: Deferred.Deferred<void>) => {
   const latest = new Map<string, IntegrationEntry>()
   const running = new Map<string, Set<string>>()
   const overlaps: Array<string> = []
