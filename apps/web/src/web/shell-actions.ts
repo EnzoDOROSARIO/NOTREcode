@@ -288,6 +288,19 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     },
   }),
   action({
+    name: 'composer.starter',
+    webmcpLocal: true,
+    title: 'Choose a starter task',
+    description: 'Fills the focused new thread composer with a starter prompt without sending it. Obtain prompts from starters.list.',
+    input: Schema.Struct({ prompt: Schema.String.check(Schema.isMaxLength(1200)) }),
+    run: call => {
+      const thread = currentThread(call.model)
+      if (typeof thread === 'string') return thread
+      if (thread.threadView.threadId !== '') return 'Open a new thread before choosing a starter task.'
+      return toThreadView(call, [ThreadViewMessage.UpdatedDraft({ value: call.input.prompt })])
+    },
+  }),
+  action({
     name: 'composer.send',
     title: 'Send the message',
     description:
@@ -527,6 +540,7 @@ export const paletteless: Readonly<Record<string, string>> = {
   'overlays.dismiss': 'Escape closes the palette',
   'menu.toggle': 'the app menu is a phone drawer the palette sits over',
   'composer.type': 'the palette has no text of its own; the message box is where typing happens',
+  'composer.starter': 'starter tasks are listed on the empty thread itself',
   'composer.attach': 'the palette has no file contents; it lists Attach files (page.composer.pickFiles)',
   'composer.removeAttachment': 'each attached file has its own × button in the tray',
 }

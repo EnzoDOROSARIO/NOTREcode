@@ -78,7 +78,6 @@ export const tasks = <Message>(host: StarterHost<Message>) =>
         button.title = task.prompt
         button.textContent = task.title
         button.addEventListener('click', () => {
-          if (field !== null) field.value = task.prompt
           Queue.offerUnsafe(emit, host.updated({ value: task.prompt }))
           if (field !== null) field.focus()
         })
