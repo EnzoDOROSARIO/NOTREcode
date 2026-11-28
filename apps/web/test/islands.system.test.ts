@@ -1,8 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
-import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
-import { invokeOperation } from '@maocode/kernel-test/child'
-import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { Effect, FileSystem, Path, Schema } from 'effect'
+import { invokeOperation, jj } from '@maocode/kernel-test/child'
 import { fill, openSession, openSettings, openThreads, platform, pressKey, seeAttached, seeText, settingsTab, type Viewport } from './dev-session.ts'
 
 /**
@@ -29,25 +28,6 @@ const phone = (viewport: Viewport) => viewport.width < 768
 
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
 
-const jjEnvironment = { JJ_USER: 'Maocode Test', JJ_EMAIL: 'test@maocode.local' }
-
-/** Runs `jj` in a directory; the child inherits PATH so the test uses the installed `jj`. */
-const jj = (args: ReadonlyArray<string>, cwd: string) =>
-  Effect.gen(function* () {
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    return yield* Effect.scoped(
-      Effect.gen(function* () {
-        const child = yield* spawner.spawn(ChildProcess.make('jj', [...args], { cwd, env: jjEnvironment, extendEnv: true }))
-        const [stdout, stderr, exitCode] = yield* Effect.all(
-          [Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
-          { concurrency: 'unbounded' },
-        )
-        if (exitCode !== 0) return yield* Effect.die(new Error(`jj ${args.join(' ')} failed in ${cwd}: ${stderr}`))
-        return stdout
-      }),
-    )
-  })
-
 /** A real JJ repository with a `main` bookmark on its base revision and an empty working copy on top. */
 const makeProject = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
@@ -55,11 +35,11 @@ const makeProject = Effect.gen(function* () {
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-islands-' })
   const project = path.join(root, 'project')
   yield* fs.makeDirectory(project, { recursive: true })
-  yield* jj(['git', 'init'], project)
+  yield* jj({ args: ['git', 'init'], cwd: project })
   yield* fs.writeFileString(path.join(project, 'notes.txt'), 'hello world\n')
-  yield* jj(['describe', '-m', 'base'], project)
-  yield* jj(['bookmark', 'create', 'main', '-r', '@'], project)
-  yield* jj(['new'], project)
+  yield* jj({ args: ['describe', '-m', 'base'], cwd: project })
+  yield* jj({ args: ['bookmark', 'create', 'main', '-r', '@'], cwd: project })
+  yield* jj({ args: ['new'], cwd: project })
   return project
 })
 
