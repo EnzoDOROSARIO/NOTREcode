@@ -189,7 +189,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 9. ◐ Compound conditions (any of, not) and multi-step workflows as an automation's action. A retried automation runs its earlier steps again: the steps are not durable yet.
 10. ✓ "Wake me when…" scheduled prompts.
 11. ✓ PR steward: an agent watches a PR and fixes failing checks and review comments until it is green, and the plugin's user guide explains how.
-12. ○ Workflow definitions that work on any durability backend, plus a visual workflow editor and inspector.
+12. ◐ Workflow definitions that work on any durability backend, plus a visual workflow editor and inspector. Missing: the editor, and folding goals into a one-step plan.
 13. ◐ Replay a run from its record without repeating side effects, and fork a live "what if" from any point (done). Deterministic simulation of workflows is not built.
 14. ○ Other durability backends (Effect Workflow and Durable Objects are candidates).
 
@@ -201,6 +201,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 4. ✓ Work items with dependencies, readiness and decomposition.
 5. ✓ A tracker label, or a mention by a listed person, starts an isolated run that lands in review (off unless configured, with a cap on active runs).
 6. ◐ Task swarms: publish a task, and others contribute compute, model capacity, agent work or review. Contributions are recorded and completion is verified. Agent work and review are done; capacity contributions stay with pools, and tasks are local only.
+7. ◐ A plan is steps with win conditions: each step says what proves it done (a recorded check, a named event, a judge, or a person saying go), the thread stops there until that holds, and the proof stays with the step.
 
 ## 9. Accounts, models and budgets
 
