@@ -355,6 +355,8 @@ export const paletteView = <Message>(options: PaletteViewOptions<Message>, h: Ht
                 h.Id('palette-input'),
                 h.Class(styles.input),
                 h.Type('text'),
+                // Every path that opens the list (the chip, ⌘K and  in the composer) starts in this field.
+                h.Autofocus(true),
                 h.AriaLabel('Search commands and threads'),
                 h.Placeholder('Search commands or threads'),
                 h.Value(model.query),

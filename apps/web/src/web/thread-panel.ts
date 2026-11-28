@@ -21,6 +21,7 @@ export const ThreadPanelOut = Schema.Union([
   Schema.TaggedStruct('Created', { threadId: Schema.String, title: Schema.String }),
   Schema.TaggedStruct('Open', { threadId: Schema.String, title: Schema.String, runId: Schema.String }),
   Schema.TaggedStruct('OpenDraft', { draftId: Schema.String, title: Schema.String }),
+  Schema.TaggedStruct('PaletteAsked', {}),
 ])
 export type ThreadPanelOut = typeof ThreadPanelOut.Type
 
@@ -44,6 +45,7 @@ const Composed = Bundle.compose({ outbox: Schema.NullOr(ThreadPanelOut) }).pipe(
     onOut: out => model => {
       if (out._tag === 'ThreadCreated') return { model: { ...model, outbox: { _tag: 'Created', threadId: out.threadId, title: model.threadView.title } } }
       if (out._tag === 'OpenDraft') return { model: { ...model, outbox: { _tag: 'OpenDraft', draftId: out.draftId, title: out.title } } }
+      if (out._tag === 'PaletteAsked') return { model: { ...model, outbox: { _tag: 'PaletteAsked' } } }
       const threadId = model.threadView.threadId
       return {
         model: {

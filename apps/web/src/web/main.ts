@@ -5,7 +5,7 @@ import { runsApprove, runsReject } from '@maocode/runs/contracts'
 import { ThreadSearchHit, threadsSearch } from '@maocode/threads/contracts'
 import * as UiDialog from '@foldkit/ui/dialog'
 import { Duration, Effect, Match, Option, Schema, Stream } from 'effect'
-import { Command, Subscription } from 'foldkit'
+import { Command, Mount, Subscription } from 'foldkit'
 import * as Dom from 'foldkit/dom'
 import type { Document, Html, HtmlBuilder } from 'foldkit/html'
 import { Bundle } from 'foldkit-bundle'
@@ -153,6 +153,10 @@ const ShellBase = Bundle.compose({
       onOut: (out, key) => model => {
         // A message shared as a draft: its draft opens in a panel beside the thread.
         if (out._tag === 'OpenDraft') return { model: { ...model, draftPanelRequest: { draftId: out.draftId, title: out.title } } }
+        // `/` in the composer: the command list the Commands chip and ⌘K open. Its own field takes the focus when it
+        // mounts, so this asks for the open state alone (a command naming a Shell message here made the Shell's type
+        // reference itself, TS7022).
+        if (out._tag === 'PaletteAsked') return { model: { ...model, picker: pickerInitial, palette: { ...paletteInitial, open: true } } }
         if (out._tag === 'Open')
           return {
             model: {
@@ -1119,21 +1123,24 @@ const sidebarView = (model: Model, h: HtmlBuilder<Message>): Html => {
           ),
         ],
       ),
-      h.div([h.Class(styles.menuList)], [
-        // A phone user looks for threads and a new thread in the menu, not behind the top strip's Threads tab.
-        Button.view(
-          {
-            label: 'New thread',
-            icon: icon('plus', h),
-            style: SettingsButtonStyle,
-            onClick: Shell.Message.PaletteRan({ action: { _tag: 'NewThread' } }),
-            attributes: { button: [h.Id('drawer-new-thread'), h.Class(styles.settingsButton), h.DataAttribute('drawer-row', 'new-thread')] },
-          },
-          h,
-        ),
-        drawerThreads(model, h),
-        ...appControls(model, h, false),
-      ]),
+      h.div(
+        [h.Class(styles.menuList)],
+        [
+          // A phone user looks for threads and a new thread in the menu, not behind the top strip's Threads tab.
+          Button.view(
+            {
+              label: 'New thread',
+              icon: icon('plus', h),
+              style: SettingsButtonStyle,
+              onClick: Shell.Message.PaletteRan({ action: { _tag: 'NewThread' } }),
+              attributes: { button: [h.Id('drawer-new-thread'), h.Class(styles.settingsButton), h.DataAttribute('drawer-row', 'new-thread')] },
+            },
+            h,
+          ),
+          drawerThreads(model, h),
+          ...appControls(model, h, false),
+        ],
+      ),
     ],
   )
 }
@@ -1158,7 +1165,9 @@ const drawerThreads = (model: Model, h: HtmlBuilder<Message>): Html => {
               h.DataAttribute('drawer-row', thread.id),
               h.DataAttribute('active', String(thread.id === active)),
               h.Title(thread.title),
-              h.OnClick(Shell.Message.GotThreadListMessage({ message: ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: false }) })),
+              h.OnClick(
+                Shell.Message.GotThreadListMessage({ message: ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: false }) }),
+              ),
             ],
             [h.span([h.Class(truncate)], [thread.title])],
           ),
@@ -1551,28 +1560,43 @@ const view = (model: Model, h: HtmlBuilder<Message>): Document => {
           },
           h,
         ),
-        paletteView(
-          {
-            model: model.palette,
-            context: paletteContext,
-            actions: loadedShellActions() ?? [],
-            onQuery: value => Shell.Message.PaletteTyped({ value }),
-            onMove: key => Shell.Message.PaletteMoved({ key }),
-            onRun: action => Shell.Message.PaletteRan({ action }),
-            onClose: Shell.Message.ClosedPalette(),
-            onToolEdit: (key, value) => Shell.Message.PaletteToolEdited({ key, value }),
-            onToolConfirm: Shell.Message.PaletteToolConfirmed(),
-            onToolSubmit: Shell.Message.PaletteToolSubmitted(),
-            onToolBack: Shell.Message.PaletteToolBack(),
-            ...(filled(shellSlots.palette) ? { pluginActions: paletteSlot(model, h, { slot: { name: shellSlots.palette, input: paletteContext } }) } : {}),
-          },
-          h,
+        h.div(
+          [h.Key(`palette:open:${String(model.palette.open)}`), ...(model.palette.open ? [h.OnMount(PaletteFocus())] : [])],
+          [
+            paletteView(
+              {
+                model: model.palette,
+                context: paletteContext,
+                actions: loadedShellActions() ?? [],
+                onQuery: value => Shell.Message.PaletteTyped({ value }),
+                onMove: key => Shell.Message.PaletteMoved({ key }),
+                onRun: action => Shell.Message.PaletteRan({ action }),
+                onClose: Shell.Message.ClosedPalette(),
+                onToolEdit: (key, value) => Shell.Message.PaletteToolEdited({ key, value }),
+                onToolConfirm: Shell.Message.PaletteToolConfirmed(),
+                onToolSubmit: Shell.Message.PaletteToolSubmitted(),
+                onToolBack: Shell.Message.PaletteToolBack(),
+                ...(filled(shellSlots.palette) ? { pluginActions: paletteSlot(model, h, { slot: { name: shellSlots.palette, input: paletteContext } }) } : {}),
+              },
+              h,
+            ),
+          ],
         ),
         children.shortcuts.view(model, h),
       ],
     ),
   }
 }
+
+/**
+ * The command list's field takes the focus when the list opens, from whichever control asked for it: the Commands chip,
+ * ⌘K, or `/` in the composer. The wrapper around the list carries a Key that changes with the open flag, so the mount
+ * runs again on every open (an attribute focus would depend on the browser honouring autofocus).
+ */
+const PaletteFocus = Mount.defineStream('PaletteFocus', {
+  messages: [Shell.Message.MovedFocus],
+  execute: ({ element }) => Stream.fromEffect(Effect.sync(() => element.querySelector('input')?.focus())).pipe(Stream.drain),
+})
 
 /** Shows a thread in the focused thread tab (`''` is the new-thread page); an unused new-thread model choice is dropped. */
 const openThreadFrom = (model: Model, threadId: string, title: string): Model => {

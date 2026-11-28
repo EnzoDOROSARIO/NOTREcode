@@ -118,6 +118,8 @@ const Message = defineMessageUnion({
   /** "Share as draft" on a message: a shared draft starts from its text, linked to the thread and the message. */
   SharedAsDraft: { messageId: Schema.String, text: Schema.String },
   DraftShared: { draftId: Schema.String, title: Schema.String },
+  /** `/` on an empty draft: the command list, the same one the Commands chip and ⌘K open. */
+  SlashAsked: {},
 })
 type Message = typeof Message.Type
 
@@ -126,7 +128,9 @@ const StartedRun = Schema.TaggedStruct('StartedRun', { runId: Schema.String })
 const ThreadCreated = Schema.TaggedStruct('ThreadCreated', { threadId: Schema.String })
 /** A message was shared as a draft: the shell opens the draft's panel. */
 const OpenDraft = Schema.TaggedStruct('OpenDraft', { draftId: Schema.String, title: Schema.String })
-const ThreadViewOut = Schema.Union([StartedRun, ThreadCreated, OpenDraft])
+/** The composer asked for the command list: the shell draws it, not this view. */
+const PaletteAsked = Schema.TaggedStruct('PaletteAsked', {})
+const ThreadViewOut = Schema.Union([StartedRun, ThreadCreated, OpenDraft, PaletteAsked])
 type ThreadViewOut = typeof ThreadViewOut.Type
 
 const idleStep: LiveStep = { runId: '', step: 0, text: '', calls: [] }
@@ -354,6 +358,7 @@ const onAgentEvent = (model: Model, event: AgentEvent): Model => {
 const update = (model: Model, message: Message) =>
   Message.match<Update.ReturnWithOutMessage<Model, Message, ThreadViewOut, KernelClient>>(message, {
     UpdatedDraft: ({ value }) => ({ model: { ...model, draft: value } }),
+    SlashAsked: () => ({ model, outMessage: PaletteAsked.make({}) }),
     RichMarkdownSettled: ({ loaded }) => ({ model: { ...model, rich: loaded ? 'ready' : 'failed' } }),
     ShowedEarlier: () => ({ model: { ...model, shown: model.shown + timelinePage } }),
     SubmittedNow: () => {
@@ -946,6 +951,9 @@ const composerView = (model: Model, inputs: Inputs, h: HtmlBuilder<Message>): Ht
             h.Value(model.draft),
             h.OnInput(value => Message.UpdatedDraft({ value })),
             h.OnKeyDownPreventDefault((key, modifiers) => {
+              // `/` on an empty composer opens the command list (a command typed mid-sentence keeps typing).
+              if (key === '/' && model.draft === '' && !modifiers.shiftKey && !modifiers.altKey && !modifiers.metaKey && !modifiers.ctrlKey)
+                return Option.some(Message.SlashAsked({}))
               if (key !== 'Enter' || modifiers.shiftKey || modifiers.altKey) return Option.none()
               return Option.some(model.busy && (modifiers.metaKey || modifiers.ctrlKey) ? Message.SubmittedNow() : Message.Submitted({}))
             }),
