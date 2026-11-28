@@ -1,7 +1,7 @@
 import { CallerGrant, contribute, CurrentInvocation, definePlugin, type Invocation, Kernel, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { reportHealth } from '@maocode/observability/health'
-import { migrate } from '@maocode/storage-sqlite'
+import { migrate } from '@maocode/storage'
 import type { NotificationSeverity } from '@maocode/runtime-contracts/notifications'
 import { Clock, Effect, Result } from 'effect'
 import { SqlClient } from 'effect/sql'

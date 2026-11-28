@@ -1,4 +1,4 @@
-import { migrate } from '@maocode/storage-sqlite'
+import { migrate } from '@maocode/storage'
 import { Clock, Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { SandboxUnavailable } from './contracts.ts'

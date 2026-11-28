@@ -1,6 +1,6 @@
 import type { Authenticated } from '@maocode/transport'
 import { Unauthenticated } from '@maocode/transport'
-import { migrate } from '@maocode/storage-sqlite'
+import { migrate } from '@maocode/storage'
 import { Clock, Context, Effect, Layer, Option } from 'effect'
 import { Digest, SecureRandom } from 'effect/crypto'
 import { SqlClient } from 'effect/sql'

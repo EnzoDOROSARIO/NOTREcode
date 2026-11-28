@@ -1,4 +1,4 @@
-import { type Migration, migrate } from '@maocode/storage-sqlite'
+import { type Migration, migrate } from '@maocode/storage'
 import { ClientInfo } from '@maocode/transport'
 import { Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'

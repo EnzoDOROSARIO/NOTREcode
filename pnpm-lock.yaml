@@ -1188,9 +1188,9 @@ importers:
       '@maocode/runtime':
         specifier: workspace:*
         version: link:../runtime
-      '@maocode/storage-sqlite':
+      '@maocode/storage':
         specifier: workspace:*
-        version: link:../../plugins/storage-sqlite
+        version: link:../storage
       effect:
         specifier: 'catalog:'
         version: 4.1.5
@@ -1210,6 +1210,12 @@ importers:
       '@maocode/conformance':
         specifier: workspace:*
         version: link:..
+      '@maocode/storage':
+        specifier: workspace:*
+        version: link:../../storage
+      '@maocode/storage-sqlite':
+        specifier: workspace:*
+        version: link:../../../plugins/storage-sqlite
 
   packages/design:
     dependencies:
@@ -1254,9 +1260,9 @@ importers:
       '@maocode/mcp':
         specifier: workspace:*
         version: link:../../plugins/mcp
-      '@maocode/storage-sqlite':
+      '@maocode/storage':
         specifier: workspace:*
-        version: link:../../plugins/storage-sqlite
+        version: link:../storage
       effect:
         specifier: 'catalog:'
         version: 4.1.5
@@ -1639,6 +1645,9 @@ importers:
       '@maocode/starters':
         specifier: workspace:*
         version: link:../../plugins/starters
+      '@maocode/storage':
+        specifier: workspace:*
+        version: link:../storage
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../../plugins/storage-sqlite
@@ -1746,6 +1755,12 @@ importers:
       rolldown:
         specifier: 'catalog:'
         version: 1.3.3
+
+  packages/storage:
+    dependencies:
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
 
   packages/transport:
     dependencies:
@@ -1902,9 +1917,9 @@ importers:
       '@maocode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
-      '@maocode/storage-sqlite':
+      '@maocode/storage':
         specifier: workspace:*
-        version: link:../storage-sqlite
+        version: link:../../packages/storage
       '@maocode/threads':
         specifier: workspace:*
         version: link:../threads
@@ -1989,9 +2004,9 @@ importers:
       '@maocode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
-      '@maocode/storage-sqlite':
+      '@maocode/storage':
         specifier: workspace:*
-        version: link:../storage-sqlite
+        version: link:../../packages/storage
       '@maocode/threads':
         specifier: workspace:*
         version: link:../threads
@@ -2049,6 +2064,9 @@ importers:
       '@maocode/mcp':
         specifier: workspace:*
         version: link:../mcp
+      '@maocode/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite
@@ -2218,6 +2236,9 @@ importers:
       '@maocode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
+      '@maocode/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite
@@ -2261,9 +2282,9 @@ importers:
       '@maocode/runs':
         specifier: workspace:*
         version: link:../runs
-      '@maocode/storage-sqlite':
+      '@maocode/storage':
         specifier: workspace:*
-        version: link:../storage-sqlite
+        version: link:../../packages/storage
       '@maocode/threads':
         specifier: workspace:*
         version: link:../threads
@@ -2294,6 +2315,9 @@ importers:
       '@maocode/observability':
         specifier: workspace:*
         version: link:../../observability
+      '@maocode/storage-sqlite':
+        specifier: workspace:*
+        version: link:../../storage-sqlite
       effect:
         specifier: 'catalog:'
         version: 4.1.5
@@ -2364,9 +2388,9 @@ importers:
       '@maocode/runs':
         specifier: workspace:*
         version: link:../runs
-      '@maocode/storage-sqlite':
+      '@maocode/storage':
         specifier: workspace:*
-        version: link:../storage-sqlite
+        version: link:../../packages/storage
       '@maocode/threads':
         specifier: workspace:*
         version: link:../threads
@@ -2424,6 +2448,9 @@ importers:
       '@maocode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
+      '@maocode/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite
@@ -2460,6 +2487,9 @@ importers:
       '@maocode/runtime':
         specifier: workspace:*
         version: link:../../../packages/runtime
+      '@maocode/storage-sqlite':
+        specifier: workspace:*
+        version: link:../../storage-sqlite
       '@maocode/triggers':
         specifier: workspace:*
         version: link:../../triggers
@@ -2568,9 +2598,9 @@ importers:
       '@maocode/runs':
         specifier: workspace:*
         version: link:../runs
-      '@maocode/storage-sqlite':
+      '@maocode/storage':
         specifier: workspace:*
-        version: link:../storage-sqlite
+        version: link:../../packages/storage
       '@maocode/threads':
         specifier: workspace:*
         version: link:../threads
@@ -2623,6 +2653,9 @@ importers:
       '@maocode/models':
         specifier: workspace:*
         version: link:../models
+      '@maocode/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite
@@ -2657,6 +2690,9 @@ importers:
       '@maocode/mcp':
         specifier: workspace:*
         version: link:../mcp
+      '@maocode/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite
@@ -2694,9 +2730,9 @@ importers:
       '@maocode/runs':
         specifier: workspace:*
         version: link:../runs
-      '@maocode/storage-sqlite':
+      '@maocode/storage':
         specifier: workspace:*
-        version: link:../storage-sqlite
+        version: link:../../packages/storage
       effect:
         specifier: 'catalog:'
         version: 4.1.5
@@ -2886,6 +2922,9 @@ importers:
       '@maocode/compute-ssh':
         specifier: workspace:*
         version: link:../../compute-ssh
+      '@maocode/storage-sqlite':
+        specifier: workspace:*
+        version: link:../../storage-sqlite
       '@maocode/tools-core':
         specifier: workspace:*
         version: link:../../tools-core
@@ -2962,9 +3001,9 @@ importers:
       '@maocode/runs':
         specifier: workspace:*
         version: link:../runs
-      '@maocode/storage-sqlite':
+      '@maocode/storage':
         specifier: workspace:*
-        version: link:../storage-sqlite
+        version: link:../../packages/storage
       '@maocode/threads':
         specifier: workspace:*
         version: link:../threads
@@ -3010,9 +3049,9 @@ importers:
       '@maocode/mcp':
         specifier: workspace:*
         version: link:../mcp
-      '@maocode/storage-sqlite':
+      '@maocode/storage':
         specifier: workspace:*
-        version: link:../storage-sqlite
+        version: link:../../packages/storage
       effect:
         specifier: 'catalog:'
         version: 4.1.5
@@ -3046,6 +3085,9 @@ importers:
       '@maocode/mcp':
         specifier: workspace:*
         version: link:../mcp
+      '@maocode/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite
@@ -3074,9 +3116,9 @@ importers:
       '@maocode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
-      '@maocode/storage-sqlite':
+      '@maocode/storage':
         specifier: workspace:*
-        version: link:../storage-sqlite
+        version: link:../../packages/storage
       effect:
         specifier: 'catalog:'
         version: 4.1.5
@@ -3134,6 +3176,9 @@ importers:
       '@maocode/mcp':
         specifier: workspace:*
         version: link:../mcp
+      '@maocode/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
       effect:
         specifier: 'catalog:'
         version: 4.1.5
@@ -3185,6 +3230,9 @@ importers:
 
   plugins/events-bus:
     dependencies:
+      '@maocode/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite
@@ -3210,6 +3258,9 @@ importers:
       '@maocode/mcp':
         specifier: workspace:*
         version: link:../mcp
+      '@maocode/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite
@@ -3244,6 +3295,9 @@ importers:
       '@maocode/runs':
         specifier: workspace:*
         version: link:../runs
+      '@maocode/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite
@@ -3289,6 +3343,9 @@ importers:
       '@maocode/runtime':
         specifier: workspace:*
         version: link:../../../packages/runtime
+      '@maocode/storage-sqlite':
+        specifier: workspace:*
+        version: link:../../storage-sqlite
       '@maocode/tools-core':
         specifier: workspace:*
         version: link:../../tools-core
@@ -3346,9 +3403,9 @@ importers:
       '@maocode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
-      '@maocode/storage-sqlite':
+      '@maocode/storage':
         specifier: workspace:*
-        version: link:../storage-sqlite
+        version: link:../../packages/storage
       '@maocode/threads':
         specifier: workspace:*
         version: link:../threads
@@ -3409,9 +3466,9 @@ importers:
       '@maocode/runs':
         specifier: workspace:*
         version: link:../runs
-      '@maocode/storage-sqlite':
+      '@maocode/storage':
         specifier: workspace:*
-        version: link:../storage-sqlite
+        version: link:../../packages/storage
       '@maocode/threads':
         specifier: workspace:*
         version: link:../threads
@@ -3466,9 +3523,9 @@ importers:
       '@maocode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
-      '@maocode/storage-sqlite':
+      '@maocode/storage':
         specifier: workspace:*
-        version: link:../storage-sqlite
+        version: link:../../packages/storage
       '@maocode/threads':
         specifier: workspace:*
         version: link:../threads
@@ -3509,9 +3566,9 @@ importers:
       '@maocode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
-      '@maocode/storage-sqlite':
+      '@maocode/storage':
         specifier: workspace:*
-        version: link:../storage-sqlite
+        version: link:../../packages/storage
       '@maocode/threads':
         specifier: workspace:*
         version: link:../threads
@@ -3575,9 +3632,9 @@ importers:
       '@maocode/mcp':
         specifier: workspace:*
         version: link:../mcp
-      '@maocode/storage-sqlite':
+      '@maocode/storage':
         specifier: workspace:*
-        version: link:../storage-sqlite
+        version: link:../../packages/storage
       effect:
         specifier: 'catalog:'
         version: 4.1.5
@@ -3687,6 +3744,9 @@ importers:
       '@maocode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
+      '@maocode/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite
@@ -3718,9 +3778,9 @@ importers:
       '@maocode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
-      '@maocode/storage-sqlite':
+      '@maocode/storage':
         specifier: workspace:*
-        version: link:../storage-sqlite
+        version: link:../../packages/storage
       '@maocode/threads':
         specifier: workspace:*
         version: link:../threads
@@ -3758,9 +3818,9 @@ importers:
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@maocode/storage-sqlite':
+      '@maocode/storage':
         specifier: workspace:*
-        version: link:../storage-sqlite
+        version: link:../../packages/storage
       effect:
         specifier: 'catalog:'
         version: 4.1.5
@@ -3871,9 +3931,9 @@ importers:
       '@maocode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
-      '@maocode/storage-sqlite':
+      '@maocode/storage':
         specifier: workspace:*
-        version: link:../storage-sqlite
+        version: link:../../packages/storage
       effect:
         specifier: 'catalog:'
         version: 4.1.5
@@ -3910,6 +3970,9 @@ importers:
       '@maocode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
+      '@maocode/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite
@@ -3959,9 +4022,9 @@ importers:
       '@maocode/mcp':
         specifier: workspace:*
         version: link:../mcp
-      '@maocode/storage-sqlite':
+      '@maocode/storage':
         specifier: workspace:*
-        version: link:../storage-sqlite
+        version: link:../../packages/storage
       effect:
         specifier: 'catalog:'
         version: 4.1.5
@@ -4010,9 +4073,9 @@ importers:
       '@maocode/runs':
         specifier: workspace:*
         version: link:../runs
-      '@maocode/storage-sqlite':
+      '@maocode/storage':
         specifier: workspace:*
-        version: link:../storage-sqlite
+        version: link:../../packages/storage
       '@maocode/threads':
         specifier: workspace:*
         version: link:../threads
@@ -4095,6 +4158,9 @@ importers:
       '@maocode/mcp':
         specifier: workspace:*
         version: link:../mcp
+      '@maocode/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite
@@ -4129,9 +4195,9 @@ importers:
       '@maocode/observability':
         specifier: workspace:*
         version: link:../observability
-      '@maocode/storage-sqlite':
+      '@maocode/storage':
         specifier: workspace:*
-        version: link:../storage-sqlite
+        version: link:../../packages/storage
       effect:
         specifier: 'catalog:'
         version: 4.1.5
@@ -4147,6 +4213,9 @@ importers:
       '@maocode/pools':
         specifier: workspace:*
         version: link:..
+      '@maocode/storage-sqlite':
+        specifier: workspace:*
+        version: link:../../storage-sqlite
       '@maocode/tools-core':
         specifier: workspace:*
         version: link:../../tools-core
@@ -4177,6 +4246,9 @@ importers:
       '@maocode/relay':
         specifier: workspace:*
         version: link:../relay
+      '@maocode/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite
@@ -4202,9 +4274,9 @@ importers:
       '@maocode/mcp':
         specifier: workspace:*
         version: link:../mcp
-      '@maocode/storage-sqlite':
+      '@maocode/storage':
         specifier: workspace:*
-        version: link:../storage-sqlite
+        version: link:../../packages/storage
       '@maocode/threads':
         specifier: workspace:*
         version: link:../threads
@@ -4250,9 +4322,9 @@ importers:
       '@maocode/mcp':
         specifier: workspace:*
         version: link:../mcp
-      '@maocode/storage-sqlite':
+      '@maocode/storage':
         specifier: workspace:*
-        version: link:../storage-sqlite
+        version: link:../../packages/storage
       effect:
         specifier: 'catalog:'
         version: 4.1.5
@@ -4322,6 +4394,9 @@ importers:
       '@maocode/leftovers':
         specifier: workspace:*
         version: link:../leftovers
+      '@maocode/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite
@@ -4362,6 +4437,9 @@ importers:
       '@maocode/memory':
         specifier: workspace:*
         version: link:../memory
+      '@maocode/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite
@@ -4387,6 +4465,9 @@ importers:
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
+      '@maocode/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite
@@ -4409,6 +4490,9 @@ importers:
       '@maocode/mcp':
         specifier: workspace:*
         version: link:../mcp
+      '@maocode/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite
@@ -4446,6 +4530,9 @@ importers:
       '@maocode/server-clients':
         specifier: workspace:*
         version: link:../server-clients
+      '@maocode/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite
@@ -4492,9 +4579,9 @@ importers:
       '@maocode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
-      '@maocode/storage-sqlite':
+      '@maocode/storage':
         specifier: workspace:*
-        version: link:../storage-sqlite
+        version: link:../../packages/storage
       '@maocode/threads':
         specifier: workspace:*
         version: link:../threads
@@ -4552,6 +4639,9 @@ importers:
       '@maocode/leftovers':
         specifier: workspace:*
         version: link:../leftovers
+      '@maocode/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite
@@ -4627,6 +4717,9 @@ importers:
       '@maocode/runs':
         specifier: workspace:*
         version: link:../runs
+      '@maocode/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite
@@ -4670,9 +4763,9 @@ importers:
       '@maocode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
-      '@maocode/storage-sqlite':
+      '@maocode/storage':
         specifier: workspace:*
-        version: link:../storage-sqlite
+        version: link:../../packages/storage
       '@maocode/transport':
         specifier: workspace:*
         version: link:../../packages/transport
@@ -4739,6 +4832,9 @@ importers:
       '@maocode/memory':
         specifier: workspace:*
         version: link:../memory
+      '@maocode/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite
@@ -4779,6 +4875,9 @@ importers:
       '@maocode/memory':
         specifier: workspace:*
         version: link:../memory
+      '@maocode/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite
@@ -4810,9 +4909,9 @@ importers:
       '@maocode/mcp':
         specifier: workspace:*
         version: link:../mcp
-      '@maocode/storage-sqlite':
+      '@maocode/storage':
         specifier: workspace:*
-        version: link:../storage-sqlite
+        version: link:../../packages/storage
       '@maocode/threads':
         specifier: workspace:*
         version: link:../threads
@@ -4891,9 +4990,9 @@ importers:
       '@maocode/mcp':
         specifier: workspace:*
         version: link:../mcp
-      '@maocode/storage-sqlite':
+      '@maocode/storage':
         specifier: workspace:*
-        version: link:../storage-sqlite
+        version: link:../../packages/storage
       effect:
         specifier: 'catalog:'
         version: 4.1.5
@@ -4949,6 +5048,9 @@ importers:
       '@effect/sql-sqlite-node':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)
+      '@maocode/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
       effect:
         specifier: 'catalog:'
         version: 4.1.5
@@ -4973,9 +5075,9 @@ importers:
       '@maocode/mcp':
         specifier: workspace:*
         version: link:../mcp
-      '@maocode/storage-sqlite':
+      '@maocode/storage':
         specifier: workspace:*
-        version: link:../storage-sqlite
+        version: link:../../packages/storage
       '@maocode/threads':
         specifier: workspace:*
         version: link:../threads
@@ -5030,9 +5132,9 @@ importers:
       '@maocode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
-      '@maocode/storage-sqlite':
+      '@maocode/storage':
         specifier: workspace:*
-        version: link:../storage-sqlite
+        version: link:../../packages/storage
       '@maocode/threads':
         specifier: workspace:*
         version: link:../threads
@@ -5099,9 +5201,9 @@ importers:
       '@maocode/runs':
         specifier: workspace:*
         version: link:../runs
-      '@maocode/storage-sqlite':
+      '@maocode/storage':
         specifier: workspace:*
-        version: link:../storage-sqlite
+        version: link:../../packages/storage
       '@maocode/threads':
         specifier: workspace:*
         version: link:../threads
@@ -5162,6 +5264,9 @@ importers:
       '@maocode/leftovers':
         specifier: workspace:*
         version: link:../leftovers
+      '@maocode/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite
@@ -5244,9 +5349,9 @@ importers:
       '@maocode/runs':
         specifier: workspace:*
         version: link:../runs
-      '@maocode/storage-sqlite':
+      '@maocode/storage':
         specifier: workspace:*
-        version: link:../storage-sqlite
+        version: link:../../packages/storage
       '@maocode/threads':
         specifier: workspace:*
         version: link:../threads
@@ -5271,6 +5376,9 @@ importers:
       '@maocode/runtime':
         specifier: workspace:*
         version: link:../../../packages/runtime
+      '@maocode/storage-sqlite':
+        specifier: workspace:*
+        version: link:../../storage-sqlite
       '@maocode/triggers':
         specifier: workspace:*
         version: link:..
@@ -5301,6 +5409,9 @@ importers:
       '@maocode/runs':
         specifier: workspace:*
         version: link:../runs
+      '@maocode/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite
@@ -5319,9 +5430,9 @@ importers:
       '@maocode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
-      '@maocode/storage-sqlite':
+      '@maocode/storage':
         specifier: workspace:*
-        version: link:../storage-sqlite
+        version: link:../../packages/storage
       '@maocode/transport':
         specifier: workspace:*
         version: link:../../packages/transport
@@ -5414,9 +5525,9 @@ importers:
       '@maocode/leftovers':
         specifier: workspace:*
         version: link:../leftovers
-      '@maocode/storage-sqlite':
+      '@maocode/storage':
         specifier: workspace:*
-        version: link:../storage-sqlite
+        version: link:../../packages/storage
       '@maocode/threads':
         specifier: workspace:*
         version: link:../threads

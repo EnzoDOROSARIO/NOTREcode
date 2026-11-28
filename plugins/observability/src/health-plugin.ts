@@ -1,5 +1,5 @@
 import { contribute, definePlugin, type Participant } from '@maocode/kernel'
-import { type Migration, migrate } from '@maocode/storage-sqlite'
+import { type Migration, migrate } from '@maocode/storage'
 import { Clock, Effect, Schema } from 'effect'
 import { SqlClient, SqlSchema } from 'effect/sql'
 import { healthActivity } from './activity.ts'

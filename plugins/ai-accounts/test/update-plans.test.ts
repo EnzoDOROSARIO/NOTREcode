@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { migrate } from '@maocode/storage-sqlite'
+import { migrate } from '@maocode/storage'
 import { node } from '@maocode/storage-sqlite/node'
 import { Clock, Effect, FileSystem, Layer, Option, Path } from 'effect'
 import { SqlClient } from 'effect/sql'

@@ -1,6 +1,6 @@
 import { contribute, definePlugin, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
-import { migrate, type Migration } from '@maocode/storage-sqlite'
+import { migrate, type Migration } from '@maocode/storage'
 import { Clock, Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {

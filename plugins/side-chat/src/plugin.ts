@@ -1,7 +1,7 @@
 import { agentRun } from '@maocode/agent-loop/contracts'
 import { contribute, definePlugin, Kernel, type KernelShape, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
-import { type Migration, migrate } from '@maocode/storage-sqlite'
+import { type Migration, migrate } from '@maocode/storage'
 import { type Message, messagesList, messagesSend, type Thread, threadsCreate, threadsGet, threadsLink } from '@maocode/threads/contracts'
 import { Clock, Effect, Semaphore } from 'effect'
 import { SqlClient } from 'effect/sql'

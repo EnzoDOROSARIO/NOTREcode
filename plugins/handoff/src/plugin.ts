@@ -12,7 +12,7 @@ import {
 import { exposeTools } from '@maocode/mcp/contracts'
 import { modelsInvoke } from '@maocode/models/contracts'
 import { runsList } from '@maocode/runs/contracts'
-import { type Migration, migrate } from '@maocode/storage-sqlite'
+import { type Migration, migrate } from '@maocode/storage'
 import { type Message, messagesList, messagesSend, type Thread, threadsCreate, threadsGet, threadsLink } from '@maocode/threads/contracts'
 import { Clock, Effect, Option, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'

@@ -10,6 +10,7 @@
     "@maocode/kernel-test": "workspace:*",
     "@maocode/models": "workspace:*",
     "@maocode/runtime": "workspace:*",
+    "@maocode/storage-sqlite": "workspace:*",
     "@maocode/triggers": "workspace:*"
   }
 }

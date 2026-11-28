@@ -17,7 +17,7 @@
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/runtime-contracts": "workspace:*",
-    "@maocode/storage-sqlite": "workspace:*",
+    "@maocode/storage": "workspace:*",
     "@maocode/transport": "workspace:*",
     "effect": "catalog:",
     "uqr": "0.1.3"

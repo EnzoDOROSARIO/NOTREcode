@@ -1,6 +1,6 @@
 import { contribute, definePlugin, Kernel } from '@maocode/kernel'
 import { modelsInvoke } from '@maocode/models/contracts'
-import { migrate } from '@maocode/storage-sqlite'
+import { migrate } from '@maocode/storage'
 import { Clock, Config, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { HttpClient } from 'effect/http'
 import { SqlClient } from 'effect/sql'

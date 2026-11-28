@@ -13,7 +13,7 @@
     "@maocode/agent-loop": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/runs": "workspace:*",
-    "@maocode/storage-sqlite": "workspace:*",
+    "@maocode/storage": "workspace:*",
     "@maocode/threads": "workspace:*",
     "@maocode/tools-core": "workspace:*",
     "@maocode/workspace-jj": "workspace:*",

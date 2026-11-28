@@ -1,6 +1,6 @@
 import { contribute, contributeEach, CurrentInvocation, definePlugin, Kernel, KernelHandle, type KernelShape, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
-import { migrate } from '@maocode/storage-sqlite'
+import { migrate } from '@maocode/storage'
 import { threadsGet } from '@maocode/threads/contracts'
 import { Clock, Duration, Effect, Fiber, FileSystem, Option, Path, PubSub, Schema, type Scope, Semaphore, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'

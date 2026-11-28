@@ -11,7 +11,7 @@
   "dependencies": {
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
-    "@maocode/storage-sqlite": "workspace:*",
+    "@maocode/storage": "workspace:*",
     "@maocode/threads": "workspace:*",
     "@maocode/triggers": "workspace:*",
     "effect": "catalog:"

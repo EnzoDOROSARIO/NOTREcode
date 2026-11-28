@@ -1,6 +1,6 @@
 import { contribute, CurrentInvocation, definePlugin, Kernel, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
-import { migrate } from '@maocode/storage-sqlite'
+import { migrate } from '@maocode/storage'
 import { messagesSend } from '@maocode/threads/contracts'
 import { triggersCreate, triggersDisable, triggersEnable } from '@maocode/triggers/contracts'
 import { Effect, Option, Semaphore } from 'effect'

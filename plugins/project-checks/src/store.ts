@@ -1,4 +1,4 @@
-import type { Migration } from '@maocode/storage-sqlite'
+import type { Migration } from '@maocode/storage'
 import { Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { CheckRun, ChecksStorageFailure } from './contracts.ts'

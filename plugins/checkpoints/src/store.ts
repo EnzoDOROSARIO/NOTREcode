@@ -1,4 +1,4 @@
-import type { Migration } from '@maocode/storage-sqlite'
+import type { Migration } from '@maocode/storage'
 import { Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { type Checkpoint, CheckpointRepo, CheckpointNotFound, CheckpointStorageFailure } from './contracts.ts'

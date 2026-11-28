@@ -1,5 +1,5 @@
 import { contribute, definePlugin } from '@maocode/kernel'
-import { migrate } from '@maocode/storage-sqlite'
+import { migrate } from '@maocode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { maxLibraryCharacters, maxPrompts, promptsList, promptsRemove, promptsSave } from './contracts.ts'

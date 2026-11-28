@@ -22,6 +22,7 @@
     "@maocode/cli-plugin": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/runtime-contracts": "workspace:*",
+    "@maocode/storage": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
     "effect": "catalog:"
   },

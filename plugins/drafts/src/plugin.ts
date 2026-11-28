@@ -1,7 +1,7 @@
 import { type EventBusShape, EventBuses, EventTopic } from '@maocode/events-bus'
 import { contribute, CurrentInvocation, definePlugin, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
-import { migrate } from '@maocode/storage-sqlite'
+import { migrate } from '@maocode/storage'
 import { Clock, Effect, Result, Schema, Semaphore, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { Doc } from 'yjs'

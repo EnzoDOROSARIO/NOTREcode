@@ -1,4 +1,4 @@
-import { migrate, transaction } from '@maocode/storage-sqlite'
+import { migrate, transaction } from '@maocode/storage'
 import { Effect, Exit, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { expect } from './expect.ts'

@@ -16,7 +16,7 @@ import {
 import { contributeUi } from '@maocode/docklayout/contracts'
 import { serveUiFolder } from '@maocode/docklayout/serve-ui'
 import { exposeTools } from '@maocode/mcp/contracts'
-import { migrate } from '@maocode/storage-sqlite'
+import { migrate } from '@maocode/storage'
 import { Clock, Effect, FileSystem, Option, Path, Semaphore } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { type CompositionBlock, coreBlocks } from './blocks.ts'

@@ -8,7 +8,8 @@ import { makeRelayPortals, RelayPortals } from '@maocode/relay/config'
 import { RelayPeerApp } from '@maocode/relay/config'
 // Contracts only: the runs plugin itself (and XState) loads with its built-in, not with every module that boots a runtime.
 import { type RecoveryReport, runsRecover } from '@maocode/runs/contracts'
-import { platformSqlite } from '@maocode/storage-sqlite/platform'
+import { openStorage, type StorageDriver } from '@maocode/storage'
+import { sqliteDriver } from '@maocode/storage-sqlite'
 import type { PluginHost, PluginHostOptions, PluginSource } from '@maocode/plugin-host'
 import { makeConnectionRegistry, type RunningServer } from '@maocode/transport'
 import { ServerConnections } from '@maocode/server-clients/contracts'
@@ -16,7 +17,6 @@ import { settingsFrom } from '@maocode/server-clients/settings'
 import { Cause, Clock, Config, Context, Effect, Fiber, FileSystem, Layer, Option, Path, PubSub, Redacted, Ref, Semaphore, Schema, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import type { ChildProcessSpawner } from 'effect/process'
-import type { SqlClient } from 'effect/sql'
 import { type BuiltinPlugin, builtinPlugins, resolveBuiltins, type RuntimeServices } from './builtins.ts'
 import type { ResolvedProfile } from './user-profiles.ts'
 import { TriggersRuntime } from './triggers-builtin.ts'
@@ -200,8 +200,11 @@ export interface ProfileOptions {
   readonly pluginLoad?: PluginLoad
   /** Overrides `server.host` / `server.port` for this process (the server profile and `mao serve --port` use it). */
   readonly server?: { readonly host?: string; readonly port?: number }
-  /** The SQLite driver. Default: `platformSqlite` from `@maocode/storage-sqlite/platform`, the one this platform opens. */
-  readonly sqlite?: (filename: string) => Layer.Layer<SqlClient.SqlClient, unknown>
+  /**
+   * Storage drivers this profile adds beside `sqlite` (`@maocode/storage-sqlite`), selected by `storage.driver`: an
+   * in-memory driver in a test, a second engine in a distribution.
+   */
+  readonly storageDrivers?: ReadonlyArray<StorageDriver>
   /**
    * Where configuration documents live. Default: the files under the home and the project (`ConfigStores.file`). A
    * SQLite or Durable Object store boots and live-reloads the runtime the same way.
@@ -453,7 +456,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       // Storage is provided to the kernel layer, so one connection lives exactly as long as the runtime.
       const storage = BootTrace.layer(
         'DB open/migrate',
-        (options.sqlite ?? (filename => platformSqlite({ filename, synchronous: config.storage?.sqlite?.synchronous })))(config.sqlite),
+        yield* openStorage({ drivers: [sqliteDriver, ...(options.storageDrivers ?? [])], filename: config.sqlite, settings: config.storage }),
       )
       // One connection registry per serving process: the transport reports sessions and their in-flight calls to it and
       // the server-clients plugin reads and persists them. A profile that serves nothing pays no tracking.

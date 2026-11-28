@@ -1,6 +1,6 @@
 import { Effect, Layer } from 'effect'
 import { SqlClient } from 'effect/sql'
-import type { SqliteSynchronous } from './settings.ts'
+import type { SqliteSynchronous } from '@maocode/storage/settings'
 
 /**
  * Foreign keys are off by default in SQLite; plugins that declare them expect them enforced.

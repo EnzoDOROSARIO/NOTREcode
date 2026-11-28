@@ -1,7 +1,7 @@
 import { contribute, CurrentInvocation, definePlugin, Kernel, withInvocation, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { runsGet, runsList } from '@maocode/runs'
-import { type Migration, migrate } from '@maocode/storage-sqlite'
+import { type Migration, migrate } from '@maocode/storage'
 import { type Message, messagesList, messagesSend, threadsCreate, threadsGet, threadsLink } from '@maocode/threads/contracts'
 import { triggersCreate, triggersDisable, triggersUpdate } from '@maocode/triggers/contracts'
 import { Clock, Effect, Option, Schema } from 'effect'

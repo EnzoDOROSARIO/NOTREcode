@@ -1,4 +1,4 @@
-import type { Migration } from '@maocode/storage-sqlite'
+import type { Migration } from '@maocode/storage'
 import { Clock, Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { HarnessUpdatePlan, HarnessUpdateUnavailable } from './version-update-contract.ts'

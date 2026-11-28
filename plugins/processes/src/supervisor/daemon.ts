@@ -1,7 +1,7 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { claimProcessName, Host, titleProcess } from '@maocode/host'
-import { migrate } from '@maocode/storage-sqlite'
+import { migrate } from '@maocode/storage'
 import { platformSqlite } from '@maocode/storage-sqlite/platform'
 import { Cause, Clock, Context, Deferred, Duration, Effect, Exit, Fiber, FileSystem, Layer, Option, Path, Ref, Schema, Scope, Semaphore, Stdio } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'

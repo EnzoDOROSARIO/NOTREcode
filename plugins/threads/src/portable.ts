@@ -1,7 +1,7 @@
 import { contribute, CurrentInvocation, delegationChain, definePlugin, Kernel, KernelHandle, type Participant, whenLoaded } from '@maocode/kernel'
 import { leftoverFailure, leftoversOwnerGone } from '@maocode/leftovers'
 import { type EventBusShape, EventBuses, EventTopic } from '@maocode/events-bus'
-import { migrate } from '@maocode/storage-sqlite'
+import { migrate } from '@maocode/storage'
 import { Clock, Effect, Option, Semaphore, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {

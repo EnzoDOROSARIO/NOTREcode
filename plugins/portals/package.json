@@ -25,6 +25,7 @@
     "@maocode/members": "workspace:*",
     "@maocode/processes": "workspace:*",
     "@maocode/relay": "workspace:*",
+    "@maocode/storage": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
     "@maocode/transport": "workspace:*",
     "effect": "catalog:"

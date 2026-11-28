@@ -7,6 +7,8 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@maocode/cli": "workspace:*",
-    "@maocode/conformance": "workspace:*"
+    "@maocode/conformance": "workspace:*",
+    "@maocode/storage": "workspace:*",
+    "@maocode/storage-sqlite": "workspace:*"
   }
 }

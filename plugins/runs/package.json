@@ -17,6 +17,7 @@
     "@maocode/cli-plugin": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/leftovers": "workspace:*",
+    "@maocode/storage": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
     "@maocode/threads": "workspace:*",
     "effect": "catalog:",

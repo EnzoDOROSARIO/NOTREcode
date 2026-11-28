@@ -20,7 +20,7 @@
     "@maocode/mcp": "workspace:*",
     "@maocode/observability": "workspace:*",
     "@maocode/runs": "workspace:*",
-    "@maocode/storage-sqlite": "workspace:*",
+    "@maocode/storage": "workspace:*",
     "effect": "catalog:",
     "xstate": "catalog:"
   },

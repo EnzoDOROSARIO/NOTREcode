@@ -1,0 +1,51 @@
+# @maocode/storage
+
+The storage contract, without a database: the migration and transaction helpers every plugin calls, the config section
+that selects a driver, and the driver port a provider fills. `@maocode/storage-sqlite` is the SQLite provider; an
+in-memory or another engine registers the same port.
+
+| Entry        | What                                                                                                                 |
+| ------------ | -------------------------------------------------------------------------------------------------------------------- |
+| `.`          | `Migration`, `migrate`, `transaction`, `StorageDriver`, `StorageOpenOptions`, `openStorage`, `StorageDriverUnknown`. |
+| `./settings` | `StorageSettings` (the `storage` config section: `driver`, `sqlite.synchronous`) and `SqliteSynchronous`.            |
+
+## Migrations
+
+```ts
+import { migrate } from '@maocode/storage'
+
+yield *
+  migrate({
+    plugin: 'threads',
+    migrations: [{ id: '001-threads', run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`CREATE TABLE threads (...)`)) }],
+  })
+```
+
+Each plugin owns its migrations, recorded by `(plugin, id)` in `_migrations`. Pending migrations run in order in one
+transaction, so a failure leaves nothing half applied. Concurrent calls apply each migration once. Call `migrate` from
+the plugin's `setup`. `transaction(effect)` runs an effect in one transaction.
+
+Both are written against Effect's `SqlClient`, so they hold for any driver that opens one.
+
+## Drivers
+
+A driver opens the database a profile shares with every plugin:
+
+```ts
+import type { StorageDriver } from '@maocode/storage'
+
+export const sqliteDriver: StorageDriver = {
+  id: 'sqlite',
+  open: options => Layer.Layer<SqlClient.SqlClient, unknown>, // a file, an in-memory database, another engine
+}
+```
+
+`openStorage({ drivers, filename, settings })` resolves `storage.driver` (default `sqlite`) once at boot and returns the
+layer to provide; an id no loaded driver claims fails with `StorageDriverUnknown`, naming the ids it does have. A
+profile adds drivers through `runtimeProfile({ storageDrivers: [...] })`, and `storage` is an installation setting, so a
+project file cannot repoint a home's database.
+
+## Open
+
+1. Down migrations are not supported; a plugin ships forward fixes.
+2. `storage.sqlite.synchronous` is the only driver option today; another driver adds its own section beside `sqlite`.

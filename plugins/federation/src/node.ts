@@ -1,5 +1,5 @@
 import { type ParticipantKind, type Plugin, makeKernel } from '@maocode/kernel'
-import { migrate } from '@maocode/storage-sqlite'
+import { migrate } from '@maocode/storage'
 import { node } from '@maocode/storage-sqlite/node'
 import { threadsPlugin } from '@maocode/threads'
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto'

@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernel, withInvocation } from '@maocode/kernel'
 import { devicesList, devicesPair, devicesSelf, relayServe } from '@maocode/relay/contracts'
-import { migrate } from '@maocode/storage-sqlite'
+import { migrate } from '@maocode/storage'
 import { node } from '@maocode/storage-sqlite/node'
 import { connect } from '@maocode/transport/client'
 import { human } from '@maocode/kernel-test/invocation'

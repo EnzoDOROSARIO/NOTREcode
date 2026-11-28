@@ -1,5 +1,5 @@
 import { contribute, CurrentInvocation, definePlugin } from '@maocode/kernel'
-import { migrate } from '@maocode/storage-sqlite'
+import { migrate } from '@maocode/storage'
 import { Clock, Effect } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { type Note, memoryDigest, memoryForget, memoryList, memoryNote, memorySearch, operations } from './contracts.ts'

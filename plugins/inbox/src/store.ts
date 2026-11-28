@@ -1,6 +1,6 @@
 import type { NotificationEvent, ResolveEvent } from '@maocode/runtime-contracts/notifications'
-import type { Migration } from '@maocode/storage-sqlite'
-import { transaction } from '@maocode/storage-sqlite'
+import type { Migration } from '@maocode/storage'
+import { transaction } from '@maocode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { ParticipantRef } from '@maocode/threads/contracts'

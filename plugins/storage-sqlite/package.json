@@ -9,8 +9,7 @@
     "./node": "./src/node.ts",
     "./bun": "./src/bun.ts",
     "./platform": "./src/platform.ts",
-    "./durable-object": "./src/durable-object.ts",
-    "./settings": "./src/settings.ts"
+    "./durable-object": "./src/durable-object.ts"
   },
   "dependencies": {
     "@cloudflare/workers-types": "catalog:",
@@ -18,6 +17,7 @@
     "@effect/sql-sqlite-bun": "catalog:",
     "@effect/sql-sqlite-do": "catalog:",
     "@effect/sql-sqlite-node": "catalog:",
+    "@maocode/storage": "workspace:*",
     "effect": "catalog:"
   }
 }

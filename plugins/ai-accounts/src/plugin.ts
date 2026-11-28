@@ -9,7 +9,7 @@ import {
 import { contribute, definePlugin, Kernel, KernelHandle } from '@maocode/kernel'
 import { Secrets } from '@maocode/models'
 import { RuntimeProfile } from '@maocode/runtime-contracts/profile'
-import { migrate } from '@maocode/storage-sqlite'
+import { migrate } from '@maocode/storage'
 import { Clock, Config, Context, Effect, FileSystem, Layer, Option, Path, Ref, Schema, Scope } from 'effect'
 import { Digest, SecureRandom } from 'effect/crypto'
 import { HttpClient } from 'effect/http'

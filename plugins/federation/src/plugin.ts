@@ -24,7 +24,7 @@ import {
   threadsGet,
   threadsList,
 } from '@maocode/threads/contracts'
-import { migrate } from '@maocode/storage-sqlite'
+import { migrate } from '@maocode/storage'
 import { Clock, Effect, FileSystem, Option, Path, PubSub, Schema, Stream } from 'effect'
 import { SecureRandom } from 'effect/crypto'
 import { HttpClient, HttpClientRequest, type HttpClientResponse } from 'effect/http'

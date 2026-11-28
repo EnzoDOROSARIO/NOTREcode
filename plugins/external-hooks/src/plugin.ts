@@ -1,6 +1,6 @@
 import { contribute, contributeEach, CurrentInvocation, definePlugin, type EachContribution, Kernel, Verdict } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
-import { type Migration, migrate } from '@maocode/storage-sqlite'
+import { type Migration, migrate } from '@maocode/storage'
 import { Clock, Effect, FileSystem, Path, Schema } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'

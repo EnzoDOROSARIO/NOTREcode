@@ -1,5 +1,5 @@
 import { contribute, CurrentInvocation, definePlugin } from '@maocode/kernel'
-import { migrate } from '@maocode/storage-sqlite'
+import { migrate } from '@maocode/storage'
 import { Clock, Context, Effect, Exit, Layer, Option, Schema } from 'effect'
 import { KeyFormat } from 'effect/crypto'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'

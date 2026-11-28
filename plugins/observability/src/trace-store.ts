@@ -1,4 +1,4 @@
-import { type Migration, migrate } from '@maocode/storage-sqlite'
+import { type Migration, migrate } from '@maocode/storage'
 import { Clock, Effect, Queue, Schema } from 'effect'
 import { SqlClient, SqlSchema } from 'effect/sql'
 import type { FinishedSpan, SpanExporter } from './tracer-exporter.ts'

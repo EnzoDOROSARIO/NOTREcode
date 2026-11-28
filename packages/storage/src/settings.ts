@@ -10,8 +10,13 @@ export const SqliteSynchronous = Schema.Literals(['normal', 'full']).annotate({
 })
 export type SqliteSynchronous = typeof SqliteSynchronous.Type
 
-/** The `storage` section of the installation config. */
+/** The `storage` section of the installation config: which driver opens the database, and that driver's own options. */
 export const StorageSettings = Schema.Struct({
+  /**
+   * The driver that opens the database (`sqlite` when unset), from the ones the running profile loaded. An installation
+   * setting: it is read once at boot, and a driver a profile does not load is rejected with the ids it does.
+   */
+  driver: Schema.optionalKey(Schema.NonEmptyString),
   sqlite: Schema.optionalKey(Schema.Struct({ synchronous: Schema.optionalKey(SqliteSynchronous) })),
 })
 export type StorageSettings = typeof StorageSettings.Type

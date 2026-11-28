@@ -1,6 +1,6 @@
 import { CallerGrant, contribute, CurrentInvocation, definePlugin, type Invocation, invoke, type Participant, withInvocation } from '@maocode/kernel'
 import { reportHealth } from '@maocode/observability/health'
-import { migrate } from '@maocode/storage-sqlite'
+import { migrate } from '@maocode/storage'
 import {
   type NotificationEvent,
   type NotificationKind,

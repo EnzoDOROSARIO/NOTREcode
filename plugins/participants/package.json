@@ -13,7 +13,7 @@
     "@maocode/federation": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
-    "@maocode/storage-sqlite": "workspace:*",
+    "@maocode/storage": "workspace:*",
     "effect": "catalog:"
   }
 }

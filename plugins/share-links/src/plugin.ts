@@ -10,7 +10,7 @@ import {
   withInvocation,
 } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
-import { migrate } from '@maocode/storage-sqlite'
+import { migrate } from '@maocode/storage'
 import { type Message, messagesList, threadsGet } from '@maocode/threads/contracts'
 import { Clock, Context, Effect, Layer, Schema } from 'effect'
 import { Digest, Kdf, Password, SecureRandom } from 'effect/crypto'

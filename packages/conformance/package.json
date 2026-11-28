@@ -16,7 +16,7 @@
     "@maocode/mcp": "workspace:*",
     "@maocode/plugin-host": "workspace:*",
     "@maocode/runtime": "workspace:*",
-    "@maocode/storage-sqlite": "workspace:*",
+    "@maocode/storage": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {

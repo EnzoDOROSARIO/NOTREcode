@@ -1,4 +1,4 @@
-import type { Migration } from '@maocode/storage-sqlite'
+import type { Migration } from '@maocode/storage'
 import { Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { type Portal, PortalCarrier, PortalEvent, PortalEventKind, PortalStatus, PortalStorageFailure } from './contracts.ts'

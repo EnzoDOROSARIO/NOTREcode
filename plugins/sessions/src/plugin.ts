@@ -1,6 +1,6 @@
 import { contribute, CurrentInvocation, definePlugin, Kernel, type KernelShape } from '@maocode/kernel'
 import { redactText } from '@maocode/memory/redaction'
-import { migrate } from '@maocode/storage-sqlite'
+import { migrate } from '@maocode/storage'
 import {
   type Message,
   messagesList,

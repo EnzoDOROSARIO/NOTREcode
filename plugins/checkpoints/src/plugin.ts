@@ -1,7 +1,7 @@
 import { turnRunKind } from '@maocode/agent-loop'
 import { contribute, definePlugin } from '@maocode/kernel'
 import { runsStart } from '@maocode/runs'
-import { migrate } from '@maocode/storage-sqlite'
+import { migrate } from '@maocode/storage'
 import { Context, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
 import { Digest } from 'effect/crypto'
 import { SqlClient } from 'effect/sql'

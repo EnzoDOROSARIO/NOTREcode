@@ -11,7 +11,7 @@ import {
 } from '@maocode/drafts'
 import { contribute, CurrentInvocation, definePlugin, type InvokeError, Kernel, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
-import { migrate } from '@maocode/storage-sqlite'
+import { migrate } from '@maocode/storage'
 import { Clock, Context, Effect, Option, Result, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { PageAddresses } from './address.ts'

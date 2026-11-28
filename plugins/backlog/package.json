@@ -18,7 +18,7 @@
     "@maocode/observability": "workspace:*",
     "@maocode/reviews": "workspace:*",
     "@maocode/runs": "workspace:*",
-    "@maocode/storage-sqlite": "workspace:*",
+    "@maocode/storage": "workspace:*",
     "@maocode/threads": "workspace:*",
     "@maocode/workspace-jj": "workspace:*",
     "effect": "catalog:"

@@ -32,7 +32,7 @@
     "@maocode/observability": "workspace:*",
     "@maocode/runs": "workspace:*",
     "@maocode/runtime-contracts": "workspace:*",
-    "@maocode/storage-sqlite": "workspace:*",
+    "@maocode/storage": "workspace:*",
     "@maocode/threads": "workspace:*",
     "@maocode/tools-core": "workspace:*",
     "effect": "catalog:",

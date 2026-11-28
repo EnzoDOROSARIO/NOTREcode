@@ -12,7 +12,7 @@ import {
 import { exposeTools } from '@maocode/mcp/contracts'
 import { modelsInvoke } from '@maocode/models/contracts'
 import { type RunSummary, runsReject, runsRetry } from '@maocode/runs/contracts'
-import { migrate } from '@maocode/storage-sqlite'
+import { migrate } from '@maocode/storage'
 import { type Message, messagesSend } from '@maocode/threads/contracts'
 import { fsApplyPatch } from '@maocode/tools-core/contracts'
 import { Workspace } from '@maocode/tools-core/workspace'

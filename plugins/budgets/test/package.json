@@ -13,6 +13,7 @@
     "@maocode/inbox": "workspace:*",
     "@maocode/kernel-test": "workspace:*",
     "@maocode/runtime": "workspace:*",
+    "@maocode/storage-sqlite": "workspace:*",
     "@maocode/triggers": "workspace:*"
   }
 }

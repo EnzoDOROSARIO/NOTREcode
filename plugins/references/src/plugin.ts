@@ -1,7 +1,7 @@
 import { instructionsResolve } from '@maocode/instructions/contracts'
 import { contribute, CurrentInvocation, definePlugin, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
-import { migrate } from '@maocode/storage-sqlite'
+import { migrate } from '@maocode/storage'
 import { Config, Duration, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'

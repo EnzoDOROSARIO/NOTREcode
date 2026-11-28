@@ -3,7 +3,7 @@ import { contribute, definePlugin, Kernel, makeKernel, withInvocation } from '@m
 import { node } from '@maocode/storage-sqlite/node'
 import { Clock, Deferred, Effect, Fiber, Layer, Option, Queue, Ref, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
-import { migrate } from '@maocode/storage-sqlite'
+import { migrate } from '@maocode/storage'
 import { human } from '@maocode/kernel-test/invocation'
 import { makeJournal, migrations } from '../src/journal.ts'
 import { RunLifecycle } from '../src/run-machine.ts'

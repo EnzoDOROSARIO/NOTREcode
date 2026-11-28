@@ -1,0 +1,14 @@
+{
+  "name": "@maocode/storage",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./settings": "./src/settings.ts"
+  },
+  "dependencies": {
+    "effect": "catalog:"
+  }
+}

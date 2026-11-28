@@ -13,7 +13,7 @@
     "@maocode/drafts": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
-    "@maocode/storage-sqlite": "workspace:*",
+    "@maocode/storage": "workspace:*",
     "effect": "catalog:",
     "yjs": "13.6.33"
   },

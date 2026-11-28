@@ -2,7 +2,7 @@ import { type AnyOperation, contribute, type Contribution, contributeEach, Kerne
 import { ApprovalMode, ApprovalModes } from '@maocode/runtime-contracts/approvals'
 import { resolveSetting } from '@maocode/runtime-contracts/config-resolve'
 import type { Secrets } from '@maocode/runtime-contracts/secrets'
-import { migrate } from '@maocode/storage-sqlite'
+import { migrate } from '@maocode/storage'
 import { type Duration, Effect, Option, Schema } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'

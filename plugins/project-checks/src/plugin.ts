@@ -14,7 +14,7 @@ import {
   withInvocation,
 } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
-import { migrate } from '@maocode/storage-sqlite'
+import { migrate } from '@maocode/storage'
 import { messagesList } from '@maocode/threads/contracts'
 import { Clock, Effect, Option, Path, Schema } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'

@@ -16,7 +16,7 @@ const serviceEquivalents: Readonly<Record<string, string>> = {
   sessionPersistence: 'threads storage',
   subprocess: 'shell.run (tools-core) or processes.*',
   storageDomain: 'a plugin-owned SQLite table (@maocode/storage-sqlite)',
-  storage: '@maocode/storage-sqlite',
+  storage: '@maocode/storage',
   webServer: 'transport (HTTP routes are a transport plugin)',
   llm: 'models.invoke',
   agents: 'agent-loop operations',

@@ -25,6 +25,7 @@
     "@maocode/mcp": "workspace:*",
     "@maocode/pairing": "workspace:*",
     "@maocode/server-clients": "workspace:*",
+    "@maocode/storage": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
     "@maocode/transport": "workspace:*",
     "effect": "catalog:",

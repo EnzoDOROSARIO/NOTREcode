@@ -1,5 +1,5 @@
-import type { Migration } from '@maocode/storage-sqlite'
-import { transaction } from '@maocode/storage-sqlite'
+import type { Migration } from '@maocode/storage'
+import { transaction } from '@maocode/storage'
 import { Clock, Effect, Schema } from 'effect'
 import { Digest, SecureRandom } from 'effect/crypto'
 import { Base64Url } from 'effect/encoding'

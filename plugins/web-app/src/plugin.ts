@@ -1,7 +1,7 @@
 import { CallerGrant, contribute, CurrentInvocation, definePlugin, type Participant, whenLoaded, withInvocation } from '@maocode/kernel'
 import { NotificationKinds } from '@maocode/runtime-contracts/notifications'
 import { exposeTools } from '@maocode/mcp/contracts'
-import { migrate } from '@maocode/storage-sqlite'
+import { migrate } from '@maocode/storage'
 import { Clock, Effect, Layer, Option, Schema } from 'effect'
 import { Base64Url } from 'effect/encoding'
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from 'effect/http'

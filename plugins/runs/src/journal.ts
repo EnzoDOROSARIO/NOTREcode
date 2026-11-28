@@ -1,5 +1,5 @@
 import type { PinRef } from '@maocode/kernel'
-import { type Migration, transaction } from '@maocode/storage-sqlite'
+import { type Migration, transaction } from '@maocode/storage'
 import { Clock, Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { JournalError, RunEventBody, StaleEpoch } from './contracts.ts'

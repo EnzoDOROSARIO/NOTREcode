@@ -1,7 +1,7 @@
 import { Effect, Layer } from 'effect'
 import { SqlClient, SqlSchema } from 'effect/sql'
 import type { SqlError } from 'effect/sql/SqlError'
-import { type Migration, migrate } from '@maocode/storage-sqlite'
+import { type Migration, migrate } from '@maocode/storage'
 import { UsageGroup, UsageQuery, UsageStoreError } from './contracts.ts'
 import { UsageStore } from './usage-store.ts'
 
