@@ -1,0 +1,111 @@
+import { CurrentInvocation, Kernel, withInvocation } from '@maocode/kernel'
+import { type Message, messagesList, threadsGet } from '@maocode/threads/contracts'
+import { fsRead, workspaceRoot } from '@maocode/tools-core/contracts'
+import { Effect, Predicate } from 'effect'
+import { agentsList } from './contracts.ts'
+import { type Mention, Mentions } from './mention-tokens.ts'
+import { registered } from './registry.ts'
+
+/**
+ * How much of a mention reaches the prompt. A mention is a reference, not a way to load the workspace: past these limits
+ * the block names what it left out, so a person mentions less or reads the rest with a tool.
+ */
+const mentionLimits = {
+  /** Mentions resolved per message; the rest are named as ignored. */
+  tokens: 8,
+  /** Lines of a mentioned file. */
+  fileLines: 200,
+  /** Messages summarized for a mentioned thread. */
+  threadMessages: 3,
+} as const
+
+/** A failure's recovery text: most domain errors carry a `hint`; anything else names what to do instead of loading it. */
+const failureText = (error: unknown): string =>
+  Predicate.hasProperty(error, 'hint') && typeof error.hint === 'string' ? error.hint : 'Retry the message, or read it with a tool instead.'
+
+/** The newest messages of a thread, oldest first, as one line each. */
+const threadSummary = (messages: ReadonlyArray<Message>) =>
+  messages.flatMap(message => {
+    const text = message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join(' ')
+    const line = text.replaceAll(/\s+/gu, ' ').trim()
+    return line === '' ? [] : [`${message.author.kind === 'agent' ? `[${message.author.id}]` : 'person'}: ${line.slice(0, 200)}`]
+  })
+
+/** A file mention: its numbered lines (`fs.read`), or why only the path travels. */
+const fileBlock = (target: string) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const token = Mentions.token({ kind: 'file', target })
+    if (!(yield* registered(fsRead.id))) return `${token} — this installation has no file tools; the path is the reference.`
+    return yield* kernel.invoke(fsRead, { path: target, limit: mentionLimits.fileLines }).pipe(
+      Effect.map(read => `${token} (numbered lines)\n\`\`\`\n${read.content}\n\`\`\`${read.note === null ? '' : `\n${read.note}`}`),
+      Effect.catchTag('FileNotFound', error => Effect.succeed(`${token} — not found. ${error.hint}`)),
+      Effect.catchTag('NotAFile', error => Effect.succeed(`${token} — a directory, not a file. ${error.hint}`)),
+      Effect.catchTag('BinaryFile', error => Effect.succeed(`${token} — binary, not read. ${error.hint}`)),
+      Effect.catchTag('FileTooLarge', error => Effect.succeed(`${token} — too large to read (${error.bytes} bytes). ${error.hint}`)),
+      Effect.catchTag('PathOutsideWorkspace', error => Effect.succeed(`${token} — outside the workspace at ${error.root}. ${error.hint}`)),
+    )
+  })
+
+/** A thread mention: the link a client opens, the title, and the tail of the conversation. */
+const threadBlock = (target: string) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const token = Mentions.token({ kind: 'thread', target })
+    if (!(yield* registered(threadsGet.id))) return `${token} — this installation has no threads plugin.`
+    const thread = yield* kernel.invoke(threadsGet, { thread: target }).pipe(Effect.catchTag('ThreadNotFound', () => Effect.succeed(undefined)))
+    if (thread === undefined) return `${token} — no thread with this id; list them with threads.list.`
+    const page = yield* kernel.invoke(messagesList, { thread: target, order: 'desc', limit: mentionLimits.threadMessages })
+    const tail = threadSummary(page.messages.toReversed())
+    const head = `${token} "${thread.title}" (?thread=${target}${thread.project === null ? '' : `, project ${thread.project}`})`
+    return tail.length === 0 ? head : `${head}\n${tail.join('\n')}`
+  })
+
+/** An agent mention: who it is, and the operation that hands it work. */
+const agentBlock = (target: string) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const token = Mentions.token({ kind: 'agent', target })
+    const agents = yield* kernel.invoke(agentsList, {}).pipe(Effect.orElseSucceed(() => []))
+    const agent = agents.find(candidate => candidate.id === target)
+    if (agent === undefined) return `${token} — no agent with this id; list them with agents.list.`
+    const model = agent.model === null ? '' : ` (model ${agent.model})`
+    return `${token} "${agent.description}"${model} — not a participant of this thread. To hand it work, call agent.delegate with agent: "${agent.id}".`
+  })
+
+/** A block, or one line saying why it could not be resolved: a mention never fails the turn that holds it. */
+const blockOf = (mention: Mention): Effect.Effect<string, never, Kernel> => {
+  const block: Effect.Effect<string, unknown, Kernel> =
+    mention.kind === 'file' ? fileBlock(mention.target) : mention.kind === 'thread' ? threadBlock(mention.target) : agentBlock(mention.target)
+  return block.pipe(Effect.catch(error => Effect.succeed(`${Mentions.token(mention)} — could not be resolved. ${failureText(error)}`)))
+}
+
+/**
+ * The mentions' blocks and the note on the ones left out. One effect, so the thread's invocation scope wraps the whole
+ * resolution instead of each kind's differently-typed effect.
+ */
+const blocksOf = (input: { readonly kept: ReadonlyArray<Mention>; readonly ignored: number }) =>
+  Effect.gen(function* () {
+    const blocks = yield* Effect.forEach(input.kept, mention => blockOf(mention), { concurrency: 1 })
+    const note =
+      input.ignored === 0 ? [] : [`${input.ignored} more mention${input.ignored === 1 ? '' : 's'} ignored: ${mentionLimits.tokens} at most per message.`]
+    return [`Referenced mentions (@file, @thread, @agent in this message):`, ...blocks, ...note].join('\n\n')
+  })
+
+/**
+ * The prompt block a mentioned text resolves to, or `''` when it mentions nothing. The loop puts it at the end of the
+ * message that mentions them, so the mention stays where the person typed it and its resolution rides with it.
+ */
+export const mentionsBlock = (input: { readonly threadId: string; readonly text: string }) =>
+  Effect.gen(function* () {
+    const mentions = Mentions.parse(input.text)
+    if (mentions.length === 0) return ''
+    const kept = mentions.slice(0, mentionLimits.tokens)
+    const ignored = mentions.length - kept.length
+    if (!(yield* registered(workspaceRoot.id)))
+      return ['Referenced mentions:', ...kept.map(mention => `${Mentions.token(mention)} — this installation has no workspace.`)].join('\n')
+    const invocation = yield* CurrentInvocation
+    // Mentioned files resolve against the thread's workspace, as its own tools do, even when the caller is project-scoped.
+    const inThread = withInvocation({ ...invocation, scope: { ...invocation.scope, thread: input.threadId } })
+    return yield* blocksOf({ kept, ignored }).pipe(inThread)
+  })

@@ -1,5 +1,6 @@
 import { CurrentInvocation, Kernel, withInvocation } from '@maocode/kernel'
 import { instructionsResolve } from '@maocode/instructions/contracts'
+import type { ModelMessage } from '@maocode/models/contracts'
 import { type Message, messagesList } from '@maocode/threads/contracts'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
 import { Effect } from 'effect'
@@ -11,6 +12,7 @@ import { activeGoalTools } from './goal-tools.ts'
 import { memoryForPrompt } from './memory.ts'
 import { type FrozenPrefixes, PromptPrefix } from './prompt-prefix.ts'
 import { registered } from './registry.ts'
+import { mentionsBlock } from './mentions.ts'
 import type { ResolvedAgent, ResolvedMemory } from './settings.ts'
 
 /** Every message of a thread, oldest first. */
@@ -88,6 +90,22 @@ const compactionEpoch = (messages: ReadonlyArray<Message>, participantId: string
     0,
   )
 
+/**
+ * The prompt messages with the newest user message's \`@\` mentions resolved under it (\`mentions.ts\`): the token stays
+ * where the person typed it and what it points at rides with the message, so the frozen prefix above is untouched.
+ */
+const withMentions = (input: { readonly messages: ReadonlyArray<ModelMessage>; readonly threadId: string }) =>
+  Effect.gen(function* () {
+    const last = input.messages.findLastIndex(message => message.role === 'user')
+    const target = input.messages[last]
+    if (target === undefined || target.role !== 'user') return input.messages
+    const block = yield* mentionsBlock({ threadId: input.threadId, text: target.content })
+    if (block === '') return input.messages
+    return input.messages.map((message, at): ModelMessage =>
+      at === last && message.role === 'user' ? { ...message, content: `${message.content}\n\n${block}` } : message,
+    )
+  })
+
 /** What a model call on this thread would send, built fresh from the thread each step around the frozen prefix. */
 export const assemblePrompt = (input: {
   readonly threadId: string
@@ -138,7 +156,7 @@ export const assemblePrompt = (input: {
       threads: PromptPrefix.threadsBlock(lineage),
     }
     const system = systemPromptOf(systemParts)
-    const modelMessages = Conversation.toModelMessages(history)
+    const modelMessages = yield* withMentions({ messages: Conversation.toModelMessages(history), threadId: input.threadId })
     const prompt: Prompt = {
       agent: input.agent.id,
       model: input.model,
