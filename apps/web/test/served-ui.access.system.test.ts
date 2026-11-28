@@ -90,6 +90,12 @@ const decideFromTheBell = (browser: Browser, url: string, match: string, viewpor
     const row = page.locator('#notification-inbox li', { hasText: match })
     const decision = row.getByRole('button', { name: action, exact: true })
     yield* Effect.promise(() => decision.waitFor({ timeout: 5000 }))
+    // The buttons decide this request, so the row speaks to the person holding them (QA 2026-11-28 item 6): the CLI
+    // fallback the body carries for the log and the terminal stays out of it.
+    const spoken = yield* Effect.promise(() => row.innerText())
+    assert.notInclude(spoken, 'mao approve', 'the row its buttons decide names no CLI command')
+    assert.notInclude(spoken, 'MAOCODE_HOME', 'nor a home path to copy')
+    assert.include(spoken, 'Match code', 'the code the owner compares stays')
     if (action === 'Approve') yield* shoot(page, `served-${viewport.name}-access-04-inbox.png`)
     yield* Effect.promise(() => decision.click())
     yield* Effect.promise(() => decision.waitFor({ state: 'detached', timeout: 5000 }))

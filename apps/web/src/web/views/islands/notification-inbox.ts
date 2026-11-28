@@ -68,6 +68,20 @@ const styles = {
   touch: css.class({ phone: { minHeight: '44px', minWidth: '44px' } }),
 }
 
+/**
+ * What the row says to the person holding its buttons: the body carries the terminal's fallback for the same decision,
+ * a backticked command, which belongs to the log and the CLI, not beside the Approve and Deny buttons they replace
+ * (QA 2026-11-28 item 6). A row with no one-click action keeps its body as written: there, the command is the way to
+ * decide it.
+ */
+const bodyFor = (item: InboxItem, actions: ReadonlyArray<unknown>): string =>
+  actions.length === 0
+    ? item.body
+    : item.body
+        .split(/(?<=\.)\s+/u)
+        .filter(sentence => !sentence.includes('`'))
+        .join(' ')
+
 const Definition = Html.component({
   name: 'NotificationInbox',
   model: Schema.Struct({ items: Schema.Array(InboxItem), busy: Schema.Boolean, loaded: Schema.Boolean, notice: Schema.String, error: Schema.String }),
@@ -118,7 +132,7 @@ export const NotificationInbox = Definition.make({
               .class(styles.row)
               .children(
                 h.strong.children(item.title),
-                h.p.class(styles.body).children(item.body),
+                h.p.class(styles.body).children(bodyFor(item, actions)),
                 actions.length === 0
                   ? []
                   : h.div.class(styles.actions).children(
