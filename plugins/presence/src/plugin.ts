@@ -3,7 +3,7 @@ import { serveUiFolder } from '@maocode/docklayout/serve-ui'
 import { type EventBusShape, EventBuses, EventTopic } from '@maocode/events-bus'
 import { contribute, CurrentInvocation, definePlugin, Kernel, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
-import { Clock, Effect, Path, Ref, Schema, Stream } from 'effect'
+import { Clock, Effect, Option, Path, Ref, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
   operations,
@@ -44,6 +44,9 @@ const decodeSubscribers = Schema.decodeUnknownOption(
 
 /** Watchers that make a thread attended: people, not agents or services. */
 const peopleKinds: ReadonlySet<WatcherKind> = new Set(['human', 'device', 'peer'])
+
+/** The fields of a `participants.resolve` answer this plugin reads: the name to show for a participant. */
+const decodeProfiles = Schema.decodeUnknownOption(Schema.Struct({ profiles: Schema.Array(Schema.Struct({ participant: Schema.String, name: Schema.String })) }))
 
 /** What a watcher is, from the identity the kernel resolved for the call. */
 const kindOf = (who: { readonly id: string; readonly kind: string; readonly installation?: string | null | undefined }): WatcherKind => {
@@ -196,6 +199,33 @@ const makePresence = (options: {
 
   const expireThread = (thread: string, now: number) => Effect.flatMap(store.expire({ thread, now }), removed => (removed > 0 ? announce(thread) : Effect.void))
 
+  /**
+   * The display names of the watchers whose lease carries none. A guest is `guest:<invite>:<n>` in the transport and
+   * `Bea` to the people in the thread, so the chip and every caret label read the name here instead of showing a
+   * credential. The read decorates a lease that already exists: a server without the participants plugin, or a caller
+   * that may not read profiles, keeps the raw id — the same fallback a caret has without a profile
+   * (`apps/web/src/web/views/cursor-overlay.ts`). Presence itself never fails over a name.
+   */
+  const withNames = (watchers: ReadonlyArray<Watcher>) =>
+    Effect.gen(function* () {
+      const ids = [...new Set(watchers.flatMap(watcher => (watcher.name === null ? [watcher.participant] : [])))]
+      if (ids.length === 0) return watchers
+      const kernel = yield* Effect.service(Kernel)
+      const decoded = yield* kernel.invokeEncoded('participants.resolve', { ids }).pipe(
+        Effect.flatMap(answer => Effect.fromOption(decodeProfiles(answer))),
+        Effect.match({
+          onFailure: () => Option.none<ReadonlyArray<{ readonly participant: string; readonly name: string }>>(),
+          onSuccess: answer => Option.some(answer.profiles),
+        }),
+      )
+      if (Option.isNone(decoded)) return watchers
+      const names = new Map(decoded.value.map(profile => [profile.participant, profile.name] as const))
+      return watchers.map(watcher => {
+        const name = watcher.name === null ? names.get(watcher.participant) : undefined
+        return name === undefined ? watcher : { ...watcher, name }
+      })
+    })
+
   /** At most once per `sweepEveryMillis`, a heartbeat also clears every other thread's expired leases. */
   const sweepIfDue = (now: number) =>
     Effect.gen(function* () {
@@ -244,7 +274,7 @@ const makePresence = (options: {
         ageMillis: 0,
         stale: false,
       }))
-      const all = [...leases, ...fromSubscriptions, ...fromRuns]
+      const all = yield* withNames([...leases, ...fromSubscriptions, ...fromRuns])
       return {
         thread,
         state: all.some(watcher => !watcher.stale && peopleKinds.has(watcher.kind)) ? 'attended' : 'unattended',

@@ -3971,6 +3971,9 @@ importers:
       '@maocode/members':
         specifier: workspace:*
         version: link:../../members
+      '@maocode/participants':
+        specifier: workspace:*
+        version: link:../../participants
       '@maocode/presence':
         specifier: workspace:*
         version: link:..

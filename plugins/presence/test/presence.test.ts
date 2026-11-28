@@ -9,6 +9,7 @@ import { agent as agentCaller } from '@maocode/kernel-test/invocation'
 import { toolsExposed } from '@maocode/mcp/contracts'
 import { makeMembersPlugin } from '@maocode/members'
 import { membersAdd, orgsCreate, threadsUnshare } from '@maocode/members/contracts'
+import { makeParticipantsPlugin, participantsSetFor } from '@maocode/participants'
 import { makePresencePlugin, presenceChanged, presenceLeave, presenceList, presenceWatch } from '@maocode/presence'
 import { node } from '@maocode/storage-sqlite/node'
 import { threadsPlugin } from '@maocode/threads'
@@ -543,4 +544,32 @@ describe('watching chip (Foldkit module in the thread header)', () => {
       assert.isTrue(Schema.is(Schema.Record(Schema.String, Schema.Json))(document.schema), operation.id)
     }
   })
+})
+
+describe('presence names', () => {
+  const guest: Invocation = { participant: { id: 'guest:inv_abc:1', kind: 'human' }, scope: {}, correlationId: 'corr-guest' }
+
+  it.effect('names a nameless watcher from its profile, and keeps the raw id without the participants plugin', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(10_000)
+      const kernel = yield* makeKernel([makeParticipantsPlugin(), makePresencePlugin()])
+      // An invitation names its guest: the row the Invite sheet wrote, which is not a name the transport carries.
+      yield* kernel.invoke(participantsSetFor, { participant: 'guest:inv_abc:1', name: 'Bea' }).pipe(withInvocation(root))
+      const beat = yield* kernel.invoke(presenceWatch, { thread: 't1', via: 'web' }).pipe(withInvocation(guest))
+      assert.strictEqual(beat.watchers[0]?.name, 'Bea', 'the chip and every caret label read the invited name')
+
+      // A lease that carries its own name keeps it, and a server without participants still lists the raw id.
+      yield* kernel.invoke(presenceWatch, { thread: 't1', via: 'cli', name: 'Alice' }).pipe(withInvocation(alice))
+      assert.deepStrictEqual(
+        (yield* kernel.invoke(presenceList, { thread: 't1' })).watchers.map(watcher => [watcher.participant, watcher.name]),
+        [
+          ['alice', 'Alice'],
+          ['guest:inv_abc:1', 'Bea'],
+        ],
+      )
+      const bare = yield* makeKernel([makePresencePlugin()])
+      const alone = yield* bare.invoke(presenceWatch, { thread: 't2', via: 'cli' }).pipe(withInvocation(bob))
+      assert.isNull(alone.watchers[0]?.name ?? null, 'a server without participants keeps the raw id')
+    }).pipe(Effect.provide(database)),
+  )
 })
