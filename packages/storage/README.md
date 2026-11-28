@@ -45,6 +45,13 @@ layer to provide; an id no loaded driver claims fails with `StorageDriverUnknown
 profile adds drivers through `runtimeProfile({ storageDrivers: [...] })`, and `storage` is an installation setting, so a
 project file cannot repoint a home's database.
 
+## Testing a driver
+
+`@maocode/storage/testing` holds the scenarios every driver must observe the same: migrations apply once and are recorded, values
+round-trip, a failed transaction rolls back, `INSERT … RETURNING` reports the row, foreign keys are enforced. A third-party
+driver runs them on a fresh database of its own; `packages/storage/test/substitution.test.ts` runs them on the SQLite
+driver and on the in-memory fixture (`test/memory.ts`), and boots the kernel on each, selected by `storage.driver`.
+
 ## Open
 
 1. Down migrations are not supported; a plugin ships forward fixes.
