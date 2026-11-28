@@ -1014,7 +1014,11 @@ const update = (model: Model, msg: Msg): Next => {
       return msg.query === model.sidebar.query.text.trim() ? stay({ ...model, sidebar: { ...model.sidebar, hits: msg.hits } }) : stay(model)
     case 'Messages': {
       if (msg.thread !== model.selected) return stay(model)
-      if (msg.event._tag === 'Snapshot') return stay({ ...model, messages: msg.event.messages })
+      // `messages.watch` restarts on a generation change and resumes from the last seq it delivered, so the snapshot a
+      // switch (a profile, a setting) produces carries only what came after it: merging keeps the transcript, and a
+      // freshly opened thread starts from the empty list `openThread` set.
+      if (msg.event._tag === 'Snapshot')
+        return stay({ ...model, messages: msg.event.messages.reduce(upsertMessage, model.messages) })
       const next: Model = { ...model, messages: upsertMessage(model.messages, msg.event.message) }
       return asksQuestion(msg.event.message) && !next.unavailable.includes('questions')
         ? run(next, { _tag: 'LoadQuestions', thread: msg.thread, attempts: 10 })
