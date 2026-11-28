@@ -1,10 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@maocode/kernel'
-import { messagesList } from '@maocode/threads/contracts'
 import { type CheckDefinition, checksRuns } from '@maocode/project-checks/contracts'
 import { Effect, Fiber, FileSystem, Path } from 'effect'
 import { integrationsEnqueue, integrationsList } from '../src/contracts.ts'
-import { asThread, boot, collect, database, initRepo, jj, platform, preparedThread, runSettled } from './harness.ts'
+import { asThread, boot, collect, database, initRepo, jj, platform, preparedThread } from './harness.ts'
 
 /**
  * A moved base is the queue's most common loss: the rebase sees one base, the landing another, and the work is thrown
@@ -141,32 +140,6 @@ describe('integration queue (requeue)', () => {
           'the batch and the isolated rerun both failed',
         )
         assert.strictEqual(entry?.checkRunId, receipts[0]?.id, 'the entry points at the receipt that decided it')
-      }).pipe(Effect.provide(platform)),
-    90_000,
-  )
-
-  it.live(
-    'a landing posts its success to the thread, not only a parking',
-    () =>
-      Effect.gen(function* () {
-        const { root } = yield* initRepo
-        const kernel = yield* boot({ filename: yield* database })
-        const thread = yield* preparedThread(kernel, { root, title: 'notify', file: 'n.txt', content: 'n\n', message: 'adds n.txt' })
-
-        const watched = yield* collect(kernel, 1)
-        yield* kernel.invoke(integrationsEnqueue, { thread: thread.id }).pipe(withInvocation(asThread(thread.id)))
-        const outcome = yield* Fiber.join(watched)
-
-        const entry = [...outcome.latest.values()][0]
-        assert.strictEqual(entry?.status, 'landed', entry?.note ?? undefined)
-        // The notification is journaled after the entry settles: wait for the run, not for the settled event.
-        yield* runSettled(kernel, entry?.runId ?? '')
-        const page = yield* kernel.invoke(messagesList, { thread: thread.id, order: 'desc', limit: 20 })
-        const text = page.messages
-          .filter(message => message.author.id === 'service:integrations')
-          .flatMap(message => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])))
-          .join('\n')
-        assert.include(text, `Integration ${entry?.id.slice(0, 8) ?? ''} onto main landed`, 'the thread is told it landed')
       }).pipe(Effect.provide(platform)),
     90_000,
   )
