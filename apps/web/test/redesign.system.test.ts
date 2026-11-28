@@ -4,10 +4,12 @@ import { Effect } from 'effect'
 import { click, fill, openMenu, openSession, platform, press, pressKey, seeAttached, seeText, settingsTab, type Viewport } from './dev-session.ts'
 
 /**
- * The redesign proof: every main view at desktop and phone, light and dark, in one session. With
- * `MAOCODE_SCREENSHOTS=1` it writes `artifacts/redesign/<phase>/<viewport>-<scheme>-NN-<view>.png`, where the phase is
- * `MAOCODE_REDESIGN_PHASE` (default `after`). Without it, it still walks every view and checks the rules: no horizontal
- * pan and every visible control at least 44 px on a phone, and text contrast of at least 4.5:1 in both schemes.
+ * The redesign proof: every main view at desktop and phone, light and dark. One test per viewport, each with its own
+ * dev server and Chromium, so a 2-core runner spends one walk against one budget instead of four against one. With
+ * `MAOCODE_SCREENSHOTS=1` it writes `artifacts/redesign/<phase>/<viewport>-<scheme>-NN-<view>.png`, where the phase
+ * is `MAOCODE_REDESIGN_PHASE` (default `after`). Without it, it still walks every view and checks the rules: no
+ * horizontal pan and every visible control at least 44 px on a phone, and text contrast of at least 4.5:1 in both
+ * schemes.
  */
 const turns = [
   { text: ['Here is a helper:\n\n', '```ts\nexport const add = (a: number, b: number) => a + b\n```\n\n', 'It adds two numbers.'] },
@@ -22,7 +24,7 @@ const variants: ReadonlyArray<Viewport> = [
   { name: 'phone-dark', width: 390, height: 844, colorScheme: 'dark' },
 ]
 
-const script = JSON.stringify(variants.flatMap(() => turns))
+const script = JSON.stringify(turns)
 const phase = globalThis.process?.env.MAOCODE_REDESIGN_PHASE ?? 'after'
 const isPhone = (viewport: Viewport) => viewport.width < 768
 const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
@@ -183,14 +185,14 @@ const tabWalk = (page: Page, limit: number) =>
 
 describe('web redesign: every view, desktop and phone, light and dark', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
-    it.effect(
-      'walks every view in four variants',
-      () =>
-        Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(script, { env: { MAOCODE_WEB_ENABLE: 'backlog' } })
-          const findings: Array<string> = []
+    for (const viewport of variants) {
+      it.effect(
+        `walks every view, ${viewport.name}`,
+        () =>
+          Effect.gen(function* () {
+            const { paths, open, pageErrors } = yield* openSession(script, { env: { MAOCODE_WEB_ENABLE: 'backlog' } })
+            const findings: Array<string> = []
 
-          for (const viewport of variants) {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `redesign/${phase}/${viewport.name}-${name}.png`)
             const openSidebar = openMenu(page, viewport)
@@ -354,14 +356,14 @@ describe('web redesign: every view, desktop and phone, light and dark', () => {
             yield* checkPhone('gallery')
             yield* checkContrast('gallery')
             yield* Effect.promise(() => page.close())
-          }
 
-          assert.deepStrictEqual(pageErrors, [], 'no page errors')
-          if (phase === 'after') assert.deepStrictEqual(findings, [], 'phone and contrast rules')
-          else if (findings.length > 0) yield* Effect.logWarning(`phone findings before the redesign:\n${findings.join('\n')}`)
-        }),
-      // Justified: one dev process, one Chromium, twelve scripted turns and sixteen views over four pages.
-      90_000,
-    )
+            assert.deepStrictEqual(pageErrors, [], 'no page errors')
+            if (phase === 'after') assert.deepStrictEqual(findings, [], `phone and contrast rules at ${viewport.name}`)
+            else if (findings.length > 0) yield* Effect.logWarning(`phone findings before the redesign:\n${findings.join('\n')}`)
+          }),
+        // Justified: one dev process, one Chromium, one viewport and its seventeen views.
+        90_000,
+      )
+    }
   })
 })
