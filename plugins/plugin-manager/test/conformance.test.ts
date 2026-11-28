@@ -85,7 +85,9 @@ describe('plugins.conformance', () => {
           home: dirs.home,
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
-            yield* kernel.invoke(pluginsInstall, { source })
+            // Granted `net` so the isolated child starts where no network sandbox can run (the GitHub runner forbids
+            // unprivileged user namespaces): this test claims the isolated tier's checks, not the network denial.
+            yield* kernel.invoke(pluginsInstall, { source, grant: ['net'] })
             const result = yield* kernel.invoke(pluginsConformance, { plugin: 'greeter' })
             assert.deepInclude(result, { plugin: 'greeter', kind: 'installed', passed: false })
             assert.deepStrictEqual(result.reports[0]?.operations, ['greet.say'])

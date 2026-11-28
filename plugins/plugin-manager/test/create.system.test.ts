@@ -3,7 +3,7 @@ import { Kernel } from '@maocode/kernel'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Effect, FileSystem, Path } from 'effect'
 import { pluginsCreate, pluginsPermissions } from '../src/contracts.ts'
-import { scratch, session } from './harness.ts'
+import { allowUnenforcedNetwork, scratch, session } from './harness.ts'
 
 /** Spawns vitest on the scaffold (a real Node process with its own module graph): seconds, not milliseconds. */
 const spawnsVitest = 60_000
@@ -16,6 +16,7 @@ describe('plugins.create', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const dirs = yield* scratch
+        yield* allowUnenforcedNetwork(dirs.home)
         const profile = { project: dirs.project }
         const created = yield* session({
           home: dirs.home,
@@ -68,6 +69,7 @@ describe('plugins.create', () => {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const dirs = yield* scratch
+      yield* allowUnenforcedNetwork(dirs.home)
       const directory = path.join(dirs.sources, 'kept')
       yield* fs.makeDirectory(directory, { recursive: true })
       yield* fs.writeFileString(path.join(directory, 'mine.txt'), 'do not overwrite')

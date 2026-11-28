@@ -71,6 +71,10 @@ const packageScratch: Effect.Effect<Scratch, unknown, FileSystem.FileSystem | Pa
   const project = path.join(root, 'project')
   yield* fs.makeDirectory(home, { recursive: true })
   yield* fs.makeDirectory(project, { recursive: true })
+  // The parity cases install an untrusted plugin; on a host whose network sandbox cannot run (the GitHub runner forbids
+  // unprivileged user namespaces) it is refused at load, so the installation runs such plugins with the network anyway.
+  // This test claims what the commands print, not the network denial.
+  yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify({ plugins: { isolationNetwork: { allowUnenforced: true } } }))
   return {
     root,
     home,

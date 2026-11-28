@@ -385,10 +385,12 @@ describe('plugin manager', () => {
             assert.include(unavailable.message, 'models')
             assert.include(unavailable.hint, 'source')
 
+            // The pack's own grant carries `trusted`: this test claims the pack document reaches the manager, not the
+            // isolation tier, and an untrusted plugin is refused wherever the host cannot take the network away.
             const pack = {
               name: 'greetings',
               description: 'Greeter with a preset, plus tracing.',
-              plugins: [{ id: 'greeter', source, config: { greeting: 'yo' } }, { id: 'tracing' }],
+              plugins: [{ id: 'greeter', source, grant: ['trusted'], config: { greeting: 'yo' } }, { id: 'tracing' }],
             }
             const result = yield* kernel.invoke(packsInstall, { pack, confirm: true })
             assert.deepStrictEqual(result.installed, ['greeter'])

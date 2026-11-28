@@ -200,7 +200,9 @@ describe('presets', () => {
           profile,
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
-            yield* kernel.invoke(pluginsInstall, { source: fixture.directory })
+            // Granted `net`, so the child starts on a host whose network sandbox cannot run (the GitHub runner): this
+            // test claims the presets and the config an installed plugin keeps, not the network denial.
+            yield* kernel.invoke(pluginsInstall, { source: fixture.directory, grant: ['net'] })
             yield* kernel.invoke(packsInstall, { pack: document('tuned'), confirm: true })
             yield* kernel.invoke(pluginsConfigure, { id: 'preset-probe', config: { answer: 9, kept: 'mine' } })
             const patched = yield* kernel.invoke(packsRemove, { name: 'tuned', restore: 'patched', confirm: true })
@@ -296,7 +298,7 @@ describe('presets', () => {
           profile,
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
-            const installed = yield* kernel.invoke(pluginsInstall, { source })
+            const installed = yield* kernel.invoke(pluginsInstall, { source, grant: ['net'] })
             const preview = yield* kernel.invoke(presetsInstallPreview, { name: 'daily' })
             assert.strictEqual(preview.preset.name, 'daily')
             assert.strictEqual(preview.preset.version, '1.0.0')

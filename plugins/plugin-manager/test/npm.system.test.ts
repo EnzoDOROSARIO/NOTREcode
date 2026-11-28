@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Kernel } from '@maocode/kernel'
 import { Effect, FileSystem, Path } from 'effect'
 import { pluginsInstall } from '../src/contracts.ts'
-import { scratch, session, writeGreeter } from './harness.ts'
+import { allowUnenforcedNetwork, scratch, session, writeGreeter } from './harness.ts'
 
 /**
  * `plugins/plugin-manager/README.md` Open 2: "npm sources are implemented but not covered by a test (they need a
@@ -21,6 +21,7 @@ describe('plugin manager, npm sources', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
+        yield* allowUnenforcedNetwork(dirs.home)
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const packageDirectory = path.join(dirs.sources, 'greeter-package')
@@ -52,6 +53,7 @@ describe('plugin manager, npm sources', () => {
 
         // A second installation of the same package writes the same lock entry.
         const elsewhere = path.join(dirs.root, 'home-2')
+        yield* allowUnenforcedNetwork(elsewhere)
         const again = yield* session({
           home: elsewhere,
           use: invoke(kernel => kernel.invoke(pluginsInstall, { source: `npm:${packageDirectory}` })),

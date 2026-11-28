@@ -9,6 +9,9 @@ import { expectTag, platform } from './workspace.ts'
  * `contributeUi` through a `contributeEach` whose `select` is a closure (the layout's own copy of `whenLoaded`).
  * The targets come from `contracts`, the operations the plugin uses but does not define.
  */
+/** This test claims conditional contributions, so a host that cannot take the network away still starts the child. */
+const unenforced = { network: { allowUnenforced: true } } as const
+
 const conditionalSource = (options: { readonly id: string; readonly fixtures: string }) => `
 import { contribute, contributeEach, defineOperation, definePlugin, whenLoaded } from '@maocode/kernel'
 import { Effect, Schema } from 'effect'
@@ -40,7 +43,13 @@ layer(platform, { excludeTestServices: true, timeout: '20 seconds' })('an isolat
     () =>
       Effect.scoped(
         Effect.gen(function* () {
-          const { kernel, host } = yield* isolatedWorkspace({ id: 'exposer', grant: emptyGrant, source: conditionalSource, base: [basePlugin, catalogPlugin] })
+          const { kernel, host } = yield* isolatedWorkspace({
+            id: 'exposer',
+            grant: emptyGrant,
+            source: conditionalSource,
+            base: [basePlugin, catalogPlugin],
+            isolation: unenforced,
+          })
           yield* expectTag(yield* host.reload, 'Reloaded')
           assert.deepStrictEqual(yield* kernel.invoke(exposedTools, {}), [{ _tag: 'Tool', operation: 'exposer.ping' }])
           assert.deepStrictEqual(yield* kernel.invoke(uiEntries, {}), [{ _tag: 'SlotItem', plugin: 'exposer', slot: 'statusbar.items', id: 'ping' }])
@@ -56,7 +65,7 @@ layer(platform, { excludeTestServices: true, timeout: '20 seconds' })('an isolat
     () =>
       Effect.scoped(
         Effect.gen(function* () {
-          const { kernel, host } = yield* isolatedWorkspace({ id: 'lonely', grant: emptyGrant, source: conditionalSource })
+          const { kernel, host } = yield* isolatedWorkspace({ id: 'lonely', grant: emptyGrant, source: conditionalSource, isolation: unenforced })
           yield* expectTag(yield* host.reload, 'Reloaded')
           assert.strictEqual(yield* kernel.invokeEncoded('lonely.ping', {}), 'pong')
           assert.notInclude(

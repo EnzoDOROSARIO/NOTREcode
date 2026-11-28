@@ -72,7 +72,9 @@ describe('mao plugins, packs and setup', () => {
             replace,
           })
 
-        const installArgs = ['plugins', 'install', source]
+        // Trusted: this transcript claims the command's output, and an isolated install is refused where no network
+        // sandbox can run (the GitHub runner); the isolation tier has its own tests.
+        const installArgs = ['plugins', 'install', source, '--grant', 'trusted']
         const installed = yield* mao(...installArgs)
         assert.isTrue(installed.success, installed.output)
         assert.match(installed.stdout, /^installed greeter 1\.0\.0 \(sha256-[0-9a-f]{12}…\)/u)

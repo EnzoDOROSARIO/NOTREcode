@@ -4,7 +4,7 @@ import { Kernel } from '@maocode/kernel'
 import { Effect, FileSystem, Path } from 'effect'
 import { pluginsInstall, pluginsSync, pluginsUpdate } from '../src/contracts.ts'
 import { Sources } from '../src/sources.ts'
-import { scratch, session, writeGreeter } from './harness.ts'
+import { allowUnenforcedNetwork, scratch, session, writeGreeter } from './harness.ts'
 
 const git = (cwd: string, ...args: ReadonlyArray<string>) =>
   Sources.runCommand({
@@ -23,6 +23,7 @@ describe('plugin manager, git sources', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
+        yield* allowUnenforcedNetwork(dirs.home)
         const path = yield* Path.Path
         const fs = yield* FileSystem.FileSystem
         const repository = path.join(dirs.sources, 'greeter-repo')
@@ -46,6 +47,7 @@ describe('plugin manager, git sources', () => {
 
         // A second installation of the same ref writes the same lock entry: the lockfile is reproducible.
         const elsewhere = path.join(dirs.root, 'home-2')
+        yield* allowUnenforcedNetwork(elsewhere)
         const again = yield* session({
           home: elsewhere,
           use: invoke(kernel => kernel.invoke(pluginsInstall, { source: `git+${repository}#main`, path: 'packages/greeter' })),

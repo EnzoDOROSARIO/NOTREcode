@@ -92,15 +92,21 @@ const devConfig = (options: {
   readonly secondParticipant?: string | undefined
   /** `presence.heartbeatMillis`: a test wants two watchers listed within a second instead of ten. */
   readonly presenceHeartbeatMillis?: number | undefined
+  /** `MAOCODE_WEB_ALLOW_UNENFORCED_NETWORK=1`: isolated plugins keep the network, for tests on a host whose sandbox cannot run. */
+  readonly allowUnenforcedNetwork?: boolean | undefined
 }) => {
   const builtin: Record<string, unknown> = Object.fromEntries(options.enable.map(id => [id, { enabled: true }]))
   if (options.presenceHeartbeatMillis !== undefined) builtin.presence = { config: { heartbeatMillis: options.presenceHeartbeatMillis } }
   if (options.reviewMode !== undefined) builtin.reviews = { config: { mode: options.reviewMode } }
   if (options.modelsAccounts !== undefined) builtin.models = { config: { accounts: options.modelsAccounts } }
   if (options.defaultModel !== undefined) builtin['agent-loop'] = { config: { defaultModel: options.defaultModel } }
+  const plugins =
+    options.allowUnenforcedNetwork === true
+      ? { load: 'watch' as const, builtin, isolationNetwork: { allowUnenforced: true } }
+      : { load: 'watch' as const, builtin }
   return {
     participant: { ...devParticipant },
-    plugins: { load: 'watch', builtin },
+    plugins,
     server: {
       host: '127.0.0.1',
       port: options.serverPort,
@@ -165,6 +171,9 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
     })
   // `MAOCODE_WEB_ENABLE=members,…` turns built-ins that are off by default on for this session.
   const enable = yield* listOf('MAOCODE_WEB_ENABLE')
+  // `MAOCODE_WEB_ALLOW_UNENFORCED_NETWORK=1`: a host whose network sandbox cannot run (the GitHub runner forbids
+  // unprivileged user namespaces) still starts the isolated plugins these tests install.
+  const allowUnenforcedNetwork = Option.getOrUndefined(yield* Config.option(Config.String('MAOCODE_WEB_ALLOW_UNENFORCED_NETWORK'))) === '1'
   // Co-editing proofs open a second browser as another person: `MAOCODE_WEB_SECOND_PARTICIPANT=<id>` with its token, and
   // `MAOCODE_WEB_PRESENCE_HEARTBEAT` so both watchers are listed within a second.
   const secondParticipant = Option.getOrUndefined(yield* Config.option(Config.String('MAOCODE_WEB_SECOND_PARTICIPANT')))
@@ -183,6 +192,7 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
         defaultModel: options.defaultModel,
         secondParticipant,
         presenceHeartbeatMillis,
+        allowUnenforcedNetwork,
       }),
       null,
       2,

@@ -217,6 +217,17 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # The GitHub runner forbids unprivileged user namespaces, so `unshare` exists there and cannot create one: an
+      # untrusted plugin not granted `net` is refused rather than loaded unwrapped. State that verdict for the suite only
+      # where the probe fails, so a laptop and CachyOS keep the real sandbox and the isolation tests keep both branches.
+      - name: State whether this host can run the network sandbox
+        run: |
+          if unshare --user --map-root-user --net true 2>/dev/null; then
+            echo "the network sandbox runs here"
+          else
+            echo "MAOCODE_TEST_NETWORK_SANDBOX=refused" >> "$GITHUB_ENV"
+          fi
+
       # Two workers for the two cores of an ubuntu-24.04 runner, against `vitest.config.ts`'s 6 for a many-core laptop.
       # Several unit files boot the whole runtime in-process (8-15 s each) and spawn children; a runner oversubscribed past
       # its cores is slower, not faster, and pushes those boots into their per-test timeouts (run 45951056963: 32 files
@@ -331,6 +342,17 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      # The GitHub runner forbids unprivileged user namespaces, so `unshare` exists there and cannot create one: an
+      # untrusted plugin not granted `net` is refused rather than loaded unwrapped. State that verdict for the suite only
+      # where the probe fails, so a laptop and CachyOS keep the real sandbox and the isolation tests keep both branches.
+      - name: State whether this host can run the network sandbox
+        run: |
+          if unshare --user --map-root-user --net true 2>/dev/null; then
+            echo "the network sandbox runs here"
+          else
+            echo "MAOCODE_TEST_NETWORK_SANDBOX=refused" >> "$GITHUB_ENV"
+          fi
 
       # The web, docs and dock-layout system tests launch Chromium through Playwright; the browser is not on the image.
       - name: Install Playwright Chromium

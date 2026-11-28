@@ -31,7 +31,9 @@ class Isolated extends Context.Service<
       const workspace = yield* isolatedWorkspace({
         id: 'iso',
         grant: { ...emptyGrant, read: [granted], secrets: ['TOKEN'], operations: ['demo.born'] },
-        isolation: { resolveSecret: ref => Effect.succeed(`value of ${ref}`), callTimeout: '500 millis' },
+        // `allowUnenforced`: the tests below claim the bridge, the granted paths and the faults. A host whose network
+        // sandbox cannot run (the GitHub runner forbids unprivileged user namespaces) would refuse the child instead.
+        isolation: { resolveSecret: ref => Effect.succeed(`value of ${ref}`), callTimeout: '500 millis', network: { allowUnenforced: true } },
       })
       yield* expectTag(yield* workspace.host.reload, 'Reloaded')
       const port = yield* loopbackServer
@@ -39,6 +41,9 @@ class Isolated extends Context.Service<
     }),
   ).pipe(Layer.provideMerge(platform))
 }
+
+/** This test claims a reload or a crash, so a host that cannot take the network away still starts the child. */
+const unenforced = { network: { allowUnenforced: true } } as const
 
 /** Boots Node with the kernel and Effect in a child: longer than the 2 s default, still one child for the file. */
 layer(Isolated.layer, { excludeTestServices: true, timeout: '20 seconds' })('isolated plugins', it => {
@@ -107,14 +112,6 @@ layer(Isolated.layer, { excludeTestServices: true, timeout: '20 seconds' })('iso
         assert.include(String(yield* kernel.invokeEncoded('iso.secret', { ref: 'secret:OTHER' })), 'denied: Add "OTHER" to capabilities.access.secrets')
       }),
     )
-
-    it.effect('a plugin not granted net cannot open a connection to a loopback server: the OS wrapper refuses it', () =>
-      Effect.gen(function* () {
-        const { kernel, port } = yield* Isolated
-        // macOS Seatbelt answers EPERM; a Linux network namespace has only a downed loopback.
-        assert.match(String(yield* kernel.invokeEncoded('iso.connect', { port })), /^failed: (?:EPERM|ENETUNREACH)$/u)
-      }),
-    )
   })
 
   describe('faults', () => {
@@ -134,6 +131,29 @@ layer(Isolated.layer, { excludeTestServices: true, timeout: '20 seconds' })('iso
 })
 
 layer(platform, { excludeTestServices: true, timeout: '20 seconds' })('isolated plugin network', it => {
+  it.effect(
+    'a plugin not granted net reaches no listener: the sandbox refuses the connection, or the host refuses to start the child',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const port = yield* loopbackServer
+          // The default network settings, whatever this host resolves: macOS Seatbelt answers EPERM to the connect, a
+          // Linux network namespace has only a downed loopback, and a host that cannot take the network away (the GitHub
+          // runner forbids unprivileged user namespaces) refuses the child instead, with that reason as the load outcome.
+          const { kernel, host } = yield* isolatedWorkspace({ id: 'offline', grant: emptyGrant })
+          const outcome = yield* host.reload
+          if (outcome._tag === 'Kept') {
+            assert.include(outcome.reason, 'it is not granted network access and this host cannot take it away')
+            return
+          }
+          assert.strictEqual(outcome._tag, 'Reloaded')
+          assert.match(String(yield* kernel.invokeEncoded('offline.connect', { port })), /^failed: (?:EPERM|ENETUNREACH)$/u)
+        }),
+      ),
+    // Its own child, one Node boot with the kernel and Effect.
+    10_000,
+  )
+
   it.effect(
     'a plugin granted net connects to the loopback server',
     () =>
@@ -210,7 +230,7 @@ layer(Layer.mergeAll(platform, layerNode), { excludeTestServices: true, timeout:
       Effect.scoped(
         Effect.gen(function* () {
           const host = yield* Host
-          const { kernel, host: plugins, writeShim } = yield* isolatedWorkspace({ id: 'reborn', grant: emptyGrant })
+          const { kernel, host: plugins, writeShim } = yield* isolatedWorkspace({ id: 'reborn', grant: emptyGrant, isolation: unenforced })
           yield* expectTag(yield* plugins.reload, 'Reloaded')
           const before = Number(yield* kernel.invokeEncoded('reborn.pid', {}))
           assert.isTrue(yield* host.isAlive(before))
@@ -234,7 +254,7 @@ layer(platform, { excludeTestServices: true, timeout: '20 seconds' })('a crashin
     () =>
       Effect.scoped(
         Effect.gen(function* () {
-          const { kernel, host } = yield* isolatedWorkspace({ id: 'boom', grant: emptyGrant })
+          const { kernel, host } = yield* isolatedWorkspace({ id: 'boom', grant: emptyGrant, isolation: unenforced })
           yield* expectTag(yield* host.reload, 'Reloaded')
           assert.include(faultOf(yield* Effect.exit(kernel.invokeEncoded('boom.crash', {}))), 'boom: its process exited with code 3')
           const defects = [...(yield* host.defects)].filter(([owner]) => owner.startsWith('boom@'))

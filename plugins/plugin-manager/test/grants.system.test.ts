@@ -4,7 +4,7 @@ import { Kernel } from '@maocode/kernel'
 import { local } from '@maocode/runtime'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { Lockfile, pluginsEnable, pluginsInstall, pluginsPermissions, pluginsUpdate } from '../src/contracts.ts'
-import { managerBuiltins, scratch } from './harness.ts'
+import { allowUnenforcedNetwork, managerBuiltins, scratch } from './harness.ts'
 
 /** An installed plugin that reads `secret:TOKEN` (and, from version 2, `secret:OTHER`) and returns what it got. */
 const writeVault = (options: { readonly directory: string; readonly version: string; readonly secrets: ReadonlyArray<string> }) =>
@@ -74,6 +74,7 @@ describe('plugin grants', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
+        yield* allowUnenforcedNetwork(dirs.home)
         const path = yield* Path.Path
         const fs = yield* FileSystem.FileSystem
         const source = path.join(dirs.sources, 'vault')

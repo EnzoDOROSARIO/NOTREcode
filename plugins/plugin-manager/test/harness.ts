@@ -43,6 +43,19 @@ export const session = <A, E>(options: {
   )
 
 /**
+ * An installation that runs isolated plugins with the network anyway: the tests that use it claim something other than
+ * the network denial, and a host that cannot take the network away (the GitHub runner forbids unprivileged user
+ * namespaces) would refuse such a plugin at load. Call it on a home nothing has configured yet, before `session` boots.
+ */
+export const allowUnenforcedNetwork = (home: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    yield* fs.makeDirectory(home, { recursive: true })
+    yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify({ plugins: { isolationNetwork: { allowUnenforced: true } } }))
+  })
+
+/**
  * A minimal plugin source with one query (`<id>.ping` that answers its own id), for requirements a dependency must or
  * must not satisfy. It imports only `@maocode/kernel` and `effect`, so it needs no trust grant to load.
  */

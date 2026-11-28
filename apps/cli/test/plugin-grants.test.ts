@@ -41,6 +41,11 @@ describe('mao plugins grants', () => {
           yield* fs.writeFileString(path.join(source, name), text)
         }
         yield* fs.makeDirectory(project, { recursive: true })
+        // The installed plugin runs isolated and is granted no `net`: on a host whose network sandbox cannot run (the
+        // GitHub runner forbids unprivileged user namespaces) it is refused without this, and this test claims the
+        // grants and the isolated tier, not the network denial.
+        yield* fs.makeDirectory(home, { recursive: true })
+        yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify({ plugins: { isolationNetwork: { allowUnenforced: true } } }))
         const mao = (...args: ReadonlyArray<string>) => runCliIn({ home, project, args })
         const record = (name: string, args: ReadonlyArray<string>, result: CliResult) =>
           recordOutput({
