@@ -26,6 +26,10 @@ const base = {
   borderWidth: '1px',
   borderStyle: 'solid',
   borderColor: 'transparent',
+  // A native button paints the platform's button face under a fill of its own: on the Linux runner that is #6b6b6b, so a
+  // dark-mode `×` measured 2.07:1 against it (redesign.system.test.ts, contrast check). The recipe resets it the same
+  // way; the variants below that carry a fill override it.
+  backgroundColor: 'transparent',
   borderRadius: 'md',
   // A button does not inherit the page's font, so name it: the views' sans, medium weight, one line.
   fontFamily: 'sans',
