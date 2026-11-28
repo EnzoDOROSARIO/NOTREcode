@@ -169,8 +169,10 @@ describe('mao setup --web', () => {
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
-        // No `--page`: this test only calls the API, so it asks for neither page.
-        const server = yield* setupWeb()
+        // This walk only calls the API, but `--web` serves a page: name the builder, which this checkout can build, so a
+        // missing `apps/setup/dist` cannot refuse the command and a built one cannot change what the walk runs.
+        yield* ensureDocsBuilt
+        const server = yield* setupWeb('builder')
         // 401 is the bridge saying "no session"; 403 is a session it has, used wrongly (another Origin, another CSRF).
         const noSession = yield* api({ ...server, route: 'state' })
         assert.strictEqual(noSession.status, 401)
