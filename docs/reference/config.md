@@ -426,6 +426,7 @@ Serialize thread landings per target: rebase, run the project checks, land, or p
 | --- | ---- | ------- | ------ | ------- | --- | ----------- |
 | `integration-queue.checks` | string[] |  | installation, project | live |  | Check ids to run before landing; default all of the project’s declared checks. |
 | `integration-queue.enabled` | boolean | `false` | installation, project | live |  | Load the integration-queue plugin. Serialize thread landings per target: rebase, run the project checks, land, or park the entry with the recovery in the thread. |
+| `integration-queue.maxAttempts` | integer |  | installation, project | live |  | Attempts one entry gets when the base moves under it; default 2 (the first attempt and one requeue). |
 | `integration-queue.notify` | boolean |  | installation, project | live |  | Post the recovery to the thread and notify the requester. Default true. |
 | `integration-queue.paused` | boolean |  | installation, project | live |  | true: hold the queue (entries stay queued). Default false. |
 | `integration-queue.requireChecks` | boolean |  | installation, project | live |  | true: refuse to land a thread whose project declares no checks. Default false. |

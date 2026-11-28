@@ -3421,7 +3421,7 @@ Schemas: [input](schemas/integrations.cancel.input.json) · [output](schemas/int
 
 mutation · exposed · `mao integrations enqueue` · render: Text
 
-Queues a thread workspace for integration onto its base: a durable run rebases it onto the current target, runs the project checks, then lands it, one landing at a time per target. A conflict or a failing check parks the entry and posts the recovery to the thread. Idempotent: a thread already queued or running returns that entry. Runs only when the user asked.
+Queues a thread workspace for integration onto its base: a durable run rebases it onto the current target, runs the project checks, then lands it, one landing at a time per target. A conflict or a failing check parks the entry and posts the recovery to the thread; a base that moved under the landing requeues the same entry while its attempts last. Idempotent: a thread already queued or running returns that entry. Runs only when the user asked.
 
 | Input | Flag | Type | Required | Description |
 | ----- | ---- | ---- | -------- | ----------- |

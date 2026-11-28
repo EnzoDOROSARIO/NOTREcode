@@ -28,6 +28,11 @@ export const IntegrationEntry = Schema.Struct({
   /** `${project}#${base}`: the base one landing at a time is serialized on. */
   target: Schema.String,
   status: IntegrationStatus,
+  /**
+   * How many attempts this entry has used: 1 once the queue first works it, one more each time it is claimed again
+   * after its base moved. Bounded by `maxAttempts`: at the bound the entry settles `failed` for a person.
+   */
+  attempts: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   /** The durable run that works this entry (`integrations.entry`). */
   runId: Schema.NullOr(Schema.String),
   /** Given to the revisions the rebase and the landing describe. */
@@ -107,6 +112,15 @@ export const IntegrationQueueOptions = Schema.Struct({
   notify: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Post the recovery to the thread and notify the requester. Default true.' })),
   /** Default false: the queue holds every entry without working them. */
   paused: Schema.optionalKey(Schema.Boolean.annotate({ description: 'true: hold the queue (entries stay queued). Default false.' })),
+  /**
+   * Default 2: the attempts one entry gets when the base moves between its rebase and its landing. The first attempt
+   * plus one more is enough for a losing race with another landing; a base that keeps moving parks for a person.
+   */
+  maxAttempts: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10 })).annotate({
+      description: 'Attempts one entry gets when the base moves under it; default 2 (the first attempt and one requeue).',
+    }),
+  ),
 })
 export type IntegrationQueueOptions = typeof IntegrationQueueOptions.Type
 
@@ -120,7 +134,7 @@ export const integrationsEnqueue = defineOperation({
   id: 'integrations.enqueue',
   kind: 'mutation',
   description:
-    'Queues a thread workspace for integration onto its base: a durable run rebases it onto the current target, runs the project checks, then lands it, one landing at a time per target. A conflict or a failing check parks the entry and posts the recovery to the thread. Idempotent: a thread already queued or running returns that entry. Runs only when the user asked.',
+    'Queues a thread workspace for integration onto its base: a durable run rebases it onto the current target, runs the project checks, then lands it, one landing at a time per target. A conflict or a failing check parks the entry and posts the recovery to the thread; a base that moved under the landing requeues the same entry while its attempts last. Idempotent: a thread already queued or running returns that entry. Runs only when the user asked.',
   input: Schema.Struct({ thread: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)), description: EnqueueDescription }),
   output: IntegrationEntry,
   error: IntegrationError,

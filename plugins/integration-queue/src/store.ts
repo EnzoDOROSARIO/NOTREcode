@@ -40,6 +40,13 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    id: '002-integration-attempts',
+    // A moved base no longer settles the entry failed: the attempts counter bounds the requeues instead.
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      sql`ALTER TABLE integration_entries ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0`.pipe(Effect.asVoid),
+    ),
+  },
 ]
 
 const storageFailure = (cause: { readonly message: string }) =>
@@ -55,6 +62,7 @@ const Row = Schema.Struct({
   base: Schema.String,
   target: Schema.String,
   status: IntegrationStatus,
+  attempts: Schema.Number,
   run_id: Schema.NullOr(Schema.String),
   description: Schema.NullOr(Schema.String),
   requested_by: Schema.String,
@@ -81,6 +89,7 @@ const toEntry = (row: Row) =>
       base: row.base,
       target: row.target,
       status: row.status,
+      attempts: row.attempts,
       runId: row.run_id,
       description: row.description,
       requestedBy,
@@ -108,9 +117,9 @@ export const makeEntryStore = (sql: SqlClient.SqlClient) => {
     )
 
   const insert = (entry: IntegrationEntry) =>
-    sql`INSERT INTO integration_entries (id, thread, project, base, target, status, run_id, description, requested_by, enqueued_at,
+    sql`INSERT INTO integration_entries (id, thread, project, base, target, status, attempts, run_id, description, requested_by, enqueued_at,
         started_at, settled_at, check_run_id, conflicts, note)
-      VALUES (${entry.id}, ${entry.thread}, ${entry.project}, ${entry.base}, ${entry.target}, ${entry.status}, ${entry.runId},
+      VALUES (${entry.id}, ${entry.thread}, ${entry.project}, ${entry.base}, ${entry.target}, ${entry.status}, ${entry.attempts}, ${entry.runId},
         ${entry.description}, ${JSON.stringify(entry.requestedBy)}, ${entry.enqueuedAt}, ${entry.startedAt}, ${entry.settledAt},
         ${entry.checkRunId}, ${JSON.stringify(entry.conflicts)}, ${entry.note})`.pipe(Effect.asVoid, Effect.mapError(storageFailure))
 
@@ -160,7 +169,7 @@ export const makeEntryStore = (sql: SqlClient.SqlClient) => {
    */
   const claimNext = (target: string, now: number) =>
     read(
-      sql`UPDATE integration_entries SET status = 'running', started_at = ${now}
+      sql`UPDATE integration_entries SET status = 'running', started_at = ${now}, attempts = attempts + 1
         WHERE id = (SELECT id FROM integration_entries WHERE target = ${target} AND status = 'queued' ORDER BY enqueued_at, rowid LIMIT 1)
           AND NOT EXISTS (SELECT 1 FROM integration_entries WHERE target = ${target} AND status = 'running')
         RETURNING *`,
@@ -191,5 +200,18 @@ export const makeEntryStore = (sql: SqlClient.SqlClient) => {
         RETURNING *`,
     ).pipe(Effect.map(rows => rows[0]))
 
-  return { insert, get, matching, list, active, targetsWithQueued, running, claimNext, setRunId, settle }
+  /**
+   * Puts a running entry back in line without spending another attempt yet (the claim counts it). The row keeps its `enqueued_at`, so a requeued entry
+   * does not jump ahead of the entries that were already waiting, and its run id is cleared so the next claim starts a
+   * fresh run. A replay, or a second process, requeues nothing twice.
+   */
+  const requeue = (input: { readonly id: string; readonly note: string | null }) =>
+    read(
+      sql`UPDATE integration_entries SET status = 'queued', started_at = NULL, settled_at = NULL,
+        note = ${input.note}
+        WHERE id = ${input.id} AND status = 'running'
+        RETURNING *`,
+    ).pipe(Effect.map(rows => rows[0]))
+
+  return { insert, get, matching, list, active, targetsWithQueued, running, claimNext, setRunId, requeue, settle }
 }

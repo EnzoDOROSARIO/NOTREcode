@@ -56,10 +56,13 @@ const EntryRunInput = Schema.Struct({
 type EntryRunInput = typeof EntryRunInput.Type
 
 const EntryRunOutput = Schema.Struct({
-  status: Schema.Literals(['landed', 'conflicted', 'refused', 'skipped', 'failed']),
+  // `requeued` is not a settled status: the entry went back in line because its base moved under the landing.
+  status: Schema.Literals(['landed', 'conflicted', 'refused', 'skipped', 'failed', 'requeued']),
   note: Schema.NullOr(Schema.String),
 })
 type EntryRunOutput = typeof EntryRunOutput.Type
+/** What a landing run settles an entry with: `requeued` is the one status that leaves it queued. */
+type SettledRunStatus = Exclude<EntryRunOutput['status'], 'requeued'>
 
 /** `workspaces.integrate`'s answer with `land: false`, a typed failure turned into data so no failure escapes an activity. */
 const RebaseOutput = Schema.Struct({
@@ -128,6 +131,9 @@ const refusedText = (entry: IntegrationEntry, reason: string) =>
 const failedText = (entry: IntegrationEntry, note: string | null) =>
   `Integration ${entry.id.slice(0, 8)} onto ${entry.base} could not land: ${note ?? 'the landing did not say why'}. Enqueue again.`
 
+const exhaustedText = (entry: IntegrationEntry, note: string | null) =>
+  `Integration ${entry.id.slice(0, 8)} onto ${entry.base} could not land: its base moved under all ${entry.attempts} attempt(s) (\`integration-queue.maxAttempts\`). ${note ?? 'the landing did not say why'} Enqueue again once the base settles.`
+
 const recoveryText = (entry: IntegrationEntry) =>
   entry.status === 'conflicted'
     ? parkedNote(entry, entry.conflicts)
@@ -139,8 +145,8 @@ const recoveryText = (entry: IntegrationEntry) =>
  * The integration queue: opt-in (`enabledByDefault: false` at the builtin). `integrations.enqueue` records an entry and
  * forks a pump; the pump claims one entry per target (SQLite enforces `integration_one_running`), sets the entry's run
  * id and starts the durable run `integrations.entry`, which rebases with `land: false`, runs the project checks, then
- * lands with `expectedBaseCommits` from the rebase. A conflict, a failing check or a moved base parks the entry and
- * posts the recovery to the thread. Setup needs the `SqlClient`; it uses workspace-jj, runs, project-checks, threads
+ * lands with `expectedBaseCommits` from the rebase. A conflict or a failing check parks the entry and posts the
+ * recovery to the thread; a base that moved under the landing requeues the same entry while its attempts last. Setup needs the `SqlClient`; it uses workspace-jj, runs, project-checks, threads
  * and inbox when they are loaded.
  */
 export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
@@ -160,6 +166,8 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
       const paused = settings.paused === true
       const requireChecks = settings.requireChecks === true
       const notify = settings.notify !== false
+      // Attempts one entry gets when the base moves under it: two by default, the first attempt and one more.
+      const maxAttempts = settings.maxAttempts ?? 2
       // Run ids a queue pump in this process is driving right now. The run's own `ensuring` only pumps when it ended a
       // run nobody here drives (one a restart recovered); otherwise the pump that started it continues the loop itself.
       const driving = new Set<string>()
@@ -192,6 +200,17 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
           })
           if (settled !== undefined) yield* PubSub.publish(changes, settled)
           return settled ?? entry
+        })
+
+      /**
+       * Puts a running entry back in line because the base moved under its landing: one attempt more, the same row, and
+       * the same place in the queue. The pump that started the run claims it again.
+       */
+      const requeue = (entry: IntegrationEntry, note: string | null) =>
+        Effect.gen(function* () {
+          const requeued = yield* store.requeue({ id: entry.id, note })
+          if (requeued !== undefined) yield* PubSub.publish(changes, requeued)
+          return requeued ?? entry
         })
 
       /** Best effort: a missing plugin or a local failure is logged, never a reason to fail the run. */
@@ -278,7 +297,8 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
           if (paused) return
           const claimed = yield* store.claimNext(target, yield* Clock.currentTimeMillis)
           if (claimed === undefined) return
-          const runId = `integration:${claimed.id}`
+          // One run per attempt: a requeued entry starts a new run, and a settled run id cannot be reused.
+          const runId = `integration:${claimed.id}:${claimed.attempts + 1}`
           yield* store.setRunId(claimed.id, runId)
           yield* PubSub.publish(changes, { ...claimed, status: 'running', runId, startedAt: claimed.startedAt })
           const runBase = { entryId: claimed.id, thread: claimed.thread, target: claimed.target }
@@ -292,7 +312,8 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
           const after = yield* store.get(claimed.id)
           if (after !== undefined && !isSettled(after.status)) {
             if (started._tag === 'Failure') yield* settle(after, { status: 'failed', note: `the run did not start: ${describeFailure(started.failure)}` })
-            else yield* settleAfterRun(after, started.success)
+            // `queued` again means the run requeued it on purpose: the loop claims it next, it is not a lost run.
+            else if (after.status !== 'queued') yield* settleAfterRun(after, started.success)
           }
           return yield* drainLoop(kernel, target)
         })
@@ -314,7 +335,9 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
           const run = detail.success
           if (['queued', 'running', 'waiting', 'waitingApproval', 'paused'].includes(run.state)) return
           const output = yield* Effect.result(Schema.decodeUnknownEffect(EntryRunOutput)(run.output))
-          if (output._tag === 'Success') return yield* settle(entry, { status: output.success.status, note: output.success.note })
+          // A requeued entry is queued again, not settled: the boot pump below drains it like any other queued entry.
+          if (output._tag === 'Success' && output.success.status !== 'requeued')
+            return yield* settle(entry, { status: output.success.status, note: output.success.note })
           return yield* settleAfterRun(entry, run)
         }).pipe(Effect.catchCause(cause => Effect.logWarning(`integration ${entry.id}: it could not be recovered`, cause)))
 
@@ -350,6 +373,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
             base: workspace.base,
             target: `${workspace.project}#${workspace.base}`,
             status: 'queued',
+            attempts: 0,
             runId: null,
             description: input.description ?? null,
             requestedBy: personBehind(invocation.participant),
@@ -466,7 +490,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
         ...runKind({
           kind: runKindId,
           description:
-            'Lands one queued thread integration: rebase onto the current base without moving it, run the project checks on the rebased tree, then land only if the base did not move. A conflict, a failing check or a moved base parks the entry and posts the recovery. Runs only when the queue claimed the entry.',
+            'Lands one queued thread integration: rebase onto the current base without moving it, run the project checks on the rebased tree, then land only if the base did not move. A conflict or a failing check parks the entry and posts the recovery; a base that moved requeues the entry while attempts last. Runs only when the queue claimed the entry.',
           // The operation a user calls to queue one; the queue then starts this run. `runs.start` sits in `@default`, so
           // without the gate a paired device could rebase, check and land a thread in the owner's repository.
           startOperation: integrationsEnqueue.id,
@@ -479,7 +503,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
               if (entry === undefined) return { status: 'failed' as const, note: `integration ${input.entryId} no longer exists` }
               /** Settles the entry with its recovery, journals the notification once, and reports the outcome. */
               const finish = (
-                status: EntryRunOutput['status'],
+                status: SettledRunStatus,
                 note: string | null,
                 extra: { readonly conflicts?: ReadonlyArray<string>; readonly checkRunId?: string | null },
               ) =>
@@ -525,8 +549,15 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
               )
               if (land.error !== null) return yield* finish('failed', `the landing failed: ${land.error}`, {})
               if (land.baseAdvanced) return yield* finish('landed', null, { checkRunId: checks.checkRunId })
-              // A moved base refused the landing on purpose: the next entry rebases onto the new base.
-              return yield* finish('failed', failedText(entry, land.note), {})
+              // A moved base is a lost race, not a dead end: requeue the same entry while it has attempts left, and only
+              // park it for a person once the base has moved that many times.
+              if (land.baseMoved && entry.attempts < maxAttempts) {
+                const again = yield* requeue(entry, land.note)
+                return { status: 'requeued' as const, note: again.note }
+              }
+              // A base that moved under every attempt needs a person; a landing that did nothing for another reason
+              // (no local bookmark, an up-to-date base) says so in its own note.
+              return yield* finish('failed', land.baseMoved ? exhaustedText(entry, land.note) : failedText(entry, land.note), {})
             }).pipe(
               Effect.ensuring(
                 Effect.flatMap(Effect.serviceOption(RunScope), scope =>

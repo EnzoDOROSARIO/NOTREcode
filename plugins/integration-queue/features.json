@@ -24,7 +24,10 @@
           "file": "plugins/integration-queue/test/queue.test.ts",
           "test": "every integration operation is exposed as a tool, so agents, MCP clients, the CLI and the palette all see it"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/integration-queue-one-at-a-time.txt" }
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/integration-queue-one-at-a-time.txt"
+        }
       ]
     },
     {
@@ -84,7 +87,30 @@
           "file": "plugins/integration-queue/test/queue.system.test.ts",
           "test": "a queued entry survives a restart and lands on the next boot"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/integration-queue-queue-control.txt" }
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/integration-queue-queue-control.txt"
+        }
+      ]
+    },
+    {
+      "id": "moved-base-requeue",
+      "title": "A moved base requeues the entry instead of failing it",
+      "summary": "When main advances between an entry's rebase and its landing, the queue puts the same entry back in line and lands it on the next attempt; the attempts counter (integration-queue.maxAttempts, default 2) bounds the retries, so a base that keeps moving parks the entry failed with how many attempts it spent.",
+      "surfaces": ["agent", "server"],
+      "operations": ["integrations.enqueue", "integrations.list"],
+      "settings": ["integration-queue.maxAttempts"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/integration-queue/test/requeue.system.test.ts",
+          "test": "a base that moved between the rebase and the landing requeues the entry, which lands on the next attempt"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/integration-queue/test/requeue.system.test.ts",
+          "test": "a base that keeps moving settles the entry failed once the attempt bound is reached"
+        }
       ]
     }
   ]
