@@ -127,7 +127,7 @@ describe('mao --help wording', () => {
   live('the --resume line says what happens with no id and no terminal', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
-      const helped = yield* mao(dirs, ['--help'])
+      const helped = yield* mao(dirs, ['--help', '--all'])
       assert.isTrue(helped.success, helped.output)
       // The bug this covers: "the most recent one off a terminal" left a first-time user unable to tell whether --resume
       // with no id continues the latest thread or asks them to pick one.
