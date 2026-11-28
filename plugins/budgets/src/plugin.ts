@@ -2,7 +2,7 @@ import { contribute, contributeEach, CurrentInvocation, definePlugin, whenLoaded
 import { exposeTools } from '@maocode/mcp/contracts'
 import { usageRecord } from '@maocode/observability'
 import { runsStart } from '@maocode/runs'
-import { Clock, Effect, Option } from 'effect'
+import { Clock, Effect, Option, type Schema } from 'effect'
 import {
   type AlertRecipients,
   type Budget,
@@ -110,7 +110,7 @@ export const budgetsPlugin = (options: BudgetsOptions = {}) =>
       return [
         contributeEach({
           select: operation => guarded.has(operation.id),
-          build: operation => ({ phase: 'admit', name: 'spend', guard: (input: unknown) => engine.admit(operation.id, input) }),
+          build: operation => ({ phase: 'admit', name: 'spend', guard: (input: Schema.Json) => engine.admit(operation.id, input) }),
         }),
         // Contributions to other plugins' operations apply only while those plugins are loaded (contributeEach), so
         // budgets without runs or usage still boot. The run link lands before a run is driven, so its first call counts.
@@ -130,7 +130,7 @@ export const budgetsPlugin = (options: BudgetsOptions = {}) =>
           build: operation => ({
             phase: 'finalize',
             name: 'quota',
-            map: (output: unknown) => {
+            map: (output: Schema.Json) => {
               const readings = quotaReadings.has(operation.id)
                 ? Option.toArray(decodeQuota(output))
                 : Option.getOrElse(decodeAccountViews(output), () => []).flatMap(view => (view.quota === null ? [] : [view.quota]))

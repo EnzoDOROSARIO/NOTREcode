@@ -289,7 +289,7 @@ export const makeEngine = (options: EngineOptions) => {
    * bounded output, at the model's price. Anything else (starting a turn, a code program, a trigger fire) adds nothing
    * itself and is refused only once the budget is spent.
    */
-  const estimate = (budget: Budget, operationId: string, input: unknown) =>
+  const estimate = (budget: Budget, operationId: string, input: Schema.Json) =>
     Effect.gen(function* () {
       if (operationId !== 'models.invoke') return 0
       const request = decodeRequest(input)
@@ -505,7 +505,7 @@ export const makeEngine = (options: EngineOptions) => {
     })
 
   /** The admit guard: refuses (or asks) before a call that would take a covered subject over its limit. */
-  const admit = (operationId: string, input: unknown) =>
+  const admit = (operationId: string, input: Schema.Json) =>
     Effect.gen(function* () {
       const invocation = yield* CurrentInvocation
       const thread = operationId === 'triggers.admit' ? threadOfAdmit(input) : undefined
@@ -673,4 +673,4 @@ export const makeEngine = (options: EngineOptions) => {
 
 const AdmitInput = Schema.Struct({ threadId: Schema.optionalKey(Schema.String) })
 const decodeAdmit = Schema.decodeUnknownOption(AdmitInput)
-const threadOfAdmit = (input: unknown) => Option.getOrUndefined(Option.flatMap(decodeAdmit(input), value => Option.fromUndefinedOr(value.threadId)))
+const threadOfAdmit = (input: Schema.Json) => Option.getOrUndefined(Option.flatMap(decodeAdmit(input), value => Option.fromUndefinedOr(value.threadId)))
