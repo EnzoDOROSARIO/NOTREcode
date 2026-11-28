@@ -96,3 +96,25 @@ describe('mao --help boots nothing and writes nothing', () => {
     }),
   )
 })
+
+describe('mao --help on a project with no manifest yet', () => {
+  live('lists every generated command from the shipped snapshot, and still writes nothing', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const before = yield* snapshot(dirs.home)
+      const helped = yield* mao(dirs, ['--help'])
+      assert.isTrue(helped.success, helped.output)
+      // The bug this covers: with no manifest, help listed only the hand-written commands, so a first-run user never saw
+      // doctor, profiles or approve and could not discover them.
+      assert.match(helped.stdout, /GENERATED \(exposed operations\):[\s\S]*\bdoctor\b/u, 'the generated commands are listed with no manifest')
+      assert.match(helped.stdout, /\bprofiles\b/u)
+      assert.deepStrictEqual(yield* snapshot(dirs.home), before, 'the snapshot is a shipped module: help writes nothing')
+
+      const leaf = yield* mao(dirs, ['threads', 'list', '--help'])
+      assert.isTrue(leaf.success, leaf.output)
+      assert.include(leaf.stdout, '--all', 'the flags come from the snapshot too')
+      assert.include(leaf.stdout, 'Include archived threads')
+      assert.deepStrictEqual(yield* snapshot(dirs.home), before)
+    }),
+  )
+})

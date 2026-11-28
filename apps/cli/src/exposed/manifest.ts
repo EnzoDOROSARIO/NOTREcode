@@ -285,15 +285,26 @@ const write = (kernel: KernelShape) =>
     return manifest.operations
   }).pipe(Effect.withSpan('cli manifest write'))
 
-const operationsOf = (cached: Option.Option<Manifest>): ReadonlyArray<ExposedOperation> =>
-  Option.match(cached, { onNone: () => [], onSome: manifest => manifest.operations })
+/**
+ * What a project with no manifest of its own lists: the operations a default installation exposes, from the generated
+ * snapshot (`builtin-operations.gen.ts`). Read on demand, so an invocation that never needs the generated table never
+ * loads it, and `--help` lists the generated commands without booting a runtime to discover them.
+ */
+const builtinSnapshot: Effect.Effect<ReadonlyArray<ExposedOperation>> = Effect.promise(() => import('./builtin-operations.gen.ts')).pipe(
+  Effect.map(module => module.builtinOperations),
+  Effect.orElseSucceed((): ReadonlyArray<ExposedOperation> => []),
+)
+
+/** The cached manifest's operations, or the built-in snapshot when this project has none yet. */
+const cachedOperations = (cached: Option.Option<Manifest>): Effect.Effect<ReadonlyArray<ExposedOperation>> =>
+  Option.match(cached, { onNone: () => builtinSnapshot, onSome: manifest => Effect.succeed(manifest.operations) })
 
 /** The manifest as it is on disk, and whether it is current: `mao ops exposed` and the pre-parse typo check. */
 const inspect = Effect.gen(function* () {
   const where = yield* locate
   const cached = yield* read(where.file)
   const key = yield* signature(where)
-  return { file: where.file, fresh: Option.isSome(cached) && cached.value.key === key, operations: operationsOf(cached) }
+  return { file: where.file, fresh: Option.isSome(cached) && cached.value.key === key, operations: yield* cachedOperations(cached) }
 })
 
 export interface ManifestInspection {
@@ -318,7 +329,7 @@ const load = <E, R>(options: {
     if (options.mode === 'cached') {
       if (options.inspected !== undefined) return unnarrowed(options.inspected.operations)
       const where = yield* locate
-      return unnarrowed(operationsOf(yield* read(where.file)))
+      return unnarrowed(yield* cachedOperations(yield* read(where.file)))
     }
     const manifest = options.inspected ?? (yield* inspect)
     if (manifest.fresh) return manifest.operations

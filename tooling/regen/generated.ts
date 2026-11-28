@@ -58,6 +58,12 @@ export const generated: ReadonlyArray<Generated> = [
     regenerate: root => ['node', 'tooling/plugin-surfaces/main.ts', root],
     verify: root => ['node', 'tooling/plugin-surfaces/main.ts', root, '--check'],
   },
+  {
+    name: 'cli-exposed',
+    paths: ['apps/cli/src/exposed/builtin-operations.gen.ts'],
+    regenerate: root => ['node', 'tooling/cli-exposed-snapshot/main.ts', root],
+    verify: root => ['node', 'tooling/cli-exposed-snapshot/main.ts', root, '--check'],
+  },
 ]
 
 /** Every generated path, for a tool that restores them (the land script) or lints them. */

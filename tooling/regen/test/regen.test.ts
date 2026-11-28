@@ -53,11 +53,12 @@ describe('isConflicted', () => {
 })
 
 describe('the generated list', () => {
-  it('owns the lockfile, SDK registry, plugin island, command surface and TUI screen tables and reference pages', () => {
+  it('owns the lockfile, SDK registry, plugin island, command surface, exposed snapshot and TUI screen tables and reference pages', () => {
     assert.deepStrictEqual([...generatedPaths].sort(), [
       'apps/cli/src/contributed-loaders.gen.ts',
       'apps/cli/src/contributed-syntax.gen.ts',
       'apps/cli/src/contributed.gen.ts',
+      'apps/cli/src/exposed/builtin-operations.gen.ts',
       'apps/tui/src/app/screens.gen.ts',
       'apps/web/src/web/plugin-islands.gen.ts',
       'docs/reference/commands.md',
@@ -71,7 +72,7 @@ describe('the generated list', () => {
   it('checks every generator whose output this repo writes, and only those', () => {
     assert.deepStrictEqual(
       generated.filter(entry => entry.verify !== undefined).map(entry => entry.name),
-      ['packages/sdk', 'docs/reference', 'plugin-islands', 'plugin-surfaces'],
+      ['packages/sdk', 'docs/reference', 'plugin-islands', 'plugin-surfaces', 'cli-exposed'],
     )
   })
 

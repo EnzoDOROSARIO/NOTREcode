@@ -23,6 +23,8 @@
         "tooling/plugin-islands/main.ts",
         // `node tooling/plugin-surfaces/main.ts` regenerates the CLI command surface tables the CLI ships.
         "tooling/plugin-surfaces/main.ts",
+        // `node tooling/cli-exposed-snapshot/main.ts` regenerates the exposed operations `mao --help` lists before a boot.
+        "tooling/cli-exposed-snapshot/main.ts",
       ],
       "project": ["bench/**/*.{ts,mjs}", "tooling/**/*.{ts,mjs}", "*.ts"],
       // tooling/lint-ratchet spawns node_modules/.bin/oxlint by path.
