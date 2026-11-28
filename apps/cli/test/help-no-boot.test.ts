@@ -122,3 +122,20 @@ describe('mao --help on a project with no manifest yet', () => {
     }),
   )
 })
+
+describe('mao --help wording', () => {
+  live('the --resume line says what happens with no id and no terminal', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const helped = yield* mao(dirs, ['--help'])
+      assert.isTrue(helped.success, helped.output)
+      // The bug this covers: "the most recent one off a terminal" left a first-time user unable to tell whether --resume
+      // with no id continues the latest thread or asks them to pick one.
+      assert.include(
+        helped.stdout,
+        'without an id, pick from this project’s recent threads, or continue the most recent one when there is no terminal to pick from.',
+      )
+      assert.notInclude(helped.stdout, 'off a terminal')
+    }),
+  )
+})

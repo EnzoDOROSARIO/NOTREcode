@@ -1988,7 +1988,7 @@ const root = {
   resume: Flag.optional(Flag.String('resume')).pipe(
     Flag.withAlias('r'),
     Flag.withDescription(
-      'Continue this thread id (a unique prefix is enough); without an id, pick from this project’s recent threads (the most recent one off a terminal).',
+      'Continue this thread id (a unique prefix is enough); without an id, pick from this project’s recent threads, or continue the most recent one when there is no terminal to pick from.',
     ),
   ),
   agent: agentFlag,
