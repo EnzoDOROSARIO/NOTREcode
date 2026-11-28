@@ -1,6 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { AttentionItem } from '@maocode/inbox/contracts'
 import type { Thread } from '@maocode/threads/contracts'
+import type { HtmlBuilder } from 'foldkit/html'
+import { Scene } from 'foldkit/test'
 import { body } from '../src/web/views/thread-list-body.ts'
 import { ThreadList } from '../src/web/views/thread-list.ts'
 
@@ -111,3 +113,34 @@ describe('thread list unread badges', () => {
     assert.deepInclude(elsewhere.model.unread, { id: 'i5', thread: 'b' })
   })
 })
+
+describe('the thread list rename', () => {
+  it('refuses an empty name in place: no rename is sent, the field stays open, and the row says why', () => {
+    const renaming = { ...ThreadList.init().model, threads: [thread('a', 2)], renaming: { threadId: 'a', title: 'a' } }
+    const typed = body.update(renaming, { _tag: 'TypedRename', value: '   ' }, undefined)
+    const committed = body.update(typed.model, { _tag: 'CommittedRename', threadId: 'a' }, undefined)
+    assert.deepStrictEqual(committed.commands ?? [], [], 'the empty name is not written')
+    assert.deepStrictEqual(committed.model.renaming, { threadId: 'a', title: '   ' }, 'the field keeps what was typed')
+
+    // The row itself: the open field, and the line that says why Enter saves nothing.
+    Scene.scene(
+      {
+        update: (model: typeof ThreadList.Model.Type, message: typeof ThreadList.Message.Type) => body.update(model, message, undefined),
+        view: (model: typeof ThreadList.Model.Type, h) => viewOfBody(model, h),
+      },
+      Scene.given(typed.model),
+      Scene.expect(Scene.selector('#rename-a')).toExist(),
+      Scene.expect(Scene.text('A thread needs a title.')).toExist(),
+      Scene.keydown(Scene.selector('#rename-a'), 'Enter'),
+      Scene.expect(Scene.selector('#rename-a')).toExist(),
+      Scene.expect(Scene.selector('#rename-empty-a')).toExist(),
+    )
+  })
+})
+
+/** The row list as the sidebar draws it: the body's view holds no inputs of its own beyond which row is current. */
+const viewOfBody = (model: typeof ThreadList.Model.Type, h: HtmlBuilder<typeof ThreadList.Message.Type>) => {
+  const view = body.view
+  if (view === undefined) throw new Error('the thread list body has no view')
+  return view(model, { activeId: '', openIds: [] }, h)
+}

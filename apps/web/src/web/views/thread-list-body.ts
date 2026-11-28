@@ -195,7 +195,10 @@ const update = (model: Model, message: Message) =>
       if (renaming === null || renaming.threadId !== threadId) return { model: { ...model, renaming: null } }
       const title = ThreadRow.renameTitle(renaming.title)
       const current = model.threads.find(thread => thread.id === threadId)?.title
-      if (title === null || title === current) return { model: { ...model, renaming: null } }
+      // An empty name is refused in place: the field stays open with what was typed and the row says why, instead of
+      // closing on the old title as if the rename had happened (QA 2026-11-28 item 9).
+      if (title === null) return { model: { ...model, renaming: { ...renaming, title: renaming.title } } }
+      if (title === current) return { model: { ...model, renaming: null } }
       return { model: { ...model, renaming: null }, commands: [RenameThread({ threadId, title })] }
     },
     CancelledRename: () => ({ model: { ...model, renaming: null } }),
@@ -478,6 +481,10 @@ const rowBody = (model: Model, thread: Thread, inputs: Inputs, h: HtmlBuilder<Me
         ),
       ]),
       h.span([h.Class(srOnly)], ['Enter to save, Escape to cancel']),
+      // The field is empty: the row says why Enter will not save it, and stays open.
+      ...(model.renaming.title.trim() === ''
+        ? [h.span([h.Id(`rename-empty-${thread.id}`), h.Class(inlineError), h.Role('alert')], ['A thread needs a title.'])]
+        : []),
     ]
   return [
     h.button(
