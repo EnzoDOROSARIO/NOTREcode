@@ -9,8 +9,19 @@ export const toolNameOf = (operationId: string) => operationId.replaceAll(/[^A-Z
 const Parameters = Schema.Record(Schema.String, Schema.Json)
 const decodeParameters = Schema.decodeUnknownEffect(Parameters)
 
+/**
+ * An operation's input schema never changes, and a model call resolves every tool of the agent's catalog (hundreds of
+ * operations): building each JSON Schema once per operation instead of once per call keeps that off every step.
+ */
+const parametersByOperation = new WeakMap<AnyOperation, typeof Parameters.Type>()
+
 /** JSON Schema of the operation's encoded input, which is what `invokeEncoded` decodes. */
-const parametersOf = (operation: AnyOperation) =>
+const parametersOf = (operation: AnyOperation) => {
+  const cached = parametersByOperation.get(operation)
+  return cached === undefined ? buildParameters(operation) : Effect.succeed(cached)
+}
+
+const buildParameters = (operation: AnyOperation) =>
   Effect.gen(function* () {
     const document = Schema.toJsonSchemaDocument(operation.input)
     const raw = Object.keys(document.definitions).length > 0 ? { ...document.schema, $defs: document.definitions } : document.schema
@@ -23,7 +34,22 @@ const parametersOf = (operation: AnyOperation) =>
           hint: `Remove ${operation.id} from the agent's tools, or give its input a JSON-encodable Schema.`,
         }),
     ),
+    Effect.tap(parameters => Effect.sync(() => parametersByOperation.set(operation, parameters))),
   )
+
+/** One spec object per operation: `estimateSpecTokens` measures each spec once, by identity. */
+const specByOperation = new WeakMap<AnyOperation, ToolSpec>()
+
+const specOf = (operation: AnyOperation, toolName: string) => {
+  const cached = specByOperation.get(operation)
+  if (cached !== undefined && cached.name === toolName) return Effect.succeed(cached)
+  return Effect.map(parametersOf(operation), (parameters): ToolSpec => {
+    const description = operation.description
+    const spec: ToolSpec = description === undefined ? { name: toolName, parameters } : { name: toolName, description, parameters }
+    specByOperation.set(operation, spec)
+    return spec
+  })
+}
 
 export interface Toolset {
   readonly specs: ReadonlyArray<ToolSpec>
@@ -58,12 +84,7 @@ export const toolsetFor = (allowlist: ReadonlyArray<string>) =>
         message: `operations ${clash.first} and ${clash.second} map to the same tool name ${clash.toolName}`,
         hint: `Allow only one of them in the agent's tools.`,
       })
-    const specs = yield* Effect.forEach(offered, entry =>
-      Effect.map(parametersOf(entry.operation), (parameters): ToolSpec => {
-        const description = entry.operation.description
-        return description === undefined ? { name: entry.toolName, parameters } : { name: entry.toolName, description, parameters }
-      }),
-    )
+    const specs = yield* Effect.forEach(offered, entry => specOf(entry.operation, entry.toolName))
     const tools = resolved.map(entry => ({
       operationId: entry.operationId,
       toolName: entry.toolName,

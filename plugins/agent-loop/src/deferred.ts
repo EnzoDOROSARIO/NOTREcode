@@ -14,8 +14,23 @@ const exposedMark = '@exposed'
 
 const matches = (pattern: string, id: string) => (pattern.endsWith('.*') ? id.startsWith(pattern.slice(0, -1)) : pattern === id)
 
-/** Estimated tokens of tool schemas, the 4-characters-per-token rule the prompt estimate uses. */
-const estimateSpecTokens = (specs: ReadonlyArray<ToolSpec>) => (specs.length === 0 ? 0 : Math.ceil(JSON.stringify(specs).length / 4))
+/** `JSON.stringify(spec).length` per spec object; specs are shared per operation (`tools.ts`), so each is measured once. */
+const specLengths = new WeakMap<ToolSpec, number>()
+
+const specLength = (spec: ToolSpec) => {
+  const known = specLengths.get(spec)
+  if (known !== undefined) return known
+  const length = JSON.stringify(spec).length
+  specLengths.set(spec, length)
+  return length
+}
+
+/**
+ * Estimated tokens of tool schemas, the 4-characters-per-token rule the prompt estimate uses: the length of
+ * `JSON.stringify(specs)` (the brackets, one comma between specs, each spec), without serializing the catalog per call.
+ */
+const estimateSpecTokens = (specs: ReadonlyArray<ToolSpec>) =>
+  specs.length === 0 ? 0 : Math.ceil((specs.reduce((total, spec) => total + specLength(spec), 0) + specs.length + 1) / 4)
 
 /**
  * The operation ids of an agent's catalog: its `deferredTools` patterns resolved through `tools.ids` (so only unary,
