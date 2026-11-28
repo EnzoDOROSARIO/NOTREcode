@@ -90,7 +90,10 @@ describe('mao setup: a real first run', () => {
         assert.isTrue(yes.success, yes.output)
         const unattended = JSON.parse(yes.stdout)
         const outcomes = Object.fromEntries(unattended.outcomes.map((each: { step: string; outcome: string }) => [each.step, each.outcome]))
-        assert.deepStrictEqual(outcomes, {
+        // Each step the run settles, named one by one instead of compared as a whole map: 1659795819b4 added a twelfth
+        // step (`ai-accounts/agent-runtimes`) to ai-accounts' onboarding, and whether it runs is the machine's answer,
+        // not the test's — only a signed-in subscription whose runtime is not loaded makes it todo.
+        const settled = {
           'ai-accounts/adopt-logins': 'done',
           'harness/model-source': 'left',
           'harness/default-model': 'done',
@@ -102,7 +105,13 @@ describe('mao setup: a real first run', () => {
           'config/profile': 'done',
           'config/own-profile': 'left',
           'harness/model-account': 'left',
-        })
+        }
+        for (const [step, outcome] of Object.entries(settled)) assert.strictEqual(outcomes[step], outcome, step)
+        // The runtimes step settles only when adopting the logins leaves a signed-in subscription without its runtime,
+        // so whether a run settles eleven steps or twelve is the machine's answer: it is either absent, or ran and
+        // never done (no runtime serves opencode at all).
+        const runtimes = outcomes['ai-accounts/agent-runtimes']
+        assert.isTrue(runtimes === undefined || runtimes === 'ran', `the runtimes step is absent or ran, never ${String(runtimes)}`)
         // A run that adopted a login but can still only answer with the offline demo is not "complete".
         assert.isFalse(unattended.report.complete)
         // Dogfooding F12: each line says what was adopted, which model and which thread, not only the action's label.
@@ -112,6 +121,13 @@ describe('mao setup: a real first run', () => {
         assert.strictEqual(messages['harness/default-model'], 'Use this model: offline/default')
         assert.match(messages['harness/first-thread'], /^Create thread: "First thread" \(\S+\)$/u)
         assert.include(messages['harness/serve-web'] ?? '', 'left for you', 'minting a credential is the owner’s decision')
+        // 79363ffa7 mapped every account kind to an agent, opencode included, and no runtime serves opencode, so a run
+        // that turned the runtimes on still names it: the most this step can do, said in the line it prints.
+        if (runtimes !== undefined)
+          assert.strictEqual(
+            messages['ai-accounts/agent-runtimes'],
+            'Turn on the runtimes: did not take effect (models.recommend runtimesMissing is ["opencode"]) → mao plugins enable agent-runtimes',
+          )
         const text = yield* mao('setup', '--yes')
         const almostDone = 'setup almost done: connect a model (mao accounts adopt, or mao setup on a terminal); the offline demo answers until then'
         assert.include(text.stdout, almostDone, 'the last line names the one thing left')
