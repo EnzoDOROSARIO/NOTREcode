@@ -175,6 +175,12 @@ const watchSession = (token: string) => {
 }
 
 const start = async () => {
+  // A replay page needs no connection at all: `?replay=<url>` loads a served archive, a bare `?replay` asks for one. It
+  // draws the real thread view over the recorded answers, so it loads its own chunk and never the transport.
+  if (new URLSearchParams(globalThis.location.search).has('replay')) {
+    const { mountReplayPage } = await import('./replay/page.ts')
+    return Effect.runPromise(mountReplayPage({ container, search: globalThis.location.search }))
+  }
   if (served) return servedConnection()
   if (new URLSearchParams(globalThis.location.search).has('gallery')) {
     const { galleryApplication } = await import('./gallery.ts')
