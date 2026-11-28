@@ -21,15 +21,33 @@ export interface FrozenPrefixes {
   }) => Effect.Effect<MemoryPrompt | undefined, E, R>
 }
 
-const makeFrozenPrefixes = (): FrozenPrefixes => {
+/**
+ * The threads whose memory digest is held: a server that served thousands of threads would otherwise keep one digest
+ * for each of them, while only the threads being prompted need one.
+ */
+const frozenCapacity = 1_024
+
+const makeFrozenPrefixes = (options: { readonly capacity?: number } = {}): FrozenPrefixes => {
+  const capacity = Math.max(1, options.capacity ?? frozenCapacity)
   const frozen = new Map<string, { readonly epoch: number; readonly memory: MemoryPrompt | undefined }>()
+  /** Inserts `key` last, so the first key is the thread prompted longest ago: that one falls out first. */
+  const touch = (key: string, kept: { readonly epoch: number; readonly memory: MemoryPrompt | undefined }) => {
+    frozen.delete(key)
+    frozen.set(key, kept)
+    if (frozen.size <= capacity) return
+    const oldest = frozen.keys().next()
+    if (!oldest.done) frozen.delete(oldest.value)
+  }
   return {
     memory: input =>
       Effect.suspend(() => {
         const key = `${input.threadId}/${input.agentId}`
         const kept = frozen.get(key)
-        if (kept !== undefined && kept.epoch === input.epoch) return Effect.succeed(kept.memory)
-        return Effect.tap(input.read, memory => Effect.sync(() => frozen.set(key, { epoch: input.epoch, memory })))
+        if (kept !== undefined && kept.epoch === input.epoch) {
+          touch(key, kept)
+          return Effect.succeed(kept.memory)
+        }
+        return Effect.tap(input.read, memory => Effect.sync(() => touch(key, { epoch: input.epoch, memory })))
       }),
   }
 }
