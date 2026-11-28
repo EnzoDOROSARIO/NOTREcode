@@ -862,6 +862,15 @@ Spaces: a titled tree of Markdown pages shared by a thread, a project or the tea
 | `spaces.maxRevisionsPerPage` | integer |  | installation, project | live |  | Revisions one page keeps, oldest dropped first: an agent edit, a human checkpoint and a restore each write one. Default 100. |
 | `spaces.pinnedInlineChars` | integer |  | installation, project | live |  | Inline characters of pinned page text one thread adds to its instructions; index pins stay a title and a path. Default 4000. |
 
+## starters
+
+Three starter tasks for an empty thread, derived from the project this installation runs for: its README, package scripts, test files and open TODOs. Each task is a title and the prompt picking it puts in the composer; nothing is sent.
+
+| Key | Type | Default | Scopes | Applies | Env | Description |
+| --- | ---- | ------- | ------ | ------- | --- | ----------- |
+| `starters.config` | object |  | installation, project | live |  | The starters plugin's configuration. |
+| `starters.enabled` | boolean | `true` | installation, project | live |  | Load the starters plugin. Three starter tasks for an empty thread, derived from the project this installation runs for: its README, package scripts, test files and open TODOs. Each task is a title and the prompt picking it puts in the composer; nothing is sent. |
+
 ## task-collab
 
 Task collaboration on the backlog: publish an item to a pool of agents, several claims and contributions, a verification before completion, signed receipts.

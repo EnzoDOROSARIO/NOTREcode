@@ -79,6 +79,9 @@ export const clientOperations: ReadonlyArray<string> = [
   'onboarding.status',
   // The first-run checklist's reads, and skipping a step (only the user's own setup state).
   'onboarding.skip',
+  // An empty thread's three starter tasks: the project's README title, its scripts, its TODO lines and the paths those
+  // name, all inside the project a caller already reads threads of. Never a file's contents.
+  'starters.list',
   'accounts.detect',
   'models.recommend',
   'models.limits',

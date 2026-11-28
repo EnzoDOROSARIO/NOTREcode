@@ -1,0 +1,41 @@
+import { definePlugin } from '@maocode/kernel'
+import { exposeTools } from '@maocode/mcp/contracts'
+import { Effect, Schema } from 'effect'
+import { builtin, type BuiltinPlugin } from './builtins.ts'
+import { PluginControl } from './plugin-control.ts'
+
+/** What `plugins.builtin.starters.config` holds: nothing yet, and a Schema so the entry is configurable like any other. */
+const StartersConfig = Schema.Struct({})
+
+/**
+ * Three starter tasks for an empty thread (VISION §2.14), from the project the installation runs for: its README,
+ * package scripts, test files and open TODOs. On by default: the read is bounded, starts nothing and is only made when
+ * a client opens an empty thread.
+ */
+export const startersBuiltin = (): BuiltinPlugin =>
+  builtin({
+    id: 'starters',
+    description:
+      'Three starter tasks for an empty thread, derived from the project this installation runs for: its README, package scripts, test files and open TODOs. Each task is a title and the prompt picking it puts in the composer; nothing is sent.',
+    enabledByDefault: true,
+    config: StartersConfig,
+    manifest: { capabilities: { operations: ['starters.list'], permissions: ['fs'] } },
+    load: async () => {
+      const [starters, exposures] = await Promise.all([import('@maocode/starters'), import('@maocode/starters/exposures')])
+      const plugin = starters.startersPlugin()
+      return [
+        definePlugin({
+          id: 'starters',
+          version: plugin.version,
+          operations: plugin.operations ?? [],
+          setup: Effect.gen(function* () {
+            const active = yield* (yield* PluginControl).active
+            return [
+              ...(yield* plugin.setup),
+              ...(active.builtin.includes('mcp') ? [exposeTools({ name: 'starters', entries: exposures.startersExposureEntries })] : []),
+            ]
+          }),
+        }),
+      ]
+    },
+  })

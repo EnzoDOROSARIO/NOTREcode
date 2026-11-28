@@ -24,6 +24,11 @@ export const Model = Schema.Struct({
   report: S.String,
   /** The card stays away until the next load: the person dismissed it. */
   dismissed: Schema.Boolean,
+  /**
+   * Whether the card is on screen: a report that is not complete yet, and not dismissed. The shell reads it to keep the
+   * empty page down to one prompt (VISION §2.13): an unfinished first run is the prompt, so the starter tasks wait.
+   */
+  visible: Schema.Boolean,
   error: Schema.String,
 })
 export type Model = typeof Model.Type
@@ -57,7 +62,7 @@ const LoadOnboarding = Command.define('LoadOnboarding', {
 /** The card's chunk loads the first time the shell draws this view, never at boot (`onboarding-body.ts`). */
 let loadOnboarding: () => void = () => {}
 
-const initialModel: typeof Model.Type = { placed: 0, report: 'null', dismissed: false, error: '' }
+const initialModel: typeof Model.Type = { placed: 0, report: 'null', dismissed: false, visible: false, error: '' }
 
 const onboarding = Bundle.lazy(
   {

@@ -1,4 +1,4 @@
-import { Deferred, Effect, Schema, Stream } from 'effect'
+import { Deferred, Effect, Option, Schema, Stream } from 'effect'
 import { Mount, type Update } from 'foldkit'
 import { defineView } from 'foldkit/submodel'
 import type { Bundle } from 'foldkit-bundle'
@@ -32,7 +32,7 @@ const RelocateOnboardingCard = Mount.defineStream('RelocateOnboardingCard', {
 })
 
 const OnboardingIsland = islandMount('OnboardingIsland', {
-  args: { report: Schema.String },
+  args: { report: Schema.String, dismissed: Schema.optionalKey(Schema.Boolean) },
   messages: [Message.Placed, Message.Refreshed, Message.Dismissed],
   load: () =>
     import('./onboarding-component.ts').then(module => ({
@@ -42,14 +42,26 @@ const OnboardingIsland = islandMount('OnboardingIsland', {
   toMessage: event => (event._tag === 'Dismissed' ? Message.Dismissed() : Message.Refreshed()),
 })
 
+/** The one field of the report the shell needs: whether setup is finished, so the card is gone. */
+const ReportComplete = Schema.Struct({ complete: Schema.Boolean })
+
+/** Whether the card is on screen after this report: read here, where the report crosses the page, and nowhere else. */
+const cardVisible = (report: string) =>
+  Option.match(Schema.decodeUnknownOption(Schema.fromJsonString(ReportComplete))(report), {
+    onNone: () => false,
+    onSome: flags => !flags.complete,
+  })
+
 const update = (model: Model, message: Message) =>
   Message.match<Update.Return<Model, Message, KernelClient>>(message, {
-    Loaded: ({ report }) => ({ model: { ...model, report, placed: model.placed + 1 } }),
+    Loaded: ({ report }) => ({
+      model: { ...model, report, visible: model.dismissed ? false : cardVisible(report), placed: model.placed + 1 },
+    }),
     Failed: ({ message: error }) => ({ model: { ...model, error } }),
     Refresh: () => ({ model, commands: [] }),
     Refreshed: () => ({ model, commands: [] }),
     Placed: () => ({ model }),
-    Dismissed: () => ({ model: { ...model, dismissed: true } }),
+    Dismissed: () => ({ model: { ...model, dismissed: true, visible: false } }),
   })
 
 const view = defineView<Model, Message>((model, h) =>
@@ -58,7 +70,7 @@ const view = defineView<Model, Message>((model, h) =>
       h.Id('onboarding-island'),
       h.Key(`onboarding:${model.placed}:${model.dismissed ? 'away' : JSON.stringify(model.report)}`),
       h.OnMount(RelocateOnboardingCard({})),
-      h.OnMount(OnboardingIsland({ report: model.report })),
+      h.OnMount(OnboardingIsland({ report: model.report, dismissed: model.dismissed })),
     ],
     [],
   ),

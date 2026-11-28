@@ -117,6 +117,7 @@ describe('built-in plugins', () => {
               'server-clients',
               'docklayout',
               'webmcp',
+              'tui',
               'web',
               'web-app',
               'invites',
@@ -125,6 +126,7 @@ describe('built-in plugins', () => {
               'self-improve',
               'agent-presets',
               'keep-awake',
+              'starters',
               'leftovers',
               'activity',
             ])

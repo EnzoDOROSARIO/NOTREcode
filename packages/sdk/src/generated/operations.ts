@@ -250,6 +250,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "skills.importable",
   "skills.list",
   "skills.remove",
+  "starters.list",
   "threads.access",
   "threads.archive",
   "threads.create",
@@ -779,6 +780,7 @@ export interface ExposedOperations {
   readonly "skills.importable": { readonly kind: "query"; readonly input: { readonly source?: "claude" | "codex" | "opencode" | "pi" }; readonly output: ReadonlyArray<{ readonly source: "claude" | "codex" | "opencode" | "pi"; readonly name: string; readonly description: string; readonly path: string; readonly files: ReadonlyArray<string>; readonly status: "new" | "installed" | "differs" | "invalid"; readonly reason: string | null }> }
   readonly "skills.list": { readonly kind: "query"; readonly input: { readonly query?: string }; readonly output: ReadonlyArray<SkillsAddOutput> }
   readonly "skills.remove": { readonly kind: "mutation"; readonly input: DocklayoutPresetsRemoveInput; readonly output: McpServersRemoveOutput }
+  readonly "starters.list": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly project: string | null; readonly tasks: ReadonlyArray<{ readonly id: string; readonly title: string; readonly prompt: string; readonly source: "readme" | "scripts" | "tests" | "todos" | "project" }>; readonly unreadable: number } }
   readonly "threads.access": { readonly kind: "query"; readonly input: { readonly thread: string }; readonly output: ThreadsAccessOutput }
   readonly "threads.archive": { readonly kind: "mutation"; readonly input: { readonly thread: string }; readonly output: ThreadsArchiveOutput }
   readonly "threads.create": { readonly kind: "mutation"; readonly input: { readonly title: string; readonly project?: string; readonly notifyCreator?: boolean }; readonly output: ThreadsArchiveOutput }

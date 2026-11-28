@@ -264,7 +264,11 @@ const styles = {
  * `Schema.Json`, so the plugin-manager contract loads with the card and never with the page
  * (`bundle-budget.test.ts` pins that); the card decodes it here, once, and draws the report.
  */
-const OnboardingProps = Schema.Struct({ report: Schema.String })
+const OnboardingProps = Schema.Struct({
+  report: Schema.String,
+  /** The person already dismissed it: a host that remounts the card (a write landed) must not bring it back. */
+  dismissed: Schema.optionalKey(Schema.Boolean),
+})
 
 /** The card's props, decoded: the JSON the page handed over, once, into the report the card draws. */
 const decodeProps = (props: typeof OnboardingProps.Type) => ({
@@ -479,7 +483,7 @@ export const OnboardingNoDeps = OnboardingDef.make({
       expanded: '',
       showDone: false,
       showExtras: false,
-      dismissed: false,
+      dismissed: $.props.dismissed === true,
       error: '',
     }).run(LoadOnboarding.make()),
   update: {

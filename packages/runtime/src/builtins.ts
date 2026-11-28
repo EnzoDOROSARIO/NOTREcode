@@ -73,6 +73,7 @@ import { selfImproveBuiltin } from './self-improve-builtin.ts'
 import { agentPresetsBuiltin } from './agent-presets-builtin.ts'
 import { activityBuiltin } from './activity-builtin.ts'
 import { keepAwakeBuiltin } from './keep-awake-builtin.ts'
+import { startersBuiltin } from './starters-builtin.ts'
 import { leftoversBuiltin } from './leftovers-builtin.ts'
 
 /** What every generation's plugin setups may use. A built-in needing another root service adds it here and to the profile. */
@@ -677,6 +678,7 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
   // On by default: setup does no I/O and starts no child until work begins. One OS sleep inhibitor, reference-counted
   // over the operations that mean work is in flight here (runs.drive, fleet.run, fleet.exec, tests.run).
   keepAwakeBuiltin(),
+  startersBuiltin(),
   leftoversBuiltin(),
   // After every owner: activity.list fans out over the kinds runs, observability, triggers, server-clients and the
   // plugin host contribute (the last one from this built-in, since the host has no package of its own).

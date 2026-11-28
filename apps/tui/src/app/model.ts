@@ -101,6 +101,8 @@ export type Target =
   | { readonly _tag: 'Overlay' }
   /** The header row of a composer paste block: a click expands or collapses it. */
   | { readonly _tag: 'Paste'; readonly index: number }
+  /** One of the draft's starter rows: a click puts that task's prompt in the composer. */
+  | { readonly _tag: 'Starter'; readonly index: number }
   /** A status-line chip or a panel header: a click opens what the label names (`view` draws it, `update` runs it). */
   | { readonly _tag: 'Affordance'; readonly action: AffordanceAction }
   /** A footer hint group: a click presses the key the group spells, when it spells one. */
@@ -119,6 +121,13 @@ export interface QuestionCard {
   readonly options: ReadonlyArray<{ readonly label: string; readonly description?: string | undefined }>
   readonly multiSelect: boolean
   readonly allowCustom: boolean
+}
+
+/** One starter task of the current project (`starters.list`): a number, a title and the prompt a pick writes. */
+export interface StarterTask {
+  readonly id: string
+  readonly title: string
+  readonly prompt: string
 }
 
 /** Features whose plugin the connection does not offer; the UI hides them instead of failing (degrade gracefully). */
@@ -181,6 +190,8 @@ export interface Model {
   readonly models: ReadonlyArray<ModelInfo>
   readonly choice: { readonly agent: string | null; readonly model: string | null }
   readonly tools: ReadonlyArray<ToolDescriptor> | null
+  /** The current project's starter tasks, shown only on the new-thread draft (`starters.list`). */
+  readonly starters: ReadonlyArray<StarterTask>
   readonly inbox: InboxCounts | null
   readonly inboxItems: ReadonlyArray<InboxItem>
   readonly budget: BudgetStatus | null
@@ -227,6 +238,7 @@ const initialModel = (options: { readonly width: number; readonly height: number
   models: [],
   choice: { agent: null, model: null },
   tools: null,
+  starters: [],
   inbox: null,
   inboxItems: [],
   budget: null,
@@ -268,6 +280,8 @@ export type Msg =
   | { readonly _tag: 'AgentsLoaded'; readonly agents: ReadonlyArray<AgentInfo> }
   | { readonly _tag: 'ModelsLoaded'; readonly models: ReadonlyArray<ModelInfo> }
   | { readonly _tag: 'ToolsLoaded'; readonly tools: ReadonlyArray<ToolDescriptor> }
+  /** The current project's starter tasks for the empty thread; empty when there is no project (or no plugin). */
+  | { readonly _tag: 'StartersLoaded'; readonly tasks: ReadonlyArray<StarterTask> }
   /** The paths `fs.mentions` offered for the `@` query being typed, or why it could not list them. */
   | { readonly _tag: 'MentionsLoaded'; readonly thread: string | null; readonly query: string; readonly files: ReadonlyArray<string>; readonly error: string }
   /** The kernel swapped a plugin generation: what this TUI reads from the catalog may have changed. */
@@ -325,6 +339,7 @@ export type Command =
   | { readonly _tag: 'LoadAgents' }
   | { readonly _tag: 'LoadModels' }
   | { readonly _tag: 'LoadTools' }
+  | { readonly _tag: 'LoadStarters' }
   /** The workspace paths a composer's `@` menu offers for one query. */
   | { readonly _tag: 'LoadMentions'; readonly thread: string | null; readonly query: string }
   | { readonly _tag: 'LoadInbox' }

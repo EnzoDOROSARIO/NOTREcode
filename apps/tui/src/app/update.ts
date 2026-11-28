@@ -752,6 +752,15 @@ const collapsedPasteAt = (model: Model): number | undefined => {
   return undefined
 }
 
+/**
+ * A starter row picked, by its key or by a click: its prompt goes in the composer, caret at the end, and nothing is
+ * sent. Only the rows the draft draws can be picked, so an open thread ignores the keys and the clicks.
+ */
+const pickStarter = (model: Model, index: number): Next => {
+  const task = Layout.starterTasks(model)[index]
+  return task === undefined ? stay(model) : stay({ ...model, composer: { text: task.prompt, caret: task.prompt.length } })
+}
+
 const updateComposer = (model: Model, key: KeyPress): Next => {
   if (key.id === 'return') {
     const paste = collapsedPasteAt(model)
@@ -761,6 +770,9 @@ const updateComposer = (model: Model, key: KeyPress): Next => {
   if (key.id === 'meta+return' || key.id === 'ctrl+s') return submit(model, 'now')
   // Esc with nothing open never touches the draft.
   if (key.id === 'escape') return stay(model)
+  // ctrl+1..ctrl+3 pick a starter row, but only on an empty draft: a key never eats what the user typed.
+  const starter = /^ctrl\+([1-3])$/u.exec(key.id)
+  if (starter !== null && model.composer.text === '') return pickStarter(model, Number(starter[1]) - 1)
   const composer = editField(model.composer, key, { multiline: true })
   return composer === undefined ? stay(model) : editComposer(model, composer)
 }
@@ -1011,6 +1023,8 @@ const updatePointer = (model: Model, action: Extract<Msg, { _tag: 'Pointer' }>['
         focus: 'composer',
         pastes: pressed.pastes.map((block, index) => (index === target.index ? { ...block, expanded: !block.expanded } : block)),
       })
+    case 'Starter':
+      return pickStarter({ ...pressed, focus: 'composer' }, target.index)
     case 'Region':
       return stay({ ...pressed, focus: target.focus })
     case 'Row':
@@ -1045,7 +1059,13 @@ const update = (model: Model, msg: Msg): Next => {
       // A terminal that can pair shows its lease from the first frame; a server without the plugin hides it like a
       // missing feature, so nothing retries a channel this connection does not expose.
       const paired = model.pairing !== null || model.unavailable.includes('pairing') ? [] : [{ _tag: 'PairOpen' } as const]
-      return run({ ...model, connection: 'ready', me: msg.me, error: '' }, { _tag: 'LoadInbox' }, { _tag: 'LoadBudget', thread: model.selected }, ...paired)
+      return run(
+        { ...model, connection: 'ready', me: msg.me, error: '' },
+        { _tag: 'LoadInbox' },
+        { _tag: 'LoadBudget', thread: model.selected },
+        { _tag: 'LoadStarters' },
+        ...paired,
+      )
     }
     case 'ConnectFailed':
       return stay({ ...model, connection: 'failed', error: msg.message })
@@ -1180,6 +1200,9 @@ const update = (model: Model, msg: Msg): Next => {
       return stay({ ...model, models: msg.models })
     case 'ToolsLoaded':
       return stay({ ...model, tools: msg.tools })
+    // The draft's suggestions: a project without one, or an installation with no project, simply has no rows.
+    case 'StartersLoaded':
+      return stay({ ...model, starters: msg.tasks })
     case 'MentionsLoaded':
       // A read answers for the query it was asked for: a newer query never shows an older read's paths.
       return stay(msg.thread === model.selected ? { ...model, mentions: { ...model.mentions, query: msg.query, files: msg.files, error: msg.error } } : model)

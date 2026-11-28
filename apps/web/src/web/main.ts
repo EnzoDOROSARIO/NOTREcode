@@ -1322,6 +1322,10 @@ const threadInputs = (model: Model, h: HtmlBuilder<Message>, item: ThreadPanelMo
           })
         : null,
     shareDraft: model.enabledPlugins.includes('drafts'),
+    // The first-run card is the empty page's one prompt: while it is on screen (an unfinished setup nobody dismissed) the
+    // starter tasks wait (VISION §2.13). `placed` is the report read at least once: before that the page knows neither
+    // prompt yet, and asks for none.
+    showStarters: !viewer.served && model.onboarding.placed > 0 && !model.onboarding.visible,
     accessories: () =>
       filled(shellSlots.composer)
         ? at('composer-accessories-slot', threadId)(model, h, { slot: { name: shellSlots.composer, input: { threadId }, key: threadId } })

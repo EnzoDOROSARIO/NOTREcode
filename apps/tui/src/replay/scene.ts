@@ -4,19 +4,36 @@ import { questionsList } from '@maocode/agent-loop/questions'
 import { budgetsStatus } from '@maocode/budgets/contracts'
 import { goalsGet } from '@maocode/goals/contracts'
 import { inboxCounts, inboxList, inboxWatch } from '@maocode/inbox/contracts'
-import type { AnyOperation } from '@maocode/kernel'
+import { type AnyOperation, defineOperation } from '@maocode/kernel'
 import { modelsList } from '@maocode/models/contracts'
 import type { Projector } from '@maocode/replay'
 import { reviewsList } from '@maocode/reviews/contracts'
 import { runsList, runsWatch } from '@maocode/runs/contracts'
 import { messagesSend, messagesWatch, threadsCreate, threadsList, threadsSearch, threadsWatch } from '@maocode/threads/contracts'
 import { tuiPairOp } from '@maocode/tui-mcp/contracts'
+import { Schema } from 'effect'
 
 /**
  * What a TUI session calls and what a capture may write, in one place: recording (`mao replay record`), the replay
  * player and the fixtures all read these two lists, so a recording is decoded through exactly the contracts that made it
  * and scrubbed by exactly the projector set the player assumes (`@maocode/replay`).
  */
+
+/**
+ * `starters.list` as a capture needs it. The TUI calls that operation by id and depends on no plugin to call it, so the
+ * replay player decodes its answers through this narrow mirror of the contract: the rows read only id, title and prompt,
+ * exactly as `commands.ts` decodes them. The kernel still owns the real contract at the server boundary.
+ */
+const startersList = defineOperation({
+  id: 'starters.list',
+  kind: 'query',
+  description: 'The empty thread’s starter tasks, as a replay decodes them.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    project: Schema.NullOr(Schema.String),
+    tasks: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String, prompt: Schema.String })),
+  }),
+})
 
 /** The operations a TUI session calls, for the player to decode recorded answers through. */
 export const tuiReplayOperations: ReadonlyArray<AnyOperation> = [
@@ -44,6 +61,7 @@ export const tuiReplayOperations: ReadonlyArray<AnyOperation> = [
   reviewsList,
   // The terminal's own lease: recorded so a replay shows the chip the session had, and answered from the archive.
   tuiPairOp,
+  startersList,
 ]
 
 /**
@@ -73,4 +91,5 @@ export const tuiReplayProjectors: ReadonlyArray<Projector> = [
   { operations: ['threads.search'], fields: ['query', 'limit'] },
   // A lease input is a tag and an id: the id names the lease the recording held, and carries no payload.
   { operations: ['tui.pair'], fields: ['_tag', 'pairing'] },
+  { operations: ['starters.list'], fields: [] },
 ]

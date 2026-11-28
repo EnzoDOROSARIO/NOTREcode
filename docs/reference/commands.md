@@ -1011,6 +1011,12 @@
 | `mao spaces page write` (generated) | Replace a page body | `spaces.page.write` | the operation's encoded output (`mao ops describe spaces.page.write` has its schema) |
 | `mao spaces remove` (generated) | Delete a space | `spaces.remove` | the operation's encoded output (`mao ops describe spaces.remove` has its schema) |
 
+## starters
+
+| Command | What | Calls | `--json` |
+| ------- | ---- | ----- | -------- |
+| `mao starters` (generated) | Starter tasks | `starters.list` | the operation's encoded output (`mao ops describe starters.list` has its schema) |
+
 ## status
 
 | Command | What | Calls | `--json` |

@@ -316,6 +316,19 @@ const drawSidebar = (screen: Screen, rect: Rect, model: Model, theme: Theme, hit
   })
 }
 
+/**
+ * The draft's starter tasks (`starters.list`), one numbered row each, drawn right above the composer. A row is a press
+ * target: picking it writes the prompt into the composer without sending. Open threads never draw the block.
+ */
+const drawStarters = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits: Array<Hit>) => {
+  Canvas.box(screen, rect, theme.border, 'starter tasks')
+  Layout.starterTasks(model).forEach((task, index) => {
+    const y = rect.y + 1 + index
+    Canvas.put(screen, rect.x + 2, y, Text.truncate(`${index + 1} ${task.title}`, Math.max(1, rect.width - 4)), theme.muted, rect.x + rect.width - 2)
+    hits.push({ rect: { x: rect.x + 1, y, width: rect.width - 2, height: 1 }, target: { _tag: 'Starter', index } })
+  })
+}
+
 const composerTitle = (model: Model): string => {
   if (model.selected === null) return 'new thread · enter sends'
   if (model.run !== null && model.run.state !== 'waitingApproval') return 'steer · enter next step · meta+enter now'
@@ -701,6 +714,7 @@ export const view = (model: Model, theme: Theme): Frame => {
   const hits: Array<Hit> = []
   if (layout.sidebar !== null) drawSidebar(screen, layout.sidebar, model, theme, hits)
   drawTimeline(screen, layout.timeline, model, theme, hits)
+  if (layout.starters !== null) drawStarters(screen, layout.starters, model, theme, hits)
   const composerCursor = drawComposer(screen, layout.composer, model, theme, hits)
   drawSlash(screen, layout.composer, model, theme, hits)
   drawMentions(screen, layout.composer, model, theme, hits)

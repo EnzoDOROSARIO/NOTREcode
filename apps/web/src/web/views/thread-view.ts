@@ -1008,6 +1008,23 @@ const SharedComposer = Mount.defineStream('SharedComposer', {
 })
 
 /**
+ * The empty thread's starter tasks, an empty host above the composer: `starter-tasks.ts` loads with this mount, reads
+ * `starters.list` and draws the rows, so the page carries neither the contract nor a row until an empty thread exists
+ * (VISION §2.14). The shell leaves the host out while the first-run card shows, keeping the page to one prompt (§2.13).
+ */
+const StarterTasks = Mount.defineStream('StarterTasks', {
+  args: {},
+  messages: [Message.UpdatedDraft],
+  execute: ({ element }) =>
+    Stream.unwrap(
+      Effect.map(
+        Effect.promise(() => import('./starter-tasks.ts')),
+        starter => starter.tasks({ element, updated: Message.UpdatedDraft }),
+      ),
+    ),
+})
+
+/**
  * The composer's `@` completion: this empty host is all the page draws of it (`mention-composer.ts` mounts there and
  * fills it while a mention is open), so the rows, the grammar and the keys cost the first load nothing.
  */
@@ -1016,6 +1033,8 @@ const composerView = (model: Model, inputs: Inputs, h: HtmlBuilder<Message>): Ht
     [],
     [
       model.error === '' ? null : h.p([h.Id(scopedId('thread-error')), h.Class(inlineError), h.Role('alert')], [model.error]),
+      // The starter tasks wait while the first-run card is the empty page's prompt (VISION §2.13).
+      inputs.showStarters === true && model.threadId === '' && model.messages.length === 0 ? h.div([h.OnMount(StarterTasks({}))], []) : null,
       Attachments.tray(model.pending, index => Message.RemovedFile({ index }), h),
       h.div(
         [
@@ -1143,6 +1162,8 @@ interface Inputs {
   readonly accessories?: () => Html | null
   /** The drafts plugin is on: each posted message offers "Share as draft". */
   readonly shareDraft?: boolean
+  /** The shell drew no first-run card: an empty thread may offer its starter tasks (one prompt at a time). */
+  readonly showStarters?: boolean
 }
 
 const view = defineView<Model, Message, Inputs>((model, inputs, h) =>

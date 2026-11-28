@@ -210,6 +210,8 @@ interface Inputs {
   readonly turnFooter: (turn: { readonly runId: string }) => Html | null
   /** The drafts plugin is on: messages offer "Share as draft". */
   readonly shareDraft: boolean
+  /** No first-run card on screen: the empty thread's starter tasks may show (VISION §2.13 and §2.14). */
+  readonly showStarters: boolean
   readonly accessories: () => Html | null
 }
 
@@ -279,7 +281,10 @@ const view = defineView<Model, Message, Inputs>((model, inputs, h) =>
       ),
       h.div(
         [h.Class(styles.composerColumn)],
-        [planModePart(model, h, { part: 'composer' }), composerPart(model, h, { part: 'composer', accessories: inputs.accessories })],
+        [
+          planModePart(model, h, { part: 'composer' }),
+          composerPart(model, h, { part: 'composer', accessories: inputs.accessories, showStarters: inputs.showStarters }),
+        ],
       ),
     ],
   ),

@@ -26,6 +26,11 @@ const PendingQuestion = Schema.Struct({
 })
 const PendingQuestions = Schema.Array(PendingQuestion)
 
+/** `starters.list`'s answer, narrowed to what the rows draw: the project and each task's `source` are not read here. */
+const StarterTasks = Schema.Struct({
+  tasks: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String, prompt: Schema.String })),
+})
+
 /** A plugin screen whose module did not load: the banner names what failed and the fix, never a bare stack. */
 class ScreenLoadFailed extends Schema.TaggedError<ScreenLoadFailed>()('ScreenLoadFailed', {
   message: Schema.String,
@@ -148,6 +153,18 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
       return Effect.flatMap(connection.invoke(modelsList, {}), models => emit({ _tag: 'ModelsLoaded', models }))
     case 'LoadTools':
       return Effect.flatMap(connection.invoke(toolsList, {}), result => emit({ _tag: 'ToolsLoaded', tools: result.tools }))
+    case 'LoadStarters':
+      return Effect.gen(function* () {
+        const result = yield* connection.invokeEncoded('starters.list', {}).pipe(Effect.result)
+        // A plugin that is not installed (or an operation the server does not expose) hides the rows; the draft simply
+        // has no suggestions, as a missing feature never becomes a banner.
+        if (result._tag === 'Failure') {
+          if (isMissing(result.failure)) return
+          return yield* Effect.fail(result.failure)
+        }
+        const output = yield* Schema.decodeUnknownEffect(StarterTasks)(result.success)
+        yield* emit({ _tag: 'StartersLoaded', tasks: output.tasks })
+      })
     case 'LoadMentions':
       // A menu that cannot list paths still opens: the row that failed says why, exactly as the web composer does.
       return connection.invoke(fsMentions, { query: command.query, limit: 30 }).pipe(
