@@ -255,6 +255,16 @@ Settings registry: config.get/set/unset/diff/search/schema, export and import, a
 | `config.enabled` | boolean | `true` | installation, project | live |  | Load the config plugin. Settings registry: config.get/set/unset/diff/search/schema, export and import, and named user profiles (profiles.*). |
 | `config.shareMaxBytes` | integer | `4096` | installation, project | live |  | Largest export, in share-string characters, that config.export also returns as a pasteable mao1. string. |
 
+## decide
+
+The decision seam: decide.ask returns a pass/fail verdict with a reason, judged by a separate model turn by default.
+
+| Key | Type | Default | Scopes | Applies | Env | Description |
+| --- | ---- | ------- | ------ | ------- | --- | ----------- |
+| `decide.enabled` | boolean | `true` | installation, project | live |  | Load the decide plugin. The decision seam: decide.ask returns a pass/fail verdict with a reason, judged by a separate model turn by default. |
+| `decide.maxOutputTokens` | integer |  | installation, project | live |  | Output tokens one verdict may spend. Default 1000. |
+| `decide.model` | string |  | installation, project | live |  | The model `decide.ask` judges with when its input names none. |
+
 ## decisions
 
 decisions.recent: the last guard refusals, and sampled admissions when `allowed` is set.
@@ -522,6 +532,16 @@ Display names, kind badges, colors and avatars for every participant, with a nic
 | `participants.enabled` | boolean | `true` | installation, project | live |  | Load the participants plugin. Display names, kind badges, colors and avatars for every participant, with a nickname each viewer picks. |
 | `participants.maxAvatarBytes` | integer |  | installation, project | live |  | The largest avatar accepted, in bytes. Default 65 536 (64 KiB). |
 | `participants.maxPeerProfiles` | integer |  | installation, project | live |  | How many peer profiles are kept; the oldest announcement is evicted first. Default 1 000. |
+
+## plans
+
+Plans: ordered steps with a condition each (checks, a judge, a person, an event), a durable run, rounds and a budget.
+
+| Key | Type | Default | Scopes | Applies | Env | Description |
+| --- | ---- | ------- | ------ | ------- | --- | ----------- |
+| `plans.defaultStepRounds` | integer |  | installation, project | live |  | Step rounds a plan gets when a step’s `loop` names none. Default 20. |
+| `plans.enabled` | boolean | `true` | installation, project | live |  | Load the plans plugin. Plans: ordered steps with a condition each (checks, a judge, a person, an event), a durable run, rounds and a budget. |
+| `plans.stallRounds` | integer |  | installation, project | live |  | Consecutive rounds a step may produce nothing new before it parks. Default 3. |
 
 ## plugin-manager
 

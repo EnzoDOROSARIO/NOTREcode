@@ -4,7 +4,7 @@
 
 Each one's full input and output JSON Schema: `mao ops describe <id>` (or the linked file in the built site).
 
-[accounts](#accounts) · [activity](#activity) · [advisor](#advisor) · [agent](#agent) · [agentPresets](#agentpresets) · [agents](#agents) · [approvals](#approvals) · [artifacts](#artifacts) · [assist](#assist) · [backlog](#backlog) · [budgets](#budgets) · [capabilities](#capabilities) · [checkpoints](#checkpoints) · [checks](#checks) · [code](#code) · [compositions](#compositions) · [compute](#compute) · [config](#config) · [context](#context) · [decisions](#decisions) · [delegation](#delegation) · [devices](#devices) · [discovery](#discovery) · [docklayout](#docklayout) · [drafts](#drafts) · [drop](#drop) · [dsh](#dsh) · [envelopes](#envelopes) · [events](#events) · [fleet](#fleet) · [fs](#fs) · [goals](#goals) · [handoff](#handoff) · [harness](#harness) · [health](#health) · [hooks](#hooks) · [hosting](#hosting) · [identities](#identities) · [improve](#improve) · [inbox](#inbox) · [installation](#installation) · [instructions](#instructions) · [integrations](#integrations) · [invites](#invites) · [leftovers](#leftovers) · [mcp](#mcp) · [members](#members) · [memory](#memory) · [messages](#messages) · [models](#models) · [notifications](#notifications) · [notify](#notify) · [onboarding](#onboarding) · [operations](#operations) · [orgs](#orgs) · [packs](#packs) · [page](#page) · [pairing](#pairing) · [participants](#participants) · [plugins](#plugins) · [policies](#policies) · [pools](#pools) · [portals](#portals) · [prSteward](#prsteward) · [presence](#presence) · [presets](#presets) · [processes](#processes) · [profiles](#profiles) · [prompts](#prompts) · [questions](#questions) · [references](#references) · [relay](#relay) · [resources](#resources) · [reviews](#reviews) · [revocations](#revocations) · [runs](#runs) · [runtime](#runtime) · [secrets](#secrets) · [server](#server) · [sessions](#sessions) · [shareLinks](#sharelinks) · [shell](#shell) · [skills](#skills) · [spaces](#spaces) · [tasks](#tasks) · [team](#team) · [tests](#tests) · [threads](#threads) · [todos](#todos) · [tools](#tools) · [traces](#traces) · [triggers](#triggers) · [trust](#trust) · [turns](#turns) · [ui](#ui) · [usage](#usage) · [wake](#wake) · [watchtower](#watchtower) · [web](#web) · [webmcp](#webmcp) · [workspace](#workspace) · [workspaces](#workspaces)
+[accounts](#accounts) · [activity](#activity) · [advisor](#advisor) · [agent](#agent) · [agentPresets](#agentpresets) · [agents](#agents) · [approvals](#approvals) · [artifacts](#artifacts) · [assist](#assist) · [backlog](#backlog) · [budgets](#budgets) · [capabilities](#capabilities) · [checkpoints](#checkpoints) · [checks](#checks) · [code](#code) · [compositions](#compositions) · [compute](#compute) · [config](#config) · [context](#context) · [decide](#decide) · [decisions](#decisions) · [delegation](#delegation) · [devices](#devices) · [discovery](#discovery) · [docklayout](#docklayout) · [drafts](#drafts) · [drop](#drop) · [dsh](#dsh) · [envelopes](#envelopes) · [events](#events) · [fleet](#fleet) · [fs](#fs) · [goals](#goals) · [handoff](#handoff) · [harness](#harness) · [health](#health) · [hooks](#hooks) · [hosting](#hosting) · [identities](#identities) · [improve](#improve) · [inbox](#inbox) · [installation](#installation) · [instructions](#instructions) · [integrations](#integrations) · [invites](#invites) · [leftovers](#leftovers) · [mcp](#mcp) · [members](#members) · [memory](#memory) · [messages](#messages) · [models](#models) · [notifications](#notifications) · [notify](#notify) · [onboarding](#onboarding) · [operations](#operations) · [orgs](#orgs) · [packs](#packs) · [page](#page) · [pairing](#pairing) · [participants](#participants) · [plans](#plans) · [plugins](#plugins) · [policies](#policies) · [pools](#pools) · [portals](#portals) · [prSteward](#prsteward) · [presence](#presence) · [presets](#presets) · [processes](#processes) · [profiles](#profiles) · [prompts](#prompts) · [questions](#questions) · [references](#references) · [relay](#relay) · [resources](#resources) · [reviews](#reviews) · [revocations](#revocations) · [runs](#runs) · [runtime](#runtime) · [secrets](#secrets) · [server](#server) · [sessions](#sessions) · [shareLinks](#sharelinks) · [shell](#shell) · [skills](#skills) · [spaces](#spaces) · [tasks](#tasks) · [team](#team) · [tests](#tests) · [threads](#threads) · [todos](#todos) · [tools](#tools) · [traces](#traces) · [triggers](#triggers) · [trust](#trust) · [turns](#turns) · [ui](#ui) · [usage](#usage) · [wake](#wake) · [watchtower](#watchtower) · [web](#web) · [webmcp](#webmcp) · [workspace](#workspace) · [workspaces](#workspaces)
 
 ## accounts
 
@@ -1842,6 +1842,23 @@ Shrinks a thread's agent prompt: prunes large old tool results first, then summa
 | `idempotencyKey` | `--idempotency-key` | string |  |  |
 
 Schemas: [input](schemas/context.compact.input.json) · [output](schemas/context.compact.output.json)
+
+## decide
+
+### `decide.ask`
+
+mutation · internal: a seam a plan step’s Judge condition calls; a plugin replaces its implementation instead of calling it by hand
+
+Asks a judge whether a question holds against written criteria and the evidence passed with it, and returns `verdict` (pass or fail) plus `reason`. The default judge is a separate model turn that reads only `question`, `criteria` and `evidence` — never the working thread — so whoever did the work cannot grade it; a plugin may replace it with another adapter (`decide.ask` is a seam, its implementations are contributions). It spends model tokens on the cheapest available model unless `model` names one. Runs only when the user asked or a plan step’s `Judge` condition calls for it.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `question` | `--question` | string | yes | What must be decided, in one question a yes or no answers. |
+| `criteria` | `--criteria` | string | yes | The conditions a pass requires, each concrete and checkable. |
+| `evidence` | `--evidence` | string |  | What to judge: commands and their output, a diff, a receipt id. |
+| `model` | `--model` | string |  | The model this call judges with; defaults to the installation’s configured or cheapest model. |
+
+Schemas: [input](schemas/decide.ask.input.json) · [output](schemas/decide.ask.output.json)
 
 ## decisions
 
@@ -4762,6 +4779,140 @@ Edit a local identity’s profile for it (a token participant, a paired device, 
 | `avatar.base64` | `--avatar.base64` | string |  |  |
 
 Schemas: [input](schemas/participants.setFor.input.json) · [output](schemas/participants.setFor.output.json)
+
+## plans
+
+### `plans.approve`
+
+mutation · exposed · `mao plans approve` · render: Text
+
+Approves the person a plan step waits for and resumes the plan. The approvers are the plan’s owner plus the participants the step names in `by`; the agent or run that did the step’s work can never approve it, and neither can an agent, bot or service. Recorded once per wait. Runs only when the user asked.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `id` | `--id` | string |  | The full id, or any unique prefix of at least 8 characters that `mao plans list` prints. |
+| `threadId` | `--thread-id` | string |  | Defaults to the calling thread. |
+
+Schemas: [input](schemas/plans.approve.input.json) · [output](schemas/plans.approve.output.json)
+
+### `plans.cancel`
+
+mutation · exposed · `mao plans cancel` · render: Text
+
+Cancels a plan: a parked plan at once, a running one at its next activity boundary. Idempotent. Runs only when the user asked.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `id` | `--id` | string |  | The full id, or any unique prefix of at least 8 characters that `mao plans list` prints. |
+| `threadId` | `--thread-id` | string |  | Defaults to the calling thread. |
+| `reason` | `--reason` | string |  |  |
+
+Schemas: [input](schemas/plans.cancel.input.json) · [output](schemas/plans.cancel.output.json)
+
+### `plans.extend`
+
+mutation · exposed · `mao plans extend` · render: Text
+
+Adds rounds to the step that is waiting at its round cap (`runs.signal` `plan.extend`): 1–32, never past 256. A person may extend any waiting step; an agent only the step it is working on, with a justification. Do not use it to re-poll work waiting on a person. Runs only when the user asked or the plan’s last round calls for it.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `id` | `--id` | string |  | The full id, or any unique prefix of at least 8 characters that `mao plans list` prints. |
+| `threadId` | `--thread-id` | string |  | Defaults to the calling thread. |
+| `rounds` | `--rounds` | integer | yes | (1–32) |
+| `justification` | `--justification` | string | yes | Progress so far, remaining work, and why more rounds are justified. |
+
+Schemas: [input](schemas/plans.extend.input.json) · [output](schemas/plans.extend.output.json)
+
+### `plans.get`
+
+query · exposed · `mao plans show` · render: Text
+
+The plan of a thread (or one plan by id): its steps, each step’s condition and how far it got, and the run behind it. `plan: null` when the thread has none. Read-only.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `id` | `--id` | string |  | The full id, or any unique prefix of at least 8 characters that `mao plans list` prints. |
+| `threadId` | `--thread-id` | string |  | Defaults to the calling thread. |
+
+Schemas: [input](schemas/plans.get.input.json) · [output](schemas/plans.get.output.json)
+
+### `plans.list`
+
+query · exposed · `mao plans list` · render: Text
+
+Plans, newest first; filter by thread. Each row names its run’s state and current step. Read-only.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `threadId` | `--thread-id` | string |  |  |
+| `limit` | `--limit` | integer |  | (1–100) |
+
+Schemas: [input](schemas/plans.list.input.json) · [output](schemas/plans.list.output.json)
+
+### `plans.pause`
+
+mutation · exposed · `mao plans pause` · render: Text
+
+Pauses a running plan at its next activity boundary; `plans.resume` continues it from its journal. Runs only when the user asked.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `id` | `--id` | string |  | The full id, or any unique prefix of at least 8 characters that `mao plans list` prints. |
+| `threadId` | `--thread-id` | string |  | Defaults to the calling thread. |
+
+Schemas: [input](schemas/plans.pause.input.json) · [output](schemas/plans.pause.output.json)
+
+### `plans.reject`
+
+mutation · exposed · `mao plans reject` · render: Text
+
+Rejects the person a plan step waits for, with the reason the approver gives. The step parks (`ApprovalMode` return): the plan tells the agent what was rejected and waits, instead of failing and losing the work. Same approvers as plans.approve. Runs only when the user asked.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `id` | `--id` | string |  | The full id, or any unique prefix of at least 8 characters that `mao plans list` prints. |
+| `threadId` | `--thread-id` | string |  | Defaults to the calling thread. |
+| `reason` | `--reason` | string |  |  |
+
+Schemas: [input](schemas/plans.reject.input.json) · [output](schemas/plans.reject.output.json)
+
+### `plans.resume`
+
+mutation · exposed · `mao plans resume` · render: Text
+
+Resumes a paused plan from its journal. Only a person may resume: a plan a budget, a stall or an interrupt stopped waits for the person who decided to stop it. Runs only when the user asked.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `id` | `--id` | string |  | The full id, or any unique prefix of at least 8 characters that `mao plans list` prints. |
+| `threadId` | `--thread-id` | string |  | Defaults to the calling thread. |
+
+Schemas: [input](schemas/plans.resume.input.json) · [output](schemas/plans.resume.output.json)
+
+### `plans.start`
+
+mutation · exposed · `mao plans start` · render: Text
+
+Starts a plan: an ordered list of steps, each an instruction (`do`) or declarative work (`run`) plus the condition that makes it done. It runs as a durable `plan.run`, so it survives a restart, waits for a person or an event without a process, and journals every round. `stepsFrom: "todos"` promotes the thread’s todo list instead of passing `plan`, one step per item. A human gate is rare by design: an `Approval` condition MUST carry `reason` from destructive, production, money, secrets, permissions or requested-by-user — ask a person for those, or when the user asked to review, and decide everything else yourself; a plan whose Approval step names no reason is refused. Runs only when the user asked.
+
+| Input | Flag | Type | Required | Description |
+| ----- | ---- | ---- | -------- | ----------- |
+| `id` | `--id` | string |  | The full id, or any unique prefix of at least 8 characters that `mao plans list` prints. |
+| `threadId` | `--thread-id` | string |  | Defaults to the calling thread. |
+| `plan.title` | `--plan.title` | string |  |  |
+| `plan.steps` | `--plan.steps` | json |  | JSON value. |
+| `plan.budgetMicros` | `--plan.budget-micros` | integer |  | Spend limit of the whole plan, in micro-dollars. |
+| `plan.onComplete` | `--plan.on-complete` | json |  | Runs once every step passed. JSON value. |
+| `stepsFrom` | `--steps-from` | todos |  | Build the steps from the thread’s todos, one step per item. |
+
+Schemas: [input](schemas/plans.start.input.json) · [output](schemas/plans.start.output.json)
+
+### `plans.watch`
+
+subscription · local
+
+The plan of a thread, then each event of its run (a step’s round, a wait, a person’s decision). Read-only.
 
 ## plugins
 

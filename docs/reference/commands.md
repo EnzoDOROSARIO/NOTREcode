@@ -655,6 +655,20 @@
 | ------- | ---- | ----- | -------- |
 | `mao plan approve` (generated) | Approve plan | `agent.plan.approve` | the operation's encoded output (`mao ops describe agent.plan.approve` has its schema) |
 
+## plans
+
+| Command | What | Calls | `--json` |
+| ------- | ---- | ----- | -------- |
+| `mao plans approve` (generated) | Approves the person a plan step waits for and resumes the plan. | `plans.approve` | the operation's encoded output (`mao ops describe plans.approve` has its schema) |
+| `mao plans cancel` (generated) | Cancels a plan: a parked plan at once, a running one at its next activity boundary. | `plans.cancel` | the operation's encoded output (`mao ops describe plans.cancel` has its schema) |
+| `mao plans extend` (generated) | Adds rounds to the step that is waiting at its round cap (`runs.signal` `plan.extend`): 1–32, never past 256. | `plans.extend` | the operation's encoded output (`mao ops describe plans.extend` has its schema) |
+| `mao plans list` (generated) | Plans, newest first; filter by thread. | `plans.list` | the operation's encoded output (`mao ops describe plans.list` has its schema) |
+| `mao plans pause` (generated) | Pauses a running plan at its next activity boundary; `plans.resume` continues it from its journal. | `plans.pause` | the operation's encoded output (`mao ops describe plans.pause` has its schema) |
+| `mao plans reject` (generated) | Rejects the person a plan step waits for, with the reason the approver gives. | `plans.reject` | the operation's encoded output (`mao ops describe plans.reject` has its schema) |
+| `mao plans resume` (generated) | Resumes a paused plan from its journal. | `plans.resume` | the operation's encoded output (`mao ops describe plans.resume` has its schema) |
+| `mao plans show` (generated) | The plan of a thread (or one plan by id): its steps, each step’s condition and how far it got, and the run behind it. | `plans.get` | the operation's encoded output (`mao ops describe plans.get` has its schema) |
+| `mao plans start` (generated) | Starts a plan: an ordered list of steps, each an instruction (`do`) or declarative work (`run`) plus the condition that makes it done. | `plans.start` | the operation's encoded output (`mao ops describe plans.start` has its schema) |
+
 ## plugins
 
 | Command | What | Calls | `--json` |
