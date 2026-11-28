@@ -161,6 +161,7 @@ describe('mao threads: search, export/import, archive and purge', () => {
 
         const hidden = yield* transcript.run(['threads', 'list'])
         assert.include(hidden.stdout, 'no threads yet', 'an archived thread leaves the default list')
+        assert.include(hidden.stdout, 'mao threads list --all', 'the empty list names the flag that shows the archived thread')
         const all = yield* transcript.run(['threads', 'list', '--all'])
         assert.include(all.stdout, 'settled last month')
 

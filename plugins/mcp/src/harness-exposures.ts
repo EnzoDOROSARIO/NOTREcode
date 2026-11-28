@@ -58,7 +58,11 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     render: {
       _tag: 'Text',
       lines: [
-        { each: 'threads', lines: ['{id}\t{updatedAt|time}\t{title}'], empty: 'no threads yet; create one with `mao threads new "<title>"`.' },
+        {
+          each: 'threads',
+          lines: ['{id}\t{updatedAt|time}\t{title}'],
+          empty: 'no threads yet; create one with `mao threads new "<title>"`, and `mao threads list --all` shows the archived ones.',
+        },
         { status: '[[more threads: mao threads list --cursor {next}]]' },
       ],
     },
