@@ -9,6 +9,7 @@
     "./contracts": "./src/contracts.ts",
     "./context": "./src/context-contracts.ts",
     "./modes": "./src/mode-contracts.ts",
+    "./notification": "./src/notification.ts",
     "./seams": "./src/seams.ts",
     "./settings": "./src/settings-contracts.ts",
     "./thread-settings": "./src/thread-settings.ts",

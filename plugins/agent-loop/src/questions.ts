@@ -3,6 +3,7 @@ import { exposeTools } from '@maocode/mcp/contracts'
 import { type Migration, migrate } from '@maocode/storage-sqlite'
 import { type MessagePart, messagesList, messagesSend, threadsTree } from '@maocode/threads/contracts'
 import { Clock, Deferred, Duration, Effect, Option, Schema } from 'effect'
+import { publishQuestionAsked } from './notification.ts'
 import { SqlClient } from 'effect/sql'
 import {
   type AskOutcome,
@@ -272,20 +273,19 @@ export const questionContributions = (options: QuestionsOptions = {}) =>
         const kernel = yield* Kernel
         const choices = question.options.map(option => `- ${option.label}${option.description === undefined ? '' : `: ${option.description}`}`)
         const thread = question.relayThreadId ?? question.threadId
-        yield* kernel.invokeEncoded('notifications.send', {
-          participant: { id: question.recipient, kind: 'human', installation: null },
-          title: `Question: ${question.question.split('\n')[0] ?? ''}`.slice(0, 200),
+        yield* publishQuestionAsked({
+          participant: question.recipient,
+          questionId: question.id,
+          choices: question.options.map(option => option.label),
+          title: `Question: ${question.question.split('\n')[0] ?? ''}`,
           body: [
             question.question,
             ...choices,
             ...(question.relayThreadId === undefined ? [] : [`Asked by a subagent in thread ${question.threadId}.`]),
             `Answer in the thread, or: mao questions answer ${question.id} --selected '["…"]'`,
-          ]
-            .join('\n')
-            .slice(0, 2_000),
-          ...(thread === null ? {} : { thread }),
-          source: { kind: 'question', id: question.id },
-        })
+          ].join('\n'),
+          thread,
+        }).pipe(Effect.provideService(Kernel, kernel))
       }).pipe(Effect.catchCause(cause => Effect.logDebug(`question ${question.id}: no inbox row (the inbox plugin is not loaded)`, cause)))
 
     const ask = (input: typeof questionsAsk.input.Type) =>

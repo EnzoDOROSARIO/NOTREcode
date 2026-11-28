@@ -12,11 +12,12 @@ import { threadsPlugin } from '@maocode/threads'
 import { messagesList, messagesSend, threadsLink } from '@maocode/threads/contracts'
 import { Deferred, Effect, Fiber, Option, Schema, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { inboxPlugin } from '@maocode/inbox'
+import { makeInboxPlugin } from '@maocode/inbox'
 import { inboxList } from '@maocode/inbox/contracts'
 import { temporaryDatabase } from '@maocode/kernel-test/database'
 import { threadsCreate } from '@maocode/threads/contracts'
 import { questionOperations, questionsAnswer, questionsAsk, questionsGet, questionsList, type QuestionsOptions } from '../src/question-contracts.ts'
+import { questionNotificationKinds } from '../src/notification.ts'
 import { questionContributions } from '../src/questions.ts'
 import { viewsPlugin } from '../src/web-views.ts'
 
@@ -51,7 +52,8 @@ const withQuestions = <A, E>(options: QuestionsOptions, body: (kernel: KernelSha
       layoutPlugin(),
       threadsPlugin,
       runsPlugin(),
-      inboxPlugin,
+      // The kinds this writer publishes, registered by the center that stores them.
+      makeInboxPlugin({ notificationKinds: [...questionNotificationKinds] }),
       questionsUnderTest(options),
       viewsPlugin(NodeServices.layer),
     ])
@@ -98,6 +100,9 @@ describe('questions (ask the user)', () => {
           inbox.items.map(item => item.title),
           'Question: Which database should the tests use?',
         )
+        // One neutral row carrying the declared kind; a question waits on a person, so it needs them.
+        assert.strictEqual(inbox.items[0]?.notification?.kind, 'questions.asked')
+        assert.strictEqual(inbox.items[0]?.needsYou, true)
 
         const byAgent = yield* Effect.flip(kernel.invoke(questionsAnswer, { id: pending.id, selected: ['Postgres'] }).pipe(withInvocation(claude)))
         assert.strictEqual(byAgent._tag, 'QuestionRefused')

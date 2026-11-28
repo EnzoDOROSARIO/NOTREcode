@@ -384,6 +384,7 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
       const reviewNotifications = await import('@maocode/reviews/notification')
       const goalNotifications = await import('@maocode/goals/notification')
       const clientNotifications = await import('@maocode/server-clients/notification')
+      const questionNotifications = await import('@maocode/agent-loop/notification')
       const desktop = config.desktopNotifications
       const webPush = config.webPush
       const options = {
@@ -405,6 +406,7 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = [
           ...reviewNotifications.reviewNotificationKinds,
           ...goalNotifications.goalNotificationKinds,
           ...clientNotifications.serverClientNotificationKinds,
+          ...questionNotifications.questionNotificationKinds,
         ],
       }
       const center = inbox.makeInboxPlugin(options)
