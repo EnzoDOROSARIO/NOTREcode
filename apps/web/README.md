@@ -1,6 +1,10 @@
 # @maocode/web
 
-The maocode web UI: a Foldkit application whose views are plugin-style contributions. Each view is a `foldkit-bundle` Bundle with a `foldkit-surface` Surface; the shell composes them, and every read and write is a kernel operation over one `@maocode/transport` WebSocket. There is no REST layer and no UI state outside the Foldkit Model.
+The maocode web UI: a Foldkit application whose views are plugin-style contributions. Each view is a `foldkit-bundle` Bundle with a `foldkit-surface` Surface; the shell composes them, and every read and write is a kernel operation over one `@maocode/transport` WebSocket. There is no REST layer, and the one UI state outside the Foldkit Model is the address bar (below).
+
+Shareable navigation, selection, filters, sorting and search use the typed URL-state API (`src/web/url-state.ts`, `PageUrl`; a plugin UI module declares its own with `PluginUrl`); drafts, secrets and transient state stay out of URLs.
+
+The page URL is what a link carries, so `src/web/url-state.ts` owns every query parameter the UI writes: one Effect Schema per parameter, with its accepted values and its default written once. A view reads through `PageUrl.read()`/`decodeUrl` and writes through `PageUrl.write` (`push` for a new place the user can go back to, `replace` for a refinement, a debounced writer for a search box), never through `location` or `history`. Foldkit's routing messages (`routing.onUrlChange`/`onUrlRequest`) turn a reload, a Back/Forward or a pasted link into the page's state. Parameters this module does not own (`?as=`, `?relay=1`, `?gallery`, a plugin's `p.<plugin>.<name>`) are preserved. A view that holds one of these choices in its own Model seeds it from the URL and writes every change back; `test/url-state-guard.test.ts` fails when a view stores one of them outside this module.
 
 ## Run
 

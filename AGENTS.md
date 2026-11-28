@@ -71,6 +71,7 @@ Read [PRINCIPLES.md](PRINCIPLES.md): the five axioms, their corollaries and the 
 5. Every UI works on a phone: 390 px width, 44 px touch targets, keyboard-only use.
 6. Credentials are stored as references (`secret:ALIAS`), resolved server-side, never sent to a client or a remote worker by default.
 7. Repeated panel instances keep their own presentation state: two panels of the same view have independent filters, sort, layout and scroll. A new panel kind ships with a test that opens two instances and changes one without touching the other.
+8. Web UI: shareable navigation, selection, filters, sorting and search use the typed URL-state API ([\`apps/web/src/web/url-state.ts\`](apps/web/src/web/url-state.ts)); drafts, secrets and transient state stay out of URLs.
 
 ## Effect
 

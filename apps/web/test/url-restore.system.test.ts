@@ -1,0 +1,112 @@
+import { assert, describe, it } from '@effect/vitest'
+import type { Page } from '@playwright/test'
+import { Effect } from 'effect'
+import { openSession, openSettings, platform, seeText, settingsTab, type Viewport } from './dev-session.ts'
+
+/**
+ * The address bar is the view: a reload restores the open thread, its panel and the Settings section, and Back/Forward
+ * move between the places the person was, each restoring the same way. The URL is written by the views
+ * (`url-state.ts`), so this drives the real page and reads the URL back instead of trusting the model.
+ *
+ * The stored layout stays the device's (its tabs come back from the kernel), and a panel id is device-local (a shared
+ * link only hints at it), so the checks are the thread and the Settings section the URL names.
+ */
+const variants: ReadonlyArray<Viewport> = [
+  { name: 'desktop', width: 1280, height: 800, colorScheme: 'light' },
+  { name: 'phone', width: 390, height: 844, touch: true },
+]
+
+const connected = (page: Page) => Effect.promise(() => page.locator('#connection[data-status="connected"]').waitFor({ state: 'attached', timeout: 30_000 }))
+const threadReady = (page: Page) => Effect.promise(() => page.locator('#thread-view [data-wb-root]:not([data-wb-loading])').waitFor({ timeout: 30_000 }))
+
+/** One address-bar parameter of the page as it stands. */
+const param = (page: Page, name: string) => Effect.sync(() => new URL(page.url()).searchParams.get(name))
+
+/** The section the Settings list marks as shown (`''` when Settings is shut), as its `data-settings-section` value. */
+const settingsSection = (page: Page) =>
+  Effect.promise(async () => {
+    const dialog = page.getByRole('dialog')
+    if (!(await dialog.isVisible())) return ''
+    return (await dialog.locator('[data-settings-section][aria-selected="true"]').first().getAttribute('data-settings-section')) ?? ''
+  })
+
+/** The new-thread composer: one sent message creates the thread the whole test follows. */
+const startThread = (page: Page, title: string) =>
+  Effect.promise(async () => {
+    await page.locator('#message-draft').fill(title)
+    await page.locator('#message-draft').press('Enter')
+    await page.locator('#thread-title', { hasText: title }).first().waitFor({ timeout: 30_000 })
+  })
+
+/** The page after a navigation that keeps the same document: the connection and the thread panel are drawn again. */
+const restored = (page: Page) =>
+  Effect.gen(function* () {
+    yield* connected(page)
+    yield* threadReady(page)
+  })
+
+/** Reloads the page and waits for the view to come back, then answers the URL it now holds. */
+const reload = (page: Page) =>
+  Effect.gen(function* () {
+    yield* Effect.promise(() => page.reload())
+    yield* restored(page)
+    return yield* param(page, 'settings')
+  })
+
+describe('the URL restores what it names', () => {
+  it.layer(platform, { excludeTestServices: true })(it => {
+    it.effect(
+      'a reload restores the thread, its panel and the Settings section, and Back/Forward walk them',
+      () =>
+        Effect.gen(function* () {
+          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]))
+          for (const viewport of variants) {
+            const page = yield* open(viewport)
+            yield* threadReady(page)
+
+            // One thread sent from the new-thread page, then Settings on one section: each is a place the URL names.
+            const title = `URL state ${viewport.name}`
+            yield* startThread(page, title)
+            const thread = yield* param(page, 'thread')
+            assert.isNotNull(thread, 'opening a thread puts it in the URL')
+            assert.isNotNull(yield* param(page, 'panel'), 'the focused panel is in the URL')
+            yield* openSettings(page, viewport)
+            yield* settingsTab(page, 'Usage')
+            assert.strictEqual(yield* param(page, 'settings'), 'usage', 'the Settings section is in the URL')
+            yield* paths.shoot(page, `url-state-${viewport.name}-01-settings.png`)
+
+            // A reload lands on the same view: the thread, a panel drawing it, and the Settings section.
+            yield* Effect.promise(() => page.reload())
+            yield* restored(page)
+            yield* seeText(page, '#thread-title', title)
+            assert.strictEqual(yield* param(page, 'thread'), thread, 'the reload restored the thread')
+            const shownPanel = yield* param(page, 'panel')
+            assert.isNotNull(shownPanel, 'the reload kept a panel in the URL')
+            assert.isAtLeast(yield* Effect.promise(() => page.locator(`[data-wb-body="${shownPanel ?? ''}"]`).count()), 1, 'the URL panel is drawn')
+            assert.strictEqual(yield* settingsSection(page), 'usage', 'the reload restored the Settings section')
+            yield* paths.shoot(page, `url-state-${viewport.name}-02-reloaded.png`)
+
+            // Back is the place before: the URL moves off that section, and reloading it opens the section it names.
+            yield* Effect.promise(() => page.goBack())
+            assert.notStrictEqual(yield* param(page, 'settings'), 'usage', 'Back moves the URL off the section')
+            yield* paths.shoot(page, `url-state-${viewport.name}-03-back.png`)
+            assert.strictEqual(yield* reload(page), 'general', 'Back left the section before, and it restores')
+            assert.strictEqual(yield* settingsSection(page), 'general', 'the Back URL opens that section')
+            assert.strictEqual(yield* param(page, 'thread'), thread, 'the thread survives the history walk')
+
+            // Forward returns to the section the page was on.
+            yield* Effect.promise(() => page.goForward())
+            assert.strictEqual(yield* reload(page), 'usage', 'Forward returns to the section the page was on')
+            assert.strictEqual(yield* settingsSection(page), 'usage', 'the Forward URL opens the section')
+            assert.strictEqual(yield* param(page, 'thread'), thread, 'the thread survives the forward step')
+            yield* paths.shoot(page, `url-state-${viewport.name}-04-forward.png`)
+            yield* Effect.promise(() => page.close())
+          }
+          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+        }).pipe(Effect.scoped),
+      // Justified: one dev process and one Chromium for two viewports, each with a scripted turn and three reloads; the
+      // shared machine runs many agents at once.
+      240_000,
+    )
+  })
+})

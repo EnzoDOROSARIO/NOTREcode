@@ -585,6 +585,37 @@ const settingsShowing = (model: Model): boolean =>
   Surface.read(SettingsSurface, model).settings.isOpen || Object.values(model.panels.layout.panels).some(panel => panel.kind === shellKinds.settings)
 
 /**
+ * The focused thread and panel as the model holds them: a thread a panel just created lives in its view before the
+ * layout's params catch up, so the view is the truth here and the params are the fallback.
+ */
+const focusedUrlState = (model: Model): Pick<PageUrlState, 'thread' | 'panel'> => {
+  const focused = focusedPanel(model.panels.layout)
+  if (focused === undefined) return { thread: '', panel: '' }
+  return { thread: model.threads[focused.id]?.threadView.threadId || threadOf(focused), panel: focused.id }
+}
+
+/** What the URL named when the page booted: that state is not a navigation step of its own, so it is written with `replace`. */
+const bootUrl = PageUrl.read()
+
+/** The thread the URL last named, to tell opening a thread (a place: `push`) from focusing another panel (`replace`). */
+let writtenThread = bootUrl.thread
+
+/** Whether this page has written the thread yet: the first write lands where the page booted, never as a new step. */
+let wroteThreadUrl = false
+
+/**
+ * Writes the focused thread and panel to the address bar. The subscription only hands over a restored layout, so the
+ * empty Model of a boot never writes; the first write replaces the boot URL, then opening a thread is `push` (a place
+ * the user can go back to) and focusing another panel is `replace`.
+ */
+const writeThreadUrl = (state: Pick<PageUrlState, 'thread' | 'panel'>): void => {
+  const mode = !wroteThreadUrl || state.thread === writtenThread ? 'replace' : 'push'
+  wroteThreadUrl = true
+  writtenThread = state.thread
+  PageUrl.write({ thread: state.thread === '' ? null : state.thread, panel: state.panel === '' ? null : state.panel }, mode)
+}
+
+/**
  * A URL the browser landed on (Back, Forward, a pasted link, a reload) becomes the page's state: the focused thread and
  * panel through the layout, the Settings section through its dialog or its tab, and the list's search, sort and filter
  * through its own Message. Nothing here writes the URL back — the URL is what the page follows.
@@ -734,6 +765,17 @@ const ownSubscriptions = Subscription.make<Model, Message, KernelClient>()(entry
     {
       modelToDependencies: model => ({ due: threadSyncDue(model) }),
       dependenciesToStream: ({ due }) => (due === '' ? Stream.empty : Stream.make(Shell.Message.SyncedThreadPanels())),
+    },
+  ),
+  // The focused thread and panel are what a link carries: opening a thread is a place worth coming back to (`push`),
+  // focusing another panel refines the current one (`replace`). The layout has to have restored first: until then the
+  // Model holds no panel and its empty state is not a navigation.
+  threadUrl: entry(
+    { restored: Schema.Boolean, thread: Schema.String, panel: Schema.String },
+    {
+      modelToDependencies: model => ({ restored: model.panels.restored, ...focusedUrlState(model) }),
+      dependenciesToStream: ({ restored, thread, panel }) =>
+        restored ? Stream.fromEffect(Effect.sync(() => writeThreadUrl({ thread, panel }))).pipe(Stream.drain) : Stream.empty,
     },
   ),
   // Settings shows: the URL says which section, so a link opens Settings there and a reload restores it. Closing

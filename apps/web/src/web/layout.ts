@@ -13,7 +13,7 @@ import { Effect, Layer, Option } from 'effect'
 import type { IslandEntry } from './effect-ui/islands.ts'
 import { islands } from './effect-ui/islands.ts'
 import { icon } from './icons.ts'
-import { applyThreadUrl, threadUrlOf } from './layout-url.ts'
+import { applyThreadUrl } from './layout-url.ts'
 import { KernelClient } from './kernel-client.ts'
 import { PageUrl } from './url-state.ts'
 import { viewer } from './viewer.ts'
@@ -145,8 +145,8 @@ const withBrowserFallback = (kernel: LayoutStoreShape, storage: Storage): Layout
 
 /**
  * The URL carries the open thread and its panel (`?thread=…&panel=…`, plans/plugin-ui.md K, QA #25): a load applies
- * the link's state to the restored layout, and every save writes the focused thread back. That write replaces the
- * current history entry, so a tab click is not a back-button step; `url-state.ts` owns the vocabulary.
+ * the link's state to the restored layout, and the shell writes the focused thread back from its own Model
+ * (`threadUrl` in `main.ts`), so a thread a panel just created is in the URL too. `url-state.ts` owns the vocabulary.
  */
 const withThreadUrl = (kernel: LayoutStoreShape): LayoutStoreShape => ({
   ...kernel,
@@ -159,7 +159,6 @@ const withThreadUrl = (kernel: LayoutStoreShape): LayoutStoreShape => ({
       return applied === fallback ? null : applied
     }),
   ),
-  save: document => kernel.save(document).pipe(Effect.tap(() => Effect.sync(() => PageUrl.save({ ...PageUrl.read(), ...threadUrlOf(document) }, 'replace')))),
 })
 
 export const layoutStoreLayer = Layer.effect(
