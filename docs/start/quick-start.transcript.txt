@@ -5,49 +5,10 @@
 
 # docs/start/quick-start.md
 $ mao setup
-✓ harness/trust	Trust this project
-✓ ai-accounts/adopt-logins	Use the CLI logins already on this machine (optional)
-✓ ai-accounts/agent-runtimes	Turn on the runtime of your signed-in subscription (optional)
 ◻ harness/model-source	Connect a model
-    Adopt a Claude Code or Codex login (mao accounts adopt) or add an API key; until then the offline demo answers.
-    mao accounts adopt
-    operation: accounts.adopt {}
-✓ harness/default-model	Pick a default model
-✓ harness/subscription-agent	Run turns on your subscription (optional)
-✓ harness/approvals	Choose what agents may do unasked
-◻ harness/first-thread	Start a first thread (optional)
-    Start a thread: ask the agent something about this project.
-    mao chat new "What does this project do?"
-    operation: threads.create {"title":"{{title}}"}
-◻ sessions/session-sources	Choose which agent sessions to search (optional)
-    Enable a source to index that tool's local session files (read only, never sent anywhere), then index them.
-    mao sessions enable claude && mao sessions index
-    operation: sessions.enable {"source":"{{source}}","enabled":true}
-◻ sessions/import-recent	Import your most recent sessions (optional)
-    Index the enabled sources and import the three most recent sessions as maocode threads, to pick up where you left off.
-    mao sessions index && mao sessions import <id>
-    operation: sessions.importRecent {"limit":3}
-◻ config/profile	Pick a profile (optional)
-    minimal keeps the defaults; full turns on every first-party plugin that makes sense for one person; a project may carry its collaborators’ own.
-    mao profiles use <name>
-    operation: profiles.use {"name":"{{profile}}"}
-◻ config/own-profile	Make your own profile (optional)
-    Save what you set up as a profile with your name, in the project so collaborators can add theirs next to it.
-    mao profiles create <name> --from-current && mao profiles use <name>
-    operation: profiles.create {"name":"{{name}}","fromCurrent":true}
-✓ harness/network-sandbox	Network for isolated plugins
-◻ harness/model-account	Add an API-key model account (optional)
-    Add an account for a model provider; its API key stays an environment variable (MAOCODE_SECRET_<ALIAS>), referenced as secret:<ALIAS>.
-    mao plugins configure models '{"accounts":[{"id":"anthropic","provider":"anthropic","apiKey":"secret:ANTHROPIC_KEY"}]}'
-    operation: plugins.configure {"id":"models","config":{"accounts":[{"id":"{{provider}}","provider":"{{provider}}","apiKey":"secret:{{secret}}"}]}}
-◻ harness/serve-web	Serve this installation and the web UI (optional)
-    Mint the owner server token (stored in MAOCODE_HOME/secrets, mode 0600, never printed) and serve on 127.0.0.1; `mao serve` then prints a one-use web login link.
-    mao serve
-    operation: server.ownerToken {}
-setup almost done: connect a model (mao accounts adopt, or mao setup on a terminal); the offline demo answers until then
+  next: mao accounts adopt
 $ mao -p "What does this project do?"
 No model account is set up yet, so this is the offline fallback answering. Run `mao setup` to adopt a Claude Code, Codex, OpenCode or Copilot login or add an API key, then ask again.
-[run completed]
 run <id>: completed
 $ mao threads list
 <id>	<time>	What does this project do?
@@ -121,6 +82,8 @@ $ mao plugins list
 ● triggers              builtin   0.1.0           Wake anything on anything: triggers (source + filter + action) over timers, runs, threads, processes, tests, events, webhooks, polls and scripts; wake.me.
 ● delegation            builtin   0.1.0           Coordinator and subagents: agent.delegate starts child threads and turns; a run trigger wakes the coordinator with their results.
 ● goals                 builtin   0.1.0           Long-running goals: continuation rounds until complete, a round budget, stall detection and the blocked rule.
+● decide                builtin   0.1.0           The decision seam: decide.ask returns a pass/fail verdict with a reason, judged by a separate model turn by default.
+● plans                 builtin   0.1.0           Plans: ordered steps with a condition each (checks, a judge, a person, an event), a durable run, rounds and a budget.
 ● handoff               builtin   0.1.0           Hand a thread to another agent, runtime or model: continue it in place, or start a linked thread from a compact brief.
 ○ advisor               builtin   -               Ask a second model for a review or an opinion on a thread: it reads a bounded excerpt and answers in text.
 ● reviews               builtin   0.1.0           Review gates (a run ends in review until a human or a reviewer agent decides), diff line comments, and approval envelopes.
@@ -146,8 +109,6 @@ $ mao plugins list
 ○ secret-vaults         builtin   -               Read secret:ALIAS from the vault CLIs this machine has: the `secret` CLI, 1Password, Bitwarden, pass and Doppler. Off by default and read-only: map each alias to its vault item, and the vault keeps owning the value.
 ○ pr-steward            builtin   -               Watches GitHub PRs for a thread: wakes its agent on review feedback or failing CI, keeps the branch updated, never merges on its own.
 ○ pools                 builtin   -               Compute and model capacity pools: members offer capacity, leases bound its use, signed receipts feed a given/taken ledger with a reciprocity guard.
-○ discovery             builtin   -               Public discovery: opt-in, installation-signed, expiring and revocable entries for agents, skills, packs and compute offers; other installations search them over federation.
-● drafts                builtin   0.1.0           Shared drafts: several people and agents co-edit one document with a CRDT, with a resumable live feed per draft.
 …
 $ mao threads list
 <id>	<time>	What does this project do?
@@ -170,7 +131,9 @@ home    <home>
 who     local (human)
 project <project>
 sqlite  <home>/data/maocode.sqlite
-plugins off · builtins threads, runs, inbox, notification-routing, mcp, usage, decisions, health, triggers, delegation, goals, handoff, reviews, agent-mail, thread-notify, skills, web-tools, artifacts, backup, doctor, secrets, secret-stores, drafts, members, presence, participants, server-clients, docklayout, webmcp, web, web-app, invites, compositions, agent-plan, self-improve, agent-presets, leftovers, activity, plugin-manager, models, agent-loop
+plugins off: no plugin file loads, the builtins below do
+builtins threads, runs, inbox, notification-routing, mcp, usage, decisions, health, triggers, delegation, goals, decide, plans, handoff, reviews, agent-mail, thread-notify, skills, web-tools, artifacts, backup, doctor, secrets, secret-stores, drafts, members, presence, participants, server-clients, docklayout, webmcp, tui, web, web-app, invites, compositions, agent-plan, self-improve, agent-presets, keep-awake, leftovers, activity, plugin-manager, models, agent-loop
+model   offline/default (nothing answers yet: mao setup)
 approvals ask
 trust   trusted (nothing-to-load)
 inbox   1 unread · 0 need you · mao inbox

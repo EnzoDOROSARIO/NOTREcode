@@ -141,14 +141,11 @@ export class SetupWalk {
   static readonly walk = walk
 }
 
-/** What setup says when a model is the one thing left: the offline demo answers until then, so it is not an error. */
-const connectModelLine = 'setup almost done: connect a model (mao accounts adopt, or mao setup on a terminal); the offline demo answers until then'
-
-/** The only required step still todo is `harness/model-source`: nothing answers but the offline demo. */
-const onlyConnectModelLeft = (left: ReadonlyArray<OnboardingStepStatus>) => left.length === 1 && left[0]?.plugin === 'harness' && left[0].id === 'model-source'
-
 /** The required steps still todo: what keeps the installation incomplete, in the order the run walks them. */
 const requiredLeft = (report: OnboardingReport) => report.steps.filter(step => step.status === 'todo' && !step.optional)
+
+/** The recommended steps still todo: they improve the setup without blocking it (connecting a real model, say). */
+const recommendedLeft = (report: OnboardingReport) => report.steps.filter(step => step.status === 'todo' && step.optional)
 
 /** The one next action of a step, as a command a person or a script can type. */
 const nextAction = (step: OnboardingStepStatus) => step.command ?? step.hint
@@ -171,24 +168,16 @@ const incomplete = (report: OnboardingReport) =>
   })
 
 /**
- * What a pipe prints: the step that blocks, its one action, and how many follow it. The whole list is `--json setup`'s
- * job, or `mao setup` on a terminal's; a person looking at a pipe came for the next thing to do.
+ * What a pipe prints: the next step to do and its one action, with how many block after it. A blocking step comes first;
+ * with none left, the recommended one it names does not fail the run. The whole list is `--json setup`'s job, or
+ * `mao setup` on a terminal's; a person looking at a pipe came for the next thing to do.
  */
 const nextStep = (report: OnboardingReport) =>
   Effect.gen(function* () {
     const out = yield* Output
     const left = requiredLeft(report)
-    if (left.length === 0) {
-      const optional = report.steps.filter(step => step.status === 'todo' && step.optional)
-      yield* out.line(
-        optional.length === 0
-          ? 'setup complete'
-          : `setup complete; ${optional.length} optional step${optional.length === 1 ? '' : 's'} left (\`mao setup\` on a terminal offers them)`,
-      )
-      return
-    }
-    const next = left[0]
-    if (next === undefined) return
+    const next = left[0] ?? recommendedLeft(report)[0]
+    if (next === undefined) return yield* out.line('setup complete')
     yield* out.line(`${mark(next)} ${keyOf(next)}\t${next.title}`)
     yield* out.line(`  next: ${nextAction(next)}`)
     if (left.length > 1) yield* out.line(`  ${left.length - 1} step${left.length === 2 ? '' : 's'} after it, in order`)
@@ -198,12 +187,13 @@ const summarize = (report: OnboardingReport) =>
   Effect.gen(function* () {
     const out = yield* Output
     const left = requiredLeft(report)
+    const optional = recommendedLeft(report)
     yield* out.line(
       report.complete && left.length === 0
-        ? 'setup complete'
-        : onlyConnectModelLeft(left)
-          ? connectModelLine
-          : `${left.length} step${left.length === 1 ? '' : 's'} left: run \`mao setup\` again when ready (\`--skip <plugin>/<id>\` stops asking)`,
+        ? optional.length === 0
+          ? 'setup complete'
+          : `setup complete; ${optional.length} recommended step${optional.length === 1 ? '' : 's'} left (\`mao setup\` on a terminal offers them)`
+        : `${left.length} step${left.length === 1 ? '' : 's'} left: run \`mao setup\` again when ready (\`--skip <plugin>/<id>\` stops asking)`,
     )
   })
 

@@ -27,7 +27,9 @@ const harnessTail: ReadonlyArray<OnboardingStep> = [
     check: { operation: 'models.recommend', path: 'usable', anyOf: [true] },
     action: { operation: 'accounts.adopt', input: {}, label: 'Adopt logins' },
     command: 'mao accounts adopt',
-    // Never claims to be done while nothing answers but the offline demo: setup is not complete before it.
+    // Recommended, not required: every channel answers through the offline demo without an account, so a real model
+    // improves the answers without blocking setup. The unattended run still leaves it to the owner.
+    optional: true,
     unattended: 'leave',
   },
   {

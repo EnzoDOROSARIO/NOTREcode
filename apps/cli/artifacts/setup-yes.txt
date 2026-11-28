@@ -1,9 +1,10 @@
 $ mao --json setup --yes
   ✓ Adopt logins: claude-default, codex-default, opencode-default
-  · harness/model-source: left for you (mao accounts adopt)
+  ✓ Turn on the runtimes
   ✓ Use this model: offline/default
+  ✓ Use this agent: opencode
   ✓ Set approvals: ask
-  ✓ Create thread: "First thread" (09cdf68c-9231-49bd-85eb-1ff53b5aed1a)
+  ✓ Create thread: "First thread" (<id-1>)
   · sessions/session-sources: left for you (mao sessions enable claude && mao sessions index)
   · sessions/import-recent: left for you (mao sessions index && mao sessions import <id>)
   ✓ Use profile: minimal
@@ -18,14 +19,19 @@ $ mao --json setup --yes
       "message": "Adopt logins: claude-default, codex-default, opencode-default"
     },
     {
-      "step": "harness/model-source",
-      "outcome": "left",
-      "message": "harness/model-source: left for you (mao accounts adopt)"
+      "step": "ai-accounts/agent-runtimes",
+      "outcome": "done",
+      "message": "Turn on the runtimes"
     },
     {
       "step": "harness/default-model",
       "outcome": "done",
       "message": "Use this model: offline/default"
+    },
+    {
+      "step": "harness/subscription-agent",
+      "outcome": "done",
+      "message": "Use this agent: opencode"
     },
     {
       "step": "harness/approvals",
@@ -35,7 +41,7 @@ $ mao --json setup --yes
     {
       "step": "harness/first-thread",
       "outcome": "done",
-      "message": "Create thread: \"First thread\" (09cdf68c-9231-49bd-85eb-1ff53b5aed1a)"
+      "message": "Create thread: \"First thread\" (<id-1>)"
     },
     {
       "step": "sessions/session-sources",
@@ -69,7 +75,7 @@ $ mao --json setup --yes
     }
   ],
   "report": {
-    "complete": false,
+    "complete": true,
     "steps": [
       {
         "plugin": "harness",
@@ -108,22 +114,12 @@ $ mao --json setup --yes
         "plugin": "harness",
         "id": "model-source",
         "title": "Connect a model",
-        "status": "todo",
-        "optional": false,
+        "status": "done",
+        "optional": true,
         "unattended": "leave",
         "hint": "Adopt a Claude Code or Codex login (mao accounts adopt) or add an API key; until then the offline demo answers.",
         "command": "mao accounts adopt",
-        "observed": {
-          "operation": "models.recommend",
-          "path": "usable",
-          "value": false
-        },
-        "action": {
-          "operation": "accounts.adopt",
-          "input": {},
-          "label": "Adopt logins",
-          "prompts": []
-        }
+        "action": null
       },
       {
         "plugin": "harness",

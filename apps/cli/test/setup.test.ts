@@ -57,8 +57,8 @@ describe('mao setup: a real first run', () => {
         const listed = yield* mao('setup')
         assert.isFalse(listed.success, 'an incomplete installation exits non-zero, so an installer can tell')
         assert.strictEqual(listed.exitCode, 1, listed.output)
-        assert.include(listed.stdout, '◻ harness/model-source', 'the first required step still to do')
-        assert.include(listed.stdout, 'next: mao accounts adopt', 'one next action, not the whole list')
+        assert.include(listed.stdout, '◻ harness/default-model', 'the first required step still to do')
+        assert.include(listed.stdout, 'next: mao config set agent-loop.defaultModel <provider/model>', 'one next action, not the whole list')
         assert.notInclude(listed.stdout, 'operation: plugins.configure', 'the wall of rows is what --json prints')
         yield* recordOutput({ name: 'setup-first-run', command: 'mao setup', text: listed.output, replace })
 
@@ -87,7 +87,7 @@ describe('mao setup: a real first run', () => {
         )
         assert.isBelow(order.indexOf('harness/model-source'), order.indexOf('harness/first-thread'))
         const modelSource = fresh.steps.find((step: Step) => step.id === 'model-source')
-        assert.strictEqual(modelSource?.optional, false, 'nothing answers without a model: never optional')
+        assert.strictEqual(modelSource?.optional, true, 'recommended: the offline demo answers on every channel')
         const model = fresh.steps.find((step: Step) => step.id === 'default-model')
         const serveWeb = fresh.steps.find((step: Step) => step.id === 'serve-web')
         assert.strictEqual(serveWeb?.action?.operation, 'server.ownerToken', 'the serve step mints the same owner token as `mao serve`')
@@ -95,16 +95,15 @@ describe('mao setup: a real first run', () => {
         assert.isFalse(fresh.complete)
 
         const yes = yield* mao('--json', 'setup', '--yes')
-        assert.isFalse(yes.success, 'the unattended run leaves steps for the owner, so it is not complete either')
+        assert.isTrue(yes.success, 'the unattended run settles every required step: a model account is recommended')
         const unattended = JSON.parse(yes.stdout)
         const outcomes = Object.fromEntries(unattended.outcomes.map((each: { step: string; outcome: string }) => [each.step, each.outcome]))
         // Each step the run settles, named one by one instead of compared as a whole map: the twelfth step
-        // (`ai-accounts/agent-runtimes`) settles 'ran' and never 'done', because 79363ffa7 mapped opencode to an agent of
-        // its own and no runtime serves it, so the check still names it after the action turns the runtimes on.
+        // (`ai-accounts/agent-runtimes`) settles 'done' because turning the runtimes on loads the opencode agent this
+        // login runs as, so the check that named it in `runtimesMissing` passes afterwards.
         const settled = {
           'ai-accounts/adopt-logins': 'done',
-          'ai-accounts/agent-runtimes': 'ran',
-          'harness/model-source': 'left',
+          'ai-accounts/agent-runtimes': 'done',
           'harness/default-model': 'done',
           'harness/approvals': 'done',
           'harness/first-thread': 'done',
@@ -116,26 +115,22 @@ describe('mao setup: a real first run', () => {
           'harness/model-account': 'left',
         }
         for (const [step, outcome] of Object.entries(settled)) assert.strictEqual(outcomes[step], outcome, step)
-        // A run that adopted a login but can still only answer with the offline demo is not "complete".
-        assert.isFalse(unattended.report.complete)
+        // A run that adopted a login but can still only answer with the offline demo is complete: a real model is
+        // recommended, and the offline demo answers until one is added.
+        assert.isTrue(unattended.report.complete)
         // Dogfooding F12: each line says what was adopted, which model and which thread, not only the action's label.
         const messages = Object.fromEntries(unattended.outcomes.map((each: { step: string; message: string }) => [each.step, each.message]))
         assert.strictEqual(messages['ai-accounts/adopt-logins'], 'Adopt logins: claude-default, codex-default, opencode-default')
-        assert.strictEqual(messages['harness/model-source'], 'harness/model-source: left for you (mao accounts adopt)')
         assert.strictEqual(messages['harness/default-model'], 'Use this model: offline/default')
         assert.match(messages['harness/first-thread'], /^Create thread: "First thread" \(\S+\)$/u)
         assert.include(messages['harness/serve-web'] ?? '', 'left for you', 'minting a credential is the owner’s decision')
-        // 79363ffa7 mapped every account kind to an agent, opencode included, and no runtime serves opencode, so a run
-        // that turned the runtimes on still names it: the most this step can do, said in the line it prints.
-        assert.strictEqual(
-          messages['ai-accounts/agent-runtimes'],
-          'Turn on the runtimes: did not take effect (models.recommend runtimesMissing is ["opencode"]) → mao plugins enable agent-runtimes',
-        )
+        // Turning the runtimes on loads the opencode agent, so the check that named it passes: the step is done, not
+        // "ran without taking effect".
+        assert.strictEqual(messages['ai-accounts/agent-runtimes'], 'Turn on the runtimes')
         const text = yield* mao('setup', '--yes')
-        const almostDone = 'setup almost done: connect a model (mao accounts adopt, or mao setup on a terminal); the offline demo answers until then'
-        assert.include(text.stdout, almostDone, 'the last line names the one thing left')
-        assert.notInclude(text.stdout, 'setup complete')
-        assert.strictEqual(text.exitCode, 1, 'the unattended run exits non-zero while the installation is incomplete')
+        assert.include(text.stdout, 'setup complete', 'the last line says it is complete')
+        assert.include(text.stdout, 'recommended step', 'and how many are left to improve it, the model account among them')
+        assert.strictEqual(text.exitCode, 0, 'a model account is recommended, so leaving it does not fail the run')
         yield* recordOutput({ name: 'setup-yes', command: 'mao --json setup --yes', text: yes.output, replace })
 
         const accounts = JSON.parse((yield* mao('--json', 'ops', 'run', 'accounts.list', '{}')).stdout)
@@ -150,8 +145,9 @@ describe('mao setup: a real first run', () => {
         assert.include((yield* mao('config', 'get', 'agent-loop.defaultModel')).stdout, 'offline/default')
         assert.include((yield* mao('config', 'get', 'approvals.mode')).stdout, 'ask')
 
-        // The offline fallback answers the first question, and says how to add a model.
-        const reply = yield* mao('-p', 'What does this project do?')
+        // The offline fallback answers, and says how to add a model: the native loop is named, since the run adopted a
+        // signed-in opencode login and made its external agent the default.
+        const reply = yield* mao('-p', 'What does this project do?', '--agent', 'default', '--model', 'offline/default')
         assert.isTrue(reply.success, reply.output)
         assert.include(reply.stdout, offlineReply)
 
@@ -192,14 +188,49 @@ describe('mao setup: a real first run', () => {
         })
         yield* onlyOnPath(bin)
         const ran = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['--json', 'setup', '--yes'] })
-        assert.isFalse(ran.success, 'the run leaves the model for a person, so it is not complete')
-        assert.strictEqual(ran.exitCode, 1, ran.output)
+        assert.isTrue(ran.success, 'the model account is recommended: leaving it does not make the run incomplete')
+        assert.strictEqual(ran.exitCode, 0, ran.output)
+        assert.isTrue(JSON.parse(ran.stdout).report.complete)
         const unattended = JSON.parse(ran.stdout)
         const outcomes = Object.fromEntries(unattended.outcomes.map((each: { step: string; outcome: string }) => [each.step, each.outcome]))
         // Adopting the logins is still the run's first act: the CLIs answered, they answered signed out.
         assert.strictEqual(outcomes['ai-accounts/adopt-logins'], 'done')
         assert.isUndefined(outcomes['ai-accounts/agent-runtimes'], 'nothing waits for a runtime, so the step does not settle')
         assert.strictEqual(statusOf(unattended.report.steps)['ai-accounts/agent-runtimes'], 'done')
+      }),
+    boots,
+  )
+
+  /**
+   * A missing model account is recommended, not blocking: every channel answers through the offline demo, so a pipe says
+   * what to do next and exits 0. A step that really blocks (trust, a default model, approvals) keeps the non-zero exit,
+   * so an installer still tells "usable, could be better" from "cannot answer yet".
+   */
+  live(
+    'a pipe exits 0 when only recommended steps are left and 1 while one still blocks, naming one action either way',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['trust', '--yes'] })
+        // The model and approvals settled, so nothing answers worse than the offline demo: only recommended steps remain.
+        yield* fs.writeFileString(
+          path.join(dirs.home, 'config.json'),
+          JSON.stringify({ approvals: { mode: 'ask' }, plugins: { builtin: { 'agent-loop': { config: { defaultModel: 'offline/default' } } } } }),
+        )
+        const recommended = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['setup'] })
+        assert.isTrue(recommended.success, recommended.output)
+        assert.strictEqual(recommended.exitCode, 0, 'recommended steps do not fail the run')
+        assert.include(recommended.stdout, 'next: ', 'the recommended step still names its one action')
+
+        // Forgetting the approval mode makes a step block again: the same pipe fails, and names that step.
+        yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ plugins: { builtin: {} } }))
+        const blocked = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['setup'] })
+        assert.isFalse(blocked.success, 'a blocking step keeps the non-zero exit')
+        assert.strictEqual(blocked.exitCode, 1, blocked.output)
+        assert.include(blocked.stdout, '◻ harness/default-model', 'the step that blocks, not the recommended one')
+        assert.include(blocked.stdout, 'next: ', 'its one action, not the whole list')
       }),
     boots,
   )
