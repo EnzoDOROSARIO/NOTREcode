@@ -1,0 +1,42 @@
+{
+  "at": "2026-11-28T21:02:46.532Z",
+  "sizes": [
+    {
+      "name": "baseline",
+      "raw": 529971,
+      "minified": 97763,
+      "gzip": 31028
+    },
+    {
+      "name": "jit-global",
+      "raw": 574762,
+      "minified": 122616,
+      "gzip": 38208
+    },
+    {
+      "name": "jit-selective",
+      "raw": 574216,
+      "minified": 122570,
+      "gzip": 38186
+    },
+    {
+      "name": "aot",
+      "raw": 743114,
+      "minified": 223943,
+      "gzip": 42422
+    },
+    {
+      "name": "zod-mirror",
+      "raw": 163164,
+      "minified": 86762,
+      "gzip": 23781
+    }
+  ],
+  "entries": [
+    "baseline",
+    "jit-global",
+    "jit-selective",
+    "aot",
+    "zod-mirror"
+  ]
+}

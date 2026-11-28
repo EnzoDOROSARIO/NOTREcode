@@ -33,7 +33,13 @@
       "project": ["bench/**/*.{ts,mjs}", "tooling/**/*.{ts,mjs}", "*.ts"],
       // tooling/lint-ratchet spawns node_modules/.bin/oxlint by path, and tooling/typecheck spawns
       // node_modules/tsrs/bin/tsrs by path.
-      "ignoreDependencies": ["oxlint", "tsrs"],
+      // `bench/schema-compilers` measures Zod 4 against Effect Schema without depending on Zod: it resolves the copy
+      // `apps/cli` already installs, so a second copy never enters the comparison. The dependency is absent on purpose.
+      "ignoreDependencies": ["oxlint", "tsrs", "zod"],
+      // `bench/schema-compilers` generates `.generated/decoders.js` (gitignored) and imports it from the AOT variants.
+      // It exists only after `node bench/schema-compilers/run.ts` compiles it, so the specifier resolves on a run and
+      // never in a fresh checkout.
+      "ignoreUnresolved": ["./.generated/decoders.js"],
     },
     "packages/*": {
       // `node <pkg>/bench/<name>.ts`: speed claims live in bench scripts (AGENTS.md "Performance").

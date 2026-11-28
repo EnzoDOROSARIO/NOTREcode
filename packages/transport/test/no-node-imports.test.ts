@@ -68,6 +68,14 @@ const processReaders = [
   // Effect runtime exists in the process; everything they measure runs through Effect services.
   'poc/agent-browser/bench.ts',
   'poc/agent-browser/tasks.ts',
+  // The schema-compiler comparison: each worker reads its own `argv` (which variant to measure) and its own heap after a
+  // forced GC. It measures this process, so the process global is its subject, not a service it forgot to use.
+  'bench/schema-compilers/async-path.ts',
+  'bench/schema-compilers/csp.ts',
+  'bench/schema-compilers/measure.ts',
+  'bench/schema-compilers/run.ts',
+  'bench/schema-compilers/worker.ts',
+  'bench/schema-compilers/zod-worker.ts',
 ]
 
 const sourceFile = /\.(?:[cm]?[jt]s|tsx)$/u

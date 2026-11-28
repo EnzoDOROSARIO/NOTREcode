@@ -1,0 +1,1054 @@
+{
+  "at": "2026-11-28T21:09:35.310Z",
+  "machine": {
+    "cpus": "12-15",
+    "load": "25.53 27.64 26.12 10/724 553339",
+    "node": "v24.22.3",
+    "cores": "16"
+  },
+  "runs": 5,
+  "compilation": {
+    "milliseconds": 13.283,
+    "bytes": 155898,
+    "lines": 563,
+    "targets": 16,
+    "refused": [
+      "pickedFile"
+    ]
+  },
+  "mismatches": [],
+  "workloads": {
+    "effect": [
+      "clientFrame.invoke",
+      "clientFrame.invoke.json",
+      "clientFrame.hello",
+      "serverFrame.welcome",
+      "serverFrame.result",
+      "serverFrame.encode",
+      "clientFrame.is",
+      "hello",
+      "hello.json",
+      "pluginFrame.result",
+      "pluginFrame.call",
+      "polyglot",
+      "layoutDocument",
+      "conformanceReport",
+      "jsonSchemaNode",
+      "pickedFile"
+    ],
+    "zod": [
+      "clientFrame.invoke.zod",
+      "clientFrame.hello.zod",
+      "serverFrame.welcome.zod",
+      "serverFrame.result.zod",
+      "hello.zod",
+      "pluginFrame.call.zod",
+      "conformanceReport.zod"
+    ]
+  },
+  "variants": {
+    "interpreted": {
+      "family": "effect",
+      "coldStart": {
+        "import.effect": 543.427,
+        "import.fixtures": 62.903,
+        "setup": 0.004,
+        "bind": 2.625,
+        "rare.firstUseAll": 1.889,
+        "rare.secondUseAll": 0.467,
+        "firstDecode": null,
+        "beforeFirstValue": 609.569,
+        "import.compiler": null,
+        "import.zod": null
+      },
+      "firstDecode": {
+        "clientFrame.invoke": 2.14,
+        "clientFrame.invoke.json": 1.815,
+        "clientFrame.hello": 1.102,
+        "serverFrame.welcome": 2.304,
+        "serverFrame.result": 0.044,
+        "serverFrame.encode": 0.6,
+        "clientFrame.is": 0.206,
+        "hello": 2.148,
+        "hello.json": 1.052,
+        "pluginFrame.result": 0.555,
+        "pluginFrame.call": 0.061,
+        "polyglot": 0.208,
+        "layoutDocument": 2.101,
+        "conformanceReport": 0.134,
+        "jsonSchemaNode": 0.394,
+        "pickedFile": 0.108
+      },
+      "throughput": {
+        "clientFrame.invoke": 814966,
+        "clientFrame.invoke.json": 200446,
+        "clientFrame.hello": 253399,
+        "serverFrame.welcome": 104585,
+        "serverFrame.result": 1074535,
+        "serverFrame.encode": 80331,
+        "clientFrame.is": 799324,
+        "hello": 13000,
+        "hello.json": 6707,
+        "pluginFrame.result": 562295,
+        "pluginFrame.call": 512782,
+        "polyglot": 240000,
+        "layoutDocument": 23068,
+        "conformanceReport": 94626,
+        "jsonSchemaNode": 42669,
+        "pickedFile": 3104712
+      },
+      "latency": {
+        "clientFrame.invoke": {
+          "p50": 0.914,
+          "p95": 1.45,
+          "p99": 4.22
+        },
+        "clientFrame.invoke.json": {
+          "p50": 3.85,
+          "p95": 8.597,
+          "p99": 17.327
+        },
+        "clientFrame.hello": {
+          "p50": 3.05,
+          "p95": 4.749,
+          "p99": 9.28
+        },
+        "serverFrame.welcome": {
+          "p50": 7.42,
+          "p95": 15.279,
+          "p99": 32.024
+        },
+        "serverFrame.result": {
+          "p50": 0.75,
+          "p95": 1.12,
+          "p99": 2.494
+        },
+        "serverFrame.encode": {
+          "p50": 9.93,
+          "p95": 18.879,
+          "p99": 40.405
+        },
+        "clientFrame.is": {
+          "p50": 0.923,
+          "p95": 1.429,
+          "p99": 3.45
+        },
+        "hello": {
+          "p50": 64.398,
+          "p95": 134.716,
+          "p99": 183.931
+        },
+        "hello.json": {
+          "p50": 127.861,
+          "p95": 236.985,
+          "p99": 476.487
+        },
+        "pluginFrame.result": {
+          "p50": 1.291,
+          "p95": 3.144,
+          "p99": 5.31
+        },
+        "pluginFrame.call": {
+          "p50": 1.596,
+          "p95": 3.522,
+          "p99": 5.584
+        },
+        "polyglot": {
+          "p50": 3.331,
+          "p95": 7.103,
+          "p99": 10.496
+        },
+        "layoutDocument": {
+          "p50": 36.722,
+          "p95": 80.525,
+          "p99": 126.221
+        },
+        "conformanceReport": {
+          "p50": 8.081,
+          "p95": 14.06,
+          "p99": 34.613
+        },
+        "jsonSchemaNode": {
+          "p50": 18.625,
+          "p95": 36.661,
+          "p99": 72.948
+        },
+        "pickedFile": {
+          "p50": 0.211,
+          "p95": 0.29,
+          "p99": 0.66
+        }
+      },
+      "failureThroughput": {
+        "clientFrame.invoke": 191616,
+        "clientFrame.invoke.json": 80439,
+        "clientFrame.hello": 137203,
+        "serverFrame.welcome": 156960,
+        "serverFrame.result": 218178,
+        "serverFrame.encode": 116383,
+        "clientFrame.is": 533610,
+        "hello": 30324,
+        "hello.json": 7555,
+        "pluginFrame.result": 199560,
+        "pluginFrame.call": 166518,
+        "polyglot": 220345,
+        "layoutDocument": 22298,
+        "conformanceReport": 157072,
+        "jsonSchemaNode": 154987,
+        "pickedFile": 314676
+      },
+      "allocations": {
+        "clientFrame.invoke": 154.3,
+        "clientFrame.invoke.json": 964.5,
+        "clientFrame.hello": 577.2,
+        "serverFrame.welcome": 1767.6,
+        "serverFrame.result": 152.5,
+        "serverFrame.encode": 795.8,
+        "clientFrame.is": 153.2,
+        "hello": 12571.6,
+        "hello.json": 24280,
+        "pluginFrame.result": 339.2,
+        "pluginFrame.call": 371,
+        "polyglot": 226.7,
+        "layoutDocument": 7068.7,
+        "conformanceReport": 622,
+        "jsonSchemaNode": 5151.3,
+        "pickedFile": 32.9
+      },
+      "retainedSetupBytes": -15312,
+      "finalHeapBytes": 20819736,
+      "loads": [
+        "25.53→25.52",
+        "23.06→21.10",
+        "23.72→24.56",
+        "28.19→28.20",
+        "26.65→24.90"
+      ]
+    },
+    "jit-global": {
+      "family": "effect",
+      "coldStart": {
+        "import.effect": 486.971,
+        "import.fixtures": 33.967,
+        "setup": 0.004,
+        "bind": 2.695,
+        "rare.firstUseAll": 22.383,
+        "rare.secondUseAll": 0.241,
+        "firstDecode": null,
+        "beforeFirstValue": 541.503,
+        "import.compiler": 13.24,
+        "import.zod": null
+      },
+      "firstDecode": {
+        "clientFrame.invoke": 5.193,
+        "clientFrame.invoke.json": 3.357,
+        "clientFrame.hello": 0.794,
+        "serverFrame.welcome": 5.035,
+        "serverFrame.result": 0.323,
+        "serverFrame.encode": 1.771,
+        "clientFrame.is": 1.085,
+        "hello": 6.602,
+        "hello.json": 1.793,
+        "pluginFrame.result": 1.41,
+        "pluginFrame.call": 0.574,
+        "polyglot": 0.525,
+        "layoutDocument": 6.734,
+        "conformanceReport": 0.928,
+        "jsonSchemaNode": 2.136,
+        "pickedFile": 0.112
+      },
+      "throughput": {
+        "clientFrame.invoke": 2361886,
+        "clientFrame.invoke.json": 251360,
+        "clientFrame.hello": 855500,
+        "serverFrame.welcome": 361070,
+        "serverFrame.result": 1834510,
+        "serverFrame.encode": 102152,
+        "clientFrame.is": 3910027,
+        "hello": 18989,
+        "hello.json": 8710,
+        "pluginFrame.result": 687356,
+        "pluginFrame.call": 737914,
+        "polyglot": 1645753,
+        "layoutDocument": 28936,
+        "conformanceReport": 1164137,
+        "jsonSchemaNode": 34329,
+        "pickedFile": 3347638
+      },
+      "latency": {
+        "clientFrame.invoke": {
+          "p50": 0.27,
+          "p95": 0.43,
+          "p99": 1.571
+        },
+        "clientFrame.invoke.json": {
+          "p50": 3.132,
+          "p95": 6.596,
+          "p99": 10.704
+        },
+        "clientFrame.hello": {
+          "p50": 0.86,
+          "p95": 1.453,
+          "p99": 3.205
+        },
+        "serverFrame.welcome": {
+          "p50": 1.77,
+          "p95": 4.207,
+          "p99": 6.493
+        },
+        "serverFrame.result": {
+          "p50": 0.351,
+          "p95": 0.593,
+          "p99": 1.818
+        },
+        "serverFrame.encode": {
+          "p50": 8.314,
+          "p95": 15.106,
+          "p99": 30.818
+        },
+        "clientFrame.is": {
+          "p50": 0.14,
+          "p95": 0.18,
+          "p99": 0.37
+        },
+        "hello": {
+          "p50": 38.483,
+          "p95": 87.629,
+          "p99": 142.453
+        },
+        "hello.json": {
+          "p50": 96.148,
+          "p95": 192.038,
+          "p99": 348.91
+        },
+        "pluginFrame.result": {
+          "p50": 0.983,
+          "p95": 2.558,
+          "p99": 4.338
+        },
+        "pluginFrame.call": {
+          "p50": 0.982,
+          "p95": 2.647,
+          "p99": 4.368
+        },
+        "polyglot": {
+          "p50": 0.381,
+          "p95": 0.923,
+          "p99": 2.38
+        },
+        "layoutDocument": {
+          "p50": 22.425,
+          "p95": 58.619,
+          "p99": 117.659
+        },
+        "conformanceReport": {
+          "p50": 0.53,
+          "p95": 1.605,
+          "p99": 3.209
+        },
+        "jsonSchemaNode": {
+          "p50": 21.005,
+          "p95": 54.962,
+          "p99": 96.145
+        },
+        "pickedFile": {
+          "p50": 0.2,
+          "p95": 0.271,
+          "p99": 0.42
+        }
+      },
+      "failureThroughput": {
+        "clientFrame.invoke": 185266,
+        "clientFrame.invoke.json": 69429,
+        "clientFrame.hello": 94714,
+        "serverFrame.welcome": 180373,
+        "serverFrame.result": 206717,
+        "serverFrame.encode": 93572,
+        "clientFrame.is": 3686692,
+        "hello": 31651,
+        "hello.json": 7983,
+        "pluginFrame.result": 183460,
+        "pluginFrame.call": 179881,
+        "polyglot": 228886,
+        "layoutDocument": 33130,
+        "conformanceReport": 153592,
+        "jsonSchemaNode": 177497,
+        "pickedFile": 320056
+      },
+      "allocations": {
+        "clientFrame.invoke": 89.6,
+        "clientFrame.invoke.json": 681.6,
+        "clientFrame.hello": 305.4,
+        "serverFrame.welcome": 538,
+        "serverFrame.result": 80.6,
+        "serverFrame.encode": 907.9,
+        "clientFrame.is": 0.3,
+        "hello": 7260.3,
+        "hello.json": 20254.6,
+        "pluginFrame.result": 379.5,
+        "pluginFrame.call": 411.3,
+        "polyglot": 473.1,
+        "layoutDocument": 6252.1,
+        "conformanceReport": 2.7,
+        "jsonSchemaNode": 5550.1,
+        "pickedFile": 33.6
+      },
+      "retainedSetupBytes": -15312,
+      "finalHeapBytes": 22197920,
+      "loads": [
+        "25.52→24.89",
+        "21.10→20.14",
+        "24.56→25.00",
+        "28.20→28.08",
+        "24.90→23.28"
+      ]
+    },
+    "jit-selective": {
+      "family": "effect",
+      "coldStart": {
+        "import.effect": 373.517,
+        "import.fixtures": 29.728,
+        "setup": 4.468,
+        "bind": 1.433,
+        "rare.firstUseAll": 2.498,
+        "rare.secondUseAll": 0.42,
+        "firstDecode": null,
+        "beforeFirstValue": 415.535,
+        "import.compiler": 6.607,
+        "import.zod": null
+      },
+      "firstDecode": {
+        "clientFrame.invoke": 5.056,
+        "clientFrame.invoke.json": 3.167,
+        "clientFrame.hello": 0.769,
+        "serverFrame.welcome": 5.591,
+        "serverFrame.result": 0.259,
+        "serverFrame.encode": 1.366,
+        "clientFrame.is": 1.07,
+        "hello": 5.59,
+        "hello.json": 0.869,
+        "pluginFrame.result": 1.299,
+        "pluginFrame.call": 0.616,
+        "polyglot": 0.549,
+        "layoutDocument": 6.6,
+        "conformanceReport": 0.82,
+        "jsonSchemaNode": 1.747,
+        "pickedFile": 0.125
+      },
+      "throughput": {
+        "clientFrame.invoke": 2302354,
+        "clientFrame.invoke.json": 172365,
+        "clientFrame.hello": 892202,
+        "serverFrame.welcome": 402144,
+        "serverFrame.result": 1984721,
+        "serverFrame.encode": 82972,
+        "clientFrame.is": 3581416,
+        "hello": 20047,
+        "hello.json": 8202,
+        "pluginFrame.result": 693172,
+        "pluginFrame.call": 623543,
+        "polyglot": 1527525,
+        "layoutDocument": 29075,
+        "conformanceReport": 1205386,
+        "jsonSchemaNode": 41472,
+        "pickedFile": 3031907
+      },
+      "latency": {
+        "clientFrame.invoke": {
+          "p50": 0.26,
+          "p95": 0.401,
+          "p99": 1.973
+        },
+        "clientFrame.invoke.json": {
+          "p50": 4.167,
+          "p95": 8.743,
+          "p99": 20.244
+        },
+        "clientFrame.hello": {
+          "p50": 0.851,
+          "p95": 1.586,
+          "p99": 3.212
+        },
+        "serverFrame.welcome": {
+          "p50": 1.773,
+          "p95": 4.643,
+          "p99": 7.021
+        },
+        "serverFrame.result": {
+          "p50": 0.35,
+          "p95": 0.551,
+          "p99": 1.931
+        },
+        "serverFrame.encode": {
+          "p50": 9.657,
+          "p95": 17.552,
+          "p99": 37.905
+        },
+        "clientFrame.is": {
+          "p50": 0.14,
+          "p95": 0.181,
+          "p99": 0.38
+        },
+        "hello": {
+          "p50": 39.362,
+          "p95": 88.6,
+          "p99": 156.445
+        },
+        "hello.json": {
+          "p50": 101.269,
+          "p95": 195.297,
+          "p99": 311.701
+        },
+        "pluginFrame.result": {
+          "p50": 0.961,
+          "p95": 2.285,
+          "p99": 3.738
+        },
+        "pluginFrame.call": {
+          "p50": 1.056,
+          "p95": 2.876,
+          "p99": 4.789
+        },
+        "polyglot": {
+          "p50": 0.42,
+          "p95": 0.861,
+          "p99": 2.264
+        },
+        "layoutDocument": {
+          "p50": 24.056,
+          "p95": 61.438,
+          "p99": 125.551
+        },
+        "conformanceReport": {
+          "p50": 0.52,
+          "p95": 1.383,
+          "p99": 2.891
+        },
+        "jsonSchemaNode": {
+          "p50": 18.873,
+          "p95": 35.635,
+          "p99": 70.875
+        },
+        "pickedFile": {
+          "p50": 0.204,
+          "p95": 0.294,
+          "p99": 1.162
+        }
+      },
+      "failureThroughput": {
+        "clientFrame.invoke": 198276,
+        "clientFrame.invoke.json": 58417,
+        "clientFrame.hello": 121698,
+        "serverFrame.welcome": 157472,
+        "serverFrame.result": 229542,
+        "serverFrame.encode": 77064,
+        "clientFrame.is": 4175991,
+        "hello": 32481,
+        "hello.json": 8290,
+        "pluginFrame.result": 195833,
+        "pluginFrame.call": 174433,
+        "polyglot": 154357,
+        "layoutDocument": 34782,
+        "conformanceReport": 89525,
+        "jsonSchemaNode": 167968,
+        "pickedFile": 267990
+      },
+      "allocations": {
+        "clientFrame.invoke": 89.6,
+        "clientFrame.invoke.json": 1183.2,
+        "clientFrame.hello": 305.4,
+        "serverFrame.welcome": 537.7,
+        "serverFrame.result": 80.3,
+        "serverFrame.encode": 3889.3,
+        "clientFrame.is": 0.3,
+        "hello": 11215.6,
+        "hello.json": 20204.6,
+        "pluginFrame.result": 379.3,
+        "pluginFrame.call": 410.9,
+        "polyglot": 473.4,
+        "layoutDocument": 3750.9,
+        "conformanceReport": 2.8,
+        "jsonSchemaNode": 2989.7,
+        "pickedFile": 33.6
+      },
+      "retainedSetupBytes": 58336,
+      "finalHeapBytes": 21981032,
+      "loads": [
+        "24.89→24.59",
+        "20.14→21.67",
+        "25.00→26.17",
+        "28.08→27.16",
+        "23.28→26.88"
+      ]
+    },
+    "aot": {
+      "family": "effect",
+      "coldStart": {
+        "import.effect": 450.733,
+        "import.fixtures": 32.438,
+        "setup": 21.635,
+        "bind": 1.38,
+        "rare.firstUseAll": 1.787,
+        "rare.secondUseAll": 0.615,
+        "firstDecode": null,
+        "beforeFirstValue": 487.78,
+        "import.compiler": null,
+        "import.zod": null
+      },
+      "firstDecode": {
+        "clientFrame.invoke": 1.302,
+        "clientFrame.invoke.json": 2.743,
+        "clientFrame.hello": 0.672,
+        "serverFrame.welcome": 4.658,
+        "serverFrame.result": 0.33,
+        "serverFrame.encode": 0.893,
+        "clientFrame.is": 0.323,
+        "hello": 5.598,
+        "hello.json": 2.077,
+        "pluginFrame.result": 1.001,
+        "pluginFrame.call": 0.32,
+        "polyglot": 0.389,
+        "layoutDocument": 6.773,
+        "conformanceReport": 0.396,
+        "jsonSchemaNode": 0.714,
+        "pickedFile": 0.129
+      },
+      "throughput": {
+        "clientFrame.invoke": 2507240,
+        "clientFrame.invoke.json": 180533,
+        "clientFrame.hello": 772423,
+        "serverFrame.welcome": 141873,
+        "serverFrame.result": 1460705,
+        "serverFrame.encode": 74298,
+        "clientFrame.is": 4051081,
+        "hello": 12152,
+        "hello.json": 6895,
+        "pluginFrame.result": 656208,
+        "pluginFrame.call": 666026,
+        "polyglot": 1564055,
+        "layoutDocument": 19440,
+        "conformanceReport": 1107877,
+        "jsonSchemaNode": 34280,
+        "pickedFile": 3165367
+      },
+      "latency": {
+        "clientFrame.invoke": {
+          "p50": 0.25,
+          "p95": 0.427,
+          "p99": 1.954
+        },
+        "clientFrame.invoke.json": {
+          "p50": 3.78,
+          "p95": 9.868,
+          "p99": 16.971
+        },
+        "clientFrame.hello": {
+          "p50": 0.84,
+          "p95": 1.724,
+          "p99": 3.556
+        },
+        "serverFrame.welcome": {
+          "p50": 4.826,
+          "p95": 10.249,
+          "p99": 21.145
+        },
+        "serverFrame.result": {
+          "p50": 0.4,
+          "p95": 0.63,
+          "p99": 2.153
+        },
+        "serverFrame.encode": {
+          "p50": 9.201,
+          "p95": 19.514,
+          "p99": 42.937
+        },
+        "clientFrame.is": {
+          "p50": 0.131,
+          "p95": 0.18,
+          "p99": 0.28
+        },
+        "hello": {
+          "p50": 66.738,
+          "p95": 142.617,
+          "p99": 306.919
+        },
+        "hello.json": {
+          "p50": 113.766,
+          "p95": 240.277,
+          "p99": 499.844
+        },
+        "pluginFrame.result": {
+          "p50": 1.019,
+          "p95": 2.695,
+          "p99": 4.594
+        },
+        "pluginFrame.call": {
+          "p50": 1.11,
+          "p95": 2.733,
+          "p99": 4.625
+        },
+        "polyglot": {
+          "p50": 0.399,
+          "p95": 0.94,
+          "p99": 2.537
+        },
+        "layoutDocument": {
+          "p50": 34.16,
+          "p95": 83.924,
+          "p99": 209.915
+        },
+        "conformanceReport": {
+          "p50": 0.5,
+          "p95": 1.655,
+          "p99": 3.026
+        },
+        "jsonSchemaNode": {
+          "p50": 19.715,
+          "p95": 47.753,
+          "p99": 83.32
+        },
+        "pickedFile": {
+          "p50": 0.201,
+          "p95": 0.28,
+          "p99": 0.641
+        }
+      },
+      "failureThroughput": {
+        "clientFrame.invoke": 202833,
+        "clientFrame.invoke.json": 70660,
+        "clientFrame.hello": 117667,
+        "serverFrame.welcome": 96959,
+        "serverFrame.result": 171826,
+        "serverFrame.encode": 79879,
+        "clientFrame.is": 3729253,
+        "hello": 27195,
+        "hello.json": 6282,
+        "pluginFrame.result": 190843,
+        "pluginFrame.call": 169597,
+        "polyglot": 214945,
+        "layoutDocument": 23174,
+        "conformanceReport": 143391,
+        "jsonSchemaNode": 171578,
+        "pickedFile": 246189
+      },
+      "allocations": {
+        "clientFrame.invoke": 89.6,
+        "clientFrame.invoke.json": 2836.7,
+        "clientFrame.hello": 304.8,
+        "serverFrame.welcome": 682,
+        "serverFrame.result": 192.5,
+        "serverFrame.encode": 4358.9,
+        "clientFrame.is": 0.3,
+        "hello": 17494.9,
+        "hello.json": 30949.4,
+        "pluginFrame.result": 379.4,
+        "pluginFrame.call": 411.1,
+        "polyglot": 473.4,
+        "layoutDocument": 4071.5,
+        "conformanceReport": 2.6,
+        "jsonSchemaNode": 4383.4,
+        "pickedFile": 33.5
+      },
+      "retainedSetupBytes": 318128,
+      "finalHeapBytes": 21844432,
+      "loads": [
+        "24.59→24.58",
+        "21.67→22.53",
+        "26.17→29.64",
+        "27.16→26.83",
+        "26.88→28.09"
+      ]
+    },
+    "zod-runtime": {
+      "family": "zod",
+      "coldStart": {
+        "import.effect": null,
+        "import.fixtures": null,
+        "setup": 16.588,
+        "bind": 0.119,
+        "rare.firstUseAll": null,
+        "rare.secondUseAll": null,
+        "firstDecode": null,
+        "beforeFirstValue": 321.005,
+        "import.compiler": null,
+        "import.zod": 306.025
+      },
+      "firstDecode": {
+        "clientFrame.invoke.zod": 3.157,
+        "clientFrame.hello.zod": 2.966,
+        "serverFrame.welcome.zod": 5.495,
+        "serverFrame.result.zod": 0.557,
+        "hello.zod": 3.874,
+        "pluginFrame.call.zod": 1.981,
+        "conformanceReport.zod": 1.544
+      },
+      "throughput": {
+        "clientFrame.invoke.zod": 2616731,
+        "clientFrame.hello.zod": 408900,
+        "serverFrame.welcome.zod": 221102,
+        "serverFrame.result.zod": 2227485,
+        "hello.zod": 47506,
+        "pluginFrame.call.zod": 1284101,
+        "conformanceReport.zod": 506391
+      },
+      "latency": {
+        "clientFrame.invoke.zod": {
+          "p50": 0.151,
+          "p95": 0.33,
+          "p99": 0.837
+        },
+        "clientFrame.hello.zod": {
+          "p50": 1.427,
+          "p95": 4.267,
+          "p99": 6.986
+        },
+        "serverFrame.welcome.zod": {
+          "p50": 2.488,
+          "p95": 8.497,
+          "p99": 14.422
+        },
+        "serverFrame.result.zod": {
+          "p50": 0.202,
+          "p95": 0.444,
+          "p99": 1.829
+        },
+        "hello.zod": {
+          "p50": 15.326,
+          "p95": 38.753,
+          "p99": 70.403
+        },
+        "pluginFrame.call.zod": {
+          "p50": 0.459,
+          "p95": 1.241,
+          "p99": 2.851
+        },
+        "conformanceReport.zod": {
+          "p50": 1.117,
+          "p95": 3.501,
+          "p99": 5.932
+        }
+      },
+      "failureThroughput": {
+        "clientFrame.invoke.zod": 68692,
+        "clientFrame.hello.zod": 60337,
+        "serverFrame.welcome.zod": 47432,
+        "serverFrame.result.zod": 76629,
+        "hello.zod": 21703,
+        "pluginFrame.call.zod": 80407,
+        "conformanceReport.zod": 60599
+      },
+      "allocations": {
+        "clientFrame.invoke.zod": 160.3,
+        "clientFrame.hello.zod": 114.9,
+        "serverFrame.welcome.zod": 212.8,
+        "serverFrame.result.zod": 23.3,
+        "hello.zod": 1088.5,
+        "pluginFrame.call.zod": 20.1,
+        "conformanceReport.zod": 48
+      },
+      "retainedSetupBytes": 590272,
+      "finalHeapBytes": 9782016,
+      "loads": [
+        "24.58→24.30",
+        "22.53→24.55",
+        "29.64→28.67",
+        "26.83→26.76",
+        "28.09→28.73"
+      ]
+    },
+    "zod-global": {
+      "family": "zod",
+      "coldStart": {
+        "import.effect": null,
+        "import.fixtures": null,
+        "setup": 20.354,
+        "bind": 0.178,
+        "rare.firstUseAll": null,
+        "rare.secondUseAll": null,
+        "firstDecode": null,
+        "beforeFirstValue": 131.183,
+        "import.compiler": null,
+        "import.zod": 106.044
+      },
+      "firstDecode": {
+        "clientFrame.invoke.zod": 8.76,
+        "clientFrame.hello.zod": 0.05,
+        "serverFrame.welcome.zod": 4.726,
+        "serverFrame.result.zod": 0.022,
+        "hello.zod": 3.091,
+        "pluginFrame.call.zod": 5.009,
+        "conformanceReport.zod": 1.356
+      },
+      "throughput": {
+        "clientFrame.invoke.zod": 4227950,
+        "clientFrame.hello.zod": 2279720,
+        "serverFrame.welcome.zod": 958006,
+        "serverFrame.result.zod": 3868895,
+        "hello.zod": 276122,
+        "pluginFrame.call.zod": 4110500,
+        "conformanceReport.zod": 1528270
+      },
+      "latency": {
+        "clientFrame.invoke.zod": {
+          "p50": 0.091,
+          "p95": 0.18,
+          "p99": 0.41
+        },
+        "clientFrame.hello.zod": {
+          "p50": 0.22,
+          "p95": 0.539,
+          "p99": 1.407
+        },
+        "serverFrame.welcome.zod": {
+          "p50": 0.602,
+          "p95": 1.71,
+          "p99": 3.01
+        },
+        "serverFrame.result.zod": {
+          "p50": 0.13,
+          "p95": 0.24,
+          "p99": 0.543
+        },
+        "hello.zod": {
+          "p50": 2.549,
+          "p95": 5.949,
+          "p99": 11.634
+        },
+        "pluginFrame.call.zod": {
+          "p50": 0.131,
+          "p95": 0.251,
+          "p99": 0.713
+        },
+        "conformanceReport.zod": {
+          "p50": 0.329,
+          "p95": 0.837,
+          "p99": 1.892
+        }
+      },
+      "failureThroughput": {
+        "clientFrame.invoke.zod": 61760,
+        "clientFrame.hello.zod": 34371,
+        "serverFrame.welcome.zod": 29501,
+        "serverFrame.result.zod": 80725,
+        "hello.zod": 14854,
+        "pluginFrame.call.zod": 54985,
+        "conformanceReport.zod": 45385
+      },
+      "allocations": {
+        "clientFrame.invoke.zod": 201.2,
+        "clientFrame.hello.zod": 11.3,
+        "serverFrame.welcome.zod": 59,
+        "serverFrame.result.zod": 200.5,
+        "hello.zod": 18.7,
+        "pluginFrame.call.zod": 73.8,
+        "conformanceReport.zod": 17.8
+      },
+      "retainedSetupBytes": 621864,
+      "finalHeapBytes": 9835224,
+      "loads": [
+        "24.30→24.11",
+        "24.55→23.87",
+        "28.67→28.30",
+        "26.76→26.54",
+        "28.73→28.91"
+      ]
+    },
+    "zod-selective": {
+      "family": "zod",
+      "coldStart": {
+        "import.effect": null,
+        "import.fixtures": null,
+        "setup": 45.9,
+        "bind": 0.187,
+        "rare.firstUseAll": null,
+        "rare.secondUseAll": null,
+        "firstDecode": null,
+        "beforeFirstValue": 123.604,
+        "import.compiler": null,
+        "import.zod": 83.79
+      },
+      "firstDecode": {
+        "clientFrame.invoke.zod": 0.52,
+        "clientFrame.hello.zod": 0.391,
+        "serverFrame.welcome.zod": 0.633,
+        "serverFrame.result.zod": 0.392,
+        "hello.zod": 0.781,
+        "pluginFrame.call.zod": 0.762,
+        "conformanceReport.zod": 0.228
+      },
+      "throughput": {
+        "clientFrame.invoke.zod": 6181590,
+        "clientFrame.hello.zod": 2810966,
+        "serverFrame.welcome.zod": 1154582,
+        "serverFrame.result.zod": 5707324,
+        "hello.zod": 314774,
+        "pluginFrame.call.zod": 5154582,
+        "conformanceReport.zod": 1847781
+      },
+      "latency": {
+        "clientFrame.invoke.zod": {
+          "p50": 0.07,
+          "p95": 0.1,
+          "p99": 0.209
+        },
+        "clientFrame.hello.zod": {
+          "p50": 0.193,
+          "p95": 0.45,
+          "p99": 1.69
+        },
+        "serverFrame.welcome.zod": {
+          "p50": 0.517,
+          "p95": 1.19,
+          "p99": 2.429
+        },
+        "serverFrame.result.zod": {
+          "p50": 0.099,
+          "p95": 0.132,
+          "p99": 0.25
+        },
+        "hello.zod": {
+          "p50": 2.425,
+          "p95": 4.78,
+          "p99": 8.7
+        },
+        "pluginFrame.call.zod": {
+          "p50": 0.099,
+          "p95": 0.142,
+          "p99": 0.283
+        },
+        "conformanceReport.zod": {
+          "p50": 0.309,
+          "p95": 0.816,
+          "p99": 1.719
+        }
+      },
+      "failureThroughput": {
+        "clientFrame.invoke.zod": 53239,
+        "clientFrame.hello.zod": 37184,
+        "serverFrame.welcome.zod": 22308,
+        "serverFrame.result.zod": 53748,
+        "hello.zod": 17645,
+        "pluginFrame.call.zod": 53561,
+        "conformanceReport.zod": 45435
+      },
+      "allocations": {
+        "clientFrame.invoke.zod": 57.1,
+        "clientFrame.hello.zod": 79.2,
+        "serverFrame.welcome.zod": 124.6,
+        "serverFrame.result.zod": 56.4,
+        "hello.zod": 247.2,
+        "pluginFrame.call.zod": 96.3,
+        "conformanceReport.zod": 292.9
+      },
+      "retainedSetupBytes": 902344,
+      "finalHeapBytes": 15023288,
+      "loads": [
+        "24.11→23.06",
+        "23.87→23.72",
+        "28.30→28.19",
+        "26.54→26.65",
+        "28.91→27.47"
+      ]
+    }
+  }
+}
