@@ -40,14 +40,34 @@ const pluginHostProfile = { capabilities: [] as const, pluginLoad: 'once' as con
  */
 const managerProfile = { pluginLoad: 'once' as const }
 
-export const runPluginsRevert = (options: { readonly id: number; readonly restoreFiles: boolean; readonly target: RemoteTarget }) =>
-  withCaller(options.target, pluginHostProfile, caller =>
-    Effect.gen(function* () {
-      const out = yield* Output
-      const outcome = yield* caller.invoke(pluginsRevert, { to: options.id, restoreFiles: options.restoreFiles })
-      yield* out.line(yield* formats.prettyJson(outcome))
-    }),
-  )
+/**
+ * The history entry a revert goes back to, as `mao plugins history` prints it (`#4`) or as its bare number (`4`).
+ * Anything else names the command that lists them: the argument used to be an integer, so the plugin id a person
+ * reaches for first failed with the parse error rather than a sentence.
+ */
+const historyEntryId = (printed: string) =>
+  Effect.gen(function* () {
+    const digits = printed.startsWith('#') ? printed.slice(1) : printed
+    const id = /^\d+$/u.test(digits) ? Number(digits) : Number.NaN
+    if (Number.isSafeInteger(id) && id > 0) return id
+    return yield* cliErrors.failure(
+      `${printed} is not a history entry id`,
+      'Run `mao plugins history` and pass the number it prints beside the version: `#4` or `4`.',
+      'invalid_value',
+    )
+  })
+
+export const runPluginsRevert = (options: { readonly id: string; readonly restoreFiles: boolean; readonly target: RemoteTarget }) =>
+  Effect.gen(function* () {
+    const id = yield* historyEntryId(options.id)
+    yield* withCaller(options.target, pluginHostProfile, caller =>
+      Effect.gen(function* () {
+        const out = yield* Output
+        const outcome = yield* caller.invoke(pluginsRevert, { to: id, restoreFiles: options.restoreFiles })
+        yield* out.line(yield* formats.prettyJson(outcome))
+      }),
+    )
+  })
 
 const glyphs: Readonly<Record<PluginSummary['status'], string>> = {
   enabled: '●',

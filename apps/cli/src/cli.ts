@@ -793,7 +793,7 @@ const plugins = (generated: Generated) =>
       Command.make(
         'revert',
         {
-          id: Argument.Int('id').pipe(Argument.withDescription('History entry id from `mao plugins history`.')),
+          id: Argument.String('id').pipe(Argument.withDescription('History entry id from `mao plugins history`, as it prints it (`#4`) or bare (`4`).')),
           restoreFiles: Flag.Boolean('restore-files').pipe(
             Flag.withDefault(false),
             Flag.withDescription('Overwrite the plugin files on disk with that version (needed after a restart).'),

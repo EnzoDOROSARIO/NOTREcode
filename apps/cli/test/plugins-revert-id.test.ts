@@ -1,0 +1,104 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { Effect, FileSystem, Path, type Scope } from 'effect'
+import { runCliIn, scratch, type Scratch } from './harness.ts'
+
+/**
+ * `mao plugins revert <id>` declared its argument as an integer, so neither way a person names an entry worked. The
+ * plugin id that `mao guide plugins` implies (`mao plugins revert hello`) answered with the parse error ("Expected a
+ * string representing a finite number"), and so did the id `mao plugins history` prints (`#4`), whose description says
+ * it is the one to pass. The command now reads the printed entry (`#4`) or its bare number, and says what to pass when
+ * the value is neither.
+ */
+
+const files = {
+  'maocode.plugin.json': JSON.stringify({
+    id: 'spoke',
+    name: 'Spoke',
+    description: 'Says hello.',
+    version: '1.0.0',
+    entry: 'src/spoke.ts',
+    capabilities: { operations: ['spoke.hello'] },
+  }),
+  'src/spoke.ts': `import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
+import { exposeTools } from '@maocode/mcp/contracts'
+import { Effect, Schema } from 'effect'
+
+const hello = defineOperation({
+  id: 'spoke.hello',
+  kind: 'query',
+  description: 'Says hello.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ text: Schema.String }),
+})
+
+export default definePlugin({
+  id: 'spoke',
+  version: '1.0.0',
+  operations: [hello],
+  setup: Effect.succeed([
+    contribute(hello).impl({ name: 'spoke', run: () => Effect.succeed({ text: 'hello' }) }),
+    exposeTools({ name: 'spoke', entries: [{ _tag: 'Tool', operation: 'spoke.hello' }] }),
+  ]),
+})
+`,
+} as const
+
+const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
+  it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer)), timeout)
+
+const mao = (dirs: Scratch, args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+
+/** A plugin source directory inside this package, so its imports resolve the way an installed one's do. */
+const writeSource = (source: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    for (const [name, text] of Object.entries(files)) {
+      yield* fs.makeDirectory(path.dirname(path.join(source, name)), { recursive: true })
+      yield* fs.writeFileString(path.join(source, name), text)
+    }
+  })
+
+/** The newest history entry that served before the active one, spelled exactly as `mao plugins history` prints it. */
+const printedEntry = (history: string) => {
+  const entries = [...history.matchAll(/^#(\d+)\t\S+\t(\S+)/gmu)].map(match => ({ printed: `#${match[1]}`, status: match[2] }))
+  return entries.findLast(entry => entry.status === 'good')?.printed
+}
+
+describe('`mao plugins revert` names the entry `mao plugins history` prints', () => {
+  live(
+    'refuses a plugin id with a sentence, and reverts when handed the id the history printed',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const path = yield* Path.Path
+        const source = path.join(dirs.root, 'spoke-source')
+        yield* writeSource(source)
+
+        const installed = yield* mao(dirs, ['plugins', 'install', source, '--disabled', '--grant', 'trusted', '--yes'])
+        assert.isTrue(installed.success, installed.output)
+        const enabled = yield* mao(dirs, ['plugins', 'enable', 'spoke'])
+        assert.isTrue(enabled.success, enabled.output)
+
+        const history = yield* mao(dirs, ['plugins', 'history'])
+        assert.isTrue(history.success, history.output)
+        const printed = printedEntry(history.stdout)
+        assert.isDefined(printed, history.stdout)
+
+        // The plugin id, which is what the guide implies: a sentence naming the command, not the parse error.
+        const wrong = yield* mao(dirs, ['plugins', 'revert', 'spoke'])
+        assert.isFalse(wrong.success, wrong.output)
+        assert.strictEqual(wrong.exitCode, 2)
+        assert.include(wrong.failure?.message ?? '', 'spoke is not a history entry id')
+        assert.include(wrong.failure?.hint ?? '', 'mao plugins history')
+        assert.notInclude(wrong.failure?.message ?? '', 'Expected a string')
+
+        // The entry as the history prints it (`#1`), which the argument description promises.
+        const reverted = yield* mao(dirs, ['plugins', 'revert', printed])
+        assert.isTrue(reverted.success, reverted.output)
+        assert.include(reverted.stdout, '"reason"')
+      }),
+    120_000,
+  )
+})
