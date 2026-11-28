@@ -135,10 +135,10 @@ describe('the status line and the panel headers open what they name', () => {
   })
 
   it('a click on the thread title takes the thread list, with the sidebar shown where it was hidden', () => {
-    const tui = makeRawDriver(base({ showSidebar: false }))
+    const tui = makeRawDriver(base({ panes: { intent: 'transcript' } }))
     click(tui, 'Fix the flaky watcher test')
     assert.strictEqual(tui.model.focus, 'sidebar', 'the title names the thread, and the sidebar lists threads')
-    assert.isTrue(tui.model.showSidebar, 'and the list it names is drawn')
+    assert.strictEqual(tui.model.panes.intent, 'threads', 'and the list it names takes the width')
   })
 
   it('a click on the ? keys hint asks for the keys', () => {

@@ -178,7 +178,7 @@ describe('the workspaces screen', () => {
         yield* term.type('i')
         const armed = yield* frameMatching(
           frames,
-          seen => inScreen(seen) && seen.model.overlay._tag === 'Screen' && seen.model.overlay.confirming === 'i',
+          seen => inScreen(seen) && seen.model.overlay._tag === 'Screen' && seen.model.overlay.confirming?.action === 'i',
           'the armed integrate',
         )
         assert.include(armed.text, 'press i again to run it')
@@ -203,7 +203,7 @@ describe('the workspaces screen', () => {
         yield* term.type('x')
         yield* frameMatching(
           frames,
-          seen => inScreen(seen) && seen.model.overlay._tag === 'Screen' && seen.model.overlay.confirming === 'x',
+          seen => inScreen(seen) && seen.model.overlay._tag === 'Screen' && seen.model.overlay.confirming?.action === 'x',
           'the armed remove',
         )
         assert.strictEqual((yield* Ref.get(calls)).length, beforeRemove, 'the first press runs nothing')

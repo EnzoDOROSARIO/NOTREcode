@@ -177,7 +177,7 @@ describe('the processes screen', () => {
         yield* term.type('R')
         const armed = yield* frameMatching(
           frames,
-          seen => inScreen(seen) && seen.model.overlay._tag === 'Screen' && seen.model.overlay.confirming === 'R',
+          seen => inScreen(seen) && seen.model.overlay._tag === 'Screen' && seen.model.overlay.confirming?.action === 'R',
           'the armed restart',
         )
         assert.include(armed.text, 'press R again to run it')
@@ -193,7 +193,11 @@ describe('the processes screen', () => {
         // `x` stops it, and only the second press carries the confirmation.
         const beforeStop = (yield* Ref.get(calls)).length
         yield* term.type('x')
-        yield* frameMatching(frames, seen => inScreen(seen) && seen.model.overlay._tag === 'Screen' && seen.model.overlay.confirming === 'x', 'the armed stop')
+        yield* frameMatching(
+          frames,
+          seen => inScreen(seen) && seen.model.overlay._tag === 'Screen' && seen.model.overlay.confirming?.action === 'x',
+          'the armed stop',
+        )
         yield* term.type('x')
         yield* callsUntil(calls, beforeStop + 2, 'processes.stop and the reload')
         assert.deepStrictEqual((yield* Ref.get(calls)).slice(beforeStop), [

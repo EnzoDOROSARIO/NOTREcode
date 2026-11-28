@@ -94,7 +94,7 @@ describe('the plugins screen', () => {
         yield* frameMatching(frames, inScreen, 'the screen after esc')
         yield* moveTo('health')
         yield* term.type('x')
-        const armed = yield* frameMatching(frames, seen => screenOf(seen)?.confirming === 'x', 'the armed disable')
+        const armed = yield* frameMatching(frames, seen => screenOf(seen)?.confirming?.action === 'x', 'the armed disable')
         assert.include(armed.text, 'press x again to run it')
         yield* snapshot('plugins-armed', armed)
         yield* term.type('x')
@@ -109,7 +109,7 @@ describe('the plugins screen', () => {
         // `e` on the same row enables it again: a second press writes the config back and the row serves again.
         yield* moveTo('health')
         yield* term.type('e')
-        yield* frameMatching(frames, seen => screenOf(seen)?.confirming === 'e', 'the armed enable')
+        yield* frameMatching(frames, seen => screenOf(seen)?.confirming?.action === 'e', 'the armed enable')
         yield* term.type('e')
         const enabled = yield* frameMatching(
           frames,

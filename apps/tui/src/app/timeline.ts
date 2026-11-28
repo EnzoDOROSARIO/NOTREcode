@@ -1,6 +1,12 @@
 // Ported from apps/web/src/web/timeline.ts (this repository, MIT): the TUI and the web build the same rows from a thread.
 import type { Message as ThreadMessage } from '@maocode/threads/contracts'
 import { Option, Schema } from 'effect'
+import type { Style } from '../render/style.ts'
+import { Text } from '../render/text.ts'
+import { markdownLines, type Line, type Span } from './markdown.ts'
+import type { Model } from './model.ts'
+import type { Theme } from './theme.ts'
+import type { DrawnRow, ViewportBlock } from './transcript-viewport.ts'
 
 /** Where a tool call stands, from its result part or the live `agent.events` of the running turn. */
 type ToolStatus = 'running' | 'approval' | 'done' | 'failed' | 'idle'
@@ -134,4 +140,273 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
       })
   }
   return items
+}
+
+/** One drawn row: the spans of a markdown line, the item it belongs to, and whether it is part of the inline card. */
+export interface TimelineRow extends Line {
+  readonly item?: number
+  /** A line of the inline card; `buttons` marks its `[a] approve  [r] reject …` line. */
+  readonly card?: 'body' | 'buttons'
+}
+
+/** The transcript as the frame draws it: the rows, and the blocks a viewport anchors against. */
+interface Transcript {
+  readonly rows: ReadonlyArray<TimelineRow>
+  readonly blocks: ReadonlyArray<ViewportBlock>
+  /** The rows the error banner takes above the transcript; the viewport must not count them. */
+  readonly banner: number
+}
+
+const json = (value: Schema.Json | undefined): string => {
+  if (value === undefined) return ''
+  try {
+    return JSON.stringify(value, null, 2) ?? ''
+  } catch {
+    return String(value)
+  }
+}
+
+/** A one-line summary of a tool input: its string fields as `key=value`, else compact JSON. */
+const summarize = (input: Schema.Json): string => {
+  if (input !== null && typeof input === 'object' && !Array.isArray(input)) {
+    const fields = Object.entries(input)
+      .filter(([, value]) => typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean')
+      .map(([key, value]) => `${key}=${String(value).replace(/\s+/gu, ' ')}`)
+    if (fields.length > 0) return fields.join(' ')
+    if (Object.keys(input).length === 0) return ''
+  }
+  return JSON.stringify(input) ?? ''
+}
+
+const statusGlyph = (status: ToolStatus, theme: Theme): Span => {
+  switch (status) {
+    case 'running':
+      return { text: '… running', style: theme.accent }
+    case 'approval':
+      return { text: '⏸ approval', style: theme.warn }
+    case 'done':
+      return { text: '✓', style: theme.ok }
+    case 'failed':
+      return { text: '✗ failed', style: theme.error }
+    case 'idle':
+      return { text: '·', style: theme.faint }
+  }
+}
+
+const capLines = (text: string, width: number, max: number, style: Style, theme: Theme): ReadonlyArray<Line> => {
+  const rows = text.split('\n').flatMap(row => Text.wrap(row, Math.max(1, width)))
+  const shown = rows.slice(0, max).map(row => ({ spans: [{ text: `    ${row}`, style }] }))
+  return rows.length > max ? [...shown, { spans: [{ text: `    … ${rows.length - max} more lines`, style: theme.faint }] }] : shown
+}
+
+/** One attached file as a chip: ` ▤ shot.png · image/png · 7 KB `. Images are not drawn in a terminal. */
+const fileChip = (file: { readonly name: string; readonly mediaType: string; readonly size: number | undefined }) => {
+  const size = file.size === undefined ? '' : file.size < 1024 ? ` · ${file.size} B` : ` · ${Math.round(file.size / 1024)} KB`
+  return ` ▤ ${file.name} · ${file.mediaType}${size} `
+}
+
+interface PreviousRows {
+  speaker: string
+  answer: string
+}
+
+/** The rows one item draws at `width`, top first; `above` is whether anything was drawn before it. */
+const itemRows = (
+  item: Item,
+  width: number,
+  theme: Theme,
+  selected: boolean,
+  expanded: ReadonlyArray<string>,
+  above: boolean,
+  previous: PreviousRows,
+): ReadonlyArray<Line> => {
+  const mark = selected ? '›' : ' '
+  const rows: Array<Line> = []
+  switch (item._tag) {
+    case 'User': {
+      if (above) rows.push({ spans: [] })
+      const steer = item.steer === undefined ? '' : ` · steer ${item.steer.mode} · ${item.steer.state}`
+      rows.push({
+        spans: [
+          { text: `${mark}${item.author ?? 'you'}`, style: theme.user },
+          { text: steer, style: theme.muted },
+        ],
+      })
+      for (const file of item.files)
+        rows.push({
+          spans: [
+            { text: '  ', style: theme.text },
+            { text: fileChip(file), style: theme.codeLabel },
+          ],
+        })
+      if (item.text !== '') for (const row of Text.wrap(item.text, Math.max(1, width - 3))) rows.push({ spans: [{ text: `  ${row}`, style: theme.text }] })
+      previous.speaker = 'user'
+      return rows
+    }
+    case 'Prose': {
+      const speaker = item.author ?? 'agent'
+      if (speaker !== previous.speaker) {
+        if (above) rows.push({ spans: [] })
+        rows.push({ spans: [{ text: `${mark}${speaker}`, style: theme.agent }] })
+      }
+      previous.speaker = speaker
+      // A model with nothing reachable answers every turn with the same words (the offline fallback): the paragraph is
+      // drawn once, and each repeat keeps one row so the timeline still selects and clicks it.
+      if (item.text !== '' && !item.live && item.text === previous.answer) {
+        rows.push({ spans: [{ text: `${mark}  ↳ the same answer as above`, style: theme.faint }] })
+        return rows
+      }
+      previous.answer = item.text
+      const body = markdownLines(item.text + (item.live ? '▍' : ''), Math.max(1, width - 3), theme)
+      for (const line of body) rows.push({ spans: [{ text: '  ', style: theme.text }, ...line.spans], ...(line.fill === undefined ? {} : { fill: line.fill }) })
+      return rows
+    }
+    case 'Tool': {
+      const open = expanded.includes(item.callId)
+      const glyph = statusGlyph(item.status, theme)
+      const head = `${mark} ${open ? '▾' : '▸'} ${item.tool} `
+      const room = Math.max(0, width - Text.width(head) - Text.width(glyph.text) - 2)
+      rows.push({
+        spans: [
+          { text: head, style: theme.accent },
+          { text: Text.fit(summarize(item.input), room), style: theme.muted },
+          { text: ' ', style: theme.text },
+          glyph,
+        ],
+      })
+      if (open) {
+        rows.push({ spans: [{ text: '    input', style: theme.faint }] })
+        rows.push(...capLines(json(item.input), width - 4, 12, theme.text, theme))
+        if (item.result !== undefined) {
+          rows.push({ spans: [{ text: item.result.isError ? '    error' : '    output', style: item.result.isError ? theme.error : theme.faint }] })
+          const output = typeof item.result.output === 'string' ? item.result.output : json(item.result.output)
+          rows.push(...capLines(output, width - 4, 20, theme.text, theme))
+        }
+      }
+      return rows
+    }
+    case 'Notice':
+      rows.push({ spans: [{ text: `  ── ${item.text} ──`, style: theme.faint }] })
+      return rows
+  }
+  return rows
+}
+
+/** The inline card under the transcript: a parked approval first, else a review waiting for a decision. */
+const cardRows = (model: Model, width: number, theme: Theme): ReadonlyArray<TimelineRow> => {
+  const focused = model.focus === 'card'
+  const title = (text: string): TimelineRow => ({
+    spans: [{ text: ` ${text}`, style: { ...theme.card, ...theme.warn, bg: theme.card.bg } }],
+    fill: theme.card,
+    card: 'body',
+  })
+  const body = (text: string): ReadonlyArray<TimelineRow> =>
+    Text.wrap(text, Math.max(1, width - 4)).map(row => ({ spans: [{ text: ` ${row}`, style: theme.card }], fill: theme.card, card: 'body' as const }))
+  const keys = (text: string): TimelineRow => ({
+    spans: [{ text: ` ${text}`, style: { ...theme.card, bold: focused } }],
+    fill: theme.card,
+    card: 'buttons',
+  })
+  if (model.question !== null)
+    return [
+      title('❓ Agent asks'),
+      ...body(model.question.question),
+      ...model.question.options.flatMap((option, index) => {
+        const picked = model.questionPick.includes(option.label)
+        const digit = index < 9 ? String(index + 1) : '·'
+        const description = option.description === undefined ? '' : ` — ${option.description}`
+        return body(`${picked ? '●' : '○'} [${digit}] ${option.label}${description}`)
+      }),
+      keys(focused ? '[1-9] pick  [enter] send  [tab] type  [esc] palette' : 'tab to answer · esc palette'),
+    ]
+  if (model.pending !== null)
+    return [title('⏸ Approval needed'), ...body(model.pending.reason), keys(focused ? '[a] approve  [r] reject  [esc] later' : 'tab to answer · a approve')]
+  if (model.review !== null)
+    return [
+      title(`◆ Review: ${model.review.agent} · round ${model.review.round}`),
+      ...body(`${model.review.files} files · ${model.review.comments} comments`),
+      keys(focused ? '[a] accept  [c] request changes  [x] reject  [esc] later' : 'tab to decide'),
+    ]
+  return []
+}
+
+/** The keys a block answers to besides its own: a live call keeps its `callId` once its message is posted. */
+const aliasesOf = (item: Item): ReadonlyArray<string> => (item._tag === 'Tool' && item.key.startsWith('live:') ? [item.callId] : [])
+
+/** The rows the error banner takes above the transcript, at `width` columns. */
+const bannerRows = (model: Model, width: number): number => (model.error === '' ? 0 : Text.wrap(`! ${model.error}`, Math.max(1, width - 1)).length)
+
+/**
+ * The transcript at one width: every row, and one block per item carrying its stable key, so a reader's anchor survives
+ * appends, folds and a rewrap. Pure and style-only in `theme`: the row count never depends on the colors.
+ */
+const transcriptOf = (model: Model, width: number, theme: Theme): Transcript => {
+  const rows: Array<TimelineRow> = []
+  const blocks: Array<ViewportBlock> = []
+  const previous: PreviousRows = { speaker: '', answer: '' }
+  for (const [index, item] of Timeline.items(model).entries()) {
+    const selected = model.focus === 'timeline' && model.timeline.selected === index
+    const lines = itemRows(item, width, theme, selected, model.timeline.expanded, rows.length > 0, previous)
+    // A spacer row belongs to no item: it is never a click target and never takes the selection's style.
+    rows.push(...lines.map(line => (line.spans.length === 0 ? line : { ...line, item: index })))
+    blocks.push({
+      itemKey: item.key,
+      aliases: aliasesOf(item),
+      sourceOffset: 0,
+      rows: lines.map((_, row) => ({ itemKey: item.key, sourceOffset: row })),
+      selectable: true,
+    })
+  }
+  const card = cardRows(model, width, theme)
+  if (card.length > 0) {
+    // The blank row above the card belongs to the card's block, so the rows and the blocks stay one list.
+    const block: ReadonlyArray<TimelineRow> = rows.length > 0 ? [{ spans: [] }, ...card] : card
+    rows.push(...block)
+    blocks.push({
+      itemKey: 'card',
+      aliases: [],
+      sourceOffset: 0,
+      rows: block.map((_, row) => ({ itemKey: 'card', sourceOffset: row })),
+      selectable: false,
+    })
+  }
+  return { rows, blocks, banner: bannerRows(model, width) }
+}
+
+/** Where a drawn row of `blocks` starts in the flattened row list, which is the order the view draws them in. */
+const rowIndex = (blocks: ReadonlyArray<ViewportBlock>, row: { readonly itemKey: string; readonly sourceOffset: number }): number => {
+  let offset = 0
+  for (const block of blocks) {
+    const at =
+      block.itemKey === row.itemKey || block.aliases.includes(row.itemKey) ? block.rows.findIndex(entry => entry.sourceOffset === row.sourceOffset) : -1
+    if (at !== -1) return offset + at
+    offset += block.rows.length
+  }
+  return 0
+}
+
+/** Whether the card (a waiting approval, question or review) falls inside the window. */
+const cardDrawn = (window: ReadonlyArray<DrawnRow>): boolean => window.some(row => row.itemKey === 'card')
+
+/** The transcript the view, the keys and the mouse share: one thread's rows and the anchors a reader keeps. */
+export class Timeline {
+  /** The items of a thread, as a model holds it. */
+  static readonly items = (model: Model): ReadonlyArray<Item> =>
+    timelineItems({
+      messages: model.messages,
+      live: model.live,
+      toolStatus: model.toolStatus,
+      me: model.me,
+      busy: model.run !== null,
+      steers: model.steers,
+    })
+
+  /** Every row at one width, with one block per item carrying its stable key. */
+  static readonly of = transcriptOf
+
+  /** Where a drawn row starts in the flattened row list the view slices. */
+  static readonly rowIndex = rowIndex
+
+  /** Whether the card (a waiting approval, question or review) falls inside the window. */
+  static readonly drawn = cardDrawn
 }

@@ -157,7 +157,7 @@ describe('the checkpoints screen', () => {
         yield* term.type('r')
         const armed = yield* frameMatching(
           frames,
-          seen => inScreen(seen) && seen.model.overlay._tag === 'Screen' && seen.model.overlay.confirming === 'r',
+          seen => inScreen(seen) && seen.model.overlay._tag === 'Screen' && seen.model.overlay.confirming?.action === 'r',
           'the armed rewind',
         )
         assert.include(armed.text, 'press r again to run it')

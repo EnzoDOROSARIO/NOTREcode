@@ -98,7 +98,7 @@ describe('the terminal action registry', () => {
 
   it('runs a palette row a person could pick, and refuses the ones that decide', () => {
     const toggled = applied(base(), call('tui.palette.run', { action: 'sidebar' }))
-    assert.isNotNull(toggled.showSidebar, 'the sidebar row flips the layout as a click would')
+    assert.notStrictEqual(toggled.panes.intent, base().panes.intent, 'the sidebar row flips the layout as a click would')
     const opened = applied(base(), call('tui.palette.run', { action: 'screen:health' }))
     assert.strictEqual(opened.overlay._tag === 'Screen' ? opened.overlay.id : '', 'health')
 

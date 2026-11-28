@@ -114,6 +114,22 @@ export class TranscriptViewport {
   static readonly latest = (state: ViewportState): ViewportState => tailState(state.selected)
 
   /**
+   * Scrolls the least that brings `itemKey` on screen: an item already drawn leaves the window where the reader put it,
+   * and one below the window becomes its top row, as following a selection does.
+   */
+  static readonly show = (state: ViewportState, height: number, blocks: ReadonlyArray<ViewportBlock>, itemKey: string): ViewportState => {
+    const window = geometry(state, height, blocks)
+    if (window.room === 0) return tailState(state.selected)
+    const same = (row: DrawnRow) => row.itemKey === itemKey || row.aliases.includes(itemKey)
+    const target = window.rows.findIndex(same)
+    if (target === -1) return state
+    if (target >= window.start && target < window.start + window.room) return state
+    const end = window.rows.length - window.room
+    if (target >= end) return tailState(state.selected)
+    return { mode: 'anchored', top: window.rows[target] ?? null, bottom: window.rows[target + window.room - 1] ?? null, selected: state.selected }
+  }
+
+  /**
    * The same reading after the width or the content changed. The first drawn row stays first, else the last drawn row,
    * else the nearest surviving neighbour of a deleted item.
    */

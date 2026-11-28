@@ -21,4 +21,4 @@
 │                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
 │                      ││                                                      │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- local  ⏸ approval  default  ctx 0.1% · cache 0%           a approve · r reject
+ local  ⏸ approval  default  pair <lease>     a approve · r reject · esc later

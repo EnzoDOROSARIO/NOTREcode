@@ -1,5 +1,4 @@
 import { InboxActions } from '@maocode/inbox/contracts'
-import type { Schema } from 'effect'
 import { type Cursor } from '../render/paint.ts'
 import { Canvas, type Rect, type Screen } from '../render/screen.ts'
 import type { Style } from '../render/style.ts'
@@ -8,7 +7,7 @@ import { Layout } from './layout.ts'
 import { Pastes } from './pastes.ts'
 import { Selection } from './selection.ts'
 import { Lists, type Row } from './lists.ts'
-import { type Line, markdownLines, type Span } from './markdown.ts'
+import type { Span } from './markdown.ts'
 import { KeyHelp } from './key-help.ts'
 import type { AffordanceAction, Field, Model, Overlay, Target } from './model.ts'
 import { Results, type ResultRow } from './result-content.ts'
@@ -17,7 +16,8 @@ import { ScreenSpecs } from './screens/spec.ts'
 import { MentionsMenu } from './mentions.ts'
 import { Slash } from './slash.ts'
 import type { Theme, ThemeRole } from './theme.ts'
-import type { Item } from './timeline.ts'
+import { Timeline, type TimelineRow } from './timeline.ts'
+import { TranscriptViewport } from './transcript-viewport.ts'
 import { Update } from './update.ts'
 
 /** A drawn region a mouse event can land on. Later entries are drawn on top. */
@@ -43,193 +43,6 @@ const drawSpans = (screen: Screen, x: number, y: number, spans: ReadonlyArray<Sp
   return column
 }
 
-const json = (value: Schema.Json | undefined): string => {
-  if (value === undefined) return ''
-  try {
-    return JSON.stringify(value, null, 2) ?? ''
-  } catch {
-    return String(value)
-  }
-}
-
-/** A one-line summary of a tool input: its string fields as `key=value`, else compact JSON. */
-const summarize = (input: Schema.Json): string => {
-  if (input !== null && typeof input === 'object' && !Array.isArray(input)) {
-    const fields = Object.entries(input)
-      .filter(([, value]) => typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean')
-      .map(([key, value]) => `${key}=${String(value).replace(/\s+/gu, ' ')}`)
-    if (fields.length > 0) return fields.join(' ')
-    if (Object.keys(input).length === 0) return ''
-  }
-  return JSON.stringify(input) ?? ''
-}
-
-const statusGlyph = (status: Extract<Item, { _tag: 'Tool' }>['status'], theme: Theme): Span => {
-  switch (status) {
-    case 'running':
-      return { text: '… running', style: theme.accent }
-    case 'approval':
-      return { text: '⏸ approval', style: theme.warn }
-    case 'done':
-      return { text: '✓', style: theme.ok }
-    case 'failed':
-      return { text: '✗ failed', style: theme.error }
-    case 'idle':
-      return { text: '·', style: theme.faint }
-  }
-}
-
-interface TimelineLine extends Line {
-  readonly item?: number
-  /** A line of the inline card; `buttons` marks its `[a] approve  [r] reject …` line. */
-  readonly card?: 'body' | 'buttons'
-}
-
-const capLines = (text: string, width: number, max: number, style: Style, theme: Theme): ReadonlyArray<TimelineLine> => {
-  const rows = text.split('\n').flatMap(row => Text.wrap(row, Math.max(1, width)))
-  const shown = rows.slice(0, max).map(row => ({ spans: [{ text: `    ${row}`, style }] }))
-  return rows.length > max ? [...shown, { spans: [{ text: `    … ${rows.length - max} more lines`, style: theme.faint }] }] : shown
-}
-
-/** One attached file as a chip: ` ▤ shot.png · image/png · 7 KB `. Images are not drawn in a terminal. */
-const fileChip = (file: { readonly name: string; readonly mediaType: string; readonly size: number | undefined }) => {
-  const size = file.size === undefined ? '' : file.size < 1024 ? ` · ${file.size} B` : ` · ${Math.round(file.size / 1024)} KB`
-  return ` ▤ ${file.name} · ${file.mediaType}${size} `
-}
-
-/** Every row the timeline would draw at `width`, each tagged with the item it belongs to. */
-const timelineLines = (model: Model, width: number, theme: Theme): ReadonlyArray<TimelineLine> => {
-  const items = Update.items(model)
-  const lines: Array<TimelineLine> = []
-  let previousSpeaker = ''
-  let previousAnswer = ''
-  items.forEach((item, index) => {
-    const selected = model.focus === 'timeline' && model.timeline.selected === index
-    const mark = selected ? '›' : ' '
-    switch (item._tag) {
-      case 'User': {
-        if (lines.length > 0) lines.push({ spans: [] })
-        const steer = item.steer === undefined ? '' : ` · steer ${item.steer.mode} · ${item.steer.state}`
-        lines.push({
-          spans: [
-            { text: `${mark}${item.author ?? 'you'}`, style: theme.user },
-            { text: steer, style: theme.muted },
-          ],
-          item: index,
-        })
-        for (const file of item.files)
-          lines.push({
-            spans: [
-              { text: '  ', style: theme.text },
-              { text: fileChip(file), style: theme.codeLabel },
-            ],
-            item: index,
-          })
-        if (item.text !== '')
-          for (const row of Text.wrap(item.text, Math.max(1, width - 3))) lines.push({ spans: [{ text: `  ${row}`, style: theme.text }], item: index })
-        previousSpeaker = 'user'
-        return
-      }
-      case 'Prose': {
-        const speaker = item.author ?? 'agent'
-        if (speaker !== previousSpeaker) {
-          if (lines.length > 0) lines.push({ spans: [] })
-          lines.push({ spans: [{ text: `${mark}${speaker}`, style: theme.agent }], item: index })
-        }
-        previousSpeaker = speaker
-        // A model with nothing reachable answers every turn with the same words (the offline fallback): the paragraph is
-        // drawn once, and each repeat keeps one row so the timeline still selects and clicks it.
-        if (item.text !== '' && !item.live && item.text === previousAnswer) {
-          lines.push({ spans: [{ text: `${mark}  ↳ the same answer as above`, style: theme.faint }], item: index })
-          return
-        }
-        previousAnswer = item.text
-        const body = markdownLines(item.text + (item.live ? '▍' : ''), Math.max(1, width - 3), theme)
-        for (const line of body)
-          lines.push({ spans: [{ text: '  ', style: theme.text }, ...line.spans], ...(line.fill === undefined ? {} : { fill: line.fill }), item: index })
-        return
-      }
-      case 'Tool': {
-        const expanded = model.timeline.expanded.includes(item.callId)
-        const glyph = statusGlyph(item.status, theme)
-        const head = `${mark} ${expanded ? '▾' : '▸'} ${item.tool} `
-        const room = Math.max(0, width - Text.width(head) - Text.width(glyph.text) - 2)
-        lines.push({
-          spans: [
-            { text: head, style: theme.accent },
-            { text: Text.fit(summarize(item.input), room), style: theme.muted },
-            { text: ' ', style: theme.text },
-            glyph,
-          ],
-          item: index,
-        })
-        if (expanded) {
-          lines.push({ spans: [{ text: '    input', style: theme.faint }], item: index })
-          lines.push(...capLines(json(item.input), width - 4, 12, theme.text, theme).map(line => ({ ...line, item: index })))
-          if (item.result !== undefined) {
-            lines.push({
-              spans: [{ text: item.result.isError ? '    error' : '    output', style: item.result.isError ? theme.error : theme.faint }],
-              item: index,
-            })
-            const output = typeof item.result.output === 'string' ? item.result.output : json(item.result.output)
-            lines.push(...capLines(output, width - 4, 20, theme.text, theme).map(line => ({ ...line, item: index })))
-          }
-        }
-        return
-      }
-      case 'Notice':
-        lines.push({ spans: [{ text: `  ── ${item.text} ──`, style: theme.faint }], item: index })
-        return
-    }
-  })
-  return lines
-}
-
-/** The inline card under the timeline: a parked approval first, else a review waiting for a decision. */
-const cardLines = (model: Model, width: number, theme: Theme): ReadonlyArray<TimelineLine> => {
-  const focused = model.focus === 'card'
-  const title = (text: string): TimelineLine => ({
-    spans: [{ text: ` ${text}`, style: { ...theme.card, ...theme.warn, bg: theme.card.bg } }],
-    fill: theme.card,
-    card: 'body',
-  })
-  const body = (text: string): ReadonlyArray<TimelineLine> =>
-    Text.wrap(text, Math.max(1, width - 4)).map(row => ({ spans: [{ text: ` ${row}`, style: theme.card }], fill: theme.card, card: 'body' }))
-  const keys = (text: string): TimelineLine => ({
-    spans: [{ text: ` ${text}`, style: { ...theme.card, bold: focused } }],
-    fill: theme.card,
-    card: focused ? 'buttons' : 'body',
-  })
-  if (model.question !== null)
-    return [
-      { spans: [] },
-      title('❓ Agent asks'),
-      ...body(model.question.question),
-      ...model.question.options.flatMap((option, index) => {
-        const picked = model.questionPick.includes(option.label)
-        const digit = index < 9 ? String(index + 1) : '·'
-        const description = option.description === undefined ? '' : ` — ${option.description}`
-        return body(`${picked ? '●' : '○'} [${digit}] ${option.label}${description}`)
-      }),
-      keys(focused ? '[1-9] pick  [enter] send  [tab] type  [esc] palette' : 'tab to answer · esc palette'),
-    ]
-  if (model.pending !== null)
-    return [
-      { spans: [] },
-      title('⏸ Approval needed'),
-      ...body(model.pending.reason),
-      keys(focused ? '[a] approve  [r] reject  [esc] later' : 'tab to answer · a approve'),
-    ]
-  if (model.review !== null)
-    return [
-      { spans: [] },
-      title(`◆ Review: ${model.review.agent} · round ${model.review.round}`),
-      ...body(`${model.review.files} files · ${model.review.comments} comments`),
-      keys(focused ? '[a] accept  [c] request changes  [x] reject  [esc] later' : 'tab to decide'),
-    ]
-  return []
-}
-
 /** The `[k] label` buttons of a card line, as column ranges from the line's start. */
 const cardButtons = (text: string): ReadonlyArray<{ readonly key: string; readonly from: number; readonly width: number }> =>
   [...text.matchAll(/\[(\w+)\] [^[]*?(?=\s{2}|$)/gu)].map(match => ({
@@ -251,16 +64,15 @@ const drawTimeline = (screen: Screen, rect: Rect, model: Model, theme: Theme, hi
   })
   const inner: Rect = { x: rect.x + 1, y: rect.y + 1, width: rect.width - 2, height: rect.height - 2 }
   if (inner.width <= 0 || inner.height <= 0) return
-  const banner: Array<TimelineLine> =
+  const banner: Array<TimelineRow> =
     model.error === '' ? [] : Text.wrap(`! ${model.error}`, inner.width - 1).map(row => ({ spans: [{ text: ` ${row}`, style: theme.error }] }))
-  const lines = [...timelineLines(model, inner.width, theme), ...cardLines(model, inner.width, theme)]
-  const room = inner.height - banner.length
-  let start = Math.max(0, lines.length - room - model.timeline.scroll)
+  const transcript = Timeline.of(model, inner.width, theme)
+  const lines = transcript.rows
+  const room = Math.max(0, inner.height - banner.length)
+  const window = TranscriptViewport.visible(model.timeline.view, room, transcript.blocks)
+  const first = window[0]
+  const start = first === undefined ? 0 : Timeline.rowIndex(transcript.blocks, first)
   const selected = model.timeline.selected
-  if (model.timeline.follow && selected !== null && model.focus === 'timeline') {
-    const first = lines.findIndex(line => line.item === selected)
-    if (first !== -1 && (first < start || first >= start + room)) start = Math.max(0, Math.min(first, lines.length - room))
-  }
   banner.forEach((line, row) => drawSpans(screen, inner.x, inner.y + row, line.spans, inner.x + inner.width))
   lines.slice(start, start + room).forEach((line, row) => {
     const y = inner.y + banner.length + row
@@ -287,9 +99,15 @@ const drawTimeline = (screen: Screen, rect: Rect, model: Model, theme: Theme, hi
       Canvas.restyle(screen, { x: startX, y, width: Math.max(0, endX - startX + 1), height: 1 }, style => ({ ...style, ...theme.selected }))
     }
   }
-  const below = lines.length - room - start
+  const below = Math.max(0, lines.length - room - start)
   if (below > 0) Canvas.put(screen, rect.x + rect.width - 12, rect.y + rect.height - 1, ` ↓ ${below} `, theme.muted, rect.x + rect.width - 1)
   if (start > 0 && rect.width > 30) Canvas.put(screen, rect.x + rect.width - 12, rect.y, ` ↑ ${start} `, theme.muted, rect.x + rect.width - 1)
+  // A parked approval the reader scrolled away from says where it is and how to get there; it never decides for them.
+  if (model.pending !== null && !Timeline.drawn(window)) {
+    const chip = ' ⏸ approval · end latest '
+    const end = Canvas.put(screen, rect.x + 2, rect.y + rect.height - 1, chip, theme.warn, rect.x + rect.width - 13)
+    hits.push({ rect: { x: rect.x + 2, y: rect.y + rect.height - 1, width: end - rect.x - 2, height: 1 }, target: { _tag: 'Affordance', action: 'latest' } })
+  }
 }
 
 const drawSidebar = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits: Array<Hit>) => {
@@ -397,46 +215,82 @@ const runLabel = (model: Model): RunLabel => {
  */
 const clickable = (style: Style): Style => ({ ...style, underline: true })
 
+/** One chip of the status line: its text, its look, and what a click opens. */
+interface StatusChip {
+  readonly text: string
+  readonly style: Style
+  readonly action: AffordanceAction | null
+}
+
 const drawStatus = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits: Array<Hit>) => {
   Canvas.fill(screen, rect, theme.statusBar)
   const bar = (style: Style): Style => ({ ...style, bg: theme.statusBar.bg, ...(theme.statusBar.inverse === true ? { inverse: true } : {}) })
-  // Each chip is drawn left to right, and the cells it took become the hit that opens what it names.
   let column = rect.x
-  const chip = (text: string, style: Style, action: AffordanceAction | null): void => {
-    const end = Canvas.put(screen, column, rect.y, text, style, rect.x + rect.width)
-    if (action !== null && end > column) hits.push({ rect: { x: column, y: rect.y, width: end - column, height: 1 }, target: { _tag: 'Affordance', action } })
+  const put = (chip: StatusChip): void => {
+    const end = Canvas.put(screen, column, rect.y, chip.text, chip.style, rect.x + rect.width)
+    if (chip.action !== null && end > column)
+      hits.push({ rect: { x: column, y: rect.y, width: end - column, height: 1 }, target: { _tag: 'Affordance', action: chip.action } })
     column = end
   }
   const label = runLabel(model)
-  chip(` ${model.channel} `, clickable(theme.statusKey), 'connection')
-  chip(` ${label.text} `, clickable(bar(theme[label.style])), 'connection')
   const choice = `${model.choice.agent ?? 'default'}${model.choice.model === null ? '' : ` · ${model.choice.model}`}`
-  chip(` ${choice} `, clickable(theme.statusBar), 'picker')
-  if (model.budget !== null) chip(` budget ${model.budget.percent}% `, bar(model.budget.state === 'ok' ? theme.muted : theme.warn), null)
-  if (model.context !== null) {
-    if (model.context.mode === 'plan') chip(' plan ', clickable(bar(theme.warn)), 'mode')
-    const cache = model.context.hitPercent === null ? '' : ` · cache ${model.context.hitPercent}%`
-    chip(` ctx ${model.context.percent}%${cache} `, bar(theme.muted), null)
+  // What the user can act on, and the mode they are in: drawn before any chip that only reports a number.
+  const standing: ReadonlyArray<StatusChip> = [
+    { text: ` ${model.channel} `, style: clickable(theme.statusKey), action: 'connection' },
+    { text: ` ${label.text} `, style: clickable(bar(theme[label.style])), action: 'connection' },
+    { text: ` ${choice} `, style: clickable(theme.statusBar), action: 'picker' },
+    ...(model.context?.mode === 'plan' ? [{ text: ' plan ', style: clickable(bar(theme.warn)), action: 'mode' as const }] : []),
+    // An unread row, or one nobody has seen yet: the badge shows at 0 too, because something is waiting to be opened.
+    ...(model.inbox !== null && (model.inbox.unread > 0 || (model.inbox.unseen ?? 0) > 0)
+      ? [
+          {
+            text: ` ✉ ${model.inbox.unread}${model.inbox.needsYou > 0 ? ` !${model.inbox.needsYou}` : ''} `,
+            style: clickable(theme.badge),
+            action: 'inbox' as const,
+          },
+        ]
+      : []),
+    ...(model.pairing === null ? [] : [{ text: ` pair ${model.pairing.id.slice(0, 8)} `, style: clickable(theme.statusKey), action: 'pairing' as const }]),
+    ...(model.notice === '' ? [] : [{ text: ` ${model.notice} `, style: bar(theme.accent), action: null }]),
+  ]
+  for (const chip of standing) put(chip)
+  // The numbers come next and only while the keys of what the user is doing keep their room: a metric that hides the
+  // way out is worth less than the hint it displaced.
+  const hintText = (room: number) => {
+    const shown = KeyHelp.footer(model, Math.max(0, room))
+    return { shown, text: shown.length === 0 ? '' : KeyHelp.footerText(shown) }
   }
-  if (model.goal !== null)
-    chip(
-      ` goal ${model.goal.rounds}/${model.goal.maxRounds}${model.goal.phase === 'active' ? '' : ` ${model.goal.phase}`} `,
-      bar(model.goal.phase === 'active' || model.goal.phase === 'complete' ? theme.muted : theme.warn),
-      null,
-    )
-  // An unread row, or one nobody has seen yet: the badge shows at 0 too, because something is waiting to be opened.
-  if (model.inbox !== null && (model.inbox.unread > 0 || (model.inbox.unseen ?? 0) > 0))
-    chip(` ✉ ${model.inbox.unread}${model.inbox.needsYou > 0 ? ` !${model.inbox.needsYou}` : ''} `, clickable(theme.badge), 'inbox')
-  // The lease an agent drives this terminal through: its id is what `tui.call` names, and a press revokes it.
-  if (model.pairing !== null) chip(` pair ${model.pairing.id.slice(0, 8)} `, clickable(theme.statusKey), 'pairing')
-  if (model.notice !== '') chip(` ${model.notice} `, bar(theme.accent), null)
-  // The keys of what the user is doing now, right-aligned in what the facts left; the whole groups only, never a cut key.
-  const room = rect.x + rect.width - column - 2
-  const shown = KeyHelp.footer(model, room)
-  if (shown.length === 0) return
-  const text = KeyHelp.footerText(shown)
-  const startX = rect.x + rect.width - Text.width(text) - 1
-  Canvas.put(screen, startX, rect.y, text, theme.statusBar)
+  const metrics: ReadonlyArray<StatusChip> = [
+    ...(model.budget === null
+      ? []
+      : [{ text: ` budget ${model.budget.percent}% `, style: bar(model.budget.state === 'ok' ? theme.muted : theme.warn), action: null }]),
+    ...(model.context === null
+      ? []
+      : [
+          {
+            text: ` ctx ${model.context.percent}%${model.context.hitPercent === null ? '' : ` · cache ${model.context.hitPercent}%`} `,
+            style: bar(theme.muted),
+            action: null,
+          },
+        ]),
+    ...(model.goal === null
+      ? []
+      : [
+          {
+            text: ` goal ${model.goal.rounds}/${model.goal.maxRounds}${model.goal.phase === 'active' ? '' : ` ${model.goal.phase}`} `,
+            style: bar(model.goal.phase === 'active' || model.goal.phase === 'complete' ? theme.muted : theme.warn),
+            action: null,
+          },
+        ]),
+  ]
+  for (const chip of metrics) {
+    if (column + Text.width(chip.text) > rect.x + rect.width - 1 - Text.width(hintText(rect.x + rect.width - column - 2).text) - 1) break
+    put(chip)
+  }
+  const { shown, text: keys } = hintText(rect.x + rect.width - column - 2)
+  if (shown.length === 0 || keys === '') return
+  const startX = rect.x + rect.width - Text.width(keys) - 1
+  Canvas.put(screen, startX, rect.y, keys, theme.statusBar)
   // A group that spells one key is a target too: a click presses it, so the footer lists what a click does.
   for (const span of KeyHelp.spans(shown)) {
     if (KeyHelp.press(span.keys) === null) continue
@@ -464,6 +318,7 @@ const drawList = <Entry extends ListRow>(
   theme: Theme,
   hits: Array<Hit>,
   list: 'overlay' | 'slash' | 'mention' = 'overlay',
+  empty = 'nothing matches',
 ) => {
   const visible = rect.height
   const start = Math.max(0, index - visible + 1)
@@ -481,7 +336,7 @@ const drawList = <Entry extends ListRow>(
       active ? theme.selected : { ...theme.overlay, ...theme.faint, bg: theme.overlay.bg },
     )
   })
-  if (rows.length === 0) Canvas.put(screen, rect.x, rect.y, '  nothing matches', { ...theme.overlay, ...theme.faint, bg: theme.overlay.bg })
+  if (rows.length === 0) Canvas.put(screen, rect.x, rect.y, `  ${empty}`, { ...theme.overlay, ...theme.faint, bg: theme.overlay.bg })
 }
 
 const drawQueryLine = (screen: Screen, rect: Rect, prompt: string, field: Field, theme: Theme): Cursor => {
@@ -602,7 +457,7 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit
       Canvas.box(screen, rect, theme.focusBorder, `${spec?.title ?? overlay.id}${section === '' ? '' : ` · ${section}`} · ${overlay.rows.length}`)
       const inner = { x: rect.x + 2, y: rect.y + 1, width: rect.width - 4, height: rect.height - 3 }
       const rows: ReadonlyArray<Row<number>> = overlay.rows.map((row, index) => ({ key: row.key, label: row.label, detail: row.detail, action: index }))
-      drawList(screen, inner, rows, overlay.index, theme, hits)
+      drawList(screen, inner, rows, overlay.index, theme, hits, 'overlay', overlay.loading ? 'loading…' : 'nothing yet')
       const footer = rect.y + rect.height - 2
       const actions = (spec?.actions ?? []).map(action => `[${action.key}] ${action.label}${action.confirm ? ' twice' : ''}`).join('  ')
       Canvas.put(
@@ -612,7 +467,7 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit
         Text.fit(
           overlay.confirming === null
             ? `${actions === '' ? '' : `${actions}  `}[esc] close`
-            : `press ${overlay.confirming} again to run it · any other key cancels`,
+            : `press ${overlay.confirming.action} again to run it · any other key cancels`,
           inner.width,
         ),
         overlay.confirming === null ? { ...theme.overlay, ...theme.muted, bg: theme.overlay.bg } : { ...theme.overlay, ...theme.warn, bg: theme.overlay.bg },
@@ -703,9 +558,11 @@ const drawMentions = (screen: Screen, composer: Rect, model: Model, theme: Theme
 }
 
 /** The whole frame for a model: pure, so a test renders any state at any size without a terminal. */
-export const view = (model: Model, theme: Theme): Frame => {
-  const screen = Canvas.create(model.width, model.height)
-  const layout = Layout.of(model)
+export const view = (drawn: Model, theme: Theme): Frame => {
+  const screen = Canvas.create(drawn.width, drawn.height)
+  const layout = Layout.of(drawn)
+  // The frame draws and dispatches on the focus the size can actually give a key (`pane-policy.ts`).
+  const model: Model = layout.focus === drawn.focus ? drawn : { ...drawn, focus: layout.focus }
   if (layout.tooSmall) {
     const message = Text.truncate(`need ${Layout.minimum.width}×${Layout.minimum.height}, have ${model.width}×${model.height}`, model.width)
     Canvas.put(screen, Math.max(0, Math.floor((model.width - Text.width(message)) / 2)), Math.floor(model.height / 2), message, theme.warn)

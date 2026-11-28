@@ -13,8 +13,15 @@ const Durable = Schema.Struct({
   /** The open thread; null is a new-thread draft. */
   selected: Schema.NullOr(Schema.String),
   focus: Schema.Literals(['sidebar', 'timeline', 'composer', 'card']),
-  /** How far the timeline was scrolled, and which steps were expanded. */
-  timeline: Schema.Struct({ scroll: Schema.Number, expanded: Schema.Array(Schema.String) }),
+  /** Which panes the user widened, where they were reading and which tools they unfolded. */
+  panes: Schema.Struct({ intent: Schema.Literals(['auto', 'split', 'threads', 'transcript']) }),
+  timeline: Schema.Struct({
+    view: Schema.Struct({
+      mode: Schema.Literals(['tail', 'anchored']),
+      top: Schema.NullOr(Schema.Struct({ itemKey: Schema.String, sourceOffset: Schema.Number })),
+    }),
+    expanded: Schema.Array(Schema.String),
+  }),
 })
 
 type DurableSlice = typeof Durable.Type
@@ -26,7 +33,8 @@ const durableSlice = (model: Model): DurableSlice =>
     pastes: model.pastes.map(block => ({ marker: block.marker, text: block.text, expanded: block.expanded })),
     selected: model.selected,
     focus: model.focus,
-    timeline: { scroll: model.timeline.scroll, expanded: model.timeline.expanded },
+    panes: { intent: model.panes.intent },
+    timeline: { view: { mode: model.timeline.view.mode, top: model.timeline.view.top }, expanded: model.timeline.expanded },
   })
 
 /** The initial model a swapped module set starts from, with the durable slice of `model` carried into it. */
@@ -39,6 +47,11 @@ export const carriedModel = (model: Model): Model => {
     pastes: slice.pastes,
     selected: slice.selected,
     focus: slice.focus,
-    timeline: { ...initial.timeline, scroll: slice.timeline.scroll, expanded: slice.timeline.expanded },
+    panes: slice.panes,
+    timeline: {
+      ...initial.timeline,
+      view: { mode: slice.timeline.view.mode, top: slice.timeline.view.top, bottom: null, selected: null },
+      expanded: slice.timeline.expanded,
+    },
   }
 }

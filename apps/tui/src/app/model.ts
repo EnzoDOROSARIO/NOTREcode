@@ -11,9 +11,11 @@ import type { Message, MessagesEvent, Thread, ThreadSearchHit, ThreadsEvent } fr
 import type { Schema } from 'effect'
 import type { InputEvent } from '../input/keys.ts'
 import type { HelpPage } from './key-help.ts'
+import type { PaneIntent } from './pane-policy.ts'
 import type { ScreenRow } from './screens/spec.ts'
 import type { PasteBlock } from './pastes.ts'
 import { emptyLive, type LiveStep, type SteerStatus } from './timeline.ts'
+import { type ViewportState, TranscriptViewport } from './transcript-viewport.ts'
 
 export type Focus = 'sidebar' | 'timeline' | 'composer' | 'card'
 
@@ -78,15 +80,16 @@ export type Overlay =
       readonly _tag: 'Screen'
       readonly id: string
       readonly index: number
+      readonly rowKey: string | null
       readonly section: number
       readonly rows: ReadonlyArray<ScreenRow>
-      /** The action key asked once and waiting for its second press, or null. */
-      readonly confirming: string | null
+      readonly confirming: { readonly action: string; readonly row: string } | null
       readonly error: string
+      readonly loading: boolean
     }
 
 /** What a status-line chip or a panel header opens: the inbox, the agent and model picker, the mode form, the connection details, the thread list. */
-export type AffordanceAction = 'inbox' | 'picker' | 'mode' | 'connection' | 'threads' | 'pairing'
+export type AffordanceAction = 'inbox' | 'picker' | 'mode' | 'connection' | 'threads' | 'pairing' | 'latest'
 
 /** What a mouse event lands on; the view records one per drawn region, row and button (`Frame.hits`). */
 export type Target =
@@ -150,7 +153,8 @@ export interface Model {
   readonly me: string
   readonly threads: ReadonlyArray<Thread>
   readonly sidebar: { readonly index: number; readonly searching: boolean; readonly query: Field; readonly hits: ReadonlyArray<ThreadSearchHit> }
-  readonly showSidebar: boolean | null
+  /** Which panes the size allows and which one the user widened (`pane-policy.ts`); `auto` follows the width. */
+  readonly panes: { readonly intent: PaneIntent }
   /** The open thread; null is a new-thread draft. */
   readonly selected: string | null
   readonly messages: ReadonlyArray<Message>
@@ -181,7 +185,7 @@ export interface Model {
     readonly files: ReadonlyArray<string>
     readonly error: string
   }
-  readonly timeline: { readonly scroll: number; readonly selected: number | null; readonly follow: boolean; readonly expanded: ReadonlyArray<string> }
+  readonly timeline: { readonly view: ViewportState; readonly selected: number | null; readonly expanded: ReadonlyArray<string> }
   /** The transcript text selection (a mouse drag), or null. */
   readonly selection: Selection | null
   /** Long bracketed pastes, kept as a marker in the composer until expanded or sent. */
@@ -215,7 +219,7 @@ const initialModel = (options: { readonly width: number; readonly height: number
   me: '',
   threads: [],
   sidebar: { index: 0, searching: false, query: emptyField, hits: [] },
-  showSidebar: null,
+  panes: { intent: 'auto' },
   selected: null,
   messages: [],
   live: emptyLive,
@@ -231,7 +235,7 @@ const initialModel = (options: { readonly width: number; readonly height: number
   composer: emptyField,
   slash: { index: 0, dismissed: false },
   mentions: { index: 0, dismissed: false, query: null, files: [], error: '' },
-  timeline: { scroll: 0, selected: null, follow: false, expanded: [] },
+  timeline: { view: TranscriptViewport.make(), selected: null, expanded: [] },
   selection: null,
   pastes: [],
   agents: [],

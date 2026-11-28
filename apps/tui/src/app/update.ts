@@ -31,7 +31,10 @@ import type { Copy } from './selection.ts'
 import { Slash, type SlashRow } from './slash.ts'
 import { ScreenRegistry } from './screens/index.ts'
 import { ScreenSpecs, type ScreenSpec } from './screens/spec.ts'
-import { emptyLive, timelineItems } from './timeline.ts'
+import { type PaneIntent, PanePolicy } from './pane-policy.ts'
+import { TranscriptViewport } from './transcript-viewport.ts'
+import { darkTheme } from './theme.ts'
+import { emptyLive, Timeline } from './timeline.ts'
 
 export interface Next {
   readonly model: Model
@@ -43,15 +46,18 @@ export interface Next {
 const stay = (model: Model): Next => ({ model, commands: [] })
 const run = (model: Model, ...commands: ReadonlyArray<Command>): Next => ({ model, commands })
 
-const itemsOf = (model: Model) =>
-  timelineItems({
-    messages: model.messages,
-    live: model.live,
-    toolStatus: model.toolStatus,
-    me: model.me,
-    busy: model.run !== null,
-    steers: model.steers,
-  })
+/** The transcript at the drawn width, and the rows the window has room for: the geometry keys and the mouse move in. */
+const transcriptOfModel = (model: Model) => {
+  const frame = Layout.of(model)
+  const transcript = Timeline.of(model, Math.max(1, frame.timeline.width - 2), darkTheme)
+  return { transcript, room: Math.max(1, frame.timeline.height - 2 - transcript.banner) }
+}
+
+/** The same model with another pane intent, focused on a pane the size can actually draw. */
+const withIntent = (model: Model, intent: PaneIntent): Model => {
+  const sized = { ...model, panes: { intent } }
+  return { ...sized, focus: Layout.of(sized).focus }
+}
 
 const applyThreads = (threads: ReadonlyArray<Thread>, event: ThreadsEvent): ReadonlyArray<Thread> => {
   switch (event._tag) {
@@ -125,7 +131,7 @@ const openThread = (model: Model, id: string | null, focus: Focus = 'composer'):
     lastRun: null,
     pending: null,
     review: null,
-    timeline: { scroll: 0, selected: null, follow: false, expanded: [] },
+    timeline: { view: TranscriptViewport.make(), selected: null, expanded: [] },
     selection: null,
     pastes: [],
     overlay: { _tag: 'None' },
@@ -163,7 +169,7 @@ const submit = (model: Model, mode: SteerMode): Next => {
   if (command !== 'not-a-command') return runSlash({ ...model, composer: emptyField }, command.row, command.argument)
   const text = typed.startsWith('//') ? typed.slice(1) : typed
   if (model.question !== null) return answerQuestion(model, model.questionPick, text)
-  const cleared: Model = { ...model, composer: emptyField, pastes: [], timeline: { ...model.timeline, scroll: 0, follow: false } }
+  const cleared: Model = { ...model, composer: emptyField, pastes: [], timeline: { ...model.timeline, view: TranscriptViewport.latest(model.timeline.view) } }
   if (model.selected === null) return run({ ...cleared, notice: 'creating thread' }, { _tag: 'CreateThread', title: titleOf(text), text })
   if (model.run !== null && model.run.state !== 'waitingApproval')
     return run(
@@ -176,12 +182,14 @@ const submit = (model: Model, mode: SteerMode): Next => {
   )
 }
 
+/** The panes Tab moves through: only the ones the size draws, so focus never lands on a hidden panel. */
 const focusOrder = (model: Model): ReadonlyArray<Focus> => {
+  const frame = Layout.of(model)
   const order: Array<Focus> = []
-  if (Layout.of(model).sidebar !== null) order.push('sidebar')
-  order.push('timeline')
+  if (frame.sidebar !== null) order.push('sidebar')
+  if (frame.timeline.height > 0) order.push('timeline')
   if (model.pending !== null || model.review !== null || model.question !== null) order.push('card')
-  order.push('composer')
+  if (frame.composer.height > 0) order.push('composer')
   return order
 }
 
@@ -236,8 +244,22 @@ const screenLoad = (spec: ScreenSpec, model: Model): Command => {
 
 /** Opens a screen and loads the one operation it names, with the open thread when it takes one. */
 const openScreen = (model: Model, id: string, at?: { readonly index: number; readonly section: number }): Next => {
-  const overlay: Overlay = { _tag: 'Screen', id, index: at?.index ?? 0, section: at?.section ?? 0, rows: [], confirming: null, error: '' }
   const spec = ScreenRegistry.of(id)
+  const refused =
+    spec !== undefined && spec.when !== undefined && !spec.when({ channel: model.channel, selected: model.selected, tools: model.tools })
+      ? `${spec.load.operation} is not exposed on this connection: run it from the CLI, or open the palette`
+      : ''
+  const overlay: Overlay = {
+    _tag: 'Screen',
+    id,
+    index: at?.index ?? 0,
+    rowKey: null,
+    section: at?.section ?? 0,
+    rows: [],
+    confirming: null,
+    error: refused,
+    loading: refused === '',
+  }
   // A plugin's screen opens on its declaration and loads its module first; the overlay is up, empty, meanwhile.
   if (spec === undefined)
     return ScreenRegistry.loader(id) === undefined
@@ -246,10 +268,10 @@ const openScreen = (model: Model, id: string, at?: { readonly index: number; rea
   return run({ ...model, notice: '', overlay }, screenLoad(spec, model))
 }
 
+/** Searching names the threads list, so the width shows it: the split when it fits, the list alone otherwise. */
 const startSearch = (model: Model): Model => ({
-  ...model,
+  ...withIntent(model, PanePolicy.revealSidebar(Layout.of(model).mode)),
   focus: 'sidebar',
-  showSidebar: Layout.of(model).sidebar === null ? true : model.showSidebar,
   sidebar: { ...model.sidebar, searching: true, index: 0 },
   overlay: { _tag: 'None' },
 })
@@ -262,7 +284,7 @@ const runPalette = (model: Model, action: PaletteAction): Next => {
     case 'Picker':
       return openPicker(closed)
     case 'ToggleSidebar':
-      return stay({ ...closed, showSidebar: Layout.of(closed).sidebar === null })
+      return stay(withIntent(closed, PanePolicy.toggle({ mode: Layout.of(closed).mode, focus: Layout.of(closed).focus })))
     case 'Search':
       return stay(startSearch(closed))
     case 'Inbox':
@@ -314,7 +336,7 @@ const runSlash = (model: Model, row: SlashRow, argument: string): Next => {
     case 'new':
       return openThread(model, null)
     case 'threads':
-      return stay({ ...model, focus: 'sidebar', showSidebar: Layout.of(model).sidebar === null ? true : model.showSidebar })
+      return stay({ ...withIntent(model, PanePolicy.revealSidebar(Layout.of(model).mode)), focus: 'sidebar' })
     case 'search': {
       const searching = startSearch(model)
       if (argument === '') return stay(searching)
@@ -584,10 +606,14 @@ const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>
     case 'Screen': {
       const rows = overlay.rows
       const delta = key.id === 'up' || key.id === 'k' ? -1 : key.id === 'down' || key.id === 'j' ? 1 : 0
-      if (delta !== 0) return stay({ ...model, overlay: { ...overlay, index: moveIndex(overlay.index, delta, rows.length), confirming: null } })
+      const moved = (index: number, section = overlay.section) => ({
+        ...model,
+        overlay: { ...overlay, index, section, rowKey: rows[index]?.key ?? null, confirming: null },
+      })
+      if (delta !== 0) return stay(moved(moveIndex(overlay.index, delta, rows.length)))
       if (key.id === 'tab' || key.id === 'shift+tab') {
-        const moved = ScreenSpecs.moveSection(rows, overlay.index, key.id === 'tab' ? 1 : -1)
-        return stay({ ...model, overlay: { ...overlay, index: moved.index, section: moved.section, confirming: null } })
+        const next = ScreenSpecs.moveSection(rows, overlay.index, key.id === 'tab' ? 1 : -1)
+        return stay(moved(next.index, next.section))
       }
       const spec = ScreenRegistry.of(overlay.id)
       const row = rows[overlay.index]
@@ -597,8 +623,11 @@ const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>
         if (thread !== null) return openThread(model, thread)
       }
       const action = key.id === 'char' && key.text.length === 1 ? spec?.actions.find(entry => entry.key === key.text) : undefined
-      if (spec === undefined || row === undefined || action === undefined) return stay(model)
-      if (action.confirm && overlay.confirming !== action.key) return stay({ ...model, overlay: { ...overlay, confirming: action.key } })
+      // Any other key cancels an armed action, as the footer says; an action key re-arms on the row under it.
+      if (spec === undefined || row === undefined || action === undefined)
+        return overlay.confirming === null ? stay(model) : stay({ ...model, overlay: { ...overlay, confirming: null } })
+      if (action.confirm && (overlay.confirming?.action !== action.key || overlay.confirming.row !== row.key))
+        return stay({ ...model, overlay: { ...overlay, confirming: { action: action.key, row: row.key } } })
       if (action.after === 'form') {
         const tool = model.tools?.find(entry => entry.operation === action.operation)
         if (tool === undefined)
@@ -632,10 +661,11 @@ const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>
   }
 }
 
-const scrollBy = (model: Model, delta: number): Model => ({
-  ...model,
-  timeline: { ...model.timeline, follow: false, scroll: Math.max(0, model.timeline.scroll + delta) },
-})
+/** Scrolls the transcript `back` rows from where the reader is (a negative value goes towards the newest); the anchor is what moves, never the tail. */
+const scrollBy = (model: Model, back: number): Model => {
+  const { transcript, room } = transcriptOfModel(model)
+  return { ...model, timeline: { ...model.timeline, view: TranscriptViewport.scroll(model.timeline.view, room, -back, transcript.blocks) } }
+}
 
 const updateSidebar = (model: Model, key: KeyPress): Next => {
   const threads = Lists.sidebarThreads(model)
@@ -661,16 +691,23 @@ const updateSidebar = (model: Model, key: KeyPress): Next => {
 }
 
 const updateTimeline = (model: Model, key: KeyPress): Next => {
-  const items = itemsOf(model)
+  const items = Timeline.items(model)
   const timeline = model.timeline
   const last = items.length - 1
   const current = timeline.selected ?? last + 1
-  const select = (index: number) => stay({ ...model, timeline: { ...timeline, selected: Math.min(Math.max(0, index), Math.max(0, last)), follow: true } })
+  // Selecting a row brings it on screen when it is below; a row already drawn leaves the reading position alone.
+  const select = (index: number) => {
+    const selected = Math.min(Math.max(0, index), Math.max(0, last))
+    const item = items[selected]
+    const { transcript, room } = transcriptOfModel({ ...model, focus: 'timeline', timeline: { ...timeline, selected } })
+    const view = item === undefined ? timeline.view : TranscriptViewport.show(timeline.view, room, transcript.blocks, item.key)
+    return stay({ ...model, timeline: { ...timeline, selected, view } })
+  }
   if (key.id === 'up' || (key.id === 'char' && key.text === 'k')) return select(current - 1)
   if (key.id === 'down' || (key.id === 'char' && key.text === 'j')) return select(current + 1)
   if (key.id === 'home' || (key.id === 'char' && key.text === 'g')) return select(0)
   if (key.id === 'end' || (key.id === 'char' && key.text === 'G'))
-    return stay({ ...model, timeline: { ...timeline, selected: null, scroll: 0, follow: false } })
+    return stay({ ...model, timeline: { ...timeline, selected: null, view: TranscriptViewport.latest(timeline.view) } })
   if (key.id === 'return' || (key.id === 'char' && key.text === ' ')) {
     const item = timeline.selected === null ? undefined : items[timeline.selected]
     if (item === undefined || item._tag !== 'Tool') return stay(model)
@@ -800,8 +837,11 @@ const globalKey = (model: Model, key: KeyPress): Next | undefined => {
       return openPicker(model)
     case 'ctrl+n':
       return openThread(model, null)
-    case 'ctrl+b':
-      return stay({ ...model, showSidebar: Layout.of(model).sidebar === null, focus: model.focus === 'sidebar' ? 'composer' : model.focus })
+    case 'ctrl+b': {
+      // One key widens what the user is in and puts it back: the thread full width, or the threads list full width.
+      const frame = Layout.of(model)
+      return stay(withIntent(model, PanePolicy.toggle({ mode: frame.mode, focus: frame.focus })))
+    }
     case 'ctrl+f':
       return stay(startSearch(model))
     case 'ctrl+t':
@@ -833,7 +873,7 @@ const updateKey = (model: Model, key: KeyPress): Next => {
   if (mention !== undefined) return mention
   const global = globalKey(cleared, key)
   if (global !== undefined) return global
-  switch (cleared.focus) {
+  switch (Layout.of(cleared).focus) {
     case 'sidebar':
       return updateSidebar(cleared, key)
     case 'timeline':
@@ -927,7 +967,13 @@ const runAffordance = (model: Model, action: AffordanceAction): Next => {
     case 'connection':
       return operationAffordance(model, 'runtime.info', false)
     case 'threads':
-      return stay({ ...model, focus: 'sidebar', showSidebar: Layout.of(model).sidebar === null ? true : model.showSidebar })
+      return stay({ ...withIntent(model, PanePolicy.revealSidebar(Layout.of(model).mode)), focus: 'sidebar' })
+    case 'latest':
+      return stay({
+        ...withIntent(model, model.panes.intent),
+        timeline: { ...model.timeline, view: TranscriptViewport.latest(model.timeline.view) },
+        focus: model.pending === null && model.question === null && model.review === null ? model.focus : 'card',
+      })
     case 'pairing':
       return revokePairing(model)
   }
@@ -1013,7 +1059,7 @@ const updatePointer = (model: Model, action: Extract<Msg, { _tag: 'Pointer' }>['
       const focused: Model = { ...pressed, focus: 'timeline' }
       // A press on the selected tool row folds or unfolds it, as enter does.
       if (model.focus === 'timeline' && model.timeline.selected === target.index) return updateTimeline(focused, press('return'))
-      return stay({ ...focused, timeline: { ...model.timeline, selected: target.index, follow: true } })
+      return stay({ ...focused, timeline: { ...model.timeline, selected: target.index } })
     }
     case 'CardKey':
       return updateCard({ ...pressed, focus: 'card' }, target.key === 'esc' ? press('escape') : letter(target.key))
@@ -1051,8 +1097,13 @@ const update = (model: Model, msg: Msg): Next => {
       return updateInput(model, msg.event)
     case 'Pointer':
       return updatePointer(model.notice === '' ? model : { ...model, notice: '' }, msg.action, msg.target, msg.x, msg.y)
-    case 'Resized':
-      return stay({ ...model, width: msg.width, height: msg.height })
+    case 'Resized': {
+      const sized: Model = { ...model, width: msg.width, height: msg.height }
+      const frame = Layout.of(sized)
+      const next: Model = { ...sized, focus: frame.focus }
+      const transcript = Timeline.of(next, Math.max(1, frame.timeline.width - 2), darkTheme)
+      return stay({ ...next, timeline: { ...next.timeline, view: TranscriptViewport.rewrap(next.timeline.view, transcript.blocks) } })
+    }
     case 'InputEnded':
       return stay({ ...model, quit: true })
     case 'Connected': {
@@ -1091,7 +1142,13 @@ const update = (model: Model, msg: Msg): Next => {
        * scroll, the open palette and the selected thread stay as they are; the reads that were done run again.
        */
       // A new generation ends every lease: the pairing is reopened when this terminal had one.
-      const next: Model = { ...model, unavailable: [], tools: null, pairing: null }
+      const next: Model = {
+        ...model,
+        unavailable: [],
+        tools: null,
+        pairing: null,
+        overlay: model.overlay._tag === 'Screen' ? { ...model.overlay, confirming: null } : model.overlay,
+      }
       const commands: Array<Command> = []
       if (model.pairing !== null) commands.push({ _tag: 'PairOpen' })
       if (model.tools !== null || model.overlay._tag === 'Palette') commands.push({ _tag: 'LoadTools' })
@@ -1263,16 +1320,20 @@ const update = (model: Model, msg: Msg): Next => {
       if (spec === undefined) return stay({ ...model, overlay: { ...overlay, error: `unknown screen ${msg.id}` } })
       try {
         const rows = spec.rows(msg.output, msg.extra)
-        // A reload (after an action) keeps the row and section the user was on, clamped to what came back.
+        // A reload (after an action) keeps the row the user was on by its key, clamped to what came back; an armed
+        // action survives only while the row it named is still there.
         const section = Math.min(overlay.section, Math.max(0, ScreenSpecs.sections(rows).length - 1))
-        return stay({ ...model, overlay: { ...overlay, rows, section, index: Math.min(overlay.index, Math.max(0, rows.length - 1)), error: '' } })
+        const found = overlay.rowKey === null ? -1 : rows.findIndex(entry => entry.key === overlay.rowKey)
+        const index = found !== -1 ? found : Math.min(overlay.index, Math.max(0, rows.length - 1))
+        const confirming = overlay.confirming !== null && rows.some(entry => entry.key === overlay.confirming?.row) ? overlay.confirming : null
+        return stay({ ...model, overlay: { ...overlay, rows, section, index, rowKey: rows[index]?.key ?? null, confirming, error: '', loading: false } })
       } catch (error) {
-        return stay({ ...model, overlay: { ...overlay, rows: [], error: error instanceof Error ? error.message : String(error) } })
+        return stay({ ...model, overlay: { ...overlay, rows: [], error: error instanceof Error ? error.message : String(error), loading: false } })
       }
     }
     case 'ScreenFailed': {
       const overlay = model.overlay
-      return overlay._tag === 'Screen' && overlay.id === msg.id ? stay({ ...model, overlay: { ...overlay, error: msg.message } }) : stay(model)
+      return overlay._tag === 'Screen' && overlay.id === msg.id ? stay({ ...model, overlay: { ...overlay, error: msg.message, loading: false } }) : stay(model)
     }
     case 'ScreenActionDone': {
       const overlay = model.overlay
@@ -1334,6 +1395,6 @@ const update = (model: Model, msg: Msg): Next => {
 /** The pure transition and what the view shares with it. */
 export class Update {
   static readonly apply = update
-  static readonly items = itemsOf
+  static readonly items = Timeline.items
   static readonly sidebarStart = sidebarScrollStart
 }

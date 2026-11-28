@@ -21,4 +21,4 @@
 │                      │┌─ steer · enter next step · meta+enter now ───────────┐
 │                      ││                                                      │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- local  ▶ step 2  default  ctx 0.2%  pair <lease>        esc close · enter run
+ local  ▶ step 2  default  pair <lease>  ctx 0.2%        esc close · enter run

@@ -92,7 +92,7 @@ describe('screen overlays', () => {
     const asked = Update.apply(opened, char('d'))
     expect(asked.commands).toEqual([])
     if (asked.model.overlay._tag !== 'Screen') return expect.fail('the screen overlay stays open')
-    expect(asked.model.overlay.confirming).toBe('d')
+    expect(asked.model.overlay._tag === 'Screen' ? asked.model.overlay.confirming?.action : null).toBe('d')
 
     const ran = Update.apply(asked.model, char('d'))
     expect(ran.commands).toEqual([

@@ -334,7 +334,7 @@
 │                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
 │                      ││                                                      │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- remote  ✓ done  default  ctx 0.1% · cache 0%  pair 11111111         enter send
+ remote  ✓ done  default  pair 11111111             enter send · ctrl+j newline
 
 --- frame 13 120x40
 ┌─ threads 1 ──────────────────┐┌─ Say hello ──────────────────────────────────────────────────────────────────────────┐
@@ -376,7 +376,7 @@
 │                              │┌─ message · enter sends · ctrl+j newline ─────────────────────────────────────────────┐
 │                              ││                                                                                      │
 └──────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────────┘
- remote  ✓ done  default  ctx 0.1% · cache 0%  ✉ 1  pair 11111111            enter send · ctrl+t inbox · ctrl+j newline
+ remote  ✓ done  default  ✉ 1  pair 11111111            enter send · ctrl+t inbox · ctrl+j newline · tab focus · ? keys
 
 --- frame 14 120x40
 ┌─ threads 1 ──────────────────┐┌─ Say hello ──────────────────────────────────────────────────────────────────────────┐
@@ -418,7 +418,7 @@
 │                              │┌─ message · enter sends · ctrl+j newline ─────────────────────────────────────────────┐
 │                              ││                                                                                      │
 └──────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────────┘
- remote  ✓ done  default  ctx 0.1% · cache 0%  ✉ 1  pair 11111111      ↑↓ thread · ctrl+t inbox · enter open · / search
+ remote  ✓ done  default  ✉ 1  pair 11111111            ↑↓ thread · ctrl+t inbox · enter open · / search · esc composer
 
 --- frame 15 120x40
 ┌─ threads 1 ──────────────────┐┌─ new thread ─────────────────────────────────────────────────────────────────────────┐

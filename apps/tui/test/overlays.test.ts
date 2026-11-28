@@ -64,10 +64,9 @@ describe('overlays, inbox and mouse', () => {
           const chosen = yield* frames.until(seen => seen.model.choice.model === 'scripted/default')
           assert.include(chosen.text, 'default · scripted/default')
 
-          // Mouse: the wheel scrolls the timeline, a click focuses what it lands on, a sidebar click opens a thread.
+          // Mouse: a click focuses what it lands on, a sidebar click opens a thread. This thread fits the window, so
+          // the wheel has nothing to scroll here; the anchored reading position is `tui-navigation.test.ts`.
           const layout = Layout.of(chosen.model)
-          yield* term.raw(sgrMouse(64, layout.timeline.x + 5, layout.timeline.y + 3))
-          yield* frames.until(seen => seen.model.timeline.scroll === 3)
           yield* term.raw(sgrMouse(0, layout.timeline.x + 5, layout.timeline.y + 3))
           yield* frames.until(seen => seen.model.focus === 'timeline')
           yield* term.press('ctrl+n')

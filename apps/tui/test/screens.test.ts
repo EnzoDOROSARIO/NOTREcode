@@ -3,6 +3,7 @@ import type { InboxItem } from '@maocode/inbox/contracts'
 import type { ToolDescriptor } from '@maocode/mcp/contracts'
 import type { Message, MessagePart, Thread } from '@maocode/threads/contracts'
 import { type Model, TuiModel } from '../src/app/model.ts'
+import { TranscriptViewport } from '../src/app/transcript-viewport.ts'
 import { darkTheme, monoTheme } from '../src/app/theme.ts'
 import { view } from '../src/app/view.ts'
 import { Paint } from '../src/render/paint.ts'
@@ -101,7 +102,7 @@ const inThread = (width: number, height: number, change: Partial<Model> = {}): M
     toolStatus: { c3: 'approval' },
     pending: { runId: 'r1', key: 'k', reason: 'fs.edit changes the workspace and the approval mode is ask.' },
     focus: 'card',
-    timeline: { scroll: 0, selected: null, follow: false, expanded: ['c2'] },
+    timeline: { view: TranscriptViewport.make(), selected: null, expanded: ['c2'] },
     inbox: { unread: 3, needsYou: 1, byKind: [] },
     budget: {
       id: 'daily',

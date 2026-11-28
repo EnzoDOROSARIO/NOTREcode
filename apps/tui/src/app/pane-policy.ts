@@ -6,7 +6,7 @@ import type { Focus } from './model.ts'
  * the dispatch, so a key never lands on a pane the frame did not draw. A terminal too narrow for the pair gets one
  * full-width pane instead of a squeezed one, and Zoom widens what the user is in and remembers the split.
  */
-export type PaneMode = 'split' | 'threads' | 'transcript'
+type PaneMode = 'split' | 'threads' | 'transcript'
 
 /**
  * What the user asked for: `auto` follows the width, `split` a pair, `threads` the list alone, `transcript` the thread
@@ -14,12 +14,12 @@ export type PaneMode = 'split' | 'threads' | 'transcript'
  */
 export type PaneIntent = 'auto' | 'split' | 'threads' | 'transcript'
 
-export interface PaneSize {
+interface PaneSize {
   readonly width: number
   readonly height: number
 }
 
-export interface PaneRequest {
+interface PaneRequest {
   readonly size: PaneSize
   readonly intent: PaneIntent
   readonly focus: Focus

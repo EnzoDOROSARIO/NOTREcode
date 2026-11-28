@@ -85,7 +85,7 @@ describe('the accounts screen', () => {
         yield* term.press('escape')
         yield* frameMatching(frames, inScreen, 'the screen after esc')
         yield* term.type('a')
-        const armed = yield* frameMatching(frames, seen => screenOf(seen)?.confirming === 'a', 'the armed adopt')
+        const armed = yield* frameMatching(frames, seen => screenOf(seen)?.confirming?.action === 'a', 'the armed adopt')
         assert.include(armed.text, 'press a again to run it')
         yield* term.type('a')
         const adopted = yield* frameMatching(frames, seen => shows(seen, 'adopted ·'), 'the adopt result')

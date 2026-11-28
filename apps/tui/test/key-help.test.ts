@@ -72,6 +72,7 @@ const screen = (change: Partial<Extract<Overlay, { _tag: 'Screen' }>> = {}): Mod
       _tag: 'Screen',
       id: 'processes',
       index: 0,
+      rowKey: 'p1',
       section: 0,
       rows: [
         { key: 'p1', label: 'watch', detail: 'running · pid 42', data: {} },
@@ -79,6 +80,7 @@ const screen = (change: Partial<Extract<Overlay, { _tag: 'Screen' }>> = {}): Mod
       ],
       confirming: null,
       error: '',
+      loading: false,
       ...change,
     },
   })
@@ -263,7 +265,7 @@ describe('a hint only names a key its context takes', () => {
       }),
     ],
     ['overlay', screen()],
-    ['overlay', screen({ confirming: 'x' })],
+    ['overlay', screen({ confirming: { action: 'x', row: 'a' } })],
     ['overlay', screen({ rows: [] })],
   ]
 
@@ -291,7 +293,7 @@ describe('a hint only names a key its context takes', () => {
     assert.isDefined(confirmed)
     assert.isDefined(plainAction)
     const armed = confirmed === undefined ? model : type(model, confirmed.key)
-    assert.strictEqual(armed.overlay._tag === 'Screen' ? armed.overlay.confirming : undefined, confirmed?.key, 'the key arms what the hint names')
+    assert.strictEqual(armed.overlay._tag === 'Screen' ? armed.overlay.confirming?.action : undefined, confirmed?.key, 'the key arms what the hint names')
     const ran = plainAction === undefined ? undefined : type(model, plainAction.key)
     assert.isDefined(ran && ran.overlay._tag === 'Screen' ? ran.overlay.confirming : null, 'a first press of a two-press action only arms it')
   })
@@ -306,7 +308,7 @@ describe('a hint only names a key its context takes', () => {
   })
 
   it('a screen that is arming says the key runs it and any other key cancels', () => {
-    const armed = screen({ confirming: 'x' })
+    const armed = screen({ confirming: { action: 'x', row: 'a' } })
     const hints = texts(KeyHelp.footer(armed, 140))
     assert.include(hints, 'x again to run it')
     assert.include(hints, 'any key cancels')

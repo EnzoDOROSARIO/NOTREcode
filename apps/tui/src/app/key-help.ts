@@ -165,7 +165,8 @@ const screenActionHints = (model: Model, id: string): ReadonlyArray<KeyHint> => 
 const screenHints = (model: Model): ReadonlyArray<KeyHint> => {
   const overlay = model.overlay
   if (overlay._tag !== 'Screen') return []
-  if (overlay.confirming !== null) return [hint('any key', 'cancels'), hint(overlay.confirming, 'again to run it')]
+  if (overlay.confirming !== null) return [hint('any key', 'cancels'), hint(overlay.confirming.action, 'again to run it')]
+  if (overlay.loading) return [hint(keys.escape, 'close')]
   const spec = ScreenRegistry.of(overlay.id)
   const navigation: ReadonlyArray<KeyHint> =
     overlay.rows.length === 0

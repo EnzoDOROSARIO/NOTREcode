@@ -132,7 +132,7 @@ describe('the leftovers screen', () => {
         yield* term.type('x')
         const armed = yield* frameMatching(
           frames,
-          seen => inScreen(seen) && seen.model.overlay._tag === 'Screen' && seen.model.overlay.confirming === 'x',
+          seen => inScreen(seen) && seen.model.overlay._tag === 'Screen' && seen.model.overlay.confirming?.action === 'x',
           'the armed removal',
         )
         assert.include(armed.text, 'press x again to run it · any other key cancels')

@@ -21,4 +21,4 @@
 │                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
 │                      ││                                                      │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- local  ✓ done  default  ctx 0.1% · cache 0%  pair <lease>          enter send
+ local  ✓ done  default  pair <lease>  enter send · ctrl+j newline · tab focus
