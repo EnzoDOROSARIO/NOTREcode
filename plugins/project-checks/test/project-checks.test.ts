@@ -336,6 +336,52 @@ describe('checks operations', () => {
   )
 
   it.live(
+    'a changed-path set runs only the checks it touches and records the rest as skipped',
+    () =>
+      withChecks({ checks: [sh('always', 'echo ok'), sh('pkg', 'echo ok', { paths: ['pkg'] })] }, ({ kernel }) =>
+        Effect.gen(function* () {
+          const docsOnly = yield* kernel.invoke(checksRun, { threadId: 't3', changedPaths: ['docs/x.md'] })
+          assert.deepStrictEqual(
+            docsOnly.results.map(result => result.checkId),
+            ['always'],
+            'the scoped check did not run: its path was not touched',
+          )
+          assert.deepStrictEqual(docsOnly.skipped, [{ checkId: 'pkg', reason: 'path' }], 'the skip is on the receipt')
+          assert.strictEqual(docsOnly.status, 'passed', 'a skipped check is not a failure')
+          const undone = yield* kernel.invoke(checksDone, { threadId: 't3' })
+          assert.isFalse(undone.done, 'a skipped required check means the receipt does not prove done')
+          assert.include(undone.reason, 'cover paths the run did not touch')
+
+          const touched = yield* kernel.invoke(checksRun, { threadId: 't3', changedPaths: ['pkg/src/a.ts'] })
+          assert.deepStrictEqual(
+            touched.results.map(result => result.checkId),
+            ['always', 'pkg'],
+            'the scoped check runs when its path moved',
+          )
+          assert.deepStrictEqual(touched.skipped, [])
+
+          const everything = yield* kernel.invoke(checksRun, { threadId: 't3' })
+          assert.deepStrictEqual(
+            everything.results.map(result => result.checkId),
+            ['always', 'pkg'],
+            'no map, every check',
+          )
+          assert.deepStrictEqual(everything.skipped, [])
+          const listed = yield* kernel.invoke(checksList, { threadId: 't3' })
+          assert.deepStrictEqual(
+            listed.checks.map(check => [check.id, check.paths]),
+            [
+              ['always', []],
+              ['pkg', ['pkg']],
+            ],
+          )
+        }),
+      ),
+    // Spawns /bin/sh four times.
+    10_000,
+  )
+
+  it.live(
     'a passing receipt goes stale when the workspace moves; a timed-out or missing command is recorded, not thrown',
     () =>
       withChecks({ checks: [sh('test', 'echo ok')] }, ({ kernel, revision }) =>

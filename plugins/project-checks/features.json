@@ -133,6 +133,31 @@
           "phone": "apps/web/artifacts/project-checks-phone-01-results.png"
         }
       ]
+    },
+    {
+      "id": "path-selection",
+      "title": "Run only the checks the change touches",
+      "summary": "A declared check takes `paths`: with a changed-path set, checks.run runs only the checks whose paths a changed file touches and records the rest on the receipt as skipped (`reason: path`), which checks.done reports. Absent or empty paths mean always run, and a run without changedPaths runs everything, so nothing has to be migrated.",
+      "surfaces": ["cli", "agent", "server"],
+      "operations": ["checks.run", "checks.list", "checks.done"],
+      "settings": ["project-checks.checks"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/project-checks/test/paths.test.ts",
+          "test": "runs only the unscoped check when nothing matches, and reports the rest as skipped"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/project-checks/test/paths.test.ts",
+          "test": "runs every check when the changed set is empty: no map means no narrowing"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/project-checks/test/project-checks.test.ts",
+          "test": "a changed-path set runs only the checks it touches and records the rest as skipped"
+        }
+      ]
     }
   ]
 }

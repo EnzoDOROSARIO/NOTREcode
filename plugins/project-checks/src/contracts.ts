@@ -26,6 +26,15 @@ export const CheckDefinition = Schema.Struct({
   timeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 1_800_000 }))),
   /** Counts for "done means checks passed". Default true. */
   required: Schema.optionalKey(Schema.Boolean),
+  /**
+   * The repository paths this check covers (`pkg`, `apps/cli`): with a changed-path set, only a check whose paths one of
+   * them touches runs. Absent or empty means always required. Whole segments, no globs.
+   */
+  paths: Schema.optionalKey(
+    Schema.Array(Schema.String.check(Schema.isMaxLength(1_024)))
+      .check(Schema.isMaxLength(32))
+      .annotate({ description: 'Paths this check covers (prefix on whole segments); absent or empty means always run.' }),
+  ),
 })
 export type CheckDefinition = typeof CheckDefinition.Type
 
@@ -160,6 +169,13 @@ export const CheckRun = Schema.Struct({
   durationMs: Count,
   /** `passed` only when every required check passed. */
   status: Schema.Literals(['passed', 'failed']),
+  /**
+   * The checks this run did not run because none of their `paths` was in the changed set. Recorded on the receipt, so a
+   * skip is visible (`mao checks get`) instead of indistinguishable from a check that never existed.
+   */
+  skipped: Schema.Array(Schema.Struct({ checkId: Schema.String, reason: Schema.Literal('path') })).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed<ReadonlyArray<{ readonly checkId: string; readonly reason: 'path' }>>([])),
+  ),
   summary: Schema.String,
   results: Schema.Array(CheckResult),
 })
@@ -206,6 +222,8 @@ export const DeclaredCheck = Schema.Struct({
   cwd: Schema.String,
   timeoutMs: Count,
   required: Schema.Boolean,
+  /** The paths this check covers; empty means it always runs. */
+  paths: Schema.Array(Schema.String),
   /** The newest receipt's result for this check in the thread, if any. */
   last: Schema.NullOr(Schema.Struct({ runId: Schema.String, status: CheckStatus, startedAt: Count, durationMs: Count })),
 })
@@ -225,7 +243,21 @@ export const checksRun = defineOperation({
   kind: 'mutation',
   description:
     "Runs the project's declared checks (all, or the ids in `checks`) in the thread's workspace, one after the other, and records a receipt: each check's status, exit code, duration, output tail and parsed test results. Use it before saying work is done. It changes no file itself, but the commands are the project's own. Runs only when the user asked or the task needs its checks verified.",
-  input: Schema.Struct({ threadId: ThreadId, checks: Schema.optionalKey(Schema.Array(CheckId).check(Schema.isMaxLength(maxChecks))) }),
+  input: Schema.Struct({
+    threadId: ThreadId,
+    checks: Schema.optionalKey(Schema.Array(CheckId).check(Schema.isMaxLength(maxChecks))),
+    /**
+     * Files the change touches: only the checks whose `paths` one of them covers run, and the rest are recorded as
+     * skipped. Omit it to run every declared check.
+     */
+    changedPaths: Schema.optionalKey(
+      Schema.Array(Schema.String.check(Schema.isMaxLength(1_024)))
+        .check(Schema.isMaxLength(2_000))
+        .annotate({
+          description: 'Changed files; only the checks whose paths they cover run. Omit to run every declared check.',
+        }),
+    ),
+  }),
   output: CheckRun,
   error: ChecksError,
 })

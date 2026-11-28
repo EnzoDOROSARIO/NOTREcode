@@ -8,13 +8,13 @@ Off by default (`mao plugins enable project-checks`): it runs the project's own 
 
 All exposed: agent tool (`checks_run`, …), MCP tool, generated `mao checks …` command, web palette action.
 
-| Operation     | Kind     | What                                                                                                                                                              |
-| ------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `checks.list` | query    | The declared checks, each one's last result in the thread, and `afterTurn`.                                                                                       |
-| `checks.run`  | mutation | Runs all (or `checks: [ids]`) one after the other in the thread's workspace, without a shell; stores and returns the receipt.                                     |
-| `checks.runs` | query    | A thread's receipts, newest first.                                                                                                                                |
-| `checks.get`  | query    | One receipt by `runId`, or the receipt a `checks.run` tool call produced (`threadId` + `callId`, what the card asks).                                             |
-| `checks.done` | query    | "Done means checks passed": the newest receipt covered every required check, all passed, and the workspace revision did not move since; else why and what to run. |
+| Operation     | Kind     | What                                                                                                                                                                       |
+| ------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `checks.list` | query    | The declared checks, each one's last result in the thread, and `afterTurn`.                                                                                                |
+| `checks.run`  | mutation | Runs all (or `checks: [ids]`, or the `paths` a `changedPaths` set touches) one after the other in the thread's workspace, without a shell; stores and returns the receipt. |
+| `checks.runs` | query    | A thread's receipts, newest first.                                                                                                                                         |
+| `checks.get`  | query    | One receipt by `runId`, or the receipt a `checks.run` tool call produced (`threadId` + `callId`, what the card asks).                                                      |
+| `checks.done` | query    | "Done means checks passed": the newest receipt covered every required check, all passed, and the workspace revision did not move since; else why and what to run.          |
 
 A receipt holds, per check: status (`passed`, `failed`, `timed-out`, `error`), exit code, start and duration, the tail of its output (`outputTail` bytes) and, when the output is a Vitest report, the tallies, one result per file (path, status, tests, failed, skipped, duration), and each failing test with its message, location, expected/actual diff and code excerpt. Every kept text is redacted (`[REDACTED:api-key]`, `password=[REDACTED:secret]`) then bounded (40 diff lines, 7 excerpt lines, 200 characters a line); a receipt stored before these fields still decodes. The run records the thread, the workspace root, the revision (`workspaces.revision` when workspace-jj is loaded), who ran it and why (`manual`, `after-turn`).
 
@@ -22,15 +22,17 @@ Recorded CLI output: [checks-list](../../apps/cli/artifacts/checks-list.txt), [c
 
 ## Configuration (`project-checks.*`, `plugins.builtin.project-checks.config`)
 
-| Key            | Default | Meaning                                                                                                                                                 |
-| -------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `checks`       | `[]`    | `[{ id, label?, command, args?, cwd?, timeoutMs? (120 000), required? (true) }]`, unique ids, at most 32.                                               |
-| `afterTurn`    | `off`   | `report`: run the checks when an agent turn is about to stop and store the receipt. `verify`: also keep a turn whose required checks failed going once. |
-| `outputTail`   | `4000`  | Output bytes kept per check (0 keeps none; the test report is still parsed).                                                                            |
-| `historyLimit` | `200`   | Receipts kept per thread.                                                                                                                               |
-| `requireFor`   | `[]`    | Operations an agent or automation may call only with a passing, current receipt for its thread (`backlog.done`, `reviews.accept`, `goals.complete`…).   |
+| Key            | Default | Meaning                                                                                                                                                          |
+| -------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `checks`       | `[]`    | `[{ id, label?, command, args?, cwd?, timeoutMs? (120 000), required? (true), paths? }]`, unique ids, at most 32; `paths` scopes a check to the files it covers. |
+| `afterTurn`    | `off`   | `report`: run the checks when an agent turn is about to stop and store the receipt. `verify`: also keep a turn whose required checks failed going once.          |
+| `outputTail`   | `4000`  | Output bytes kept per check (0 keeps none; the test report is still parsed).                                                                                     |
+| `historyLimit` | `200`   | Receipts kept per thread.                                                                                                                                        |
+| `requireFor`   | `[]`    | Operations an agent or automation may call only with a passing, current receipt for its thread (`backlog.done`, `reviews.accept`, `goals.complete`…).            |
 
 Checks are declared per project: a trusted project's `.maocode/config.json` replaces the installation's plugin config (`mao trust grant` first), so a cloned repository cannot run commands before the user trusts it. `mao config set project-checks.checks '[…]'` declares them for the installation.
+
+`paths` narrows a run: with a `changedPaths` set, a check runs only when one of its paths is a changed file or a directory above it (`pkg` covers `pkg/src/a.ts`, never `pkg-other/a.ts`; no globs). A check without `paths` — or with an empty list — always runs, so every project keeps today's behaviour and nothing has to be migrated; so does a run with no `changedPaths` at all, because a caller that does not know what moved must not narrow anything. The checks a run leaves out are recorded on the receipt as `skipped: [{ checkId, reason: 'path' }]`, and `checks.done` says so: a silent skip is indistinguishable from a check that never existed.
 
 ## UI: the results card
 
@@ -43,7 +45,8 @@ Checks are declared per project: a trusted project's `.maocode/config.json` repl
 3. **"Done" is a query and a guard.** `checks.done` is what reviews, backlog and goals read; `requireFor` adds an `admit` on the listed operations that refuses an agent or automation without a passing, current receipt. A person is not held to it (they decide for themselves).
 4. **Freshness from the workspace revision.** A receipt is `current` while `workspaces.revision` is unchanged, `stale` after, `unknown` without a VCS plugin (then the receipt alone decides).
 5. **Output is kept, bounded.** Upstream never showed command output; an agent fixing a failure needs it, so the tail (default 4000 bytes) is stored with the receipt. The checks run in the user's environment like `shell.run`; declare only commands whose output may be stored.
-6. **Not ported:** remote execution on a peer, the durable task queue (dispatch, retry, idempotency keys), run-on-workspace-create and on-settle actions, the Activity Timeline projection and hook result records. Each needs a workflow nobody has asked maocode for yet; `checks.run` is one bounded call.
+6. **Path selection is per check, and skips are recorded.** One lever makes a 2-core box fast: a batch tip that touched `docs/` should not run eight checks. The map is opt-in per check (`paths`), matched on whole segments rather than globs (a map a person cannot read at a glance is worse than the time it saves), and the receipt keeps what it skipped so `mao checks get` shows a scoped check that did not run instead of pretending it does not exist. `tooling/land` carries its own ten-line copy of the same selector for its gates: it must not import a plugin, and the two call sites differ in when they decide.
+7. **Not ported:** remote execution on a peer, the durable task queue (dispatch, retry, idempotency keys), run-on-workspace-create and on-settle actions, the Activity Timeline projection and hook result records. Each needs a workflow nobody has asked maocode for yet; `checks.run` is one bounded call.
 
 ## Tests
 

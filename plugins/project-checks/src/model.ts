@@ -47,8 +47,16 @@ const done = (input: {
   if (run === null) return { done: false, freshness: 'unknown', reason: `no check receipt yet; ${runHint(input.threadId)}`, run: null }
   const fresh = freshness(run.revision, input.currentRevision)
   const missing = input.declared.filter(check => (check.required ?? true) && !run.results.some(result => result.checkId === check.id)).map(check => check.id)
-  if (missing.length > 0)
-    return { done: false, freshness: fresh, reason: `the last run skipped required checks ${missing.join(', ')}; ${runHint(input.threadId)}`, run }
+  if (missing.length > 0) {
+    // Say which of them the receipt left out because their paths did not change: that is a run to repeat without a
+    // changed-path set, not a check nobody declared.
+    const byPath = missing.filter(id => run.skipped.some(skip => skip.checkId === id && skip.reason === 'path'))
+    const reason =
+      byPath.length === 0
+        ? `the last run skipped required checks ${missing.join(', ')}; ${runHint(input.threadId)}`
+        : `the last run skipped required checks ${missing.join(', ')}: ${byPath.join(', ')} cover paths the run did not touch, so run them without changedPaths; ${runHint(input.threadId)}`
+    return { done: false, freshness: fresh, reason, run }
+  }
   const failing = run.results.filter(result => result.required && result.status !== 'passed')
   if (failing.length > 0)
     return {

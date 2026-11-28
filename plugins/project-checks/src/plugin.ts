@@ -37,6 +37,7 @@ import {
   ProjectChecksOptions,
 } from './contracts.ts'
 import { ChecksModel } from './model.ts'
+import { selectChecks } from './paths.ts'
 import { defaultTimeoutMs, runCheck } from './runner.ts'
 import { makeRunStore, migrations } from './store.ts'
 
@@ -192,7 +193,14 @@ export const projectChecksPlugin = (options: ProjectChecksOptions = {}) =>
           hint: 'Declare them, e.g. `mao config set project-checks.checks \'[{"id":"test","command":"pnpm","args":["test"]}]\'` (a trusted project declares its own with `mao config set project-checks.checks … --scope project`).',
         })
 
-      const run = (input: { readonly threadId?: string | undefined; readonly checks?: ReadonlyArray<string> | undefined }, trigger: CheckRun['trigger']) =>
+      const run = (
+        input: {
+          readonly threadId?: string | undefined
+          readonly checks?: ReadonlyArray<string> | undefined
+          readonly changedPaths?: ReadonlyArray<string> | undefined
+        },
+        trigger: CheckRun['trigger'],
+      ) =>
         Effect.gen(function* () {
           if (declared.length === 0) return yield* noChecks()
           const unknown = (input.checks ?? []).filter(id => !declared.some(check => check.id === id))
@@ -201,7 +209,10 @@ export const projectChecksPlugin = (options: ProjectChecksOptions = {}) =>
               message: `no declared check named ${unknown.join(', ')}`,
               hint: `Declared: ${declared.map(check => check.id).join(', ')}. List them with \`mao checks list\`.`,
             })
-          const selected = input.checks === undefined ? declared : declared.filter(check => input.checks?.includes(check.id))
+          const named = input.checks === undefined ? declared : declared.filter(check => input.checks?.includes(check.id))
+          // A changed-path set narrows the run; the checks it leaves out are recorded as skipped, never dropped silently.
+          const selection = selectChecks({ changedPaths: input.changedPaths, declared: named })
+          const selected = selection.selected
           const threadId = yield* threadOf(input)
           const root = yield* rootOf(threadId)
           const revision = yield* revisionOf(threadId)
@@ -223,6 +234,7 @@ export const projectChecksPlugin = (options: ProjectChecksOptions = {}) =>
             startedAt,
             durationMs: Math.max(0, (yield* Clock.currentTimeMillis) - startedAt),
             status: ChecksModel.passed(results) ? 'passed' : 'failed',
+            skipped: selection.skipped.map(check => ({ checkId: check.id, reason: 'path' as const })),
             summary: ChecksModel.summary(results),
             results,
           }
@@ -308,6 +320,7 @@ export const projectChecksPlugin = (options: ProjectChecksOptions = {}) =>
                 cwd: check.cwd ?? '.',
                 timeoutMs: check.timeoutMs ?? defaultTimeoutMs,
                 required: check.required ?? true,
+                paths: [...(check.paths ?? [])],
                 last:
                   newest === null || last === undefined
                     ? null
