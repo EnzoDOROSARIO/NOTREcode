@@ -92,6 +92,14 @@ const showLogin = async (props: { readonly mode: 'signin' | 'expired' | 'exposur
 /** The app's connection is the page's own origin, over the WebSocket scheme. */
 const wsOrigin = globalThis.location.origin.replace(/^http/, 'ws')
 
+/**
+ * How often a served page asks whether its credential still holds. An invitation's guest session is revoked from the
+ * owner's side while the page runs (`invites.revoke` → `web.guestRevoke`), and nothing else on the wire says so: the
+ * transport keeps answering a dead credential with the same refusal an unexposed operation gets. One cheap read per
+ * interval is how the page tells "this session is over" from "this page may not call that"; it stops with the page.
+ */
+const sessionWatchMillis = 5_000
+
 /** The served page: trade a link's code for a session, keep it, then connect to the same origin on that session. */
 const servedConnection = async () => {
   const { LoginSession } = await import('./login/session.ts')
@@ -128,16 +136,42 @@ const servedConnection = async () => {
       error: 'this page and the server do not agree on what they can call',
       hint: 'Reload the page; if it persists, update maocode so the served page and the server come from one build.',
     })
-  return Runtime.run(
+  const token = session.value.token
+  const running = Runtime.run(
     Runtime.makeApplication({
       ...threadsApplication,
       container,
       resources: Layer.provideMerge(
         layoutStoreLayer,
-        kernelClientLayer({ url: wsOrigin, token: session.value.token }).pipe(Layer.provide(BrowserSocket.layerWebSocketConstructor), Layer.orDie),
+        kernelClientLayer({ url: wsOrigin, token }).pipe(Layer.provide(BrowserSocket.layerWebSocketConstructor), Layer.orDie),
       ),
     }),
   )
+  watchSession(token)
+  return running
+}
+
+/**
+ * Follows a live session: when the server stops accepting it (the owner revoked the invitation, or the session
+ * expired), the app gives way to the sign-in screen that says so — never a page that keeps failing quietly.
+ */
+const watchSession = (token: string) => {
+  const tick = async () => {
+    await new Promise(resolve => globalThis.setTimeout(resolve, sessionWatchMillis))
+    const { LoginSession } = await import('./login/session.ts')
+    const problem = await Effect.runPromise(LoginSession.probe(token))
+    if (problem === 'expired') {
+      // The running app owns its own root: reloading is the one plain way to give the page the sign-in screen, and the
+      // fresh load finds no session, so it never mounts the app again. The address keeps the thread it was opened at.
+      LoginSession.clear()
+      globalThis.location.reload()
+      return
+    }
+    // Unreachable, a contract skew or a server without `@ui`: the page keeps running and asks again (the connection
+    // status already shows it reconnecting).
+    void tick()
+  }
+  void tick()
 }
 
 const start = async () => {

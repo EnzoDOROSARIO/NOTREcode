@@ -221,7 +221,11 @@ const probe = (token: string): Effect.Effect<SessionProblem> =>
     Effect.provide(BrowserSocket.layerWebSocketConstructor),
     Effect.as<SessionProblem>('served'),
     Effect.catchTag('Unauthenticated', () => Effect.succeed<SessionProblem>('expired')),
-    Effect.catchTag('OperationDenied', error => Effect.succeed<SessionProblem>(error.operationId === uiContributions.id ? 'exposure' : 'unreachable')),
+    // `by: 'credential'` is the resolver's answer that this session was revoked or expired (the transport keeps the
+    // same words as an unexposed operation, so the tag alone cannot say which): the page asks for a new link.
+    Effect.catchTag('OperationDenied', error =>
+      Effect.succeed<SessionProblem>(error.by === 'credential' ? 'expired' : error.operationId === uiContributions.id ? 'exposure' : 'unreachable'),
+    ),
     Effect.catchTag('Disconnected', () => Effect.succeed<SessionProblem>('unreachable')),
     // A version skew or a missing operation: the page cannot enter, and says so rather than reload-looping.
     Effect.catchTags({
