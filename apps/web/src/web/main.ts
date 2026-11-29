@@ -578,22 +578,41 @@ const focusedUrlState = (model: Model): Pick<PageUrlState, 'thread' | 'panel'> =
 /** What the URL named when the page booted: that state is not a navigation step of its own, so it is written with `replace`. */
 const bootUrl = PageUrl.read()
 
-/** The thread the URL last named, to tell opening a thread (a place: `push`) from focusing another panel (`replace`). */
-let writtenThread = bootUrl.thread
+/** The place the page shows: the focused thread and tab, and the Settings section it holds (`''` when Settings is shut). */
+type Place = Pick<PageUrlState, 'thread' | 'panel' | 'settings'>
 
-/** Whether this page has written the thread yet: the first write lands where the page booted, never as a new step. */
-let wroteThreadUrl = false
+/** The place the URL last named, as the page wrote it: where a step the person takes starts from. */
+let writtenPlace: Place = { thread: bootUrl.thread, panel: bootUrl.panel, settings: bootUrl.settings }
+
+/** Whether this page has written the place yet: the first write lands where the page booted, never as a new step. */
+let wrotePlace = false
 
 /**
- * Writes the focused thread and panel to the address bar. The subscription only hands over a restored layout, so the
- * empty Model of a boot never writes; the first write replaces the boot URL, then opening a thread is `push` (a place
- * the user can go back to) and focusing another panel is `replace`.
+ * Writes the place the page shows to the address bar. A place the person opens, closes or switches to — a thread, a tab,
+ * Settings, the section it shows — is one history entry, so Back returns to the view they were on instead of leaving the
+ * app. Two things are not a step of their own: a step the browser took (`Back`, `Forward`, a link), which the page only
+ * catches up with (the URL names a tab this device has since closed, and the layout mints the id it shows it in), and
+ * closing Settings, which drops its parameter where it stands. The address bar itself says which is which: it still
+ * names the place the page came from when the person moved, and already names the place the page is going to when the
+ * browser did. The subscription only hands over a restored layout, so the empty Model of a boot never writes, and the
+ * first write replaces the URL the page booted on.
  */
-const writeThreadUrl = (state: Pick<PageUrlState, 'thread' | 'panel'>): void => {
-  const mode = !wroteThreadUrl || state.thread === writtenThread ? 'replace' : 'push'
-  wroteThreadUrl = true
-  writtenThread = state.thread
-  PageUrl.write({ thread: state.thread === '' ? null : state.thread, panel: state.panel === '' ? null : state.panel }, mode)
+const writePlace = (state: Place): void => {
+  const named = PageUrl.read()
+  const browserMoved = named.thread !== writtenPlace.thread || named.panel !== writtenPlace.panel || named.settings !== writtenPlace.settings
+  const placeMoved = state.thread !== writtenPlace.thread || state.panel !== writtenPlace.panel
+  const settingsDropped = state.settings === '' && writtenPlace.settings !== ''
+  const mode = !wrotePlace || browserMoved || (settingsDropped && !placeMoved) ? 'replace' : 'push'
+  wrotePlace = true
+  writtenPlace = { thread: state.thread, panel: state.panel, settings: state.settings }
+  PageUrl.write(
+    {
+      thread: state.thread === '' ? null : state.thread,
+      panel: state.panel === '' ? null : state.panel,
+      settings: state.settings === '' ? null : state.settings,
+    },
+    mode,
+  )
 }
 
 /**
@@ -759,25 +778,16 @@ const ownSubscriptions = Subscription.make<Model, Message, KernelClient>()(entry
       dependenciesToStream: ({ due }) => (due === '' ? Stream.empty : Stream.make(Shell.Message.SyncedThreadPanels())),
     },
   ),
-  // The focused thread and panel are what a link carries: opening a thread is a place worth coming back to (`push`),
-  // focusing another panel refines the current one (`replace`). The layout has to have restored first: until then the
-  // Model holds no panel and its empty state is not a navigation.
-  threadUrl: entry(
-    { restored: Schema.Boolean, thread: Schema.String, panel: Schema.String },
+  // The place the page shows is what a link carries: the focused thread and tab, and the Settings section that place
+  // holds. One write for the three, so opening a thread, a tab, Settings or a section is one history entry each and
+  // never two; closing Settings drops its parameter where it stands. The layout has to have restored first: until then
+  // the Model holds no panel and its empty state is not a navigation.
+  placeUrl: entry(
+    { restored: Schema.Boolean, thread: Schema.String, panel: Schema.String, settings: Schema.String },
     {
-      modelToDependencies: model => ({ restored: model.panels.restored, ...focusedUrlState(model) }),
-      dependenciesToStream: ({ restored, thread, panel }) =>
-        restored ? Stream.fromEffect(Effect.sync(() => writeThreadUrl({ thread, panel }))).pipe(Stream.drain) : Stream.empty,
-    },
-  ),
-  // Settings shows: the URL says which section, so a link opens Settings there and a reload restores it. Closing
-  // Settings (Escape, the backdrop, its close button) removes the parameter from the same place.
-  settingsUrl: entry(
-    { showing: Schema.Boolean, section: Schema.String },
-    {
-      modelToDependencies: model => ({ showing: settingsShowing(model), section: model.settingsTab }),
-      dependenciesToStream: ({ showing, section }) =>
-        Stream.fromEffect(Effect.sync(() => PageUrl.write({ settings: showing ? section : null }, showing ? 'push' : 'replace'))).pipe(Stream.drain),
+      modelToDependencies: model => ({ restored: model.panels.restored, ...focusedUrlState(model), settings: settingsShowing(model) ? model.settingsTab : '' }),
+      dependenciesToStream: ({ restored, thread, panel, settings }) =>
+        restored ? Stream.fromEffect(Effect.sync(() => writePlace({ thread, panel, settings }))).pipe(Stream.drain) : Stream.empty,
     },
   ),
   // A palette approval, rejection or interrupt runs once, from the Model: the update never runs Effects itself.
