@@ -62,6 +62,30 @@ const BranchesIsland = Mount.defineStream('BranchesIsland', {
     ),
 })
 
+/**
+ * The context meter in the header, and plan mode above the composer (`thread-context-component.ts`): approving a plan
+ * starts the build turn, which the panel's header follows.
+ */
+const ContextIsland = Mount.defineStream('ContextIsland', {
+  args: { panel: Schema.String, part: Schema.Literals(['header', 'composer']) },
+  messages: [ThreadHeaderAsk],
+  execute: input =>
+    Stream.unwrap(
+      Effect.promise(() => import('../effect-ui/island.ts')).pipe(
+        Effect.map(bridge =>
+          bridge.IslandBridge.run(
+            {
+              load: () => import('./thread-context-component.ts').then(chunk => ({ component: chunk.ThreadContext, events: chunk.ThreadContextEvents })),
+              toMessage: (event): ThreadHeaderAsk => ({ _tag: 'FollowRun', runId: event.runId }),
+            },
+            { panel: input.panel, part: input.part },
+            input.element,
+          ),
+        ),
+      ),
+    ),
+})
+
 interface HostOptions<Message> {
   /** The layout's panel id: the island's channel, and its host's key. */
   readonly panel: string
@@ -69,24 +93,39 @@ interface HostOptions<Message> {
   readonly toMessage: (ask: ThreadHeaderAsk) => Message
 }
 
-export const goalChipHost = <Message>(options: HostOptions<Message>): Html =>
-  options.h.keyed('span')(
-    `goal-chip:${options.panel}`,
-    [
-      options.h.Class(host),
-      options.h.DataAttribute('goal-chip-island', ''),
-      options.h.OnMount(Mount.mapMessage(GoalChipIsland({ panel: options.panel }), options.toMessage)),
-    ],
-    [],
-  )
+/** The header islands' hosts, each keyed on the panel so a redraw keeps its island (`plans/30-effect-ui.md` §7, trap 12). */
+export class ThreadHeaderIslands {
+  static readonly goalChip = <Message>(options: HostOptions<Message>): Html =>
+    options.h.keyed('span')(
+      `goal-chip:${options.panel}`,
+      [
+        options.h.Class(host),
+        options.h.DataAttribute('goal-chip-island', ''),
+        options.h.OnMount(Mount.mapMessage(GoalChipIsland({ panel: options.panel }), options.toMessage)),
+      ],
+      [],
+    )
 
-export const branchesHost = <Message>(options: HostOptions<Message>): Html =>
-  options.h.keyed('span')(
-    `branches:${options.panel}`,
-    [
-      options.h.Class(host),
-      options.h.DataAttribute('branches-island', ''),
-      options.h.OnMount(Mount.mapMessage(BranchesIsland({ panel: options.panel }), options.toMessage)),
-    ],
-    [],
-  )
+  static readonly branches = <Message>(options: HostOptions<Message>): Html =>
+    options.h.keyed('span')(
+      `branches:${options.panel}`,
+      [
+        options.h.Class(host),
+        options.h.DataAttribute('branches-island', ''),
+        options.h.OnMount(Mount.mapMessage(BranchesIsland({ panel: options.panel }), options.toMessage)),
+      ],
+      [],
+    )
+
+  /** The header's meter is a row item; the plan bar is a block above the composer. */
+  static readonly context = <Message>(options: HostOptions<Message> & { readonly part: 'header' | 'composer' }): Html =>
+    options.h.keyed(options.part === 'header' ? 'span' : 'div')(
+      `context:${options.part}:${options.panel}`,
+      [
+        options.h.Class(host),
+        options.h.DataAttribute('context-island', options.part),
+        options.h.OnMount(Mount.mapMessage(ContextIsland({ panel: options.panel, part: options.part }), options.toMessage)),
+      ],
+      [],
+    )
+}

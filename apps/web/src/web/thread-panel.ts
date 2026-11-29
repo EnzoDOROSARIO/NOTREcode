@@ -6,11 +6,10 @@ import { classes, phoneTargets, srOnly, truncate } from './design/common.ts'
 import { css } from './design/css.ts'
 import { ReviewCard, reviewCardFor, reviewCardInitial } from './views/review-card.ts'
 import { RunControl, runControlInitial } from './views/run-control.ts'
-import { ThreadContext, threadContextFor, threadContextInitial } from './views/thread-context.ts'
 import { openThread, pendingCall, ThreadView } from './views/thread-view.ts'
 import { WakeMenu, wakeMenuInitial } from './views/wake-menu.ts'
 import { threadHeaderChannels } from './views/thread-header-facts.ts'
-import { branchesHost, goalChipHost, ThreadHeaderAsk } from './views/thread-header-islands.ts'
+import { ThreadHeaderAsk, ThreadHeaderIslands } from './views/thread-header-islands.ts'
 import { scopedId } from './id-scope.ts'
 
 /**
@@ -35,11 +34,6 @@ const Composed = Bundle.compose({ outbox: Schema.NullOr(ThreadPanelOut) }).pipe(
   Bundle.withChild('runControl', RunControl, { memo: false }),
   Bundle.withChild('reviewCard', ReviewCard, { memo: false }),
   Bundle.withChild('wakeMenu', WakeMenu, { memo: false }),
-  Bundle.withChild('threadContext', ThreadContext, {
-    memo: false,
-    // Approving a plan starts the build turn: the header follows it like a turn the composer started.
-    onOut: out => model => ({ model: { ...model, runControl: runControlInitial(out.runId) } }),
-  }),
   Bundle.withChild('threadView', ThreadView, {
     memo: false,
     onOut: out => model => {
@@ -52,7 +46,6 @@ const Composed = Bundle.compose({ outbox: Schema.NullOr(ThreadPanelOut) }).pipe(
           ...model,
           runControl: runControlInitial(out.runId),
           reviewCard: reviewCardFor(model.reviewCard, threadId),
-          threadContext: threadContextFor(model.threadContext, threadId),
         },
       }
     },
@@ -81,7 +74,6 @@ export const showThread = (
   runControl: runControlInitial(thread.runId),
   reviewCard: reviewCardInitial(thread.threadId),
   wakeMenu: wakeMenuInitial,
-  threadContext: threadContextInitial(thread.threadId),
 })
 
 /** A finished run says nothing; the rest show in the header. */
@@ -212,8 +204,7 @@ interface Inputs {
 
 const threadPart = children.threadView.viewIn('thread-timeline')
 const composerPart = children.threadView.viewIn('thread-composer')
-const contextMeterPart = children.threadContext.viewIn('context-meter')
-const planModePart = children.threadContext.viewIn('plan-mode')
+const headerAsked = (ask: ThreadHeaderAsk): Message => Composed.Message.HeaderAsked({ ask })
 
 const headerView = (model: Model, inputs: Inputs, h: HtmlBuilder<Message>): Html => {
   const { threadView, runControl } = model
@@ -232,11 +223,11 @@ const headerView = (model: Model, inputs: Inputs, h: HtmlBuilder<Message>): Html
       h.div(
         [h.Class(styles.meta)],
         [
-          h.div([h.Class(styles.chips)], [inputs.chip(), contextMeterPart(model, h, { part: 'header' })]),
+          h.div([h.Class(styles.chips)], [inputs.chip(), ThreadHeaderIslands.context({ panel: inputs.panel, part: 'header', h, toMessage: headerAsked })]),
           inputs.budget(),
-          goalChipHost({ panel: inputs.panel, h, toMessage: ask => Composed.Message.HeaderAsked({ ask }) }),
+          ThreadHeaderIslands.goalChip({ panel: inputs.panel, h, toMessage: headerAsked }),
           inputs.headerSlot(),
-          branchesHost({ panel: inputs.panel, h, toMessage: ask => Composed.Message.HeaderAsked({ ask }) }),
+          ThreadHeaderIslands.branches({ panel: inputs.panel, h, toMessage: headerAsked }),
           children.wakeMenu.view(model, h, { threadId: threadView.threadId, runId: runControl.runId, runActive: runActive(model), panel: inputs.panel }),
           inputs.commands(),
           h.span(
@@ -278,7 +269,7 @@ const view = defineView<Model, Message, Inputs>((model, inputs, h) =>
       h.div(
         [h.Class(styles.composerColumn)],
         [
-          planModePart(model, h, { part: 'composer' }),
+          ThreadHeaderIslands.context({ panel: inputs.panel, part: 'composer', h, toMessage: headerAsked }),
           composerPart(model, h, { part: 'composer', accessories: inputs.accessories, showStarters: inputs.showStarters, panel: inputs.panel }),
         ],
       ),

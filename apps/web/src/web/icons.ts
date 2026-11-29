@@ -132,6 +132,9 @@ export const iconMasks = {
   branch: css.class(maskBase, {
     maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 4v16'/%3E%3Cpath d='M6 8a10 6 0 0 0 10 6'/%3E%3Cpath d='M16 12a2 2 0 1 0 0 4 2 2 0 0 0 0-4z'/%3E%3Cpath d='M6 2a2 2 0 1 0 0 4'/%3E%3Cpath d='M6 18a2 2 0 1 0 0 4'/%3E%3C/svg%3E")`,
   }),
+  plan: css.class(maskBase, {
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 6h11'/%3E%3Cpath d='M9 12h11'/%3E%3Cpath d='M9 18h11'/%3E%3Cpath d='M4 6h1'/%3E%3Cpath d='M4 12h1'/%3E%3Cpath d='M4 18h1'/%3E%3C/svg%3E")`,
+  }),
 }
 
 const isIconName = (name: string): name is IconName => Object.hasOwn(outlines, name)
