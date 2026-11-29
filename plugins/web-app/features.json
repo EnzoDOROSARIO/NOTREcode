@@ -35,6 +35,11 @@
           "phone": "apps/web/artifacts/served-phone-01-login.png"
         },
         {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/sessions-desktop-01-list.png",
+          "phone": "apps/web/artifacts/sessions-phone-01-list.png"
+        },
+        {
           "kind": "unit",
           "file": "plugins/web-app/test/sessions.test.ts",
           "test": "plain http is accepted for loopback and tailnet origins only, unless allowInsecureOrigins names it"
