@@ -4,6 +4,7 @@ import {
   Message as ThreadMessageSchema,
   type Message as ThreadMessage,
   MessagesEvent,
+  messagesList,
   messagesSend,
   messagesWatch,
   threadsCreate,
@@ -98,6 +99,11 @@ const Model = Schema.Struct({
   opened: Schema.Number,
   /** Rows the timeline draws: the last `shown` (`timeline.ts` `windowItems`), "Show earlier messages" raises it. */
   shown: Schema.Number,
+  /**
+   * The seq to read the page before the oldest loaded message from (`messages.list` with `order: "desc"`), from the
+   * snapshot's `earlier`; null when the thread's first message is loaded, so nothing is left to ask for.
+   */
+  earlier: Schema.NullOr(Schema.Number),
   /** The rich markdown renderer (tables, links, diagrams) loads after the page; until then the base renderer draws. */
   rich: Schema.Literals(['idle', 'ready', 'failed']),
   /**
@@ -112,8 +118,10 @@ const Message = defineMessageUnion({
   UpdatedDraft: { value: Schema.String },
   ReceivedStarters: { tasks: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String, prompt: Schema.String })) },
   SelectedStarter: { id: Schema.String },
-  /** "Show earlier messages" under a long thread: draw `timelinePage` more rows. */
+  /** "Show earlier messages" under a long thread: draw the rows the page already holds, or read the page before it. */
   ShowedEarlier: {},
+  /** One page of older messages, read with `messages.list`; `next` is the cursor of the page before it. */
+  ReceivedEarlier: { messages: Schema.Array(ThreadMessageSchema), next: Schema.NullOr(Schema.Number) },
   /** `correlationId`: the WebMCP call that sent it (`webmcp:page.composer.send:<n>`), carried by the kernel calls. */
   Submitted: { correlationId: Schema.optionalKey(Schema.String) },
   /** ⌘/Ctrl+Enter or the lightning button while a turn runs: interrupt it and send at once. */
@@ -193,6 +201,20 @@ const missingNames = (model: Model, messages: ReadonlyArray<ThreadMessage>) =>
   [
     ...new Set(messages.flatMap(message => (message.author.id in model.names || model.askedNames.includes(message.author.id) ? [] : [message.author.id]))),
   ].slice(0, 200)
+
+/**
+ * The page before the oldest loaded message. A bounded open carries `earlier` (the snapshot's oldest seq); this reads one
+ * page below it, so a thread longer than the first page is walked back one frame at a time instead of arriving whole.
+ */
+const LoadEarlier = Command.define('LoadEarlier', {
+  args: { threadId: Schema.String, cursor: Schema.Number },
+  messages: [Message.ReceivedEarlier, Message.Failed],
+  execute: ({ threadId, cursor }: { readonly threadId: string; readonly cursor: number }) =>
+    KernelClient.use(client => client.invoke(messagesList, { thread: threadId, order: 'desc', cursor, limit: timelinePage })).pipe(
+      Effect.map(page => Message.ReceivedEarlier({ messages: [...page.messages], next: page.next })),
+      Effect.catch(error => Effect.succeed(Message.Failed({ message: describeError(error) }))),
+    ),
+})
 
 const PickFiles = Command.define('PickFiles', {
   messages: [Message.GotFiles],
@@ -438,7 +460,12 @@ const update = (model: Model, message: Message) =>
     SelectedStarter: ({ id }) => ({ model: { ...model, draft: model.starters.find(task => task.id === id)?.prompt ?? model.draft } }),
     SlashAsked: () => ({ model, outMessage: PaletteAsked.make({}) }),
     RichMarkdownSettled: ({ loaded }) => ({ model: { ...model, rich: loaded ? 'ready' : 'failed' } }),
-    ShowedEarlier: () => ({ model: { ...model, shown: model.shown + timelinePage } }),
+    ShowedEarlier: () => {
+      // A page that already holds hidden rows draws them; once none are left, the page before it is read on demand.
+      const hidden = windowItems({ items: itemsOf(model), shown: model.shown }).earlier
+      if (hidden > 0 || model.earlier === null) return { model: { ...model, shown: model.shown + timelinePage } }
+      return { model, commands: [LoadEarlier({ threadId: model.threadId, cursor: model.earlier })] }
+    },
     SubmittedNow: () => {
       const text = model.draft.trim()
       if (text === '' || !model.busy || model.runId === '') return { model }
@@ -491,7 +518,10 @@ const update = (model: Model, message: Message) =>
     ReceivedMessages: ({ event }) => {
       const arrived = event._tag === 'Snapshot' ? event.messages : [event.message]
       // A resumed watch snapshots only the messages after its cursor, so merge by id instead of replacing.
-      const loaded = withThumbs({ ...model, messages: upsertAll(model.messages, arrived), error: '' }, arrived)
+      const loaded = withThumbs(
+        { ...model, messages: upsertAll(model.messages, arrived), error: '', earlier: event._tag === 'Snapshot' ? (event.earlier ?? null) : model.earlier },
+        arrived,
+      )
       // A playback has no participants service to ask, and its archive holds no answer: it keeps the participant ids
       // the recording named. Asking would generate a message the recording never witnessed, so the run would stop as a
       // divergence (`replay/player.ts`) over a label that is only decorative.
@@ -513,6 +543,13 @@ const update = (model: Model, message: Message) =>
         },
       },
     }),
+    ReceivedEarlier: ({ messages: older, next }) => {
+      const loaded = withThumbs({ ...model, messages: upsertAll(model.messages, older), earlier: next, error: '' }, older)
+      return {
+        model: { ...loaded.model, shown: loaded.model.shown + timelinePage },
+        commands: [...loaded.commands, ...richMarkdownFor(loaded.model, textsOf(older))],
+      }
+    },
     ReceivedAgentEvent: ({ event }) => ({ model: onAgentEvent(model, event) }),
     ReceivedContext: ({ me, agentId, model: agentModel }) => ({
       model: {
@@ -556,7 +593,13 @@ const subscriptions = () =>
             : readStream(
                 replay,
                 `messages:${threadId}:${opened}`,
-                Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(messagesWatch, { thread: threadId })))).pipe(
+                Stream.unwrap(
+                  KernelClient.use(client =>
+                    // A live open reads the newest page; a replay asks for exactly what its recording asked for, so an
+                    // archive recorded before paging stays replayable byte for byte.
+                    Effect.succeed(client.stream(messagesWatch, replay ? { thread: threadId } : { thread: threadId, tail: timelinePage })),
+                  ),
+                ).pipe(
                   Stream.map(event => Message.ReceivedMessages({ event })),
                   Stream.catch(error => Stream.make(Message.Failed({ message: describeError(error) }))),
                 ),
@@ -969,7 +1012,7 @@ const itemView = (model: Model, item: Item, inputs: Inputs, h: HtmlBuilder<Messa
 const timelineView = (model: Model, inputs: Inputs, h: HtmlBuilder<Message>): Html => {
   const visible = windowItems({ items: itemsOf(model), shown: model.shown })
   const earlier =
-    visible.earlier === 0
+    visible.earlier === 0 && model.earlier === null
       ? []
       : [
           h.keyed('div')(
@@ -1204,6 +1247,7 @@ const emptyModel: Model = {
   recent: [],
   opened: 0,
   shown: timelinePage,
+  earlier: null,
   rich: 'idle',
   replay: false,
 }

@@ -265,3 +265,63 @@ describe('the thread view under playback', () => {
     assert.strictEqual(openThread(model, 't2', 't2', undefined).replay, false, 'a live thread keeps the kept book')
   })
 })
+
+describe('the bounded first page', () => {
+  /** A thread opened on its newest page: 80 messages drawn, and `earlier` naming the page before them. */
+  const openedOnPage = (earlier: number | null) => ({
+    ...threadViewInitial('t1', 't1'),
+    messages: Array.from({ length: timelinePage }, (_, index) => message(121 + index)),
+    earlier,
+  })
+
+  it('a bounded snapshot keeps the page cursor, and a delta leaves it alone', () => {
+    const model = threadViewInitial('t1', 't1')
+    const bounded = ThreadView.update(
+      model,
+      received({ _tag: 'Snapshot', thread: 't1', messages: [message(181), message(182)], cursor: 182, earlier: 181 }),
+      undefined,
+    )
+    assert.strictEqual(bounded.model.earlier, 181, 'the page before it starts below 181')
+    // A delta appends above the page; it never unbinds the pages below it.
+    const appended = ThreadView.update(bounded.model, received({ _tag: 'Delta', message: message(183), cursor: 183 }), undefined)
+    assert.strictEqual(appended.model.earlier, 181)
+    assert.deepStrictEqual(
+      appended.model.messages.map(item => item.seq),
+      [181, 182, 183],
+    )
+  })
+
+  it('an unbounded snapshot clears the cursor: the whole history is loaded, nothing is left to ask for', () => {
+    const model = openedOnPage(41)
+    const whole = ThreadView.update(model, received({ _tag: 'Snapshot', thread: 't1', messages: [message(1)], cursor: 1 }), undefined)
+    assert.isNull(whole.model.earlier)
+  })
+
+  it('"Show earlier messages" reads one page at a time once the page it holds has no hidden rows', () => {
+    const model = openedOnPage(41)
+    const asked = send(model, { _tag: 'ShowedEarlier' })
+    assert.deepStrictEqual(
+      asked.commands?.map(command => command.name),
+      ['LoadEarlier'],
+    )
+    assert.deepStrictEqual(asked.commands?.[0]?.args, { threadId: 't1', cursor: 41 })
+    assert.strictEqual(asked.model.shown, timelinePage, 'nothing is drawn until the page arrives')
+    // With no page cursor left, the button only widens the window over the rows already loaded.
+    const exhausted = send(openedOnPage(null), { _tag: 'ShowedEarlier' })
+    assert.deepStrictEqual(exhausted.commands ?? [], [])
+    assert.strictEqual(exhausted.model.shown, timelinePage * 2)
+  })
+
+  it('a page of older messages merges below the loaded ones, raises the window and carries the next cursor', () => {
+    const model = openedOnPage(41)
+    const older = Array.from({ length: timelinePage }, (_, index) => message(41 + index))
+    const next = send(model, { _tag: 'ReceivedEarlier', messages: older, next: null })
+    assert.deepStrictEqual(
+      next.model.messages.map(item => item.seq),
+      Array.from({ length: timelinePage * 2 }, (_, index) => 41 + index),
+      'the older page is prepended in seq order',
+    )
+    assert.strictEqual(next.model.shown, timelinePage * 2, 'the page it joined is drawn')
+    assert.isNull(next.model.earlier, 'the oldest page says nothing is before it')
+  })
+})
