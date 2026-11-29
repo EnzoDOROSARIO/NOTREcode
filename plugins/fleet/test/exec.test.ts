@@ -1,11 +1,11 @@
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@maocode/kernel'
-import { Deferred, Effect, Fiber, FileSystem, Option, Path, Queue, Schema, Stream } from 'effect'
+import { Deferred, Effect, Fiber, FileSystem, Option, Path, Queue, Ref, Schema, Stream } from 'effect'
 import { Socket } from 'effect/socket'
 import { type FleetExecEvent, fleetExec, FleetFailure } from '../src/contracts.ts'
 import { makeCoordinator } from '../src/coordinator.ts'
 import { fleetEnroll, fleetOperationIds, fleetPlugin } from '../src/index.ts'
-import { type CoordinatorMessage, type WorkerMessage, WorkerMessageJson } from '../src/protocol.ts'
+import { type CoordinatorMessage, CoordinatorMessageJson, type WorkerMessage, WorkerMessageJson } from '../src/protocol.ts'
 import { runWorker } from '../src/worker.ts'
 import { live, makeWorkspace, startCluster, waitForEmptyRunDirectories } from './cluster.ts'
 
@@ -272,17 +272,42 @@ describe('fleet.exec', () => {
             Effect.gen(function* () {
               const socket = yield* Socket.makeWebSocket(enrollment.url)
               const writer = yield* socket.writer
-              // A WebSocket only flushes to a peer whose frames are read; this client ignores what it receives.
+              // A WebSocket only flushes to a peer whose frames are read, so this reader stays forked; it keeps what it
+              // decodes, because the frames an old worker never receives are the claim under test.
+              const sent = yield* Ref.make<ReadonlyArray<CoordinatorMessage>>([])
+              const greeted = yield* Deferred.make<void>()
               const pull = yield* Socket.readerString(socket)
-              yield* Effect.forkScoped(pull.pipe(Effect.forever, Effect.ignore))
+              const decode = Schema.decodeUnknownOption(CoordinatorMessageJson)
+              yield* Effect.forkScoped(
+                pull.pipe(
+                  Effect.flatMap(frames =>
+                    Effect.gen(function* () {
+                      for (const text of frames) {
+                        const frame = decode(text)
+                        if (Option.isNone(frame)) continue
+                        yield* Ref.update(sent, current => [...current, frame.value])
+                        if (frame.value._tag === 'Welcome') yield* Deferred.succeed(greeted, undefined)
+                      }
+                    }),
+                  ),
+                  Effect.forever,
+                  Effect.ignore,
+                ),
+              )
               yield* writer.write(Schema.encodeSync(WorkerMessageJson)(old))
               yield* coordinator.awaitWorker('old-1')
+              const welcomed = yield* Deferred.await(greeted).pipe(Effect.timeoutOption('5 seconds'))
+              assert.isTrue(Option.isSome(welcomed), 'the coordinator greeted this worker, so its session is live and can be sent frames')
               const workspace = yield* makeWorkspace([])
               const run = yield* Effect.flip(
                 Stream.runCollect(kernel.stream(fleetExec, { workerId: 'old-1', binary: process.execPath, args: ['-e', '0'], workspace: workspace.root })),
               )
               assert.strictEqual(run._tag, 'FleetFailure')
               const failure = run._tag === 'FleetFailure' ? run : new FleetFailure({ message: '', hint: '' })
+              const tags = (yield* Ref.get(sent)).map(frame => frame._tag)
+              // The refusal is the whole exchange: no snapshot sync reaches the worker, and no streamed command either.
+              for (const tag of ['Prepare', 'Blobs', 'RunStream', 'Cancel'] as const)
+                assert.notInclude(tags, tag, `an old worker is refused instead of being sent the ${tag} frame`)
               assert.include(failure.message, 'old-1')
               assert.include(failure.message, 'without streamed commands')
               assert.include(failure.hint, 'mao upgrade')
