@@ -697,6 +697,9 @@ importers:
       '@maocode/observability':
         specifier: workspace:*
         version: link:../../plugins/observability
+      '@maocode/pairing':
+        specifier: workspace:*
+        version: link:../../plugins/pairing
       '@maocode/policies':
         specifier: workspace:*
         version: link:../../plugins/policies
