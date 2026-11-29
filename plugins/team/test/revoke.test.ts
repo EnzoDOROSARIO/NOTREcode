@@ -6,7 +6,7 @@ import { messagesList, messagesWatch, threadsCreate } from '@maocode/threads/con
 import { Effect, Exit, Fiber, FileSystem, Option, Path, Queue, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { teamCreate, teamFeed, teamInvite, teamJoin, teamLeave, teamRemove, teamVisibility } from '../src/contracts.ts'
-import { makeMembersPlugin } from '../../members/src/plugin.ts'
+import { makeMembersPlugin } from '@maocode/members'
 import { teamPlugin } from '../src/plugin.ts'
 
 /**

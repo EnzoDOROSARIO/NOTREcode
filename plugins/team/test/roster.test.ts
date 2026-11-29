@@ -6,7 +6,7 @@ import { type Participant, withInvocation } from '@maocode/kernel'
 import { Duration, Effect, Exit, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { teamCreate, teamDemote, teamInvite, teamJoin, teamList, teamPeerRoster, teamPromote, teamRemove } from '../src/contracts.ts'
-import { makeMembersPlugin } from '../../members/src/plugin.ts'
+import { makeMembersPlugin } from '@maocode/members'
 import { teamPlugin } from '../src/plugin.ts'
 
 /** Runs an operation as one participant: the shape `withInvocation` takes, so a Participant is never passed as an Invocation. */

@@ -7,7 +7,7 @@ import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/cont
 import { Deferred, Effect, Exit, Fiber, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { teamComment, teamComments, teamCreate, teamFeed, teamInvite, teamJoin, teamPeerFeed, teamRemove, teamVisibility } from '../src/contracts.ts'
-import { makeMembersPlugin } from '../../members/src/plugin.ts'
+import { makeMembersPlugin } from '@maocode/members'
 import { teamPlugin } from '../src/plugin.ts'
 
 /** Runs an operation as one participant: the shape `withInvocation` takes, so a Participant is never passed as an Invocation. */

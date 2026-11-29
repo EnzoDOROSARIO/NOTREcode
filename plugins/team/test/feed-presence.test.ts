@@ -9,7 +9,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { TeamFeedRow, teamCreate, teamFeed, teamInvite, teamJoin, teamVisibility } from '../src/contracts.ts'
 import { Feed } from '../src/feed.ts'
 import { Presence } from '../src/presence.ts'
-import { makeMembersPlugin } from '../../members/src/plugin.ts'
+import { makeMembersPlugin } from '@maocode/members'
 import { teamPlugin } from '../src/plugin.ts'
 
 /** Runs an operation as one participant: the shape `withInvocation` takes, so a Participant is never an Invocation. */

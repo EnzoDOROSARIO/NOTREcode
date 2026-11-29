@@ -10,6 +10,7 @@
     "@maocode/federation": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/kernel-test": "workspace:*",
+    "@maocode/members": "workspace:*",
     "@maocode/presence": "workspace:*",
     "@maocode/runtime": "workspace:*",
     "@maocode/runtime-contracts": "workspace:*",
