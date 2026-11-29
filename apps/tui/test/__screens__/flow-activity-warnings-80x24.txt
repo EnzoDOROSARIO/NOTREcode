@@ -1,0 +1,24 @@
+┌─ threads 1 ──────────┐┌─ where did the build go ─────────────────────────────┐
+│/┌─ activity.list ──────────────────────────────────────────────────────────┐ │
+│●│ warn or above, last 7 days · 2 entries                                   │ │
+│ │                                                                          │ │
+│ │ ✗ frontend build failed                                                  │ │
+│ │   build · 2m ago · a thread · → mao runs show run_01                     │ │
+│ │   tsc exited 2                                                           │ │
+│ │                                                                          │ │
+│ │ ! release note is still a draft                                          │ │
+│ │   note · 15m ago                                                         │ │
+│ │   the changelog has an empty section                                     │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │ ↑↓ scroll · c copy · [esc] close                                         │─┘
+│ └──────────────────────────────────────────────────────────────────────────┘─┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ✓ done  default  pair <lease>    esc back · ↑↓ scroll · pgup pgdn page
