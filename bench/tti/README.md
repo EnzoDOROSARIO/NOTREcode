@@ -5,12 +5,13 @@ Run from the repository root, serially, on an otherwise comparable machine:
 ```sh
 node bench/tti/cli.ts
 node bench/tti/tui.ts
-node bench/tti/web.ts
+node apps/cli/build.ts --out-dir /tmp/mao-tti-build --no-binaries
+node bench/tti/web.ts /tmp/mao-tti-build/mao.mjs
 ```
 
-Five samples per row; fresh isolated homes for terminal samples, source entry points (not the shipped bundle), warm OS caches. Web uses the existing scripted-model scratch verification server and fresh browser pages, not a production build. The phone list includes opening Threads. CLI one-shot commands stop at first stdout; interactive commands wait for the REPL prompt on a PTY. TUI watches the end of the first synchronized paint and a queued key echoed by the application. These are wall times, including scheduling delays.
+Five samples per row; fresh isolated homes for terminal samples, source entry points (not the shipped bundle), warm OS caches. Web uses a built `mao serve --port 0`, a scripted-model scratch home, a seeded thread and fresh authenticated browser pages against one warm server. After the timed samples it records a separate Playwright trace in the scratch home, removed on teardown. The phone list includes opening Threads. CLI one-shot commands stop at first stdout; interactive commands wait for the REPL prompt on a PTY. TUI watches the end of the first synchronized paint and a queued key echoed by the application. These are wall times, including scheduling delays.
 
-2026-11-29, Apple M4, macOS arm64, Node 24.11.1; load averages 42.60–62.03 during CLI and web measurements. TUI was run under comparable contention. Median (min–max), milliseconds:
+2026-11-29, Apple M4, macOS arm64, Node 24.11.1; load averages 42.60–45.59 during CLI, comparable contention for TUI, 8.28–8.82 during production web. Median (min–max), milliseconds:
 
 | Surface                 | Median |      Range |
 | ----------------------- | -----: | ---------: |
@@ -21,10 +22,10 @@ Five samples per row; fresh isolated homes for terminal samples, source entry po
 | `mao repl` prompt       |   5892 |  5454–7005 |
 | TUI first frame         |  13180 | 9699–14772 |
 | TUI queued key accepted |  13201 | 9712–14805 |
-| Web desktop composer    |   1898 | 1824–12363 |
-| Web desktop thread list |   1820 |  1809–2390 |
-| Web 390 px composer     |   1849 |  1817–3004 |
-| Web 390 px thread list  |   1855 |  1468–2773 |
+| Web desktop composer    |    255 |    254–280 |
+| Web desktop thread list |    250 |    246–264 |
+| Web 390 px composer     |    255 |    255–266 |
+| Web 390 px thread list  |    262 |    262–287 |
 
 `mao chat` is a one-turn command, not the REPL; its first output is not evidence of an interactive chat prompt. The phone thread-list result includes opening the switcher. Contention and source-mode startup make these numbers unsuitable for comparison with the shipped-bundle budget in plans/03-harness.md.
 
@@ -61,4 +62,4 @@ There is already a REPL (`mao repl`, or bare `mao` on a terminal), an optional T
 
 ## Profiling follow-up
 
-A source-mode `node --cpu-prof` run of `threads list` showed time in file reads, module compilation and SQLite initialization; the CPU profile also contains idle time, so sample counts are not wall-time attribution. Work order: profile a shipped bundle with symbolized stacks and a Playwright trace, identify three source-level costs, and compare a safe change on the same workload. No optimization is claimed here.
+A source-mode `node --cpu-prof` run of `threads list` showed time in file reads, module compilation and SQLite initialization; the CPU profile also contains idle time, so sample counts are not wall-time attribution. Nearest application frames in sampled stacks were `plugins/mcp/src/catalog.ts:84` (216 samples), `packages/runtime/src/builtin.ts:27` (31), and `apps/cli/src/command-aliases.ts:167` (30). These are inclusive stack attributions, not proof of exclusive cost or of the slowest TUI path. Work order: profile the TUI and a shipped bundle with symbolized stacks and a Playwright trace, then compare a safe change on the same workload. A separate TUI `--measure` CPU profile without a PTY ended at input EOF before connection; a repeat under a PTY exited successfully but still produced only a handful of application-frame samples. Neither can rank startup costs. One separate development-server Playwright trace recorded `goto` at 951 ms and `fill` at 422 ms; these are action durations, not independent render or source-level costs. No optimization is claimed here.
