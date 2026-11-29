@@ -214,8 +214,11 @@ const exposures = exposeTools({
           { label: 'joined', value: '{joined|count}' },
           { label: 'uses', value: '{uses}/{maxUses}' },
         ],
-        empty: 'no invitation.',
-        after: ['[[{@count} invitation(s) · revoke one with `mao invites revoke <id> --yes`]]'],
+        // What is empty, where, then the one command that fills it — never a count of nothing beside the wrong next step
+        // (the audit read "no invitation." and "0 invitation(s) · revoke one with …" on the same screen).
+        empty: 'no invitations on thread {thread}\nnext: mao invites create <thread> --role member --target person',
+        // The count and the revoke hint belong to a table with rows in it: `unless:0` drops the line when there are none.
+        after: ['[[{@count|unless:0} invitation(s) · revoke one with `mao invites revoke <id> --yes`]]'],
       },
     },
     {

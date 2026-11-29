@@ -58,7 +58,9 @@ export const exposures = exposeTools({
           { label: 'default', value: '{isDefault|yes:yes}{isDefault|no:}' },
           { label: 'created', value: '{createdAt|time}' },
         ],
-        empty: 'no organizations: membership is off and everyone may do everything; turn it on with `mao orgs create <id>`',
+        // What is empty, then the one command that fills it: the shape `presentation.emptyState` draws for hand-written
+        // screens (a render template has no second line of its own, so the break lives in the string).
+        empty: 'no organizations: membership is off, everyone may do everything\nnext: mao orgs create <id>',
       },
     },
     {
@@ -137,13 +139,13 @@ export const exposures = exposeTools({
       render: {
         _tag: 'Table',
         columns: [
-          { label: 'participant', value: '{participant}' },
-          { label: 'role', value: '{role}' },
-          { label: 'project', value: '{project|default:-}' },
-          { label: 'source', value: '{source}' },
-          { label: 'name', value: '{name|default:-}' },
+          // What the 80-column output audit asked for: who, what they may do, and since when. The id stays whole and a
+          // display name rides beside it; the project scope belongs to the role it narrows, not to a column of its own.
+          { label: 'MEMBER', value: '{participant}[[ ({name})]]' },
+          { label: 'ROLE', value: '{role}[[ in {project}]]' },
+          { label: 'JOINED', value: '{addedAt|time}' },
         ],
-        empty: 'no members',
+        empty: 'no members in {@input.org}\nnext: mao members add {@input.org} <participant> --role member',
       },
     },
     {
