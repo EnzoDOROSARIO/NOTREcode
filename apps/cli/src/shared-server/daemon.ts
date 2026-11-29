@@ -1,5 +1,5 @@
 import { CliFileSettings } from '@maocode/runtime-contracts/cli-settings'
-import { Host, titleProcess } from '@maocode/host'
+import { Host, type HostShape, titleProcess } from '@maocode/host'
 import { runtimePaths } from '@maocode/runtime'
 import { makeNodeHttpServer } from '@maocode/transport'
 import { SecureRandom } from 'effect/crypto'
@@ -56,6 +56,130 @@ const claimServer = (paths: SlotPaths) =>
   })
 
 const hex = (bytes: Uint8Array) => Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
+
+/**
+ * The ownership ledger (`<home>/leftovers/owners.json`): every starter records what it leaves running in it with
+ * `leftovers.own`, and `leftovers.list` names the record once its owner is gone. The daemon has no kernel of its own (each
+ * project runtime boots one) and this package may not depend on the leftovers plugin, so it writes the one row it owns and
+ * leaves every other row as it found it. The fields are the ones `leftovers.own` writes (plugins/leftovers/src/contracts.ts
+ * `OwnedInput`), so the preview and removal read the row unchanged.
+ */
+const LedgerRow = Schema.StructWithRest(Schema.Struct({ id: Schema.String }), [Schema.Record(Schema.String, Schema.Unknown)])
+const decodeLedger = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(LedgerRow)))
+
+/** A ledger file this daemon cannot read: named, so a boot says which file to move aside instead of erasing the rows. */
+class LedgerUnreadable extends Schema.TaggedError<LedgerUnreadable>()('LedgerUnreadable', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+const DaemonRecord = Schema.Struct({
+  id: Schema.String,
+  kind: Schema.Literal('server'),
+  key: Schema.String,
+  title: Schema.String,
+  detail: Schema.String,
+  startedAt: Schema.Int,
+  owner: Schema.Struct({
+    thread: Schema.NullOr(Schema.String),
+    by: Schema.NullOr(Schema.Struct({ id: Schema.String, kind: Schema.String })),
+    test: Schema.Boolean,
+    pid: Schema.NullOr(Schema.Int),
+    since: Schema.Int,
+  }),
+  pid: Schema.NullOr(Schema.Int),
+  command: Schema.NullOr(Schema.String),
+  path: Schema.NullOr(Schema.String),
+  marker: Schema.NullOr(Schema.String),
+})
+
+/** The record a daemon owns: one row per daemon, so two of them (two homes) never overwrite each other. */
+const daemonOwnershipId = (pid: number) => `owned:server/${pid}`
+
+/**
+ * The command line the daemon records: what `ps -p <pid> -o command=` reports for it, so removal can prove the pid before
+ * it signals anything. The CLI starts a daemon as `<node> <script> server run`, or as `<binary> server run` when compiled.
+ */
+const daemonCommand = (host: HostShape) => (host.script === undefined ? `${host.execPath} server run` : `${host.execPath} ${host.script} server run`)
+
+const ledgerFileOf = (path: Path.Path, home: string) => path.join(home, 'leftovers', 'owners.json')
+
+/**
+ * The ledger's rows, whole. A file that is absent is an empty ledger; one that cannot be read or decoded fails, because
+ * writing an empty ledger over it would erase every record another starter wrote.
+ */
+const readLedger = (file: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const text = yield* fs.readFileString(file).pipe(Effect.catchIf(isMissing, () => Effect.succeed('[]')))
+    const rows = decodeLedger(text)
+    if (Option.isSome(rows)) return rows.value
+    return yield* new LedgerUnreadable({
+      message: `the ownership ledger ${file} is not a ledger`,
+      hint: `Move ${file} aside, then start the shared server again: it records itself once the file is a ledger.`,
+    })
+  })
+
+/** Whole-file replacement through a temporary neighbour and a rename, like the ledger's own writes: no reader sees half. */
+const writeLedger = (file: string, entries: ReadonlyArray<typeof LedgerRow.Type>) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    yield* fs.makeDirectory(path.dirname(file), { recursive: true })
+    const temporary = `${file}.${hex(SecureRandom.randomBytesUnsafe(8))}.tmp`
+    yield* fs.writeFileString(temporary, `${JSON.stringify(entries, null, 2)}\n`)
+    yield* fs.rename(temporary, file).pipe(Effect.ensuring(fs.remove(temporary, { force: true }).pipe(Effect.ignore)))
+  })
+
+/**
+ * Records this daemon in the ownership ledger before it serves anything: a daemon a person never started by hand is
+ * exactly the process a leftover has to name, and `leftovers.remove` takes its id once it is gone. The owner is the
+ * daemon's own pid — nobody is waiting for it — so a scan lists the row only when that pid is dead.
+ */
+const ownDaemon = (options: { readonly home: string; readonly title: string }) =>
+  Effect.gen(function* () {
+    const path = yield* Path.Path
+    const host = yield* Host
+    const file = ledgerFileOf(path, options.home)
+    const entries = yield* readLedger(file)
+    const id = daemonOwnershipId(host.pid)
+    const at = yield* Clock.currentTimeMillis
+    const record: typeof DaemonRecord.Type = {
+      id,
+      kind: 'server',
+      key: String(host.pid),
+      title: options.title,
+      detail: `${daemonCommand(host)} in ${options.home}`,
+      startedAt: at,
+      owner: { thread: null, by: null, test: false, pid: host.pid, since: at },
+      pid: host.pid,
+      command: daemonCommand(host),
+      path: null,
+      marker: null,
+    }
+    yield* writeLedger(file, [record, ...entries.filter(entry => entry.id !== id)])
+  }).pipe(
+    Effect.catchCause(cause => Effect.logWarning('shared server: could not record itself in the ownership ledger, so leftovers.list will not name it', cause)),
+  )
+
+/** Drops the record again, on the clean stop that removes the slot: nothing outlives the daemon that wrote it. */
+const disownDaemon = (options: { readonly home: string }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const host = yield* Host
+    const file = ledgerFileOf(path, options.home)
+    if (!(yield* fs.exists(file))) return
+    const id = daemonOwnershipId(host.pid)
+    const entries = yield* readLedger(file)
+    if (!entries.some(entry => entry.id === id)) return
+    yield* writeLedger(
+      file,
+      entries.filter(entry => entry.id !== id),
+    )
+  }).pipe(
+    Effect.catchCause(cause => Effect.logWarning('shared server: could not drop its record from the ownership ledger; it stays as an owned leftover', cause)),
+  )
 
 /** A JSON number of milliseconds from the environment, when it is a whole non-negative value. */
 const millisOf = (value: string | undefined): number | undefined => {
@@ -139,8 +263,12 @@ export const runDaemon = (options: RunDaemonOptions): Effect.Effect<number, unkn
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const host = yield* Host
+    const path = yield* Path.Path
     const owned = yield* claimServer(options.paths)
     if (!owned) return 0
+    // Recorded before it serves: a daemon nobody started by hand is still a process that outlives the terminal that asked
+    // for it, and the ledger is the only place `leftovers.list` could name it from.
+    yield* ownDaemon({ home: options.home, title: `shared server for ${path.basename(options.home)}` })
     const token = hex(SecureRandom.randomBytesUnsafe(32))
     yield* fs.writeFileString(options.paths.token, token, { mode: 0o600 })
     const sessions = yield* makeSessionRegistry
@@ -229,7 +357,8 @@ export const runDaemon = (options: RunDaemonOptions): Effect.Effect<number, unkn
       Stream.mapEffect(() => tick),
       Stream.takeUntil(stop => stop),
       Stream.runDrain,
-      Effect.ensuring(releaseServer(options.paths)),
+      // A clean stop: the slot goes, and so does the record that named this daemon a leftover.
+      Effect.ensuring(Effect.all([releaseServer(options.paths), disownDaemon({ home: options.home })], { discard: true })),
     )
     return 0
   })
