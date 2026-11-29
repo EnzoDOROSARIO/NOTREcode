@@ -56,6 +56,32 @@ describe('resume picker', () => {
     assert.include(text, 'Enter resumes')
   })
 
+  it('leads with the thread whose run still goes, words its state, then the rest by recency', () => {
+    // The oldest thread holds a run waiting on something; the middle one settled a run, so it stays where recency puts it.
+    const withRuns: ReadonlyArray<PickerRow> = [rows[0], { ...rows[1], run: 'completed' }, { ...rows[2], run: 'waiting' }]
+    const state = threadPicker.start(withRuns)
+    assert.deepStrictEqual(
+      state.rows.map(row => row.thread.id),
+      ['cccccccc-3', 'aaaaaaaa-1', 'bbbbbbbb-2'],
+      'the waiting run leads, the rest keep recency, a settled run moves nothing',
+    )
+    const lines = threadPicker.lines({ state, now, project: '/tmp/project' })
+    assert.isTrue(lines[1]?.startsWith('> 1.'), 'the waiting thread is selected first')
+    assert.include(lines[1] ?? '', 'waiting')
+    assert.include(lines[1] ?? '', 'oldest thread')
+    assert.include(lines[1] ?? '', '2d')
+    assert.isTrue(lines[3]?.startsWith('  2.'))
+    assert.include(lines[3] ?? '', 'newest thread')
+    assert.notInclude(lines.join('\n'), 'completed', 'a run that settled is not a state to resume')
+  })
+
+  it('keeps recency when no run is going', () => {
+    assert.deepStrictEqual(
+      threadPicker.start(rows).rows.map(row => row.thread.id),
+      ['aaaaaaaa-1', 'bbbbbbbb-2', 'cccccccc-3'],
+    )
+  })
+
   it('moves with the arrow keys, wraps, and picks with a digit or Enter', () => {
     const start = threadPicker.start(rows)
     const down = threadPicker.step(start, key({ name: 'down' }))
