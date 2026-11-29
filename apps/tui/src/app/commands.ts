@@ -9,7 +9,7 @@ import { modelsList } from '@maocode/models/contracts'
 import { reviewsAccept, reviewsList, reviewsReject, reviewsRequestChanges } from '@maocode/reviews/contracts'
 import { runsApprove, runsGet, runsList, runsReject, runsWatch } from '@maocode/runs/contracts'
 import { type Connection, errorHint, OperationDenied, ResolutionError } from '@maocode/sdk/client'
-import { messagesSend, messagesWatch, threadsCreate, threadsList, threadsSearch, threadsWatch } from '@maocode/threads/contracts'
+import { messagesSend, messagesWatch, type Thread, threadsCreate, threadsList, threadsSearch, threadsWatch } from '@maocode/threads/contracts'
 import { fsMentions } from '@maocode/tools-core/contracts'
 import { tuiPairOp } from '@maocode/tui-mcp/contracts'
 import { Cause, Effect, Option, Schema, Stream } from 'effect'
@@ -38,6 +38,16 @@ class ScreenLoadFailed extends Schema.TaggedError<ScreenLoadFailed>()('ScreenLoa
 }) {}
 
 type Emit = (msg: Msg) => Effect.Effect<void>
+
+/**
+ * The archived rows the sidebar's filter reads: at most one page of them, and the most pages of `threads.list` the
+ * filter walks looking for them (`threads.list` caps a page at 200, so this is 4000 threads read at worst).
+ */
+const archivedRows = 200
+const archivedPageWalks = 20
+
+/** One page of `threads.list`, as far as the archived read cares: the rows, and where the next page starts. */
+type ThreadsPage = { readonly threads: ReadonlyArray<Thread>; readonly next: string | null }
 
 const describe = (error: unknown): string => {
   const tag = Schema.is(Schema.Struct({ _tag: Schema.String }))(error) ? error._tag : 'Error'
@@ -157,10 +167,24 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
     case 'LoadTools':
       return Effect.flatMap(connection.invoke(toolsList, {}), result => emit({ _tag: 'ToolsLoaded', tools: result.tools }))
     case 'LoadThreads':
-      // One page of every project, archived included: the sidebar's filter narrows it to the archived rows it draws.
-      return Effect.flatMap(connection.invoke(threadsList, { includeArchived: true, limit: 200 }), page =>
-        emit({ _tag: 'ThreadsListed', threads: page.threads }),
-      )
+      // Every project, archived included. `threads.list` sorts by `updatedAt` descending, so one page of everything is
+      // not the archive: a row archived long ago sits below every newer live thread, and the sidebar's filter would draw
+      // nothing. Read on until the archived rows are found, the table ends, or the walk's own bound is reached.
+      return Effect.gen(function* () {
+        const archived: Array<Thread> = []
+        let cursor: string | null = null
+        let pages = 0
+        do {
+          const page: ThreadsPage = yield* connection.invoke(
+            threadsList,
+            cursor === null ? { includeArchived: true, limit: archivedRows } : { includeArchived: true, limit: archivedRows, cursor },
+          )
+          archived.push(...page.threads.filter(thread => thread.archivedAt !== null))
+          cursor = page.next
+          pages += 1
+        } while (cursor !== null && archived.length < archivedRows && pages < archivedPageWalks)
+        yield* emit({ _tag: 'ThreadsListed', threads: archived })
+      })
     case 'LoadStarters':
       return Effect.gen(function* () {
         const result = yield* connection.invokeEncoded('starters.list', {}).pipe(Effect.result)

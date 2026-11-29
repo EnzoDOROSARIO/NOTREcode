@@ -1,13 +1,16 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type Goal, goalsCreate, goalsGet } from '@maocode/goals/contracts'
+import { type Goal, goalsCreate, goalsGet, goalsPause } from '@maocode/goals/contracts'
 import { localConnection } from '@maocode/sdk'
 import type { Message, Thread } from '@maocode/threads/contracts'
 import { threadsCreate } from '@maocode/threads/contracts'
 import { Effect } from 'effect'
 import * as Terminal from 'effect/Terminal'
+import { runCommand } from '../src/app/commands.ts'
 import { Lists } from '../src/app/lists.ts'
-import { type Model, TuiModel } from '../src/app/model.ts'
+import { step } from '../src/app/loop.ts'
+import { type Model, type Msg, TuiModel } from '../src/app/model.ts'
+import { Slash } from '../src/app/slash.ts'
 import { darkTheme } from '../src/app/theme.ts'
 import { view } from '../src/app/view.ts'
 import { runTui } from '../src/runtime.ts'
@@ -284,6 +287,50 @@ describe('goal complete', () => {
           assert.include(
             stored.events.map(event => event.kind),
             'completed',
+          )
+        }).pipe(Effect.scoped),
+      // Boots a local runtime with SQLite and the goals plugin: ~1.5 s here, more on a loaded worker.
+      20_000,
+    )
+  })
+})
+
+/**
+ * A goal write the kernel refuses — the goal is no longer in a phase that takes it, or a guard denies the call — is a
+ * banner with the recovery hint. It is never the whole feature going away: `/goal`, the palette rows and the chip stay,
+ * and only a goal plugin the connection cannot resolve hides them.
+ */
+describe('a refused goal write', () => {
+  it.layer(NodeServices.layer)(it => {
+    it.effect(
+      'answers with a banner, leaving the chip and the goals feature in place',
+      () =>
+        Effect.gen(function* () {
+          const home = yield* scratchHome({})
+          const connection = localConnection({ home, project: null, capabilities: ['models', 'agent-loop'] })
+          yield* Effect.addFinalizer(() => connection.close)
+          const opened = yield* connection.invoke(threadsCreate, { title: 'Fix the flaky watcher test' })
+          yield* connection.invoke(goalsCreate, { threadId: opened.id, objective: 'Make the watcher test deterministic', start: false })
+          const paused = yield* connection.invoke(goalsPause, { threadId: opened.id })
+          assert.strictEqual(paused.phase, 'paused')
+
+          // A second pause is the refusal: the goal is already paused.
+          const messages: Array<Msg> = []
+          yield* runCommand(connection, { _tag: 'PauseGoal', thread: opened.id }, msg => Effect.sync(() => void messages.push(msg)))
+          const refused = messages[0]
+          assert.strictEqual(messages.length, 1, 'one answer, no retry')
+          assert.strictEqual(refused?._tag, 'Failed', 'a refusal is a banner, never Unavailable')
+          assert.include(refused?._tag === 'Failed' ? refused.message : '', 'paused', 'the banner repeats what the kernel answered')
+
+          // Wide enough that the status line keeps the goal chip beside the banner that answers the command.
+          const after = step(base({ width: 140, selected: opened.id, goal: paused }), refused ?? { _tag: 'Notice', text: '' }, []).model
+          assert.notInclude(after.unavailable, 'goals', 'a refused write never marks the feature unavailable')
+          assert.include(statusLine(after), 'goal 0/20 paused', 'the chip still draws the goal the kernel holds')
+          assert.include(keys(after), 'goal.resume', 'the palette still offers the row that applies')
+          assert.include(
+            Slash.rows({ ...after, composer: { text: '/', caret: 1 } }).map(row => row.name),
+            'goal',
+            '`/goal` stays offered',
           )
         }).pipe(Effect.scoped),
       // Boots a local runtime with SQLite and the goals plugin: ~1.5 s here, more on a loaded worker.

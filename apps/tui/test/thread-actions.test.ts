@@ -1,9 +1,13 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import type { ToolDescriptor } from '@maocode/mcp/contracts'
 import type { RenderSpec } from '@maocode/mcp/render'
-import type { Thread } from '@maocode/threads/contracts'
-import { Schema } from 'effect'
+import { localConnection } from '@maocode/sdk'
+import { type Thread, threadsArchive, threadsCreate } from '@maocode/threads/contracts'
+import { Effect, Schema } from 'effect'
+import { TestClock } from 'effect/testing'
 import { TuiActions } from '../src/app/actions.ts'
+import { runCommand } from '../src/app/commands.ts'
 import { KeyHelp } from '../src/app/key-help.ts'
 import { Layout } from '../src/app/layout.ts'
 import { Lists } from '../src/app/lists.ts'
@@ -14,7 +18,7 @@ import { type Frame, view } from '../src/app/view.ts'
 import { makeInputDecoder } from '../src/input/keys.ts'
 import { Canvas } from '../src/render/screen.ts'
 import { Text } from '../src/render/text.ts'
-import { charInput, keyInput } from './harness.ts'
+import { charInput, keyInput, scratchHome } from './harness.ts'
 
 /**
  * A thread row's own actions: rename, archive and restore act on the row under the cursor, so the operation input
@@ -239,5 +243,47 @@ describe('a sidebar row’s thread commands', () => {
     tui.type('r')
     assert.include(tui.model.notice, 'threads.rename is not exposed')
     assert.strictEqual(tui.model.overlay._tag, 'None')
+  })
+})
+
+/**
+ * The archived rows a real installation holds: `threads.list` orders by `updatedAt` descending, so a row archived long
+ * ago sinks below every newer live thread. One page of everything is therefore not the archive; the filter's read walks
+ * on until it has the archived rows, which is what `v` draws and restore acts on.
+ */
+describe('the archived filter against a full page of newer threads', () => {
+  it.layer(NodeServices.layer)(it => {
+    it.effect(
+      'lists an archived row that a page of 200 newer live threads pushed off the first read',
+      () =>
+        Effect.gen(function* () {
+          const home = yield* scratchHome({})
+          const connection = localConnection({ home, project: null, capabilities: ['models', 'agent-loop'] })
+          yield* Effect.addFinalizer(() => connection.close)
+          const old = yield* connection.invoke(threadsCreate, { title: 'Old spike' })
+          yield* connection.invoke(threadsArchive, { thread: old.id })
+          // 200 updates after the archive, a second apart on the test clock: `threads.list` orders by `updatedAt`
+          // descending, so the archived row is exactly the one row a page of 200 cannot hold.
+          for (let index = 0; index < 200; index++) {
+            yield* TestClock.adjust('1 second')
+            yield* connection.invoke(threadsCreate, { title: `Live thread ${index}` })
+          }
+
+          const listed: Array<Msg> = []
+          yield* runCommand(connection, { _tag: 'LoadThreads' }, msg => Effect.sync(() => void listed.push(msg)))
+          const emitted = listed.flatMap(msg => (msg._tag === 'ThreadsListed' ? msg.threads : []))
+
+          const browsing = base({ sidebar: { index: 0, searching: false, query: { text: '', caret: 0 }, hits: [], archived: true } })
+          const shown = applied(browsing, listed)
+          assert.deepStrictEqual(
+            Lists.sidebarThreads(shown.model).map(row => row.id),
+            [old.id],
+            'v lists the archived thread; the read emitted ' + emitted.length + ' rows',
+          )
+          assert.include(Canvas.toPlainText(view(shown.model, darkTheme).screen), 'archived 1', 'the panel says which rows these are')
+        }).pipe(Effect.scoped),
+      // Creates 201 threads through a real local kernel: ~3 s here, more on a loaded worker.
+      30_000,
+    )
   })
 })
