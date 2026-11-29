@@ -1,0 +1,64 @@
+{
+  "plugin": "decide",
+  "features": [
+    {
+      "id": "judge-turn",
+      "title": "A verdict from a model that never saw the work",
+      "summary": "decide.ask puts one yes-or-no question, the criteria a pass requires and the evidence for it to a judge that reads nothing else: no thread, no workspace, no tools, so whoever did the work cannot talk it into agreeing. It answers `pass` or `fail` with a reason, `decidedBy` naming what answered, and what the call spent. Prose instead of a verdict, an empty answer or a verdict outside the two is a refusal, never a silent pass.",
+      "surfaces": ["server"],
+      "operations": ["decide.ask"],
+      "settings": ["decide.model", "decide.maxOutputTokens"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/decide/test/decide.test.ts",
+          "test": "passes only when the judge answers a JSON verdict, and shows it the question, criteria and evidence"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/decide/test/decide.test.ts",
+          "test": "refuses prose instead of a verdict: an unreadable answer is never a pass"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/decide/test/decide.test.ts",
+          "test": "refuses a verdict outside pass/fail"
+        }
+      ]
+    },
+    {
+      "id": "replaceable-judge",
+      "title": "Swap the judge for a classifier or a rules engine",
+      "summary": "The judge turn is one implementation of a seam: a plugin contributes its own `impl` with `overrides: ['decide/judge-turn']` and the operation, its callers and its refusals stay the same, with `decidedBy` tracing which adapter answered. A classifier API, a rules engine or a dedicated judge model is such an adapter. decide.ask is deliberately internal, so no agent gets a judge tool to call on its own behalf.",
+      "surfaces": ["server"],
+      "operations": ["decide.ask"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/decide/test/decide.test.ts",
+          "test": "a plugin replaces the judge by overriding decide/judge-turn, and no model is called"
+        }
+      ]
+    },
+    {
+      "id": "jev-second-opinion",
+      "title": "A classifier's second opinion that may always abstain",
+      "summary": "`decide.jev.enabled` (one `decide.jev` setting) asks TypeSafe's Jev classifier before the judge turn, on the owner's key, and it is off by default because it spends one API call per uncached verdict. A missing `secret:ALIAS`, a timeout, a refused status, an answer the client cannot read or a spent `budget` makes it abstain, so the judge turn decides exactly as it would without the classifier. Verdicts are cached by input hash, and every call leaves one span and one ledger record that never holds the key or the text.",
+      "surfaces": ["server"],
+      "operations": ["decide.ask"],
+      "settings": ["decide.jev"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/decide/test/jev.test.ts",
+          "test": "turns the probability into a verdict and records the call without the key or the text"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/decide/test/jev.test.ts",
+          "test": "abstains on a timeout so the caller keeps its own rule, and the call still reaches the endpoint"
+        }
+      ]
+    }
+  ]
+}
