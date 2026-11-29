@@ -56,6 +56,7 @@ import { Feed, type FeedRow, type FeedRun } from './feed.ts'
 import { Presence } from './presence.ts'
 import { reconcile } from './grants.ts'
 import { Resolve } from './resolve.ts'
+import { revocationWatch } from './revoke.ts'
 import { Roster, readRepoKey } from './roster.ts'
 import { defaultGrantTtlDays, grantTtlSetting } from './settings.ts'
 import { makeTeamStore, migrateTeam, type TeamRow } from './store.ts'
@@ -863,6 +864,8 @@ export const teamPlugin = definePlugin({
       contribute(teamComment).impl({ name: 'comment', strength: 'default', run: comment }),
       contribute(teamComments).impl({ name: 'comment', strength: 'default', run: comments }),
       contribute(teamPeerFeed).impl({ name: 'feed', strength: 'default', run: peerFeed }),
+      // A revoked grant also ends the live watches it authorized: the stream is cut as soon as its row is gone.
+      whenLoaded(revocationWatch({ rows: store })),
       contribute(teamResolve).impl({
         name: 'resolve',
         strength: 'default',
