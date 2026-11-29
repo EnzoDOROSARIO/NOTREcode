@@ -67,6 +67,36 @@ watch `settled()` wait on real work.
 `src/memory.ts` is the in-memory reference controller that passes all nine; `test/conformance.test.ts` runs the kit
 against it, one test per check.
 
+## The replay driver
+
+`writeLog`, `readLog` and `replayLog` (`src/replay-driver.ts`) are the file-backed driver a replay adapter needs; they
+add no protocol of their own.
+
+| Function                             | What it does                                                                                                                                                                                                              |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `writeLog(file, records)`            | Writes the log as JSONL: one `UiCommandRecord` per line, in `seq` order, encoded through the contract so another process reads the same records.                                                                          |
+| `readLog(file)`                      | Decodes every line back into a record. A line that is not JSON, a record with a key the contract does not name, and a log whose numbering skips all fail with `ReplayLogFailure`: the line, the reason and the next step. |
+| `replayLog({ controller, records })` | Drives a fresh controller with the log, one call at a time, and returns `Matched` or the first `Diverged` call.                                                                                                           |
+
+`Matched` carries how many calls the log held and the revision the re-run settled on. `Diverged` names the call that broke
+first — `seq`, `id`, `caller`, and `expected`/`reached` with the outcome, the refusal code, the input and the revision on
+both sides of it — plus a message naming the field that differs and the hint that follows from it.
+
+Two traps the driver keeps:
+
+- **A refused record replays as refused, with the same code.** Nothing is skipped: a log that recorded a refusal has to
+  see that refusal again, and a controller that applies it instead diverges at that `seq`.
+- **A human command replays for the caller it recorded.** An agent caller is refused with `authority` and never applies a
+  command whose authority is `human`, so a log claiming otherwise diverges instead of driving the surface.
+
+One requirement it makes visible: a log holds the input the command's Schema **decoded**, and a replay feeds that back
+through the same Schema, so a replayable command's Schema has to accept its own output. `limit: Schema.Number` replays;
+`Schema.NumberFromString` given the `5` it produced does not — the decoder wants a string.
+
+`test/replay-driver.test.ts` proves the round trip, the divergent cases and both traps on the reference controller, and
+`test/conformance.test.ts` replays the reference controller's own log through a file and asserts the re-run reproduces it
+line for line. An adapter's replay test is the same three calls around the commands it declares.
+
 ## How an adapter plugs in
 
 Every adapter is the same three steps, and the chunk that adds it only writes an adapter, not a new protocol:
@@ -92,5 +122,6 @@ From there each driver only needs its own thin bridge, all of them over one `UiC
 
 ## Status
 
-Chunk 1: the contract, the kit and the reference controller, with no existing code changed. The web adapter, the TUI
-adapter and the MCP bridges are later chunks and each lands with its own green kit.
+Chunk 1: the contract, the kit and the reference controller, with no existing code changed. The file-backed replay
+driver landed on top of it (`src/replay-driver.ts`). The web adapter, the TUI adapter and the MCP bridges are later
+chunks and each lands with its own green kit.

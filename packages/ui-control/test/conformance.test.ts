@@ -1,10 +1,14 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Deferred, Effect, Schema } from 'effect'
+import { Deferred, Effect, FileSystem, Schema } from 'effect'
 import {
   conformanceChecks,
   defineUiCommand,
   makeMemoryUiController,
+  readLog,
+  replayLog,
   runConformance,
+  writeLog,
   type UiController,
   type UiControllerFixture,
   type UiControllerSignals,
@@ -121,5 +125,56 @@ describe('the kit bites', () => {
       const exit = yield* check.run.pipe(Effect.exit)
       assert.isTrue(exit._tag === 'Failure', 'the kit must fail a controller that skips the authority check')
     }),
+  )
+})
+
+/**
+ * The kit's last check proves the log holds one entry per call; this proves that log is replayable end to end on the
+ * reference controller, through a file. The fixture's `thread.open` decodes a string `limit` to a number, and a log holds
+ * the input the Schema *decoded*, so a replay feeds the number back through the same Schema: the commands here take a
+ * plain number and `guarded`/`human` take no input, which is the property a replayable command needs.
+ */
+const replayable = defineUiCommand({
+  id: 'thread.open',
+  label: 'Open thread',
+  input: Schema.Struct({ thread: Schema.String, limit: Schema.Number }),
+  authority: 'any',
+  affects: ['route.thread', 'items.threads'],
+})
+
+const makeReplayable = (signals: UiControllerSignals): Effect.Effect<UiController> =>
+  makeMemoryUiController({
+    commands: [replayable, human, guarded, slow],
+    snapshot: initial,
+    apply,
+    effect: work =>
+      work.command.id === slow.id ? Deferred.succeed(signals.started, undefined).pipe(Effect.andThen(Deferred.await(signals.gate))) : Effect.void,
+  })
+
+const signals = () => Effect.all({ started: Deferred.make<void>(), gate: Deferred.make<void>() })
+
+describe('the reference controller, replayed from the log it wrote', () => {
+  it.effect('matches every call, the refusals included, and reproduces the log line for line', () =>
+    Effect.gen(function* () {
+      const once = yield* makeReplayable(yield* signals())
+      yield* once.run(replayable.id, { thread: 'threads.demo', limit: 5 }, { _tag: 'human' })
+      yield* once.run(guarded.id, {}, { _tag: 'human' }).pipe(Effect.exit)
+      yield* once.run(human.id, {}, { _tag: 'agent', name: 'ui-control-conformance' }).pipe(Effect.exit)
+      yield* once.settled()
+      const recorded = yield* once.records()
+
+      const fs = yield* FileSystem.FileSystem
+      const directory = yield* fs.makeTempDirectory({ prefix: 'ui-control-kit-replay-' })
+      yield* Effect.gen(function* () {
+        const file = `${directory}/ui-control.jsonl`
+        yield* writeLog(file, recorded)
+        const again = yield* makeReplayable(yield* signals())
+        const result = yield* replayLog({ controller: again, records: yield* readLog(file) })
+        assert.strictEqual(result._tag, 'Matched', `the reference controller's own log did not replay: ${JSON.stringify(result)}`)
+        yield* again.settled()
+        assert.deepStrictEqual(yield* again.records(), recorded, 'the re-run reproduces the log, revision and refusal code included')
+        assert.deepStrictEqual(yield* again.snapshot(), yield* once.snapshot(), 'and the frame the log ends on')
+      }).pipe(Effect.ensuring(fs.remove(directory, { recursive: true }).pipe(Effect.ignore)))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })
