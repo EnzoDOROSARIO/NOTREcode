@@ -107,6 +107,30 @@ describe.concurrent('probation', () => {
 })
 
 describe.concurrent('plugins.revert', () => {
+  it.live('a version that holds no plugin file is refused instead of deleting every plugin this installation has', () =>
+    Effect.gen(function* () {
+      // The first boot of a fresh installation records a `good` version with no plugin file at all (`files: {}`), and
+      // `plugins history` offers it like any other: restoring it deletes what was installed afterwards.
+      const ws = yield* workspace
+      const empty = yield* ws.boot()
+      yield* expectTag(yield* empty.host.reload, 'Reloaded')
+      const bootstrap = (yield* empty.kernel.invoke(pluginsHistory, {})).find(entry => Object.keys(entry.files).length === 0)
+      if (bootstrap === undefined) return assert.fail('the first boot of an empty installation records a version with no file')
+
+      yield* ws.write('installation', 'greeter.plugin.ts', { greeting: 'hi' })
+      const { kernel, host } = yield* ws.boot()
+      yield* expectTag(yield* host.reload, 'Reloaded')
+      assert.strictEqual(yield* kernel.invoke(greet, { name: 'a' }), 'hi a')
+
+      const refused = yield* Effect.flip(kernel.invoke(pluginsRevert, { to: bootstrap.id, restoreFiles: true }))
+      if (refused._tag !== 'RevertUnavailable') return assert.fail(`expected RevertUnavailable, got ${refused._tag}`)
+      assert.include(refused.reason, 'no plugin file')
+      assert.include(refused.hint, 'mao plugins remove')
+      assert.include(yield* ws.read('installation', 'greeter.plugin.ts'), "version: 'hi'", 'the plugin file is still there')
+      assert.strictEqual(yield* kernel.invoke(greet, { name: 'a' }), 'hi a', 'the plugin still serves')
+    }).pipe(Effect.provide(platform)),
+  )
+
   it.live('reverts in-process to a loaded version and refuses the edits still on disk until they change', () =>
     Effect.gen(function* () {
       const ws = yield* workspace

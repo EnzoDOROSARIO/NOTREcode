@@ -758,6 +758,14 @@ export const makePluginHost = (options: PluginHostOptions) =>
         const target = yield* history.find(input.to)
         if (Option.isNone(target)) return yield* new RevertUnavailable({ id: input.to, reason: 'no such version; list versions with plugins.history' })
         const files = target.value.files
+        // The first boot of a fresh installation records a version of no plugin file at all, and history lists it like
+        // any other: restoring it would delete every plugin installed after that boot.
+        if (Object.keys(files).length === 0)
+          return yield* new RevertUnavailable({
+            id: input.to,
+            reason: `version ${input.to} holds no plugin file: restoring it would delete every plugin file this installation has`,
+            hint: 'Pick a version that served a plugin (`mao plugins history` lists them), or remove a plugin with `mao plugins remove <id>`.',
+          })
         const foreign = Object.keys(files).filter(key => Option.isNone(history.fileOf(key)))
         if (foreign.length > 0)
           return yield* new RevertUnavailable({
