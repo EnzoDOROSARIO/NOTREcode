@@ -173,6 +173,18 @@ export const islandActions = (entries: ReadonlyArray<IslandEntry>): ReadonlyArra
 
 const canonicalIslandKinds = new Set(islands.flatMap(entry => (entry.place === 'panel' && entry.paletteLabel === undefined ? [entry.id] : [])))
 
+/**
+ * The kinds a built-in action already lists: the generic opener would add a second, bare row for them. Processes keeps
+ * its curated opener (`island.processes`) while the plugin owns the kind, and Settings its dialog (`settings.open`) and
+ * tab (`settings.tab`); `panel.open` still opens both, so WebMCP and the layout keep one callable action.
+ */
+const supersededKinds = (): ReadonlySet<string> => {
+  const kinds = new Set(canonicalIslandKinds)
+  if (registry.kind(processesPanel.id)?.plugin === processesPanel.plugin) kinds.add(processesPanel.id)
+  kinds.add(shellKinds.settings)
+  return kinds
+}
+
 /** Read the registry when listing, not when this chunk loads: plug-ins can register or unregister kinds later. */
 export const panelOpenAction = action({
   name: 'panel.open',
@@ -186,14 +198,16 @@ export const panelOpenAction = action({
     const island = islands.find(entry => entry.id === kind && entry.place === 'panel')
     return [call.m.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind, params: island === undefined ? {} : islandParams(island, call.model) }) })]
   },
-  palette: () =>
-    registry
+  palette: () => {
+    const superseded = supersededKinds()
+    return registry
       .kinds()
       .flatMap(kind =>
-        canonicalIslandKinds.has(kind.id)
+        superseded.has(kind.id)
           ? []
           : [{ key: kind.id, label: `Open ${kind.title}`, keywords: `${kind.id} ${kind.plugin ?? ''} panel view`, input: { kind: kind.id } }],
-      ),
+      )
+  },
 })
 
 export const shellActions: ReadonlyArray<ShellAction> = [

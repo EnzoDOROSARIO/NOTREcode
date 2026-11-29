@@ -266,6 +266,27 @@ describe('generated palette actions', () => {
     )
   })
 
+  it('lists the operations a query names, not every operation whose text spells it out letter by letter', () => {
+    const catalogue = [
+      tool('usage.report', {}, { title: 'Usage: Report', description: 'Reports token usage for a window.' }),
+      tool('runs.storage', {}, { title: 'Runs: Storage', description: 'Storage per run.' }),
+      tool('reviews.requestChanges', {}, { title: 'Reviews: Request Changes', description: 'Sends a review back.' }),
+      tool('accounts.quota', {}, { title: 'Accounts: Quota', description: 'The plan quota and the usage it counts.' }),
+    ]
+    const operations = (query: string, threadId = 't1') =>
+      rowsOf({ query, hits: [], context: { ...context, threadId }, tools: catalogue })
+        .filter(row => row.key.startsWith('tool:'))
+        .map(row => row.key)
+    // "usage" is Usage: Report; the other three only spell u-s-a-g-e out across their labels.
+    assert.deepStrictEqual(operations('usage'), ['tool:usage.report'])
+    // A description is a fallback for a word no label starts, not a way in for every row.
+    assert.deepStrictEqual(operations('window'), ['tool:usage.report'])
+    // An exact dotted id stays searchable, and two words still select by label.
+    assert.deepStrictEqual(operations('reviews.requestChanges'), ['tool:reviews.requestChanges'])
+    assert.deepStrictEqual(operations('usage report'), ['tool:usage.report'])
+    assert.deepStrictEqual(operations('quota'), ['tool:accounts.quota'])
+  })
+
   it('prefers thread actions for a focused thread, but keeps explicit operation ids searchable', () => {
     const rename = [
       tool('code.rename', {}, { title: 'Rename symbol', description: 'Rename a symbol. Runs only when the user asked.' }),

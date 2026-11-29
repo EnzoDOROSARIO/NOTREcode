@@ -1,4 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
+import { processesPanel } from '@maocode/processes/ui-metadata'
 import { pageUrl } from './fixtures/url.ts'
 import { WebMcpBridge } from '@maocode/webmcp/bridge'
 import { Effect } from 'effect'
@@ -64,6 +65,35 @@ describe('shell actions: one list for the palette and WebMCP', () => {
     } finally {
       remove()
     }
+  })
+
+  it('lists one opener per built-in: Processes once while its plugin owns the kind, Settings with its tab row', async () => {
+    const actions = await Effect.runPromise(loadShellActions)
+    const labels = (query: string, pluginPanels: ReadonlyArray<string>) =>
+      Palette.rows({ query, hits: [], context: { ...everything, pluginPanels }, actions }).map(row => row.label)
+    // The generic opener is registered as a contribution when the processes plugin loads its UI metadata.
+    const remove = registry.registerKind({ id: processesPanel.id, title: processesPanel.title, plugin: 'processes' })
+    try {
+      assert.deepStrictEqual(
+        labels('processes', [processesPanel.id]).filter(label => label === `Open ${processesPanel.title}`),
+        ['Open Processes'],
+      )
+      // The generic opener stays a declared, callable action: only its duplicate row goes.
+      assert.isDefined(
+        actions.find(action => action.name === 'panel.open'),
+        'page.panel.open stays callable',
+      )
+    } finally {
+      remove()
+    }
+    // Plugin disabled: neither opener offers Processes.
+    assert.deepStrictEqual(labels('processes', []), [])
+    const settings = labels('settings', [])
+    assert.deepStrictEqual(
+      settings.filter(label => label.toLowerCase() === 'open settings'),
+      ['Open settings'],
+    )
+    assert.include(settings, 'Open settings as a tab')
   })
 
   it('every shell action is a palette row, or says why the palette leaves it out', () => {

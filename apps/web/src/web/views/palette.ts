@@ -157,6 +157,11 @@ const toolRows = (tools: ReadonlyArray<PaletteTool>): ReadonlyArray<PaletteRow> 
     action: { _tag: 'OpenTool', operation: tool.operation },
   }))
 
+/**
+ * The tools a query names: a word of the query starts a word of the row's label or of its operation id, the id it
+ * matches exactly first. A description is a fallback for a word no label starts, not a way in for every row: the
+ * subsequence match that fills the mention surfaces lists every operation that spells a query out letter by letter.
+ */
 const rankTools = (rows: ReadonlyArray<PaletteRow>, query: string, inThread: boolean): ReadonlyArray<PaletteRow> => {
   const normalized = readableWords(query).toLowerCase()
   const rank = (row: PaletteRow) => {
@@ -164,11 +169,9 @@ const rankTools = (rows: ReadonlyArray<PaletteRow>, query: string, inThread: boo
     if (!wordsStart(normalized, `${row.label} ${row.keywords}`)) return 0
     return inThread && row.key.startsWith('tool:threads.') ? 2 : 1
   }
-  const primary = fuzzyRank(rows, normalized, row => row.keywords)
-  const matched = new Set(primary.map(row => row.key))
-  return [...primary, ...rows.filter(row => !matched.has(row.key) && (wordsStart(normalized, row.label) || wordsStart(normalized, row.description)))].sort(
-    (left, right) => rank(right) - rank(left),
-  )
+  const named = rows.filter(row => wordsStart(normalized, `${row.label} ${row.keywords}`))
+  if (named.length > 0) return [...named].sort((left, right) => rank(right) - rank(left))
+  return rows.filter(row => wordsStart(normalized, row.description))
 }
 
 const threadRows = (hits: ReadonlyArray<ThreadSearchHit>): ReadonlyArray<PaletteRow> =>
