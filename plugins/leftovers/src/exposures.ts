@@ -66,5 +66,5 @@ export const leftoversSettingsSection = {
   id: 'leftovers.settings',
   title: 'Leftovers',
   icon: 'trash',
-  source: { _tag: 'Module', path: 'ui/leftovers.js' },
+  source: { _tag: 'Module', path: 'ui/leftovers.js', version: 2 },
 } as const

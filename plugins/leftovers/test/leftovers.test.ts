@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { createRegistry, slotItemKey } from '@maocode/docklayout'
-import { uiContributions, uiModule } from '@maocode/docklayout/contracts'
+import { type UiContribution, uiContributions, uiModule } from '@maocode/docklayout/contracts'
 import { PluginUi } from '@maocode/docklayout/sources'
 import { contribute, definePlugin, type KernelShape, makeKernel, whenLoaded } from '@maocode/kernel'
 import { exposeTools, toolsExposed } from '@maocode/mcp/contracts'
@@ -40,6 +40,10 @@ const runtimeFixture = definePlugin({
     ]
   }),
 })
+
+/** The section asks for the Effect UI body (`leftovers-ui-v2.test.ts`); this file drives the v1 body it still answers. */
+const asRolledBack = (entry: UiContribution): UiContribution =>
+  entry.source._tag === 'Module' ? { ...entry, source: { _tag: 'Module', path: entry.source.path } } : entry
 
 const item = (id: string, removable = true, blocker: string | null = null): Leftover => ({
   id,
@@ -165,7 +169,12 @@ describe('leftovers', () => {
         ['leftovers.settings'],
       )
       const registry = createRegistry()
-      PluginUi.registerContributions({ registry, entries: sections, builtins: {}, invoke: (operation, input) => kernel.invoke(operation, input) })
+      PluginUi.registerContributions({
+        registry,
+        entries: sections.map(asRolledBack),
+        builtins: {},
+        invoke: (operation, input) => kernel.invoke(operation, input),
+      })
       const body = yield* Effect.promise(() => registry.load(slotItemKey({ slot: 'settings.sections', id: 'leftovers.settings' })))
       const started = Option.getOrThrow(body?.init({}) ?? Option.none())
       const [loaded] = yield* Effect.forEach(started.commands, command => command.effect)

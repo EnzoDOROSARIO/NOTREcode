@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { createRegistry, slotItemKey } from '@maocode/docklayout'
-import { uiContributions, uiModule } from '@maocode/docklayout/contracts'
+import { type UiContribution, uiContributions, uiModule } from '@maocode/docklayout/contracts'
 import { PluginUi } from '@maocode/docklayout/sources'
 import { Kernel } from '@maocode/kernel'
 import { toolsExposed } from '@maocode/mcp/contracts'
@@ -10,6 +10,10 @@ import { environment, platform, scratch } from './harness.ts'
 
 const session = <A, E>(options: { readonly home: string; readonly profile?: ProfileOptions; readonly use: Effect.Effect<A, E, Kernel | Runtime> }) =>
   options.use.pipe(Effect.provide(local(options.profile).pipe(Layer.provide(environment({ MAOCODE_HOME: options.home })))))
+
+/** The section asks for the Effect UI body; this file drives the v1 body the module still answers on an older page. */
+const asRolledBack = (entry: UiContribution): UiContribution =>
+  entry.source._tag === 'Module' ? { ...entry, source: { _tag: 'Module', path: entry.source.path } } : entry
 
 /**
  * The leftovers built-in's channels: the exposure the mcp seam gets, the Settings section the layout serves, and the
@@ -45,7 +49,7 @@ describe('the leftovers built-in', () => {
               id: 'leftovers.settings',
               title: 'Leftovers',
               icon: 'trash',
-              source: { _tag: 'Module', path: 'ui/leftovers.js' },
+              source: { _tag: 'Module', path: 'ui/leftovers.js', version: 2 },
             })
 
             // The page module is served from the plugin's own folder, over `ui.module` like any other plugin UI file.
@@ -56,7 +60,7 @@ describe('the leftovers built-in', () => {
             const registry = createRegistry()
             PluginUi.registerContributions({
               registry,
-              entries: sections.filter(entry => entry.id === 'leftovers.settings'),
+              entries: sections.filter(entry => entry.id === 'leftovers.settings').map(asRolledBack),
               builtins: {},
               invoke: (operation, input) => kernel.invoke(operation, input),
             })

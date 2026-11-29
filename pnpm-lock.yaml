@@ -4065,6 +4065,9 @@ importers:
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../../packages/kernel/test
       '@maocode/leftovers':
         specifier: workspace:*
         version: link:..
@@ -4074,6 +4077,9 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.5
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
 
   plugins/mcp:
     dependencies:
