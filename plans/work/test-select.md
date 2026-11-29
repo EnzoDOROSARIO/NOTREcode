@@ -1,4 +1,4 @@
-> Status (2026-11-29): **Decided.** Build on no outside selector: a static oxc import graph as the fast first pass, and the runtime record as the precision layer, with one borrowed idea (record every file a test unit reads, not only the source it executes). Nothing lands from this plan yet; the runtime prototype it reviews lives on the `p4-test-select` branch, which is not on this line.
+> Status (2026-11-29, revised): **Decided.** The static first pass builds on `@astahmer/module-graph` (oxc-based, the owner's, measured equal to `vitest related`); the runtime record stays the precision layer, with one borrowed idea (record every file a test unit reads, not only the source it executes). Nothing lands from this plan yet; the runtime prototype it reviews lives on the `p4-test-select` branch, which is not on this line.
 
 # Plan: test selection — which tool it builds on
 
@@ -29,6 +29,16 @@ Same checkout, 2026-11-29, macOS arm64, Node 24.11.1, `oxc-parser` 0.148.0, `vit
 | `vitest.config.ts` | 0 | — | 0 |
 | a source file that does not exist yet | 0, seed reported missing | — | 0 |
 
+Revision, after the owner pointed at the oxc-based `@astahmer/module-graph`. `0.14.4` from npm, every one of the 1 208 test files as an entrypoint, the workspace's `@maocode/*` package names in `external.include`, the five source files of commit `98163256` (`apps/cli/src/{notices,runtime}.ts`, `packages/kernel/src/{index,notices}.ts`, `plugins/triggers/src/plugin.ts`):
+
+| Selector | Tests selected | Time |
+| --- | --- | --- |
+| `@astahmer/module-graph` 0.14.4 + a 15-line reverse closure | 928 (3 031 modules, 0 unresolved) | 2.0 s graph, 1 ms closure |
+| same, `external.ignore: true` | 169 (drops every `@maocode/*` edge) | 1.3 s |
+| `vitest related … --run` | 929 | 9 m 13 s (runs them; teardown then failed on other runs' leaked homes) |
+
+The one difference, `plugins/inbox/test/categories.test.ts`, reaches the kernel only through `import { type … } from './contracts.ts'`; module-graph skips type-only edges by default, which is the right answer for a runtime selection. `modviz` carries a fork of the same graph with a worker parse pool, but its package is 12.8 MB of UI dependencies and its `./modgraph` export points at a file the tarball does not ship.
+
 Three conclusions:
 
 1. **A correct static graph and `vitest related` select the same set.** `vitest related` is Vitest's own reverse import walk; on the same change it answered 163 against the graph's 162. Neither is more precise, and neither sees data files, config or new files.
@@ -37,9 +47,9 @@ Three conclusions:
 
 ## 3. Recommendation
 
-Build on **no candidate tool**. Sequence:
+Sequence:
 
-1. **Static oxc graph, first pass.** New `tooling/test-select/` (parser + resolver + reverse closure), one cached `edges.json` keyed by file mtime and content hash, one command that prints the selected test files as JSON and a `--run` that hands them to `vitest`. Reuses the pinned `oxc-parser` the way [tooling/composition/imports.ts](../../tooling/composition/imports.ts) already does; no new dependency; Effect `FileSystem`/`Path` per AGENTS.md; ~150 lines. It is the fallback when no record exists and the cheap answer on a fresh clone or in CI after a cache miss.
+1. **Static graph through `@astahmer/module-graph`, first pass.** New `tooling/test-select/` wraps `createModuleGraph` (every test file an entrypoint, `@maocode/*` in `external.include`, type-only edges off) plus the reverse closure, one cached edge set keyed by content hash, one command that prints the selected test files as JSON and a `--run` that hands them to `vitest`. Pinned exact in the `catalog:`; the wrapper imports no `node:*`. Upstream first, in the owner's repo: an unresolved specifier must fail or be reported instead of `console.error` and continue; `oxc-parser` bumped to the workspace's 0.148.0; modviz's parse pool moved into the package. It is the fallback when no record exists and the cheap answer on a fresh clone or in CI after a cache miss.
 2. **Runtime record, precision layer.** Keep the prototype's per-test-file map, and widen what it records from *executed source files* to *files touched*, borrowing land's recorded-reads mechanism by intent (see `TS3`): the Vitest setup hook records the coverage report it already reads, plus a read set for the unit's own process, and the CLI passes `NODE_V8_COVERAGE` into the children a test spawns so their executed files land in the same unit. A unit is only carried when every recorded file is unchanged.
 3. **Full run** for a config, lockfile, `vitest.config.ts`, a new or deleted file, or a changed file no unit recorded — the same three cases measured above at 0.
 
@@ -47,7 +57,7 @@ Selection is an operation (`tests.select`), not a script only: the CLI, an agent
 
 ## 4. Acceptance
 
-1. On the CLI change above, the static pass selects the same set as `vitest related` (162 ± the harness difference), in under 5 s cold and under 100 ms warm, with 0 unresolved relative specifiers.
+1. On commit `98163256` the static pass selects `vitest related`'s set minus type-only reaches (928), in under 5 s cold and under 100 ms warm, and an unresolved specifier fails the command.
 2. A change to `apps/cli/artifacts/help-tiers.txt` selects `apps/cli/test/help-tiers.test.ts` once the runtime record exists, and the static pass reports 0 and says the full run is needed.
 3. A change to a command reached only through a loader table selects only the units whose record says they executed it — the number the prototype is measuring on `p4-test-select`.
 4. A new file, a config change and a lockfile change each force the full run in a test that fails if they do not.
