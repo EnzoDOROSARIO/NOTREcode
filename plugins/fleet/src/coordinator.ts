@@ -106,11 +106,17 @@ export interface CoordinatorOptions {
 const encodeOutbound = Schema.encodeSync(CoordinatorMessageJson)
 const decodeInbound = Schema.decodeUnknownExit(WorkerMessageJson)
 
+/**
+ * What a worker still holds: requests it has not answered, plus streams that are still producing frames. A streamed
+ * command is its own request id and never enters `pending`, so counting only `pending` would call a streaming worker idle.
+ */
+const inFlight = (session: WorkerSession) => session.pending.size + session.streams.size
+
 const infoOf = (session: WorkerSession): WorkerInfo => ({
   id: session.id,
   capabilities: session.capabilities,
   cachedBlobs: session.cachedBlobs,
-  outstanding: session.pending.size,
+  outstanding: inFlight(session),
   draining: session.draining,
 })
 
@@ -433,8 +439,11 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         return token
       }),
     liveWorkers: Effect.sync((): ReadonlyArray<WorkerInfo> => liveSessions().map(infoOf)),
-    /** Requests a live worker has not answered yet. */
-    outstanding: (workerId: string) => sessions.get(workerId)?.pending.size ?? 0,
+    /** Requests and streams a live worker has not finished yet. */
+    outstanding: (workerId: string) => {
+      const session = sessions.get(workerId)
+      return session === undefined ? 0 : inFlight(session)
+    },
     /** Whether a live worker is draining (never picked for new work). */
     isDraining: (workerId: string) => sessions.get(workerId)?.draining === true,
     /**
@@ -454,8 +463,9 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         }),
       ),
     /**
-     * Stops picking `workerId`, waits until its outstanding requests settle (or `timeoutMs` passes), then closes its
-     * connection. Answers how many requests were still outstanding when it closed (0 after a clean drain).
+     * Stops picking `workerId`, waits until what it holds settles (or `timeoutMs` passes), then closes its connection.
+     * Answers how many requests and streams were still in flight when it closed (0 after a clean drain). A live streamed
+     * command counts and is waited for, so a maintenance restart is not sent into a running program.
      */
     drain: (workerId: string, timeoutMs: number) =>
       Effect.gen(function* () {
@@ -465,11 +475,11 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         const settled = Effect.scoped(
           Effect.gen(function* () {
             const updates = yield* PubSub.subscribe(events)
-            while (session.pending.size > 0 && session.status === 'live') yield* PubSub.take(updates)
+            while (inFlight(session) > 0 && session.status === 'live') yield* PubSub.take(updates)
           }),
         )
         yield* Effect.ignore(Effect.timeout(settled, timeoutMs))
-        const left = session.pending.size
+        const left = inFlight(session)
         yield* markLost(session, 'drained')
         return left
       }),
