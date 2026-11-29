@@ -5,6 +5,8 @@ const signatures: ReadonlyArray<{ readonly mediaType: string; readonly bytes: Re
   { mediaType: 'image/gif', bytes: [0x47, 0x49, 0x46, 0x38] },
   // RIFF....WEBP
   { mediaType: 'image/webp', bytes: [0x52, 0x49, 0x46, 0x46, null, null, null, null, 0x57, 0x45, 0x42, 0x50] },
+  // `ftyp` at byte 4, after the box size, then the box at least runs to byte 12.
+  { mediaType: 'video/mp4', bytes: [0x66, 0x74, 0x79, 0x70, null, null, null, null], offset: 4 },
   { mediaType: 'application/pdf', bytes: [0x25, 0x50, 0x44, 0x46, 0x2d] },
   { mediaType: 'application/zip', bytes: [0x50, 0x4b, 0x03, 0x04] },
   { mediaType: 'application/gzip', bytes: [0x1f, 0x8b] },
@@ -38,8 +40,25 @@ const byExtension: ReadonlyMap<string, string> = new Map([
   ['zip', 'application/zip'],
 ])
 
-const matches = (bytes: Uint8Array, signature: (typeof signatures)[number]) =>
-  bytes.length >= signature.bytes.length && signature.bytes.every((expected, index) => expected === null || bytes[index] === expected)
+const matches = (bytes: Uint8Array, signature: (typeof signatures)[number]) => {
+  const start = signature.offset ?? 0
+  return bytes.length >= start + signature.bytes.length && signature.bytes.every((expected, index) => expected === null || bytes[start + index] === expected)
+}
+
+const ebmlMagic: ReadonlyArray<number> = [0x1a, 0x45, 0xdf, 0xa3]
+/** The `DocType` element id, a four-byte value size, then `webm`: Matroska carries the same magic under another name. */
+const webmDocType: ReadonlyArray<number> = [0x42, 0x82, 0x84, 0x77, 0x65, 0x62, 0x6d]
+/** A real EBML header is far shorter than this, so the search stays bounded instead of scanning a whole video. */
+const ebmlWindow = 64
+
+/** EBML magic plus a `DocType` of `webm`: the two bytes a Matroska file keeps apart from WebM. */
+const isWebm = (bytes: Uint8Array) => {
+  if (!matches(bytes, { mediaType: 'video/webm', bytes: ebmlMagic })) return false
+  const window = Math.min(bytes.length, ebmlWindow)
+  for (let start = ebmlMagic.length; start + webmDocType.length <= window; start++)
+    if (webmDocType.every((expected, index) => bytes[start + index] === expected)) return true
+  return false
+}
 
 const fatalUtf8 = new TextDecoder('utf-8', { fatal: true })
 
@@ -65,14 +84,20 @@ const extensionOf = (name: string | undefined) => {
 /**
  * The media type of stored bytes. A known binary signature wins over anything declared, so a `.png` that is really an
  * executable is not sent to a model as an image; then the declared type; then the name's extension; then text vs
- * `application/octet-stream`. A declared image or PDF type whose signature is absent is not trusted.
+ * `application/octet-stream`. A declared image, video or PDF type whose signature is absent is not trusted.
  */
 export const sniffMediaType = (options: { readonly bytes: Uint8Array; readonly declared?: string | undefined; readonly name?: string | undefined }): string => {
+  if (isWebm(options.bytes)) return 'video/webm'
   const signature = signatures.find(candidate => matches(options.bytes, candidate))
   if (signature) return signature.mediaType
   const text = looksLikeText(options.bytes)
   const trusted = (mediaType: string | undefined) =>
-    mediaType !== undefined && !(mediaType.startsWith('image/') && mediaType !== 'image/svg+xml') && mediaType !== 'application/pdf' ? mediaType : undefined
+    mediaType !== undefined &&
+    !(mediaType.startsWith('image/') && mediaType !== 'image/svg+xml') &&
+    !mediaType.startsWith('video/') &&
+    mediaType !== 'application/pdf'
+      ? mediaType
+      : undefined
   const declared = trusted(options.declared?.toLowerCase())
   if (declared !== undefined) return declared
   const fromName = trusted(byExtension.get(extensionOf(options.name) ?? ''))

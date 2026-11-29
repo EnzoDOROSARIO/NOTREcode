@@ -12,6 +12,13 @@ import { sniffMediaType } from '../src/sniff.ts'
 import { runsPlugin, runsStorage } from '@maocode/runs'
 import { alice, artifactsKernel, httpStub, pngBase64, pngBytes, scratch } from './harness.ts'
 
+/** A 16-byte MP4 opening: the box size, `ftyp`, a brand, then payload bytes a range request can isolate. */
+const mp4Header = new Uint8Array([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x70, 0x34, 0x32, 0xaa, 0xbb, 0xcc, 0xdd])
+/** The EBML magic, then a `DocType` element whose value is `webm`. */
+const webmHeader = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0x42, 0x82, 0x84, 0x77, 0x65, 0x62, 0x6d, 0x00])
+/** The same EBML header carrying the `matroska` DocType: the container without the WebM subset. */
+const matroskaHeader = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0x42, 0x82, 0x88, 0x6d, 0x61, 0x74, 0x72, 0x6f, 0x73, 0x6b, 0x61, 0x00])
+
 const failureOf = <A, E>(exit: Exit.Exit<A, E>) => {
   if (Exit.isSuccess(exit)) return assert.fail('expected a failure')
   const error = exit.cause.reasons.find(reason => reason._tag === 'Fail')
@@ -277,6 +284,23 @@ describe('artifacts sources', () => {
     assert.strictEqual(sniffMediaType({ bytes: new TextEncoder().encode('{"a":1}'), name: 'data.json' }), 'application/json')
     assert.strictEqual(sniffMediaType({ bytes: new Uint8Array([0, 1, 2, 3]) }), 'application/octet-stream')
     assert.strictEqual(sniffMediaType({ bytes: new TextEncoder().encode('%PDF-1.7\n') }), 'application/pdf')
+  })
+
+  it('sniffs video by its container: `ftyp` at byte 4, and EBML only when its DocType says webm', () => {
+    assert.strictEqual(sniffMediaType({ bytes: mp4Header }), 'video/mp4')
+    assert.strictEqual(sniffMediaType({ bytes: webmHeader }), 'video/webm')
+    // The same EBML magic with another DocType is Matroska, a different format.
+    assert.strictEqual(sniffMediaType({ bytes: matroskaHeader }), 'application/octet-stream')
+    assert.strictEqual(
+      sniffMediaType({ bytes: new Uint8Array([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70]) }),
+      'application/octet-stream',
+      'eight bytes is too short to hold the box size and `ftyp`',
+    )
+    assert.strictEqual(
+      sniffMediaType({ bytes: new TextEncoder().encode('hello'), declared: 'video/mp4', name: 'fake.mp4' }),
+      'text/plain',
+      'a declared video type without its signature is not trusted, exactly like an image',
+    )
   })
 })
 
