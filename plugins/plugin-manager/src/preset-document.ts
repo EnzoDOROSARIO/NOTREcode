@@ -9,9 +9,33 @@ const coding: ReadonlyArray<PackPlugin> = [{ id: 'agent-loop' }]
 
 const threading: ReadonlyArray<PackPlugin> = [{ id: 'threads' }, { id: 'runs' }, { id: 'inbox' }]
 
+/**
+ * Two recipes about how a person works, not what their installation has. Both are switches and config on plugins this
+ * runtime ships, so each previews and applies like any other preset.
+ */
+const reviewFirst: ReadonlyArray<PackPlugin> = [
+  ...coding,
+  // Every run ends in review until a human decides.
+  { id: 'reviews', config: { mode: 'human' } },
+  // ...and a turn that stops with a failing declared check keeps going once with what failed.
+  { id: 'project-checks', config: { afterTurn: 'verify' } },
+]
+
+const offline: ReadonlyArray<PackPlugin> = [
+  // The fallback a fresh installation answers with: free, no network, and it says how to add a real model.
+  { id: 'agent-loop', config: { defaultModel: 'offline/default' } },
+  // Nothing that would reach the network on its own: no web fetch or search (its Brave, Tavily, Exa, SearXNG and
+  // DuckDuckGo providers live inside this plugin), and none of the transports that dial another machine.
+  { id: 'web-tools', enabled: false },
+  { id: 'carrier-lan', enabled: false },
+  { id: 'carrier-iroh', enabled: false },
+  { id: 'discovery', enabled: false },
+  { id: 'relay', enabled: false },
+]
+
 /** One named recipe: a pack document, with one sentence and a stable version. */
 export interface Preset {
-  readonly name: 'essentials' | 'daily' | 'team'
+  readonly name: 'essentials' | 'daily' | 'team' | 'review-first' | 'offline'
   readonly version: string
   readonly description: string
   readonly pack: Pack
@@ -55,6 +79,20 @@ const builtinPresets: ReadonlyArray<Preset> = [
     version: '1.0.0',
     description: 'A shared installation: the agent loop, plus threads, durable runs and the attention inbox.',
     plugins: [...coding, ...threading],
+  }),
+  preset({
+    name: 'review-first',
+    version: '1.0.0',
+    description:
+      'Nothing lands unreviewed: every run ends in a review a human decides, and a turn that stops on a failing project check keeps going once with what failed.',
+    plugins: reviewFirst,
+  }),
+  preset({
+    name: 'offline',
+    version: '1.0.0',
+    description:
+      'No network: web fetch and search and the transports that dial another machine are off, and turns answer on the offline model until a real one is configured.',
+    plugins: offline,
   }),
 ]
 

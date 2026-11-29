@@ -57,7 +57,7 @@ describe('presets', () => {
             const listed = yield* kernel.invoke(presetsList, {})
             assert.deepStrictEqual(
               listed.map(preset => preset.name),
-              ['essentials', 'daily', 'team'],
+              ['essentials', 'daily', 'team', 'review-first', 'offline'],
             )
             assert.deepStrictEqual(listed.find(preset => preset.name === 'essentials')?.plugins, ['agent-loop'])
             assert.deepStrictEqual(listed.find(preset => preset.name === 'team')?.plugins, ['agent-loop', 'threads', 'runs', 'inbox'])
@@ -282,6 +282,63 @@ describe('presets', () => {
       }).pipe(Effect.provide(NodeServices.layer)),
     // One runtime boot.
     15_000,
+  )
+
+  it.live(
+    'the two added recipes name their switches: reviews gate on with checks after a turn, and nothing needing the network stays on',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session({
+          home: dirs.home,
+          profile,
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const listed = yield* kernel.invoke(presetsList, {})
+            assert.deepStrictEqual(
+              listed.map(preset => preset.name),
+              ['essentials', 'daily', 'team', 'review-first', 'offline'],
+            )
+            // The trap: a recipe that switched every plugin would switch back ones the user turned off by hand.
+            assert.isFalse(Presets.has('everything'), 'everything is a pack, never a preset')
+
+            const review = yield* kernel.invoke(presetsPreview, { name: 'review-first' })
+            const reviewSwitches = review.items.filter(item => item.kind === 'plugin')
+            assert.deepStrictEqual(reviewSwitches.map(item => item.id).sort(), ['agent-loop', 'project-checks', 'reviews'])
+            assert.include(reviewSwitches.find(item => item.id === 'reviews')?.detail ?? '', '"mode":"human"')
+            assert.include(reviewSwitches.find(item => item.id === 'project-checks')?.detail ?? '', '"afterTurn":"verify"')
+            yield* kernel.invoke(presetsApply, { name: 'review-first', confirm: true })
+            assert.strictEqual((yield* kernel.invoke(pluginsInfo, { id: 'reviews' })).status, 'enabled')
+            assert.deepStrictEqual((yield* kernel.invoke(pluginsInfo, { id: 'reviews' })).settings.installation.config, { mode: 'human' })
+            assert.strictEqual((yield* kernel.invoke(pluginsInfo, { id: 'project-checks' })).status, 'enabled')
+            assert.deepStrictEqual((yield* kernel.invoke(pluginsInfo, { id: 'project-checks' })).settings.installation.config, { afterTurn: 'verify' })
+
+            const offline = yield* kernel.invoke(presetsPreview, { name: 'offline' })
+            const offlineSwitches = offline.items.filter(item => item.kind === 'plugin')
+            assert.deepStrictEqual(offlineSwitches.map(item => item.id).sort(), [
+              'agent-loop',
+              'carrier-iroh',
+              'carrier-lan',
+              'discovery',
+              'relay',
+              'web-tools',
+            ])
+            assert.include(offlineSwitches.find(item => item.id === 'agent-loop')?.detail ?? '', '"defaultModel":"offline/default"')
+            for (const id of ['web-tools', 'carrier-lan', 'carrier-iroh', 'discovery', 'relay'])
+              assert.include(offlineSwitches.find(item => item.id === id)?.detail ?? '', 'disabled', `${id} is one of the switches this recipe turns off`)
+            yield* kernel.invoke(presetsApply, { name: 'offline', confirm: true })
+            for (const id of ['web-tools', 'carrier-lan', 'carrier-iroh', 'discovery', 'relay'])
+              assert.strictEqual((yield* kernel.invoke(pluginsInfo, { id })).status, 'disabled')
+            assert.deepStrictEqual(
+              (yield* kernel.invoke(pluginsInfo, { id: 'agent-loop' })).settings.installation.config,
+              { defaultModel: 'offline/default' },
+              'the offline model answers, so a turn still runs without a provider',
+            )
+          }),
+        })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    // One runtime boot, two previews and the generations two applies build.
+    30_000,
   )
 
   it.live(
