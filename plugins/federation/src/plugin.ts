@@ -80,6 +80,7 @@ import {
   peersRedact,
   peersWatch,
   remoteThreadsCached,
+  remoteThreadsRecord,
 } from './peer-contracts.ts'
 import { type RedactionSettings, makeRedactor } from './redaction.ts'
 import { peersThreadAct, peersThreadApprove, peersThreadRead, peersThreadWatch } from './remote-thread-contracts.ts'
@@ -114,6 +115,9 @@ const decodeFederationError = Schema.decodeUnknownOption(
 )
 
 const asThreadsFailure = (error: FederationStorageFailure) => new ThreadsStorageFailure({ message: error.message, hint: error.hint })
+
+/** The title of a cached row a feed listed: the feed stores a title, and a `threads.get` answer carries one too. */
+const decodeCachedTitle = Schema.decodeUnknownOption(Schema.Struct({ title: Schema.String }))
 
 const decodeThread = Schema.decodeUnknownEffect(Schema.toCodecJson(Thread))
 const encodeThread = Schema.encodeSync(Schema.toCodecJson(Thread))
@@ -184,6 +188,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
       peersAsk,
       peersDiscover,
       remoteThreadsCached,
+      remoteThreadsRecord,
       agentsShare,
       workersShare,
       sharesList,
@@ -453,7 +458,9 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
           )
           if (held.length === 0) return []
           const cached = yield* store.remoteThreads(signer.key.did)
-          const fetchedAt = new Map(cached.map(row => [row.resource, row.fetchedAt]))
+          // A row a feed listed carries a title only, so it never counts as this thread's own answer: that one is fetched.
+          const threads = yield* Effect.forEach(cached, row => Effect.map(Effect.option(decodeThread(row.thread)), Option.isSome))
+          const fetchedAt = new Map(cached.flatMap((row, index) => (threads[index] === true ? [[row.resource, row.fetchedAt] as const] : [])))
           const stale = held.filter(capacity => {
             const known = fetchedAt.get(capacity.capability.resource)
             return known === undefined || known + ttlMs < at
@@ -608,11 +615,11 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
             }),
         }),
 
-        // The shared threads this installation already holds: readable with the owner unreachable, and never a refresh.
+        // The threads this installation already holds: readable with the owner unreachable, and never a refresh.
         contribute(remoteThreadsCached).impl({
           name: 'cache',
           strength: 'default',
-          run: () =>
+          run: input =>
             Effect.gen(function* () {
               if (options.remoteThreads?.enabled === false) return []
               const invocation = yield* CurrentInvocation
@@ -630,17 +637,43 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                   .map(capacity => capacity.capability.resource),
               )
               // Only this caller's grantee: a cached row naming a resource its key does not hold stays invisible.
-              const rows = (yield* store.remoteThreads(signer.key.did)).flatMap(row => {
-                const parsed = ResourceIds.parse(row.resource)
-                return held.has(row.resource) && parsed !== undefined ? [{ row, owner: parsed.owner }] : []
-              })
-              return yield* Effect.forEach(rows, ({ row, owner }) =>
-                // A cached row that no longer decodes is left out, never the whole answer.
-                Effect.map(
-                  Effect.option(decodeThread(row.thread)),
-                  Option.map(thread => ({ resource: row.resource, title: thread.title, owner, fetchedAt: row.fetchedAt })),
-                ),
+              const rows = yield* store.remoteThreads(signer.key.did)
+              return yield* Effect.forEach(rows, row =>
+                Effect.gen(function* () {
+                  const parsed = ResourceIds.parse(row.resource)
+                  if (parsed === undefined) return Option.none<(typeof remoteThreadsCached.output.Type)[number]>()
+                  const answer = { resource: row.resource, owner: parsed.owner, fetchedAt: row.fetchedAt, run: row.run, team: row.team }
+                  // A row a feed listed answers under the team it names; a shared thread still needs the caller's grant.
+                  if (row.team !== null) {
+                    if (input.team !== undefined && input.team !== row.team) return Option.none()
+                    const title = decodeCachedTitle(row.thread)
+                    return Option.map(title, each => ({ ...answer, title: each.title }))
+                  }
+                  if (!held.has(row.resource)) return Option.none()
+                  // A cached row that no longer decodes is left out, never the whole answer.
+                  const thread = yield* Effect.option(decodeThread(row.thread))
+                  return Option.map(thread, each => ({ ...answer, title: each.title }))
+                }),
               ).pipe(Effect.map(decoded => decoded.flatMap(Option.toArray)))
+            }),
+        }),
+
+        // What a feed just listed, stored so a status screen reads one cache instead of asking every teammate again.
+        contribute(remoteThreadsRecord).impl({
+          name: 'cache',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const invocation = yield* CurrentInvocation
+              const signer = yield* PeerClient.resolveSigner(deps, invocation.participant)
+              if (signer === undefined) return { recorded: 0 }
+              const recorded = yield* store.recordFeedRows({
+                grantee: signer.key.did,
+                team: input.team,
+                rows: input.rows,
+                fetchedAt: yield* now,
+              })
+              return { recorded }
             }),
         }),
 

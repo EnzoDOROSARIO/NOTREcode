@@ -1,5 +1,14 @@
 import { KeyIdentities, LocalInstallation } from '@maocode/federation'
-import { FederatedRequest, type PeerError, ResourceIds, allowPeerOperations, peersAsk, peersCall, peersDiscover } from '@maocode/federation/contracts'
+import {
+  FederatedRequest,
+  type PeerError,
+  ResourceIds,
+  allowPeerOperations,
+  peersAsk,
+  peersCall,
+  peersDiscover,
+  remoteThreadsRecord,
+} from '@maocode/federation/contracts'
 import { CallerGrant, contribute, CurrentInvocation, definePlugin, type InvokeError, Kernel, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { type Thread, threadsGet, threadsList } from '@maocode/threads/contracts'
@@ -736,6 +745,31 @@ export const teamPlugin = definePlugin({
         return { rows: yield* myFeedRows(row, roster.members), invitations: [] }
       })
 
+    /**
+     * What the feed just showed, stored in the federation cache: one read answers a status screen, a teammate's run and an
+     * offline `team.recent`, without asking a teammate again. Best effort — a cache that refuses never fails the feed.
+     */
+    const recordFeed = (shown: ReadonlyArray<FeedRow>) =>
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const byTeam = new Map<string, Array<{ readonly resource: string; readonly title: string; readonly run: FeedRun | null }>>()
+        for (const row of shown) {
+          const entry = { resource: row.thread, title: row.title, run: row.run }
+          const kept = byTeam.get(row.team)
+          if (kept === undefined) byTeam.set(row.team, [entry])
+          else kept.push(entry)
+        }
+        yield* Effect.forEach(
+          [...byTeam],
+          ([team, entries]) =>
+            kernel.invoke(remoteThreadsRecord, { team, rows: entries }).pipe(
+              Effect.catchCause(cause => Effect.as(Effect.logDebug('team rows were not cached', { cause }), { recorded: 0 })),
+              Effect.asVoid,
+            ),
+          { concurrency: 2, discard: true },
+        )
+      })
+
     const feed = (input: typeof teamFeed.input.Type) =>
       Effect.gen(function* () {
         yield* requireLocal
@@ -835,7 +869,9 @@ export const teamPlugin = definePlugin({
             rows.push(...answer.success.rows)
           }
         }
-        return { rows: Feed.merge(rows), problems, accepted }
+        const merged = Feed.merge(rows)
+        yield* recordFeed(merged)
+        return { rows: merged, problems, accepted }
       })
 
     return [

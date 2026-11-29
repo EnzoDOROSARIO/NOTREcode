@@ -77,27 +77,55 @@ export const peersOffers = defineOperation({
   output: Schema.Array(Offer),
 })
 
-/** One thread another installation shared with the calling participant, as this installation already holds it. */
+/** The run a feed row reports: its id and state, and nothing of its input or output. */
+export const CachedThreadRun = Schema.Struct({ id: Schema.String, status: Schema.String })
+export type CachedThreadRun = typeof CachedThreadRun.Type
+
+/** One row this installation already holds: a shared thread, or a thread a team feed listed here. */
 const CachedRemoteThread = Schema.Struct({
   resource: ResourceId,
   title: Schema.String,
   owner: Did,
-  /** When the owner last answered `threads.get` for this resource here. */
+  /** When the owner last answered `threads.get` for this resource here, or when the feed last listed it. */
   fetchedAt: Schema.Int,
+  /** The run a teammate reported, and nothing of its input or output; `null` for a thread with no feed row. */
+  run: Schema.NullOr(CachedThreadRun),
+  /** The team whose feed listed the row; `null` when it came from `threads.get` instead. */
+  team: Schema.NullOr(Schema.String),
 })
 
 /**
- * The shared threads this installation already knows, read from its own cache: what a caller can name while the owner
- * is unreachable, since a cached title is enough to open or cite a thread. It never refreshes — asking an owner is
+ * The threads this installation already knows, read from its own cache: what a caller can name while the owner is
+ * unreachable, since a cached title is enough to open or cite a thread. It never refreshes — asking an owner is
  * `threads.list`'s job — and it carries titles only, never messages.
  */
 export const remoteThreadsCached = defineOperation({
   id: 'federation.remoteThreads.cached',
   kind: 'query',
   description:
-    "The threads other installations shared with the calling participant, read from this installation's own cache: resource id, title, owner and when the owner last answered. Never asks an owner, so it answers the same with the peer unreachable, and it holds titles only, never messages.",
-  input: Schema.Struct({}),
+    "The threads other installations shared with the calling participant and the rows a team feed already listed, read from this installation's own cache: resource id, title, owner, when the owner last answered, the run a teammate reported and the team whose feed listed it. Never asks an owner, so it answers the same with the peer unreachable, and it holds titles only, never messages.",
+  input: Schema.Struct({
+    team: Schema.optionalKey(Schema.NonEmptyString).annotate({ description: 'Only the rows one team’s feed listed; every cached row when omitted.' }),
+  }),
   output: Schema.Array(CachedRemoteThread),
+  error: FederationStorageFailure,
+})
+
+/**
+ * Records the rows a feed just listed, so a status screen and an offline read answer with what the last feed saw without
+ * asking a peer again. One team's rows replace that team's rows whole: a thread the feed no longer shows leaves the
+ * cache, and a row that already holds a `threads.get` answer keeps its title, gaining only the run and the team.
+ */
+export const remoteThreadsRecord = defineOperation({
+  id: 'federation.remoteThreads.record',
+  kind: 'mutation',
+  description:
+    'Stores the rows one team feed listed for the calling participant: the thread, its title and the run going on there, tagged with the team. One team’s rows replace that team’s rows whole. Internal: `team.feed` calls it for the rows it just showed. Runs only when a plugin acts for the caller.',
+  input: Schema.Struct({
+    team: Schema.NonEmptyString,
+    rows: Schema.Array(Schema.Struct({ resource: ResourceId, title: Schema.String, run: Schema.NullOr(CachedThreadRun) })),
+  }),
+  output: Schema.Struct({ recorded: Schema.Int }),
   error: FederationStorageFailure,
 })
 

@@ -2,7 +2,7 @@ import { type Migration, migrate } from '@maocode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { SqlError } from 'effect/sql/SqlError'
-import { FederationStorageFailure, SignedCapability, SignedHostRecord } from './contracts.ts'
+import { CachedThreadRun, FederationStorageFailure, SignedCapability, SignedHostRecord } from './contracts.ts'
 import type { Json } from './redaction.ts'
 import { KeyIdentities, type KeyIdentity } from './identity.ts'
 const tables = [
@@ -15,6 +15,12 @@ const tables = [
 const remoteThreadTables = [
   'CREATE TABLE federation_remote_threads (resource TEXT PRIMARY KEY, grantee TEXT NOT NULL, thread TEXT NOT NULL, fetched_at INTEGER NOT NULL)',
 ]
+
+/**
+ * What a feed adds to a cached thread: the run a teammate reported and the team whose feed listed it. Both stay `NULL` for
+ * a row `threads.get` cached, so one cache answers both a shared thread and a feed.
+ */
+const remoteThreadFeedColumns = ['ALTER TABLE federation_remote_threads ADD COLUMN run TEXT', 'ALTER TABLE federation_remote_threads ADD COLUMN team TEXT']
 
 const sharingTables = [
   'CREATE TABLE IF NOT EXISTS issued_capabilities (id TEXT PRIMARY KEY, resource TEXT NOT NULL, grantee TEXT NOT NULL, operations TEXT NOT NULL, granted_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, signed TEXT NOT NULL)',
@@ -42,6 +48,12 @@ export const migrations: ReadonlyArray<Migration> = [
       Effect.forEach(remoteThreadTables, statement => sql.unsafe(statement), { discard: true, concurrency: 1 }),
     ),
   },
+  {
+    id: '004-federation-remote-thread-feed',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.forEach(remoteThreadFeedColumns, statement => sql.unsafe(statement), { discard: true, concurrency: 1 }),
+    ),
+  },
 ]
 
 const SeedRow = Schema.Struct({ seed: Schema.Uint8Array })
@@ -58,7 +70,13 @@ const AuditRow = Schema.Struct({
   detail: Schema.String,
 })
 const SharedRunRow = Schema.Struct({ resource: Schema.String, capability_id: Schema.String })
-const RemoteThreadRow = Schema.Struct({ resource: Schema.String, thread: Schema.String, fetched_at: Schema.Number })
+const RemoteThreadRow = Schema.Struct({
+  resource: Schema.String,
+  thread: Schema.String,
+  fetched_at: Schema.Number,
+  run: Schema.NullOr(Schema.String),
+  team: Schema.NullOr(Schema.String),
+})
 
 export interface IssuedRecord {
   readonly signed: SignedCapability
@@ -68,11 +86,25 @@ export interface IssuedRecord {
 
 export type AuditRecord = typeof AuditRow.Type
 
-/** One cached `threads.get` answer from the installation hosting `resource`; the grantee is the did it was fetched for. */
+/**
+ * One cached thread: a `threads.get` answer from the installation hosting `resource`, or a row a team feed listed here.
+ * The grantee is the did the row was written for, so a teammate's rows never become another participant's.
+ */
 export interface CachedRemoteThread {
   readonly resource: string
   readonly thread: Json
   readonly fetchedAt: number
+  /** The run a teammate reported for it, and nothing of its input or output; `null` for a shared thread. */
+  readonly run: CachedThreadRun | null
+  /** The team whose feed listed the row; `null` when it came from `threads.get` instead. */
+  readonly team: string | null
+}
+
+/** One row a feed reports: the thread it shows, and the run going on there when it was listed. */
+export interface FeedRowRecord {
+  readonly resource: string
+  readonly title: string
+  readonly run: CachedThreadRun | null
 }
 
 import { rowFailure, storageFailure } from './storage-errors.ts'
@@ -232,14 +264,16 @@ export const makeFederationStore = (options: { readonly sql: SqlClient.SqlClient
       ),
     /** Cached remote threads for one grantee did, in resource order; a stale row stays until a refresh replaces it. */
     remoteThreads: (grantee: string): Effect.Effect<ReadonlyArray<CachedRemoteThread>, FederationStorageFailure> =>
-      failStorage(sql`SELECT resource, thread, fetched_at FROM federation_remote_threads WHERE grantee = ${grantee} ORDER BY resource`).pipe(
+      failStorage(sql`SELECT resource, thread, fetched_at, run, team FROM federation_remote_threads WHERE grantee = ${grantee} ORDER BY resource`).pipe(
         Effect.flatMap(rows => Schema.decodeUnknownEffect(Schema.Array(RemoteThreadRow))(rows).pipe(Effect.mapError(rowFailure))),
         Effect.flatMap(rows =>
           Effect.forEach(rows, row =>
-            Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(row.thread).pipe(
-              Effect.mapError(rowFailure),
-              Effect.map(thread => ({ resource: row.resource, thread, fetchedAt: row.fetched_at }) satisfies CachedRemoteThread),
-            ),
+            Effect.gen(function* () {
+              const thread = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(row.thread).pipe(Effect.mapError(rowFailure))
+              const run =
+                row.run === null ? null : yield* Schema.decodeUnknownEffect(Schema.fromJsonString(CachedThreadRun))(row.run).pipe(Effect.mapError(rowFailure))
+              return { resource: row.resource, thread, fetchedAt: row.fetched_at, run, team: row.team } satisfies CachedRemoteThread
+            }),
           ),
         ),
       ),
@@ -247,6 +281,34 @@ export const makeFederationStore = (options: { readonly sql: SqlClient.SqlClient
       failStorage(
         sql`INSERT INTO federation_remote_threads (resource, grantee, thread, fetched_at) VALUES (${options.resource}, ${options.grantee}, ${JSON.stringify(options.thread)}, ${options.fetchedAt}) ON CONFLICT(resource) DO UPDATE SET grantee = excluded.grantee, thread = excluded.thread, fetched_at = excluded.fetched_at`,
       ).pipe(Effect.asVoid),
+    /**
+     * Replaces one team's rows whole for one grantee: a feed is the truth for the threads it lists now, so a thread it no
+     * longer shows leaves the cache with it. A row that already holds a `threads.get` answer keeps it — the feed only adds
+     * the run and the team — so one cache answers `threads.list` and the feed both.
+     */
+    recordFeedRows: (options: {
+      readonly grantee: string
+      readonly team: string
+      readonly rows: ReadonlyArray<FeedRowRecord>
+      readonly fetchedAt: number
+    }): Effect.Effect<number, FederationStorageFailure> =>
+      Effect.gen(function* () {
+        yield* Effect.forEach(
+          options.rows,
+          row =>
+            failStorage(
+              sql`INSERT INTO federation_remote_threads (resource, grantee, thread, fetched_at, run, team) VALUES (${row.resource}, ${options.grantee}, ${JSON.stringify({ title: row.title })}, ${options.fetchedAt}, ${row.run === null ? null : JSON.stringify(row.run)}, ${options.team}) ON CONFLICT(resource) DO UPDATE SET run = excluded.run, team = excluded.team`,
+            ),
+          { discard: true, concurrency: 1 },
+        )
+        const kept = options.rows.map(row => row.resource)
+        yield* failStorage(
+          kept.length === 0
+            ? sql`DELETE FROM federation_remote_threads WHERE grantee = ${options.grantee} AND team = ${options.team}`
+            : sql`DELETE FROM federation_remote_threads WHERE grantee = ${options.grantee} AND team = ${options.team} AND NOT (${sql.in('resource', kept)})`,
+        )
+        return kept.length
+      }),
     /** Every capability granted to a participant whose key lives here, in resource order. */
     heldCapabilities: (): Effect.Effect<ReadonlyArray<SignedCapability>, FederationStorageFailure> =>
       failStorage(sql`SELECT signed FROM held_capabilities ORDER BY resource`).pipe(Effect.flatMap(rows => Effect.forEach(rows, decodeCapabilityRow))),
