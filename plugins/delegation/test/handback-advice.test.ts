@@ -9,6 +9,7 @@ import { type Message, messagesList, messagesSend, messagesWatch, threadsCreate 
 import { triggersPlugin, triggersRun } from '@maocode/triggers'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Ref, Schema, type Scope, Stream } from 'effect'
 import { type DecideOutcome, decideAsk } from '../../decide/src/contracts.ts'
+import { HandbackAdvice } from '../src/handback-advice.ts'
 import { agentChildren } from '../src/index.ts'
 import { delegationPlugin, type DelegationOptions } from '../src/plugin.ts'
 
@@ -34,8 +35,8 @@ const handback = 'I read the inventory task. Left for a follow-up.'
  * One stateless script for every agent: the worker hands its task back, or answers it once it reads the resume nudge;
  * the coordinator delegates it, ends its turn, and answers once the results message arrives.
  */
-const router = (input: { readonly workerHandsBackAgain: boolean; readonly workerFirstAnswer?: string }): ((request: ModelRequest) => ScriptedTurn) => {
-  const first = input.workerFirstAnswer ?? handback
+const router = (input: { readonly workerHandsBackAgain: boolean; readonly first: string }): ((request: ModelRequest) => ScriptedTurn) => {
+  const first = input.first
   return request => {
     if (request.system?.includes('WORKER') === true) {
       const asked = request.messages.filter(message => message.role === 'user').map(message => message.content)
@@ -158,10 +159,7 @@ const runOneDelegation = (input: {
     {
       home: input.home,
       turns: Array.from({ length: 40 }, () =>
-        router({
-          workerHandsBackAgain: input.workerHandsBackAgain ?? false,
-          ...(input.workerFirstAnswer === undefined ? {} : { workerFirstAnswer: input.workerFirstAnswer }),
-        }),
+        router({ workerHandsBackAgain: input.workerHandsBackAgain ?? false, first: input.workerFirstAnswer ?? handback }),
       ),
       delegation: input.delegation,
       fixtures: [requestsPlugin(input.requests), ...input.fixtures],
@@ -192,6 +190,21 @@ const runOneDelegation = (input: {
 
 /** The nudge a resumed child reads, and how many it read: one per resume, so a loop would show more than one. */
 const nudges = (messages: ReadonlyArray<Message>) => messages.filter(message => textPart(message).includes(resumeMarker))
+
+describe('the fixed hand-back rule', () => {
+  it('names an explicit hand-back and leaves prose to the judge', () => {
+    const named = [
+      'HANDED BACK: the login flow is blocked until the fixture lands.',
+      'I am handing this back: the credentials are missing.',
+      'Not done — the workspace was still rebasing.',
+      'I did not start the migration; it needs a decision from you.',
+      'The chart is left undone.',
+    ]
+    for (const answer of named) assert.strictEqual(HandbackAdvice.classify(answer), 'handback', answer)
+    const unclear = ['Left for a follow-up.', 'Plan: read the schema, then write the migration. Next steps below.', 'apples: 3', '', '   ']
+    for (const answer of unclear) assert.strictEqual(HandbackAdvice.classify(answer), 'unclear', JSON.stringify(answer))
+  })
+})
 
 describe('a child that hands its task back', () => {
   it.live(
