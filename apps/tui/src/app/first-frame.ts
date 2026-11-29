@@ -1,0 +1,154 @@
+import { Thread } from '@maocode/threads/contracts'
+import { Effect, FileSystem, Option, Path, Schema } from 'effect'
+import * as Terminal from 'effect/Terminal'
+import { Paint } from '../render/paint.ts'
+import { Canvas, type Screen } from '../render/screen.ts'
+import type { ColorDepth } from '../render/style.ts'
+import { Text } from '../render/text.ts'
+import { monoTheme, themeFor, type Theme } from './theme.ts'
+
+/** What a session leaves behind so the next start can paint before it asks the kernel for anything. */
+const FirstFrameDocument = Schema.Struct({
+  version: Schema.Literal(1),
+  /** When the session that wrote it last saw a thread list (milliseconds since the epoch). */
+  at: Schema.Number,
+  /** Live threads only, as the sidebar lists them: archived rows travel with `threads.list`, not with this file. */
+  threads: Schema.Array(Thread),
+})
+
+const decodeFirstFrame = Schema.decodeUnknownOption(Schema.fromJsonString(FirstFrameDocument))
+const encodeFirstFrame = Schema.encodeEffect(Schema.fromJsonString(FirstFrameDocument))
+
+/** How many cached rows the first frame draws: what a terminal shows above its last lines, and no more. */
+const rowsShown = 8
+
+/**
+ * Where the cache lives: `<home>/tui/first-frame.json`, with the home read the way `readMouseSetting` reads it
+ * (`--home`, else `MAOCODE_HOME`, else `$HOME/.maocode`). Reading it is one file read, which is the point: the frame it
+ * carries must not wait for a runtime, a socket or a plugin.
+ */
+const cacheFile = (options: { readonly home: string | undefined; readonly env: Readonly<Record<string, string | undefined>> }) =>
+  Effect.gen(function* () {
+    const path = yield* Path.Path
+    const userHome = options.env['HOME']
+    const home = options.home ?? options.env['MAOCODE_HOME'] ?? (userHome === undefined ? undefined : path.join(userHome, '.maocode'))
+    return home === undefined ? undefined : path.join(path.resolve(home), 'tui', 'first-frame.json')
+  })
+
+/** The cache a previous session left, or `undefined` when there is none, it is unreadable, or it is another version. */
+const readFirstFrame = (options: {
+  readonly home: string | undefined
+  readonly env: Readonly<Record<string, string | undefined>>
+}): Effect.Effect<typeof FirstFrameDocument.Type | undefined, never, FileSystem.FileSystem | Path.Path> =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const file = yield* cacheFile(options)
+    if (file === undefined) return undefined
+    return Option.getOrUndefined(decodeFirstFrame(yield* fs.readFileString(file)))
+  }).pipe(Effect.orElseSucceed(() => undefined))
+
+/**
+ * Remembers the threads a session just drew, so the next start paints them while the runtime boots. Written through a
+ * temporary file so a kill mid-write leaves the previous list, never half of a new one. A cache that cannot be written
+ * is not a failure: the next start simply paints later.
+ */
+const rememberThreads = (options: {
+  readonly home: string | undefined
+  readonly env: Readonly<Record<string, string | undefined>>
+  readonly threads: ReadonlyArray<Thread>
+}): Effect.Effect<void, never, FileSystem.FileSystem | Path.Path> =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const file = yield* cacheFile(options)
+    if (file === undefined) return
+    const temporary = `${file}.tmp`
+    yield* fs.makeDirectory(path.dirname(file), { recursive: true })
+    yield* fs.writeFileString(temporary, yield* encodeFirstFrame({ version: 1, at: Date.now(), threads: options.threads }))
+    yield* fs.rename(temporary, file)
+  }).pipe(Effect.ignore)
+
+/**
+ * The screen the first frame shows: what this terminal is, that the runtime is starting, and the rows the last session
+ * left behind, marked as the ones already known. Drawn from a `Screen` and the theme's tokens like every other view, so
+ * `--color none` and the mono theme read the same as the terminal that follows.
+ */
+const firstFrameScreen = (options: {
+  readonly threads: ReadonlyArray<Thread>
+  readonly width: number
+  readonly height: number
+  readonly channel: 'local' | 'remote'
+  readonly theme: Theme
+}): Screen => {
+  const screen = Canvas.create(options.width, options.height)
+  const theme = options.theme
+  const status = options.channel === 'local' ? '○ connecting' : '○ connecting to that server'
+  const room = Math.min(rowsShown, Math.max(0, options.height - 5))
+  Canvas.put(screen, 1, 1, 'mao tui', theme.heading)
+  Canvas.put(screen, 3 + Text.width('mao tui'), 1, status, theme.muted)
+  if (options.threads.length > 0) {
+    Canvas.put(screen, 1, 3, 'threads', theme.faint)
+    options.threads.slice(0, room).forEach((thread, index) => {
+      Canvas.put(screen, 3, 4 + index, Text.truncate(thread.title, Math.max(1, options.width - 4)), theme.text)
+    })
+    if (options.threads.length > room) Canvas.put(screen, 3, 4 + room, `+${String(options.threads.length - room)} more`, theme.faint)
+  }
+  const footnote = options.height - 2
+  if (footnote > 4 + room) Canvas.put(screen, 1, footnote, 'the threads this terminal drew last; the runtime is starting', theme.faint)
+  return screen
+}
+
+/**
+ * The bytes of the first frame: the alternate screen and one synchronized update, at the depth asked for. Bytes rather
+ * than a `Screen`, so a caller writes it before it has loaded the loop, the screens or the transport they draw through.
+ */
+const firstFrameBytes = (options: {
+  readonly threads: ReadonlyArray<Thread>
+  readonly size: { readonly columns: number; readonly rows: number }
+  readonly color: ColorDepth
+  readonly mouse: boolean
+  readonly channel: 'local' | 'remote'
+}): string => {
+  const theme = options.color === 'none' ? monoTheme : themeFor({ scheme: 'dark', depth: options.color })
+  const screen = firstFrameScreen({
+    threads: options.threads,
+    width: options.size.columns > 0 ? options.size.columns : 80,
+    height: options.size.rows > 0 ? options.size.rows : 24,
+    channel: options.channel,
+    theme,
+  })
+  return `${Paint.enter({ mouse: options.mouse })}${Paint.frame({ previous: undefined, next: screen, depth: options.color, cursor: null })}`
+}
+
+/**
+ * The frame a person reads while the runtime boots, and the list it drew. `paint` puts it on the terminal before anything
+ * is asked of a kernel: the threads a previous session left (a file read), the size, and the color depth are all it
+ * needs. `remember` writes that list back once the session's loop knows better, so the next start has rows to draw.
+ */
+export class FirstFrame {
+  static readonly read = readFirstFrame
+  static readonly remember = rememberThreads
+  /** Puts the first frame on the terminal; a size or a cache it cannot read still paints. */
+  static readonly paint = (options: {
+    readonly home: string | undefined
+    readonly env: Readonly<Record<string, string | undefined>>
+    readonly color: ColorDepth
+    readonly mouse: boolean
+    readonly channel: 'local' | 'remote'
+  }): Effect.Effect<void, never, FileSystem.FileSystem | Path.Path | Terminal.Terminal> =>
+    Effect.gen(function* () {
+      const terminal = yield* Terminal.Terminal
+      const cached = yield* readFirstFrame(options)
+      const columns = yield* terminal.columns
+      const rows = yield* terminal.rows
+      yield* terminal.display(
+        firstFrameBytes({
+          threads: cached?.threads ?? [],
+          size: { columns, rows },
+          color: options.color,
+          mouse: options.mouse,
+          channel: options.channel,
+        }),
+      )
+    }).pipe(Effect.ignore)
+}

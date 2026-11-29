@@ -1,0 +1,109 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { Host } from '@maocode/host'
+import type { Thread } from '@maocode/threads/contracts'
+import { Effect, FileSystem, Path, Stream } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import * as Terminal from 'effect/Terminal'
+import { FirstFrame } from '../src/app/first-frame.ts'
+import { makeTestTerminal, scratchHome } from './harness.ts'
+
+/**
+ * The thread the previous session drew, which this installation's kernel has never heard of: only the cache can put its
+ * title on screen, so a frame that carries it was painted from the cache and not from an answer.
+ */
+const earlier: Thread = {
+  id: 'thread-from-yesterday',
+  title: 'the question I asked yesterday',
+  project: null,
+  createdBy: { id: 'me', kind: 'human', installation: null },
+  createdAt: 1,
+  updatedAt: 2,
+  archivedAt: null,
+  forkedFrom: null,
+  importedFrom: null,
+}
+
+/** A frame ends with the synchronized-update terminator (DEC mode 2026), so the bytes split into the frames they were. */
+const frames = (written: string) => written.split('\u001b[?2026l')
+
+/**
+ * Booting a kernel used to be the first thing a terminal showed: until the runtime answered, the sidebar was empty, so
+ * the frame a person read while it started carried nothing. The threads the last session drew are one file away, and
+ * that frame is painted from them before anything is asked of a kernel.
+ */
+describe('the first frame', () => {
+  it.layer(NodeServices.layer)(it => {
+    it.effect(
+      'paints the threads the last session left, with no kernel to ask',
+      () =>
+        Effect.gen(function* () {
+          const home = yield* scratchHome({})
+          yield* FirstFrame.remember({ home, env: {}, threads: [earlier] })
+          const term = yield* makeTestTerminal({ columns: 100, rows: 30 })
+          yield* FirstFrame.paint({ home, env: {}, color: '256', mouse: false, channel: 'local' }).pipe(Effect.provideService(Terminal.Terminal, term.terminal))
+          // The bytes the terminal received: this frame is written before any loop, connection or kernel exists.
+          const written = term.output.join('')
+          assert.include(written, earlier.title)
+          assert.include(written, 'connecting')
+          assert.strictEqual(term.output.length, 1, 'one paint, and nothing else has drawn yet')
+        }).pipe(Effect.scoped),
+      30_000,
+    )
+
+    it.effect(
+      'paints without a cache, and remembers what a session drew for the next one',
+      () =>
+        Effect.gen(function* () {
+          const home = yield* scratchHome({})
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const term = yield* makeTestTerminal({ columns: 80, rows: 24 })
+          // A fresh installation has no cache: the frame still comes, without rows.
+          yield* FirstFrame.paint({ home, env: {}, color: 'none', mouse: false, channel: 'remote' }).pipe(
+            Effect.provideService(Terminal.Terminal, term.terminal),
+          )
+          assert.include(term.output.join(''), 'connecting to that server')
+          assert.strictEqual(yield* FirstFrame.read({ home, env: {} }), undefined)
+
+          yield* FirstFrame.remember({ home, env: {}, threads: [earlier] })
+          assert.strictEqual((yield* FirstFrame.read({ home, env: {} }))?.threads[0]?.title, earlier.title)
+
+          // A cache another version wrote, or half of one, is not a start that fails: it reads as no cache at all.
+          const file = path.join(home, 'tui', 'first-frame.json')
+          yield* fs.writeFileString(file, '{"version":2,"at":0,"threads":[]}')
+          assert.strictEqual(yield* FirstFrame.read({ home, env: {} }), undefined)
+        }).pipe(Effect.scoped),
+      30_000,
+    )
+
+    it.effect(
+      'writes that frame before the loop the kernel answers, in the real entry point',
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const host = yield* Host
+          const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+          const home = yield* scratchHome({})
+          yield* FirstFrame.remember({ home, env: {}, threads: [earlier] })
+          const project = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-tui-first-frame-' })
+          const entry = path.join(import.meta.dirname, '..', 'src', 'main.ts')
+          const child = yield* spawner.spawn(
+            ChildProcess.make(host.execPath, [entry, '--measure', '--home', home, '--project', project, '--color', '256'], { cwd: project }),
+          )
+          const [written, code] = yield* Effect.all([child.stdout.pipe(Stream.decodeText(), Stream.mkString), child.exitCode], { concurrency: 'unbounded' })
+          assert.strictEqual(Number(code), 0)
+          const drawn = frames(written)
+          // The first frame the terminal received is the painted one; the loop's own frame comes after it, and it is
+          // the one carrying the composer, which only exists once the runtime has been loaded.
+          assert.include(drawn[0] ?? '', earlier.title)
+          assert.isTrue(
+            drawn.slice(1).some(frame => frame.includes('enter send')),
+            'the loop painted after the cached frame',
+          )
+        }).pipe(Effect.scoped),
+      60_000,
+    )
+  })
+})

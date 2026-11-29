@@ -54,6 +54,47 @@ finishes). Medians, milliseconds:
 there the shipped snapshot is the last build's and a plugin's own edit does not change it. The prompt rows move in both
 entries, since the loop now draws before the runtime boots.
 
+## TUI first frame, from the cache (2026-11-29)
+
+`apps/tui/src/main.ts` — the `maocode-tui` entry — used to load the loop, the view and the built-in screens before it
+could draw anything, and then draw an empty sidebar until the kernel answered. It now paints its first frame from the
+file the previous session left (`<home>/tui/first-frame.json`): one file read, one `Paint.frame` at the depth asked for,
+and the loop's module graph loads behind it.
+
+Measured back to back on one host, five fresh homes per row, `node apps/tui/bench/startup.ts 5`, sources, Apple M1 Pro,
+macOS arm64, Node 24.21.0, load average 7–10. `before` is `c4762149`, `after` is the change that follows it. Median
+(min–max), milliseconds:
+
+| Sample                        |                Before |                 After |
+| ----------------------------- | --------------------: | --------------------: |
+| first frame                   |        226 (192–362) |         178 (173–306) |
+| kernel answered (`connected`) |       766 (710–1561) |        760 (697–1229) |
+
+The rows are the point rather than the milliseconds: a frame carrying the thread list could not exist before `connected`,
+and the first frame carries it now — 766 ms to 178 ms on this run. `bench/tti/tui.ts` measures `mao tui` through the CLI,
+which never enters this file (`apps/cli/src/commands/tui.ts` boots its own kernel first), so that path keeps its numbers
+until `p5-tui-startup` lands.
+
+Recorded first frame with three threads in the cache, 80×24, `--color none`, from a PTY (styled rows and blank lines
+kept, ANSI dropped):
+
+```
+ mao tui  ○ connecting
+
+ threads
+   why the TUI draws twice
+   q38 first frame
+   the fleet report
+
+ the threads this terminal drew last; the runtime is starting
+
+```
+
+The loop's own model still starts empty: `TuiModel.subscriptions` returns nothing until the connection is ready, so the
+sidebar is empty again for the few hundred milliseconds between the painted frame and the kernel's answer, and the rows
+return with the real snapshot when the kernel lists them. Seeding the loop from the same file means changing
+`apps/tui/src/runtime.ts` and `apps/tui/src/app/model.ts`, which this change does not touch.
+
 ## Interactive CLI recommendation
 
 There is already a REPL (`mao repl`, or bare `mao` on a terminal), an optional TUI as the default interface, and setup prompts. `mao chat` sends a single turn rather than opening the REPL. Do not add a second interactive mode; improve discovery of the existing one. The smallest next step is to make help and onboarding explicitly point to `mao repl` and its `/help`, then test that guidance.
