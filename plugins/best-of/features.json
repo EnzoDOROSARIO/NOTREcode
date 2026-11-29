@@ -1,0 +1,88 @@
+{
+  "plugin": "best-of",
+  "features": [
+    {
+      "id": "fan-out",
+      "title": "One task becomes N attempts, each in its own workspace",
+      "summary": "bestof.start fans one task out to as many attempts as you ask (bounded by maxCandidates, default 4): each gets its own thread and, unless you pass workspace: \"shared\", its own JJ workspace branched from one base, then runs its own agent turn. It answers at once with the batch and its candidates, and bestof.get and bestof.list read them back — newest first per coordinator thread, and every read accepts the eight-character prefix the list prints.",
+      "surfaces": ["agent", "mcp"],
+      "operations": ["bestof.start", "bestof.get", "bestof.list"],
+      "settings": ["bestof.maxCandidates", "bestof.maxOpenPerThread", "bestof.staggerMillis"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/best-of/test/best-of.test.ts",
+          "test": "two attempts on one task land in two workspaces off one base and compare side by side"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/best-of/test/best-of.test.ts",
+          "test": "a fan-out that fails half-way leaves no thread and no workspace behind"
+        }
+      ]
+    },
+    {
+      "id": "compare",
+      "title": "The attempts compare on the evidence they left",
+      "summary": "bestof.compare answers every attempt of a batch side by side: its run state and why it ended, its diffstat (files, lines gained and lost, and whether the patch was cut at maxPatchBytes), what the project's checks said, and what the attempt cost in calls, tokens and micros. It also ranks them deterministically — checks first, then a finished run, then the smaller change, then the cheaper one — with the evidence behind each step as a sentence, and names a recommended attempt. Nothing is landed, merged or removed by reading it.",
+      "surfaces": ["agent", "mcp", "server"],
+      "operations": ["bestof.compare", "bestof.get"],
+      "settings": ["bestof.maxPatchBytes"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/best-of/test/best-of.test.ts",
+          "test": "two attempts on one task land in two workspaces off one base and compare side by side"
+        }
+      ]
+    },
+    {
+      "id": "keep-and-cancel",
+      "title": "Keep one attempt, discard the rest, or stop the fan-out",
+      "summary": "Keeping one attempt is bestof.discard with `keep`: it removes every other attempt's workspace through workspaces.remove WITHOUT force, so a workspace still holding an unkept change is refused per attempt with the recovery that keeps it or lands it. Confirmation is required and force is never implied; threads and runs stay as evidence. bestof.cancel stops every running attempt of a batch and records the cancellation, so nothing it started keeps spending.",
+      "surfaces": ["agent", "mcp", "server"],
+      "operations": ["bestof.discard", "bestof.cancel"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/best-of/test/best-of.test.ts",
+          "test": "discarding refuses an attempt whose workspace holds a change nothing else keeps"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/best-of/test/best-of.test.ts",
+          "test": "a cancelled fan-out leaves nothing driving: every attempt settles, and the batch records it"
+        }
+      ]
+    },
+    {
+      "id": "panel",
+      "title": "A panel to compare the attempts and pick one",
+      "summary": "The Best-of panel lists the fan-outs of the recent threads, opens one and draws every attempt as a card — run state, diffstat, checks, cost and the workspace it holds — side by side on a desk and stacked on a phone. The comparison's ranking sits under it with the reason for each step, and one Keep control per attempt: no attempt is pre-selected. Keeping asks first and names, by path, every workspace that goes; the panel then calls bestof.discard once and draws each outcome, refused ones with the recovery verbatim. Cancelling a fan-out asks the same way and names the attempts it would stop. ⌘K opens the panel and its island code loads only then.",
+      "surfaces": ["web"],
+      "operations": ["bestof.list", "bestof.get", "bestof.compare", "bestof.discard", "bestof.cancel"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "apps/web/test/best-of-panel.system.test.ts",
+          "test": "three attempts of one task compare side by side, and keeping one discards the other two after a confirm"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/best-of/test/ui.effect.test.ts",
+          "test": "scene: Keep asks first, names the two workspaces that go, and discards only after the confirm"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/best-of/test/ui.effect.test.ts",
+          "test": "scene: a refused discard shows the recovery bestof.discard gave, verbatim"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/desktop-best-of-03-confirm.png",
+          "phone": "apps/web/artifacts/phone-best-of-03-confirm.png"
+        }
+      ]
+    }
+  ]
+}
