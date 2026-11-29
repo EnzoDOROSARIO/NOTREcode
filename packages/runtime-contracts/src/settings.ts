@@ -60,6 +60,8 @@ export const runtimeSettings: Readonly<Record<string, RuntimeSetting>> = {
     apply: 'restart',
     restart: { reason: 'the shared server read it when it started', hint: 'Run `mao server restart`.' },
   },
+  // Read by every `mao` invocation before it parses, so the next command line uses the letters it names.
+  'cli.shortcuts': live,
   // Read by `mao tui` each time it starts.
   'tui.mouse': live,
   // Read by `mao assist` each time it mints a line, so a mirror applies on the next run.

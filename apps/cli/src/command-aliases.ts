@@ -1,4 +1,5 @@
-import { Schema } from 'effect'
+import { CliShortcuts } from '@maocode/runtime-contracts/cli-settings'
+import { Config, Effect, FileSystem, Option, Path, Schema, type PlatformError } from 'effect'
 import { type CommandEntry, commandGroupAlias, commandGroups, commandTable } from './command-table.ts'
 import type { Generated } from './exposed/commands.ts'
 
@@ -28,6 +29,8 @@ class CommandAliasConflict extends Schema.TaggedError<CommandAliasConflict>()('C
   /** What is wrong, in the words of the fix. */
   reason: Schema.String,
   message: Schema.String,
+  /** The one change that makes the table sound: a letter redeclared where the command itself is spelled. */
+  hint: Schema.String,
 }) {}
 
 /** An alias is one lower-case letter: a jj-style shorthand, not a second name. */
@@ -66,8 +69,14 @@ const lastWord = (path: string) => path.slice(path.lastIndexOf(' ') + 1)
 /** The path without its last word: `threads list` → `threads`, `threads` → ''. */
 const parentOf = (path: string) => (path.includes(' ') ? path.slice(0, path.lastIndexOf(' ')) : '')
 
-const conflict = (options: { readonly path: string; readonly alias: string; readonly other: string; readonly reason: string; readonly message: string }) =>
-  new CommandAliasConflict({ ...options })
+const conflict = (options: {
+  readonly path: string
+  readonly alias: string
+  readonly other: string
+  readonly reason: string
+  readonly message: string
+  readonly hint: string
+}) => new CommandAliasConflict({ ...options })
 
 /**
  * The table one set of declarations builds. Throws `CommandAliasConflict` for a letter that is not one letter, for two
@@ -100,6 +109,7 @@ export const aliasTableOf = (options: {
         other: candidate.alias,
         reason: 'an alias is one lower-case letter',
         message: `the alias "${candidate.alias}" of mao ${candidate.path} is not one lower-case letter`,
+        hint: `declare \`alias\` on mao ${candidate.path} as a single lower-case letter (a jj-style shorthand, not a second name)`,
       })
     const prefix = parentOf(candidate.path)
     const word = lastWord(candidate.path)
@@ -113,6 +123,7 @@ export const aliasTableOf = (options: {
         other: already,
         reason: `already answers to "${already}"`,
         message: `mao ${candidate.path} is declared as both "${already}" and "${candidate.alias}"`,
+        hint: `keep one letter on mao ${candidate.path}: a command answers to exactly one, so drop the other declaration`,
       })
     for (const [other, alias] of here.aliases)
       if (alias === candidate.alias && other !== word)
@@ -122,6 +133,7 @@ export const aliasTableOf = (options: {
           other: `${prefix} ${other}`.trim(),
           reason: 'claims the same letter as another command at that level',
           message: `mao ${candidate.alias} would mean both mao ${candidate.path} and mao ${`${prefix} ${other}`.trim()}`,
+          hint: `give one of the two commands another letter, in the declaration where it is spelled (\`alias\` on that command, or its manifest row)`,
         })
     if (here.words.has(candidate.alias) && candidate.alias !== word)
       throw conflict({
@@ -130,6 +142,7 @@ export const aliasTableOf = (options: {
         other: `${prefix} ${candidate.alias}`.trim(),
         reason: 'is the name of a command at that level',
         message: `mao ${candidate.alias} is mao ${spelled}, a command of its own, and cannot also abbreviate mao ${candidate.path}`,
+        hint: `give mao ${candidate.path} a letter none of its siblings spell at that level`,
       })
     here.aliases.set(word, candidate.alias)
     claimed.set(candidate.path, candidate.alias)
@@ -197,24 +210,112 @@ const declaredPaths: ReadonlyArray<ReadonlyArray<string>> = [
  * verbs derived (`exposedPlan.aliases`). Every word the invocation can reach is a level of it, so expansion, completion
  * and help all read the same spellings.
  */
+/** The level a configured key names: `s` has none (the root), `threads.n` names the `threads` level. */
+const keyLevel = (key: string) => (key.includes('.') ? key.slice(0, key.lastIndexOf('.')) : '')
+
+/** The letter a configured key spells: `threads.n` → `n`. */
+const keyLetter = (key: string) => key.slice(key.lastIndexOf('.') + 1)
+
+/** Where an alias answers: the level its command's own words sit under (`threads list` → `threads`, `status` → ''). */
+const levelOf = (alias: CommandAlias) => parentOf(alias.path)
+
+/** The conflict one table would throw on, in the words of the fix; `undefined` when it is sound. */
+const conflictIn = (options: { readonly paths: ReadonlyArray<ReadonlyArray<string>>; readonly declared: ReadonlyArray<CommandAlias> }): string | undefined => {
+  try {
+    aliasTableOf({ paths: options.paths, declared: options.declared, derived: [] })
+    return undefined
+  } catch (error) {
+    const named = Schema.decodeUnknownOption(Schema.Struct({ _tag: Schema.Literal('CommandAliasConflict'), message: Schema.String }))(error)
+    return Option.isSome(named) ? named.value.message : undefined
+  }
+}
+
+/**
+ * The declarations with this installation's `cli.shortcuts` laid over them: a key repoints a letter (`{"s": "inbox"}`),
+ * adds one, or reaches a verb inside a group (`{"threads.l": "threads list"}` is `mao t l`). A repoint replaces the alias
+ * instead of adding a second one, so a letter always means exactly one command.
+ *
+ * A key that cannot be applied is refused and reported instead of thrown: a declaration that contradicts itself is a bug
+ * in this build, a configuration that does is a typo in someone's file, and a typo must never keep a command from running.
+ * A letter cannot be removed, only repointed: the letter a command was declared with is part of that command's own
+ * definition, so the parser would keep accepting it anyway.
+ */
+const overlay = (options: {
+  readonly declared: ReadonlyArray<CommandAlias>
+  readonly derived: ReadonlyArray<CommandAlias>
+  readonly paths: ReadonlyArray<ReadonlyArray<string>>
+  readonly config?: ShortcutConfig | undefined
+}): EffectiveAliases => {
+  const entries = Object.entries(options.config?.configured ?? {})
+  // A default installation runs exactly what this build declares: nothing laid over it, nothing to report.
+  if (entries.length === 0) return { declared: options.declared, derived: options.derived, refused: [] }
+  const refused: Array<RefusedShortcut> = []
+  let current: ReadonlyArray<CommandAlias> = [...options.declared, ...options.derived]
+  for (const [key, path] of [...entries].sort(([left], [right]) => left.localeCompare(right))) {
+    const letter = keyLetter(key)
+    const level = keyLevel(key)
+    if (!isLetter(letter)) {
+      refused.push({ key, reason: 'a key is one lower-case letter (`s`), or a group and one (`threads.n`)' })
+      continue
+    }
+    if (level !== '' && !Object.hasOwn(commandGroups, level)) {
+      refused.push({ key, reason: `"${level}" is not a command group; write the key as \`${letter}\`, or under a group \`mao --help\` lists` })
+      continue
+    }
+    if (path === null) {
+      refused.push({ key, reason: `a shortcut is repointed, not removed: write \`${key}\` with the command you want this letter to run` })
+      continue
+    }
+    // A key answers where its command's own words sit: `status` is at the root, so `s`; `threads list` is under the thread
+    // group, so `threads.l`. Written anywhere else it would spell a path the parser can never reach from there.
+    const expected = parentOf(path.trim().replace(/\s+/gu, ' '))
+    if (expected !== level) {
+      refused.push({ key, reason: `\`${path}\` answers under \`${expected}\`, so write this key as \`${expected === '' ? letter : `${expected}.${letter}`}\`` })
+      continue
+    }
+    // The letter moves off whatever answered to it at this level, and the path gives up any letter it had there: a repoint
+    // replaces an alias instead of adding a second one.
+    const kept = current.filter(each => !(each.alias === letter && levelOf(each) === level) && !(each.path === path && levelOf(each) === level))
+    const next = [...kept, { path, alias: letter }]
+    const conflict = conflictIn({ paths: options.paths, declared: next })
+    if (conflict !== undefined) refused.push({ key, reason: conflict })
+    else current = next
+  }
+  return { declared: current, derived: [], refused }
+}
+
+/** The aliases a table is built from, and every configured key this installation's settings could not apply. */
+interface EffectiveAliases {
+  readonly declared: ReadonlyArray<CommandAlias>
+  readonly derived: ReadonlyArray<CommandAlias>
+  readonly refused: ReadonlyArray<RefusedShortcut>
+}
+
+/** A table plus what this installation's configuration refused, so a caller can say it once. */
+interface ConfiguredAliasTable extends AliasTable {
+  readonly refused: ReadonlyArray<RefusedShortcut>
+}
+
 const build = (options: {
   readonly derived: ReadonlyArray<CommandAlias>
   /** The generated paths that can be reached here, when the caller has them; the declared words are always included. */
   readonly paths?: ReadonlyArray<ReadonlyArray<string>>
   /** The declared aliases to use instead of the module's own, for a test that pins a small table. */
   readonly declared?: ReadonlyArray<CommandAlias>
-}): AliasTable =>
-  aliasTableOf({
-    paths: [...declaredPaths, ...(options.paths ?? [])],
-    declared: options.declared ?? declaredAliases({}),
-    derived: options.derived,
-  })
+  /** This installation's `cli.shortcuts`; absent runs the declarations alone. */
+  readonly config?: ShortcutConfig | undefined
+}): ConfiguredAliasTable => {
+  const paths = [...declaredPaths, ...(options.paths ?? [])]
+  const effective = overlay({ declared: options.declared ?? declaredAliases({}), derived: options.derived, paths, config: options.config })
+  return { ...aliasTableOf({ paths, declared: effective.declared, derived: effective.derived }), refused: effective.refused }
+}
 
 /** The table of one `mao` invocation: the declared words, the verbs the generated plan placed, every alias of both. */
-const table = (options: { readonly generated: Generated }): AliasTable =>
+const table = (options: { readonly generated: Generated; readonly config?: ShortcutConfig | undefined }): ConfiguredAliasTable =>
   build({
     derived: options.generated.commands.flatMap(command => (command.alias === undefined ? [] : [{ path: command.path.join(' '), alias: command.alias }])),
     paths: options.generated.commands.flatMap(command => [command.path, ...command.aliases]),
+    config: options.config,
   })
 
 /**
@@ -228,4 +329,68 @@ const declaredOnly = build({ derived: [] })
 /** The aliases this build declares, validated once at import: a contradiction fails the CLI's tests, not a person's run. */
 const declared = declaredOnly.declared
 
-export const commandAliases = { declared, declaredOnly, build, table }
+/**
+ * This installation's short aliases, from `<home>/config.json`: what `cli.shortcuts` repoints, adds or removes, and
+ * whether the declared letters run at all (`cli.shortcutDefaults`). Read without a boot, like the shared-server setting,
+ * because `mao s` and `mao --help` must not pay for one.
+ */
+export interface ShortcutConfig {
+  /** Letter (`s`) or group-scoped key (`threads.n`) → the command path it spells. */
+  readonly configured: Readonly<Record<string, string | null>> | undefined
+  /** `cli.shortcuts` is not a table: the CLI says so and runs the declared letters instead of failing. */
+  readonly problem: string | undefined
+}
+
+/** A configured key the table refused: it would have changed what an existing command word means. */
+interface RefusedShortcut {
+  /** The key as written: `s`, or `threads.n`. */
+  readonly key: string
+  /** Why it was refused, in the words of the fix. */
+  readonly reason: string
+}
+
+/** The installation home, resolved without booting a runtime: `MAOCODE_HOME`, else `$HOME/.maocode`. */
+const installationHome = (path: Path.Path): Effect.Effect<string | undefined> =>
+  Effect.gen(function* () {
+    const read = (name: string) => Config.option(Config.String(name)).pipe(Effect.orElseSucceed(() => Option.none<string>()))
+    const explicit = Option.getOrUndefined(yield* read('MAOCODE_HOME'))
+    if (explicit !== undefined && explicit !== '') return path.resolve(explicit)
+    const home = Option.getOrUndefined(yield* read('HOME'))
+    return home === undefined || home === '' ? undefined : path.join(home, '.maocode')
+  })
+
+/** Only the two keys this reads, so a setting this build does not know cannot turn every alias off. */
+const ConfigFile = Schema.fromJsonString(Schema.Struct({ cli: Schema.optionalKey(Schema.Struct({ shortcuts: Schema.optionalKey(CliShortcuts) })) }))
+
+/**
+ * This installation's alias settings, from `<home>/config.json` and nothing else: one small file read, so `mao s` and
+ * `mao --help` never boot a runtime for it. A missing file means the declared letters; a file whose `cli.shortcuts` is not
+ * a table means the declared letters plus a `problem` the CLI says once, with the command that fixes it.
+ */
+const readConfig = (
+  options: { readonly home?: string | undefined } = {},
+): Effect.Effect<ShortcutConfig, PlatformError.PlatformError, FileSystem.FileSystem | Path.Path> =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const home = options.home ?? (yield* installationHome(path))
+    const fallback: ShortcutConfig = { configured: undefined, problem: undefined }
+    if (home === undefined) return fallback
+    const file = path.join(home, 'config.json')
+    const text = yield* fs.readFileString(file).pipe(
+      Effect.catchIf(
+        error => error.reason._tag === 'NotFound',
+        () => Effect.succeed(undefined),
+      ),
+    )
+    if (text === undefined) return fallback
+    const decoded = Schema.decodeUnknownOption(ConfigFile)(text)
+    if (Option.isNone(decoded))
+      return {
+        ...fallback,
+        problem: `${file} has a cli.shortcuts that is not a table of letters to command paths, such as {"s": "status"}; the declared aliases run instead. Fix it with \`mao config edit\`.`,
+      }
+    return { configured: decoded.value.cli?.shortcuts, problem: undefined }
+  })
+
+export const commandAliases = { declared, declaredOnly, build, table, overlay, readConfig }

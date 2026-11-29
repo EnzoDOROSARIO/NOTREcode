@@ -124,6 +124,12 @@ const coreSettings: ReadonlyArray<CoreSetting> = [
     default: 'repl',
   },
   {
+    path: ['cli', 'shortcuts'],
+    description:
+      'Letters typed in place of a command word: {"s": "inbox"} makes `mao s` run `mao inbox`, and {"threads.l": "threads list"} reaches a verb inside a group as `mao t l`. A key that does not fit its command is refused with the spelling that would; `mao guide commands` lists the effective table.',
+    default: {},
+  },
+  {
     path: ['tui', 'mouse'],
     description:
       'Mouse in `mao tui`: clicks and the wheel (on) or none (off). With it on, shift+drag selects text in most terminals. `--mouse` / `--no-mouse` override it.',

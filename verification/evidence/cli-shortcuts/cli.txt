@@ -1,0 +1,98 @@
+# Recorded session: a shorthand letter this installation repoints (tracker G16, dogfood round 2)
+# A scratch MAOCODE_HOME on this machine, the real CLI, no model account.
+# Refreshed by hand when the shorthand table changes; see verification/README.md.
+
+# The build declares the letters; this installation has no overrides yet.
+$ mao t n dogfood round 2
+<id>
+dogfood round 2
+[exit 0]
+
+$ mao t l --limit 2
+<id>	<date>	dogfood round 2
+[exit 0]
+
+# cli.shortcuts repoints s (status) at the inbox.
+$ mao config get cli.shortcuts
+cli.shortcuts = {"s":"inbox"}
+  source   installation
+  default  {}
+  applies  live, without a restart; scopes installation
+  installation {"s":"inbox"}  (<scratch>/home/config.json)
+  Letters typed in place of a command word: {"s": "inbox"} makes `mao s` run `mao inbox`, and {"threads.l": "threads list"} reaches a verb inside a group as `mao t l`. A key that does not fit its command is refused with the spelling that would; `mao guide commands` lists the effective table.
+[exit 0]
+
+$ mao s
+nothing unread; `mao inbox --all` shows read items too.
+[exit 0]
+
+$ mao --help
+mao: one harness for people and agents
+
+USAGE
+  mao <command> [flags] [<prompt>]
+  mao -p "<prompt>"    one headless turn: prints the answer and exits
+  mao "<prompt>"       the REPL, on a terminal
+  mao t l              shorthand: a word in (parentheses) is its one-letter alias
+
+EVERYDAY
+  accounts     AI accounts (subscription CLIs and API keys), with their last known auth status and…
+[exit 0]
+
+# A group-scoped key reaches a verb inside its group, and nowhere else.
+$ mao t z scoped key
+<id>
+scoped key
+[exit 0]
+
+$ mao t t --limit 2
+<id>	<date>	scoped key
+<id>	<date>	dogfood round 2
+[exit 0]
+
+$ mao z
+error: unknown command z
+hint: Run `mao --help` for the commands, or `mao -p "z"` to send it as a prompt.
+[exit 2]
+
+# A key that does not fit is refused, with the spelling that would work.
+$ mao status
+warning: the shortcut "l" is ignored: a shortcut is repointed, not removed: write `l` with the command you want this letter to run. Fix it with `mao config edit cli.shortcuts`.
+warning: the shortcut "ops" is ignored: a key is one lower-case letter (`s`), or a group and one (`threads.n`). Fix it with `mao config edit cli.shortcuts`.
+warning: the shortcut "q" is ignored: `threads list` answers under `threads`, so write this key as `threads.q`. Fix it with `mao config edit cli.shortcuts`.
+maocode local · boot <n> ms
+home    <scratch>/home
+who     local (human)
+project /tmp
+sqlite  <scratch>/home/data/maocode.sqlite
+plugins off: no plugin file loads, the builtins below do
+builtins threads, runs, inbox, notification-routing, mcp, usage, decisions, health, triggers, delegation, goals, decide, plans, handoff, reviews, agent-mail, thread-notify, skills, web-tools, artifacts, backup, doctor, secrets, secret-stores, drafts, members, presence, participants, server-clients, docklayout, webmcp, tui, web, web-app, invites, compositions, agent-plan, self-improve, agent-presets, keep-awake, starters, side-chat, leftovers, activity, plugin-manager, models, agent-loop
+[exit 0]
+
+# Completion and guide list the letters that apply.
+$ mao __complete -- t 
+steer
+interrupt
+remote
+digest
+messages
+m
+send
+tail
+new
+n
+[exit 0]
+
+$ mao guide commands threads --json
+[
+  {
+    "path": "threads steer",
+    "summary": "Post a message the thread's running turn reads at its next model call, or with --now at once, interrupting the step in flight (- reads stdin).",
+    "target": {
+      "kind": "operations",
+      "operations": [
+        "threads.get",
+        "runs.list",
+        "agent.steer"
+[exit 0]
+

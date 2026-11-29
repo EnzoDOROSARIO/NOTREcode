@@ -185,6 +185,8 @@ export const helpTiers = {
     readonly entries?: ReadonlyArray<CommandEntry>
     readonly groups?: Readonly<Record<string, string>>
     readonly everydayGroups?: ReadonlyArray<string>
+    /** The table this invocation reads, so a letter `cli.shortcuts` repointed prints where it now applies. */
+    readonly aliases?: AliasTable | undefined
   }): string =>
     renderEveryday(
       tiersOf({
@@ -192,6 +194,7 @@ export const helpTiers = {
         groups: options.groups ?? commandGroups,
         everydayGroups: options.everydayGroups ?? everydayGroups,
         generated: options.generated,
+        aliases: options.aliases,
       }),
     ),
 }

@@ -105,7 +105,12 @@ const findFlag = (spec: CommandSpec.Spec, token: string): CommandSpec.Flag | und
  * Candidates for the last word, given the words before it. Walks the command tree with the same spec effect/cli parses
  * with, so completion and parsing cannot disagree; positional candidates come from the command table.
  */
-const candidates = (options: { readonly command: Command.Command.Any; readonly words: ReadonlyArray<string>; readonly generated: Generated }) =>
+const candidates = (options: {
+  readonly command: Command.Command.Any
+  readonly words: ReadonlyArray<string>
+  readonly generated: Generated
+  readonly letters?: ((path: ReadonlyArray<string>) => ReadonlyArray<string>) | undefined
+}) =>
   Effect.gen(function* () {
     const entries: ReadonlyArray<CommandEntry> = [...commandTable, ...exposedPlan.entries(options.generated.commands)]
     const commandEntry = (path: string) => entries.find(entry => entry.path === path)
@@ -144,18 +149,27 @@ const candidates = (options: { readonly command: Command.Command.Any; readonly w
     if (pendingFlag !== undefined) return matching(yield* flagValueCandidates(pendingFlag, { idLists: command?.idLists ?? {}, idRows: command?.idRows ?? {} }))
     if (current.startsWith('-')) return matching(spec.flags.filter(flag => !flag.hidden).flatMap(flagNames))
     if (positional === 0 && spec.subcommands.length > 0) {
-      // A word's declared alias is offered beside it (`list` and `l`): it parses, so completing it is not a guess.
+      // A word's declared alias is offered beside it (`list` and `l`): it parses, so completing it is not a guess. A letter
+      // this installation configured (`cli.shortcuts`) is offered the same way, from the table the parser expands with.
+      const configured = options.letters?.(path.slice(1)) ?? []
       const subcommands = spec.subcommands.filter(sub => !sub.unlisted).flatMap(sub => (sub.alias === undefined ? [sub.name] : [sub.name, sub.alias]))
+      const words = [...new Set([...subcommands, ...configured])]
       const entry = commandEntry(path.slice(1).join(' '))
       const extra = entry?.complete === undefined || path.length === 1 ? [] : yield* argumentCandidates(entry.complete)
-      return matching([...subcommands, ...extra])
+      return matching([...words, ...extra])
     }
     const entry = commandEntry(path.slice(1).join(' '))
     if (entry?.complete === undefined || positional > 0) return []
     return matching(yield* argumentCandidates(entry.complete))
   }).pipe(Effect.mapError(cliErrors.renderError))
 
-const printCandidates = (options: { readonly command: Command.Command.Any; readonly words: ReadonlyArray<string>; readonly generated: Generated }) =>
+const printCandidates = (options: {
+  readonly command: Command.Command.Any
+  readonly words: ReadonlyArray<string>
+  readonly generated: Generated
+  /** The letters that work under a command path (`cli.shortcuts`), offered beside the real names. */
+  readonly letters?: ((path: ReadonlyArray<string>) => ReadonlyArray<string>) | undefined
+}) =>
   Effect.gen(function* () {
     const out = yield* Output
     // A completion must never print an error into the user's prompt line: no candidates instead.

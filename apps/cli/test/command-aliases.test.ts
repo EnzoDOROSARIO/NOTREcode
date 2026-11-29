@@ -169,3 +169,106 @@ describe('the shorthand a person types', () => {
     bootsRuntime,
   )
 })
+
+/** `<home>/config.json` with just a `cli` section: what an installation writes by hand or with `mao config set`. */
+const withCli = (dirs: Scratch, cli: { readonly shortcuts?: Readonly<Record<string, string | null | number>> }) =>
+  Effect.gen(function* () {
+    const { FileSystem, Path } = yield* Effect.promise(() => import('effect'))
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ cli }))
+  })
+
+describe('cli.shortcuts: this installation’s own letters', () => {
+  it('repoints a letter, adds one, and reaches a verb inside a group', () => {
+    const table = commandAliases.build({
+      derived: [],
+      config: { configured: { s: 'inbox', z: 'usage', 'threads.z': 'threads new' }, problem: undefined },
+    })
+    // A repoint replaces the declared letter instead of adding a second one for that command.
+    assert.deepStrictEqual(table.expand(['s']), ['inbox'])
+    assert.strictEqual(table.of('status'), undefined)
+    assert.deepStrictEqual(table.expand(['z']), ['usage'])
+    // A scoped key answers only inside its group: `mao t z`, never `mao z`.
+    assert.deepStrictEqual(table.expand(['t', 'z']), ['threads', 'new'])
+    assert.deepStrictEqual(table.refused, [])
+  })
+
+  it('refuses what it cannot apply, in the words of the fix, instead of throwing', () => {
+    const table = commandAliases.build({
+      derived: [],
+      config: {
+        configured: { l: null, ops: 'status', z: 'threads list', 'nope.y': 'threads new', t: 'threads list' },
+        problem: undefined,
+      },
+    })
+    const refused = new Map(table.refused.map(each => [each.key, each.reason]))
+    assert.match(refused.get('l') ?? '', /repointed, not removed/u)
+    assert.match(refused.get('ops') ?? '', /one lower-case letter/u)
+    assert.match(refused.get('z') ?? '', /answers under `threads`, so write this key as `threads\.z`/u)
+    assert.match(refused.get('nope.y') ?? '', /not a command group/u)
+    // Nothing was applied: the declared letters still mean what they meant.
+    assert.strictEqual(table.of('status'), 's')
+    assert.deepStrictEqual(table.expand(['t']), ['threads'])
+  })
+
+  live(
+    'a running installation keeps the real names and honours the letters it configured',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* withCli(dirs, { shortcuts: { s: 'inbox' } })
+        // `mao s` now reads the inbox…
+        const repointed = yield* mao(dirs, ['s'])
+        assert.include(repointed.stdout, 'unread')
+        // …while `mao --help` still names the real commands, and says which letter now spells what.
+        const help = yield* mao(dirs, ['--help'])
+        assert.include(help.stdout, 'status')
+        assert.include(help.stdout, 'threads (t)')
+        assert.include(help.stdout, 'inbox (s)')
+      }),
+    bootsRuntime,
+  )
+
+  live(
+    'a key that does not fit is reported on stderr and changes nothing',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* withCli(dirs, { shortcuts: { ops: 'status' } })
+        const result = yield* mao(dirs, ['status'])
+        assert.isTrue(result.success, result.output)
+        assert.include(result.stderr, 'the shortcut "ops" is ignored')
+        assert.include(result.stderr, 'mao config edit cli.shortcuts')
+      }),
+    bootsRuntime,
+  )
+
+  live(
+    'completion and `guide commands` list the configured letters beside the real names',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* withCli(dirs, { shortcuts: { 'threads.z': 'threads new' } })
+        assert.include(yield* complete(dirs, ['t', '']), 'z')
+        assert.include(yield* complete(dirs, ['t', '']), 'list')
+        const guide = yield* mao(dirs, ['guide', 'commands', 'threads', '--json'])
+        assert.include(guide.stdout, '"shorthand": "t z"')
+      }),
+    bootsRuntime,
+  )
+
+  live(
+    'a config.json whose cli.shortcuts is not a table runs the declared letters and says what to fix',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* withCli(dirs, { shortcuts: { s: 5 } })
+        const result = yield* mao(dirs, ['--help'])
+        assert.isTrue(result.success, result.output)
+        assert.include(result.stderr, 'has a cli.shortcuts that is not a table')
+        assert.include(result.stdout, 'threads (t)')
+      }),
+    bootsRuntime,
+  )
+})

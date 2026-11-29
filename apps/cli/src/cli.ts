@@ -1,7 +1,7 @@
 import { Argument, CliConfig, CliError, CliOutput, Command, Flag, GlobalFlag } from 'effect/cli'
 import { Cause, Config, ConfigProvider, Effect, FileSystem, Layer, Logger, Option, Path, References, Stdio } from 'effect'
 import { CliVersion } from '@maocode/cli-plugin'
-import { type AliasTable, type CommandAlias, commandAliases } from './command-aliases.ts'
+import { type AliasTable, type CommandAlias, commandAliases, type ShortcutConfig } from './command-aliases.ts'
 import { commandEntry, commandGroups, commandTable, describeCommand, visibleCommands } from './command-table.ts'
 import { contributedRoots } from './contributed-index.ts'
 import { contributedTree } from './contributed.ts'
@@ -33,10 +33,17 @@ const run = <Module>(
  * one-letter alias the table declares for this word, so the parser's own help prints `threads, t` and a command that has
  * a shorthand says so in its own help (`Shorthand: mao t l`).
  */
+/**
+ * The table the command tree is being built with: `makeCli` sets the one `runCli` read from this installation's
+ * `cli.shortcuts` for the duration of its (synchronous) build, so a repointed letter reaches the parser's own help and a
+ * removed one stops parsing there too. A tree built outside `runCli` (the tests) keeps the declared table.
+ */
+let building: AliasTable = commandAliases.declaredOnly
+
 const described =
   (path: string) =>
   <Name extends string, Input, ContextInput, E, R>(command: Command.Command<Name, Input, ContextInput, E, R>) => {
-    const alias = commandAliases.declaredOnly.of(path)
+    const alias = building.of(path)
     const summary = describeCommand(path)
     const named = alias === undefined ? command : Command.withAlias(command, alias)
     return named.pipe(Command.withDescription(summary), Command.withShortDescription(commandEntry(path)?.summary ?? summary))
@@ -1778,17 +1785,30 @@ const rootWord = (args: ReadonlyArray<string>, generated: Generated): string | u
  * path, hand-written leaves without arguments take them as subcommands, and groups only exposure fills come last.
  * `only`: build just that top-level command (`rootWord`); its help and parse are the same as in the whole tree.
  */
-const makeCli = (generated: Generated, only?: string, parsers?: Effect.Success<ReturnType<typeof contributedTree.parsers>>, coreOnly = false) => {
-  const handWritten = builders.filter(([name]) => only === undefined || name === only).map(([, build]) => build(generated))
-  const declared = coreOnly ? handWritten : [...handWritten, ...contributedTree.build(generated, only, parsers)]
-  const onlyGenerated = only !== undefined && handWrittenNames.has(only) ? [] : generatedCommands.topLevel(generated, handWrittenNames, only)
-  // `withHandler` must come before `withSubcommands`: the later combinator owns parsing, and a handler added after the
-  // subcommands would be the one that always runs (effect/cli 4.1.5).
-  return Command.make('mao', root, rootHandler).pipe(
-    Command.withDescription(describeCommand('')),
-    Command.withGlobalFlags([jsonSetting, quietSetting, noColorSetting, safeSetting, verboseSetting]),
-    Command.withSubcommands(onlyGenerated.length === 0 ? declared : [...declared, { group: generatedCommands.heading, commands: onlyGenerated }]),
-  )
+const makeCli = (
+  generated: Generated,
+  only?: string,
+  parsers?: Effect.Success<ReturnType<typeof contributedTree.parsers>>,
+  coreOnly = false,
+  aliases?: AliasTable,
+) => {
+  // The letters this invocation may type, for the build below: every factory calls `described`, which reads it. Building a
+  // tree is synchronous, and every call sets it, so nothing is left behind for the next build.
+  building = aliases ?? commandAliases.declaredOnly
+  try {
+    const handWritten = builders.filter(([name]) => only === undefined || name === only).map(([, build]) => build(generated))
+    const declared = coreOnly ? handWritten : [...handWritten, ...contributedTree.build(generated, only, parsers)]
+    const onlyGenerated = only !== undefined && handWrittenNames.has(only) ? [] : generatedCommands.topLevel(generated, handWrittenNames, only)
+    // `withHandler` must come before `withSubcommands`: the later combinator owns parsing, and a handler added after the
+    // subcommands would be the one that always runs (effect/cli 4.1.5).
+    return Command.make('mao', root, rootHandler).pipe(
+      Command.withDescription(describeCommand('')),
+      Command.withGlobalFlags([jsonSetting, quietSetting, noColorSetting, safeSetting, verboseSetting]),
+      Command.withSubcommands(onlyGenerated.length === 0 ? declared : [...declared, { group: generatedCommands.heading, commands: onlyGenerated }]),
+    )
+  } finally {
+    building = commandAliases.declaredOnly
+  }
 }
 
 /**
@@ -2133,6 +2153,20 @@ const refuseMistypedCommand = <Known extends GeneratedCommandsKnown, R>(options:
     )
   })
 
+/**
+ * This installation's `cli.shortcuts`, read before anything parses (`<home>/config.json`, one small file read, no boot).
+ * A file that cannot be read never keeps a command from running: the declared aliases run, and the problem is said once
+ * with the setting that fixes it.
+ */
+const shortcutsOf = (): Effect.Effect<ShortcutConfig, never, CliRequirements> =>
+  Effect.gen(function* () {
+    const config = yield* commandAliases
+      .readConfig()
+      .pipe(Effect.catch(error => Effect.succeed<ShortcutConfig>({ configured: undefined, problem: `${error.message}; the declared aliases run instead.` })))
+    if (config.problem !== undefined) yield* Effect.flatMap(Output, out => out.status(`warning: ${config.problem}`))
+    return config
+  })
+
 /** The `mao` command line. Effect log records (plugin-load warnings, failed boot recovery) are diagnostics: stderr,
  * never results. Usage errors and help become a `CliFailure` / success here, so `main` owns every exit code.
  */
@@ -2145,17 +2179,25 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
   // `<group> --help`, so the help screen's own hint works: one renderer, whichever spelling a person tries.
   const typed = normalizeBareResume(leading.args[0] === 'help' ? (leading.args.length === 1 ? ['--help'] : [...leading.args.slice(1), '--help']) : leading.args)
   const command = Effect.gen(function* () {
+    const shortcuts = yield* shortcutsOf()
     // The declared aliases first: they are plain data, so `mao t l` is `mao threads list` before the guard, the manifest's
     // group choice or the parser reads a word. A generated verb's own letter arrives with the cached manifest, which is a
     // file read, not a boot.
     const bare = bareCommand(typed)
     const knownBare = bare?.length === 1 && visibleCommands.some(entry => entry.path === bare[0])
     const cached = knownBare ? { paths: [], aliases: [], current: false, fromSnapshot: true, manifest: undefined } : yield* cachedGenerated
-    const known = expandAliases(typed, commandAliases.build({ derived: cached.aliases ?? [], paths: cached.paths }))
+    const known = expandAliases(typed, commandAliases.build({ derived: cached.aliases ?? [], paths: cached.paths, config: shortcuts }))
     yield* refuseMistypedCommand({ args: known, generated: Effect.succeed(cached) })
     const generated = yield* generatedFor.args(known, cached.manifest)
     // A boot may have made a table the cache did not have; expand again so its words and their letters parse either way.
-    const args = expandAliases(typed, commandAliases.table({ generated }))
+    const invocation = commandAliases.table({ generated, config: shortcuts })
+    const args = expandAliases(typed, invocation)
+    // What this installation's configuration could not apply, said once, with the command that fixes it: a shortcut is a
+    // person's setting, so a bad one warns and the command runs rather than stopping the CLI.
+    for (const refused of invocation.refused)
+      yield* Effect.flatMap(Output, out =>
+        out.status(`warning: the shortcut "${refused.key}" is ignored: ${refused.reason}. Fix it with \`mao config edit cli.shortcuts\`.`),
+      )
     // The cache was cold or stale above; the boot (when it happened) built the current table, so judge the words again.
     // An argv that booted nothing (`--help`) still reads the built-in snapshot, which is no project's own table.
     const fromSnapshot = cached.manifest?.fromSnapshot === true && !needsCurrent(args)
@@ -2174,16 +2216,22 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
     const only = rootWord(args, generated)
     // `mao --help` prints the everyday commands and names the groups; `--all` prints the whole tree through the parser
     // below, and a group's own help is that group's. Nothing here boots: the generated plan is the cached manifest.
-    if (helpTiers.request(runArgs) !== undefined) return yield* Effect.flatMap(Output, out => out.line(helpTiers.render({ generated })))
+    if (helpTiers.request(runArgs) !== undefined) return yield* Effect.flatMap(Output, out => out.line(helpTiers.render({ generated, aliases: invocation })))
     if (args[0] === '__complete') {
       const words = args[1] === '--' ? args.slice(2) : args.slice(1)
       const parsers = yield* contributedTree.parsers(words[0])
-      const command = makeCli(generated, undefined, parsers)
+      const command = makeCli(generated, undefined, parsers, false, invocation)
       const module = yield* Effect.promise(() => import('./commands/completions.ts'))
-      return yield* module.completions.printCandidates({ command, words, generated })
+      // The letters this installation configured are offered beside the declared ones: both parse, so both complete.
+      return yield* module.completions.printCandidates({
+        command,
+        words,
+        generated,
+        letters: path => invocation.children(path.join(' ')).flatMap(child => (child.alias === undefined ? [] : [child.alias])),
+      })
     }
     const parsers = yield* contributedTree.parsers(only)
-    const command = makeCli(generated, only, parsers)
+    const command = makeCli(generated, only, parsers, false, invocation)
     const out = yield* Output
     const formatter = CliOutput.defaultFormatter({ colors: settings.color })
     // A bare command whose required argument is missing prints its help first (golden rule 11): the reader sees what to
