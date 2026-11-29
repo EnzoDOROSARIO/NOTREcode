@@ -488,12 +488,11 @@ export const makeAccounts = (deps: AccountsDeps) => {
     }
     if (driver === null) return yield* save(unknownQuota(account, 'API keys have no plan windows; spend shows in usage.report.', now))
     if (driver.quota === null) return yield* save(unknownQuota(account, driver.quotaUnknown, now))
-    if (account.host !== localHost)
-      return yield* save(unknownQuota(account, `quota reads keep the CLI's stdin open, which fleet.run on worker ${account.host} cannot do yet`, now))
     const { binary, prefix } = binaryOf(driver)
     const environment = environmentOf(account)
+    // The same runner status uses: here, or the worker holding the profile, where the exchange streams through fleet.exec.
     const probe = yield* Effect.result(
-      local
+      runnerFor(account)
         .run({
           binary,
           args: [...prefix, ...driver.quota.args],

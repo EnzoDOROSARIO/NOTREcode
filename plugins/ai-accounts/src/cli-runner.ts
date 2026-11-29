@@ -1,5 +1,5 @@
-import { Kernel } from '@maocode/kernel'
-import { Deferred, Duration, Effect, Option, PlatformError, Ref, Schema, Stream } from 'effect'
+import { Kernel, type WireError } from '@maocode/kernel'
+import { Deferred, Duration, Effect, Fiber, Option, PlatformError, Ref, Schema, Stream } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import type { CliOutput, ProfileEnvironment } from './drivers.ts'
 import { ShellCommands } from './drivers.ts'
@@ -214,38 +214,171 @@ const capturedLines = (text: string) => {
 }
 
 /**
- * Runs the CLI on a fleet worker through `fleet.run` (called by id, so the fleet plugin stays optional). One shell
- * command, no open stdin: good for status, not for the quota exchanges.
+ * Runs a command on a fleet worker through `fleet.run` (called by id, so the fleet plugin stays optional). One shell
+ * command, no stdin: good for status, not for the quota exchanges.
  */
-const fleetRunner = (workerId: string): CliRunner => ({
-  run: call =>
+const fleetStatus = (workerId: string, call: CliCall): Effect.Effect<CliOutput, CliUnavailable, Kernel> =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const command = ShellCommands.script({ environment: call.environment, command: [call.binary, ...call.args] })
+    const reply = yield* kernel
+      .invokeEncoded('fleet.run', { command, workerId, placement: 'remote', timeoutMs: Duration.toMillis(Duration.fromInputUnsafe(call.timeout)) })
+      .pipe(
+        Effect.mapError(
+          error =>
+            new CliUnavailable({
+              message: `fleet.run on worker ${workerId} failed (${error._tag})`,
+              hint:
+                error._tag === 'ResolutionError'
+                  ? 'Load the fleet plugin so remote accounts can run, or set the account host to local.'
+                  : `Check that worker ${workerId} is connected (fleet.workers) and has ${call.binary} installed.`,
+            }),
+        ),
+      )
+    const decoded = yield* decodeFleetReply(reply).pipe(
+      Effect.mapError(() => new CliUnavailable({ message: 'fleet.run answered in an unknown shape', hint: 'Update the fleet plugin.' })),
+    )
+    return { exitCode: decoded.result.exitCode, stdout: capturedLines(decoded.result.stdout), stderr: capturedLines(decoded.result.stderr) }
+  }).pipe(Effect.withSpan('account cli remote run', { attributes: { binary: call.binary, worker: workerId } }))
+
+/** One frame of `fleet.exec`, in its JSON shape: a local copy, so ai-accounts calls the operation by id and never imports fleet. */
+const FleetExecEvent = Schema.Union([
+  Schema.TaggedStruct('Stdout', { text: Schema.String }),
+  Schema.TaggedStruct('Stderr', { text: Schema.String }),
+  /** The files the program changed, which this caller never wants back: the exchange is a reading. */
+  Schema.TaggedStruct('Applied', { changed: Schema.Number, conflicts: Schema.Array(Schema.String), truncated: Schema.Boolean }),
+  Schema.TaggedStruct('Exited', {
+    exitCode: Schema.NullOr(Schema.Number),
+    signal: Schema.NullOr(Schema.String),
+    timedOut: Schema.Boolean,
+    ranOn: Schema.String,
+  }),
+])
+type FleetExecEvent = typeof FleetExecEvent.Type
+const decodeExecEvent = Schema.decodeUnknownEffect(Schema.toCodecJson(FleetExecEvent))
+
+/** An operation's own error, as far as its recovery path needs to be readable: its tag, message and hint. */
+const InnerFailure = Schema.Struct({ _tag: Schema.String, message: Schema.optionalKey(Schema.String), hint: Schema.optionalKey(Schema.String) })
+const decodeInnerFailure = Schema.decodeUnknownOption(InnerFailure)
+
+/** A by-id call wraps fleet's own error in `OperationFailed`: its message and hint are the ones a user can act on. */
+const exchangeFailure = (workerId: string, error: WireError, binary: string): CliUnavailable => {
+  if (error._tag === 'ResolutionError')
+    return new CliUnavailable({
+      message: 'fleet.exec is not registered in this installation',
+      hint: 'Load the fleet plugin so remote accounts can read their quota, or set the account host to local.',
+    })
+  const installed = `Check that worker ${workerId} is connected (fleet.workers) and has ${binary} installed.`
+  if (error._tag === 'OperationFailed') {
+    const inner = decodeInnerFailure(error.error)
+    if (inner._tag === 'Some')
+      return new CliUnavailable({
+        message: `fleet.exec on worker ${workerId} failed: ${inner.value.message ?? inner.value._tag}`,
+        hint: inner.value.hint ?? installed,
+      })
+  }
+  return new CliUnavailable({ message: `fleet.exec on worker ${workerId} failed (${error._tag})`, hint: installed })
+}
+
+/**
+ * Runs one exchange on a fleet worker through `fleet.exec`, streamed by id: the program gets `call.stdin` on its stdin
+ * and its output comes back as it is produced, so a stdin-driven reading works the way its driver needs. The stream ends
+ * at the first line `call.done` accepts; interrupting it sends `fleet.exec`'s cancel, which kills the program's process
+ * group on the worker.
+ */
+const fleetExchange = (workerId: string, call: CliCall): Effect.Effect<CliOutput, CliUnavailable, Kernel> =>
+  Effect.scoped(
     Effect.gen(function* () {
       const kernel = yield* Kernel
-      if (call.stdin !== undefined)
-        return yield* new CliUnavailable({
-          message: `this exchange keeps ${call.binary}'s stdin open, which fleet.run does not support`,
-          hint: 'Read it on the worker itself, or add the account on this machine.',
+      const timeout = Duration.fromInputUnsafe(call.timeout)
+      const stdout = yield* Ref.make<ReadonlyArray<string>>([])
+      const stderr = yield* Ref.make<ReadonlyArray<string>>([])
+      const stdoutBuffer = yield* Ref.make(emptyLineBuffer())
+      const stderrBuffer = yield* Ref.make(emptyLineBuffer())
+      const answered = yield* Deferred.make<void>()
+      const stopped = yield* Ref.make<{ readonly exitCode: number | null; readonly timedOut: boolean } | null>(null)
+
+      const record = (into: Ref.Ref<ReadonlyArray<string>>, watch: boolean, line: string) =>
+        Effect.andThen(bounded(into, line), watch && call.done?.(line) === true ? Deferred.succeed(answered, undefined) : Effect.void)
+
+      const feed = (into: Ref.Ref<ReadonlyArray<string>>, buffer: Ref.Ref<LineBuffer>, watch: boolean, text: string) =>
+        Effect.gen(function* () {
+          const [next, lines] = splitBounded(yield* Ref.get(buffer), new TextEncoder().encode(text))
+          yield* Ref.set(buffer, next)
+          yield* Effect.forEach(lines, line => record(into, watch, line), { discard: true })
         })
-      const command = ShellCommands.script({ environment: call.environment, command: [call.binary, ...call.args] })
-      const reply = yield* kernel
-        .invokeEncoded('fleet.run', { command, workerId, placement: 'remote', timeoutMs: Duration.toMillis(Duration.fromInputUnsafe(call.timeout)) })
+
+      /** A line the CLI left without a newline is still its answer, cut and capped like every other one. */
+      const finish = (into: Ref.Ref<ReadonlyArray<string>>, buffer: Ref.Ref<LineBuffer>, watch: boolean) =>
+        Effect.gen(function* () {
+          const flushed = flushBounded(yield* Ref.get(buffer))
+          yield* Ref.set(buffer, emptyLineBuffer())
+          yield* Effect.forEach(flushed, line => record(into, watch, line), { discard: true })
+        })
+
+      const handle = (frame: FleetExecEvent): Effect.Effect<void> =>
+        Effect.gen(function* () {
+          if (frame._tag === 'Stdout') return yield* feed(stdout, stdoutBuffer, true, frame.text)
+          if (frame._tag === 'Stderr') return yield* feed(stderr, stderrBuffer, false, frame.text)
+          if (frame._tag === 'Applied') return
+          yield* finish(stdout, stdoutBuffer, true)
+          yield* finish(stderr, stderrBuffer, false)
+          yield* Ref.set(stopped, { exitCode: frame.exitCode, timedOut: frame.timedOut })
+        })
+
+      const stdin = call.stdin === undefined || call.stdin.length === 0 ? undefined : `${call.stdin.join('\n')}\n`
+      const exec = {
+        workerId,
+        binary: call.binary,
+        args: [...call.args],
+        env: call.environment,
+        // The files the program changed belong to nobody here: a reading only wants its output.
+        returnEdits: false,
+        timeoutMs: Duration.toMillis(timeout),
+      }
+      const exchange = kernel
+        // Absent, not empty: a program that reads no stdin sees it closed, as for a local spawn with stdin: 'ignore'.
+        .streamEncoded('fleet.exec', stdin === undefined ? exec : { ...exec, stdin })
         .pipe(
-          Effect.mapError(
-            error =>
-              new CliUnavailable({
-                message: `fleet.run on worker ${workerId} failed (${error._tag})`,
-                hint:
-                  error._tag === 'ResolutionError'
-                    ? 'Load the fleet plugin so remote accounts can run, or set the account host to local.'
-                    : `Check that worker ${workerId} is connected (fleet.workers) and has ${call.binary} installed.`,
-              }),
+          Stream.mapError(error => exchangeFailure(workerId, error, call.binary)),
+          Stream.mapEffect(frame =>
+            decodeExecEvent(frame).pipe(
+              Effect.mapError(
+                () =>
+                  new CliUnavailable({
+                    message: 'the worker streamed a frame this plugin does not understand',
+                    hint: 'Upgrade maocode on this machine and on the worker (`mao upgrade`) so both speak the same fleet protocol, then retry.',
+                  }),
+              ),
+            ),
           ),
+          Stream.runForEach(handle),
         )
-      const decoded = yield* decodeFleetReply(reply).pipe(
-        Effect.mapError(() => new CliUnavailable({ message: 'fleet.run answered in an unknown shape', hint: 'Update the fleet plugin.' })),
-      )
-      return { exitCode: decoded.result.exitCode, stdout: capturedLines(decoded.result.stdout), stderr: capturedLines(decoded.result.stderr) }
-    }).pipe(Effect.withSpan('account cli remote run', { attributes: { binary: call.binary, worker: workerId } })),
+      const fiber = yield* Effect.forkScoped(exchange)
+      const outcome = yield* Effect.raceFirst(
+        Fiber.join(fiber).pipe(Effect.as('Exited' as const)),
+        Deferred.await(answered).pipe(Effect.as('Answered' as const)),
+      ).pipe(Effect.timeoutOption(timeout))
+      if (Option.isNone(outcome))
+        return yield* new CliUnavailable({
+          message: `${call.binary} on worker ${workerId} did not answer within ${Duration.format(timeout)}`,
+          hint: `Run the command by hand on ${workerId}, in the account's profile, to see what it waits for (a first-run prompt, an update), or raise the plugin's probeTimeoutMs option.`,
+          timedOut: true,
+        })
+      const ended = yield* Ref.get(stopped)
+      if (ended !== null && ended.timedOut)
+        return yield* new CliUnavailable({
+          message: `${call.binary} on worker ${workerId} ran past its ${Duration.format(timeout)} bound`,
+          hint: `Run the command by hand on ${workerId}, in the account's profile, to see what it waits for, or raise the plugin's probeTimeoutMs option.`,
+          timedOut: true,
+        })
+      return { exitCode: ended?.exitCode ?? null, stdout: yield* Ref.get(stdout), stderr: yield* Ref.get(stderr) }
+    }),
+  ).pipe(Effect.withSpan('account cli remote exchange', { attributes: { binary: call.binary, worker: workerId } }))
+
+/** Runs the CLI on a fleet worker, by id: `fleet.run` for a command that prints and exits, `fleet.exec` for an exchange. */
+const fleetRunner = (workerId: string): CliRunner => ({
+  run: call => (call.stdin === undefined ? fleetStatus(workerId, call) : fleetExchange(workerId, call)),
 })
 
 /** Where an account's CLI runs: here, attached to this terminal, or on a fleet worker. */

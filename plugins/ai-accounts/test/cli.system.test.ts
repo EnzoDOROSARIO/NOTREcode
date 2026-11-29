@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { contribute, definePlugin, defineOperation } from '@maocode/kernel'
-import { Effect, Schema, Stream, Tracer } from 'effect'
+import { Effect, Ref, Schema, Stream, Tracer } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { accountsAdd, accountsList, accountsLogin, accountsQuota, accountsRefresh, accountsSelect, accountsStatus } from '../src/contracts.ts'
 import { accountsKernel, fakeCli, type FakeProfiles, type KernelOptions, recordingTracer, scratch } from './harness.ts'
@@ -268,6 +268,110 @@ const fleetRun = defineOperation({
   }),
 })
 
+/** The shape of the fleet plugin's `fleet.exec` subscription: one frame per output chunk, then exactly one exit. */
+const fleetExecEvent = Schema.Union([
+  Schema.TaggedStruct('Stdout', { text: Schema.String }),
+  Schema.TaggedStruct('Stderr', { text: Schema.String }),
+  Schema.TaggedStruct('Applied', { changed: Schema.Number, conflicts: Schema.Array(Schema.String), truncated: Schema.Boolean }),
+  Schema.TaggedStruct('Exited', {
+    exitCode: Schema.NullOr(Schema.Number),
+    signal: Schema.NullOr(Schema.String),
+    timedOut: Schema.Boolean,
+    ranOn: Schema.String,
+  }),
+])
+type FleetExecEvent = typeof fleetExecEvent.Type
+
+/** The shape of the fleet plugin's `fleet.exec`, which ai-accounts streams by id for an exchange that keeps stdin open. */
+const fleetExec = defineOperation({
+  id: 'fleet.exec',
+  kind: 'subscription',
+  input: Schema.Struct({
+    workerId: Schema.String,
+    binary: Schema.String,
+    args: Schema.Array(Schema.String),
+    env: Schema.optionalKey(Schema.Record(Schema.String, Schema.NullOr(Schema.String))),
+    stdin: Schema.optionalKey(Schema.String),
+    returnEdits: Schema.optionalKey(Schema.Boolean),
+    timeoutMs: Schema.optionalKey(Schema.Number),
+  }),
+  output: fleetExecEvent,
+})
+
+/**
+ * A stand-in fleet worker for `fleet.exec`: runs the program here, writes the text it was given to its stdin, streams
+ * its output back and then its exit. Stdin stays open after the write, as it does in a CLI waiting for its next control
+ * request, so only the driver's answer line (or the caller's cancel) ends the exchange.
+ */
+const fakeExec = (pids: Ref.Ref<ReadonlyArray<number>>) =>
+  definePlugin({
+    id: 'fake-exec',
+    version: '1.0.0',
+    operations: [fleetExec],
+    setup: Effect.gen(function* () {
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      return [
+        contribute(fleetExec).impl({
+          name: 'here',
+          run: input =>
+            Stream.scoped(
+              Stream.unwrap(
+                Effect.orDie(
+                  Effect.gen(function* () {
+                    const handle = yield* spawner.spawn(
+                      ChildProcess.make(input.binary, [...input.args], {
+                        env: Object.fromEntries(Object.entries(input.env ?? {}).map(([name, value]) => [name, value ?? undefined])),
+                        extendEnv: true,
+                        stdin: 'pipe',
+                        stdout: 'pipe',
+                        stderr: 'pipe',
+                        forceKillAfter: '1 second',
+                      }),
+                    )
+                    yield* Ref.update(pids, kept => [...kept, Number(handle.pid)])
+                    if (input.stdin !== undefined) yield* Stream.run(Stream.make(new TextEncoder().encode(input.stdin)), handle.stdin)
+                    return Stream.orDie(
+                      Stream.merge(
+                        Stream.merge(
+                          handle.stdout.pipe(
+                            Stream.decodeText(),
+                            Stream.map((text): FleetExecEvent => ({ _tag: 'Stdout', text })),
+                          ),
+                          handle.stderr.pipe(
+                            Stream.decodeText(),
+                            Stream.map((text): FleetExecEvent => ({ _tag: 'Stderr', text })),
+                          ),
+                        ),
+                        Stream.fromEffect(handle.exitCode).pipe(
+                          Stream.map((exitCode): FleetExecEvent => ({
+                            _tag: 'Exited',
+                            exitCode: Number(exitCode),
+                            signal: null,
+                            timedOut: false,
+                            ranOn: input.workerId,
+                          })),
+                        ),
+                      ),
+                    )
+                  }),
+                ),
+              ),
+            ),
+        }),
+      ]
+    }),
+  })
+
+/** Whether a process this test started still exists: a killed program leaves nothing to signal. */
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
 /** A stand-in fleet worker: runs the command here through /bin/sh, as a worker would in its own environment. */
 const fakeFleet = definePlugin({
   id: 'fake-fleet',
@@ -297,7 +401,7 @@ const fakeFleet = definePlugin({
 
 describe('accounts on a remote host', () => {
   it.live(
-    'the profile is created and the status is read through fleet.run; quota says why it is unknown',
+    'the profile is created and the status is read through fleet.run',
     () =>
       Effect.gen(function* () {
         const { kernel, profilesRoot } = yield* kernelWithFakes({ plugins: [fakeFleet] })
@@ -306,15 +410,40 @@ describe('accounts on a remote host', () => {
         assert.strictEqual(account.host, 'worker-1')
         const status = yield* kernel.invoke(accountsStatus, { account: 'claude-r' })
         assert.strictEqual(status.state, 'authenticated')
-        const quota = yield* kernel.invoke(accountsQuota, { account: 'claude-r' })
-        assert.deepInclude(quota, { state: 'unknown' })
-        assert.match(quota.reason ?? '', /worker-1/)
+        // A quota read keeps the CLI's stdin open, which `fleet.run`'s one shell command cannot: without `fleet.exec`
+        // loaded the read names the plugin to load instead of answering.
+        const quota = yield* Effect.flip(kernel.invoke(accountsQuota, { account: 'claude-r' }))
+        assert.strictEqual(quota._tag, 'AccountCliFailure')
+        assert.match(quota.hint ?? '', /Load the fleet plugin/)
         const login = yield* kernel.invoke(accountsLogin, { account: 'claude-r' })
         assert.match(login.instructions, /on worker worker-1/)
         assert.strictEqual((yield* Effect.flip(kernel.invoke(accountsLogin, { account: 'claude-r', mode: 'interactive' })))._tag, 'InvalidAccount')
         // Local turns never pick a remote account.
         assert.strictEqual((yield* Effect.flip(kernel.invoke(accountsSelect, { kind: 'claude' })))._tag, 'NoAccountAvailable')
         assert.strictEqual((yield* kernel.invoke(accountsSelect, { kind: 'claude', host: 'worker-1' })).account.id, 'claude-r')
+      }),
+    shellSpawns,
+  )
+
+  it.live(
+    "reads a remote account's quota over fleet.exec",
+    () =>
+      Effect.gen(function* () {
+        const pids = yield* Ref.make<ReadonlyArray<number>>([])
+        const { kernel, profilesRoot } = yield* kernelWithFakes({ plugins: [fakeFleet, fakeExec(pids)] })
+        const remoteDir = `${profilesRoot}-worker/claude-r`
+        yield* kernel.invoke(accountsAdd, { id: 'claude-r', kind: 'claude', host: 'worker-1', profileDir: remoteDir })
+        const quota = yield* kernel.invoke(accountsQuota, { account: 'claude-r' })
+        assert.deepInclude(quota, { state: 'known', remainingPercent: 100 })
+        assert.deepStrictEqual(
+          quota.windows.map(window => window.id),
+          ['five_hour', 'seven_day', 'model:fable'],
+        )
+        // The exchange ends at the first line the driver accepts: the program the worker started is gone, not left
+        // blocked on the stdin the answer never needed.
+        const started = yield* Ref.get(pids)
+        assert.lengthOf(started, 1)
+        assert.isFalse(alive(started[0] ?? 0), 'the CLI the exchange started is still running')
       }),
     shellSpawns,
   )
