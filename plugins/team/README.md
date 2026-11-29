@@ -125,12 +125,40 @@ accepts the replacement itself through `peers.discover` on its next feed.
 
 `team.feed` calls every member once, signed as this installation, and first discovers the offers each of them shares
 with the caller so the invitations behind their threads are accepted here. Each answer holds only the threads the caller
-may see (the rows carry the owner-keyed thread id, the title, the shared repository key, the level and the run going on).
+may see (the rows carry the owner-keyed thread id, the redacted title, the shared repository key, the level and the run going on).
 A member that does not answer is an entry with its reason and the next step, never a silently short list. `private`
 threads are absent, and no transcript is included.
 
+A row is built from enumerated fields, never copied from a thread: `team`, `thread`, `title`, `project`, `owner`,
+`level`, `updatedAt`, `run`, `watchers`, `attended`. The title is free text someone typed, so it goes through the federation redactor
+(`makeRedactor`) in `feed.ts` — a credential shape or a home path in a title comes back as `[redacted:…]`/`~` on both
+sides, and the projection does that itself rather than trusting the wire, so it holds whether the owner runs federation
+redaction or not. `project` is the normalised repository key, never the owner's local path, and `run` is an id and a
+state, never an input or an output. `Feed.rows` takes the installation's own redactor when a caller has one; the default
+is federation's built-in rules.
+
 Comments live in the owner's own table and never become thread messages, so the agent loop, which reads messages, never
 sees one. They travel over federation with the grant a `team` level issues, keyed by the owner-keyed thread id.
+
+## Never shared
+
+A team answers with a projection, never with the store it projects. These never travel, in any direction, at any level:
+
+| what                                        | why it stays home                                                         | where it is cut off                                                                |
+| ------------------------------------------- | ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| credentials, and `secret:ALIAS` references  | a credential that left is a credential to rotate                          | `feed.ts` title redaction; federation redaction on every peer answer and input     |
+| composer drafts and `drafts` documents      | an unfinished draft is the most private writing there is                  | `drafts.*` is in no exposure group and on no peer allowlist: no grant issues one   |
+| the owner's local paths                     | a path names a machine, a user and a layout; the repository key is enough | `feed.ts` sends the repo key; `repo-key.ts` returns none for a `file:///` remote   |
+| personal memory notes                       | what the owner remembers about itself and its user is not team property   | `memory.*` is not federated; the audience resolver only answers a `Team` audience  |
+| `private` threads, and their titles         | private is the default; a title alone can name a client or a plan         | `Visibility.resolve` drops them before a row exists, so no grant is minted         |
+| tool output, before redaction               | a command's stdout is where a secret actually shows up                    | federation redaction on the answer; a transcript is never a feed row               |
+| approval prompts and the payload they carry | approving is the owner's alone, so the question is too                    | `peers.thread.approve` needs its own grant; no level and no `team.*` op carries it |
+| environment variables and process lists     | both describe the machine, not the work                                   | no `team.*` operation reads them into an answer                                    |
+
+The test that pins this is `test/privacy.test.ts`: it seeds a title and a tool output with a credential-shaped value, a
+private sibling thread and the local project path, then asserts none of them appears in `team.feed`, the raw
+`team.peer.feed` answer, `team.comments` or `messages.list` through the grant — including against an owner with
+federation redaction switched off.
 
 ## Authorization
 
@@ -159,8 +187,10 @@ The caller's installation did comes from the signed federation request, never fr
 ## What leaks
 
 1. The roster: member names, DIDs and URLs, to every member of that team.
-2. The title, repository key, level, updated time and run state of every thread at `team` or `steerable`, to every
-   member of that team, including a teammate that stopped being able to read it (what it already copied, it keeps).
+2. The redacted title, repository key, level, updated time and run state of every thread at `team` or `steerable`, to
+   every member of that team, including a teammate that stopped being able to read it (what it already copied, it
+   keeps). Redaction removes credential shapes and home paths, not the meaning of a title: a title that names a client
+   still names it.
 3. Comments to every grant holder, stored on the thread's owner.
 4. Transcripts only to grant holders, after federation redaction.
 5. Commit trailers carry the owner key and the thread id into git history that may be pushed publicly; they name the
