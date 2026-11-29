@@ -133,7 +133,8 @@ describe.concurrent('W1 wiring', () => {
         assert.deepInclude(parse<{ status: string; source: string }>(status.stdout), { status: 'untrusted', source: 'none' })
         const summary = yield* run(['status', '--json'])
         assert.strictEqual(parse<{ trust: { status: string } }>(summary.stdout).trust.status, 'untrusted')
-        assert.include((yield* run(['status'])).stdout, 'trust   untrusted')
+        // Trust reads as the word and the command that settles it, in the block's own key column.
+        assert.match((yield* run(['status'])).stdout, /^ {2}trust +untrusted — Run `mao trust` to load \.maocode\/ from this project\.$/mu)
 
         const unattended = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['trust'] })
         assert.strictEqual(unattended.exitCode, 1)
@@ -183,7 +184,7 @@ describe.concurrent('W1 wiring', () => {
           [['Build done', 'unread']],
         )
         assert.include((yield* run(['inbox'])).stdout, 'Build done')
-        assert.include((yield* run(['status'])).stdout, 'inbox   1 unread · 0 need you')
+        assert.match((yield* run(['status'])).stdout, /^ {2}inbox +1 unread · 0 need you · mao inbox$/mu)
         assert.deepInclude(parse<{ inbox: { unread: number } }>((yield* run(['status', '--json'])).stdout).inbox, { unread: 1 })
 
         const neither = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['inbox', 'read'] })

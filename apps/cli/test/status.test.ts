@@ -38,23 +38,78 @@ const decodeRunning = Schema.decodeUnknownSync(Schema.fromJsonString(Running))
 
 describe('mao status', () => {
   live(
-    'names what plugins.load switches off and which model answers a turn, so neither line reads as "plugins are off"',
+    'opens with the verdict and the one command a fresh installation needs, then one aligned key block per section',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
         const status = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['status'] })
         assert.isTrue(status.success, status.output)
-        // The setting names the plugin files; the builtins load whatever it says, so the line says which is which.
-        assert.include(status.stdout, 'plugins off: no plugin file loads, the builtins below do')
-        assert.match(status.stdout, /^builtins threads, runs, inbox/mu)
-        // A fresh installation has no account: the one line a new user needs names the model and the next step.
-        assert.match(status.stdout, /^model   offline\/default \(nothing answers yet: mao setup\)$/mu)
+        const lines = status.stdout.split('\n')
+        // The verdict comes first, not a header: a fresh installation has no account, and the command that fixes it is
+        // the first thing a person reads instead of the middle of a list.
+        assert.strictEqual(lines[0], '! needs setup — run mao setup to pick a model')
+        assert.strictEqual(lines[1], '')
+        assert.strictEqual(lines[2], 'Installation')
+        // Keys are aligned by the vocabulary, and the home this shell already calls home reads `~`.
+        assert.match(status.stdout, /^ {2}home +~$/mu)
+        assert.match(status.stdout, /^ {2}project +\S+$/mu)
+        assert.match(status.stdout, /^ {2}who +local \(human\)$/mu)
+        // The database file is an implementation detail of this installation: `--json` and `--verbose` carry it, the
+        // block a person reads does not.
+        assert.notInclude(status.stdout, 'sqlite')
+        // Trust reads as a word, never as the switch that produced it.
+        assert.match(status.stdout, /^ {2}trust +trusted$/mu)
+        assert.notInclude(status.stdout, 'nothing-to-load')
+        // The plugin setting names the plugin *files*; the builtins load whatever it says, so the block says which is
+        // which and counts them instead of printing a wall on one line.
+        assert.match(status.stdout, /^ {2}plugins +off: no plugin files load$/mu)
+        assert.match(status.stdout, /^ {2}builtins +\d+ \(--verbose lists them\)$/mu)
+        assert.notMatch(status.stdout, /^ {2}builtins +[a-z-]+, /mu)
+        // The one section naming what a turn depends on; the model row states it without repeating the verdict's command.
+        assert.match(status.stdout, /^Model & approvals$/mu)
+        assert.match(status.stdout, /^ {2}model +offline\/default — nothing answers yet$/mu)
+        assert.match(status.stdout, /^ {2}approvals +ask: \S.*$/mu)
+        // Nothing runs here: no empty section, one line, so an installation doing nothing still fits a screen.
+        assert.notInclude(status.stdout, 'Activity')
+        assert.match(status.stdout, /^· nothing runs here$/mu)
       }),
     20_000,
   )
 
   live(
-    'Running here says nothing runs on an installation that runs nothing, and lists a parked run with its state, its age and the follow hint',
+    '--verbose names the builtins in columns and adds the facts a person reads only when diagnosing',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const status = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['status', '--verbose'] })
+        assert.isTrue(status.success, status.output)
+        // The count is still there, without the pointer to the flag that just printed the names.
+        assert.match(status.stdout, /^ {2}builtins +\d+$/mu)
+        assert.notInclude(status.stdout, '--verbose lists them')
+        const heading = /^Builtins \((\d+)\)$/mu.exec(status.stdout)
+        assert.isDefined(heading, status.stdout)
+        const after = status.stdout
+          .slice((heading?.index ?? 0) + (heading?.[0].length ?? 0))
+          .split('\n')
+          .slice(1)
+        const end = after.findIndex(line => line.trim() === '')
+        const block = end === -1 ? after : after.slice(0, end)
+        assert.isAtLeast(block.length, 2, 'the names are laid out over several lines')
+        const rows = block.map(line => line.trim().split(/ {2,}/u))
+        assert.isTrue(
+          rows.some(names => names.length > 1),
+          'the names are laid out in columns, not one per line',
+        )
+        const named = rows.flat()
+        assert.strictEqual(new Set(named).size, named.length, 'every builtin is named once')
+        assert.include(named, 'threads')
+        assert.match(status.stdout, /^ {2}sqlite +\S+$/mu)
+      }),
+    20_000,
+  )
+
+  live(
+    'Activity is one line when nothing runs and one row per parked run, with its state, its age and the follow hint',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -62,10 +117,11 @@ describe('mao status', () => {
           const run = { home: dirs.home, project: dirs.project, args }
           return env === undefined ? runCliIn(run) : runCliIn({ ...run, env })
         }
-        // Nothing ran on this home: the section exists and says so, in one line, instead of an empty heading.
+        // Nothing ran on this home: no heading takes two lines to say so, one idle line says it.
         const idle = yield* status(['status'])
         assert.isTrue(idle.success, idle.output)
-        assert.match(idle.stdout, /^Running here\n {2}nothing runs here$/mu)
+        assert.notInclude(idle.stdout, 'Activity')
+        assert.match(idle.stdout, /^· nothing runs here$/mu)
 
         yield* dirs.write('notes.txt', 'hello world\n')
         const turn = yield* status(['-p', 'change hello', '--output-format', 'json'], yield* withScript(dirs, editScript, 'edit.json'))
@@ -80,7 +136,9 @@ describe('mao status', () => {
 
         const busy = yield* status(['status'])
         assert.isTrue(busy.success, busy.output)
-        assert.match(busy.stdout, new RegExp(`^ {2}thread ${short} waiting for you · \\d+ [a-z]+ · mao chat ${short} --follow$`, 'mu'))
+        assert.match(busy.stdout, /^Activity$/mu)
+        // The age is the shared vocabulary's (`now`, `5m ago`), never a second spelling of the same duration.
+        assert.match(busy.stdout, new RegExp(`^ {2}thread ${short} waiting for you · (?:now|\\d+[mhd] ago) · mao chat ${short} --follow$`, 'mu'))
         assert.notInclude(busy.stdout, 'nothing runs here')
         yield* recordOutput({
           name: 'status-running',
@@ -110,7 +168,7 @@ describe('mao status', () => {
   )
 
   live(
-    'Running here lists a managed process an installation enables, with its age and the command that shows more',
+    'the Activity section lists a managed process an installation enables, with its age and the command that shows more',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -126,7 +184,8 @@ describe('mao status', () => {
 
         const status = yield* mao(['status'])
         assert.isTrue(status.success, status.output)
-        assert.match(status.stdout, /^Running here\n {2}process ticker running · \d+ [a-z]+ · mao ps$/mu)
+        assert.match(status.stdout, /^Activity$/mu)
+        assert.match(status.stdout, /^ {2}process ticker running · (?:now|\d+[mhd] ago) · mao ps$/mu)
         assert.notInclude(status.stdout, 'nothing runs here')
         const json = decodeRunning((yield* mao(['status', '--json'])).stdout)
         assert.deepStrictEqual(

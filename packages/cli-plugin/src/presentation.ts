@@ -47,6 +47,11 @@ interface StatusLabelOptions {
   readonly glyph?: boolean
   /** Default off: colour is an addition a pipe, `NO_COLOR` and `--no-color` take away without changing the text. */
   readonly color?: boolean
+  /**
+   * The surface's own word for the state (`ready`, `needs setup`), when the role's name is not what the reader should
+   * see: the role still decides the glyph and the colour, so the styling and the meaning never disagree.
+   */
+  readonly word?: string
 }
 
 interface KeyValueOptions {
@@ -54,6 +59,11 @@ interface KeyValueOptions {
   readonly width?: number
   /** What every line starts with, so the block sits under a heading. */
   readonly indent?: string
+  /**
+   * At least this wide for the key column. Omitted, a block aligns on its own widest key; a screen printing several
+   * blocks under one another passes the widest key of all of them, so the values start in one column.
+   */
+  readonly column?: number
 }
 
 interface RelativeAge {
@@ -173,7 +183,7 @@ const keyValues = (rows: ReadonlyArray<KeyValue>, options: KeyValueOptions = {})
   const indent = options.indent ?? ''
   const kept = rows.filter(row => row.value !== null && row.value !== undefined && row.value !== '')
   if (kept.length === 0) return []
-  const column = Math.max(...kept.map(row => cellWidth(row.key)))
+  const column = Math.max(options.column ?? 0, ...kept.map(row => cellWidth(row.key)))
   const lines: Array<string> = []
   for (const row of kept) {
     const head = `${indent}${row.key}${' '.repeat(column - cellWidth(row.key) + 1)}`
@@ -194,7 +204,7 @@ const colors = { ok: 32, warning: 33, error: 31, info: 36, idle: 2 } satisfies R
  * so a pipe, a `NO_COLOR` terminal or a font without the glyph loses the styling and nothing else.
  */
 const statusLabel = (role: StatusRole, options: StatusLabelOptions = {}): string => {
-  const word = (options.glyph ?? true) ? `${glyphs[role]} ${role}` : role
+  const word = (options.glyph ?? true) ? `${glyphs[role]} ${options.word ?? role}` : (options.word ?? role)
   return options.color === true ? `\u001b[${colors[role]}m${word}\u001b[0m` : word
 }
 

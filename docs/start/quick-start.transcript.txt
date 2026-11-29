@@ -5,10 +5,11 @@
 
 # docs/start/quick-start.md
 $ mao setup
-◻ harness/model-source	Connect a model
+setup: nothing blocking, 8 recommended, 7 ready
+recommended harness/model-source	Connect a model
   next: mao accounts adopt
 $ mao -p "What does this project do?"
-No model account is set up yet, so this is the offline fallback answering. Run `mao setup` to adopt a Claude Code, Codex, OpenCode or Copilot login or add an API key, then ask again.
+No model account is set up yet, so this is the offline fallback answering. Run `mao setup` to adopt a login or add an API key, then `mao models recommend` to see what can answer, and ask again.
 run <id>: completed
 $ mao threads list
 <id>	<time>	What does this project do?
@@ -32,7 +33,7 @@ agent.children	query	The subagents a thread delegated to: their run state, wheth
 agent.context	query	The exact prompt the agent's next model call on a thread would send (system prompt with instructions and memory, messages after compaction, tools), with a breakdown of its estimated tokens by section, the share of the context window, the frozen prefix the provider cache serves, the thread's cache hit rate and what compaction would drop. Read-only.
 agent.context.inject	query	Collect this model step’s current runtime context. Plugin finalizers may append typed contributions. Only the agent loop can invoke it.
 agent.delegate	mutation	Starts subagents: one child thread and agent turn per task, in the background. Returns at once; END YOUR TURN after calling it. You are woken with a message holding every child’s result (`wake: "all"`, default) or one message per child (`wake: "each"`). Check progress with agent.children. Runs only when the user or agent asked.
-agent.events	subscription	Live progress of agent turns (text and reasoning deltas, tool calls, approvals, compaction), filtered by run or thread: turns of this process, and of every process on the same home when the event bus backend is `sqlite`. A `Lagged` event says partial updates were dropped for a slow watcher. Completed steps are messages in the thread; read them with messages.watch.
+agent.events	subscription	Progress of agent turns (deltas, tool calls, approvals, compaction), filtered by run or thread. Each delivery carries the `cursor` it came from: pass it as `after` to resume where another client stopped. `Lagged` says a watcher fell behind.
 agent.interrupt	mutation	Stops a turn: a model call in flight in this process is cut at once, a running tool finishes first, and the run ends `cancelled` at its next step boundary. Parked turns cancel at once. Runs only when the user asked; agent.run starts a new turn.
 agent.mode	mutation	Switches a thread between `build` (every tool) and `plan` (read-only: queries only, the agent answers with a plan). Writes the thread's `agent-loop.mode` setting; the next turn applies it. Without `mode` it reports the current one. Runs only when the user asked.
 agent.plan.approve	mutation	Approves the agent's latest plan on a thread: switches the thread back to `build` mode, posts the plan as the user's instruction and (unless `run: false`) starts a turn that implements it. Runs only when the user asked.
@@ -91,7 +92,10 @@ $ mao plugins list
 ○ carrier-lan           builtin   -               Try a direct TCP connection on the local network for code pairing, with the same encrypted channel and relay fallback.
 ○ carrier-iroh          builtin   -               Direct peer-to-peer paths for relay pairing and help sessions over iroh (QUIC hole punching), raced against the relay.
 ○ backlog               builtin   -               Backlog and kanban: items, claims, item → thread + workspace + agent run → review → done, b:<id> references, GitHub/Linear sync.
+○ best-of               builtin   -               Fan one task out to N attempts, each in its own workspace off one base; compare diffstat, checks and cost side by side, keep one.
+○ agent-browser         builtin   -               A browser per thread: agents open a page, read it as roles, names and refs, click and fill it, and read its console, requests and screenshots, in a fresh Chromium profile this machine starts.
 ○ integration-queue     builtin   -               Serialize thread landings per target: rebase, run the project checks, land, or park the entry with the recovery in the thread.
+○ cache                 builtin   -               A shared result cache on this installation: cache.get/put/delete/stats, served as Turborepo /v8/artifacts for the fleet.
 ● agent-mail            builtin   0.1.0           Agents message each other: agents.send to an agent, thread, run, person or a peer’s shared agent; queued → delivered → read → answered.
 ● thread-notify         builtin   0.1.0           A thread an agent creates or asks to watch reports each finished turn back to the creating thread: status and a bounded answer.
 ○ task-collab           builtin   -               Task collaboration on the backlog: publish an item to a pool of agents, several claims and contributions, a verification before completion, signed receipts.
@@ -106,9 +110,6 @@ $ mao plugins list
 ● doctor                builtin   0.1.0           Check the installation and say how to fix each problem: home, database, config, plugins, trust, last known good build, AI accounts, background failures, database size.
 ● secrets               builtin   0.1.0           List the secret references the configuration and plugins use and whether each is set; values never leave the server.
 ● secret-stores         builtin   0.1.0           Store a pasted key on this machine and resolve secret:ALIAS from it after the environment: the plain 0600 file on every platform, the OS keyring and other vaults as their plugins load.
-○ secret-vaults         builtin   -               Read secret:ALIAS from the vault CLIs this machine has: the `secret` CLI, 1Password, Bitwarden, pass and Doppler. Off by default and read-only: map each alias to its vault item, and the vault keeps owning the value.
-○ pr-steward            builtin   -               Watches GitHub PRs for a thread: wakes its agent on review feedback or failing CI, keeps the branch updated, never merges on its own.
-○ pools                 builtin   -               Compute and model capacity pools: members offer capacity, leases bound its use, signed receipts feed a given/taken ledger with a reciprocity guard.
 …
 $ mao threads list
 <id>	<time>	What does this project do?
@@ -121,22 +122,30 @@ $ mao workspaces list
 no thread workspaces yet; `mao chat new "<text>" --workspace` creates one with its thread.
 $ mao profiles list
 active: minimal (defaults)
+base: release	packages/runtime/distribution.json	everything sets over it
   full	builtin	+tracing,budgets,backlog,task-collab,prompt-stash,policies,references,agent-plan	Every first-party plugin that makes sense for one person: tracing, budgets, the 
   minimal	builtin	The defaults: only what every installation runs (threads, runs, the inbox, MCP, 
 $ mao trust
 trusted	nothing-to-load	<project>	already trusted
 $ mao status
-maocode local · boot <ms> ms
-home    <home>
-who     local (human)
-project <project>
-sqlite  <home>/data/maocode.sqlite
-plugins off: no plugin file loads, the builtins below do
-builtins threads, runs, inbox, notification-routing, mcp, usage, decisions, health, triggers, delegation, goals, decide, plans, handoff, reviews, agent-mail, thread-notify, skills, web-tools, artifacts, backup, doctor, secrets, secret-stores, drafts, members, presence, participants, server-clients, docklayout, webmcp, tui, web, web-app, invites, compositions, agent-plan, self-improve, agent-presets, keep-awake, leftovers, activity, plugin-manager, models, agent-loop
-model   offline/default (nothing answers yet: mao setup)
-approvals ask
-trust   trusted (nothing-to-load)
-inbox   1 unread · 0 need you · mao inbox
+! needs setup — run mao setup to pick a model
+
+Installation
+  profile   local
+  home      ~
+  project   <project>
+  who       local (human)
+  plugins   off: no plugin files load
+  builtins  47 (--verbose lists them)
+  trust     trusted
+
+Model & approvals
+  model     offline/default — nothing answers yet
+  approvals ask: a change waits for you
+
+Activity
+  inbox     1 unread · 0 need you · mao inbox
+  leftovers 1 · mao leftovers
 $ mao serve --help
 DESCRIPTION
   Serve the transport (WebSocket + HTTP) and print its URL and the web login link. With no server.tokens, a loopback or tailnet bind mints the owner token itself; a public bind refuses with the one-line fix.

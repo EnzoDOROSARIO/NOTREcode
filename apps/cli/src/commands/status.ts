@@ -1,12 +1,14 @@
 import { inboxCounts } from '@maocode/inbox/contracts'
 import { modelsRecommend } from '@maocode/models/contracts'
 import { runtimeInfo } from '@maocode/runtime'
+import { presentation } from '@maocode/cli-plugin/presentation'
 import { Clock, Config, Effect, Option, Schema } from 'effect'
 import type { Caller } from '../caller.ts'
 import { withCaller } from '../caller.ts'
 import { contextVariables } from '../context-env.ts'
 import { Output, render } from '../output.ts'
 import type { RemoteTarget } from '../remote-flags.ts'
+import { CliSettings } from '../settings.ts'
 
 /** The `MAO_*` variables a turn exported into this shell, so `mao status` inside an agent's command says where it is. */
 const contextFromEnvironment = Effect.forEach(contextVariables, name =>
@@ -20,18 +22,69 @@ const contextFromEnvironment = Effect.forEach(contextVariables, name =>
  * What `plugins.load` actually switches off. The setting names the plugin *files*; the builtins are loaded whatever it
  * says, so a bare `off` next to forty builtin ids read as "plugins are disabled" and contradicted itself.
  */
-const loadLine = (load: string) =>
-  load === 'off'
-    ? 'off: no plugin file loads, the builtins below do'
-    : load === 'once'
-      ? 'once: plugin files load at boot'
-      : 'watch: plugin files reload as you edit them'
+const loadValue = (load: string) =>
+  load === 'off' ? 'off: no plugin files load' : load === 'once' ? 'once: plugin files load at boot' : 'watch: plugin files reload as you edit them'
 
-/** The model a turn would use: the id, and the next step when nothing answers yet. */
-const modelLine = (model: { readonly recommended: string; readonly usable: boolean } | null) => {
-  if (model === null) return null
-  if (model.usable) return model.recommended
-  return `${model.recommended} (nothing answers yet: mao setup)`
+/** The approval mode as the person it applies to reads it: what waits for them, and what does not. */
+const approvalValue = (mode: string) =>
+  mode === 'ask' ? 'ask: a change waits for you' : mode === 'auto-edit' ? 'auto-edit: file edits run, commands wait for you' : `${mode}: nothing asks`
+
+/** The model a turn would use, and whether anything answers: the verdict above says which command fixes it. */
+const modelValue = (model: ModelState | null) => (model === null ? null : model.usable ? model.id : `${model.id} — nothing answers yet`)
+
+/** The same fact as `--json` carries it, unchanged since before the block was redesigned: the id, and the next step. */
+const modelJson = (model: ModelState | null) => (model === null ? null : model.usable ? model.id : `${model.id} (nothing answers yet: mao setup)`)
+
+/** `~/x` for a path under the user's home, so the block fits a narrow terminal and reads like the shell beside it. */
+const tildify = (value: string, home: string | undefined) => {
+  if (home === undefined || home === '') return value
+  if (value === home) return '~'
+  const prefix = home.endsWith('/') ? home : `${home}/`
+  return value.startsWith(prefix) ? `~/${value.slice(prefix.length)}` : value
+}
+
+/** What a turn can reach (`models.recommend`), in the two facts the verdict and the model row read. */
+interface ModelState {
+  readonly id: string
+  readonly usable: boolean
+}
+
+/**
+ * The one line a person reads first: what this installation can do right now, and the single command that changes it
+ * when it cannot. Everything below is detail for whoever wants it; a screen nobody has to scroll starts here.
+ */
+const verdictLine = (options: { readonly model: ModelState | null; readonly untrusted: boolean; readonly color: boolean }) => {
+  const label = (role: 'ok' | 'warning', word: string) => presentation.statusLabel(role, { color: options.color, word })
+  if (options.model !== null && !options.model.usable) return `${label('warning', 'needs setup')} — run mao setup to pick a model`
+  if (options.untrusted) return `${label('warning', 'needs you')} — run mao trust to load this project`
+  return label('ok', 'ready')
+}
+
+/** What a project's trust state means for a reader: the word, and the plugin's own sentence when something is due. */
+const trustValue = (trust: { readonly status: string; readonly hint: string | null }) =>
+  trust.status === 'trusted' ? 'trusted' : `${trust.status} — ${trust.hint ?? 'run mao trust'}`
+
+/**
+ * Names in columns across the terminal's cells, filled down each column: the wall of forty-five ids becomes a block a
+ * person scans. Cells, never characters, so a wide name keeps its alignment.
+ */
+const columns = (names: ReadonlyArray<string>, width: number, indent: string) => {
+  if (names.length === 0) return []
+  const cell = Math.max(...names.map(name => presentation.cellWidth(name))) + 2
+  const perRow = Math.max(1, Math.floor((width - indent.length) / cell))
+  const rows = Math.ceil(names.length / perRow)
+  const lines: Array<string> = []
+  for (let row = 0; row < rows; row += 1) {
+    const cells: Array<string> = []
+    for (let column = 0; column < perRow; column += 1) {
+      const name = names[column * rows + row]
+      if (name !== undefined) cells.push(name)
+    }
+    lines.push(
+      `${indent}${cells.map((name, index) => (index === cells.length - 1 ? name : `${name}${' '.repeat(cell - presentation.cellWidth(name))}`)).join('')}`,
+    )
+  }
+  return lines
 }
 
 /**
@@ -84,16 +137,6 @@ const readRunning = <A>(caller: Caller, id: string, input: Schema.Json, schema: 
     Effect.flatMap(output => Schema.decodeUnknownEffect(schema)(output)),
     Effect.orElseSucceed(() => null),
   )
-
-/** A duration a person reads at a glance; a clock that went backwards reads as `0 s`, never as a negative age. */
-const age = (since: number, now: number) => {
-  const seconds = Math.max(0, Math.round((now - since) / 1_000))
-  if (seconds < 60) return `${seconds} s`
-  const minutes = Math.round(seconds / 60)
-  if (minutes < 60) return `${minutes} min`
-  const hours = Math.round(minutes / 60)
-  return hours < 24 ? `${hours} h` : `${Math.round(hours / 24)} d`
-}
 
 /**
  * The run state in the words of the person reading it: what it is doing, and whom it waits for. The plugin's own words
@@ -157,15 +200,19 @@ const runLines = (runs: ReadonlyArray<RunRow>, now: number) => {
   return [...bySubject.values()].map(entry => {
     const [first] = [...entry.runs].sort((left, right) => priority(left.state) - priority(right.state))
     const more = entry.runs.length > 1 ? ` (+${entry.runs.length - 1} more)` : ''
-    return `  ${entry.label} ${stateLine(first?.state ?? '')}${more} · ${age(first?.updatedAt ?? now, now)} · ${entry.hint}`
+    return `  ${entry.label} ${stateLine(first?.state ?? '')}${more} · ${presentation.relativeAge({ now, at: first?.updatedAt })} · ${entry.hint}`
   })
 }
 
 /**
- * One compact status block: what the runtime booted, where its data is, which plugins are on, which model answers a
- * turn, whether the project is trusted, what waits in the inbox (`null` when the inbox built-in is off) and what runs
- * on this machine. With `--remote` it describes the running server instead (its profile, its boot time, the participant
- * its token runs as); the `MAO_*` variables stay this shell's, because they say where this command ran.
+ * One screen a person can read in a glance: a verdict first — can a turn answer, and if not the one command that fixes
+ * it — then `Installation` (paths shortened with `~`, the builtins counted, what the plugin setting switches off),
+ * `Model & approvals`, and `Activity` (what runs on this machine, or one line saying that nothing does). `--verbose`
+ * adds the diagnosis a bug report needs (the database file, the boot time, the builtin names in columns); `--json` is
+ * the same reading as data, unchanged.
+ *
+ * With `--remote` it describes the running server instead (its profile, its boot time, the participant its token runs
+ * as); the `MAO_*` variables stay this shell's, because they say where this command ran.
  */
 export const runStatus = (target: RemoteTarget) =>
   withCaller(target, { capabilities: [] }, caller =>
@@ -178,7 +225,8 @@ export const runStatus = (target: RemoteTarget) =>
       // Whatever the model plugin offers, or nothing when it is off: the first thing a new installation has not set up.
       const model = builtin.includes('models')
         ? yield* caller.invoke(modelsRecommend, {}).pipe(
-            Effect.map(modelLine),
+            // The recommendation is the id a turn would call; the row says itself whether anything answers.
+            Effect.map(recommendation => ({ id: recommendation.recommended, usable: recommendation.usable }) satisfies ModelState),
             Effect.orElseSucceed(() => null),
           )
         : null
@@ -202,39 +250,84 @@ export const runStatus = (target: RemoteTarget) =>
         leftovers: leftovers === null || leftovers.items.length === 0 ? null : leftovers,
       }
       yield* render(
-        { ...info, inbox, model, running },
+        { ...info, inbox, model: modelJson(model), running },
         Effect.gen(function* () {
-          const boot = info.bootMillis === null ? '' : ` · boot ${info.bootMillis} ms`
-          yield* out.line(`maocode ${info.profile}${boot}`)
-          yield* out.line(`home    ${info.home}`)
-          yield* out.line(`who     ${info.participant.id} (${info.participant.kind})`)
-          yield* out.line(`project ${info.project ?? '(none)'}`)
-          yield* out.line(`sqlite  ${info.sqlite}`)
-          yield* out.line(`plugins ${loadLine(info.plugins.load)}`)
-          yield* out.line(`builtins ${builtin.join(', ')}`)
-          if (model !== null) yield* out.line(`model   ${model}`)
-          yield* out.line(`approvals ${info.approvals}`)
-          if (info.trust !== null)
-            yield* out.line(`trust   ${info.trust.status} (${info.trust.source})${info.trust.hint === null ? '' : ` · ${info.trust.hint}`}`)
-          if (inbox !== null) yield* out.line(`inbox   ${inbox.unread} unread · ${inbox.needsYou} need you${inbox.unread > 0 ? ' · mao inbox' : ''}`)
-          if (info.server !== null) yield* out.line(`server  ${info.server.url}`)
-          for (const [name, value] of context) yield* out.line(`${name} ${value}`)
+          const settings = yield* CliSettings
+          // A terminal that reports no columns (`0`, or nothing measured one) gets the width these screens are drawn at.
+          const width = settings.width === undefined || settings.width <= 0 ? 80 : settings.width
+          const userHome = Option.getOrUndefined(yield* Config.option(Config.String('HOME')).pipe(Effect.orElseSucceed(() => Option.none<string>())))
+          const short = (value: string) => tildify(value, userHome)
+          // One column for every block of the screen, so `home` and `model` start their values in the same cell.
+          const column = presentation.cellWidth('approvals')
+          const block = (entries: ReadonlyArray<{ readonly key: string; readonly value: string | null }>) =>
+            presentation.keyValues(entries, { width, indent: '  ', column })
+          const print = (lines: ReadonlyArray<string>) => Effect.forEach(lines, line => out.line(line), { discard: true })
+
+          // What a person needs first: can a turn answer, and if not, the one command that changes that.
+          yield* out.line(verdictLine({ model, untrusted: info.trust !== null && info.trust.status !== 'trusted', color: settings.color }))
+
+          yield* out.line('')
+          yield* out.line('Installation')
+          yield* print(
+            block([
+              // Which runtime answered: this shell's own, or the server a `--remote` call reached.
+              { key: 'profile', value: info.profile },
+              { key: 'home', value: short(info.home) },
+              { key: 'project', value: info.project === null ? null : short(info.project) },
+              { key: 'who', value: `${info.participant.id} (${info.participant.kind})` },
+              { key: 'plugins', value: loadValue(info.plugins.load) },
+              // The count, always: the names are `--verbose`'s business, and forty-five of them on one line is a wall.
+              { key: 'builtins', value: `${builtin.length}${settings.verbose ? '' : ' (--verbose lists them)'}` },
+              { key: 'trust', value: info.trust === null ? null : trustValue(info.trust) },
+              { key: 'server', value: info.server === null ? null : info.server.url },
+              // Implementation detail of this installation, for whoever is diagnosing it.
+              { key: 'sqlite', value: settings.verbose ? short(info.sqlite) : null },
+              { key: 'boot', value: settings.verbose && info.bootMillis !== null ? `${info.bootMillis} ms` : null },
+            ]),
+          )
+
+          yield* out.line('')
+          yield* out.line('Model & approvals')
+          yield* print(
+            block([
+              { key: 'model', value: modelValue(model) },
+              { key: 'approvals', value: approvalValue(info.approvals) },
+            ]),
+          )
+
+          if (settings.verbose) {
+            yield* out.line('')
+            yield* out.line(`Builtins (${builtin.length})`)
+            yield* print(columns(builtin, width, '  '))
+          }
 
           // What this machine is doing right now, each line naming the command that shows more of it.
           const lines = running.runs === null ? [] : runLines(running.runs, now)
           const managed = running.processes ?? []
-          yield* out.line('')
-          yield* out.line('Running here')
-          for (const line of lines) yield* out.line(line)
-          for (const process of managed) yield* out.line(`  process ${process.name} ${process.status} · ${age(process.startedAt, now)} · mao ps`)
+          const activity: Array<string> = []
+          if (inbox !== null && (inbox.unread > 0 || inbox.needsYou > 0))
+            activity.push(...block([{ key: 'inbox', value: `${inbox.unread} unread · ${inbox.needsYou} need you${inbox.unread > 0 ? ' · mao inbox' : ''}` }]))
+          activity.push(...lines)
+          for (const process of managed)
+            activity.push(`  process ${process.name} ${process.status} · ${presentation.relativeAge({ now, at: process.startedAt })} · mao ps`)
           if (running.keepAwake !== null) {
             const holders = running.keepAwake.holders.map(holder => holder.label).join(', ')
             const count = running.keepAwake.holders.length
-            yield* out.line(`  keep awake ${count} ${count === 1 ? 'holder' : 'holders'}: ${holders} · ${running.keepAwake.inhibitor}`)
+            activity.push(`  keep awake ${count} ${count === 1 ? 'holder' : 'holders'}: ${holders} · ${running.keepAwake.inhibitor}`)
           }
-          if (running.leftovers !== null) yield* out.line(`  leftovers ${running.leftovers.items.length} · mao leftovers`)
-          if (lines.length === 0 && managed.length === 0 && running.keepAwake === null && running.leftovers === null)
-            yield* out.line(running.runs === null ? '  unreadable: runs.list is not served here' : '  nothing runs here')
+          if (running.leftovers !== null) activity.push(`  leftovers ${running.leftovers.items.length} · mao leftovers`)
+
+          yield* out.line('')
+          if (activity.length > 0) {
+            yield* out.line('Activity')
+            yield* print(activity)
+          } else if (running.runs === null)
+            // Nothing was readable: say that, never that nothing runs — the two are different answers.
+            yield* out.line(presentation.statusLabel('warning', { color: settings.color, word: 'activity is unreadable: runs.list is not served here' }))
+          else yield* out.line(presentation.statusLabel('idle', { color: settings.color, word: 'nothing runs here' }))
+
+          // Where this command ran, when a turn exported it into an agent's shell.
+          for (const [name, value] of context) yield* out.line(`${name} ${value}`)
         }),
       )
     }),

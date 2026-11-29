@@ -181,7 +181,8 @@ describe('mao plugins enable agent-runtimes', () => {
         const dirs = yield* scratch
         const enabled = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['plugins', 'enable', 'agent-runtimes'] })
         assert.isTrue(enabled.success, enabled.output)
-        const status = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['status'] })
+        // The builtins are a count in the block a person reads: `--verbose` is where the names are.
+        const status = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['status', '--verbose'] })
         assert.isTrue(status.success, status.output)
         assert.include(status.stdout, 'agent-runtimes')
         const listed = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['agents', 'list'] })

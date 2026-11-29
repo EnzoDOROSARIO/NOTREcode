@@ -34,9 +34,9 @@ const recorded = (text: string, dirs: Scratch, url: string | undefined) =>
     .replace(/\b1\d{12}\b/gu, '<ms>')
     .replace(uuid, '<id>')
     .replace(/boot \d+ ms/gu, 'boot <ms> ms')
-    // `status` lists the profile's built-ins on its own line beside the plugin load state: a built-in that lands moved
-    // that line, so keep the line's shape and drop what it enumerated.
-    .replace(/^(builtins ).*$/gmu, '$1<builtins>')
+    // `status` counts the profile's built-ins in its own row: a built-in that lands moved the number, so keep the row's
+    // shape and mask the count the same way the boot time is masked.
+    .replace(/^( {2}builtins +)\d+/gmu, '$1<n>')
     .replace(MessageSeq, '<seq>\t')
     .replace(/\bmessage seq \d+/gu, 'message seq <n>')
 
@@ -228,13 +228,14 @@ describe('batch B6a commands print the same text locally and over --remote-url',
         const local = yield* mao(dirs, ['status'], env)
         const remote = yield* mao(dirs, ['status', '--remote-url', parity.url], env)
         assert.isTrue(remote.success, remote.output)
-        assert.include(local.stdout, 'maocode local')
-        assert.include(remote.stdout, 'maocode server')
-        assert.include(remote.stdout, 'server  http')
+        // The block names the runtime that answered, so a reader of either one knows which installation it is.
+        assert.match(local.stdout, /^ {2}profile +local$/mu)
+        assert.match(remote.stdout, /^ {2}profile +server$/mu)
+        assert.match(remote.stdout, /^ {2}server +http/mu)
         // The participant is the installation's, not the caller's: both read the same config, so both say `local`.
-        assert.include(remote.stdout, 'who     local (human)')
-        // The plugin list is the server's profile (`watch`, every capability); everything that describes the installation agrees.
-        const shared = (text: string) => text.split('\n').filter(line => /^(home|who|project|sqlite|approvals|trust|inbox) {4}/u.test(line))
+        assert.match(remote.stdout, /^ {2}who +local \(human\)$/mu)
+        // The plugin set is the server's (`watch`, every capability) while everything describing the installation agrees.
+        const shared = (text: string) => text.split('\n').filter(line => /^ {2}(home|who|project|approvals|trust) +/u.test(line))
         assert.deepStrictEqual(shared(remote.stdout), shared(local.stdout))
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // One `mao serve`, a scripted turn per side and two boots per case (local and `--remote-url`): over 2 s at load 30.

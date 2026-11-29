@@ -102,7 +102,8 @@ describe('narrowed query boot from the bundle', () => {
           assert.strictEqual(yield* fs.readFileString(manifestFile), manifestBefore, 'a narrowed boot never rewrites the manifest')
 
           const status = yield* loadedBy(['status'])
-          assert.include(status.ran.stdout, 'maocode ')
+          // The block opens with its verdict; `Installation` is the first section every profile prints.
+          assert.include(status.ran.stdout, 'Installation')
           const generatedMachinery = yield* Effect.filter(names, name =>
             Effect.map(fs.readFileString(path.join(chunks, name)), text => text.includes('Set by --yes.') || text.includes('cli manifest refresh')),
           )
