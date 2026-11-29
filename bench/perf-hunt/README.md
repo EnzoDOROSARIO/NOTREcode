@@ -12,6 +12,9 @@ node bench/perf-hunt/code-declarations.ts 10 4 20
 node bench/perf-hunt/decisions-write.ts 2000
 node bench/perf-hunt/step-inputs.ts 200 290
 node --expose-gc bench/perf-hunt/frozen-prefixes.ts 10000 4096
+node bench/perf-hunt/tool-schemas.ts 533 20
+node bench/perf-hunt/prompt-estimate.ts 290 200
+node bench/perf-hunt/surface-estimate.ts 533 200
 node --cpu-prof --cpu-prof-dir=/tmp/prof bench/steady-state/stream-turn.ts --steps 40 --deltas 50 --subscribers 5 --runs 4
 ```
 
@@ -29,6 +32,9 @@ imports `node:*`: the benches use `@effect/platform-node` and reach the process 
 | 5 | per-event I/O | `observability` decisions wrote one autocommit `INSERT` per verdict plus a retention `DELETE` per batch, with no transaction (the trace store next door uses `sql.withTransaction`) | 253-281 ms per 2000 verdicts (126-140 ms/1000, three samples), and a rejected insert left its neighbours committed | 31-32 ms per 2000 (15-16 ms/1000), all-or-nothing | `decisions-write.ts` |
 | 6 | derivation | A step record canonicalized every tool definition twice per step (once inside the set's canonical JSON, once for the per-tool hash); a fully enabled installation offers 290 tools | 4 497 µs per step at 290 tools / 182 KB | 50 µs per step (hashes unchanged) | `step-inputs.ts` |
 | 7 | leak | The frozen prompt prefixes kept one memory digest per thread for the life of the process | +7.9 MB heap after GC for 10 000 threads × 4 KB digest | +1.0 MB, 1 024 most recently prompted kept | `frozen-prefixes.ts` |
+| 8 | derivation | `jsonSchemaOf` rebuilt a JSON Schema document for every exposed operation's input and output on every `tools.list` / `tools.surface` / `tools.describe` / `tools.call`; a fully enabled installation exposes 533 operations (traced at 130-655 ms per `tools.list`) | 18.733 ms per call (533 operations) | 0.015 ms, one document per codec identity | `tool-schemas.ts` |
+| 9 | derivation | `Conversation.estimateTokens` `JSON.stringify`ed the entire prompt (system, every message, every tool spec) to divide by four, once per `assemblePrompt`, and a step assembles one to three times | 178 µs per call at 290 tools, the schemas being 147 KB of the 202 KB prompt | 30 µs (same token count) | `prompt-estimate.ts` |
+| 10 | derivation | `tools.surface` estimated its tokens by serializing every tool definition again: 533 definitions are 346 KB of JSON, per `tools/list` and per palette sync | 0.486 ms per call; 3.099 ms end to end in a kernel with 533 operations | 0.090 ms; 0.716 ms end to end | `surface-estimate.ts` |
 
 Each fix is one commit, comes with a test that fails before it, and leaves the semantics unchanged except where the
 finding says otherwise (a write behind the plugin now waits for the next generation, which is what "cached per
@@ -50,6 +56,12 @@ Tests:
    canonical JSON gives, and a step that re-sends the same definitions does not canonicalize them again.
 7. `plugins/agent-loop/test/prompt-prefix.test.ts` — the 1 024th thread prompted evicts the least recently prompted,
    and an evicted thread is read once more rather than served a stale digest.
+8. `plugins/mcp/test/schema-cache.test.ts` — two `jsonSchemaOf` calls on one codec return the same document object and
+   it still equals the raw path's output; two `tools.list` calls share every schema object.
+9. `plugins/agent-loop/test/prompt-estimate.test.ts` — the estimate equals `JSON.stringify(prompt).length / 4` for no
+   tools, no messages, one spec shared twice, and a spec object inside the history.
+10. `plugins/mcp/test/surface.test.ts` — the surface's token estimate equals the serialized definitions, and no tools
+    is no tokens.
 
 ## Found, measured, not fixed
 
@@ -90,3 +102,23 @@ measurement line for this run.
 Verified on this machine, 2026-11-28: each `before` column came from the same bench with the fix reverted, and each
 test was run red before the fix and green after. Not verified: a real model-token stream (the benches drive scripted
 counts), and any Linux file where `fsync` really reaches the drive.
+
+## Measured, found to be noise (2026-11-29)
+
+Ranked candidates that did **not** survive their own measurement, with the numbers, so the next hunt does not re-derive
+them. Apple M4, macOS, Node 24.11.1, load average 14-21 during the run.
+
+1. Trace-store retention: `makeTraceStore` re-runs `retain` (two `DELETE`s) inside the transaction of every drained
+   span batch. Measured on a file store already at `maxSpans` 20 000, 300 batches of 5 spans: **0.109 ms per batch with
+   retention, 0.105 ms without**, and 0.155 ms when the same delete pass runs on a clock (batch % 40) because the
+   occasional pass pays the whole eviction. The deletes hit their indexes and delete one row. Not fixed: the saving is
+   inside the measurement noise, and a 60 s clock would trade a flat cost for periodic spikes.
+2. `TopicLog` eviction: the bounded event log dropped its oldest entry with `Array.shift()` (an O(capacity) memmove per
+   streamed event) and now keeps an evicted prefix cut in one `splice` per `capacity` evictions. Alone the eviction is
+   real: **109 -> 31 ns per event at capacity 1 024, 155 -> 6 ns at 8 192**. In `EventBuses.inProcess` `publish` the
+   Effect wrapper costs about 1.2 µs per event, so interleaved A/B of the real publish loop measured **1 193-1 531 ns
+   before against 952-1 266 ns after**, ranges that overlap on this loaded machine. Reverted: a change that only moves
+   noise.
+3. `harness.versions` cost 56.6 s over 12 traced calls (the largest non-turn trace total), but 100 % of it is six child
+   processes answering `--version` (0.4-7.7 s each): a provider CLI's own boot, not harness code. Nothing to fix here
+   without caching version banners across calls, which the update path deliberately does not do.

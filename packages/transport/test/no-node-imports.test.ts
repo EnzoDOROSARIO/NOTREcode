@@ -61,6 +61,9 @@ const processReaders = [
   'bench/perf-hunt/decisions-write.ts',
   'bench/perf-hunt/preset-catalog.ts',
   'bench/perf-hunt/reload-defect-map.ts',
+  'bench/perf-hunt/prompt-estimate.ts',
+  'bench/perf-hunt/surface-estimate.ts',
+  'bench/perf-hunt/tool-schemas.ts',
 ]
 
 const sourceFile = /\.(?:[cm]?[jt]s|tsx)$/u
