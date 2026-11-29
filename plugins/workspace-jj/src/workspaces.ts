@@ -21,6 +21,7 @@ import {
   type WorkspaceRepoRevision,
   type WorkspaceRepoSnapshot,
   type WorkspaceRepoStatus,
+  type WorkspaceStackUnit,
   workspacesCreate,
   workspacesDiff,
   workspacesGet,
@@ -33,6 +34,10 @@ import {
   workspacesRemove,
   workspacesRevision,
   workspacesSnapshot,
+  workspacesStack,
+  workspacesStackDrop,
+  workspacesStackLand,
+  WorkspaceStackUnsupported,
   workspacesStatus,
   type Workspace,
   type WorkspaceCreateError,
@@ -169,10 +174,31 @@ export const workspaceContributions = ({
       return { ...workspace, repos: yield* store.repos(thread) }
     })
 
-  /** The forge read of one workspace: its GitHub origin, current bookmark and empty working copy. */
-  const inspectForge = makeForgeInspection({ load, requireDirectory, jj, git })
+  /**
+   * The one repository a stack runs on: stacking several threads on one scratch bookmark needs a single-repo jj project
+   * whose base is a local bookmark. Anything else is refused with the way out (one entry at a time).
+   */
+  const stackRepo = (workspace: Workspace): Effect.Effect<WorkspaceRepo, WorkspaceStackUnsupported> =>
+    Effect.gen(function* () {
+      const [repo] = workspaceRepos(workspace)
+      const unsupported = (reason: string) =>
+        new WorkspaceStackUnsupported({
+          thread: workspace.thread,
+          reason,
+          hint: 'Land this queue one entry at a time (`integration-queue.batchSize: 1`): a batch stacks one jj repository onto its base bookmark.',
+        })
+      if (workspace.repos.length > 0 || repo === undefined) return yield* Effect.fail(unsupported(`${workspace.project} is a multi-repo project`))
+      if (repo.vcs !== 'jj') return yield* Effect.fail(unsupported(`${repo.project} is a git repository, whose branch has no scratch bookmark`))
+      return repo
+    })
 
-  /** The workspace's own revisions above its base in log order (newest first), for one repository. */
+  /** The forge read of one workspace: its GitHub origin, current bookmark and empty working copy. */
+  const inspectForge = makeForgeInspection({
+    load,
+    requireDirectory,
+    jj,
+    git,
+  }) /** The workspace's own revisions above its base in log order (newest first), for one repository. */
   const revisionsOf = (repo: WorkspaceRepo): Effect.Effect<ReadonlyArray<Revision>, JjCommandFailed | GitCommandFailed> =>
     isGit(repo) ? git.revisions({ cwd: repo.path, base: repo.base }) : jj.log(`(${repo.base})..@`, { cwd: repo.path })
 
@@ -902,6 +928,170 @@ export const workspaceContributions = ({
             note: notes.length === 0 ? null : notes.join('\n'),
             repos: multi ? perRepo : [],
           }
+        }),
+    }),
+
+    contribute(workspacesStack).impl({
+      name: 'workspace',
+      strength: 'default',
+      run: input =>
+        Effect.gen(function* () {
+          const entries = yield* Effect.forEach(input.units, unit => Effect.map(load(unit.thread), workspace => ({ unit, workspace })), { concurrency: 1 })
+          if (entries.length === 0)
+            return yield* Effect.fail(
+              new WorkspaceStackUnsupported({
+                thread: '(none)',
+                reason: 'a stack needs at least one unit',
+                hint: 'Pass the threads to stack, in the order they should land.',
+              }),
+            )
+          const units = yield* Effect.forEach(entries, entry => Effect.map(stackRepo(entry.workspace), repo => ({ ...entry, repo })), { concurrency: 1 })
+          const repo = units[0]?.repo
+          if (repo === undefined)
+            return yield* Effect.fail(
+              new WorkspaceStackUnsupported({
+                thread: '(none)',
+                reason: 'a stack needs at least one repository',
+                hint: 'Pass the threads to stack, in the order they should land.',
+              }),
+            )
+          const stray = units.find(entry => entry.repo.project !== repo.project || entry.repo.base !== repo.base)
+          if (stray !== undefined)
+            return yield* Effect.fail(
+              new WorkspaceStackUnsupported({
+                thread: stray.workspace.thread,
+                reason: `it lands on ${stray.repo.project}#${stray.repo.base}, not ${repo.project}#${repo.base}`,
+                hint: 'Stack threads that land on one target: enqueue them onto the same project and base.',
+              }),
+            )
+          yield* Effect.forEach(units, entry => requireDirectory(entry.workspace), { discard: true, concurrency: 1 })
+          const baseCommit = yield* jj.text(['log', '--no-graph', '-r', repo.base, '-T', 'commit_id'], { cwd: repo.project })
+          // Each unit's own revisions, read before anything moves: a change id survives every rewrite below.
+          const heads = yield* Effect.forEach(
+            units,
+            entry =>
+              Effect.gen(function* () {
+                const head = yield* jj.changeId('@', { cwd: entry.repo.path })
+                return { head, revisions: yield* jj.log(`(${repo.base})..(${head})`, { cwd: entry.repo.path }) }
+              }),
+            { concurrency: 1 },
+          )
+          /** Where one unit starts: the revision the caller says it sits on, the base by default. */
+          const anchor = (index: number) => `(${units[index]?.unit.from ?? repo.base})`
+          // Everything back onto the base first, so a stack is idempotent whatever a previous run or a bisection left.
+          // Last unit first, each range its own revisions: the rewrites below and the flattening never touch two units.
+          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each unit must leave the stack before the next one is read
+          for (const index of heads.map((_, position) => position).toReversed())
+            yield* jj.text(['rebase', '-r', `${anchor(index)}..(${heads[index]?.head ?? repo.base})`, '-d', repo.base], { cwd: repo.project })
+          const bookmarks = (yield* jj.text(['bookmark', 'list', '-T', 'name ++ "\n"'], { cwd: repo.project }))
+            .split('\n')
+            .map(line => line.trim())
+            .filter(line => line.length > 0)
+          if (bookmarks.includes(input.bookmark)) yield* jj.text(['bookmark', 'delete', input.bookmark], { cwd: repo.project })
+          yield* jj.text(['bookmark', 'create', input.bookmark, '-r', repo.base], { cwd: repo.project })
+          let destination = baseCommit
+          let topCommit = baseCommit
+          let topChangeId: string | null = null
+          const stacked: Array<WorkspaceStackUnit> = []
+          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each unit stacks onto the previous unit's tip: the order is the stack
+          for (const [index, entry] of units.entries()) {
+            const current = heads[index]
+            const revisions = current?.revisions ?? []
+            // Where this unit lands: its newest revision that changes something. An empty working-copy commit above it stays
+            // with the thread, a sibling of the next unit, so the target never gains an empty commit per entry.
+            const tip = revisions.find(revision => !revision.empty)
+            if (current === undefined || tip === undefined) {
+              const head = yield* jj.log('@', { cwd: entry.repo.path })
+              stacked.push({
+                thread: entry.workspace.thread,
+                changeId: current?.head ?? '',
+                commitId: head[0]?.commitId ?? '',
+                revisions,
+                conflicts: [],
+                upToDate: true,
+              })
+              continue
+            }
+            const description = entry.unit.description
+            if (description !== undefined)
+              yield* Effect.forEach(
+                revisions.filter(revision => !revision.empty && revision.description.trim() === ''),
+                revision => jj.text(['describe', '-r', revision.changeId, '-m', description], { cwd: entry.repo.path }),
+                { discard: true, concurrency: 1 },
+              )
+            yield* jj.text(['rebase', '-s', `roots((${repo.base})..(${current.head}))`, '-d', destination], { cwd: repo.project })
+            yield* jj.text(['workspace', 'update-stale'], { cwd: entry.repo.path })
+            const conflicts = yield* jj.log(`conflicts() & ((${repo.base})..(${current.head}))`, { cwd: repo.project })
+            if (conflicts.length > 0) {
+              // Out of the batch: back onto the base, where its own landing reports the conflict it would meet.
+              yield* jj.text(['rebase', '-s', `roots((${repo.base})..(${current.head}))`, '-d', repo.base], { cwd: repo.project })
+              yield* jj.text(['workspace', 'update-stale'], { cwd: entry.repo.path })
+              stacked.push({ thread: entry.workspace.thread, changeId: current.head, commitId: tip.commitId, revisions, conflicts, upToDate: false })
+              continue
+            }
+            destination = yield* jj.text(['log', '--no-graph', '-r', tip.changeId, '-T', 'commit_id'], { cwd: repo.project })
+            topCommit = destination
+            topChangeId = tip.changeId
+            yield* jj.text(['bookmark', 'set', input.bookmark, '-r', tip.changeId], { cwd: repo.project })
+            stacked.push({
+              thread: entry.workspace.thread,
+              changeId: tip.changeId,
+              commitId: destination,
+              revisions: yield* jj.log(`(${repo.base})..(${current.head})`, { cwd: repo.project }),
+              conflicts: [],
+              upToDate: false,
+            })
+          }
+          return {
+            project: repo.project,
+            base: repo.base,
+            baseCommit,
+            bookmark: input.bookmark,
+            topCommit,
+            topChangeId,
+            units: stacked,
+          }
+        }),
+    }),
+
+    contribute(workspacesStackLand).impl({
+      name: 'workspace',
+      strength: 'default',
+      run: input =>
+        Effect.gen(function* () {
+          const workspace = yield* load(input.thread)
+          yield* requireDirectory(workspace)
+          const repo = yield* stackRepo(workspace)
+          const baseCommit = yield* jj.text(['log', '--no-graph', '-r', repo.base, '-T', 'commit_id'], { cwd: repo.project })
+          const expected = input.expectedBaseCommit
+          if (expected !== undefined && expected !== baseCommit)
+            return {
+              base: repo.base,
+              baseCommit,
+              landedCommit: baseCommit,
+              baseAdvanced: false,
+              baseMoved: true,
+            }
+          const landedCommit = yield* jj.text(['log', '--no-graph', '-r', input.revision, '-T', 'commit_id'], { cwd: repo.project })
+          yield* jj.text(['bookmark', 'set', repo.base, '-r', input.revision], { cwd: repo.project })
+          return { base: repo.base, baseCommit, landedCommit, baseAdvanced: true, baseMoved: false }
+        }),
+    }),
+
+    contribute(workspacesStackDrop).impl({
+      name: 'workspace',
+      strength: 'default',
+      run: input =>
+        Effect.gen(function* () {
+          const workspace = yield* load(input.thread)
+          const repo = yield* stackRepo(workspace)
+          const bookmarks = (yield* jj.text(['bookmark', 'list', '-T', 'name ++ "\n"'], { cwd: repo.project }))
+            .split('\n')
+            .map(line => line.trim())
+            .filter(line => line.length > 0)
+          if (!bookmarks.includes(input.bookmark)) return { bookmark: input.bookmark, dropped: false }
+          yield* jj.text(['bookmark', 'delete', input.bookmark], { cwd: repo.project })
+          return { bookmark: input.bookmark, dropped: true }
         }),
     }),
 

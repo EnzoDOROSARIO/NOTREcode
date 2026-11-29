@@ -114,6 +114,21 @@ export const recordingTracer = () => {
   }
 }
 
+/** Every gate a batch run ran: the span's batch size and bisection depth, in the order the gates ran. */
+export const gateTracer = () => {
+  const spans: Array<Tracer.NativeSpan> = []
+  return {
+    gates: () => spans.map(span => ({ batch: span.attributes.get('batch'), depth: span.attributes.get('depth') })),
+    tracer: Tracer.make({
+      span: options => {
+        const span = new Tracer.NativeSpan(options)
+        if (options.name === 'integration queue gate') spans.push(span)
+        return span
+      },
+    }),
+  }
+}
+
 /** A thread store whose `messages.send` fails: the queue must log the unsent recovery, not drop it silently. */
 const brokenMessagesPlugin = definePlugin({
   id: 'fixture-broken-messages',
@@ -214,7 +229,7 @@ export const preparedThread = (
 
 interface Watched {
   readonly latest: ReadonlyMap<string, IntegrationEntry>
-  /** One entry per target that had two `running` rows at once; empty when the claim holds. */
+  /** One entry per target that had two batches running at once; empty when the claim holds. */
   readonly overlaps: ReadonlyArray<string>
 }
 
@@ -225,17 +240,25 @@ interface Watched {
  */
 const watchUntilSettled = (kernel: KernelShape, count: number, ready: Deferred.Deferred<void>) => {
   const latest = new Map<string, IntegrationEntry>()
-  const running = new Map<string, Set<string>>()
+  /** Every entry still running, and the batch run that holds it: two batches on one target is the bug this looks for. */
+  const active = new Map<string, { readonly target: string; readonly runId: string }>()
   const overlaps: Array<string> = []
+  const batchesOf = () => {
+    const batches = new Map<string, Set<string>>()
+    for (const current of active.values()) {
+      const runs = batches.get(current.target) ?? new Set<string>()
+      runs.add(current.runId)
+      batches.set(current.target, runs)
+    }
+    return batches
+  }
   const started = Stream.fromEffect(Deferred.succeed(ready, void 0).pipe(Effect.ignore)).pipe(Stream.drain)
   const changes = kernel.stream(integrationsWatch, {}).pipe(
     Stream.takeUntil(entry => {
       latest.set(entry.id, entry)
-      const ids = running.get(entry.target) ?? new Set<string>()
-      if (entry.status === 'running') ids.add(entry.id)
-      else ids.delete(entry.id)
-      running.set(entry.target, ids)
-      if (ids.size > 1) overlaps.push(`${entry.target}: ${[...ids].join(', ')}`)
+      if (entry.status === 'running') active.set(entry.id, { target: entry.target, runId: entry.runId ?? entry.id })
+      else active.delete(entry.id)
+      for (const [target, runs] of batchesOf()) if (runs.size > 1) overlaps.push(`${target}: ${[...runs].join(', ')}`)
       return latest.size >= count && [...latest.values()].every(current => isSettled(current.status))
     }),
   )

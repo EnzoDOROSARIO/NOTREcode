@@ -13,11 +13,11 @@ import {
 } from '@maocode/kernel'
 import type { Participant } from '@maocode/kernel'
 import { type CheckRun, checksDone, checksRun, NoChecksDeclared } from '@maocode/project-checks/contracts'
-import { activity, RunScope, runKind } from '@maocode/runs/authoring'
-import { runsCancel, runsGet, runsStart, type RunSummary } from '@maocode/runs/contracts'
+import { activity, type RunControl, RunScope, runKind } from '@maocode/runs/authoring'
+import { type ActivityTimedOut, runsCancel, runsGet, runsStart, type RunSummary, type SkipRejected } from '@maocode/runs/contracts'
 import { migrate } from '@maocode/storage'
 import { messagesSend, type ParticipantRef } from '@maocode/threads/contracts'
-import { workspacesGet, workspacesIntegrate } from '@maocode/workspace-jj/contracts'
+import { workspacesGet, workspacesStack, workspacesStackDrop, workspacesStackLand } from '@maocode/workspace-jj/contracts'
 import { Cause, Clock, Effect, Option, PubSub, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
@@ -43,36 +43,38 @@ import { makeEntryStore, migrations } from './store.ts'
 /** Whether a settled entry parked: the only outcome its requester hears about. */
 const isParked = (status: IntegrationStatus): status is ParkedStatus => parkedStatuses.some(parked => parked === status)
 
-const runKindId = 'integrations.entry'
+const runKindId = 'integrations.batch'
 const serviceId = 'service:integrations'
 
-/** What a landing run needs: the entry, and the target to drain again when it ends. */
-const EntryRunInput = Schema.Struct({
+/** One unit of a batch: the entry it lands, the thread whose workspace gates it, and the description its revisions get. */
+const BatchUnitRun = Schema.Struct({
   entryId: Schema.String,
   thread: Schema.String,
-  target: Schema.String,
   description: Schema.optionalKey(Schema.String),
 })
-type EntryRunInput = typeof EntryRunInput.Type
+type BatchUnitRun = typeof BatchUnitRun.Type
 
-const EntryRunOutput = Schema.Struct({
-  // `requeued` is not a settled status: the entry went back in line because its base moved under the landing.
+/** What a batch run needs: the units it lands and the target to drain again when it ends. */
+const BatchRunInput = Schema.Struct({ target: Schema.String, units: Schema.Array(BatchUnitRun) })
+type BatchRunInput = typeof BatchRunInput.Type
+
+/** One entry's outcome in a batch. `requeued` is not a settled status: the entry went back in line, its base moved. */
+const BatchResult = Schema.Struct({
+  entryId: Schema.String,
   status: Schema.Literals(['landed', 'conflicted', 'refused', 'skipped', 'failed', 'requeued']),
   note: Schema.NullOr(Schema.String),
+  conflicts: Schema.Array(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed<ReadonlyArray<string>>([]))),
+  checkRunId: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed<string | null>(null))),
+  failedChecks: Schema.Array(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed<ReadonlyArray<string>>([]))),
 })
-type EntryRunOutput = typeof EntryRunOutput.Type
-/** What a landing run settles an entry with: `requeued` is the one status that leaves it queued. */
-type SettledRunStatus = Exclude<EntryRunOutput['status'], 'requeued'>
+type BatchResult = typeof BatchResult.Type
+/** What a batch settles an entry with: `requeued` is the one status that leaves it queued. */
+type SettledRunStatus = Exclude<BatchResult['status'], 'requeued'>
 
-/** `workspaces.integrate`'s answer with `land: false`, a typed failure turned into data so no failure escapes an activity. */
-const RebaseOutput = Schema.Struct({
-  upToDate: Schema.Boolean,
-  conflicts: Schema.Array(Schema.String),
-  baseCommits: Schema.Record(Schema.String, Schema.String),
-  note: Schema.NullOr(Schema.String),
-  error: Schema.NullOr(Schema.String),
-})
+const BatchRunOutput = Schema.Struct({ results: Schema.Array(BatchResult) })
+type BatchRunOutput = typeof BatchRunOutput.Type
 
+/** The gate's answer, turned into data so no failure escapes an activity. */
 const ChecksOutput = Schema.Struct({
   verdict: Schema.Literals(['passed', 'skipped', 'refused']),
   checkRunId: Schema.NullOr(Schema.String),
@@ -81,16 +83,37 @@ const ChecksOutput = Schema.Struct({
   flaky: Schema.Array(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed<ReadonlyArray<string>>([]))),
   /** The required checks that failed last: the rerun's failures when it ran, the batch's otherwise. */
   failed: Schema.Array(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed<ReadonlyArray<string>>([]))),
+  /** The first line the failing check printed: what the culprit's verdict carries, so a person reads the cause. */
+  firstLine: Schema.String.pipe(Schema.withDecodingDefaultKey(Effect.succeed(''))),
 })
 type ChecksOutput = typeof ChecksOutput.Type
 
+/** `workspaces.stack`'s answer, one unit per entry, turned into data. */
+const StackOutput = Schema.Struct({
+  error: Schema.NullOr(Schema.String),
+  baseCommit: Schema.String,
+  units: Schema.Array(
+    Schema.Struct({
+      entryId: Schema.String,
+      thread: Schema.String,
+      /** The revision this unit lands: the change id its stack reported. */
+      changeId: Schema.String,
+      conflicts: Schema.Array(Schema.String),
+      upToDate: Schema.Boolean,
+    }),
+  ),
+})
+type StackOutput = typeof StackOutput.Type
+
 /** The landing answer, likewise turned into data. */
 const LandOutput = Schema.Struct({
-  baseAdvanced: Schema.Boolean,
+  advanced: Schema.Boolean,
   baseMoved: Schema.Boolean,
+  landedCommit: Schema.String,
   note: Schema.NullOr(Schema.String),
   error: Schema.NullOr(Schema.String),
 })
+type LandOutput = typeof LandOutput.Type
 
 const ErrorInfo = Schema.Struct({
   _tag: Schema.optionalKey(Schema.String),
@@ -175,6 +198,8 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
       const notify = settings.notify !== false
       // Attempts one entry gets when the base moves under it: two by default, the first attempt and one more.
       const maxAttempts = settings.maxAttempts ?? 2
+      // How many queued entries of one target the queue stacks and gates together: four by default, 1 lands one at a time.
+      const batchSize = settings.batchSize ?? 4
       // Run ids a queue pump in this process is driving right now. The run's own `ensuring` only pumps when it ended a
       // run nobody here drives (one a restart recovered); otherwise the pump that started it continues the loop itself.
       const driving = new Set<string>()
@@ -266,6 +291,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
         reason,
         flaky: [],
         failed: [],
+        firstLine: '',
       })
 
       /** A checks run that died leaves no receipt: no landing, and the cause goes into the entry's note. */
@@ -275,10 +301,23 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
         reason: `the checks crashed before deciding: ${describeFailure(cause)}`,
         flaky: [],
         failed: [],
+        firstLine: '',
       })
 
       /** The required checks a receipt says failed, in declared order: the isolated rerun runs exactly these. */
       const failingChecks = (receipt: CheckRun) => receipt.results.filter(result => result.required && result.status !== 'passed').map(result => result.checkId)
+
+      /** The first line a failed required check printed: the verdict of a bisected culprit, in the check's own words. */
+      const firstFailureLine = (receipt: CheckRun) => {
+        for (const result of receipt.results.filter(each => each.required && each.status !== 'passed')) {
+          const line = result.output
+            .split('\n')
+            .map(text => text.trim())
+            .find(text => text.length > 0)
+          if (line !== undefined) return line
+        }
+        return ''
+      }
 
       /**
        * Runs the project checks on the rebased tree; no declared checks is data, not a failure. A batch that fails is
@@ -286,14 +325,11 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
        * rerun follows however it ends (`gates.ts` classifies a land's flakes the same way). The rerun passing is a
        * `FLAKY_UNDER_LOAD`-style flake: the entry lands and says so; failing again is a real red.
        */
-      const runChecks = (kernel: KernelShape, entry: IntegrationEntry) => {
+      const runChecks = (kernel: KernelShape, thread: string) => {
         const attempt = (checkIds?: ReadonlyArray<string>) =>
           Effect.gen(function* () {
-            const receipt = yield* kernel.invoke(
-              checksRun,
-              checkIds === undefined ? { threadId: entry.thread } : { threadId: entry.thread, checks: [...checkIds] },
-            )
-            const done = yield* kernel.invoke(checksDone, { threadId: entry.thread })
+            const receipt = yield* kernel.invoke(checksRun, checkIds === undefined ? { threadId: thread } : { threadId: thread, checks: [...checkIds] })
+            const done = yield* kernel.invoke(checksDone, { threadId: thread })
             return { receipt, done }
           })
         return Effect.gen(function* () {
@@ -308,6 +344,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
                   reason: first.done.reason,
                   flaky: [],
                   failed: [],
+                  firstLine: '',
                 } satisfies ChecksOutput)
               // A receipt that is not done without a failed check (a stale revision, a skipped required check) has nothing
               // to rerun: the reason says what to fix.
@@ -318,6 +355,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
                   reason: first.done.reason,
                   flaky: [],
                   failed,
+                  firstLine: firstFailureLine(first.receipt),
                 } satisfies ChecksOutput)
               return Effect.map(attempt(failed), second =>
                 second.done.done
@@ -327,6 +365,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
                       reason: second.done.reason,
                       flaky: failed,
                       failed: [],
+                      firstLine: '',
                     } satisfies ChecksOutput)
                   : ({
                       verdict: 'refused' as const,
@@ -334,6 +373,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
                       reason: second.done.reason,
                       flaky: [],
                       failed: failingChecks(second.receipt),
+                      firstLine: firstFailureLine(second.receipt),
                     } satisfies ChecksOutput),
               )
             }),
@@ -359,38 +399,86 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
           ? settle(entry, { status: 'cancelled', note: 'the run was cancelled' })
           : settle(entry, { status: 'failed', note: `run ${run.runId} ended ${run.state}${run.reason === null ? '' : `: ${run.reason}`}` })
 
-      /** One landing at a time per target: claim the oldest queued entry, run it, then look again. */
+      /**
+       * One batch at a time per target: claim every queued entry the batch size allows, run them together, then look
+       * again. The claim is one row per target (`integration_batches`), so a second process starts nothing here.
+       */
       const drainLoop = (kernel: KernelShape, target: string): Effect.Effect<void, IntegrationStorageFailure> =>
         Effect.gen(function* () {
           if (paused) return
-          const claimed = yield* store.claimNext(target, yield* Clock.currentTimeMillis)
-          if (claimed === undefined) return
+          const claimed = yield* store.claimBatch(target, batchSize, yield* Clock.currentTimeMillis)
+          if (claimed.length === 0) {
+            yield* store.releaseBatch(target)
+            return
+          }
+          yield* runBatch(kernel, target, claimed).pipe(
+            // The batch row is the claim: freeing it must never fail the pump, or the target stays held.
+            Effect.ensuring(
+              store
+                .releaseBatch(target)
+                .pipe(Effect.catchCause(cause => Effect.logWarning(`integration target ${target}: its batch claim could not be released`, cause))),
+            ),
+          )
+          return yield* drainLoop(kernel, target)
+        })
+
+      /** What `runs.start` answered: the run summary, or what refused it. */
+      type StartedRun = { readonly _tag: 'Success'; readonly success: RunSummary } | { readonly _tag: 'Failure'; readonly failure: unknown }
+
+      /** The rows a run means to settle: whatever it left unsettled is settled here, so a batch never loses an entry. */
+      const settleLeftovers = (kernel: KernelShape, claimed: ReadonlyArray<IntegrationEntry>, started: StartedRun) =>
+        Effect.gen(function* () {
+          const after = yield* Effect.forEach(claimed, entry => store.get(entry.id), { concurrency: 1 })
+          yield* Effect.forEach(
+            after,
+            entry =>
+              Effect.gen(function* () {
+                if (entry === undefined || isSettled(entry.status)) return
+                if (started._tag === 'Failure') {
+                  yield* settle(entry, { status: 'failed', note: `the run did not start: ${describeFailure(started.failure)}` })
+                  return
+                }
+                // `queued` again means the run requeued it on purpose: the loop claims it next, it is not a lost run.
+                if (entry.status !== 'queued') yield* settleAfterRun(entry, started.success)
+              }),
+            { discard: true, concurrency: 1 },
+          )
+        })
+
+      /** Starts one batch run for the entries just claimed, driving them as `service:integrations`. */
+      const runBatch = (kernel: KernelShape, target: string, claimed: ReadonlyArray<IntegrationEntry>) =>
+        Effect.gen(function* () {
+          const [lead] = claimed
+          if (lead === undefined) return
           // One run per attempt: a requeued entry starts a new run, and a settled run id cannot be reused.
-          const runId = `integration:${claimed.id}:${claimed.attempts + 1}`
-          yield* store.setRunId(claimed.id, runId)
-          yield* PubSub.publish(changes, { ...claimed, status: 'running', runId, startedAt: claimed.startedAt })
-          const runBase = { entryId: claimed.id, thread: claimed.thread, target: claimed.target }
-          const input: EntryRunInput = claimed.description === null ? runBase : { ...runBase, description: claimed.description }
+          const runId = `integration:${lead.id}:${lead.attempts}`
+          yield* store.setRunIds(
+            claimed.map(entry => entry.id),
+            runId,
+          )
+          yield* Effect.forEach(claimed, entry => PubSub.publish(changes, { ...entry, status: 'running', runId, startedAt: entry.startedAt }), {
+            discard: true,
+          })
+          const units: ReadonlyArray<BatchUnitRun> = claimed.map(entry =>
+            entry.description === null
+              ? { entryId: entry.id, thread: entry.thread }
+              : { entryId: entry.id, thread: entry.thread, description: entry.description },
+          )
+          const input: BatchRunInput = { target, units: [...units] }
           driving.add(runId)
           const started = yield* Effect.result(
             kernel
-              .invoke(runsStart, { kind: runKindId, input, threadId: claimed.thread, runId })
-              .pipe(withInvocation(serviceInvocation(claimed)), Effect.ensuring(Effect.sync(() => driving.delete(runId)))),
+              .invoke(runsStart, { kind: runKindId, input, threadId: lead.thread, runId })
+              .pipe(withInvocation(serviceInvocation(lead)), Effect.ensuring(Effect.sync(() => driving.delete(runId)))),
           )
-          const after = yield* store.get(claimed.id)
-          if (after !== undefined && !isSettled(after.status)) {
-            if (started._tag === 'Failure') yield* settle(after, { status: 'failed', note: `the run did not start: ${describeFailure(started.failure)}` })
-            // `queued` again means the run requeued it on purpose: the loop claims it next, it is not a lost run.
-            else if (after.status !== 'queued') yield* settleAfterRun(after, started.success)
-          }
-          return yield* drainLoop(kernel, target)
+          yield* settleLeftovers(kernel, claimed, started)
         })
 
       /** One pump per target: the loop above, as the unit of work a span (and the test) can count. */
       const drain = (kernel: KernelShape, target: string): Effect.Effect<void, never, never> =>
         drainLoop(kernel, target).pipe(
           Effect.withSpan('integration queue drain', { attributes: { target } }),
-          Effect.catchCause(cause => Effect.logWarning(`integration target ${target}: the queue could not claim its next entry`, cause)),
+          Effect.catchCause(cause => Effect.logWarning(`integration target ${target}: the queue could not claim its next batch`, cause)),
         )
 
       /** A `running` entry a restart found: settle it, or leave it to the run that still drives it. */
@@ -402,10 +490,17 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
             return yield* settle(entry, { status: 'failed', note: `run ${entry.runId} cannot be read: ${describeFailure(detail.failure)}` })
           const run = detail.success
           if (['queued', 'running', 'waiting', 'waitingApproval', 'paused'].includes(run.state)) return
-          const output = yield* Effect.result(Schema.decodeUnknownEffect(EntryRunOutput)(run.output))
+          const output = yield* Effect.result(Schema.decodeUnknownEffect(BatchRunOutput)(run.output))
+          const settled = output._tag === 'Success' ? output.success.results.find(result => result.entryId === entry.id) : undefined
           // A requeued entry is queued again, not settled: the boot pump below drains it like any other queued entry.
-          if (output._tag === 'Success' && output.success.status !== 'requeued')
-            return yield* settle(entry, { status: output.success.status, note: output.success.note })
+          if (settled !== undefined && settled.status !== 'requeued')
+            return yield* settle(entry, {
+              status: settled.status,
+              note: settled.note,
+              conflicts: settled.conflicts,
+              checkRunId: settled.checkRunId,
+              failedChecks: settled.failedChecks,
+            })
           return yield* settleAfterRun(entry, run)
         }).pipe(Effect.catchCause(cause => Effect.logWarning(`integration ${entry.id}: it could not be recovered`, cause)))
 
@@ -540,6 +635,8 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
         yield* Effect.forkIn(
           Effect.flatMap(handle.ready, kernel =>
             Effect.gen(function* () {
+              // A batch a dead process held keeps no claim: its entries are settled below, its target is free again.
+              yield* store.releaseStale()
               yield* Effect.forEach(yield* store.running(), entry => recoverOne(kernel, entry), { discard: true, concurrency: 1 })
               yield* Effect.forEach(yield* store.targetsWithQueued(), target => Effect.forkIn(drain(kernel, target), forkScope), { discard: true })
             }),
@@ -559,83 +656,356 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
         ...runKind({
           kind: runKindId,
           description:
-            'Lands one queued thread integration: rebase onto the current base without moving it, run the project checks on the rebased tree, then land only if the base did not move. A conflict or a failing check parks the entry and posts the recovery; a base that moved requeues the entry while attempts last. Runs only when the queue claimed the entry.',
+            'Lands a batch of queued thread integrations: stacks their revisions on one scratch bookmark at the target, runs the project checks once on the stack, then advances the target to the whole stack when the gate passes. A failing gate is bisected by prefix, so the culprit costs O(log N) gate runs and every other entry still lands; an entry that conflicts with the stack is taken out of the batch and landed alone afterwards. Runs only when the queue claimed the batch.',
           // The operation a user calls to queue one; the queue then starts this run. `runs.start` sits in `@default`, so
           // without the gate a paired device could rebase, check and land a thread in the owner's repository.
           startOperation: integrationsEnqueue.id,
-          input: EntryRunInput,
-          output: EntryRunOutput,
+          input: BatchRunInput,
+          output: BatchRunOutput,
           run: input =>
             Effect.gen(function* () {
               const kernel = yield* Kernel
-              const entry = yield* store.get(input.entryId)
-              if (entry === undefined) return { status: 'failed' as const, note: `integration ${input.entryId} no longer exists` }
-              /** Settles the entry with its recovery, journals the notification once, and reports the outcome. */
-              const finish = (
-                status: SettledRunStatus,
-                note: string | null,
-                extra: { readonly conflicts?: ReadonlyArray<string>; readonly checkRunId?: string | null; readonly failedChecks?: ReadonlyArray<string> },
+              const scope = yield* RunScope
+              // A git ref cannot carry the run id's colons: the bookmark is local, never pushed, and dropped when the run ends.
+              const bookmark = `merge-queue/staging-${scope.runId.replace(/[^A-Za-z0-9._-]+/gu, '-')}`
+              type BatchStep = Effect.Effect<void, IntegrationStorageFailure | RunControl | ActivityTimedOut | SkipRejected, Kernel | RunScope>
+              const loaded = yield* Effect.forEach(
+                input.units,
+                unit => Effect.map(store.get(unit.entryId), entry => (entry === undefined ? undefined : { ...unit, entry })),
+                { concurrency: 1 },
+              )
+              const units = loaded.flatMap(current => (current === undefined ? [] : [current]))
+              const byId = new Map(units.map(unit => [unit.entry.id, unit.entry]))
+              const results = new Map<string, BatchResult>()
+              /** The commit a landing must still find: the stack's base, then each commit this batch landed. */
+              let expected: string | null = null
+              let step = 0
+              /** A stable, unique activity name across a replay: the body is deterministic, so the order repeats. */
+              const key = (kind: string) => {
+                step += 1
+                return `${kind}:${step}`
+              }
+
+              /** Settles one entry once, journals its recovery, and remembers what the run reports for it. */
+              const record = (
+                entry: IntegrationEntry,
+                outcome: {
+                  readonly status: SettledRunStatus
+                  readonly note: string | null
+                  readonly conflicts?: ReadonlyArray<string> | undefined
+                  readonly checkRunId?: string | null | undefined
+                  readonly failedChecks?: ReadonlyArray<string> | undefined
+                },
               ) =>
                 Effect.gen(function* () {
-                  const settled = yield* settle(entry, { ...extra, status, note })
-                  yield* activity('notify', () => notifyEntry(settled), { output: Schema.Boolean })
-                  return { status, note } satisfies EntryRunOutput
+                  const settled = yield* settle(entry, outcome)
+                  yield* activity(key('notify'), () => notifyEntry(settled), { output: Schema.Boolean })
+                  results.set(entry.id, {
+                    entryId: entry.id,
+                    status: outcome.status,
+                    note: outcome.note,
+                    conflicts: [...(outcome.conflicts ?? settled.conflicts)],
+                    checkRunId: outcome.checkRunId ?? settled.checkRunId,
+                    failedChecks: [...(outcome.failedChecks ?? settled.failedChecks)],
+                  })
                 })
-              const rebase = yield* activity(
-                'rebase',
-                Effect.gen(function* () {
-                  const rebaseInput = { thread: entry.thread, land: false }
-                  const result = yield* Effect.result(
-                    kernel.invoke(workspacesIntegrate, input.description === undefined ? rebaseInput : { ...rebaseInput, description: input.description }),
-                  )
-                  if (result._tag === 'Failure') return { upToDate: false, conflicts: [], baseCommits: {}, note: null, error: describeFailure(result.failure) }
-                  return {
-                    upToDate: result.success.upToDate,
-                    conflicts: result.success.conflicts.map(conflictLine),
-                    baseCommits: result.success.baseCommits,
-                    note: result.success.note,
-                    error: null,
-                  }
-                }),
-                { output: RebaseOutput },
-              )
-              if (rebase.error !== null) return yield* finish('failed', `the rebase failed: ${rebase.error}`, {})
-              if (rebase.upToDate) return yield* finish('skipped', 'the workspace has no changes above its base', {})
-              if (rebase.conflicts.length > 0) return yield* finish('conflicted', parkedNote(entry, rebase.conflicts), { conflicts: rebase.conflicts })
-              const checks = yield* activity('checks', () => runChecks(kernel, entry), { output: ChecksOutput })
-              if (checks.verdict === 'refused') return yield* finish('refused', checks.reason, { checkRunId: checks.checkRunId, failedChecks: checks.failed })
-              const land = yield* activity(
-                'land',
-                Effect.gen(function* () {
-                  const landInput = { thread: entry.thread, expectedBaseCommits: rebase.baseCommits }
-                  const result = yield* Effect.result(
-                    kernel.invoke(workspacesIntegrate, input.description === undefined ? landInput : { ...landInput, description: input.description }),
-                  )
-                  if (result._tag === 'Failure') return { baseAdvanced: false, baseMoved: false, note: null, error: describeFailure(result.failure) }
-                  return { baseAdvanced: result.success.baseAdvanced, baseMoved: result.success.baseMoved, note: result.success.note, error: null }
-                }),
-                { output: LandOutput },
-              )
-              if (land.error !== null) return yield* finish('failed', `the landing failed: ${land.error}`, {})
-              if (land.baseAdvanced)
-                return yield* finish('landed', checks.flaky.length === 0 ? null : flakyText(entry, checks.flaky), {
-                  checkRunId: checks.checkRunId,
-                  failedChecks: checks.flaky,
-                })
-              // A moved base is a lost race, not a dead end: requeue the same entry while it has attempts left, and only
-              // park it for a person once the base has moved that many times.
-              if (land.baseMoved && entry.attempts < maxAttempts) {
-                const again = yield* requeue(entry, land.note)
-                return { status: 'requeued' as const, note: again.note }
+
+              /** What a stack says about one unit, with the entry it lands: what the rest of the body works on. */
+              type Stacked = {
+                readonly entry: IntegrationEntry
+                readonly thread: string
+                readonly changeId: string
+                readonly conflicts: ReadonlyArray<string>
+                readonly upToDate: boolean
               }
-              // A base that moved under every attempt needs a person; a landing that did nothing for another reason
-              // (no local bookmark, an up-to-date base) says so in its own note.
-              return yield* finish('failed', land.baseMoved ? exhaustedText(entry, land.note) : failedText(entry, land.note), {})
+              const toStacked = (output: StackOutput): ReadonlyArray<Stacked> =>
+                output.units.flatMap(unit => {
+                  const entry = byId.get(unit.entryId)
+                  return entry === undefined
+                    ? []
+                    : [{ entry, thread: unit.thread, changeId: unit.changeId, conflicts: unit.conflicts, upToDate: unit.upToDate }]
+                })
+
+              /** Builds (or rebuilds) the stack for `members` on the scratch bookmark: one gate run then sees them all. */
+              /** One member of a stack: its thread, its entry, and the two optional things `workspaces.stack` takes. */
+              type Member = {
+                readonly thread: string
+                readonly entryId: string
+                readonly description?: string | undefined
+                /** The revision the unit sits on now: the base unless it is restacked behind a unit already in the stack. */
+                readonly from?: string | undefined
+              }
+              /** The member in the shape `workspaces.stack` takes: an absent optional key stays absent. */
+              const unitOf = (input: Member) => {
+                if (input.description !== undefined && input.from !== undefined)
+                  return { thread: input.thread, description: input.description, from: input.from }
+                if (input.description !== undefined) return { thread: input.thread, description: input.description }
+                if (input.from !== undefined) return { thread: input.thread, from: input.from }
+                return { thread: input.thread }
+              }
+
+              const stack = (members: ReadonlyArray<Member>, depth: number) =>
+                activity(
+                  key('stack'),
+                  () =>
+                    Effect.gen(function* () {
+                      const called = yield* Effect.result(
+                        kernel.invoke(workspacesStack, {
+                          bookmark,
+                          units: members.map(unitOf),
+                        }),
+                      )
+                      if (called._tag === 'Failure') return { error: describeFailure(called.failure), baseCommit: '', units: [] } satisfies StackOutput
+                      return {
+                        error: null,
+                        baseCommit: called.success.baseCommit,
+                        units: called.success.units.map(unit => ({
+                          entryId: members.find(member => member.thread === unit.thread)?.entryId ?? '',
+                          thread: unit.thread,
+                          changeId: unit.changeId,
+                          conflicts: unit.conflicts.map(conflictLine),
+                          upToDate: unit.upToDate,
+                        })),
+                      } satisfies StackOutput
+                    }),
+                  { output: StackOutput },
+                ).pipe(Effect.withSpan('integration queue stack', { attributes: { batch: members.length, depth } }))
+
+              /** One gate run: the project checks on the tree the stack of `batch` produces, in its last unit's workspace. */
+              const gate = (batch: ReadonlyArray<Stacked>, last: Stacked, depth: number) =>
+                activity(key('gate'), () => runChecks(kernel, last.thread), { output: ChecksOutput }).pipe(
+                  Effect.withSpan('integration queue gate', { attributes: { batch: batch.length, depth } }),
+                )
+
+              /** Advances the target to `tip` when the base is still where the gate saw it. */
+              const land = (tip: Stacked, depth: number) =>
+                activity(
+                  key('land'),
+                  () =>
+                    Effect.gen(function* () {
+                      const called = yield* Effect.result(
+                        kernel.invoke(
+                          workspacesStackLand,
+                          expected === null
+                            ? { thread: tip.thread, revision: tip.changeId }
+                            : { thread: tip.thread, revision: tip.changeId, expectedBaseCommit: expected },
+                        ),
+                      )
+                      if (called._tag === 'Failure')
+                        return {
+                          advanced: false,
+                          baseMoved: false,
+                          landedCommit: '',
+                          note: null,
+                          error: describeFailure(called.failure),
+                        } satisfies LandOutput
+                      return {
+                        advanced: called.success.baseAdvanced,
+                        baseMoved: called.success.baseMoved,
+                        landedCommit: called.success.landedCommit,
+                        note: called.success.baseMoved
+                          ? `\`${tip.entry.base}\` moved since the batch was stacked; nothing was landed. Enqueue again so the rebase and the checks see the new base.`
+                          : null,
+                        error: null,
+                      } satisfies LandOutput
+                    }),
+                  { output: LandOutput },
+                ).pipe(Effect.withSpan('integration queue land', { attributes: { depth } }))
+
+              /** What a bisected culprit's verdict says: the gate, how big the batch was, and its first failing line. */
+              const refusalNote = (gateResult: ChecksOutput, size: number) => {
+                const failing = gateResult.failed.length === 0 ? 'the gate' : gateResult.failed.join(', ')
+                const where = size === 1 ? 'alone' : `in a batch of ${size}`
+                // A crash, a stale revision or a skipped required check has no failing line: its reason says what to fix.
+                const detail = gateResult.firstLine !== '' ? gateResult.firstLine : gateResult.reason
+                return `${failing} failed ${where}${detail === '' ? '' : `: ${detail}`}`
+              }
+
+              /** A base that moved under a landing is a lost race: the entries it stranded go back in line while attempts last. */
+              const stall = (stranded: ReadonlyArray<Stacked>, note: string | null) =>
+                Effect.gen(function* () {
+                  // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each entry settles once, in queue order
+                  for (const unit of stranded) {
+                    if (unit.entry.attempts < maxAttempts) {
+                      const again = yield* requeue(unit.entry, note)
+                      results.set(unit.entry.id, {
+                        entryId: unit.entry.id,
+                        status: 'requeued',
+                        note: again.note,
+                        conflicts: [...unit.entry.conflicts],
+                        checkRunId: unit.entry.checkRunId,
+                        failedChecks: [...unit.entry.failedChecks],
+                      })
+                      continue
+                    }
+                    yield* record(unit.entry, { status: 'failed', note: exhaustedText(unit.entry, note) })
+                  }
+                })
+
+              /** Lands the tip of `passed` after a passing gate, and settles those entries landed. */
+              const landPassed = (passed: ReadonlyArray<Stacked>, tip: Stacked, gateResult: ChecksOutput, depth: number) =>
+                Effect.gen(function* () {
+                  const landed = yield* land(tip, depth)
+                  if (landed.error !== null) {
+                    // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each entry settles once, in queue order
+                    for (const unit of passed) yield* record(unit.entry, { status: 'failed', note: `the landing failed: ${landed.error}` })
+                    return false
+                  }
+                  if (landed.baseMoved) {
+                    yield* stall(passed, landed.note)
+                    return false
+                  }
+                  if (!landed.advanced) {
+                    // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each entry settles once, in queue order
+                    for (const unit of passed) yield* record(unit.entry, { status: 'failed', note: failedText(unit.entry, landed.note) })
+                    return false
+                  }
+                  expected = landed.landedCommit
+                  // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each entry settles once, in queue order
+                  for (const unit of passed)
+                    yield* record(unit.entry, {
+                      status: 'landed',
+                      note: gateResult.flaky.length > 0 ? flakyText(unit.entry, gateResult.flaky) : gateResult.verdict === 'skipped' ? gateResult.reason : null,
+                      checkRunId: gateResult.checkRunId,
+                      failedChecks: gateResult.flaky,
+                    })
+                  return true
+                })
+
+              /** Gates one stack, and bisects a red one by prefix so the culprit costs O(log N) runs. */
+              const integrate = (stacked: ReadonlyArray<Stacked>, depth: number): BatchStep =>
+                Effect.gen(function* () {
+                  const last = stacked.at(-1)
+                  if (last === undefined) return
+                  const gateResult = yield* gate(stacked, last, depth)
+                  if (gateResult.verdict !== 'refused') {
+                    yield* landPassed(stacked, last, gateResult, depth)
+                    return
+                  }
+                  if (stacked.length === 1) {
+                    yield* record(last.entry, {
+                      status: 'refused',
+                      note: refusalNote(gateResult, 1),
+                      checkRunId: gateResult.checkRunId,
+                      failedChecks: gateResult.failed,
+                    })
+                    return
+                  }
+                  // Prefix bisection: [0, lo) is known good and landed, prefix `hi` is known red.
+                  let lo = 0
+                  let hi = stacked.length
+                  let failing = gateResult
+                  while (hi - lo > 1) {
+                    const mid = Math.floor((lo + hi) / 2)
+                    const prefix = stacked.slice(0, mid)
+                    const probe = yield* gate(prefix, prefix.at(-1) ?? last, depth)
+                    if (probe.verdict === 'refused') {
+                      hi = mid
+                      failing = probe
+                      continue
+                    }
+                    const tip = prefix.at(-1)
+                    if (tip !== undefined) yield* landPassed(prefix.slice(lo), tip, probe, depth)
+                    lo = mid
+                  }
+                  const culprit = stacked[hi - 1]
+                  if (culprit !== undefined)
+                    yield* record(culprit.entry, {
+                      status: 'refused',
+                      note: refusalNote(failing, hi),
+                      checkRunId: failing.checkRunId,
+                      failedChecks: failing.failed,
+                    })
+                  const rest = stacked.slice(hi)
+                  if (rest.length === 0) return
+                  // The entries after the culprit are stacked on it: restack them on what landed and gate them again.
+                  // What sits under each restacked unit: the culprit for the first one, the unit before it after that.
+                  const rebuilt = yield* stack(
+                    rest.map((unit, position) => ({
+                      thread: unit.thread,
+                      entryId: unit.entry.id,
+                      from: position === 0 ? culprit?.changeId : rest[position - 1]?.changeId,
+                    })),
+                    depth + 1,
+                  )
+                  if (rebuilt.error !== null) {
+                    // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each entry settles once, in queue order
+                    for (const unit of rest) yield* record(unit.entry, { status: 'failed', note: `the rebase failed: ${rebuilt.error}` })
+                    return
+                  }
+                  yield* runStacked(toStacked(rebuilt), depth + 1)
+                })
+
+              /** Takes the stack's own verdicts: a conflicting or empty unit is settled, the rest are gated and landed. */
+              const runStacked = (stacked: ReadonlyArray<Stacked>, depth: number): BatchStep =>
+                Effect.gen(function* () {
+                  const good: Array<Stacked> = []
+                  // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each entry settles once, in queue order
+                  for (const unit of stacked) {
+                    if (unit.conflicts.length > 0) {
+                      yield* record(unit.entry, { status: 'conflicted', note: parkedNote(unit.entry, unit.conflicts), conflicts: unit.conflicts })
+                      continue
+                    }
+                    if (unit.upToDate) {
+                      yield* record(unit.entry, { status: 'skipped', note: 'the workspace has no changes above its base' })
+                      continue
+                    }
+                    good.push(unit)
+                  }
+                  if (good.length > 0) yield* integrate(good, depth)
+                })
+
+              const head = units[0]
+              const body = Effect.gen(function* () {
+                const built = yield* stack(
+                  units.map(unit => ({ thread: unit.thread, entryId: unit.entry.id, description: unit.description })),
+                  0,
+                )
+                if (built.error !== null) {
+                  // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each entry settles once, in queue order
+                  for (const unit of units) yield* record(unit.entry, { status: 'failed', note: `the rebase failed: ${built.error}` })
+                  return
+                }
+                expected = built.baseCommit
+                const stacked = toStacked(built)
+                // An entry that conflicts with the stack is out of the batch and gets its own attempt afterwards.
+                const leftovers = stacked.filter(unit => unit.conflicts.length > 0)
+                yield* runStacked(
+                  stacked.filter(unit => unit.conflicts.length === 0),
+                  0,
+                )
+                // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each leftover lands alone, in queue order
+                for (const leftover of leftovers) {
+                  const alone = yield* stack([{ thread: leftover.thread, entryId: leftover.entry.id, description: leftover.entry.description ?? undefined }], 1)
+                  if (alone.error !== null) {
+                    yield* record(leftover.entry, { status: 'failed', note: `the rebase failed: ${alone.error}` })
+                    continue
+                  }
+                  yield* runStacked(toStacked(alone), 1)
+                }
+              }).pipe(
+                Effect.ensuring(
+                  head === undefined
+                    ? Effect.void
+                    : activity(
+                        key('drop'),
+                        () =>
+                          kernel.invoke(workspacesStackDrop, { thread: head.thread, bookmark }).pipe(
+                            Effect.map(dropped => dropped.dropped),
+                            Effect.catchCause(() => Effect.succeed(false)),
+                          ),
+                        { output: Schema.Boolean },
+                      ).pipe(Effect.ignore),
+                ),
+              )
+              yield* body
+              const output: BatchRunOutput = { results: [...results.values()] }
+              return output
             }).pipe(
               Effect.ensuring(
-                Effect.flatMap(Effect.serviceOption(RunScope), scope =>
+                Effect.flatMap(Effect.serviceOption(RunScope), runScope =>
                   pumpAfterRun(
-                    Option.map(scope, current => current.runId),
+                    Option.map(runScope, current => current.runId),
                     input.target,
                   ),
                 ),

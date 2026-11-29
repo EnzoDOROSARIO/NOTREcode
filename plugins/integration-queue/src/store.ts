@@ -5,9 +5,9 @@ import { SqlClient } from 'effect/sql'
 import { IntegrationEntry, IntegrationStatus, IntegrationStorageFailure } from './contracts.ts'
 
 /**
- * One row per entry, plus the invariant the queue exists for: **one running entry per target**, enforced by SQLite so it
- * holds across processes (`integration_one_running`). `claimNext` reads the unique index violation as "another process
- * won the target", so a second process never starts a second landing there.
+ * One row per entry, plus the invariant the queue exists for: **one running batch per target**, enforced by SQLite so it
+ * holds across processes (`integration_batches`, one row per target). `claimBatch` inserts that row first, so a second
+ * process never starts a second landing there, then claims up to `batchSize` entries of the target at once.
  */
 export const migrations: ReadonlyArray<Migration> = [
   {
@@ -52,6 +52,16 @@ export const migrations: ReadonlyArray<Migration> = [
     // What failed last, so a refusal names the check without opening the receipt and a flake stays visible on the entry.
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
       sql`ALTER TABLE integration_entries ADD COLUMN failed_checks TEXT NOT NULL DEFAULT '[]'`.pipe(Effect.asVoid),
+    ),
+  },
+  {
+    id: '004-integration-batches',
+    // A batch runs several entries of one target at once, so the one-row-per-target invariant moves to its own table.
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.andThen(
+        sql`DROP INDEX IF EXISTS integration_one_running`,
+        sql`CREATE TABLE integration_batches (target TEXT PRIMARY KEY, started_at INTEGER NOT NULL)`,
+      ).pipe(Effect.andThen(sql`CREATE INDEX integration_entries_by_run ON integration_entries (run_id)`), Effect.asVoid),
     ),
   },
 ]
@@ -177,25 +187,33 @@ export const makeEntryStore = (sql: SqlClient.SqlClient) => {
   const running = () => read(sql`SELECT * FROM integration_entries WHERE status = 'running' ORDER BY enqueued_at, rowid`)
 
   /**
-   * Claims the oldest queued entry of `target` unless one is already running there. One atomic statement, backed by the
-   * partial unique index: a violation means another process won the target, so this yields no entry.
+   * Claims up to `limit` queued entries of `target`, oldest first, unless a batch already runs there. The batch row is
+   * inserted first: its primary key is the invariant, so a second process reads an empty claim instead of racing.
+   * Entries with nothing queued leave the row behind for `releaseBatch` to drop.
    */
-  const claimNext = (target: string, now: number) =>
-    read(
-      sql`UPDATE integration_entries SET status = 'running', started_at = ${now}, attempts = attempts + 1
-        WHERE id = (SELECT id FROM integration_entries WHERE target = ${target} AND status = 'queued' ORDER BY enqueued_at, rowid LIMIT 1)
-          AND NOT EXISTS (SELECT 1 FROM integration_entries WHERE target = ${target} AND status = 'running')
-        RETURNING *`,
-    ).pipe(
-      Effect.map(rows => rows[0]),
-      // The unique index refused the second running row: another process holds this target right now.
-      Effect.catchTag('IntegrationStorageFailure', error =>
-        /UNIQUE|constraint|integration_one_running/iu.test(error.message) ? Effect.succeed(undefined) : Effect.fail(error),
-      ),
-    )
+  const claimBatch = (target: string, limit: number, now: number) =>
+    Effect.gen(function* () {
+      const claimed = yield* sql<{ readonly target: string }>`INSERT INTO integration_batches (target, started_at) VALUES (${target}, ${now})
+        ON CONFLICT (target) DO NOTHING RETURNING target`.pipe(Effect.mapError(storageFailure))
+      if (claimed.length === 0) return [] satisfies ReadonlyArray<IntegrationEntry>
+      return yield* read(
+        sql`UPDATE integration_entries SET status = 'running', started_at = ${now}, attempts = attempts + 1
+          WHERE id IN (SELECT id FROM integration_entries WHERE target = ${target} AND status = 'queued' ORDER BY enqueued_at, rowid LIMIT ${limit})
+          RETURNING *`,
+      )
+    })
 
-  const setRunId = (id: string, runId: string) =>
-    sql`UPDATE integration_entries SET run_id = ${runId} WHERE id = ${id} AND status = 'running'`.pipe(Effect.asVoid, Effect.mapError(storageFailure))
+  /** Frees the target once its batch ended, so the next claim can start. */
+  const releaseBatch = (target: string) => sql`DELETE FROM integration_batches WHERE target = ${target}`.pipe(Effect.asVoid, Effect.mapError(storageFailure))
+
+  /** Batches a dead process left behind: a target row whose entries are all settled is released at boot. */
+  const releaseStale = () =>
+    sql`DELETE FROM integration_batches WHERE NOT EXISTS (
+      SELECT 1 FROM integration_entries WHERE integration_entries.target = integration_batches.target AND status = 'running'
+    )`.pipe(Effect.asVoid, Effect.mapError(storageFailure))
+
+  const setRunIds = (ids: ReadonlyArray<string>, runId: string) =>
+    sql`UPDATE integration_entries SET run_id = ${runId} WHERE status = 'running' AND ${sql.in('id', ids)}`.pipe(Effect.asVoid, Effect.mapError(storageFailure))
 
   /** Settles one entry once: a replay, or a second process, settles nothing twice. */
   const settle = (input: {
@@ -228,5 +246,5 @@ export const makeEntryStore = (sql: SqlClient.SqlClient) => {
         RETURNING *`,
     ).pipe(Effect.map(rows => rows[0]))
 
-  return { insert, get, matching, list, active, targetsWithQueued, running, claimNext, setRunId, requeue, settle }
+  return { insert, get, matching, list, active, targetsWithQueued, running, claimBatch, releaseBatch, releaseStale, setRunIds, requeue, settle }
 }

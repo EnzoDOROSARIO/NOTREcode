@@ -31,7 +31,7 @@
         {
           "kind": "unit",
           "file": "apps/tui/test/screen-workspaces.test.ts",
-          "test": "lists every workspace by project, shows one\u2019s status and patch, and integrates or removes one after a second press"
+          "test": "lists every workspace by project, shows one’s status and patch, and integrates or removes one after a second press"
         },
         {
           "kind": "cli",
@@ -230,6 +230,25 @@
           "kind": "unit",
           "file": "plugins/workspace-jj/test/pull-requests.system.test.ts",
           "test": "refuses a missing token before any request and names the secrets command"
+        }
+      ]
+    },
+    {
+      "id": "stack",
+      "title": "Stack several threads on one scratch bookmark",
+      "summary": "workspaces.stack rebases several threads' revisions in queue order onto one local scratch bookmark that starts at the base, so a single gate run sees them all; a unit that conflicts with the stack is moved back onto the base and reported with its conflicts. workspaces.stackLand advances the base to one revision of the stack, refusing a base that moved, and workspaces.stackDrop deletes the bookmark. JJ only: a multi-repo project or a git base is refused with the way out.",
+      "surfaces": ["agent", "server"],
+      "operations": ["workspaces.stack", "workspaces.stackLand", "workspaces.stackDrop"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/integration-queue/test/batch.system.test.ts",
+          "test": "lands a batch of four entries in one gate run, on a stack that leaves no bookmark behind"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/integration-queue/test/batch.system.test.ts",
+          "test": "takes a conflicting entry out of the batch and lands it alone afterwards"
         }
       ]
     }

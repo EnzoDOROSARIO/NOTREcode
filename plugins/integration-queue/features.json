@@ -131,6 +131,41 @@
           "test": "a check that fails alone too refuses the landing after one rerun"
         }
       ]
+    },
+    {
+      "id": "batch-bisect",
+      "title": "Land a batch in one gate run, and bisect a red one",
+      "summary": "The queue stacks up to integration-queue.batchSize queued entries (four by default) on one scratch bookmark at the target, runs the project checks once on the stack, then advances the target to the whole stack. A red batch is bisected by prefix, so the culprit costs O(log N) gate runs and every other entry still lands; its verdict names the failing gate and the first line that check printed. An entry that conflicts with the stack is taken out of the batch and landed alone afterwards, and the scratch bookmark is deleted when the run ends, success or failure.",
+      "surfaces": ["agent", "server"],
+      "operations": ["integrations.enqueue", "integrations.list"],
+      "settings": ["integration-queue.batchSize"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/integration-queue/test/batch.system.test.ts",
+          "test": "lands a batch of four entries in one gate run, on a stack that leaves no bookmark behind"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/integration-queue/test/batch.system.test.ts",
+          "test": "bisects a failed batch to the bad entry in three gate runs and lands the other three"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/integration-queue/test/batch.system.test.ts",
+          "test": "identifies the first entry as the culprit in three gate runs and still lands the rest"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/integration-queue/test/batch.system.test.ts",
+          "test": "takes a conflicting entry out of the batch and lands it alone afterwards"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/integration-queue/test/batch.system.test.ts",
+          "test": "a batch of one behaves like a single landing: one gate run per entry, one at a time"
+        }
+      ]
     }
   ]
 }

@@ -28,7 +28,8 @@ describe('integration queue (real jj)', () => {
     () =>
       Effect.gen(function* () {
         const { root, command } = yield* initRepo
-        const kernel = yield* boot({ filename: yield* database, declared: [{ id: 'has-a', command: '/bin/sh', args: ['-c', 'test -f a.txt'] }] })
+        // A batch of one: these two land one at a time, which is what serializes their start and settle times.
+        const kernel = yield* boot({ filename: yield* database, batchSize: 1, declared: [{ id: 'has-a', command: '/bin/sh', args: ['-c', 'test -f a.txt'] }] })
         const first = yield* preparedThread(kernel, { root, title: 'first', file: 'a.txt', content: 'a\n', message: 'first lands a.txt' })
         const second = yield* preparedThread(kernel, { root, title: 'second', file: 'b.txt', content: 'b\n', message: 'second adds b.txt' })
 
@@ -75,6 +76,8 @@ describe('integration queue (real jj)', () => {
         assert.isAtLeast(parked?.conflicts.length ?? 0, 1, 'the conflict is reported on the entry')
         assert.strictEqual(byThread.get(third.id)?.status, 'landed', "a sibling's conflict does not park a clean thread")
 
+        // The recovery is posted inside the run, after the row settles: wait for the run, not only for the entry.
+        yield* runSettled(kernel, parked?.runId ?? '')
         const page = yield* kernel.invoke(messagesList, { thread: second.id, order: 'desc', limit: 20 })
         const text = page.messages
           .filter(message => message.author.id === 'service:integrations')

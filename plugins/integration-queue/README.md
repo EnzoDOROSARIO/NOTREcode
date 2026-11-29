@@ -1,10 +1,12 @@
 # @maocode/integration-queue
 
-An opt-in queue that lands thread workspaces **one at a time per target**. `workspaces.integrate` rebases a thread and moves
-its base in one call, so two threads integrating at once race, and nothing runs the project's checks on the rebased tree.
-A queue entry is a durable run (`integrations.entry`): it rebases the thread onto the current base **without moving it**,
-runs the project checks, then lands the thread only if the base did not move in between — or parks the entry and posts
-the recovery into the thread.
+An opt-in queue that lands thread workspaces **one batch at a time per target**. `workspaces.integrate` rebases a thread
+and moves its base in one call, so two threads integrating at once race, and nothing runs the project's checks on the
+rebased tree. The queue claims up to `batchSize` queued entries (four by default), stacks them on one scratch bookmark at
+the target (`workspaces.stack`), runs the project checks **once** on the stack, then advances the base to the whole stack
+in one move. A batch whose gate fails is bisected by prefix, so the culprit costs O(log N) gate runs and every other
+entry still lands; an entry that conflicts with the stack is taken out and landed alone afterwards. A single entry, or
+`batchSize: 1`, is the old behavior: one durable run per entry that rebases, gates and lands.
 
 Off by default (`plugins.builtin.integration-queue.enabled: true` turns it on; the runtime built-in wires it). Gap row
 5.6 of [plans/14-gap-audit.md](../../plans/14-gap-audit.md).
@@ -13,7 +15,7 @@ Off by default (`plugins.builtin.integration-queue.enabled: true` turns it on; t
 
 | Export                                             | What                                                                                                            |
 | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `integrationQueuePlugin(options?)`                 | The queue (`integration-queue@0.1.0`): the four operations, the `integrations.entry` run kind, the pump.        |
+| `integrationQueuePlugin(options?)`                 | The queue (`integration-queue@0.1.0`): the four operations, the `integrations.batch` run kind, the pump.        |
 | `IntegrationQueueOptions`                          | The config Schema; the runtime built-in decodes it from `plugins.builtin.integration-queue.config`.             |
 | contracts (`@maocode/integration-queue/contracts`) | `integrations.enqueue/list/cancel/watch`, `IntegrationEntry`, `IntegrationStatus`, errors (each with a `hint`). |
 
@@ -41,37 +43,51 @@ happened, or how to recover when it parked. The statuses are `queued`, `running`
 | `checks`        | all     | The check ids passed to `checks.run` before landing.                                                            |
 | `notify`        | `true`  | Post the recovery to the thread and notify the person who asked.                                                |
 | `paused`        | `false` | Hold the queue: entries stay `queued` and nothing is claimed.                                                   |
+| `batchSize`     | `4`     | How many queued entries of one target are stacked and gated together. `1` lands one entry at a time.            |
 
 ## Design
 
-1. **The claim is the invariant.** `integration_entries` has `CREATE UNIQUE INDEX integration_one_running ON
-   integration_entries (target) WHERE status = 'running'`, so SQLite — across processes — refuses a second running entry
-   for one target. `claimNext(target)` is one statement (`UPDATE … WHERE id = (oldest queued) AND NOT EXISTS (a running
-   one) … RETURNING *`), and a unique-index violation reads as "another process won the target", not as an error.
-2. **A durable run per entry.** The pump claims an entry, sets its run id, and starts `integrations.entry` with the
-   service participant (`service:integrations`, on behalf of the requester, correlated as `integration:<id>`). The body is
-   four journaled activities — `rebase`, `checks`, `land`, `notify` — so a crash between them resumes where it stopped
-   instead of rebasing twice or notifying twice. `runs.start` drives synchronously, which is why `enqueue` forks the pump
-   instead of running it on the caller's fiber: a one-shot `mao integrations enqueue` would otherwise exit first.
-3. **Rebase, check, land.** `rebase` calls `workspaces.integrate { land: false }` (it rebases and refreshes the thread's
-   files, leaving the base alone), `checks` runs `checks.run` then `checks.done` in the thread, and `land` calls
-   `workspaces.integrate { expectedBaseCommits }` with the commits the rebase read. If the base moved meanwhile, the
-   landing is refused (`baseMoved`) and the entry parks: the next entry rebases onto the new base.
-4. **Parking is a recovery, not a dead end.** A conflict, a failing required check or a moved base settles the entry and
+1. **One batch per target is the invariant.** `integration_batches` holds one row per target (`target TEXT PRIMARY KEY`),
+   so SQLite — across processes — refuses a second running batch for one target. `claimBatch(target, size)` inserts that
+   row first and then claims up to `size` queued entries in one statement; an insert that conflicts reads as "another
+   process won the target", not as an error. The row is deleted when the batch ends, and a boot deletes the rows a dead
+   process left with no running entry.
+2. **A durable run per batch.** The pump claims the batch, sets one run id on every entry, and starts
+   `integrations.batch` with the service participant (`service:integrations`, on behalf of the first requester,
+   correlated as `integration:<id>`). Its activities are journaled under a deterministic sequence (`stack:1`, `gate:2`,
+   `land:3`, `drop:4`, …), so a crash resumes at the step it stopped at instead of rebasing twice or notifying twice.
+   `runs.start` drives synchronously, which is why `enqueue` forks the pump instead of running it on the caller's fiber:
+   a one-shot `mao integrations enqueue` would otherwise exit first.
+3. **Stack, gate once, land.** `workspaces.stack` stacks the entries in queue order on `merge-queue/staging-<run id>`
+   (local, never pushed) and reports each one's conflicts; `checks.run` + `checks.done` then run once, in the last
+   entry's workspace, which holds the whole stack. On a pass, `workspaces.stackLand` moves the base to the stack tip with
+   `expectedBaseCommit` — a base that moved under it requeues the entries while their attempts last. Each gate run leaves
+   one span (`integration queue gate`, with `batch` and `depth`), and `workspaces.stackDrop` deletes the bookmark as the
+   run ends, success or failure.
+4. **Bisection finds the culprit in O(log N) gate runs.** A red batch is probed by prefix: gate the first half; pass, and
+   that half lands and the search moves right; fail, and it moves left. Three probes name one bad entry in a batch of
+   four, and its verdict carries the failing gate, the batch size and the first line the check printed. The entries after
+   the culprit are then restacked on what landed (`from` names where each one sits) and gated again, so they still land.
+5. **Parking is a recovery, not a dead end.** A conflict, a failing required check or a moved base settles the entry and
    posts, as the service in the thread, what to do next: resolve and re-enqueue for a conflict, `mao checks get <id>` for
    a failing check, enqueue again otherwise. The person behind the requester also gets an inbox notification
    (`source: { kind: 'integration', id }`). Notification is best effort: a missing threads or inbox plugin, or a local
    failure, is logged and never fails the run.
-5. **Restart recovery.** Setup settles every `running` entry whose run already ended (or whose journal is gone) from the
-   run's output, then drains every target that still has a queued entry. A `paused` queue does neither.
+6. **Restart recovery.** Setup releases the batch rows a dead process left with no running entry, settles every
+   `running` entry whose run already ended (or whose journal is gone) from the run's output, then drains every target
+   that still has a queued entry. A `paused` queue does none of it.
 
 ## Tests
 
-`pnpm exec vitest run plugins/integration-queue` (6): the exposure test pins all four tool ids; the system tests drive a
-real `jj` repository and the real runs engine — two threads land in order (the second's check sees the first's file, and
-`startedAt` of the second follows `settledAt` of the first), a conflicted thread parks with `mao integrations enqueue` in
-its thread while a clean sibling lands, a failing check refuses the landing with a `failed` receipt and an unchanged
-base, a queued entry survives a restart and lands on the next boot, and a queued entry can be cancelled once.
+`pnpm exec vitest run plugins/integration-queue` (23): the exposure test pins all four tool ids; the system tests drive a
+real `jj` repository and the real runs engine — two threads land in order with `batchSize: 1` (the second's check sees the
+first's file, and `startedAt` of the second follows `settledAt` of the first), a conflicted thread parks with
+`mao integrations enqueue` in its thread while a clean sibling lands, a failing check refuses the landing with a `failed`
+receipt and an unchanged base, a queued entry survives a restart and lands on the next boot, and a queued entry can be
+cancelled once. The batch suite (`test/batch.system.test.ts`) gates with a real check command that is red when one
+entry's file is in the stack: a green batch of four lands in one gate run on a stack that leaves no bookmark behind, a
+failed batch is bisected to its culprit in three gate runs with the other three landed, a conflicting entry is taken out
+and landed alone afterwards, and `batchSize: 1` behaves exactly like the old queue.
 
 The guards were broken once each to prove the tests bite: dropping the unique index and the `NOT EXISTS` makes the second
 thread refuse (two claims of one target), skipping the rebase makes its check find no `a.txt` (refused), and returning

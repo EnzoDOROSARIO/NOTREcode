@@ -452,6 +452,100 @@ export const workspacesIntegrate = defineOperation({
   error: Schema.Union([WorkspaceNotFound, WorkspaceMissingDirectory, WorkspaceStorageFailure, JjCommandFailed, GitCommandFailed]),
 })
 
+/** A base that cannot take a stack: batching needs one jj repository and a local bookmark. */
+export class WorkspaceStackUnsupported extends Schema.TaggedError<WorkspaceStackUnsupported>()('WorkspaceStackUnsupported', {
+  thread: Schema.String,
+  reason: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/** One thread in a batch: the workspace whose revisions are stacked, and the description they get when they have none. */
+const StackUnit = Schema.Struct({
+  thread: ThreadId,
+  description: Schema.optionalKey(Schema.NonEmptyString.check(Schema.isMaxLength(2_000))),
+  /**
+   * The revision this unit's own revisions currently sit on — the base by default, or the unit before it in the stack.
+   * Everything between `from` and the unit's working copy is what this call moves; it is how a batch restacks the
+   * entries after a culprit without dragging the culprit's revisions along.
+   */
+  from: Schema.optionalKey(Schema.String),
+})
+
+/** Where one unit of a stack ended: on the scratch bookmark, or back on the base because it conflicted. */
+export const WorkspaceStackUnit = Schema.Struct({
+  thread: Schema.String,
+  /** The unit's oldest-to-newest tip after the stack: the change id landing names, stable across a rewrite. */
+  changeId: Schema.String,
+  commitId: Schema.String,
+  revisions: Schema.Array(Revision),
+  /** The revisions the stack left conflicted; non-empty means the unit is back on the base, out of the stack. */
+  conflicts: Schema.Array(Revision),
+  upToDate: Schema.Boolean,
+})
+export type WorkspaceStackUnit = typeof WorkspaceStackUnit.Type
+
+export const workspacesStack = defineOperation({
+  id: 'workspaces.stack',
+  kind: 'mutation',
+  description: `Stacks several thread workspaces' revisions on one scratch bookmark that starts at the base, in the order given, so one gate run sees all of them: each unit is rebased onto the previous unit's tip, and a unit whose rebase conflicts is moved back onto the base and reported with its conflicts. The base itself never moves (use \`workspaces.stackLand\`); nothing is pushed or fetched. Deleting the bookmark is \`workspaces.stackDrop\`. ${mutates}`,
+  input: Schema.Struct({
+    /** The scratch bookmark: created at the base, moved up as each unit stacks. Local, never pushed. */
+    bookmark: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(200)).annotate({
+      description: 'Local bookmark the stack is built on, for example `merge-queue/staging-<run id>`. Created or reset at the base.',
+    }),
+    units: Schema.Array(StackUnit).check(Schema.isMaxLength(32)).annotate({ description: 'The units, in the order they should stack.' }),
+  }),
+  output: Schema.Struct({
+    /** The project every unit lives in, and its base. */
+    project: Schema.String,
+    base: Schema.String,
+    /** The commit the base pointed at when the stack started. */
+    baseCommit: Schema.String,
+    bookmark: Schema.String,
+    /** The commit the top of the stack is at: the base commit when no unit could stack. */
+    topCommit: Schema.String,
+    /** The stack bookmark's revision (a change id) when it holds at least one unit; null when it stayed at the base. */
+    topChangeId: Schema.NullOr(Schema.String),
+    /** One entry per unit, in the order given. */
+    units: Schema.Array(WorkspaceStackUnit),
+  }),
+  error: Schema.Union([WorkspaceNotFound, WorkspaceMissingDirectory, WorkspaceStorageFailure, WorkspaceStackUnsupported, JjCommandFailed]),
+})
+
+export const workspacesStackLand = defineOperation({
+  id: 'workspaces.stackLand',
+  kind: 'mutation',
+  description: `Advances the base bookmark to one revision of a stack, refusing when the base moved since the stack was built (\`expectedBaseCommit\`). Only the caller's gate result decides what lands: this operation moves the bookmark and nothing else. ${mutates}`,
+  input: Schema.Struct({
+    /** Any workspace of the stack: it names the project, the base and its repository. */
+    thread: ThreadId,
+    /** The stack revision to land, as the change id \\`workspaces.stack\\` reported for the unit. */
+    revision: Schema.Trimmed.check(Schema.isNonEmpty()),
+    expectedBaseCommit: Schema.optionalKey(Schema.String).annotate({
+      description: 'The commit the base must still point at; when it moved, nothing lands and `baseMoved` is true.',
+    }),
+  }),
+  output: Schema.Struct({
+    base: Schema.String,
+    /** The commit the base pointed at before this call. */
+    baseCommit: Schema.String,
+    /** The commit the base points at afterwards; the same as `baseCommit` when nothing landed. */
+    landedCommit: Schema.String,
+    baseAdvanced: Schema.Boolean,
+    baseMoved: Schema.Boolean,
+  }),
+  error: Schema.Union([WorkspaceNotFound, WorkspaceMissingDirectory, WorkspaceStorageFailure, WorkspaceStackUnsupported, JjCommandFailed]),
+})
+
+export const workspacesStackDrop = defineOperation({
+  id: 'workspaces.stackDrop',
+  kind: 'mutation',
+  description: `Deletes the scratch bookmark a stack was built on, leaving every revision where it stands: what a batch does on its way out, success or failure. A bookmark that is already gone is reported, not an error. ${mutates}`,
+  input: Schema.Struct({ thread: ThreadId, bookmark: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(200)) }),
+  output: Schema.Struct({ bookmark: Schema.String, dropped: Schema.Boolean }),
+  error: Schema.Union([WorkspaceNotFound, WorkspaceMissingDirectory, WorkspaceStorageFailure, WorkspaceStackUnsupported, JjCommandFailed]),
+})
+
 export const workspacesRemove = defineOperation({
   id: 'workspaces.remove',
   kind: 'mutation',
@@ -533,6 +627,9 @@ export const workspaceOperations = [
   workspacesDiff,
   workspacesSnapshot,
   workspacesIntegrate,
+  workspacesStack,
+  workspacesStackLand,
+  workspacesStackDrop,
   workspacesRemove,
   workspacesRecipe,
 ] as const

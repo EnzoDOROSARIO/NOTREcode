@@ -126,6 +126,16 @@ export const IntegrationQueueOptions = Schema.Struct({
       description: 'Attempts one entry gets when the base moves under it; default 2 (the first attempt and one requeue).',
     }),
   ),
+  /**
+   * Default 4: how many queued entries of one target the queue stacks and gates together. One gate run lands the whole
+   * stack; a batch that fails is bisected, so the culprit costs O(log N) gate runs and every other entry still lands.
+   * 1 is the old behavior, one entry at a time.
+   */
+  batchSize: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 16 })).annotate({
+      description: 'Queued entries stacked and gated together per target; default 4, and 1 lands one entry at a time.',
+    }),
+  ),
 })
 export type IntegrationQueueOptions = typeof IntegrationQueueOptions.Type
 
@@ -139,7 +149,7 @@ export const integrationsEnqueue = defineOperation({
   id: 'integrations.enqueue',
   kind: 'mutation',
   description:
-    'Queues a thread workspace for integration onto its base: a durable run rebases it onto the current target, runs the project checks, then lands it, one landing at a time per target. A conflict or a failing check parks the entry and posts the recovery to the thread; a base that moved under the landing requeues the same entry while its attempts last. Idempotent: a thread already queued or running returns that entry. Runs only when the user asked.',
+    'Queues a thread workspace for integration onto its base: the queue stacks up to `integration-queue.batchSize` queued entries of a target on one scratch bookmark, runs the project checks once on the stack, then lands the whole stack, one batch at a time per target; a red batch is bisected so the culprit costs O(log N) checks runs and every other entry still lands. A conflict or a failing check parks the entry and posts the recovery to the thread; a base that moved under the landing requeues the entry while its attempts last. Idempotent: a thread already queued or running returns that entry. Runs only when the user asked.',
   input: Schema.Struct({ thread: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)), description: EnqueueDescription }),
   output: IntegrationEntry,
   error: IntegrationError,

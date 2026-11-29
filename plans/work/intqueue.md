@@ -1,4 +1,8 @@
-> Status (2026-11-27): **Landed**. A/B (guarded landings and queue), C (opt-in wiring and proof): solwxltk, kwuxtpmm, ynosvpoq; fixes in xnxwlnlv and mpnvrosq.
+> Status (2026-11-27): **Landed**. A/B (guarded landings and queue), C (opt-in wiring and proof): solwxltk, kwuxtpmm, ynosvpoq; fixes in xnxwlnlv and mpnvrosq. Chunk D (batches with bisection, [below](#chunk-d--batches-with-bisection-decided)) landed after them.
+
+Resume here: nothing open. D's follow-ups live in [plans/31-deferred.md](../31-deferred.md): a git base lands one entry at a
+time (no scratch bookmark to stack on), `integrations.cancel` cancels the whole batch a running entry belongs to, and
+bisection by prefix assumes one culprit (a batch with two unrelated failures costs one extra round of probes).
 
 # Wave 5 plan: integration queue (VISION §5.6, plans/14 row 5.6)
 
@@ -222,6 +226,42 @@ stale; `reviews.accept`/backlog still integrate immediately). Commit: `feat(inte
 3. `docs/catalog/integration-queue.md` (frontmatter `readme:` like `docs/catalog/project-checks.md`), feature-map row
    `| integrations | \`plugins/integration-queue\` | \`integrations.cancel\` \`integrations.enqueue\` \`integrations.list\` \`integrations.watch\` | \`mao integrations enqueue <thread>\` | \`plugins/integration-queue/test/\` |`.
 4. Check: `node --run typecheck`, `node --run lint`, `node verification/src/scratch/main.ts map --check`.
+
+## Chunk D — batches with bisection (DECIDED)
+
+**Request** (owner, this session): the queue takes up to `N` queued entries per target (Schema option `batchSize`,
+default 4), stacks them in order on the target, runs the gates **once** on the stack, and advances the target to the whole
+stack when they pass. A failed batch is bisected in halves so the culprit is identified in O(log N) gate runs and every
+other entry still lands; the culprit's verdict carries the failing gate and its first failing line. An entry that
+conflicts with the stack leaves the batch and is landed alone afterwards. The stack lives on a scratch local bookmark
+(`merge-queue/staging-<run id>`), created at the target, never pushed, deleted when the run ends, success or failure.
+
+**Landed**
+
+1. **workspace-jj grew the stack protocol** (`contracts.ts`, `workspaces.ts`, README table + design section):
+   `workspaces.stack` (build the stack on the scratch bookmark, per-unit conflicts, `from` names where a unit currently
+   sits so a restack never drags a culprit's revisions along), `workspaces.stackLand` (move the base to one stack
+   revision with `expectedBaseCommit`), `workspaces.stackDrop` (delete the bookmark). JJ only: a multi-repo project or a
+   git base is refused as `WorkspaceStackUnsupported` with the way out (`batchSize: 1`).
+2. **The queue batches** (`contracts.ts`, `store.ts`, `plugin.ts`): `integration-queue.batchSize`; migration
+   `004-integration-batches` drops `integration_one_running` and adds `integration_batches` (one row per target, the
+   claim) plus an index on `run_id`; `claimBatch` inserts that row then claims up to N entries; one durable run
+   `integrations.batch` carries every entry (journaled `stack`/`gate`/`land`/`notify`/`drop` activities under a
+   deterministic key sequence); restart recovery settles each entry from the batch output and releases batch rows a dead
+   process left with no running entry.
+3. **Bisection by prefix**: gate the batch; on red, binary-search prefix lengths, landing every prefix that passes, so
+   `k=4` names the culprit in three gate runs; the entries after the culprit are restacked on what landed (`from`) and
+   gated again. Each gate run leaves one span `integration queue gate` with `batch` and `depth`.
+4. **Proof** (`plugins/integration-queue/test/batch.system.test.ts`, real jj repo and a real check command that is red
+   when one entry's file is in the stack): a green batch of four lands in one gate run and leaves no bookmark; a bad
+   fourth entry is named in three gate runs with the other three landed and its verdict carries `no-bad` plus the first
+   failing line; a bad first entry is named in three probes with the rest restacked and landed; a conflicting entry is
+   taken out of the batch and parks with its conflicts while the other three land; `batchSize: 1` reproduces the old
+   one-at-a-time queue (one gate run per entry, `startedAt` of the second after `settledAt` of the first). The existing
+   queue tests now set `batchSize: 1` where they assert serialization, and the overlap detector counts running *batches*.
+
+**Red/green**: the batch suite failed on the unchanged code (five tests: no gate spans, no bisection, the bad entry's
+note had no failing line, `batchSize` ignored so every entry landed alone), and passes with the change.
 
 ## Done criteria (lead, after A–C)
 
