@@ -21,6 +21,7 @@
     "test:quarantine": "vitest run --project quarantine --passWithNoTests",
     "test:remote": "node tooling/test-remote/main.ts",
     "eval": "node evals/src/main.ts",
+    "tool-search:eval": "node evals/tool-search/run.ts",
     "sdk:gen": "node packages/sdk/src/bin/sdk-gen.ts",
     "regen": "node tooling/regen/main.ts",
     "sandbox": "node apps/web/sandbox/main.ts",
