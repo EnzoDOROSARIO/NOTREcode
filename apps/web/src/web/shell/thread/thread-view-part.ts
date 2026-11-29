@@ -1,0 +1,918 @@
+import { Command, Subscription, UiSchema, type View } from '@effect/ui'
+import { type Html, HtmlFiles } from '@effect/ui/html'
+import { AgentEvent, agentEvents, agentInterrupt, agentRun, agentSteer, agentsList, isAgentProgress } from '@maocode/agent-loop/contracts'
+import { runsList } from '@maocode/runs/contracts'
+import {
+  Message as ThreadMessageSchema,
+  type Message as ThreadMessage,
+  MessagesEvent,
+  messagesList,
+  messagesSend,
+  messagesWatch,
+  threadsCreate,
+} from '@maocode/threads/contracts'
+import { Effect, Layer, Schema, Stream } from 'effect'
+import { css } from '../../design/css.ts'
+import { describeError } from '../../errors.ts'
+import { Format } from '../../format.ts'
+import { scopedId } from '../../id-scope.ts'
+import { KernelClient } from '../../kernel-client.ts'
+import { directStreams, makeKeptStreams } from '../../kept-streams.ts'
+import { type Item, type SteerStatus, timelineItems, timelinePage, windowItems, type ToolRow } from '../../timeline.ts'
+import { Attachments, maxPending, Pending, PickedFile } from '../../views/attachments.ts'
+import { Composer, ComposerEvents } from '../../views/composer-component.ts'
+import { composerChannels } from '../../views/composer-facts.ts'
+import { RecentThread, remember } from '../../views/recent-threads.ts'
+import { Timeline, TimelineEvents } from '../../views/timeline-component.ts'
+import { type TimelineFacts, timelineChannels } from '../../views/timeline-facts.ts'
+
+/**
+ * The thread view as a part of the Effect UI shell (`plans/work/effect-ui-phase4.md` §6): the thread's messages, the
+ * live step, the draft, the files, the run, the steering notes, the authors' names and the thumbnails, with
+ * `messages.watch` (resumed by the transport) and live `agent.events`. The page's composer commands and the ui-control
+ * snapshot read this Model; the timeline and the composer are `timeline-component.ts` and `composer-component.ts`.
+ */
+
+/** File reading and thumbnails load with their own chunk on first use. */
+const attachmentIo = Effect.promise(() => import('./attachment-io.ts'))
+
+const LiveToolStatus = Schema.Literals(['running', 'approval', 'done', 'failed'])
+
+const SteerMode = Schema.Literals(['next-step', 'now'])
+const SteerEntry = Schema.Struct({ state: Schema.Literals(['queued', 'delivered', 'applied']), mode: SteerMode })
+
+const LiveStep = Schema.Struct({
+  runId: Schema.String,
+  step: Schema.Number,
+  text: Schema.String,
+  calls: Schema.Array(Schema.Struct({ callId: Schema.String, operationId: Schema.String, input: Schema.Json })),
+})
+type LiveStep = typeof LiveStep.Type
+
+/** The fields of a `participants.resolve` profile the timeline draws: the author's name, kind, initials and color. */
+const AuthorProfile = Schema.Struct({
+  name: Schema.String,
+  kind: Schema.Literals(['human', 'agent', 'device', 'peer', 'service']),
+  initials: Schema.String,
+  color: Schema.Literals(['cobalt', 'green', 'ink']),
+})
+
+/**
+ * The message authors on screen, by participant id (`participants.resolve`, at most 200 ids per call). A thread with
+ * another person in it names them: an invitation guest is `guest:<invite>:<n>` in the transport and `Bea` here.
+ */
+const Names = Schema.Record(Schema.String, AuthorProfile)
+const ResolvedProfiles = Schema.Struct({ profiles: Schema.Array(Schema.Struct({ participant: Schema.String, ...AuthorProfile.fields })) })
+const decodeProfiles = Schema.decodeUnknownOption(ResolvedProfiles)
+
+const Starter = Schema.Struct({ id: Schema.String, title: Schema.String, prompt: Schema.String })
+
+export const ThreadViewModel = Schema.Struct({
+  threadId: Schema.String,
+  title: Schema.String,
+  messages: Schema.Array(ThreadMessageSchema),
+  draft: Schema.String,
+  starters: Schema.Array(Starter),
+  /** The running step from `agent.events`: a preview drawn in place until the step's message is posted. */
+  live: LiveStep,
+  toolStatus: Schema.Record(Schema.String, LiveToolStatus),
+  /** The tool call the run is parked on, from `ApprovalNeeded`. */
+  approvalCallId: Schema.String,
+  /** Tool rows the reader opened. */
+  expanded: Schema.Array(Schema.String),
+  runId: Schema.String,
+  busy: Schema.Boolean,
+  error: Schema.String,
+  /** The participant this page is signed in as, and the agent choice for this thread: set by the picker. */
+  me: Schema.String,
+  agent: Schema.Struct({ id: Schema.String, model: Schema.String }),
+  /** The installation's default agent, which a thread with no picker choice runs with. */
+  defaultAgent: Schema.Struct({ id: Schema.String, model: Schema.String }),
+  /** Delivery of the steering messages sent from this page, by message id. */
+  steers: Schema.Record(Schema.String, SteerEntry),
+  /** Who wrote what the timeline draws, by participant id: the label a message carries instead of a transport id. */
+  names: Names,
+  /** Authors whose name was asked for: a snapshot repeats the same ids, and one ask per author is enough. */
+  askedNames: Schema.Array(Schema.String),
+  /** Files picked, dropped or pasted, sent with the next message. */
+  pending: Schema.Array(Pending),
+  /** Image thumbnails of sent attachments by `artifact:` URI; `''` while loading or when unavailable. */
+  thumbs: Schema.Record(Schema.String, Schema.String),
+  /** Threads this panel showed, newest first: a reopened one draws them at once (`recent-threads.ts`). */
+  recent: Schema.Array(RecentThread),
+  /** Bumped by every open: each open reads a fresh `messages.watch` (a kept one already spent its snapshot). */
+  opened: Schema.Number,
+  /** Rows the timeline draws: the last `shown` (`timeline.ts` `windowItems`), "Show earlier messages" raises it. */
+  shown: Schema.Number,
+  /**
+   * The seq to read the page before the oldest loaded message from (`messages.list` with `order: "desc"`), from the
+   * snapshot's `earlier`; null when the thread's first message is loaded, so nothing is left to ask for.
+   */
+  earlier: Schema.NullOr(Schema.Number),
+  /**
+   * Playback (`replay/player.ts`): the tab is a recording, not a live session. Its streams are read directly instead of
+   * through `kept-streams.ts`, which exists to survive a live tab collection's restarts.
+   */
+  replay: Schema.Boolean,
+})
+export type ThreadViewModel = typeof ThreadViewModel.Type
+
+const Profile = Schema.Struct({ participant: Schema.String, ...AuthorProfile.fields })
+
+export const ThreadViewMessage = UiSchema.TaggedEnum({
+  UpdatedDraft: { value: Schema.String },
+  ReceivedStarters: { tasks: Schema.Array(Starter) },
+  SelectedStarter: { id: Schema.String },
+  /** "Show earlier messages" under a long thread: draw the rows the page already holds, or read the page before it. */
+  ShowedEarlier: {},
+  /** One page of older messages, read with `messages.list`; `next` is the cursor of the page before it. */
+  ReceivedEarlier: { messages: Schema.Array(ThreadMessageSchema), next: Schema.NullOr(Schema.Number) },
+  /** `correlationId`: the WebMCP call that sent it (`webmcp:page.composer.send:<n>`), carried by the kernel calls. */
+  Submitted: { correlationId: Schema.optionalKey(Schema.String) },
+  /** ⌘/Ctrl+Enter or the lightning button while a turn runs: interrupt it and send at once. */
+  SubmittedNow: {},
+  CreatedThread: { threadId: Schema.String, title: Schema.String, text: Schema.String, correlationId: Schema.String },
+  StartedRun: { runId: Schema.String },
+  Steered: { runId: Schema.String, delivered: Schema.String, messageId: Schema.String, mode: SteerMode },
+  ReceivedMessages: { event: MessagesEvent },
+  ReceivedAgentEvent: { event: AgentEvent },
+  ReceivedContext: { me: Schema.String, agentId: Schema.String, model: Schema.String },
+  /** `participants.resolve` answered for the authors the timeline had no profile for. */
+  ReceivedNames: { profiles: Schema.Array(Profile) },
+  /** The thread's most recent run, read when the view opens (a reload shows the run state it ended in). */
+  ReceivedLastRun: { runId: Schema.String },
+  ToggledTool: { callId: Schema.String },
+  Interrupt: {},
+  Interrupted: {},
+  SteerFailed: { message: Schema.String },
+  Failed: { message: Schema.String },
+  PickFiles: {},
+  GotFiles: { files: Schema.Array(PickedFile) },
+  AddedFiles: { items: Schema.Array(Pending), tooLarge: Schema.Array(Schema.String) },
+  RemovedFile: { index: Schema.Number },
+  LoadedThumb: { uri: Schema.String, dataUrl: Schema.String },
+  /** "Share as draft" on a message: a shared draft starts from its text, linked to the thread and the message. */
+  SharedAsDraft: { messageId: Schema.String, text: Schema.String },
+  DraftShared: { draftId: Schema.String, title: Schema.String },
+  /** `/` on an empty draft: the command list, the same one the Commands chip and ⌘K open. */
+  SlashAsked: {},
+})
+export type ThreadViewMessage = typeof ThreadViewMessage.Type
+
+/** What the thread view tells the thread panel: a new turn started, a thread was created, a draft or the palette asked for. */
+export type ThreadViewOut =
+  | { readonly _tag: 'StartedRun'; readonly runId: string }
+  | { readonly _tag: 'ThreadCreated'; readonly threadId: string }
+  | { readonly _tag: 'OpenDraft'; readonly draftId: string; readonly title: string }
+  | { readonly _tag: 'PaletteAsked' }
+
+const idleStep: LiveStep = { runId: '', step: 0, text: '', calls: [] }
+
+const failed = (error: unknown) => Effect.succeed(ThreadViewMessage.Failed({ message: describeError(error) }))
+
+/** Request options for a kernel call a WebMCP call asked for; none for the user's own. */
+const correlated = (correlationId: string) => (correlationId === '' ? undefined : { correlationId })
+
+class LoadContext extends Command.Service<LoadContext>()('LoadContext', { args: {}, success: ThreadViewMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return () =>
+        client.invoke(agentsList, {}).pipe(
+          Effect.orElseSucceed(() => []),
+          Effect.map(agents => {
+            const agent = agents.find(candidate => candidate.isDefault) ?? agents[0]
+            return ThreadViewMessage.ReceivedContext({ me: client.participant.id, agentId: agent?.id ?? 'default', model: agent?.model ?? '' })
+          }),
+        )
+    }),
+  )
+}
+
+/** The authors the timeline draws but has no profile for: one `participants.resolve` call names them (`Bea`). */
+class ResolveNames extends Command.Service<ResolveNames>()('ResolveNames', { args: { ids: Schema.Array(Schema.String) }, success: ThreadViewMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ ids }) =>
+        client.invokeById('participants.resolve', { ids }).pipe(
+          Effect.flatMap(answer => Effect.fromOption(decodeProfiles(answer))),
+          Effect.map(profiles => ThreadViewMessage.ReceivedNames({ profiles: [...profiles.profiles] })),
+          Effect.match({
+            // A message never loses its author because a name could not be read: the label keeps the participant id, as a
+            // caret does when its profile is missing (an older server, no participants plugin, a caller that may not read
+            // profiles). This decorates a message that already arrived; it reports nothing else.
+            onFailure: () => ThreadViewMessage.ReceivedNames({ profiles: [] }),
+            onSuccess: message => message,
+          }),
+        )
+    }),
+  )
+}
+
+/**
+ * The page before the oldest loaded message. A bounded open carries `earlier` (the snapshot's oldest seq); this reads one
+ * page below it, so a thread longer than the first page is walked back one frame at a time instead of arriving whole.
+ */
+class LoadEarlier extends Command.Service<LoadEarlier>()('LoadEarlier', {
+  args: { threadId: Schema.String, cursor: Schema.Number },
+  success: ThreadViewMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ threadId, cursor }) =>
+        client.invoke(messagesList, { thread: threadId, order: 'desc', cursor, limit: timelinePage }).pipe(
+          Effect.map(page => ThreadViewMessage.ReceivedEarlier({ messages: [...page.messages], next: page.next })),
+          Effect.catch(failed),
+        )
+    }),
+  )
+}
+
+const ReadFiles = Command.make('ReadFiles', { args: { files: Schema.Array(PickedFile) } }, ({ files }) =>
+  attachmentIo.pipe(
+    Effect.flatMap(io => io.readFiles(files)),
+    Effect.map(read => ThreadViewMessage.AddedFiles(read)),
+    Effect.catch(error => Effect.succeed(ThreadViewMessage.Failed({ message: `could not read the file: ${describeError(error.cause)}` }))),
+  ),
+)
+
+class LoadThumb extends Command.Service<LoadThumb>()('LoadThumb', { args: { uri: Schema.String }, success: ThreadViewMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ uri }) =>
+        attachmentIo.pipe(
+          Effect.flatMap(io => io.loadThumb(client, uri)),
+          Effect.orElseSucceed(() => ''),
+          Effect.map(dataUrl => ThreadViewMessage.LoadedThumb({ uri, dataUrl })),
+        )
+    }),
+  )
+}
+
+/** The first message of a new thread names it; the thread is created before the message is sent. */
+class CreateThread extends Command.Service<CreateThread>()('CreateThread', {
+  args: { text: Schema.String, title: Schema.String, correlationId: Schema.String },
+  success: ThreadViewMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ text, title, correlationId }) =>
+        client.invoke(threadsCreate, { title: Format.titleFrom(title) }, correlated(correlationId)).pipe(
+          Effect.map(thread => ThreadViewMessage.CreatedThread({ threadId: thread.id, title: thread.title, text, correlationId })),
+          Effect.catch(failed),
+        )
+    }),
+  )
+}
+
+class SendMessage extends Command.Service<SendMessage>()('SendMessage', {
+  args: {
+    threadId: Schema.String,
+    text: Schema.String,
+    agentId: Schema.String,
+    model: Schema.String,
+    files: Schema.Array(Pending),
+    correlationId: Schema.String,
+  },
+  success: ThreadViewMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ threadId, text, agentId, model, files, correlationId }) =>
+        Effect.gen(function* () {
+          const attachments = files.map(file => ({ base64: file.dataUrl, name: file.name }))
+          const message: typeof messagesSend.input.Type = { thread: threadId, parts: text === '' ? [] : [{ _tag: 'Text', text }] }
+          yield* client.invoke(messagesSend, attachments.length === 0 ? message : { ...message, attachments }, correlated(correlationId))
+          const input =
+            agentId === ''
+              ? model === ''
+                ? { threadId }
+                : { threadId, model }
+              : model === ''
+                ? { threadId, agent: agentId }
+                : { threadId, agent: agentId, model }
+          const run = yield* client.invoke(agentRun, input, correlated(correlationId))
+          return ThreadViewMessage.StartedRun({ runId: run.runId })
+        }).pipe(Effect.catch(failed))
+    }),
+  )
+}
+
+/** A message sent while a turn runs joins that turn at its next model call; it never starts a second run. */
+class SteerTurn extends Command.Service<SteerTurn>()('SteerTurn', {
+  args: { runId: Schema.String, text: Schema.String, mode: SteerMode, correlationId: Schema.String },
+  success: ThreadViewMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ runId, text, mode, correlationId }) =>
+        client.invoke(agentSteer, { runId, text, mode }, correlated(correlationId)).pipe(
+          Effect.map(result =>
+            ThreadViewMessage.Steered({ runId: result.runId, delivered: result.delivered, messageId: result.messageId ?? '', mode: result.mode ?? mode }),
+          ),
+          Effect.catch(error => Effect.succeed(ThreadViewMessage.SteerFailed({ message: describeError(error) }))),
+        )
+    }),
+  )
+}
+
+class InterruptTurn extends Command.Service<InterruptTurn>()('InterruptTurn', { args: { runId: Schema.String }, success: ThreadViewMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ runId }) =>
+        client.invoke(agentInterrupt, { runId }).pipe(
+          Effect.map(() => ThreadViewMessage.Interrupted()),
+          Effect.catch(failed),
+        )
+    }),
+  )
+}
+
+/**
+ * Starts a shared draft from a message (plugins/drafts): its text, with the thread and the message as references. The
+ * drafts contract loads with the first share, not with the page.
+ */
+class ShareDraft extends Command.Service<ShareDraft>()('ShareDraft', {
+  args: { threadId: Schema.String, messageId: Schema.String, text: Schema.String },
+  success: ThreadViewMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return args =>
+        Effect.promise(() => import('@maocode/drafts/contracts')).pipe(
+          Effect.flatMap(({ draftsCreate, maxDraftCharacters }) => {
+            const text = { text: args.text.slice(0, maxDraftCharacters) }
+            const linked = args.threadId === '' ? text : { ...text, thread: args.threadId }
+            return client.invoke(draftsCreate, args.messageId === '' ? linked : { ...linked, message: args.messageId })
+          }),
+          Effect.map(created => ThreadViewMessage.DraftShared({ draftId: created.draft.id, title: created.draft.title })),
+          Effect.catch(failed),
+        )
+    }),
+  )
+}
+
+/** What the thread view's Commands need: the page's connection. */
+const layer = Layer.mergeAll(
+  LoadContext.layer,
+  ResolveNames.layer,
+  LoadEarlier.layer,
+  LoadThumb.layer,
+  CreateThread.layer,
+  SendMessage.layer,
+  SteerTurn.layer,
+  InterruptTurn.layer,
+  ShareDraft.layer,
+)
+
+type ThreadViewServices = LoadContext | ResolveNames | LoadEarlier | LoadThumb | CreateThread | SendMessage | SteerTurn | InterruptTurn | ShareDraft
+
+export interface ThreadViewStep {
+  readonly model: ThreadViewModel
+  readonly commands: ReadonlyArray<Command.Command<ThreadViewMessage, ThreadViewServices>>
+  readonly out?: ThreadViewOut
+}
+
+/** Author ids the timeline would draw that this page has neither resolved nor asked for, in one batch (≤200). */
+const missingNames = (model: ThreadViewModel, messages: ReadonlyArray<ThreadMessage>) =>
+  [
+    ...new Set(messages.flatMap(message => (message.author.id in model.names || model.askedNames.includes(message.author.id) ? [] : [message.author.id]))),
+  ].slice(0, 200)
+
+/** Thumbnails to fetch: image attachments of `messages` not loaded or requested yet. */
+const missingThumbs = (thumbs: ThreadViewModel['thumbs'], messages: ReadonlyArray<ThreadMessage>) => [
+  ...new Set(
+    messages.flatMap(message =>
+      message.parts.flatMap(part => (part._tag === 'AttachmentRef' && Attachments.isImage(part.mediaType) && !(part.uri in thumbs) ? [part.uri] : [])),
+    ),
+  ),
+]
+
+const withThumbs = (model: ThreadViewModel, messages: ReadonlyArray<ThreadMessage>): ThreadViewStep => {
+  const uris = missingThumbs(model.thumbs, messages)
+  return {
+    model: { ...model, thumbs: { ...model.thumbs, ...Object.fromEntries(uris.map(uri => [uri, ''])) } },
+    commands: uris.map(uri => LoadThumb.make({ uri })),
+  }
+}
+
+/**
+ * Merges a batch by id and sorts once: a snapshot of a long thread arrives as one batch, and upserting it one message
+ * at a time copied and re-sorted the whole list per message (10 000 messages froze the page for 3 s).
+ */
+const upsertAll = (messages: ReadonlyArray<ThreadMessage>, arrived: ReadonlyArray<ThreadMessage>): ReadonlyArray<ThreadMessage> => {
+  const byId = new Map(messages.map(message => [message.id, message]))
+  for (const next of arrived) byId.set(next.id, next)
+  return [...byId.values()].sort((left, right) => left.seq - right.seq)
+}
+
+const steerOrder = { queued: 0, delivered: 1, applied: 2 } as const
+
+/** Events can arrive before the steer's own answer: a state never moves back. */
+const advanceSteer = (steers: ThreadViewModel['steers'], messageId: string, next: SteerStatus): ThreadViewModel['steers'] => {
+  const current = steers[messageId]
+  if (messageId === '' || (current !== undefined && steerOrder[current.state] >= steerOrder[next.state])) return steers
+  return { ...steers, [messageId]: next }
+}
+
+const stepOf = (live: LiveStep, event: { readonly runId: string; readonly step: number }): LiveStep =>
+  live.runId === event.runId && live.step === event.step ? live : { runId: event.runId, step: event.step, text: '', calls: [] }
+
+const onAgentEvent = (model: ThreadViewModel, event: AgentEvent): ThreadViewModel => {
+  switch (event._tag) {
+    case 'StepStarted':
+      return { ...model, live: stepOf(idleStep, event) }
+    case 'TextDelta': {
+      const live = stepOf(model.live, event)
+      return { ...model, live: { ...live, text: `${live.text}${event.delta}` } }
+    }
+    case 'ToolCalled': {
+      const live = stepOf(model.live, event)
+      return {
+        ...model,
+        live: { ...live, calls: [...live.calls, { callId: event.callId, operationId: event.operationId, input: event.input }] },
+        toolStatus: { ...model.toolStatus, [event.callId]: 'running' },
+      }
+    }
+    case 'ToolFinished':
+      return {
+        ...model,
+        toolStatus: { ...model.toolStatus, [event.callId]: event.isError ? 'failed' : 'done' },
+        approvalCallId: model.approvalCallId === event.callId ? '' : model.approvalCallId,
+      }
+    case 'ApprovalNeeded':
+      return { ...model, toolStatus: { ...model.toolStatus, [event.callId]: 'approval' }, approvalCallId: event.callId }
+    case 'TurnFinished':
+      return { ...model, busy: false, approvalCallId: '' }
+    case 'SteerDelivery':
+      return { ...model, steers: advanceSteer(model.steers, event.messageId, { state: event.state, mode: event.mode }) }
+    case 'ReasoningDelta':
+    case 'Compacted':
+    case 'StepFinished':
+      return model
+  }
+}
+
+const itemsOf = (model: ThreadViewModel) =>
+  timelineItems({
+    messages: model.messages,
+    live: model.live,
+    toolStatus: model.toolStatus,
+    me: model.me,
+    defaultAuthor: `agent:${model.agent.id === '' ? 'default' : model.agent.id}`,
+    busy: model.busy,
+    steers: model.steers,
+    names: new Map(Object.entries(model.names)),
+  })
+
+const only = (model: ThreadViewModel): ThreadViewStep => ({ model, commands: [] })
+
+const submitted = (model: ThreadViewModel, correlationId: string): ThreadViewStep => {
+  const text = model.draft.trim()
+  if ((text === '' && (model.busy || model.pending.length === 0)) || (model.busy && model.runId === '')) return only(model)
+  if (model.busy)
+    return { model: { ...model, draft: '', error: '' }, commands: [SteerTurn.make({ runId: model.runId, text, mode: 'next-step', correlationId })] }
+  // A new thread keeps its files pending until it exists; `CreatedThread` sends them.
+  if (model.threadId === '')
+    return {
+      model: { ...model, draft: '', busy: true, error: '' },
+      commands: [CreateThread.make({ text, title: text === '' ? (model.pending[0]?.name ?? 'Files') : text, correlationId })],
+    }
+  return {
+    model: { ...model, draft: '', busy: true, error: '', pending: [] },
+    commands: [SendMessage.make({ threadId: model.threadId, text, agentId: model.agent.id, model: model.agent.model, files: model.pending, correlationId })],
+  }
+}
+
+const receivedMessages = (model: ThreadViewModel, event: MessagesEvent): ThreadViewStep => {
+  const arrived = event._tag === 'Snapshot' ? event.messages : [event.message]
+  // A bounded snapshot after a reopen can start past the cached rows: keep them only when they reach its page.
+  const pageStart = event._tag === 'Snapshot' ? event.earlier : undefined
+  const reaches = pageStart === undefined || pageStart === null || model.messages.some(item => item.seq >= pageStart - 1)
+  const kept = reaches ? model.messages : model.messages.filter(item => item.seq >= pageStart)
+  // A resumed watch snapshots only the messages after its cursor, so merge by id instead of replacing.
+  const loaded = withThumbs(
+    { ...model, messages: upsertAll(kept, arrived), error: '', earlier: event._tag === 'Snapshot' ? (event.earlier ?? null) : model.earlier },
+    arrived,
+  )
+  // A playback has no participants service to ask, and its archive holds no answer: it keeps the participant ids
+  // the recording named. Asking would generate a message the recording never witnessed, so the run would stop as a
+  // divergence (`replay/player.ts`) over a label that is only decorative.
+  const nameless = loaded.model.replay ? [] : missingNames(loaded.model, arrived)
+  return {
+    model: { ...loaded.model, askedNames: [...loaded.model.askedNames, ...nameless] },
+    commands: [...loaded.commands, ...(nameless.length === 0 ? [] : [ResolveNames.make({ ids: nameless })])],
+  }
+}
+
+const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewStep => {
+  switch (message._tag) {
+    // The `@` stays the character the person typed, at the caret they typed it in: the completion reads this draft from
+    // the field itself (`mention-composer.ts`), so a keystroke costs the page nothing but the draft it records.
+    case 'UpdatedDraft':
+      return only({ ...model, draft: message.value })
+    case 'ReceivedStarters':
+      return only({ ...model, starters: message.tasks })
+    case 'SelectedStarter':
+      return only({ ...model, draft: model.starters.find(task => task.id === message.id)?.prompt ?? model.draft })
+    case 'SlashAsked':
+      return { model, commands: [], out: { _tag: 'PaletteAsked' } }
+    case 'ShowedEarlier': {
+      // A page that already holds hidden rows draws them; once none are left, the page before it is read on demand.
+      const hidden = windowItems({ items: itemsOf(model), shown: model.shown }).earlier
+      if (hidden > 0 || model.earlier === null) return only({ ...model, shown: model.shown + timelinePage })
+      return { model, commands: [LoadEarlier.make({ threadId: model.threadId, cursor: model.earlier })] }
+    }
+    case 'SubmittedNow': {
+      const text = model.draft.trim()
+      if (text === '' || !model.busy || model.runId === '') return only(model)
+      return { model: { ...model, draft: '', error: '' }, commands: [SteerTurn.make({ runId: model.runId, text, mode: 'now', correlationId: '' })] }
+    }
+    case 'Submitted':
+      return submitted(model, message.correlationId ?? '')
+    case 'CreatedThread':
+      return {
+        model: { ...model, threadId: message.threadId, title: message.title, pending: [] },
+        commands: [
+          SendMessage.make({
+            threadId: message.threadId,
+            text: message.text,
+            agentId: model.agent.id,
+            model: model.agent.model,
+            files: model.pending,
+            correlationId: message.correlationId,
+          }),
+        ],
+        out: { _tag: 'ThreadCreated', threadId: message.threadId },
+      }
+    case 'PickFiles':
+      return { model, commands: [HtmlFiles.pick(picked => ThreadViewMessage.GotFiles({ files: picked.files }), { multiple: true })] }
+    case 'GotFiles':
+      return message.files.length === 0 || model.busy
+        ? only(model)
+        : { model, commands: [ReadFiles.make({ files: message.files.slice(0, maxPending - model.pending.length) })] }
+    case 'AddedFiles':
+      return only({
+        ...model,
+        pending: [...model.pending, ...message.items].slice(0, maxPending),
+        error: message.tooLarge.length === 0 ? model.error : `Too large to attach (over 20 MB): ${message.tooLarge.join(', ')}. Attach a smaller file.`,
+      })
+    case 'RemovedFile':
+      return only({ ...model, pending: model.pending.filter((_, at) => at !== message.index) })
+    case 'SharedAsDraft':
+      return { model: { ...model, error: '' }, commands: [ShareDraft.make({ threadId: model.threadId, messageId: message.messageId, text: message.text })] }
+    case 'DraftShared':
+      return { model, commands: [], out: { _tag: 'OpenDraft', draftId: message.draftId, title: message.title } }
+    case 'LoadedThumb':
+      return only({ ...model, thumbs: { ...model.thumbs, [message.uri]: message.dataUrl } })
+    case 'StartedRun':
+      return { model: { ...model, runId: message.runId, busy: true, error: '' }, commands: [], out: { _tag: 'StartedRun', runId: message.runId } }
+    case 'Steered': {
+      const steers = advanceSteer(model.steers, message.messageId, { state: 'queued', mode: message.mode })
+      return message.delivered === 'new-run'
+        ? { model: { ...model, runId: message.runId, busy: true, error: '', steers }, commands: [], out: { _tag: 'StartedRun', runId: message.runId } }
+        : only({ ...model, error: '', steers })
+    }
+    case 'SteerFailed':
+      return only({ ...model, error: message.message })
+    case 'ReceivedMessages':
+      return receivedMessages(model, message.event)
+    case 'ReceivedNames':
+      return only({
+        ...model,
+        // Merged: one answer names the authors it asked for, and an answer for another author arrives on its own.
+        names: {
+          ...model.names,
+          ...Object.fromEntries(
+            message.profiles.map(profile => [
+              profile.participant,
+              { name: profile.name, kind: profile.kind, initials: profile.initials, color: profile.color },
+            ]),
+          ),
+        },
+      })
+    case 'ReceivedEarlier': {
+      const loaded = withThumbs({ ...model, messages: upsertAll(model.messages, message.messages), earlier: message.next, error: '' }, message.messages)
+      return { model: { ...loaded.model, shown: loaded.model.shown + timelinePage }, commands: loaded.commands }
+    }
+    case 'ReceivedAgentEvent':
+      return only(onAgentEvent(model, message.event))
+    case 'ReceivedContext':
+      return only({
+        ...model,
+        me: message.me,
+        defaultAgent: { id: message.agentId, model: message.model },
+        agent: model.agent.id === '' ? { id: message.agentId, model: message.model } : model.agent,
+      })
+    case 'ReceivedLastRun':
+      return message.runId === '' || model.busy
+        ? only(model)
+        : { model: { ...model, runId: message.runId }, commands: [], out: { _tag: 'StartedRun', runId: message.runId } }
+    case 'ToggledTool':
+      return only({
+        ...model,
+        expanded: model.expanded.includes(message.callId) ? model.expanded.filter(open => open !== message.callId) : [...model.expanded, message.callId],
+      })
+    case 'Interrupt':
+      return model.runId === '' ? only(model) : { model, commands: [InterruptTurn.make({ runId: model.runId })] }
+    case 'Interrupted':
+      return only({ ...model, busy: false })
+    case 'Failed':
+      return only({ ...model, busy: false, error: message.message })
+  }
+}
+
+/**
+ * A thread tab's live streams outlive the shell's Subscription restarts (`kept-streams.ts`, plans/17 WB5): `agent.events`
+ * chunks sent while a stream restarted were lost.
+ */
+const liveStreams = makeKeptStreams<ThreadViewMessage>({ grace: '5 seconds' })
+
+/** A replay reads the recorded stream itself: nothing is kept across a restart the archive never recorded. */
+const readStream = (
+  replay: boolean,
+  key: string,
+  source: Stream.Stream<ThreadViewMessage, never, KernelClient>,
+): Stream.Stream<ThreadViewMessage, never, KernelClient> => (replay ? directStreams.stream(key, source) : liveStreams.stream(key, source))
+
+const watchMessages = (threadId: string, opened: number, replay: boolean) =>
+  readStream(
+    replay,
+    `messages:${threadId}:${opened}`,
+    Stream.unwrap(
+      KernelClient.use(client =>
+        // A live open reads the newest page; a replay asks for exactly what its recording asked for, so an archive
+        // recorded before paging stays replayable byte for byte.
+        Effect.succeed(client.stream(messagesWatch, replay ? { thread: threadId } : { thread: threadId, tail: timelinePage })),
+      ),
+    ).pipe(
+      Stream.map(event => ThreadViewMessage.ReceivedMessages({ event })),
+      Stream.catch(error => Stream.make(ThreadViewMessage.Failed({ message: describeError(error) }))),
+    ),
+  )
+
+const watchAgent = (threadId: string, replay: boolean) =>
+  readStream(
+    replay,
+    `agent:${threadId}`,
+    Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(agentEvents, { threadId })))).pipe(
+      Stream.filter(isAgentProgress),
+      Stream.map(({ event }) => ThreadViewMessage.ReceivedAgentEvent({ event })),
+      Stream.catch(error => Stream.make(ThreadViewMessage.Failed({ message: describeError(error) }))),
+    ),
+  )
+
+// A reopened thread shows the state its latest run ended in; a live turn overwrites it when it starts.
+const readLastRun = (threadId: string): Stream.Stream<ThreadViewMessage, never, KernelClient> =>
+  Stream.fromEffect(
+    KernelClient.use(client => client.invoke(runsList, { threadId, limit: 1 })).pipe(
+      Effect.map(runs => ThreadViewMessage.ReceivedLastRun({ runId: runs[0]?.runId ?? '' })),
+      Effect.catch(failed),
+    ),
+  )
+
+/** `prefix` keeps two panels' keys apart in one shell instance (a key may appear once per instance). */
+const subscriptions = <M>(
+  model: ThreadViewModel,
+  wrap: (message: ThreadViewMessage) => M,
+  prefix = '',
+): ReadonlyArray<Subscription.Subscription<M, KernelClient>> => [
+  ...(model.threadId === ''
+    ? []
+    : [
+        Subscription.make(`${prefix}messages`, [model.threadId, model.opened, model.replay], ([threadId, opened, replay]) =>
+          watchMessages(threadId, opened, replay).pipe(Stream.map(wrap)),
+        ),
+        Subscription.make(`${prefix}agent`, [model.threadId, model.replay], ([threadId, replay]) => watchAgent(threadId, replay).pipe(Stream.map(wrap))),
+        Subscription.make(`${prefix}lastRun`, model.threadId, threadId => readLastRun(threadId).pipe(Stream.map(wrap))),
+      ]),
+  ...(model.busy
+    ? []
+    : [
+        Subscription.make(`${prefix}paste`, model.threadId, threadId =>
+          Attachments.pasted(threadId).pipe(Stream.map(files => wrap(ThreadViewMessage.GotFiles({ files })))),
+        ),
+      ]),
+]
+
+/** One connection stream this view reads, named by the operation whose recorded call opens it. */
+interface RecordedStream {
+  readonly operation: string
+  readonly stream: Stream.Stream<ThreadViewMessage, never, KernelClient>
+}
+
+const emptyModel: ThreadViewModel = {
+  threadId: '',
+  title: '',
+  messages: [],
+  draft: '',
+  starters: [],
+  live: idleStep,
+  toolStatus: {},
+  approvalCallId: '',
+  expanded: [],
+  runId: '',
+  busy: false,
+  error: '',
+  me: '',
+  agent: { id: '', model: '' },
+  defaultAgent: { id: '', model: '' },
+  steers: {},
+  names: {},
+  askedNames: [],
+  pending: [],
+  thumbs: {},
+  recent: [],
+  opened: 0,
+  shown: timelinePage,
+  earlier: null,
+  replay: false,
+}
+
+/** A fresh view, and its open-time read of who this page is and the default agent. */
+const init = (): ThreadViewStep => ({ model: emptyModel, commands: [LoadContext.make()] })
+
+/** The slice the shell writes when the user picks a thread (or starts one: an empty id): a fresh view, same identity. */
+export const openThread = (
+  current: ThreadViewModel,
+  threadId: string,
+  title: string,
+  choice: { readonly id: string; readonly model: string } | undefined,
+): ThreadViewModel => {
+  const recent = remember({ recent: current.recent, left: { threadId: current.threadId, messages: current.messages, thumbs: current.thumbs } })
+  const shown = recent.find(entry => entry.threadId === threadId)
+  return {
+    ...emptyModel,
+    messages: shown?.messages ?? [],
+    thumbs: shown?.thumbs ?? {},
+    recent,
+    opened: current.opened + 1,
+    me: current.me,
+    defaultAgent: current.defaultAgent,
+    agent: choice ?? current.defaultAgent,
+    threadId,
+    title,
+  }
+}
+
+/** The rows one draw computed, and the Model fields they came from. */
+interface RowsMemo {
+  readonly inputs: ReadonlyArray<unknown>
+  readonly items: ReadonlyArray<Item>
+}
+
+/** The rows `itemsOf` drew for the last draw's inputs: a keystroke in the composer redraws the view, not the rows. */
+let lastRows: RowsMemo = { inputs: [], items: [] }
+
+const rowsOf = (model: ThreadViewModel): ReadonlyArray<Item> => {
+  const inputs = [model.messages, model.live, model.toolStatus, model.me, model.agent.id, model.busy, model.steers, model.names]
+  if (inputs.length === lastRows.inputs.length && inputs.every((input, index) => input === lastRows.inputs[index])) return lastRows.items
+  lastRows = { inputs, items: itemsOf(model) }
+  return lastRows.items
+}
+
+/** What the timeline draws for one Model: its rows, windowed. */
+const timelineFactsOf = (model: ThreadViewModel, shareDraft: boolean): TimelineFacts => {
+  const visible = windowItems({ items: rowsOf(model), shown: model.shown })
+  return {
+    scope: scopedId('').replace(/^--/u, ''),
+    threadId: model.threadId,
+    items: visible.items,
+    earlier: visible.earlier > 0 || model.earlier !== null,
+    expanded: model.expanded,
+    thumbs: model.thumbs,
+    shareDraft,
+  }
+}
+
+/**
+ * The thread view as a playback reads it (`replay/player.ts`): the slice a recording opens on, and the streams that
+ * slice subscribes to, built by the same functions the Subscriptions use. The player pulls those streams by hand, so
+ * delivery order is the recording's rather than a fiber scheduler's.
+ */
+export const Recording = {
+  /** The opening slice of a recording: a fresh view, marked so its streams are read directly (`kept-streams.ts`). */
+  open: (current: ThreadViewModel, threadId: string, title: string, choice: { readonly id: string; readonly model: string } | undefined): ThreadViewModel => ({
+    ...openThread(current, threadId, title, choice),
+    replay: true,
+  }),
+  streams: (model: ThreadViewModel): ReadonlyArray<RecordedStream> => [
+    { operation: messagesWatch.id, stream: model.threadId === '' ? Stream.empty : watchMessages(model.threadId, model.opened, model.replay) },
+    { operation: agentEvents.id, stream: model.threadId === '' ? Stream.empty : watchAgent(model.threadId, model.replay) },
+    { operation: runsList.id, stream: model.threadId === '' ? Stream.empty : readLastRun(model.threadId) },
+  ],
+  /** What the timeline draws at one waypoint: the replay page shows one per recorded input. */
+  timeline: (model: ThreadViewModel): TimelineFacts => timelineFactsOf(model, false),
+}
+
+/** The call the run waits on, for the approval card: its tool and a one-line summary of its arguments. */
+export const pendingCall = (model: ThreadViewModel): { readonly tool: string; readonly summary: string } | null => {
+  if (model.approvalCallId === '') return null
+  const row = itemsOf(model).find((item): item is ToolRow & { readonly key: string } => item._tag === 'Tool' && item.callId === model.approvalCallId)
+  return row === undefined ? null : { tool: Format.toolLabel(row.tool), summary: Format.summarizeInput(row.input) }
+}
+
+const fromTimeline = (event: typeof TimelineEvents.Type): ThreadViewMessage => {
+  switch (event._tag) {
+    case 'ToggledTool':
+      return ThreadViewMessage.ToggledTool({ callId: event.callId })
+    case 'ShowedEarlier':
+      return ThreadViewMessage.ShowedEarlier()
+    case 'SharedAsDraft':
+      return ThreadViewMessage.SharedAsDraft({ messageId: event.messageId, text: event.text })
+  }
+}
+
+const fromComposer = (event: typeof ComposerEvents.Type): ThreadViewMessage => {
+  switch (event._tag) {
+    case 'Typed':
+      return ThreadViewMessage.UpdatedDraft({ value: event.value })
+    case 'SlashAsked':
+      return ThreadViewMessage.SlashAsked()
+    case 'Submitted':
+      return ThreadViewMessage.Submitted({})
+    case 'SubmittedNow':
+      return ThreadViewMessage.SubmittedNow()
+    case 'PickFiles':
+      return ThreadViewMessage.PickFiles()
+    case 'GotFiles':
+      return ThreadViewMessage.GotFiles({ files: event.files })
+    case 'RemovedFile':
+      return ThreadViewMessage.RemovedFile({ index: event.index })
+    case 'Interrupt':
+      return ThreadViewMessage.Interrupt()
+    case 'ReceivedStarters':
+      return ThreadViewMessage.ReceivedStarters({ tasks: event.tasks })
+    case 'SelectedStarter':
+      return ThreadViewMessage.SelectedStarter({ id: event.id })
+  }
+}
+
+const composerHost = css.class({ display: 'flex', alignItems: 'flex-end', gap: 1, minWidth: 0, '& > [data-composer-island]': { flex: 1, minWidth: 0 } })
+
+interface ThreadViewInputs<M, RS = never> {
+  /** The shell draws the timeline in its scroll column and the composer under it, from one Model. */
+  readonly part: 'timeline' | 'composer'
+  /** Plugin controls beside the composer (`thread.composer.accessories`). */
+  readonly accessories?: () => View.Content<M, RS> | null
+  /** The layout's panel id: the composer's and the timeline's facts channels (`composer-facts.ts`, `timeline-facts.ts`). */
+  readonly panel: string
+  /** The drafts plugin is on: each posted message offers "Share as draft". */
+  readonly shareDraft?: boolean
+  /** The shell drew no first-run card: an empty thread may offer its starter tasks (one prompt at a time). */
+  readonly showStarters?: boolean
+  readonly wrap: (message: ThreadViewMessage) => M
+}
+
+/** The timeline: this draw's rows, windowed, published on the tab's channel the component reads. */
+const timelineView = <M, RS>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadViewInputs<M, RS>) => {
+  timelineChannels.of(inputs.panel).publish(timelineFactsOf(model, inputs.shareDraft === true))
+  return h.div
+    .key(`timeline:${inputs.panel}`)
+    .attr('data-timeline-island', '')
+    .children(Timeline(h, { key: `timeline:${inputs.panel}`, props: { panel: inputs.panel }, onEmit: event => inputs.wrap(fromTimeline(event)) }))
+}
+
+/**
+ * The composer. The thread view's facts are published here, where this draw knows them; plugin accessories
+ * (`thread.composer.accessories`) sit beside the composer rather than inside its form.
+ */
+const composerView = <M, RS>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadViewInputs<M, RS>) => {
+  composerChannels.of(inputs.panel).publish({
+    scope: scopedId('').replace(/^--/u, ''),
+    threadId: model.threadId,
+    draft: model.draft,
+    busy: model.busy,
+    runId: model.runId,
+    pending: model.pending,
+    error: model.error,
+    starters: inputs.showStarters === true && model.threadId === '' && model.messages.length === 0,
+  })
+  return h.div.class(composerHost).children(
+    inputs.accessories?.() ?? null,
+    h.div
+      .key(`composer:${inputs.panel}`)
+      .attr('data-composer-island', '')
+      .children(Composer(h, { key: `composer:${inputs.panel}`, props: { panel: inputs.panel }, onEmit: event => inputs.wrap(fromComposer(event)) })),
+  )
+}
+
+const view = <M, RS = never>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadViewInputs<M, RS>) =>
+  inputs.part === 'timeline' ? timelineView(h, model, inputs) : composerView(h, model, inputs)
+
+/** The thread view part: what the thread panel part calls for its thread. */
+export class ThreadViewPart {
+  static readonly layer = layer
+  static readonly init = init
+  static readonly update = update
+  static readonly subscriptions = subscriptions
+  static readonly view = view
+}
