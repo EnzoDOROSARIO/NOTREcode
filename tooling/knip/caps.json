@@ -33,6 +33,7 @@
   "plugins/acp exports": 1,
   "plugins/agent-loop dependencies": 2,
   "plugins/agent-loop exports": 51,
+  "plugins/agent-browser exports": 2,
   "plugins/agent-loop types": 10,
   "plugins/agent-plan exports": 2,
   "plugins/agent-presets exports": 4,

@@ -89,7 +89,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 15. ✓ Per-turn checkpoints: rewind the conversation and the files together.
 16. ✓ Hand a thread to a fresh context or another runtime with a brief, and its user guide explains how.
 17. ○ Best-of-N: several attempts run in parallel workspaces, then are compared and merged.
-18. ○ Agents check UI work in a real browser shown next to the thread, alongside the dev servers the thread started.
+18. ○ Agents check UI work in a worker-local, isolated browser shown next to the thread, alongside the dev servers the thread started. missing: switchable browser plugin, lifecycle and approval proof, secure worker access, and live panel.
 19. ◐ An opt-in advisor consults a configured second model on a bounded thread excerpt through `advisor.ask`. missing: automatic difficult-step routing and approval risk review.
 20. ✓ Search every agent session on the machine (Claude Code, Codex, opencode, pi) together with maocode threads.
 21. ✓ Goals stop on their own when rounds make no progress, and continue only with a stated reason.

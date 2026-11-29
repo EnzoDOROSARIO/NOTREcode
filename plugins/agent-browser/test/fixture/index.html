@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Browser fixture</title>
+  </head>
+  <body>
+    <h1>Browser fixture</h1>
+    <button
+      id="greet"
+      onclick="
+        document.getElementById('result').textContent = 'Hello, Ada'
+        console.log('greeted')
+      "
+    >
+      Say hello
+    </button>
+    <input id="name" aria-label="Name" />
+    <p id="result" role="status">nothing yet</p>
+  </body>
+</html>

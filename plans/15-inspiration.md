@@ -165,6 +165,15 @@ Paseo's product doc says it best: "Every addition also has a lasting cost … th
 | TW4 | Workflow questions take described choices, a required reason and links, record who answered, and a pending question can be withdrawn without cancelling its run (7be3a767c, 3b5033a28, 2026-11-24).                              | `ADOPT` | `questions.ask` exists but is tied to a tool call; attach an answered question to the run/approval record it came from (reviews already keep decisions), and allow withdrawal.                                  |
 | TW5 | The whole feature is a Labs flag, off by default; runs are kept while it is off and continue when it is turned back on; saving a workflow file validates it and keeps the last working version on failure.                       | `ADOPT` | Confirms our built-in gating (`enabledByDefault: false`) and make-before-break reload; add the “runs continue when re-enabled” invariant to the workflows plan.                                                 |
 
+### Worker browser adapter — G2
+
+| Source                                                                       | Verdict    | Reason and proof                                                                                |
+| ---------------------------------------------------------------------------- | ---------- | ----------------------------------------------------------------------------------------------- |
+| [Playwright MCP](https://github.com/microsoft/playwright-mcp)                | `ADAPT`    | Use Playwright behind a worker-local process seam, not MCP code; real sidecar proof is pending. |
+| [Chrome DevTools MCP](https://github.com/ChromeDevTools/chrome-devtools-mcp) | `DEFERRED` | Switchable adapter candidate; no comparative measurements yet.                                  |
+| [agent-browser](https://github.com/vercel-labs/agent-browser)                | `DEFERRED` | Compact refs are useful; compare process and token costs before choosing a second adapter.      |
+| [OpenCode Browse](https://github.com/anomalyco/browse)                       | `ADAPT`    | Ref and handoff ideas only; its signed-in profile and relay are not the isolated default.       |
+
 ### OpenCode — V2, a built-in browser and machines
 
 | #   | Idea                                                                                                                                                                                                                       | Tag      | Why                                                                                                                                                                                                                         |
