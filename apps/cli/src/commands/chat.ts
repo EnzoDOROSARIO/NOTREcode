@@ -59,28 +59,27 @@ const followTurn = (options: ChatOptions, calls: ReplCalls) =>
         'invalid_value',
       )
     const threadId = (yield* calls.invoke(threadsGet, { thread: options.thread })).id
-    const active = yield* calls.invoke(runsList, {
-      kind: 'agent.turn',
-      threadId,
-      states: ['queued', 'running', 'waitingApproval', 'waiting', 'paused'],
-      limit: 1,
-    })
-    const running = active[0]
+    // The newest turn on the thread, whatever state it is in. Asking only for the running ones is a race this command
+    // cannot win: a turn that finishes between that check and the subscription loses nothing now, because the attach
+    // ends on the run's durable journal, which still holds the terminal state it reached.
+    const [running] = yield* calls.invoke(runsList, { kind: 'agent.turn', threadId, limit: 1 })
     if (running === undefined)
       return yield* cliErrors.failure(
-        `no turn is running on thread ${threadId}`,
+        `no turn has started on thread ${threadId}`,
         `Start one with \`mao chat ${threadId} "<text>"\`, or list what it did with \`mao runs list --thread ${threadId}\`.`,
         'not_found',
       )
     yield* out.status(`following turn ${running.runId} (${running.state}) from cursor ${options.after ?? 'now'}`)
     const transcript = turns.transcript()
-    const cursor = yield* turns.attach({
+    const attached = yield* turns.attach({
       kernel: calls,
+      runId: running.runId,
       threadId,
       after: options.after,
       emit: turnRender.textRenderer(transcript.push),
     })
-    yield* out.status(`turn ${running.runId} is no longer streaming; resume with --after ${cursor ?? options.after ?? 0}`)
+    yield* out.status(`turn ${running.runId} ended: ${attached.state}${attached.reason === null ? '' : ` — ${attached.reason}`}`)
+    yield* out.status(`resume with --after ${attached.cursor ?? options.after ?? 0}`)
   })
 
 const chatTurn = (options: ChatOptions, calls: ReplCalls, project: string, threadProject: string | undefined) =>

@@ -15,6 +15,9 @@ import { scratch } from './harness.ts'
  *
  * The turn blocks in a tool reading a FIFO, so it keeps running for exactly as long as the test says. Writing the FIFO
  * releases it: no sleep, no poll, and the follower's first line is its own proof that the subscription exists.
+ *
+ * The second test is the same feature with the race on the other side: the turn ended before the follower existed, so an
+ * attach that only waits for live events would wait forever.
  */
 
 const main = new URL('../src/main.ts', import.meta.url)
@@ -26,6 +29,50 @@ const linesUntil = (lines: Queue.Queue<string>, needle: string) =>
     // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- stdout arrives one line at a time
     while (seen.length === 0 || !(seen.at(-1) ?? '').includes(needle)) seen.push(yield* Queue.take(lines))
     return seen
+  })
+
+/** A `mao` command on the scratch home, and a client on the server it serves: the recipe every test here starts with. */
+const liveHome = (options: {
+  readonly spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
+  readonly entry: string
+  readonly env: Record<string, string>
+}) =>
+  Effect.gen(function* () {
+    const mao = (args: ReadonlyArray<string>) =>
+      options.spawner.spawn(ChildProcess.make(process.execPath, [options.entry, ...args], { env: options.env, extendEnv: true, killSignal: 'SIGKILL' }))
+    const serve = yield* mao(['serve', '--port', '0'])
+    const wsUrl = yield* Deferred.make<string>()
+    yield* Effect.forkScoped(
+      serve.stdout.pipe(
+        Stream.decodeText,
+        Stream.splitLines,
+        Stream.runForEach(line => (line.startsWith('ws://') ? Deferred.succeed(wsUrl, line) : Effect.void)),
+      ),
+    )
+    const client = yield* connect(yield* Deferred.await(wsUrl), { token: 'me-token' }).pipe(Effect.provide(NodeSocket.layerWebSocketConstructor))
+    return { mao, client }
+  })
+
+/** The one server token these tests use (the secret is never written to disk: `MAOCODE_SECRET_ME` holds it). */
+const serverConfig = (dirs: { readonly home: string }, fs: FileSystem.FileSystem, path: Path.Path) =>
+  fs.writeFileString(
+    path.join(dirs.home, 'config.json'),
+    JSON.stringify({
+      server: { tokens: [{ token: 'secret:ME', participant: { id: 'me', kind: 'human' } }], expose: ['@default', '@ui', 'agent.run'] },
+    }),
+  )
+
+const stdoutLines = (child: ChildProcessSpawner.ChildProcessHandle) =>
+  Effect.gen(function* () {
+    const lines = yield* Queue.unbounded<string>()
+    yield* Effect.forkScoped(
+      child.stdout.pipe(
+        Stream.decodeText,
+        Stream.splitLines,
+        Stream.runForEach(line => Queue.offer(lines, line)),
+      ),
+    )
+    return lines
   })
 
 describe('attaching to a turn another process is driving', () => {
@@ -47,38 +94,12 @@ describe('attaching to a turn another process is driving', () => {
           script,
           JSON.stringify([{ text: ['before the gate '], toolCalls: [{ name: 'fs_read', params: { path: 'gate' } }] }, { text: ['after the gate'] }]),
         )
-        yield* fs.writeFileString(
-          path.join(dirs.home, 'config.json'),
-          JSON.stringify({
-            server: { tokens: [{ token: 'secret:ME', participant: { id: 'me', kind: 'human' } }], expose: ['@default', '@ui', 'agent.run'] },
-          }),
-        )
-        const env = { MAOCODE_HOME: dirs.home, MAOCODE_PROJECT: dirs.project, MAOCODE_SECRET_ME: 'me-token', MAOCODE_SCRIPTED_MODEL: script }
-        const mao = (args: ReadonlyArray<string>) =>
-          spawner.spawn(ChildProcess.make(process.execPath, [entry, ...args], { env, extendEnv: true, killSignal: 'SIGKILL' }))
-        const stdoutLines = (child: ChildProcessSpawner.ChildProcessHandle) =>
-          Effect.gen(function* () {
-            const lines = yield* Queue.unbounded<string>()
-            yield* Effect.forkScoped(
-              child.stdout.pipe(
-                Stream.decodeText,
-                Stream.splitLines,
-                Stream.runForEach(line => Queue.offer(lines, line)),
-              ),
-            )
-            return lines
-          })
-
-        const serve = yield* mao(['serve', '--port', '0'])
-        const wsUrl = yield* Deferred.make<string>()
-        yield* Effect.forkScoped(
-          serve.stdout.pipe(
-            Stream.decodeText,
-            Stream.splitLines,
-            Stream.runForEach(line => (line.startsWith('ws://') ? Deferred.succeed(wsUrl, line) : Effect.void)),
-          ),
-        )
-        const client = yield* connect(yield* Deferred.await(wsUrl), { token: 'me-token' }).pipe(Effect.provide(NodeSocket.layerWebSocketConstructor))
+        yield* serverConfig(dirs, fs, path)
+        const { mao, client } = yield* liveHome({
+          spawner,
+          entry,
+          env: { MAOCODE_HOME: dirs.home, MAOCODE_PROJECT: dirs.project, MAOCODE_SECRET_ME: 'me-token', MAOCODE_SCRIPTED_MODEL: script },
+        })
         const thread = yield* client.invoke(threadsCreate, { title: 'attach' })
         yield* client.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Read the gate' }] })
         yield* client.invoke(agentRun, { threadId: thread.id, wait: false })
@@ -104,6 +125,40 @@ describe('attaching to a turn another process is driving', () => {
         assert.isTrue(Number(cursor) > 0, 'and that cursor is a real bus offset, not the one it started from')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Three `mao` processes from source on one SQLite home (~1 s each to boot), plus a turn.
+    60_000,
+  )
+
+  it.live(
+    '`mao chat --follow` ends with the terminal state of a turn that finished before it subscribed',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+        const entry = yield* path.fromFileUrl(main)
+        const script = path.join(dirs.project, 'turns.json')
+        yield* fs.writeFileString(script, JSON.stringify([{ text: ['finished before anyone watched'] }]))
+        yield* serverConfig(dirs, fs, path)
+        const { mao, client } = yield* liveHome({
+          spawner,
+          entry,
+          env: { MAOCODE_HOME: dirs.home, MAOCODE_PROJECT: dirs.project, MAOCODE_SECRET_ME: 'me-token', MAOCODE_SCRIPTED_MODEL: script },
+        })
+        const thread = yield* client.invoke(threadsCreate, { title: 'finished' })
+        yield* client.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Answer once' }] })
+        // `wait: true` returns once the run rests, so the turn is over before any follower exists: exactly what a turn
+        // that finishes between the follower's `runs.list` and its subscription leaves behind. A follower that only
+        // waited for live events would wait forever; the journal it reads is durable, and its end is there already.
+        const ran = yield* client.invoke(agentRun, { threadId: thread.id, wait: true })
+        assert.strictEqual(ran.state, 'completed')
+
+        const follower = yield* mao(['chat', thread.id, '--follow', '--after', '0'])
+        assert.strictEqual(Number(yield* follower.exitCode), 0, 'the follower ends with the finished turn, not on a timeout')
+        const stderr = yield* Stream.mkString(Stream.decodeText(follower.stderr))
+        assert.include(stderr, `turn ${ran.runId} ended: completed`, `it names the state the turn reached: ${stderr}`)
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Two `mao` processes from source on one SQLite home, plus a turn.
     60_000,
   )
 })

@@ -346,29 +346,62 @@ const sequencedEmitter = <R>(handle: (emitted: Emitted, seq: number) => Effect.E
  * saw. `after` is the durable bus offset a delivery carried, so a client that reconnects gets what it missed once and
  * then the turn live, from any process on the home (`plans/work/turns-survive-cli.md`). Watching is read-only: the
  * driver that holds the run's lease keeps it, and this client's exit cancels nothing.
+ *
+ * The run's journal is what ends the follow, not the event stream: the journal keeps its past, so a turn that finished
+ * between the caller's `runs.list` and this subscription still reports the terminal state it reached instead of waiting
+ * for events that will never arrive again, and a turn an external runtime drove — which publishes no `agent.events` at
+ * all — ends the same way.
  */
 const attachTurn = <R>(options: {
   readonly kernel: ReplCalls
   readonly threadId: string
+  /** The turn's run: its journal reaching a terminal state is the follow's end. */
+  readonly runId: string
   readonly after: number | undefined
   readonly emit: (emitted: Emitted) => Effect.Effect<void, never, R>
 }) =>
   Effect.gen(function* () {
     const cursor = yield* Ref.make<number | undefined>(options.after)
-    yield* options.kernel
+    const flushed = yield* Deferred.make<void>()
+    const events = yield* options.kernel
       .stream(agentEvents, options.after === undefined ? { threadId: options.threadId } : { threadId: options.threadId, after: options.after })
       .pipe(
         Stream.filter(isAgentProgress),
-        Stream.takeUntil(delivery => delivery.event._tag === 'TurnFinished'),
         Stream.runForEach(delivery =>
           Effect.gen(function* () {
             yield* Ref.set(cursor, delivery.cursor)
             const mapped = fromAgentEvent(delivery.event)
-            if (mapped !== undefined) yield* options.emit({ runId: delivery.event.runId, event: mapped })
+            if (mapped === undefined) return
+            yield* options.emit({ runId: delivery.event.runId, event: mapped })
+            if (mapped.type === 'turn_finish') yield* Deferred.succeed(flushed, undefined)
           }),
         ),
+        Effect.catchCause(() => Effect.void),
+        Effect.forkChild({ startImmediately: true }),
       )
-    return yield* Ref.get(cursor)
+    const ended = yield* options.kernel.stream(runsWatch, { runId: options.runId }).pipe(
+      Stream.filter(entry => entry.event._tag === 'Lifecycle' && terminalStates.includes(entry.event.state)),
+      Stream.runHead,
+      Effect.map(head =>
+        Option.flatMap(head, entry =>
+          entry.event._tag === 'Lifecycle' ? Option.some({ state: entry.event.state, reason: entry.event.reason }) : Option.none(),
+        ),
+      ),
+    )
+    // The loop publishes `TurnFinished` before its run settles, so waiting for that delivery (bounded) flushes the deltas
+    // the journal's terminal state overtook. An external runtime publishes none: the bound is the whole wait.
+    yield* Deferred.await(flushed).pipe(Effect.timeoutOption('5 seconds'))
+    yield* Fiber.interrupt(events)
+    const lastSeen = yield* Ref.get(cursor)
+    return yield* Option.match(ended, {
+      onNone: () =>
+        cliErrors.failure(
+          `the journal of run ${options.runId} ended without a terminal state`,
+          `Inspect it with \`mao runs show ${options.runId}\`, and continue it with \`mao runs resume ${options.runId}\` once the cause is fixed.`,
+          'not_found',
+        ),
+      onSome: ending => Effect.succeed({ cursor: lastSeen, state: ending.state, reason: ending.reason }),
+    })
   })
 
 /** One agent turn as the CLI drives it: run it, follow one it did not start, build its stdout transcript, number its events. */
