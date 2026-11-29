@@ -17,7 +17,9 @@ import { makeFrames, makeRawDriver, makeTestTerminal, scratchHome } from './harn
 /**
  * Pausing and resuming the open thread's goal from the terminal: `/goal pause` and `/goal resume` (and the palette rows
  * `goal.pause` / `goal.resume`) are typed commands that call `goals.pause` / `goals.resume` for the open thread, and the
- * status line's goal chip draws the phase the operation answered with.
+ * status line's goal chip draws the phase the operation answered with. Completing it is a person's word, not the
+ * terminal's: `/goal complete <evidence>` (and the `goal.complete` row) calls `goals.complete` with the evidence that
+ * person typed, and never fills it in.
  */
 
 const human = { id: 'local', kind: 'human' as const, installation: null }
@@ -77,6 +79,9 @@ const base = (change: Partial<Model> = {}): Model => ({
   goal: goal('active'),
   ...change,
 })
+
+/** The words a person types to prove a goal done; `goals.complete` wants 12 characters at least. */
+const evidence = 'the watcher test passed 20 runs in a row'
 
 const statusLine = (model: Model): string => Canvas.toPlainText(view(model, darkTheme).screen).split('\n').at(-1) ?? ''
 
@@ -188,6 +193,97 @@ describe('goal pause and resume', () => {
           assert.include(
             reopened.events.map(event => event.kind),
             'resumed',
+          )
+        }).pipe(Effect.scoped),
+      // Boots a local runtime with SQLite and the goals plugin: ~1.5 s here, more on a loaded worker.
+      20_000,
+    )
+  })
+})
+
+describe('goal complete', () => {
+  it('`/goal complete <evidence>` runs goals.complete for the open thread with the evidence the person typed', () => {
+    const active = makeRawDriver(base())
+    active.bytes(`/goal complete ${evidence}\r`)
+    assert.deepStrictEqual(active.commands, [{ _tag: 'CompleteGoal', thread: 't1', evidence }])
+    assert.strictEqual(active.model.composer.text, '', 'the typed command leaves the composer empty')
+  })
+
+  it('a completion with no evidence calls nothing and asks for the words that prove it', () => {
+    const bare = makeRawDriver(base())
+    bare.bytes('/goal complete\r')
+    assert.deepStrictEqual(bare.commands, [], 'the terminal never completes a goal on its own word')
+    assert.include(bare.model.notice, '/goal complete <evidence>', 'the notice names the command and its argument')
+    assert.strictEqual(bare.model.composer.text, '')
+
+    const terse = makeRawDriver(base())
+    terse.bytes('/goal complete ok\r')
+    assert.deepStrictEqual(terse.commands, [], 'a word that proves nothing is not evidence')
+    assert.include(terse.model.notice, '/goal complete <evidence>')
+  })
+
+  it('a complete goal takes no second completion, and a thread with no goal names how to make one', () => {
+    const done = makeRawDriver(base({ goal: goal('complete', { evidence }) }))
+    done.bytes(`/goal complete ${evidence}\r`)
+    assert.deepStrictEqual(done.commands, [])
+    assert.include(done.model.notice, 'already complete')
+
+    const none = makeRawDriver(base({ goal: null }))
+    none.bytes(`/goal complete ${evidence}\r`)
+    assert.deepStrictEqual(none.commands, [])
+    assert.include(none.model.notice, 'no goal')
+    assert.include(none.model.notice, 'mao goals create', 'the notice names the command that creates one')
+  })
+
+  it('the palette offers goal.complete while work is left, and takes the evidence the person types', () => {
+    for (const phase of ['active', 'paused', 'blocked'] as const) assert.include(keys(base({ goal: goal(phase) })), 'goal.complete')
+    assert.notInclude(keys(base({ goal: goal('complete') })), 'goal.complete', 'a complete goal has nothing left to complete')
+    assert.notInclude(keys(base({ goal: null })), 'goal.complete')
+
+    const tui = makeRawDriver(base())
+    tui.bytes('\u0010')
+    tui.bytes('complete the goal')
+    tui.bytes('\r')
+    assert.deepStrictEqual(tui.commands, [], 'the row never completes with an evidence it invented')
+    assert.strictEqual(tui.model.composer.text, '/goal complete ', 'the row leaves the words to the person')
+    assert.include(tui.model.notice, 'evidence')
+
+    tui.bytes(`${evidence}\r`)
+    assert.deepStrictEqual(tui.commands, [{ _tag: 'CompleteGoal', thread: 't1', evidence }])
+  })
+
+  it.layer(NodeServices.layer)(it => {
+    it.effect(
+      'against a real kernel, `/goal complete <evidence>` completes the open thread’s goal with the words typed and the chip follows',
+      () =>
+        Effect.gen(function* () {
+          const home = yield* scratchHome({})
+          const connection = localConnection({ home, project: null, capabilities: ['models', 'agent-loop'] })
+          yield* Effect.addFinalizer(() => connection.close)
+          const opened = yield* connection.invoke(threadsCreate, { title: 'Fix the flaky watcher test' })
+          // `start: false`: the goal exists and stays active, with no round running while the person completes it here.
+          yield* connection.invoke(goalsCreate, { threadId: opened.id, objective: 'Make the watcher test deterministic', start: false })
+
+          // Wide enough that the status line keeps the goal chip beside the notice that answers the command.
+          const term = yield* makeTestTerminal({ columns: 140, rows: 30 })
+          const frames = yield* makeFrames
+          yield* runTui({ connection, color: '256', onFrame: frames.onFrame }).pipe(Effect.provideService(Terminal.Terminal, term.terminal), Effect.forkScoped)
+          yield* frames.until(seen => seen.model.connection === 'ready' && seen.text.includes('Fix the flaky watcher'))
+          yield* term.press('shift+tab', 'shift+tab', 'return')
+          yield* frames.until(seen => seen.model.selected === opened.id && seen.model.goal !== null)
+
+          yield* term.type(`/goal complete ${evidence}`)
+          yield* term.press('return')
+          const completed = yield* frames.until(seen => seen.model.goal?.phase === 'complete')
+          // The default goal is 20 rounds (`goals.defaultMaxRounds`), and it has run none of them yet.
+          assert.include(completed.text, ' goal 0/20 complete ')
+          assert.strictEqual(completed.model.notice, 'goal complete')
+          const stored = yield* connection.invoke(goalsGet, { threadId: opened.id })
+          assert.strictEqual(stored.goal?.phase, 'complete', 'the kernel holds the completion the typed command asked for')
+          assert.strictEqual(stored.goal?.evidence, evidence, 'the evidence is the person’s words, not the terminal’s')
+          assert.include(
+            stored.events.map(event => event.kind),
+            'completed',
           )
         }).pipe(Effect.scoped),
       // Boots a local runtime with SQLite and the goals plugin: ~1.5 s here, more on a loaded worker.

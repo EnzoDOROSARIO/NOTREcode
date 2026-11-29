@@ -18,6 +18,7 @@ export type PaletteAction =
   | { readonly _tag: 'SteerNow' }
   | { readonly _tag: 'PauseGoal' }
   | { readonly _tag: 'ResumeGoal' }
+  | { readonly _tag: 'CompleteGoal' }
   | { readonly _tag: 'Branches'; readonly tool: ToolDescriptor; readonly thread: string }
   | { readonly _tag: 'Pairing' }
   | { readonly _tag: 'Help' }
@@ -56,14 +57,23 @@ const paletteRows = (model: Model, query: string): ReadonlyArray<Row<PaletteActi
     actions.push({ key: 'interrupt', label: 'Interrupt run', detail: 'ctrl+c', action: { _tag: 'Interrupt' } })
     if (model.composer.text.trim() !== '') actions.push({ key: 'steer-now', label: 'Steer now', detail: 'meta+enter', action: { _tag: 'SteerNow' } })
   }
-  // The open thread's goal takes one action at a time: pause while it is active, resume once it is paused.
-  const goal = model.unavailable.includes('goals') || model.selected === null ? null : GoalActions.of(model.goal)
+  // The open thread's goal takes one phase action at a time: pause while it is active, resume once it is paused. Any
+  // goal with work left can also be completed, and that row asks for the evidence rather than inventing one.
+  const goals = model.unavailable.includes('goals') || model.selected === null ? null : model.goal
+  const goal = GoalActions.of(goals)
   if (goal !== null)
     actions.push({
       key: `goal.${goal}`,
       label: goal === 'pause' ? 'Pause the goal' : 'Resume the goal',
       detail: `goals.${goal} · /goal ${goal}`,
       action: goal === 'pause' ? { _tag: 'PauseGoal' } : { _tag: 'ResumeGoal' },
+    })
+  if (GoalActions.canComplete(goals))
+    actions.push({
+      key: 'goal.complete',
+      label: 'Complete the goal with evidence',
+      detail: 'goals.complete · /goal complete',
+      action: { _tag: 'CompleteGoal' },
     })
   const tree = model.tools?.find(tool => tool.operation === 'threads.tree')
   if (tree !== undefined && model.selected !== null)

@@ -129,6 +129,10 @@ describe('the terminal action registry', () => {
     const refused = call('tui.palette.run', { action: 'approve' }, pending)
     assert.include(String(refused), 'approve decides')
     assert.include(String(refused), 'presses it')
+    // Completing a goal is a person's word with their own evidence, so a paired agent never runs that row either.
+    const completing = call('tui.palette.run', { action: 'goal.complete' })
+    assert.include(String(completing), 'goal.complete decides')
+    assert.include(String(completing), 'presses it')
     assert.include(String(call('tui.palette.run', { action: 'nope' })), 'unknown palette row nope')
   })
 

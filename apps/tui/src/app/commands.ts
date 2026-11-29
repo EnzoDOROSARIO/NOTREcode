@@ -1,7 +1,7 @@
 import { agentEvents, agentInterrupt, agentRun, agentsList, agentSteer, isAgentProgress } from '@maocode/agent-loop/contracts'
 import { agentContext } from '@maocode/agent-loop/context'
 import { budgetsStatus } from '@maocode/budgets/contracts'
-import { goalsGet, goalsPause, goalsResume } from '@maocode/goals/contracts'
+import { goalsComplete, goalsGet, goalsPause, goalsResume } from '@maocode/goals/contracts'
 import { inboxAct, inboxCounts, inboxList, inboxMarkRead, inboxWatch } from '@maocode/inbox/contracts'
 import { toolsList } from '@maocode/mcp/contracts'
 import { RenderFormatterOutput, renderedFromFormatter, renderOutput } from '@maocode/mcp/render'
@@ -79,6 +79,7 @@ const featureOf = (command: Command): Feature | undefined => {
     case 'LoadGoal':
     case 'PauseGoal':
     case 'ResumeGoal':
+    case 'CompleteGoal':
       return 'goals'
     case 'LoadReview':
     case 'DecideReview':
@@ -208,6 +209,11 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
       return Effect.flatMap(connection.invoke(goalsPause, { threadId: command.thread }), goal => emit({ _tag: 'GoalSet', thread: command.thread, goal }))
     case 'ResumeGoal':
       return Effect.flatMap(connection.invoke(goalsResume, { threadId: command.thread }), goal => emit({ _tag: 'GoalSet', thread: command.thread, goal }))
+    // The evidence is the person's own words, typed into the slash command; nothing here writes them for them.
+    case 'CompleteGoal':
+      return Effect.flatMap(connection.invoke(goalsComplete, { threadId: command.thread, evidence: command.evidence }), goal =>
+        emit({ _tag: 'GoalSet', thread: command.thread, goal }),
+      )
     case 'LoadContext':
       return Effect.flatMap(connection.invoke(agentContext, { threadId: command.thread }), context =>
         emit({

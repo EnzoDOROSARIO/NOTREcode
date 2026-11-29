@@ -54,8 +54,11 @@ interface TuiReadAction extends TuiActionFields {
 
 export type TuiAction = TuiDispatchAction | TuiReadAction
 
-/** The palette rows a person answers with: deciding a parked call, or ending the session. */
-const humanOnly: ReadonlySet<string> = new Set(['approve', 'reject', 'steer-now', 'interrupt', 'quit', 'pairing'])
+/**
+ * The palette rows a person answers with: deciding a parked call, ending the session, or saying with their own evidence
+ * that a goal is done.
+ */
+const humanOnly: ReadonlySet<string> = new Set(['approve', 'reject', 'steer-now', 'interrupt', 'quit', 'pairing', 'goal.complete'])
 
 const asJson = Schema.decodeUnknownOption(Schema.Json)
 
@@ -222,7 +225,7 @@ const runPaletteRow = dispatchAction({
   name: 'tui.palette.run',
   title: 'Run a palette action',
   description:
-    'Runs one command-palette row by its key, exactly as choosing it would — new thread, the inbox, search, a screen (`screen:<id>`), a plugin’s command. The rows that decide or end something (approve, reject, steer now, interrupt, quit) are refused: a person answers those.',
+    'Runs one command-palette row by its key, exactly as choosing it would — new thread, the inbox, search, a screen (`screen:<id>`), a plugin’s command. The rows that decide or end something (approve, reject, steer now, interrupt, quit, completing a goal) are refused: a person answers those.',
   input: Schema.Struct({ action: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(64)) }),
   messages: (input, model) => {
     if (humanOnly.has(input.action)) return `${input.action} decides what happens in this terminal: the person presses it, not a channel.`

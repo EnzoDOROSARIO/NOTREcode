@@ -63,8 +63,8 @@ const commands: ReadonlyArray<Entry> = [
   {
     name: 'goal',
     argument: 'required',
-    usage: ' pause|resume',
-    summary: 'Pause or resume the goal of the open thread',
+    usage: ' pause|resume|complete',
+    summary: 'Pause, resume or complete the goal of the open thread',
     when: model => model.selected !== null && !model.unavailable.includes('goals'),
   },
   { name: 'inbox', argument: 'none', summary: 'What needs you', when: model => !model.unavailable.includes('inbox') },

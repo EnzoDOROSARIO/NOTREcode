@@ -393,6 +393,8 @@ export type Command =
   /** `goals.pause` / `goals.resume` for the open thread (`/goal pause`, `/goal resume`); the chip redraws from its answer. */
   | { readonly _tag: 'PauseGoal'; readonly thread: string }
   | { readonly _tag: 'ResumeGoal'; readonly thread: string }
+  /** `goals.complete` for the open thread with the evidence the person typed (`/goal complete <evidence>`). */
+  | { readonly _tag: 'CompleteGoal'; readonly thread: string; readonly evidence: string }
   | { readonly _tag: 'LoadReview'; readonly thread: string }
   | { readonly _tag: 'DecideReview'; readonly reviewId: string; readonly decision: 'accept' | 'changes' | 'reject' }
   | { readonly _tag: 'LoadQuestions'; readonly thread: string; readonly attempts: number }

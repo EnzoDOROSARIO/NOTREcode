@@ -6,7 +6,7 @@ import type { Message, Thread, ThreadsEvent } from '@maocode/threads/contracts'
 import type { Schema } from 'effect'
 import type { InputEvent, KeyPress } from '../input/keys.ts'
 import { editField, insert } from './field.ts'
-import { type GoalAction, GoalActions } from './goals.ts'
+import { type GoalAction, GoalActions, minEvidenceLength } from './goals.ts'
 import { type HelpPage, KeyHelp } from './key-help.ts'
 import { Layout } from './layout.ts'
 import { Lists, type PaletteAction, type PickerAction } from './lists.ts'
@@ -239,6 +239,25 @@ const setGoal = (model: Model, action: GoalAction): Next => {
   )
 }
 
+/**
+ * `/goal complete <evidence>` and the `goal.complete` row: the person says what proved the goal done, and the operation
+ * takes their words. Nothing here fills the evidence in, and a phase with nothing left to complete answers with why.
+ */
+const completeGoal = (model: Model, evidence: string): Next => {
+  if (model.selected === null) return stay({ ...model, notice: 'open a thread first: /goal acts on its goal' })
+  if (model.goal === null) return stay({ ...model, notice: 'this thread has no goal: create one with `mao goals create --objective "…"`' })
+  if (!GoalActions.canComplete(model.goal))
+    return stay({ ...model, notice: 'the goal is already complete: create a new one with `mao goals create --objective "…"`' })
+  if (evidence.length < minEvidenceLength) return stay({ ...model, notice: 'say what proved the goal complete, in a sentence: /goal complete <evidence>' })
+  return run({ ...model, notice: 'completing the goal' }, { _tag: 'CompleteGoal', thread: model.selected, evidence })
+}
+
+/** The palette's row for the verb that takes an argument: the command and the caret, so the person writes the evidence. */
+const askEvidence = (model: Model): Next => {
+  const text = '/goal complete '
+  return stay({ ...model, focus: 'composer', composer: { text, caret: text.length }, notice: 'type the evidence that proved it, then press Enter' })
+}
+
 const openPalette = (model: Model): Next => {
   const next: Model = { ...model, overlay: { _tag: 'Palette', query: emptyField, index: 0 } }
   return model.tools === null && !model.unavailable.includes('tools') ? run(next, { _tag: 'LoadTools' }) : stay(next)
@@ -324,6 +343,8 @@ const runPalette = (model: Model, action: PaletteAction): Next => {
       return setGoal(closed, 'pause')
     case 'ResumeGoal':
       return setGoal(closed, 'resume')
+    case 'CompleteGoal':
+      return askEvidence(closed)
     case 'Branches':
       return run(closed, { _tag: 'Invoke', operation: action.tool.operation, input: JSON.stringify({ threadId: action.thread }), render: action.tool.render })
     case 'Help':
@@ -389,8 +410,13 @@ const runSlash = (model: Model, row: SlashRow, argument: string): Next => {
     case 'now':
       return submit({ ...model, composer: { text: argument, caret: argument.length } }, action.name === 'now' ? 'now' : 'next-step')
     case 'goal': {
-      const verb = argument.toLowerCase()
-      return verb === 'pause' || verb === 'resume' ? setGoal(model, verb) : stay({ ...model, notice: 'type /goal pause or /goal resume' })
+      const [verb = '', ...rest] = argument.split(/\s+/u)
+      const words = rest.join(' ').trim()
+      if (verb.toLowerCase() === 'complete') return completeGoal(model, words)
+      const action = verb.toLowerCase()
+      return action === 'pause' || action === 'resume'
+        ? setGoal(model, action)
+        : stay({ ...model, notice: 'type /goal pause, /goal resume or /goal complete <evidence>' })
     }
     case 'inbox':
       return openInbox(model)
