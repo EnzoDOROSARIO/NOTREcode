@@ -24,11 +24,11 @@
     "@maocode/mcp": "workspace:*",
     "@maocode/storage": "workspace:*",
     "@maocode/web-plugin": "workspace:*",
-    "effect": "catalog:",
-    "yjs": "13.6.33"
+    "effect": "catalog:"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
-    "@maocode/kernel-test": "workspace:*"
+    "@maocode/kernel-test": "workspace:*",
+    "yjs": "13.6.33"
   }
 }

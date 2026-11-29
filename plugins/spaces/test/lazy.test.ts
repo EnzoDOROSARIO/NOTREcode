@@ -1,19 +1,21 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { DraftDocuments } from '@maocode/drafts'
 import { makeKernel } from '@maocode/kernel'
 import { Effect, FileSystem, Path } from 'effect'
 import { SpaceDocuments } from '../src/index.ts'
-import { createPage, createSpace, database, listSpaces, plugins, readPage, writePage } from './harness.ts'
+import { createPage, createSpace, database, getSpace, listSpaces, plugins, readPage, writePage } from './harness.ts'
 
 /**
  * Yjs costs ~240 ms in a vitest worker (drafts' measurement), and a boot that only lists spaces or reads a page tree must
- * not pay it. Spaces loads Yjs from one dynamic import, only when it has to compute an edit delta.
+ * not pay it. Spaces owns no loader of its own any more: the delta primitive is drafts' document backend, and a page
+ * edit is the first thing that evaluates Yjs.
  */
 describe('spaces: the CRDT loads lazily', () => {
-  it.effect('evaluates no Yjs until a page edit needs a delta', () =>
+  it.effect('evaluates no Yjs until a page body needs a document', () =>
     Effect.gen(function* () {
       // Test files share one module graph, so another file may already have evaluated Yjs: forget it here.
-      SpaceDocuments.forgetLoaded()
+      DraftDocuments.forgetLoaded()
       const kernel = yield* makeKernel(plugins())
       assert.isFalse(SpaceDocuments.loaded(), 'the plugin setup creates no document')
 
@@ -22,19 +24,30 @@ describe('spaces: the CRDT loads lazily', () => {
         (yield* listSpaces(kernel, {})).spaces.map(space => space.slug),
         ['launch'],
       )
-      assert.isFalse(SpaceDocuments.loaded(), 'spaces.list and spaces.create read rows only')
+      yield* getSpace(kernel, 'launch')
+      assert.isFalse(SpaceDocuments.loaded(), 'spaces.list and the page tree read rows only')
 
       const created = yield* createPage(kernel, { space: 'launch', title: 'Plan', text: 'Plan\n' })
       const read = yield* readPage(kernel, { page: 'launch/plan' })
       assert.strictEqual(read.text, 'Plan\n')
-      assert.isFalse(SpaceDocuments.loaded(), 'creating and reading a body is drafts’ CRDT work, not spaces’')
-
       yield* writePage(kernel, { page: 'launch/plan', text: 'Plan v2\n', baseVersion: created.version })
-      assert.isTrue(SpaceDocuments.loaded(), 'the first text edit evaluates Yjs to compute its delta')
+      assert.isTrue(SpaceDocuments.loaded(), 'a page body goes through drafts’ one loader, and this reports it')
     }).pipe(Effect.provide(database)),
   )
 
-  it.effect('the only static Yjs import is a type import, from one dynamic loader', () =>
+  it.effect('shares drafts’ one loader instead of evaluating Yjs itself', () =>
+    Effect.gen(function* () {
+      DraftDocuments.forgetLoaded()
+      assert.isFalse(SpaceDocuments.loaded(), 'neither plugin holds a document before the first one')
+      yield* DraftDocuments.load()
+      assert.isTrue(SpaceDocuments.loaded(), 'loading the document backend through drafts is the load spaces sees')
+      // One evaluation answers both plugins: a second loader would leave the other one cold.
+      const crdt = yield* SpaceDocuments.load()
+      assert.strictEqual(crdt.delta({ state: 'not base64', current: 'a', after: 'a' })._tag, 'Success', 'identical text needs no state')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('imports no Yjs: the delta primitive lives in drafts’ document backend', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
@@ -44,18 +57,12 @@ describe('spaces: the CRDT loads lazily', () => {
       const staticImports = sources.flatMap(({ file, text }) =>
         Array.from(text.matchAll(/(?:^|\n)(?<line>import [^\n]*from ['"]yjs['"])/gu), match => ({ file, line: match.groups?.line ?? '' })),
       )
-      assert.deepStrictEqual(
-        staticImports.filter(({ line }) => !line.startsWith('import type ')),
-        [],
-        'a static value import would evaluate Yjs when the plugin loads, before the first page edit',
-      )
-      assert.deepStrictEqual(
-        staticImports.map(({ file }) => file).sort(),
-        ['apply.ts'],
-        'the only module naming Yjs is the delta layer, with a type-only import',
-      )
+      assert.deepStrictEqual(staticImports, [], 'spaces names no Yjs at all; a type import is still a second edge to it')
       const dynamicImports = sources.flatMap(({ file, text }) => Array.from(text.matchAll(/(?<!typeof )import\(['"]yjs['"]\)/gu), () => file))
-      assert.deepStrictEqual(dynamicImports, ['apply.ts'], 'one cached dynamic import in the delta layer')
+      assert.deepStrictEqual(dynamicImports, [], 'spaces evaluates no Yjs itself: drafts’ document backend owns that one lazy load')
+      const deltaLayer = sources.find(({ file }) => file === 'apply.ts')?.text ?? ''
+      assert.include(deltaLayer, "from '@maocode/drafts/document'", 'the delta comes from the document backend drafts publishes')
+      assert.include(deltaLayer, 'DraftDocuments.load', 'and it is drafts’ loader that evaluates Yjs')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 })

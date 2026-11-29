@@ -1,7 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@maocode/kernel'
-import { Effect } from 'effect'
+import { draftsUpdate } from '@maocode/drafts'
+import { contribute, definePlugin, makeKernel } from '@maocode/kernel'
+import { Effect, Result } from 'effect'
 import { TestClock } from 'effect/testing'
+import { SpaceDocuments } from '../src/index.ts'
 import {
   appendPage,
   clientFrom,
@@ -16,6 +18,7 @@ import {
   push,
   readPage,
   restorePage,
+  settle,
   writePage,
 } from './harness.ts'
 
@@ -90,6 +93,72 @@ describe('spaces: agent edits merge with a live human client', () => {
       )
       assert.strictEqual(firstOf(history.revisions).rev, 4, 'the restore is revision four, not a rewrite of revision one')
       live.close()
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('a page write while a person types keeps every untouched line of the page', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(1_000)
+      const kernel = yield* makeKernel(plugins())
+      yield* createSpace(kernel, { title: 'Launch', scope: { kind: 'team' } })
+      const created = yield* createPage(kernel, { space: 'launch', title: 'Plan', text: 'Intro\n\n## Steps\n\n- one\n' })
+
+      // The person adds a line that has not reached the store, exactly as a keystroke is in flight.
+      const human = clientFrom((yield* pageDraft(kernel, created.page.draftId)).state)
+      human.append('- a note from a person\n')
+
+      // An agent rewrites the page from the state it read, so its edit names a text without that line.
+      const written = yield* writePage(kernel, { page: 'launch/plan', text: 'Intro\n\n## Steps\n\n- one\n- two\n', baseVersion: created.version })
+      assert.include(written.text, '- two')
+
+      yield* push(kernel, created.page.draftId, human)
+      const merged = yield* readPage(kernel, { page: 'launch/plan' })
+      assert.include(merged.text, '- a note from a person', 'the write is a delta, so the in-flight line is not papered over')
+      assert.include(merged.text, '- two', 'the agent line survives the person’s edit')
+      assert.include(merged.text, '## Steps', 'the lines neither side touched stay as they were')
+      assert.strictEqual(merged.text.split('Intro').length - 1, 1, 'one write does not duplicate the text it replaces')
+      human.close()
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('a stale or corrupt body is refused before any drafts.update is sent', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(1_000)
+      const sent: Array<string> = []
+      const capture = definePlugin({
+        id: 'capture-page-writes',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contribute(draftsUpdate).observe({
+            name: 'capture',
+            tap: event => (event._tag === 'Succeeded' ? Effect.sync(() => sent.push(event.input.draftId)) : Effect.void),
+          }),
+        ]),
+      })
+      const kernel = yield* makeKernel([...plugins(), capture])
+      yield* createSpace(kernel, { title: 'Launch', scope: { kind: 'team' } })
+      const created = yield* createPage(kernel, { space: 'launch', title: 'Plan', text: 'Plan\n' })
+      yield* settle()
+
+      const crdt = yield* SpaceDocuments.load()
+      const draft = yield* pageDraft(kernel, created.page.draftId)
+
+      const stale = crdt.delta({ state: draft.state, current: 'a text the state does not hold\n', after: 'Plan v2\n' })
+      assert.isTrue(Result.isFailure(stale), 'a text that disagrees with its state is refused')
+      if (Result.isFailure(stale)) {
+        assert.strictEqual(stale.failure._tag, 'SpacesStorageFailure')
+        assert.include(stale.failure.hint, 'spaces.page.read', 'the hint names the read that recovers the page')
+      }
+
+      const corrupt = crdt.delta({ state: 'not base64 at all', current: 'Plan\n', after: 'Plan v2\n' })
+      assert.isTrue(Result.isFailure(corrupt), 'a state that is not a document is refused')
+      if (Result.isFailure(corrupt)) {
+        assert.strictEqual(corrupt.failure._tag, 'SpacesStorageFailure')
+        assert.include(corrupt.failure.hint, 'spaces.page.restore', 'the hint names the revision a person restores')
+      }
+
+      assert.deepStrictEqual(sent, [], 'neither refusal reached drafts.update: no page edit was dispatched')
+      assert.strictEqual((yield* readPage(kernel, { page: 'launch/plan' })).text, 'Plan\n', 'the page is exactly as it was')
     }).pipe(Effect.provide(database)),
   )
 })

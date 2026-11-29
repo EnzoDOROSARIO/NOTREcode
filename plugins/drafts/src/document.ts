@@ -1,7 +1,8 @@
-import { Effect, Result } from 'effect'
+import { Effect, Option, Result, Schema } from 'effect'
 import { Base64 } from 'effect/encoding'
 import type { Doc } from 'yjs'
 import { DraftInputInvalid, draftMetaName, draftTextName, draftTitleKey } from './contracts.ts'
+import { textDiff } from './text-diff.ts'
 
 /**
  * The CRDT layer: a draft is one Yjs document holding its body (a text) and its title (a map). Yjs updates are binary, so
@@ -15,6 +16,16 @@ import { DraftInputInvalid, draftMetaName, draftTextName, draftTitleKey } from '
 type Yjs = typeof import('yjs')
 
 /**
+ * The state and the text a caller sent disagree: `stale` when the document at that state holds another text, `corrupt`
+ * when the state is not a document at all. The caller owns the hint — spaces turns both into its page recovery steps —
+ * so this layer reports the fact and nothing about the caller's domain.
+ */
+export class DraftStateMismatch extends Schema.TaggedError<DraftStateMismatch>()('DraftStateMismatch', {
+  message: Schema.String,
+  reason: Schema.Literals(['stale', 'corrupt']),
+}) {}
+
+/**
  * The document operations, synchronous once `DraftDocuments.load` has evaluated Yjs. Kept as one value so a caller loads Yjs once
  * and then works inside a SQLite transaction without yielding: the node driver is synchronous, so an `await` mid
  * transaction lets another fiber's write busy-wait on the lock this transaction holds and both fail after 5 s.
@@ -26,6 +37,17 @@ export interface DraftCrdt {
   readonly apply: (doc: Doc, update: string) => Result.Result<void, DraftInputInvalid>
   readonly text: (doc: Doc) => string
   readonly title: (doc: Doc, fallback: string) => string
+  /**
+   * The update that turns `current` into `after` in the document at `state`, or `Option.none()` when the text already is
+   * `after`: a minimal diff (`textDiff`), never a replace-all, so a person typing elsewhere in the body keeps their
+   * position and their words. Every caller that edits a whole text server-side (a space page write) sends its edit
+   * through this one primitive and then `drafts.update`.
+   */
+  readonly textDelta: (input: {
+    readonly state: string
+    readonly current: string
+    readonly after: string
+  }) => Result.Result<Option.Option<string>, DraftStateMismatch>
 }
 
 let yjs: Promise<Yjs> | undefined
@@ -57,6 +79,28 @@ const crdtOf = (Y: Yjs): DraftCrdt => ({
   title: (doc, fallback) => {
     const value = doc.getMap(draftMetaName).get(draftTitleKey)
     return typeof value === 'string' && value.trim().length > 0 ? value : fallback
+  },
+  textDelta: input => {
+    if (input.current === input.after) return Result.succeed(Option.none())
+    const decoded = Base64.decode(input.state)
+    if (Result.isFailure(decoded)) return Result.fail(new DraftStateMismatch({ message: 'the state is not valid base64', reason: 'corrupt' }))
+    const doc = new Y.Doc()
+    const updates: Array<Uint8Array> = []
+    doc.on('update', (update: Uint8Array) => updates.push(update))
+    try {
+      Y.applyUpdate(doc, decoded.success)
+      const text = doc.getText(draftTextName)
+      if (text.toString() !== input.current) return Result.fail(new DraftStateMismatch({ message: 'the text is not the text of that state', reason: 'stale' }))
+      const diff = textDiff(input.current, input.after)
+      doc.transact(() => {
+        if (diff.remove > 0) text.delete(diff.index, diff.remove)
+        if (diff.insert.length > 0) text.insert(diff.index, diff.insert)
+      })
+      if (updates.length === 0) return Result.succeed(Option.none())
+      return Result.succeed(Option.some(Base64.encode(Y.mergeUpdates(updates))))
+    } finally {
+      doc.destroy()
+    }
   },
 })
 
