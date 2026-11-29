@@ -42,10 +42,9 @@ import type { Panel } from '@maocode/docklayout'
 import { EmptyActions, ThreadPanelRequest } from './empty-actions.ts'
 import { placeable } from './views/lazy-bundle.ts'
 import { Panels, registry, shellKinds, threadHeaderSlot, threadOf } from './layout.ts'
-import { Message as ThemeMessage, painted, Theme } from './views/theme.ts'
+import { Message as ThemeMessage, Theme } from './views/theme.ts'
 import { ProfileLook, Profiles } from './views/profiles.ts'
 import { Shortcuts } from './views/shortcuts.ts'
-import { modeLabels, PageTheme } from './theme.ts'
 import { viewer } from './viewer.ts'
 import type { Url } from 'foldkit/url'
 import { UrlRequest } from 'foldkit/navigation'
@@ -1066,33 +1065,6 @@ const styles = {
   settingsSubhead: css.class({ margin: 0, fontSize: 'md', fontWeight: 'semibold' }),
 }
 
-/** The theme switch: system → light → dark, its icon the scheme it paints now. */
-const themeButton = (model: Model, h: HtmlBuilder<Message>, options: { readonly id: string; readonly compact: boolean }): Html => {
-  const theme = Surface.read(ThemeSurface, model).theme
-  const mode = painted(theme).mode
-  const next = PageTheme.nextMode(mode)
-  return Button.view(
-    {
-      label: options.compact ? `Theme: ${modeLabels[mode]}` : `Theme: ${modeLabels[mode]}`,
-      icon: icon(mode === 'system' ? 'monitor' : mode === 'light' ? 'sun' : 'moon', h),
-      style: options.compact ? IconStyle : SettingsButtonStyle,
-      onClick: Shell.Message.GotThemeMessage({ message: ThemeMessage.Chose({ mode: next }) }),
-      attributes: {
-        button: [
-          h.Id(options.id),
-          h.DataAttribute('theme-mode', mode),
-          // `false` while a choice is on its way to `web.theme` (a reload then would read the previous one back).
-          h.DataAttribute('theme-saved', String(!theme.saving)),
-          ...(theme.notice === '' ? [] : [h.DataAttribute('theme-notice', theme.notice)]),
-          h.Title(theme.notice === '' ? `Theme: ${modeLabels[mode]} (switch to ${modeLabels[next].toLowerCase()})` : theme.notice),
-          ...(options.compact ? [h.Class(styles.railButton)] : [h.Class(styles.settingsButton)]),
-        ],
-      },
-    },
-    h,
-  )
-}
-
 /**
  * The app's own controls: the Board (while the backlog plugin is on), Install, the theme switch, Settings and the
  * connection dot. The left rail's foot on a wide screen (`compact`), the phone's menu otherwise.
@@ -1142,7 +1114,7 @@ const appControls = (model: Model, h: HtmlBuilder<Message>, compact: boolean): R
           h,
         )
       : null,
-    themeButton(model, h, { id: 'theme-switch', compact }),
+    children.theme.view(model, h, { compact }),
     Button.view(
       {
         label: 'Settings',

@@ -1,11 +1,13 @@
 import { Effect, Option, Queue, Schema, Stream } from 'effect'
-import { Command, Subscription } from 'foldkit'
+import { Command, Mount, Subscription } from 'foldkit'
 import { defineMessageUnion } from 'foldkit/message'
 import { defineView } from 'foldkit/submodel'
 import { Bundle } from 'foldkit-bundle'
+import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { PageTheme, themeModes, themeNames, WebTheme } from '../theme.ts'
+import { themeFacts } from './theme-facts.ts'
 
 export const Model = Schema.Struct({
   theme: WebTheme,
@@ -111,11 +113,49 @@ const subscriptions = () =>
 const same = (a: WebTheme, b: WebTheme) => a.mode === b.mode && a.name === b.name
 
 /** The theme the page paints: the profile's asks over the installation's choice. */
-export const painted = (model: Model): WebTheme => ({ mode: model.profile.mode ?? model.theme.mode, name: model.profile.name ?? model.theme.name })
+const painted = (model: Model): WebTheme => ({ mode: model.profile.mode ?? model.theme.mode, name: model.profile.name ?? model.theme.name })
 
 /** The save in flight finished: the choice made meanwhile goes next, if any. */
 const saveNext = (model: Model) =>
   model.queued === null ? { model: { ...model, saving: false } } : { model: { ...model, queued: null }, commands: [Save({ theme: model.queued })] }
+
+/**
+ * The switch, an Effect UI island (`theme-component.ts`): the bridge and the component load on the first draw, so the
+ * entry chunk carries neither, and its one event is this Bundle's `Chose`.
+ */
+const ThemeSwitchIsland = Mount.defineStream('ThemeSwitchIsland', {
+  args: { compact: Schema.Boolean },
+  messages: [Message.Chose],
+  execute: input =>
+    Stream.unwrap(
+      Effect.promise(() => import('../effect-ui/island.ts')).pipe(
+        Effect.map(bridge =>
+          bridge.IslandBridge.run(
+            {
+              load: () => import('./theme-component.ts').then(chunk => ({ component: chunk.ThemeSwitch, events: chunk.ThemeSwitchEvents })),
+              toMessage: event => Message.Chose({ mode: event.mode }),
+            },
+            { compact: input.compact },
+            input.element,
+          ),
+        ),
+      ),
+    ),
+})
+
+/** The button is the host's only child, so the rail and the menu lay it out as their own row. */
+const switchHost = css.class({ display: 'contents' })
+
+/** Where the switch is drawn: the left rail's foot (`compact`) or the phone's menu. */
+interface ThemeSwitchInputs {
+  readonly compact: boolean
+}
+
+/** The switch's host, keyed on `compact` because an island's props are fixed at mount; the facts go through the channel. */
+const view = defineView<Model, Message, ThemeSwitchInputs>((model, inputs, h) => {
+  themeFacts.publish({ mode: painted(model).mode, saving: model.saving, notice: model.notice })
+  return h.keyed('div')(`theme-switch-island:${String(inputs.compact)}`, [h.Class(switchHost), h.OnMount(ThemeSwitchIsland({ compact: inputs.compact }))], [])
+})
 
 /**
  * Light, dark or the system's scheme, and the built-in themes: the switch in the rail, Settings and the palette send
@@ -148,6 +188,6 @@ export const Theme = Bundle.make('Theme', {
       Saved: () => saveNext(model),
       Failed: ({ message: notice }) => saveNext({ ...model, notice }),
     }),
-  view: defineView<Model, Message>(() => null),
+  view,
   subscriptions,
 })
