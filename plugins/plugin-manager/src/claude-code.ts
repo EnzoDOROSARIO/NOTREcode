@@ -155,9 +155,10 @@ const isClaudePlugin = (root: string) =>
 
 /**
  * Reads the plugin at `root`. `filesRoot` is where the plugin folder will live once installed: `${CLAUDE_PLUGIN_ROOT}`
- * in MCP commands and hook commands expands to it.
+ * in MCP commands and hook commands expands to it. `version` is the version a marketplace entry names, which wins over
+ * the one in plugin.json: the market is where a person picks a version.
  */
-const readClaudePlugin = (options: { readonly root: string; readonly filesRoot: (pack: string) => string }) =>
+const readClaudePlugin = (options: { readonly root: string; readonly filesRoot: (pack: string) => string; readonly version?: string | undefined }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -459,8 +460,9 @@ const readClaudePlugin = (options: { readonly root: string; readonly filesRoot: 
       ...(prompts.length > 0 ? [{ id: 'prompt-stash' }] : []),
       ...(externalCount > 0 ? [{ id: 'external-hooks', config: { hooks: externalHooks } }] : []),
     ]
+    const version = options.version ?? manifest.version
     const origin: OriginFields = { kind: 'claude-code', name: pluginName }
-    if (manifest.version !== undefined) origin.version = manifest.version
+    if (version !== undefined) origin.version = version
     const document: DocumentFields = {
       format: packFormat,
       schema: packSchema,
@@ -474,7 +476,7 @@ const readClaudePlugin = (options: { readonly root: string; readonly filesRoot: 
       prompts,
       origin,
     }
-    if (manifest.version !== undefined) document.version = manifest.version
+    if (version !== undefined) document.version = version
     if (readme !== undefined) document.readme = readme
     const result: ClaudePluginRead = { document, unmapped, warnings, needsFiles }
     return result

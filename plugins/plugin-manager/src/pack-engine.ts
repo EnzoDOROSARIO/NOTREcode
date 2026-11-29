@@ -408,7 +408,10 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       const fetchRoot = (source: string, subpath: string | undefined) =>
         Effect.gen(function* () {
           const parsed = yield* deps.parse({ source, path: subpath })
-          const fetched = yield* Sources.fetchSource({ source: parsed, stage: path.join(options.stage, `fetch-${Math.random().toString(36).slice(2)}`) })
+          // Each fetch gets its own directory, created here: git and npm run inside it, so it has to exist first.
+          const stage = path.join(options.stage, `fetch-${Math.random().toString(36).slice(2)}`)
+          yield* fs.makeDirectory(stage, { recursive: true })
+          const fetched = yield* Sources.fetchSource({ source: parsed, stage })
           return { root: fetched.root, describe: Sources.describeSource(parsed) }
         }).pipe(Effect.withSpan('pack fetch'))
       const isFile = (yield* fs.exists(local)) && (yield* fs.stat(local)).type === 'File'
@@ -433,8 +436,8 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
           selector,
           folder: null,
         } satisfies Resolved
-      const readPlugin = (folder: string, describe: string) =>
-        Effect.map(ClaudeCode.read({ root: folder, filesRoot }), read => ({
+      const readPlugin = (folder: string, describe: string, version?: string | undefined) =>
+        Effect.map(ClaudeCode.read({ root: folder, filesRoot, version }), read => ({
           document: read.document,
           origin: 'claude-code' as const,
           unmapped: read.unmapped,
@@ -462,9 +465,9 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
         const located = ClaudeCode.entrySource({ marketplace, entry, root, join: (...parts) => path.join(...parts) })
         if (Option.isNone(located))
           return yield* failed(`${entry.name} has a source this harness cannot fetch`, 'Install the plugin folder directly: mao packs install <folder>.')
-        if (located.value.kind === 'folder') return yield* readPlugin(located.value.folder, `${marketplace.name}/${entry.name}`)
+        if (located.value.kind === 'folder') return yield* readPlugin(located.value.folder, `${marketplace.name}/${entry.name}`, entry.version)
         const remote = yield* fetchRoot(located.value.source, located.value.path)
-        return yield* readPlugin(remote.root, `${marketplace.name}/${entry.name} (${remote.describe})`)
+        return yield* readPlugin(remote.root, `${marketplace.name}/${entry.name} (${remote.describe})`, entry.version)
       }
       if (yield* ClaudeCode.isPlugin(root)) return yield* readPlugin(root, fetched.describe)
       return yield* failed(
