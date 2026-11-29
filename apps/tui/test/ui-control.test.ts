@@ -4,7 +4,7 @@ import { conformanceChecks, type UiControllerFixture, type UiControllerSignals }
 import { Deferred, Effect, Fiber } from 'effect'
 import { step } from '../src/app/loop.ts'
 import { type Model, type Msg, TuiModel } from '../src/app/model.ts'
-import { makeTuiUiController, TuiItems, tuiCommands, tuiUiSnapshot } from '../src/app/ui-control.ts'
+import { TuiControl, TuiItems } from '../src/app/ui-control.ts'
 
 /**
  * The terminal as a controller: the same nine conformance checks the page passes, the same order (decode, authority,
@@ -53,9 +53,9 @@ const controller = (options: { readonly model?: Model; readonly signals?: UiCont
     }
   }).pipe(
     Effect.flatMap(shell =>
-      makeTuiUiController({
+      TuiControl.make({
         model: shell.model,
-        commands: tuiCommands,
+        commands: TuiControl.commands,
         dispatch: shell.dispatch,
       }),
     ),
@@ -63,7 +63,7 @@ const controller = (options: { readonly model?: Model; readonly signals?: UiCont
 
 describe('the terminal as a frame', () => {
   it('names its place, its overlay, the keys and the rows an agent may address', () => {
-    const frame = tuiUiSnapshot(boot(), 4)
+    const frame = TuiControl.snapshot(boot(), 4)
     assert.equal(frame.surface, 'tui')
     assert.deepEqual(frame.place, { _tag: 'tui', screen: 'thread' })
     assert.deepEqual(frame.overlays, [])
@@ -77,7 +77,7 @@ describe('the terminal as a frame', () => {
 
   it('reports the composer by its length and never by its text', () => {
     const model = { ...boot(), composer: { text: 'check the watcher', caret: 18 } }
-    const frame = tuiUiSnapshot(model, 0)
+    const frame = TuiControl.snapshot(model, 0)
     assert.equal(frame.composerLength, 'check the watcher'.length)
     assert.notInclude(JSON.stringify(frame), 'check the watcher')
   })
@@ -88,12 +88,12 @@ describe('the terminal as a frame', () => {
       overlay: { _tag: 'Palette', query: { text: '', caret: 0 }, index: 0 },
       run: { runId: 'run-1', state: 'running', step: 1 },
       pending: { runId: 'run-1', key: 'a7', reason: 'wants to run the tests' },
+      // SAFETY: the frame reads a review's id and nothing else, and this model is only ever passed to `tuiUiSnapshot`.
       review: { id: 'r1' } as NonNullable<Model['review']>,
-      pastes: [
-        { id: 'p1', text: 'one' } as NonNullable<Model['pastes']>[number],
-      ],
+      // SAFETY: a paste block is its marker here; the frame reads the index, and nothing else touches this model.
+      pastes: [{ marker: 'p1', text: 'one', expanded: false } as NonNullable<Model['pastes']>[number]],
     }
-    const frame = tuiUiSnapshot(model, 1)
+    const frame = TuiControl.snapshot(model, 1)
     assert.deepEqual(frame.overlays, [{ id: 'palette', kind: 'Palette' }])
     assert.deepEqual(
       frame.items.map(item => `${item.list}:${item.id}`),
@@ -118,7 +118,12 @@ describe('the terminal as a controller', () => {
     // Ending a turn: a person answers it, and the frame this boots on runs none, so the action itself refuses the id.
     human: { id: 'tui.interrupt', input: { runId: 'run-1' }, decoded: { runId: 'run-1' }, rejected: { runId: '' } },
     // Nothing is parked on this terminal, so approving applies to no frame it can reach.
-    guarded: { id: 'tui.approve', input: { runId: 'run-1', approval: 'a7' }, decoded: { runId: 'run-1', approval: 'a7' }, rejected: { runId: 'run-1', approval: '' } },
+    guarded: {
+      id: 'tui.approve',
+      input: { runId: 'run-1', approval: 'a7' },
+      decoded: { runId: 'run-1', approval: 'a7' },
+      rejected: { runId: 'run-1', approval: '' },
+    },
     // A palette run: the row opens the health screen, which is work `settled()` must see finish.
     slow: { id: 'tui.palette.run', input: { action: 'screen:health' }, decoded: { action: 'screen:health' }, rejected: { action: '' } },
   }
@@ -173,9 +178,9 @@ describe('the terminal as a controller', () => {
       const started = yield* Deferred.make<void>()
       const gate = yield* Deferred.make<void>()
       let model = boot()
-      const terminal = yield* makeTuiUiController({
+      const terminal = yield* TuiControl.make({
         model: () => model,
-        commands: tuiCommands,
+        commands: TuiControl.commands,
         dispatch: messages =>
           Effect.gen(function* () {
             for (const message of messages) {

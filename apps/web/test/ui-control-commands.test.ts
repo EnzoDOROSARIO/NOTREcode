@@ -6,7 +6,7 @@ import { shellPageActions } from '../src/web/page-actions.ts'
 import { pageActions, paletteless } from '../src/web/shell-actions.ts'
 import { ThreadPanel } from '../src/web/thread-panel.ts'
 import { loadShellActions } from '../src/web/views/palette.ts'
-import { islandBinding, webBinding, webCommandId, webCommands, webKeyBindings } from '../src/web/ui-control/commands.ts'
+import { WebCommands } from '../src/web/ui-control/commands.ts'
 import { webPlaceOf, webUiSnapshot } from '../src/web/ui-control/snapshot.ts'
 import { pageUrl } from './fixtures/url.ts'
 
@@ -36,16 +36,16 @@ const frame = (options: { readonly draft?: string; readonly busy?: boolean; read
 }
 
 const commands = await Effect.runPromise(loadShellActions)
-const declared = webCommands(commands)
+const declared = WebCommands.of(commands)
 const byId = new Map(declared.map(command => [command.id, command]))
 
 describe('the web command catalog', () => {
   it('declares one command per action, with an id a driver can name and no id twice', () => {
     const ids = declared.map(command => command.id)
     assert.deepEqual(new Set(ids).size, ids.length)
-    assert.notInclude(ids, webCommandId('island.workspaces'), 'a generated island row is a binding, not a command')
-    assert.include(ids, webCommandId('panel.open'))
-    assert.include(ids, webCommandId('settings.section'))
+    assert.notInclude(ids, WebCommands.id('island.workspaces'), 'a generated island row is a binding, not a command')
+    assert.include(ids, WebCommands.id('panel.open'))
+    assert.include(ids, WebCommands.id('settings.section'))
     for (const command of declared) assert.include(command.label, command.label.trim(), `${command.id} has a label`)
   })
 
@@ -59,29 +59,37 @@ describe('the web command catalog', () => {
         .toSorted(),
     )
     // The decisions a person answers: the approval, the review, the send, the file chooser, the interrupt, the budget.
-    for (const name of ['approval.approve', 'approval.reject', 'review.accept', 'review.requestchanges', 'review.reject', 'composer.send', 'composer.pickfiles'])
-      assert.equal(byId.get(webCommandId(name))?.authority, 'human', name)
+    for (const name of [
+      'approval.approve',
+      'approval.reject',
+      'review.accept',
+      'review.requestchanges',
+      'review.reject',
+      'composer.send',
+      'composer.pickfiles',
+    ])
+      assert.equal(byId.get(WebCommands.id(name))?.authority, 'human', name)
     for (const name of ['thread.new', 'thread.open', 'palette.open', 'panel.open', 'composer.type'])
-      assert.equal(byId.get(webCommandId(name))?.authority, 'any', name)
+      assert.equal(byId.get(WebCommands.id(name))?.authority, 'any', name)
   })
 
   it('reads its preconditions off the frame, so commands() answers without running anything', () => {
     const idle = frame()
-    assert.isFalse(byId.get(webCommandId('approval.approve'))?.allows(idle))
-    assert.isFalse(byId.get(webCommandId('run.interrupt'))?.allows(idle))
-    assert.isFalse(byId.get(webCommandId('overlays.dismiss'))?.allows(idle))
-    assert.isFalse(byId.get(webCommandId('composer.removeattachment'))?.allows(idle))
-    assert.isTrue(byId.get(webCommandId('palette.open'))?.allows(idle))
+    assert.isFalse(byId.get(WebCommands.id('approval.approve'))?.allows(idle))
+    assert.isFalse(byId.get(WebCommands.id('run.interrupt'))?.allows(idle))
+    assert.isFalse(byId.get(WebCommands.id('overlays.dismiss'))?.allows(idle))
+    assert.isFalse(byId.get(WebCommands.id('composer.removeattachment'))?.allows(idle))
+    assert.isTrue(byId.get(WebCommands.id('palette.open'))?.allows(idle))
 
     const gate = frame({ draft: 'go', busy: true, approval: 'a7', review: true })
     for (const name of ['approval.approve', 'approval.reject', 'review.accept', 'review.requestchanges', 'review.reject', 'run.interrupt'])
-      assert.isTrue(byId.get(webCommandId(name))?.allows(gate), name)
+      assert.isTrue(byId.get(WebCommands.id(name))?.allows(gate), name)
   })
 
   it('names the state paths a command changes', () => {
-    assert.deepEqual(byId.get(webCommandId('composer.type'))?.affects, ['composer.length'])
-    assert.deepEqual(byId.get(webCommandId('thread.new'))?.affects, ['place', 'items.tabs'])
-    assert.deepEqual(byId.get(webCommandId('approval.approve'))?.affects, ['items.approvals'])
+    assert.deepEqual(byId.get(WebCommands.id('composer.type'))?.affects, ['composer.length'])
+    assert.deepEqual(byId.get(WebCommands.id('thread.new'))?.affects, ['place', 'items.tabs'])
+    assert.deepEqual(byId.get(WebCommands.id('approval.approve'))?.affects, ['items.approvals'])
   })
 
   it('binds every generated island row to the command that opens it, and refuses a view it no longer registers', () => {
@@ -90,29 +98,33 @@ describe('the web command catalog', () => {
     assert.isDefined(panelIsland)
     assert.isDefined(settingsIsland)
     if (panelIsland === undefined || settingsIsland === undefined) return
-    assert.deepEqual(webBinding(`island.${panelIsland.id}`, {}, islands), islandBinding(panelIsland))
-    assert.deepEqual(islandBinding(panelIsland), { id: 'page.panel.open', input: { kind: panelIsland.id } })
-    assert.deepEqual(islandBinding(settingsIsland), { id: 'page.settings.section', input: { section: `island:${settingsIsland.id}` } })
+    assert.deepEqual(WebCommands.binding(`island.${panelIsland.id}`, {}, islands), WebCommands.islandBinding(panelIsland))
+    assert.deepEqual(WebCommands.islandBinding(panelIsland), { id: 'page.panel.open', input: { kind: panelIsland.id } })
+    assert.deepEqual(WebCommands.islandBinding(settingsIsland), { id: 'page.settings.section', input: { section: `island:${settingsIsland.id}` } })
     assert.isTrue(byId.has('page.panel.open'))
     assert.isTrue(byId.has('page.settings.section'))
-    assert.isString(webBinding('island.a-view-that-left', {}, islands))
+    assert.isString(WebCommands.binding('island.a-view-that-left', {}, islands))
   })
 
   it('binds every row of the palette and every key the shell answers to a declared command', () => {
     for (const action of commands) {
-      const bound = webBinding(action.name, {}, islands)
+      const bound = WebCommands.binding(action.name, {}, islands)
       if (typeof bound === 'string') assert.match(bound, /no longer registers/u, action.name)
-      else assert.isTrue(byId.has(bound.id), `${action.name} binds to ${bound.id}, which ${bound.id.startsWith('page.island.') ? 'does not exist' : 'is declared'}`)
+      else
+        assert.isTrue(
+          byId.has(bound.id),
+          `${action.name} binds to ${bound.id}, which ${bound.id.startsWith('page.island.') ? 'does not exist' : 'is declared'}`,
+        )
     }
-    for (const binding of webKeyBindings) assert.isTrue(byId.has(binding.command), `${binding.keys} runs ${binding.command}`)
+    for (const binding of WebCommands.keys) assert.isTrue(byId.has(binding.command), `${binding.keys} runs ${binding.command}`)
     // Every command is reachable: a palette row, a key, or a named reason it is reached another way.
     const boundIds = new Set([
-      ...commands.map(action => webBinding(action.name, {}, islands)).flatMap(bound => (typeof bound === 'string' ? [] : [bound.id])),
-      ...webKeyBindings.map(binding => binding.command),
+      ...commands.map(action => WebCommands.binding(action.name, {}, islands)).flatMap(bound => (typeof bound === 'string' ? [] : [bound.id])),
+      ...WebCommands.keys.map(binding => binding.command),
     ])
     const unbound = declared.filter(command => !boundIds.has(command.id)).map(command => command.id)
     assert.deepEqual(unbound, [], 'every command has a binding')
-    for (const name of Object.keys(paletteless)) assert.isTrue(byId.has(webCommandId(name)), `${name} is declared`)
+    for (const name of Object.keys(paletteless)) assert.isTrue(byId.has(WebCommands.id(name)), `${name} is declared`)
   })
 
   it('registers a page tool exactly for the commands an agent may run', () => {
@@ -132,10 +144,8 @@ describe('the web command catalog', () => {
   })
 
   it('refuses to load an action no command covers, with the edit that resolves it', () => {
+    // SAFETY: the catalog only reads `name`; a real action's other fields stand in so the declaration shape matches.
     const stranger = [...pageActions, { ...pageActions[0], name: 'a.stranger' } as (typeof pageActions)[number]]
-    assert.throws(
-      () => webCommands(stranger),
-      /the web action `a.stranger` has no command spec/u,
-    )
+    assert.throws(() => WebCommands.of(stranger), /the web action `a.stranger` has no command spec/u)
   })
 })

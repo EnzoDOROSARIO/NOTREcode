@@ -30,7 +30,7 @@ export interface WebUiControllerOptions {
   readonly model: () => ShellModel
   /** The URL the page shows, as `window.location` spells it. */
   readonly url: () => string
-  /** The commands the page declares (`webCommands`), once the actions' chunk has loaded. */
+  /** The commands the page declares (`WebCommands.of`), once the actions' chunk has loaded. */
   readonly commands: () => ReadonlyArray<UiCommand>
   /** The action behind a command id, so `run` sends the Messages a click sends. */
   readonly action: (name: string) => ShellAction | undefined
@@ -53,7 +53,9 @@ export const makeWebUiController = (options: WebUiControllerOptions): Effect.Eff
     const commands = options.commands()
     const byId = new Map(commands.map(command => [command.id, command]))
     if (byId.size !== commands.length)
-      return yield* Effect.die(new WebUiControllerDefect('two commands share one id, and a controller looks a command up by id alone. Give every action its own name.'))
+      return yield* Effect.die(
+        new WebUiControllerDefect('two commands share one id, and a controller looks a command up by id alone. Give every action its own name.'),
+      )
     let frame: UiSnapshot = webUiSnapshot(options.model(), webPlaceOf(options.url()), 0)
     const log: Array<UiCommandRecord> = []
     // Calls in flight, from the moment `run` starts until the shell has drawn what it asked for.
@@ -81,7 +83,14 @@ export const makeWebUiController = (options: WebUiControllerOptions): Effect.Eff
         const revisionBefore = frame.revision
         const command = byId.get(id)
         if (command === undefined)
-          return yield* refuse(id, caller, input, 'unknown-command', `\`${id}\` is not a command on this web surface.`, `Use one of: ${[...byId.keys()].join(', ')}.`)
+          return yield* refuse(
+            id,
+            caller,
+            input,
+            'unknown-command',
+            `\`${id}\` is not a command on this web surface.`,
+            `Use one of: ${[...byId.keys()].join(', ')}.`,
+          )
         const decoded = yield* decodeUiInput(command, input, caller).pipe(
           Effect.catchTag('UiCommandRefused', refusal => refuse(id, caller, input, refusal.code, refusal.message, refusal.hint)),
         )
@@ -121,13 +130,23 @@ export const makeWebUiController = (options: WebUiControllerOptions): Effect.Eff
           correlationId: caller._tag === 'agent' ? `webmcp:${id}:${log.length + 1}` : '',
         })
         // The action's own refusal is a precondition: the page is not in a state it can act in, and it just said why.
-        if (typeof messages === 'string') return yield* refuse(id, caller, input, 'precondition', messages, `\`commands()\` reports what revision ${frame.revision} permits; the page names the first step in its message.`)
+        if (typeof messages === 'string')
+          return yield* refuse(
+            id,
+            caller,
+            input,
+            'precondition',
+            messages,
+            `\`commands()\` reports what revision ${frame.revision} permits; the page names the first step in its message.`,
+          )
         yield* options.dispatch(messages)
         const next = webUiSnapshot(options.model(), webPlaceOf(options.url()), revisionBefore + 1)
         const findings = uiSnapshotFindings(next)
         if (findings.length > 0)
           return yield* Effect.die(
-            new WebUiControllerDefect(`\`${id}\` published an invalid frame: ${findings.join('; ')}. Check the frame with \`uiSnapshotFindings\` before publishing it.`),
+            new WebUiControllerDefect(
+              `\`${id}\` published an invalid frame: ${findings.join('; ')}. Check the frame with \`uiSnapshotFindings\` before publishing it.`,
+            ),
           )
         const record: UiCommandRecord = { seq: log.length, id, caller, input: decoded, outcome: 'applied', revisionBefore, revisionAfter: next.revision }
         log.push(record)

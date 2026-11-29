@@ -1,4 +1,4 @@
-import { defineUiCommand, type UiCommand, type UiSnapshot } from '@maocode/ui-control'
+import { commandInput, defineUiCommand, type UiCommand, type UiSnapshot } from '@maocode/ui-control'
 import { Schema } from 'effect'
 import type { IslandEntry } from '../effect-ui/islands.ts'
 import type { ShellAction } from '../shell-actions.ts'
@@ -13,9 +13,6 @@ import { WebItems, WebOverlays } from './snapshot.ts'
  * applies. That split is what lets `commands()` report what the page offers without running anything.
  */
 
-/** The command id of a shell action: `page.<name>`, which is also the WebMCP tool's name. */
-export const webCommandId = (name: string) => `page.${name}`
-
 /** A state path a command changes: `route`, `items.tabs`, `composer.length`. */
 const Place = 'place'
 const Overlays = 'overlays'
@@ -25,9 +22,6 @@ const Composer = 'composer.length'
 
 /** Whether one of the frame's lists has a row: what a `when` may read, and nothing else. */
 const listed = (list: string) => (snapshot: UiSnapshot) => snapshot.items.some(item => item.list === list)
-
-/** Whether an overlay is open. */
-const opened = (id: string) => (snapshot: UiSnapshot) => snapshot.overlays.some(overlay => overlay.id === id)
 
 /** The focused thread tab, or `null` on the new-thread page: the shell's `currentPanel`. */
 const focused = (snapshot: UiSnapshot) => snapshot.focus !== null && snapshot.items.some(item => item.list === WebItems.tabs && item.id === snapshot.focus)
@@ -43,7 +37,7 @@ interface WebCommandSpec {
  * One spec per shell action, by action name. A new action without one fails at load with the edit that resolves it,
  * rather than offering a palette row no driver can run deterministically.
  */
-const specs: Readonly<Record<string, WebCommandSpec>> = {
+const specs = {
   'thread.new': { affects: [Place, Tabs] },
   'thread.open': { affects: [Place, Tabs] },
   'picker.open': { affects: [Overlays], when: focused },
@@ -73,10 +67,10 @@ const specs: Readonly<Record<string, WebCommandSpec>> = {
   'overlays.dismiss': { affects: [Overlays], when: snapshot => snapshot.overlays.length > 0 },
   'menu.toggle': { affects: [Overlays] },
   'shortcuts.open': { affects: [Overlays] },
-}
+} satisfies Record<string, WebCommandSpec>
 
 /** A declared action no spec covers: it throws where the page loads, naming the row to add. */
-export class WebCommandCatalogError extends Error {
+class WebCommandCatalogError extends Error {
   override readonly name = 'WebCommandCatalogError'
 }
 
@@ -88,41 +82,43 @@ const generated = /^island\.[^.]+$/u
  * to `panel.open` and `settings.section` with the island's id as input (`islandBindings`), so a driver sees one command
  * per verb and every panel it can open is `panel.open` with a kind.
  */
-export const webCommands = (actions: ReadonlyArray<ShellAction>): ReadonlyArray<UiCommand> =>
+const commandsOf = (actions: ReadonlyArray<ShellAction>): ReadonlyArray<UiCommand> =>
   actions
     .filter(action => !generated.test(action.name))
     .map(action => {
-      const spec = specs[action.name]
+      // SAFETY: `specs` is `satisfies Record<string, WebCommandSpec>`, so any key it holds is a spec; an action it does
+      // not hold is the missing-spec error below, which names the row to add.
+      const spec: WebCommandSpec | undefined = specs[action.name as keyof typeof specs]
       if (spec === undefined)
         throw new WebCommandCatalogError(
           `the web action \`${action.name}\` has no command spec. Add it to \`specs\` in apps/web/src/web/ui-control/commands.ts with the state paths it changes.`,
         )
-      return defineUiCommand({
-        id: webCommandId(action.name),
+      const declaration = {
+        id: WebCommands.id(action.name),
         label: action.title,
-        input: Schema.toCodecJson(action.input),
+        input: commandInput(action.input),
         // A page tool is what an agent may run (`webmcpLocal`): every other action decides something a person answers.
-        authority: action.webmcpLocal ? 'any' : 'human',
+        authority: action.webmcpLocal ? ('any' as const) : ('human' as const),
         affects: spec.affects,
-        ...(spec.when === undefined ? {} : { when: spec.when }),
-      })
+      }
+      return spec.when === undefined ? defineUiCommand(declaration) : defineUiCommand({ ...declaration, when: spec.when })
     })
 
 /** Where one generated island row runs: the command id and the input that names the island. */
-export const islandBinding = (entry: IslandEntry): { readonly id: string; readonly input: Schema.Json } =>
+const islandOf = (entry: IslandEntry): { readonly id: string; readonly input: Schema.Json } =>
   entry.place === 'panel'
-    ? { id: webCommandId('panel.open'), input: { kind: entry.id } }
-    : { id: webCommandId('settings.section'), input: { section: `island:${entry.id}` } }
+    ? { id: WebCommands.id('panel.open'), input: { kind: entry.id } }
+    : { id: WebCommands.id('settings.section'), input: { section: `island:${entry.id}` } }
 
 /**
  * The command a palette row or a WebMCP call stands for: the row's action name resolved to its command id, with the
  * input the row already carries -- or the island's own id when the row is one of the generated ones.
  */
-export const webBinding = (name: string, input: Schema.Json, islands: ReadonlyArray<IslandEntry>): { readonly id: string; readonly input: Schema.Json } | string => {
-  if (!generated.test(name)) return { id: webCommandId(name), input }
+const bindingOf = (name: string, input: Schema.Json, islands: ReadonlyArray<IslandEntry>): { readonly id: string; readonly input: Schema.Json } | string => {
+  if (!generated.test(name)) return { id: WebCommands.id(name), input }
   const entry = islands.find(candidate => `island.${candidate.id}` === name)
   if (entry === undefined) return `\`${name}\` opens a panel this page no longer registers: reopen the palette to choose an installed view.`
-  return islandBinding(entry)
+  return islandOf(entry)
 }
 
 /** One key the page answers outside a field, and the command it runs. */
@@ -134,21 +130,28 @@ export interface WebKeyBinding {
   readonly command: string
 }
 
-/**
- * The keys the shell answers, bound to commands: ⌘K opens the palette, Escape closes what is open (or the phone drawer,
- * which Escape reaches from the button that opened it). Everything else the page does is a click or a palette row, and
- * each of those carries its command already.
- */
-export const webKeyBindings: ReadonlyArray<WebKeyBinding> = [
-  { keys: 'Mod+K', command: webCommandId('palette.open') },
-  {
-    keys: 'Escape',
-    when: snapshot => snapshot.overlays.length > 0,
-    command: webCommandId('overlays.dismiss'),
-  },
-  {
-    keys: 'Escape',
-    when: opened(WebOverlays.drawer),
-    command: webCommandId('menu.toggle'),
-  },
-]
+/** The page's commands, the bindings that reach them, and the ids they go by: one namespace, so a driver reads them here. */
+export class WebCommands {
+  /** The command id of a shell action: `page.<name>`, which is also the WebMCP tool's name. */
+  static readonly id = (name: string) => `page.${name}`
+
+  /** The commands the page offers, from the actions it declares. */
+  static readonly of = commandsOf
+
+  /** The command a palette row or a WebMCP call stands for. */
+  static readonly binding = bindingOf
+
+  /** The command one generated island row runs. */
+  static readonly islandBinding = islandOf
+
+  /**
+   * The keys the shell answers, bound to commands: ⌘K opens the palette, Escape closes what is open (or the phone drawer,
+   * which Escape reaches from the button that opened it). Everything else the page does is a click or a palette row, and
+   * each of those carries its command already.
+   */
+  static readonly keys: ReadonlyArray<WebKeyBinding> = [
+    { keys: 'Mod+K', command: WebCommands.id('palette.open') },
+    { keys: 'Escape', when: snapshot => snapshot.overlays.length > 0, command: WebCommands.id('overlays.dismiss') },
+    { keys: 'Escape', when: snapshot => snapshot.overlays.some(overlay => overlay.id === WebOverlays.drawer), command: WebCommands.id('menu.toggle') },
+  ]
+}

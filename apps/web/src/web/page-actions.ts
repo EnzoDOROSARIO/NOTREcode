@@ -2,7 +2,7 @@ import { layoutActions } from '@maocode/docklayout/actions'
 import { correlationPrefix, type PageAction, pageToolPrefix } from '@maocode/webmcp/contracts'
 import type { ShellMessage, ShellMessages, ShellModel } from './main.ts'
 import { pageActions } from './shell-actions.ts'
-import { webCommands } from './ui-control/commands.ts'
+import { WebCommands } from './ui-control/commands.ts'
 
 /**
  * The page actions WebMCP registers: the shell's (`shell-actions.ts`, the list the command palette shows too) and the
@@ -16,7 +16,7 @@ import { webCommands } from './ui-control/commands.ts'
 export const shellPageActions = (m: ShellMessages, model: () => ShellModel): ReadonlyArray<PageAction<ShellMessage>> => {
   let calls = 0
   return [
-    ...webCommands(pageActions)
+    ...WebCommands.of(pageActions)
       .filter(command => command.authority === 'any')
       .flatMap(command => {
         const action = pageActions.find(candidate => `page.${candidate.name}` === command.id)

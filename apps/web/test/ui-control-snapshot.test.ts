@@ -13,7 +13,9 @@ import { pageUrl } from './fixtures/url.ts'
  */
 
 /** The shell with one thread tab focused, running `runId` with `approval` parked, its message box holding `draft`. */
-const withThread = (options: { readonly draft: string; readonly busy: boolean; readonly approval: string | null } = { draft: '', busy: false, approval: null }) => {
+const withThread = (
+  options: { readonly draft: string; readonly busy: boolean; readonly approval: string | null } = { draft: '', busy: false, approval: null },
+) => {
   const shell = threadsApplication.init(pageUrl()).model
   const panel = ThreadPanel.init().model
   const tab = {
@@ -88,7 +90,7 @@ describe('the web surface as a snapshot', () => {
         ...shell,
         currentPanel: 'p1',
         threads: {
-          p1: { ...panel, threadView: { ...panel.threadView, starters: [{ id: 'fix-tests', title: 'Fix the tests', prompt: 'Fix the failing tests' }] } },
+          p1: { ...panel, threadView: { ...panel.threadView, starters: [{ id: 'fix-tests' }] } },
         },
       },
       place,

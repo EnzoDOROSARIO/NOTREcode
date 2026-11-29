@@ -27,7 +27,7 @@ export interface WebShellFace {
 }
 
 /** One thread tab's state, as `ThreadPanel` holds it. */
-export interface WebThreadTab {
+interface WebThreadTab {
   readonly threadView: {
     readonly threadId: string
     readonly draft: string
@@ -47,24 +47,24 @@ export interface WebPlace {
 }
 
 /** The list ids a driver addresses rows by. `tabs` and `attachments` are always there; the rest appear when relevant. */
-export const WebItems = {
-  tabs: 'tabs',
-  attachments: 'attachments',
-  starters: 'starters',
-  approvals: 'approvals',
-  reviews: 'reviews',
-  runs: 'runs',
-} as const
+export class WebItems {
+  static readonly tabs = 'tabs'
+  static readonly attachments = 'attachments'
+  static readonly starters = 'starters'
+  static readonly approvals = 'approvals'
+  static readonly reviews = 'reviews'
+  static readonly runs = 'runs'
+}
 
 /** The overlay ids the page opens, as `UiSnapshot.overlays` names them. */
-export const WebOverlays = {
-  palette: 'palette',
-  picker: 'picker',
-  settings: 'settings',
-  shortcuts: 'shortcuts',
-  drawer: 'drawer',
-  wake: 'wake',
-} as const
+export class WebOverlays {
+  static readonly palette = 'palette'
+  static readonly picker = 'picker'
+  static readonly settings = 'settings'
+  static readonly shortcuts = 'shortcuts'
+  static readonly drawer = 'drawer'
+  static readonly wake = 'wake'
+}
 
 /** Which overlays are open now, in the order the page stacks them. A drawer is an overlay only where it is drawn. */
 const overlaysOf = (model: WebShellFace): ReadonlyArray<UiOverlay> => [
@@ -93,7 +93,12 @@ const threadRows = (tab: WebThreadTab | undefined): ReadonlyArray<UiListItem> =>
       WebItems.attachments,
       threadView.pending.map((_, index) => String(index)),
     ),
-    ...(threadView.threadId === '' ? rows(WebItems.starters, threadView.starters.map(task => task.id)) : []),
+    ...(threadView.threadId === ''
+      ? rows(
+          WebItems.starters,
+          threadView.starters.map(task => task.id),
+        )
+      : []),
     ...(runControl.pendingApproval === null ? [] : rows(WebItems.approvals, [runControl.pendingApproval.key])),
     ...(review === null || (review.status !== 'pending' && review.status !== 'reviewing') ? [] : rows(WebItems.reviews, [review.id])),
     ...(threadView.busy && runControl.runId !== '' ? rows(WebItems.runs, [runControl.runId]) : []),

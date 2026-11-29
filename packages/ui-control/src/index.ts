@@ -11,6 +11,7 @@ export {
 } from './command.ts'
 export { decodeUiCommandRecord, UiCommandOutcome, UiCommandRecord } from './command-log.ts'
 export type { UiController, UiRunResult } from './controller.ts'
+export { commandInput } from './input.ts'
 export { conformanceChecks, runConformance, UiConformanceFailure } from './conformance.ts'
 export type { UiCommandFixture, UiConformanceCheck, UiControllerFixture, UiControllerSignals } from './conformance.ts'
 export { makeMemoryUiController } from './memory.ts'

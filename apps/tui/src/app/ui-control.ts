@@ -1,4 +1,5 @@
 import {
+  commandInput,
   decodeUiInput,
   defineUiCommand,
   type UiCaller,
@@ -25,21 +26,22 @@ import type { Model, Msg } from './model.ts'
  */
 
 /** The rows a driver addresses by id. */
-export const TuiItems = {
-  threads: 'threads',
-  runs: 'runs',
-  approvals: 'approvals',
-  reviews: 'reviews',
-  starters: 'starters',
-  pastes: 'pastes',
-} as const
+export class TuiItems {
+  static readonly threads = 'threads'
+  static readonly runs = 'runs'
+  static readonly approvals = 'approvals'
+  static readonly reviews = 'reviews'
+  static readonly starters = 'starters'
+  static readonly pastes = 'pastes'
+}
 
 /** The overlay the terminal has open, as an id: the palette, a screen, the keys. `None` is no overlay at all. */
 const overlayOf = (model: Model): ReadonlyArray<{ readonly id: string; readonly kind: string }> =>
   model.overlay._tag === 'None' ? [] : [{ id: model.overlay._tag.toLowerCase(), kind: model.overlay._tag }]
 
 /** The place the terminal shows: a named screen, or the thread the keys act on. */
-const screenOf = (model: Model): string => (model.overlay._tag === 'Screen' ? `screen:${model.overlay.id}` : model.overlay._tag === 'None' ? 'thread' : model.overlay._tag.toLowerCase())
+const screenOf = (model: Model): string =>
+  model.overlay._tag === 'Screen' ? `screen:${model.overlay.id}` : model.overlay._tag === 'None' ? 'thread' : model.overlay._tag.toLowerCase()
 
 const rows = (list: string, ids: ReadonlyArray<string>, selected?: string | null) =>
   ids.map(id => (selected === undefined ? { id, list } : { id, list, selected: id === selected }))
@@ -49,31 +51,43 @@ const rows = (list: string, ids: ReadonlyArray<string>, selected?: string | null
  * much the composer holds. The composer is a length, never its text -- a snapshot travels to a paired agent and into a
  * log, and what a person typed stays in their terminal.
  */
-export const tuiUiSnapshot = (model: Model, revision: number): UiSnapshot => ({
+const snapshotOf = (model: Model, revision: number): UiSnapshot => ({
   revision,
   surface: 'tui',
   place: { _tag: 'tui', screen: screenOf(model) },
   overlays: overlayOf(model),
   focus: model.focus,
   items: [
-    ...rows(TuiItems.threads, model.threads.map(thread => thread.id), model.selected),
+    ...rows(
+      TuiItems.threads,
+      model.threads.map(thread => thread.id),
+      model.selected,
+    ),
     ...(model.run === null ? [] : rows(TuiItems.runs, [model.run.runId])),
     ...(model.pending === null ? [] : rows(TuiItems.approvals, [model.pending.key])),
     ...(model.review === null ? [] : rows(TuiItems.reviews, [model.review.id])),
-    ...(model.selected === null ? rows(TuiItems.starters, model.starters.map(task => task.id)) : []),
-    ...rows(TuiItems.pastes, model.pastes.map((_, index) => String(index))),
+    ...(model.selected === null
+      ? rows(
+          TuiItems.starters,
+          model.starters.map(task => task.id),
+        )
+      : []),
+    ...rows(
+      TuiItems.pastes,
+      model.pastes.map((_, index) => String(index)),
+    ),
   ],
   composerLength: model.composer.text.length,
   islands: {},
 })
 
 /** A terminal action no command could honor: a name `actions.ts` no longer declares. */
-export class TuiUiControlError extends Error {
+class TuiUiControlError extends Error {
   override readonly name = 'TuiUiControlError'
 }
 
 /** One command and the Messages a key press would send: the terminal's binding, next to its declaration. */
-export interface TuiCommandBinding {
+interface TuiCommandBinding {
   readonly command: UiCommand
   /** The Msgs a key press sends, or the text saying why the terminal refuses the input. */
   readonly messages: (input: Schema.Json, model: Model) => ReadonlyArray<Msg> | string
@@ -85,16 +99,11 @@ const listed = (list: string) => (snapshot: UiSnapshot) => snapshot.items.some(i
 /** The five actions a paired agent may take, declared once in `actions.ts`, as commands. */
 const fromAction = (name: string, affects: ReadonlyArray<string>, when?: (snapshot: UiSnapshot) => boolean): TuiCommandBinding => {
   const action = TuiActions.of(name)
-  if (action === undefined || action.kind !== 'dispatch') throw new TuiUiControlError(`\`${name}\` is not a dispatch action; the terminal cannot bind it to a command.`)
+  if (action === undefined || action.kind !== 'dispatch')
+    throw new TuiUiControlError(`\`${name}\` is not a dispatch action; the terminal cannot bind it to a command.`)
+  const declaration = { id: name, label: action.title, input: commandInput(action.schema), authority: 'any' as const, affects }
   return {
-    command: defineUiCommand({
-      id: name,
-      label: action.title,
-      input: Schema.toCodecJson(action.schema),
-      authority: 'any',
-      affects,
-      ...(when === undefined ? {} : { when }),
-    }),
+    command: when === undefined ? defineUiCommand(declaration) : defineUiCommand({ ...declaration, when }),
     messages: (input, model) => action.messages(input, model),
   }
 }
@@ -104,7 +113,7 @@ const fromAction = (name: string, affects: ReadonlyArray<string>, when?: (snapsh
  * person answers (ending a run, approving a parked call) are commands with authority `human`: an agent is refused with
  * `authority` instead of a policy string, and the palette row a person presses is the same command.
  */
-export const tuiCommands = (): ReadonlyArray<TuiCommandBinding> => [
+const commandsOf = (): ReadonlyArray<TuiCommandBinding> => [
   fromAction('tui.screen.open', ['place']),
   fromAction('tui.thread.select', ['place', 'items.threads']),
   fromAction('tui.composer.type', ['composer.length'], opened),
@@ -114,7 +123,7 @@ export const tuiCommands = (): ReadonlyArray<TuiCommandBinding> => [
     command: defineUiCommand({
       id: 'tui.interrupt',
       label: 'Interrupt the turn',
-      input: Schema.toCodecJson(Schema.Struct({ runId: Schema.String.check(Schema.isNonEmpty()) })),
+      input: commandInput(Schema.Struct({ runId: Schema.String.check(Schema.isNonEmpty()) })),
       authority: 'human',
       affects: ['items.runs'],
     }),
@@ -122,7 +131,8 @@ export const tuiCommands = (): ReadonlyArray<TuiCommandBinding> => [
     // otherwise be asked to end a run the person never saw.
     messages: (input, model) => {
       const runId = typeof input === 'object' && input !== null && 'runId' in input && typeof input.runId === 'string' ? input.runId : ''
-      if (model.run === null || model.run.runId !== runId) return `this terminal runs no turn ${runId === '' ? '' : `${runId} `}— press Ctrl+C on the turn you see instead`
+      if (model.run === null || model.run.runId !== runId)
+        return `this terminal runs no turn ${runId === '' ? '' : `${runId} `}— press Ctrl+C on the turn you see instead`
       // The palette row a person presses: the same Msg its key sends, so the command and the keystroke cannot drift.
       return [{ _tag: 'PaletteRun', key: 'interrupt' }]
     },
@@ -131,7 +141,7 @@ export const tuiCommands = (): ReadonlyArray<TuiCommandBinding> => [
     command: defineUiCommand({
       id: 'tui.approve',
       label: 'Approve the parked tool call',
-      input: Schema.toCodecJson(Schema.Struct({ runId: Schema.String.check(Schema.isNonEmpty()), approval: Schema.String.check(Schema.isNonEmpty()) })),
+      input: commandInput(Schema.Struct({ runId: Schema.String.check(Schema.isNonEmpty()), approval: Schema.String.check(Schema.isNonEmpty()) })),
       authority: 'human',
       affects: [`items.${TuiItems.approvals}`],
       when: listed(TuiItems.approvals),
@@ -145,9 +155,9 @@ export const tuiCommands = (): ReadonlyArray<TuiCommandBinding> => [
 ]
 
 /** The rows of the open palette: what `tui.palette.run` may name, as a driver reads them. */
-export const tuiPaletteRows = (model: Model): ReadonlyArray<string> => Lists.palette(model, '').map(row => row.key)
+const paletteRowsOf = (model: Model): ReadonlyArray<string> => Lists.palette(model, '').map(row => row.key)
 
-export interface TuiUiControllerOptions {
+interface TuiUiControllerOptions {
   /** The terminal as it stands, read after every call. */
   readonly model: () => Model
   /** The commands the terminal declares; `tuiCommands` in the app. */
@@ -157,12 +167,13 @@ export interface TuiUiControllerOptions {
 }
 
 /** A controller over the terminal: the same order as the page -- decode, authority, `when`, Messages, one revision. */
-export const makeTuiUiController = (options: TuiUiControllerOptions): Effect.Effect<UiController> =>
+const makeController = (options: TuiUiControllerOptions): Effect.Effect<UiController> =>
   Effect.gen(function* () {
     const bindings = options.commands()
     const byId = new Map(bindings.map(binding => [binding.command.id, binding]))
-    if (byId.size !== bindings.length) return yield* Effect.die(new TuiUiControlError('two commands share one id; the terminal looks a command up by id alone.'))
-    let frame = tuiUiSnapshot(options.model(), 0)
+    if (byId.size !== bindings.length)
+      return yield* Effect.die(new TuiUiControlError('two commands share one id; the terminal looks a command up by id alone.'))
+    let frame = snapshotOf(options.model(), 0)
     const log: Array<UiCommandRecord> = []
     let pending = 0
     let idle = yield* Deferred.make<void>()
@@ -188,7 +199,14 @@ export const makeTuiUiController = (options: TuiUiControllerOptions): Effect.Eff
         const revisionBefore = frame.revision
         const binding = byId.get(id)
         if (binding === undefined)
-          return yield* refuse(id, caller, input, 'unknown-command', `\`${id}\` is not a command on this terminal.`, `Use one of: ${[...byId.keys()].join(', ')}.`)
+          return yield* refuse(
+            id,
+            caller,
+            input,
+            'unknown-command',
+            `\`${id}\` is not a command on this terminal.`,
+            `Use one of: ${[...byId.keys()].join(', ')}.`,
+          )
         const { command } = binding
         const decoded = yield* decodeUiInput(command, input, caller).pipe(
           Effect.catchTag('UiCommandRefused', refusal => refuse(id, caller, input, refusal.code, refusal.message, refusal.hint)),
@@ -212,12 +230,12 @@ export const makeTuiUiController = (options: TuiUiControllerOptions): Effect.Eff
             `Bring the terminal to the state \`${id}\` declares first: \`commands()\` reports what this frame permits.`,
           )
         const messages = binding.messages(decoded, options.model())
-        if (typeof messages === 'string') return yield* refuse(id, caller, input, 'precondition', messages, `\`commands()\` reports what revision ${frame.revision} permits.`)
+        if (typeof messages === 'string')
+          return yield* refuse(id, caller, input, 'precondition', messages, `\`commands()\` reports what revision ${frame.revision} permits.`)
         yield* options.dispatch(messages)
-        const next = tuiUiSnapshot(options.model(), revisionBefore + 1)
+        const next = snapshotOf(options.model(), revisionBefore + 1)
         const findings = uiSnapshotFindings(next)
-        if (findings.length > 0)
-          return yield* Effect.die(new TuiUiControlError(`\`${id}\` published an invalid frame: ${findings.join('; ')}.`))
+        if (findings.length > 0) return yield* Effect.die(new TuiUiControlError(`\`${id}\` published an invalid frame: ${findings.join('; ')}.`))
         const record: UiCommandRecord = { seq: log.length, id, caller, input: decoded, outcome: 'applied', revisionBefore, revisionAfter: next.revision }
         log.push(record)
         frame = next
@@ -232,3 +250,18 @@ export const makeTuiUiController = (options: TuiUiControllerOptions): Effect.Eff
       records: () => Effect.sync(() => log),
     }
   })
+
+/** The terminal's control layer: its frame, its commands, the rows its palette offers and the controller a driver holds. */
+export class TuiControl {
+  /** The terminal as a `UiSnapshot`, at the revision the controller publishing it last raised. */
+  static readonly snapshot = snapshotOf
+
+  /** The commands the terminal declares, each with the Msgs a key press sends. */
+  static readonly commands = commandsOf
+
+  /** The rows of the open palette, by key: what `tui.palette.run` may name. */
+  static readonly paletteRows = paletteRowsOf
+
+  /** A controller over a running terminal. */
+  static readonly make = makeController
+}

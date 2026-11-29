@@ -1,9 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
-import { runConformance, type UiControllerFixture, type UiControllerSignals } from '@maocode/ui-control'
+import { runConformance, type UiController, type UiControllerFixture, type UiControllerSignals } from '@maocode/ui-control'
 import { Deferred, Effect } from 'effect'
 import { App, threadsApplication, type ShellMessage, type ShellModel } from '../src/web/main.ts'
-import { shellActions } from '../src/web/shell-actions.ts'
-import { webCommands } from '../src/web/ui-control/commands.ts'
+import { pageActions } from '../src/web/shell-actions.ts'
+import { WebCommands } from '../src/web/ui-control/commands.ts'
 import { makeWebUiController } from '../src/web/ui-control/controller.ts'
 import { pageUrl } from './fixtures/url.ts'
 
@@ -33,7 +33,7 @@ const apply = (model: ShellModel, message: ShellMessage): ShellModel => {
 }
 
 /** A controller over one shell: `signals` turns the slow command's dispatch into work `settled()` has to wait for. */
-const controller = (signals: UiControllerSignals): Effect.Effect<Awaited<ReturnType<typeof makeWebUiController>>> =>
+const controller = (signals: UiControllerSignals): Effect.Effect<UiController> =>
   Effect.sync(() => {
     let model = threadsApplication.init(pageUrl()).model
     return { model: () => model, dispatch: (message: ShellMessage) => (model = apply(model, message)) }
@@ -42,8 +42,8 @@ const controller = (signals: UiControllerSignals): Effect.Effect<Awaited<ReturnT
       makeWebUiController({
         model: shell.model,
         url: () => 'http://127.0.0.1:7340/threads',
-        commands: () => webCommands(shellActions),
-        action: name => shellActions.find(action => action.name === name),
+        commands: () => WebCommands.of(pageActions),
+        action: name => pageActions.find(action => action.name === name),
         messages: App.Message,
         dispatch: messages =>
           Effect.gen(function* () {
