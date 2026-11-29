@@ -392,7 +392,7 @@ export const projectChecksPlugin = (options: ProjectChecksOptions = {}) =>
               slot: `timeline.card:${checksRun.id}`,
               id: 'project-checks.results-card',
               title: 'Check results',
-              source: { _tag: 'Module', path: 'ui/results-card.js' },
+              source: { _tag: 'Module', path: 'ui/results-card.js', version: 2 },
             },
           ],
         }),

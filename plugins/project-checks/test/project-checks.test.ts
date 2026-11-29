@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { agentStopCheck } from '@maocode/agent-loop/seams'
 import { agentRun } from '@maocode/agent-loop/contracts'
 import { createRegistry, slotItemKey } from '@maocode/docklayout'
-import { uiContributions } from '@maocode/docklayout/contracts'
+import { type UiContribution, uiContributions } from '@maocode/docklayout/contracts'
 import { layoutPlugin } from '@maocode/docklayout/plugin'
 import { PluginUi } from '@maocode/docklayout/sources'
 import { contribute, defineOperation, definePlugin, type Invocation, type KernelShape, makeKernel, type Plugin, withInvocation } from '@maocode/kernel'
@@ -182,6 +182,17 @@ const turnFixture = (turns: Ref.Ref<ReadonlyArray<string>>) =>
           ),
       }),
     ]),
+  })
+
+/**
+ * The producer asks for the Effect UI body (`version: 2`, mounted in apps/web/test/checks-card.effect.test.ts); the
+ * same module still answers the v1 Foldkit body, which is what a rollback of that declaration serves and what this
+ * headless test drives.
+ */
+const asRolledBack = (entries: ReadonlyArray<UiContribution>): ReadonlyArray<UiContribution> =>
+  entries.map(entry => {
+    assert.deepNestedInclude(entry, { 'source.version': 2 }, `${entry.id} asks for the Effect UI body`)
+    return entry.source._tag === 'Module' ? { ...entry, source: { _tag: 'Module', path: entry.source.path } } : entry
   })
 
 describe('test report (adapted from @dshfiles/test-runs)', () => {
@@ -465,7 +476,12 @@ describe('checks operations', () => {
           ['project-checks.results-card'],
         )
         const registry = createRegistry()
-        PluginUi.registerContributions({ registry, entries, builtins: {}, invoke: (operation, input) => kernel.invoke(operation, input) })
+        PluginUi.registerContributions({
+          registry,
+          entries: asRolledBack(entries),
+          builtins: {},
+          invoke: (operation, input) => kernel.invoke(operation, input),
+        })
         const body = yield* Effect.promise(() => registry.load(slotItemKey({ slot: 'timeline.card:checks.run', id: 'project-checks.results-card' })))
         const receipt: CheckRun = yield* kernel.invoke(checksRun, { threadId: 't5' })
         const input = { threadId: 't5', callId: 'call-1' }
@@ -493,7 +509,12 @@ describe('checks operations', () => {
             const receipt = yield* kernel.invoke(checksRun, { threadId: thread.id })
             const entries = yield* kernel.invoke(uiContributions, { slot: 'timeline.card:checks.run' })
             const registry = createRegistry()
-            PluginUi.registerContributions({ registry, entries, builtins: {}, invoke: (operation, input) => kernel.invoke(operation, input) })
+            PluginUi.registerContributions({
+              registry,
+              entries: asRolledBack(entries),
+              builtins: {},
+              invoke: (operation, input) => kernel.invoke(operation, input),
+            })
             const body = yield* Effect.promise(() => registry.load(slotItemKey({ slot: 'timeline.card:checks.run', id: 'project-checks.results-card' })))
             const input = { threadId: thread.id, callId: 'call-1' }
             const started = Option.getOrThrow(body?.init(input) ?? Option.none())
