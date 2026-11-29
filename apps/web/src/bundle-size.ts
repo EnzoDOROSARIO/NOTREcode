@@ -69,8 +69,16 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * cost and put the page 35 B over (entry 64 908 / initial 320 035). The seam paid itself back in the same commit: every
  * panel's glyph goes through one `sm` helper (15 entries, −60 B gz) and the panel's module exports its island shape
  * directly (−11 B gz), so the page is 64 837 / 319 964 — under both numbers, neither moved.
+ *
+ * Raised 65 000 → 65 300 entry on 2026-11-29 (usage charts, owner ask O2) with `node apps/web/src/bundle-size.ts` on the
+ * same M-series Mac: the page is 65 247 B gz. The chart's own bodies are a lazy island, but the four breakdowns and the
+ * window are URL state (`apps/web/src/web/url-state.ts`), and that module is in the entry because the page decodes the
+ * address bar before the first render. Tried first, measured: the two new literals without their own Schema (the
+ * minifier had already inlined them: no change), and the island reads its parameters from props instead of the typed
+ * state (65 255, worse). The honest seam — decode the Settings-only parameters in a module only the lazy Settings chunks
+ * import — is the next chunk; this raise covers only the 247 B the landed feature added, and the initial budget stays.
  */
-export const webBudgets = { entryGzipBytes: 65_000, initialGzipBytes: 320_000 } as const
+export const webBudgets = { entryGzipBytes: 65_300, initialGzipBytes: 320_000 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 export const gzipBytes = (text: string) =>
