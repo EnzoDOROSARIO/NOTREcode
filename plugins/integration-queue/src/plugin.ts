@@ -39,6 +39,7 @@ import {
 import { exposures } from './exposures.ts'
 import { type ParkedStatus, parkedStatuses, publishParkedIntegration } from './notification.ts'
 import { makeEntryStore, migrations } from './store.ts'
+import { queueUi } from './ui-metadata.ts'
 
 /** Whether a settled entry parked: the only outcome its requester hears about. */
 const isParked = (status: IntegrationStatus): status is ParkedStatus => parkedStatuses.some(parked => parked === status)
@@ -1150,6 +1151,9 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
             ),
         }),
         whenLoaded(exposures),
+        // Its panel (NN1): a contribution, so a kernel without the layout plugin skips the declaration and still loads
+        // the queue, and the page pays for the island only when the panel first draws.
+        queueUi,
       ]
     }),
   })

@@ -2,6 +2,7 @@
 export const pluginIslands = {
   '@maocode/drop/ui/drop': () => import('@maocode/drop/ui/drop'),
   '@maocode/goals/ui/goals': () => import('@maocode/goals/ui/goals'),
+  '@maocode/integration-queue/ui/queue': () => import('@maocode/integration-queue/ui/queue'),
   '@maocode/keep-awake/ui/chip': () => import('@maocode/keep-awake/ui/chip'),
   '@maocode/plugin-manager/ui/packs': () => import('@maocode/plugin-manager/ui/packs'),
   '@maocode/plugin-manager/ui/whats-new': () => import('@maocode/plugin-manager/ui/whats-new'),
