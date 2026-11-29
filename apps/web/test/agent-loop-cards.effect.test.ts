@@ -1,0 +1,84 @@
+// @vitest-environment happy-dom
+import { assert, describe, it } from '@effect/vitest'
+import { temporaryDatabase } from '@maocode/kernel-test/database'
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { Effect, Layer } from 'effect'
+import { appeared } from './fixtures/appeared.ts'
+import { pluginSlots } from './fixtures/plugin-slots.ts'
+
+/**
+ * The agent loop's timeline slot bodies on the plugin UI API v2 (`plans/30-effect-ui.md`, phase 2b), mounted as the page
+ * mounts them (`fixtures/plugin-slots.ts`); the plugin's own tests assert its producer asks for `version: 2`.
+ */
+
+const question = (status: 'pending' | 'answered') => ({
+  id: 'q-1',
+  question: 'Ship it today?',
+  options: [{ label: 'Yes' }, { label: 'No', description: 'wait for review' }],
+  multiSelect: false,
+  allowCustom: true,
+  preview: null,
+  status,
+  answer: status === 'answered' ? { selected: ['Yes'], custom: null } : null,
+})
+
+const turn = { runId: 'r-1', line: 'ran 1 command · edited 1 file · 4s', source: 'fold', counts: { edited: ['src/a.ts'], read: [] } }
+const timing = { callId: 'c-1', startedAt: Date.UTC(2026, 10, 29, 13, 2, 11), endedAt: Date.UTC(2026, 10, 29, 13, 2, 12, 200), durationMs: 1200 }
+
+/** The layout plugin keeps its layouts in SQLite: a fresh file per test. */
+const services = Layer.provideMerge(temporaryDatabase('agent-loop-cards.db'), NodeServices.layer)
+
+const card = { slot: 'timeline.card:questions.ask', id: 'questions.card', module: 'ui/question-card.js' }
+const footer = { slot: 'timeline.turn.footer', id: 'turn-summary.footer', module: 'ui/turn-footer.js' }
+const meta = { slot: 'timeline.tool.meta', id: 'turn-summary.tool-meta', module: 'ui/tool-meta.js' }
+
+const cards = pluginSlots({
+  plugin: 'agent-loop',
+  folder: 'plugins/agent-loop',
+  modules: [card, footer, meta],
+  fixtures: [
+    { operation: 'questions.get', reply: { ok: true, output: question('pending') } },
+    { operation: 'questions.answer', reply: { ok: true, output: question('answered') } },
+    { operation: 'turns.summary', reply: { ok: true, output: { turns: [turn] } } },
+    { operation: 'turns.timing', reply: { ok: true, output: { calls: [timing] } } },
+  ],
+})
+
+describe('the agent loop timeline bodies on Effect UI', () => {
+  it.effect('the question card reads its question by call id, and the person picks and answers it', () =>
+    Effect.gen(function* () {
+      const { mount } = yield* cards
+      const shown = yield* mount(card, { threadId: 't-1', callId: 'call-7' })
+      yield* appeared(shown, 'section[data-question="pending"]')
+      const yes = shown.querySelector('button[aria-pressed]')
+      assert.strictEqual(yes?.textContent, 'Yes')
+      const answer = [...shown.querySelectorAll('button')].find(button => button.textContent === 'Answer')
+      assert.isTrue(answer instanceof HTMLButtonElement && answer.disabled, 'nothing is chosen yet')
+      if (yes instanceof HTMLElement) yes.click()
+      yield* appeared(shown, 'button[aria-pressed="true"]')
+      const ready = [...shown.querySelectorAll('button')].find(button => button.textContent === 'Answer')
+      assert.isTrue(ready instanceof HTMLButtonElement && !ready.disabled)
+      if (ready instanceof HTMLElement) ready.click()
+      const done = yield* appeared(shown, '[data-answer]')
+      assert.strictEqual(done.textContent, 'Answered: Yes')
+    }).pipe(Effect.scoped, Effect.provide(services)),
+  )
+
+  it.effect('the turn footer draws the line turns.summary folds, with the files it touched as its title', () =>
+    Effect.gen(function* () {
+      const { mount } = yield* cards
+      const line = yield* appeared(yield* mount(footer, { threadId: 't-1', runId: 'r-1' }), '[data-turn-summary="fold"]')
+      assert.strictEqual(line.textContent, turn.line)
+      assert.strictEqual(line.getAttribute('title'), 'edited src/a.ts')
+    }).pipe(Effect.scoped, Effect.provide(services)),
+  )
+
+  it.effect('a finished tool call shows when it started and how long it took', () =>
+    Effect.gen(function* () {
+      const { mount } = yield* cards
+      const done = yield* appeared(yield* mount(meta, { threadId: 't-1', callId: 'c-1' }), '[data-tool-timing="done"]')
+      assert.match(done.textContent ?? '', / · 1\.2s$/u)
+      assert.strictEqual(done.getAttribute('title'), new Date(timing.startedAt).toISOString())
+    }).pipe(Effect.scoped, Effect.provide(services)),
+  )
+})

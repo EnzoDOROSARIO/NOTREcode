@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { createRegistry, slotItemKey } from '@maocode/docklayout'
-import { uiContributions } from '@maocode/docklayout/contracts'
+import { type UiContribution, uiContributions } from '@maocode/docklayout/contracts'
 import { layoutPlugin } from '@maocode/docklayout/plugin'
 import { PluginUi } from '@maocode/docklayout/sources'
 import { contribute, definePlugin, type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
@@ -20,6 +20,18 @@ import { questionOperations, questionsAnswer, questionsAsk, questionsGet, questi
 import { questionNotificationKinds } from '../src/notification.ts'
 import { questionContributions } from '../src/questions.ts'
 import { viewsPlugin } from '../src/web-views.ts'
+
+/**
+ * The producer asks for the Effect UI body (`version: 2`, proven mounted in apps/web/test/agent-loop-cards.effect.test.ts);
+ * the same module still answers the v1 Foldkit body, which is what a rollback of that declaration serves. Without the
+ * declaration the loader hands the module the v1 API, as this headless test needs.
+ */
+const asRolledBack = (entries: ReadonlyArray<UiContribution>): ReadonlyArray<UiContribution> =>
+  entries.map(entry => {
+    if (entry.plugin !== 'agent-loop') return entry
+    assert.deepNestedInclude(entry, { 'source.version': 2 }, `${entry.id} asks for the Effect UI body`)
+    return entry.source._tag === 'Module' ? { ...entry, source: { _tag: 'Module', path: entry.source.path } } : entry
+  })
 
 const exposureBase = definePlugin({
   id: 'exposure-base',
@@ -179,7 +191,7 @@ describe('questions (ask the user)', () => {
         const registry = createRegistry()
         PluginUi.registerContributions({
           registry,
-          entries,
+          entries: asRolledBack(entries),
           builtins: {},
           invoke: (operation, input) => kernel.invoke(operation, input).pipe(withInvocation(alice)),
         })

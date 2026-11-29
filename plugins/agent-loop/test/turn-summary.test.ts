@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { createRegistry, slotItemKey } from '@maocode/docklayout'
-import { uiContributions } from '@maocode/docklayout/contracts'
+import { type UiContribution, uiContributions } from '@maocode/docklayout/contracts'
 import { PluginUi } from '@maocode/docklayout/sources'
 import { Kernel } from '@maocode/kernel'
 import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
@@ -9,6 +9,18 @@ import { Effect, Option } from 'effect'
 import { agentRun, turnsSummary, turnsTiming } from '../src/index.ts'
 import { TurnFold } from '../src/turn-summary.ts'
 import { scratch, session } from './harness.ts'
+
+/**
+ * The producer asks for the Effect UI body (`version: 2`, proven mounted in apps/web/test/agent-loop-cards.effect.test.ts);
+ * the same module still answers the v1 Foldkit body, which is what a rollback of that declaration serves. Without the
+ * declaration the loader hands the module the v1 API, as this headless test needs.
+ */
+const asRolledBack = (entries: ReadonlyArray<UiContribution>): ReadonlyArray<UiContribution> =>
+  entries.map(entry => {
+    if (entry.plugin !== 'agent-loop') return entry
+    assert.deepNestedInclude(entry, { 'source.version': 2 }, `${entry.id} asks for the Effect UI body`)
+    return entry.source._tag === 'Module' ? { ...entry, source: { _tag: 'Module', path: entry.source.path } } : entry
+  })
 
 const model = 'scripted/default'
 
@@ -113,7 +125,12 @@ describe('turn summary and tool timing', () => {
             // The two web views, loaded through the real docklayout registry as the shell loads them.
             const entries = yield* kernel.invoke(uiContributions, {})
             const registry = createRegistry()
-            PluginUi.registerContributions({ registry, entries, builtins: {}, invoke: (operation, input) => kernel.invoke(operation, input) })
+            PluginUi.registerContributions({
+              registry,
+              entries: asRolledBack(entries),
+              builtins: {},
+              invoke: (operation, input) => kernel.invoke(operation, input),
+            })
             const footer = yield* Effect.promise(() => registry.load(slotItemKey({ slot: 'timeline.turn.footer', id: 'turn-summary.footer' })))
             const footerInput = { threadId: thread.id, runId: turn?.runId ?? '' }
             const footerStart = Option.getOrThrow(footer?.init(footerInput) ?? Option.none())
