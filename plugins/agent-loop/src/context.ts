@@ -151,15 +151,16 @@ export const assemblePrompt = (input: {
     const system = systemPromptOf(systemParts)
     const modelMessages = yield* withMentions({ messages: Conversation.toModelMessages(history), threadId: input.threadId })
     const lineageMessage = PromptPrefix.threadsBlock(lineage)
-    // The lineage rides after the cached prefix as its own user turn, so a child sends the agent prompt and tool schemas
-    // byte-identical to its coordinator and pays only these lines uncached. Its own last user message stays last.
+    // The lineage rides as its own user turn, so a child sends the agent prompt and tool schemas byte-identical to its
+    // coordinator and pays only these lines uncached. It sits above the thread's first user turn and never moves: a new
+    // user message appends below it, so the prefix a provider cached stays identical from one turn to the next.
     const promptMessages: ReadonlyArray<ModelMessage> =
       lineageMessage === undefined
         ? modelMessages
         : (() => {
-            const last = modelMessages.findLastIndex(message => message.role === 'user')
+            const first = modelMessages.findIndex(message => message.role === 'user')
             const lineageTurn: ModelMessage = { role: 'user', content: lineageMessage }
-            return last === -1 ? [lineageTurn, ...modelMessages] : [...modelMessages.slice(0, last), lineageTurn, ...modelMessages.slice(last)]
+            return first === -1 ? [lineageTurn, ...modelMessages] : [...modelMessages.slice(0, first), lineageTurn, ...modelMessages.slice(first)]
           })()
     const prompt: Prompt = {
       agent: input.agent.id,

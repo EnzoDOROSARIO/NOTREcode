@@ -1,8 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@maocode/kernel'
+import { Kernel, withInvocation } from '@maocode/kernel'
+import { human as asHuman } from '@maocode/kernel-test/invocation'
 import type { ModelRequest } from '@maocode/models/contracts'
-import { type Message, messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
+import { type Message, messagesList, messagesSend, threadsCreate, threadsLink } from '@maocode/threads/contracts'
 import { Deferred, Effect, type Scope } from 'effect'
 import { Conversation } from '../src/history.ts'
 import { agentRun } from '../src/index.ts'
@@ -159,6 +160,74 @@ describe('prompt prefix byte stability', () => {
         )
       }),
     // Boots the local runtime profile on a temp home (SQLite, every built-in), runs two turns and one summary call.
+    20_000,
+  )
+
+  live(
+    "a child's lineage turn keeps its place, so a second user message does not move the prompt prefix",
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const requests: Array<ModelRequest> = []
+        yield* session(
+          {
+            home: dirs.home,
+            workspace: dirs.workspace,
+            agentLoop: { defaultModel: model, agents: [{ id: 'default', tools: [] }] },
+            turns: [
+              request => {
+                requests.push(request)
+                return { text: ['first child answer'] }
+              },
+              request => {
+                requests.push(request)
+                return { text: ['second child answer'] }
+              },
+            ],
+          },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const human = (thread: string) => withInvocation(asHuman('local', { scope: { thread }, correlationId: `lineage-${thread}` }))
+            const parent = yield* kernel.invoke(threadsCreate, { title: 'parent task' })
+            const child = yield* kernel.invoke(threadsCreate, { title: 'child task' }).pipe(human(parent.id))
+            yield* kernel.invoke(threadsLink, { threadId: child.id, parentId: parent.id, kind: 'delegation' }).pipe(human(parent.id))
+            yield* say(child.id, 'first task')
+            assert.strictEqual((yield* run(child.id)).state, 'completed')
+            yield* say(child.id, 'second task')
+            assert.strictEqual((yield* run(child.id)).state, 'completed')
+
+            assert.lengthOf(requests, 2, 'each child turn made one step')
+            const [first, second] = requests
+            assert.isDefined(first)
+            assert.isDefined(second)
+            const lineageAt = (request: ModelRequest) =>
+              request.messages.findIndex(message => message.role === 'user' && message.content.includes('<thread-lineage>'))
+            const firstAt = lineageAt(first)
+            const secondAt = lineageAt(second)
+            assert.isAtLeast(firstAt, 0, 'a child carries its lineage')
+            assert.strictEqual(secondAt, firstAt, 'the lineage turn keeps the index it had on the previous turn')
+            // The cache is what a provider keeps: everything above the lineage turn, compared as bytes.
+            assert.strictEqual(prefixBytes(second, secondAt + 1), prefixBytes(first, firstAt + 1), 'the prefix up to the lineage turn is byte-identical')
+            assert.isBelow(
+              firstAt,
+              first.messages.findIndex(message => message.role === 'user' && message.content === 'first task'),
+              'the lineage rides above the thread',
+            )
+            const newest = second.messages.at(-1)
+            assert.strictEqual(newest?.role, 'user', 'the new message stays last')
+            const newestText = newest?.role === 'user' ? newest.content : ''
+            assert.include(newestText, 'second task')
+            assert.notInclude(newestText, '<thread-lineage>', 'the lineage never becomes the newest turn')
+            // Everything the first turn sent is still the head of the second prompt, unchanged.
+            assert.strictEqual(
+              prefixBytes(second, first.messages.length),
+              prefixBytes(first, first.messages.length),
+              'the history the first turn sent is unchanged',
+            )
+          }),
+        )
+      }),
+    // Boots the local runtime profile on a temp home (SQLite, every built-in) and runs two turns on a linked child thread.
     20_000,
   )
 })
