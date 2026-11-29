@@ -16,8 +16,18 @@ const refusals: Readonly<Record<string, { readonly status: number; readonly erro
 /** Types a browser may render inline; anything else downloads, so a stored HTML or SVG file never runs on this origin. */
 const inlineTypes: ReadonlySet<string> = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/pdf', 'text/plain'])
 
-/** `ftyp` at byte 4, after the box size, and at least 12 bytes of box. */
-const isMp4 = (bytes: Uint8Array) => bytes.length >= 12 && [0x66, 0x74, 0x79, 0x70].every((byte, index) => bytes[4 + index] === byte)
+/** ISO base media file format brands whose payload is a still image or an image sequence: the same `ftyp` box, no movie. */
+const imageBrands: ReadonlySet<string> = new Set(['avif', 'avis', 'heic', 'heix', 'heim', 'heis', 'hevc', 'hevx', 'mif1', 'msf1'])
+
+/** `ftyp` at byte 4, after the box size, and a major brand at byte 8 that does not name an image. */
+const isMp4 = (bytes: Uint8Array) =>
+  bytes.length >= 12 &&
+  [0x66, 0x74, 0x79, 0x70].every((byte, index) => bytes[4 + index] === byte) &&
+  !imageBrands.has(
+    Array.from(bytes.subarray(8, 12), byte => String.fromCharCode(byte))
+      .join('')
+      .toLowerCase(),
+  )
 
 const ebmlMagic: ReadonlyArray<number> = [0x1a, 0x45, 0xdf, 0xa3]
 /** The `DocType` element id, a four-byte value size, then `webm`: Matroska carries the same magic under another name. */

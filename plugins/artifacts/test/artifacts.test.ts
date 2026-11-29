@@ -14,6 +14,10 @@ import { alice, artifactsKernel, httpStub, pngBase64, pngBytes, scratch } from '
 
 /** A 16-byte MP4 opening: the box size, `ftyp`, a brand, then payload bytes a range request can isolate. */
 const mp4Header = new Uint8Array([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x70, 0x34, 0x32, 0xaa, 0xbb, 0xcc, 0xdd])
+/** The same ISO box with the `avif` major brand: an AVIF image shares `ftyp` with a movie. */
+const avifHeader = new Uint8Array([0x00, 0x00, 0x00, 0x1c, 0x66, 0x74, 0x79, 0x70, 0x61, 0x76, 0x69, 0x66, 0x6d, 0x69, 0x66, 0x31, 0x00, 0x00, 0x00, 0x00])
+/** The same ISO box with the `heic` major brand: a HEIF still image. */
+const heicHeader = new Uint8Array([0x00, 0x00, 0x00, 0x1c, 0x66, 0x74, 0x79, 0x70, 0x68, 0x65, 0x69, 0x63, 0x6d, 0x69, 0x66, 0x31, 0x00, 0x00, 0x00, 0x00])
 /** The EBML magic, then a `DocType` element whose value is `webm`. */
 const webmHeader = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0x42, 0x82, 0x84, 0x77, 0x65, 0x62, 0x6d, 0x00])
 /** The same EBML header carrying the `matroska` DocType: the container without the WebM subset. */
@@ -328,6 +332,17 @@ describe('artifacts sources', () => {
       'text/plain',
       'a declared video type without its signature is not trusted, exactly like an image',
     )
+  })
+
+  it('sniffs an ISO box by its major brand: an AVIF or a HEIC is an image, never `video/mp4`', () => {
+    assert.strictEqual(sniffMediaType({ bytes: avifHeader }), 'image/avif')
+    assert.strictEqual(sniffMediaType({ bytes: heicHeader }), 'image/heic')
+    assert.strictEqual(
+      sniffMediaType({ bytes: avifHeader, declared: 'video/mp4', name: 'photo.mp4' }),
+      'image/avif',
+      'the brand wins over the name and the declared type, so a phone photo is never served as a movie',
+    )
+    assert.strictEqual(sniffMediaType({ bytes: mp4Header }), 'video/mp4', 'an `mp42` brand is still a movie')
   })
 })
 
