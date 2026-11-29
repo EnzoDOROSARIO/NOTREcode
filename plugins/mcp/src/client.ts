@@ -1,9 +1,9 @@
 import { type AnyOperation, type Contribution, contribute, defineOperation, KernelHandle, type KernelHandleShape } from '@maocode/kernel'
 import { Secrets } from '@maocode/runtime-contracts/secrets'
-import { Cause, type Duration, Effect, Exit, Option, Queue, Redacted, Schema, Scope } from 'effect'
-import { McpClient, McpProtocol, type McpSchema } from 'effect/ai'
+import { Cause, type Duration, Effect, Exit, Option, Queue, Redacted, Schema, Scope, Semaphore } from 'effect'
+import { McpClient, McpClientError, McpProtocol, type McpSchema } from 'effect/ai'
 import { FetchHttpClient } from 'effect/http'
-import { ChildProcess } from 'effect/process'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { McpToolFailed, type ServerConfig, type ServerStatus } from './contracts.ts'
 import type { EventHub } from './events.ts'
 import { versionOf } from './version.ts'
@@ -15,20 +15,50 @@ interface ToolBinding {
   readonly contribution: Contribution
 }
 
-interface Live {
+/** A client on its own transport scope, with the tools it declared; `Live` adds the scope and its borrowers. */
+interface Connection {
   readonly client: McpClient.McpClient
   tools: ReadonlyArray<McpSchema.Tool>
   alive: boolean
   error: string | null
 }
 
+/**
+ * One connected client generation. An expired HTTP session replaces it: the retired generation closes once the last
+ * call borrowing it lets go, so a call already in flight keeps the transport it started on.
+ */
+interface Live extends Connection {
+  readonly scope: Scope.Closeable
+  borrowers: number
+  retired: boolean
+  closed: boolean
+}
+
+/** What a bound tool needs from the pool: the generation to send on, how to hold it, and how to replace an expired one. */
+interface Sessions {
+  readonly current: (entry: Entry) => Effect.Effect<Live>
+  readonly borrow: (live: Live) => Effect.Effect<Live, never, Scope.Scope>
+  readonly reconnect: (entry: Entry, expired: Live) => Effect.Effect<Option.Option<Live>>
+}
+
 /** A connection shared by every generation that loads its server, closed when the last one lets go (make-before-break). */
 interface Entry {
   readonly key: string
   readonly name: string
-  readonly scope: Scope.Closeable
-  readonly live: Live
+  readonly config: ServerConfig
+  readonly handle: KernelHandleShape
+  /** The generation calls go to; a confirmed session expiry replaces it. */
+  live: Live
   refs: number
+  /** Serializes reconnects, so every caller that saw the same expiry shares one handshake. */
+  readonly lock: Semaphore.Semaphore
+  /** A write confirmed the session expired: the next call reconnects before it sends anything. */
+  stale: boolean
+  /**
+   * Reopens this server's connection with the services its setup ran with, so a reconnect at call time needs none of its
+   * own: the values it resolves, the spawner it may need and the transport it builds are all captured here.
+   */
+  readonly reopen: Effect.Effect<Option.Option<Live>>
 }
 
 export interface Lease {
@@ -60,7 +90,11 @@ const textOf = (content: ReadonlyArray<McpSchema.ContentBlock>) => content.flatM
 
 const contentJson = (content: ReadonlyArray<McpSchema.ContentBlock>) => content.flatMap(block => Option.toArray(toJson(block)))
 
-const bindTool = (options: { readonly server: string; readonly tool: McpSchema.Tool; readonly live: Live }): ToolBinding => {
+/** A server that assigned a session id let it expire: the one failure that proves the request never reached its work. */
+const isExpiredSession = (error: McpClientError.McpClientError) =>
+  McpClientError.isMcpClientError(error) && Schema.is(McpClientError.ClosedError)(error.reason) && error.reason.sessionExpired === true
+
+const bindTool = (options: { readonly sessions: Sessions; readonly entry: Entry; readonly server: string; readonly tool: McpSchema.Tool }): ToolBinding => {
   const tool = options.tool
   const readOnly = tool.annotations?.readOnlyHint === true
   const summary = tool.description ?? tool.title ?? tool.name
@@ -75,21 +109,53 @@ const bindTool = (options: { readonly server: string; readonly tool: McpSchema.T
   })
   const failed = (message: string, content: ReadonlyArray<McpSchema.ContentBlock> = []) =>
     new McpToolFailed({ server: options.server, tool: tool.name, message, content: contentJson(content) })
+  const unreachable = (message: string) => failed(`${message}; check the server with mcp.servers.list, or run mcp.servers.refresh`)
+  /** Sends one call on the generation it borrowed: the descriptor comes from that generation, not from a stale snapshot. */
+  const send = (live: Live, target: McpSchema.Tool, input: Readonly<Record<string, Schema.Json>>) =>
+    Effect.scoped(
+      options.sessions
+        .borrow(live)
+        .pipe(Effect.flatMap(held => held.client.callTool({ tool: held.tools.find(each => each.name === target.name) ?? target, arguments: input }))),
+    )
+  const answer = (result: McpSchema.CallToolResult) =>
+    result.isError === true
+      ? Effect.fail(failed(textOf(result.content) || 'the tool reported an error', result.content))
+      : Effect.succeed({
+          text: textOf(result.content),
+          content: contentJson(result.content),
+          structured: result.structuredContent === undefined ? null : Option.getOrNull(toJson(result.structuredContent)),
+        })
   const call = (input: Readonly<Record<string, Schema.Json>>) =>
     Effect.gen(function* () {
-      if (!options.live.alive)
-        return yield* failed(`the MCP server ${options.server} is disconnected (${options.live.error ?? 'closed'}); run mcp.servers.refresh to reconnect it`)
-      // The current descriptor: a list change may have updated it since this operation was registered.
-      const current = options.live.tools.find(each => each.name === tool.name) ?? tool
-      const result = yield* options.live.client
-        .callTool({ tool: current, arguments: input })
-        .pipe(Effect.mapError(error => failed(`${error.message}; check the server with mcp.servers.list, or run mcp.servers.refresh`)))
-      if (result.isError === true) return yield* failed(textOf(result.content) || 'the tool reported an error', result.content)
-      return {
-        text: textOf(result.content),
-        content: contentJson(result.content),
-        structured: result.structuredContent === undefined ? null : Option.getOrNull(toJson(result.structuredContent)),
+      const live = yield* options.sessions.current(options.entry)
+      if (!live.alive)
+        return yield* Effect.fail(
+          failed(`the MCP server ${options.server} is disconnected (${live.error ?? 'closed'}); run mcp.servers.refresh to reconnect it`),
+        )
+      const first = yield* Effect.result(send(live, tool, input))
+      if (first._tag === 'Success') return yield* answer(first.success)
+      if (!isExpiredSession(first.failure)) return yield* Effect.fail(unreachable(first.failure.message))
+      // A write cannot be replayed: the server may have committed it before its session answer was lost.
+      if (!readOnly) {
+        options.entry.stale = true
+        return yield* Effect.fail(
+          failed(
+            `the MCP session for ${options.server} expired, so ${tool.name} was not sent again; run mcp.servers.refresh, then check whether it ran before asking again`,
+          ),
+        )
       }
+      const recovered = yield* options.sessions.reconnect(options.entry, live)
+      if (Option.isNone(recovered))
+        return yield* Effect.fail(unreachable(`the MCP session for ${options.server} expired and reconnecting failed (${live.error ?? 'no reason given'})`))
+      const fresh = recovered.value.tools.find(each => each.name === tool.name)
+      if (fresh === undefined || fresh.annotations?.readOnlyHint !== true || JSON.stringify(fresh.inputSchema) !== JSON.stringify(tool.inputSchema))
+        return yield* Effect.fail(
+          unreachable(
+            `the MCP session for ${options.server} expired and the server no longer lists ${tool.name} with the same read-only input, so the call was not retried`,
+          ),
+        )
+      const second = yield* Effect.result(send(recovered.value, fresh, input))
+      return yield* second._tag === 'Success' ? answer(second.success) : Effect.fail(unreachable(second.failure.message))
     }).pipe(Effect.withSpan('mcp tool call', { attributes: { server: options.server, tool: tool.name } }))
   return {
     operation,
@@ -122,7 +188,9 @@ export interface PoolOptions {
 
 /**
  * Connections to configured MCP servers. They outlive plugin generations: each generation's setup leases the ones it
- * loads, and a connection closes only when no generation holds it, so a refresh never restarts a server process.
+ * loads, and a connection closes only when no generation holds it, so a refresh never restarts a server process. An HTTP
+ * server that expires the session it assigned answers 404 once; the tool call that saw it reconnects, and a call already
+ * in flight finishes on the transport it started on.
  */
 export const makeConnectionPool = (options: PoolOptions) => {
   const entries = new Map<string, Entry>()
@@ -139,7 +207,7 @@ export const makeConnectionPool = (options: PoolOptions) => {
   }
 
   /** Re-lists tools on `tools/list_changed` and asks the kernel to re-register them; every notification becomes an event. */
-  const watchNotifications = (name: string, live: Live, notifications: Queue.Dequeue<McpSchema.JsonRpcNotification>, handle: KernelHandleShape) =>
+  const watchNotifications = (name: string, live: Connection, notifications: Queue.Dequeue<McpSchema.JsonRpcNotification>, handle: KernelHandleShape) =>
     Queue.take(notifications).pipe(
       Effect.flatMap(notification =>
         Effect.gen(function* () {
@@ -166,20 +234,19 @@ export const makeConnectionPool = (options: PoolOptions) => {
       Effect.forever,
     )
 
-  const connect = (config: ServerConfig, handle: KernelHandleShape, scope: Scope.Scope) =>
+  const connect = (config: ServerConfig, handle: KernelHandleShape, scope: Scope.Closeable, values: Readonly<Record<string, Redacted.Redacted<string>>>) =>
     Effect.gen(function* () {
       const transport = config.transport
       const identity = { name: 'maocode', version: '0.0.0', timeout: options.connectTimeout }
       if (transport._tag === 'Stdio') {
-        const env = yield* resolveValues(transport.env)
         const command = ChildProcess.make(transport.command, [...(transport.args ?? [])], {
           ...(transport.cwd === undefined ? {} : { cwd: transport.cwd }),
-          env,
+          env: values,
           extendEnv: true,
         })
         const stdio = yield* stdioTransport({ command, protocol: McpProtocol.v2025_11_25 })
         const client = yield* McpClient.make(identity).pipe(Effect.provideService(McpClient.Transport, stdio.transport))
-        const live: Live = { client, tools: yield* client.listTools(), alive: true, error: null }
+        const live: Live = { client, tools: yield* client.listTools(), alive: true, error: null, scope, borrowers: 0, retired: false, closed: false }
         yield* Effect.forEach(config.subscribe ?? [], uri =>
           stdio
             .request('resources/subscribe', { uri })
@@ -199,22 +266,96 @@ export const makeConnectionPool = (options: PoolOptions) => {
         )
         return live
       }
-      const headers = yield* resolveValues(transport.headers)
       const http = yield* McpClient.http({
         url: transport.url,
         protocol: McpProtocol.v2025_11_25,
-        headers: Object.fromEntries(Object.entries(headers).map(([key, value]) => [key, Redacted.value(value)])),
+        headers: Object.fromEntries(Object.entries(values).map(([key, value]) => [key, Redacted.value(value)])),
       })
       const client = yield* McpClient.make(identity).pipe(Effect.provideService(McpClient.Transport, http))
-      return { client, tools: yield* client.listTools(), alive: true, error: null } satisfies Live
+      const listed = yield* client.listTools()
+      return { client, tools: listed, alive: true, error: null, scope, borrowers: 0, retired: false, closed: false } satisfies Live
     }).pipe(Effect.provide(FetchHttpClient.layer), Scope.provide(scope), Effect.withSpan('mcp server connect', { attributes: { server: config.name } }))
 
-  const release = (entry: Entry) =>
+  /** Connects one generation on its own scope; a server that cannot connect is reported, not fatal. */
+  const openGeneration = (config: ServerConfig, handle: KernelHandleShape, values: Readonly<Record<string, Redacted.Redacted<string>>>) =>
+    Effect.gen(function* () {
+      const scope = yield* Scope.make()
+      const exit = yield* Effect.exit(connect(config, handle, scope, values).pipe(Effect.timeout(options.connectTimeout)))
+      if (Exit.isSuccess(exit)) return Option.some(exit.value)
+      yield* Scope.close(scope, Exit.void)
+      failures.set(config.name, `${messageOf(Cause.squash(exit.cause))}; check the command, URL and secrets, then run mcp.servers.refresh`)
+      return Option.none<Live>()
+    })
+
+  /** Closes a retired generation once nothing borrows it, and only ever once. */
+  const settle = (live: Live) =>
+    Effect.suspend(() => {
+      if (!live.retired || live.borrowers > 0 || live.closed) return Effect.void
+      live.closed = true
+      return Scope.close(live.scope, Exit.void)
+    })
+
+  const retire = (live: Live) =>
+    Effect.suspend(() => {
+      live.retired = true
+      return settle(live)
+    })
+
+  /** Holds one generation for the length of a call: a retired one closes when its last borrower lets go. */
+  const borrow = (live: Live) =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        live.borrowers++
+        return live
+      }),
+      () =>
+        Effect.suspend(() => {
+          live.borrowers--
+          return settle(live)
+        }),
+    )
+
+  /**
+   * Replaces the generation a call saw expire, once: the lock makes concurrent callers share one handshake, and the
+   * identity check keeps a late failure from replacing a generation another caller already opened.
+   */
+  const reconnect = (entry: Entry, expired: Live) =>
+    entry.config.transport._tag === 'Stdio'
+      ? Effect.succeed(Option.none<Live>())
+      : entry.lock.withPermits(1)(
+          Effect.suspend(() => {
+            if (entry.live !== expired) return Effect.succeed(Option.some(entry.live))
+            return Effect.gen(function* () {
+              const opened = yield* entry.reopen
+              if (Option.isNone(opened)) {
+                expired.alive = false
+                expired.error = failures.get(entry.name) ?? 'the reconnect failed'
+                entry.stale = false
+                return Option.none<Live>()
+              }
+              entry.live = opened.value
+              entry.stale = false
+              yield* retire(expired)
+              return Option.some(opened.value)
+            })
+          }),
+        )
+
+  /** The generation to send on: a session a write confirmed expired reconnects before the next call rides it. */
+  const current = (entry: Entry) =>
+    Effect.suspend(() => {
+      const live = entry.live
+      return entry.stale ? Effect.map(reconnect(entry, live), () => entry.live) : Effect.succeed(live)
+    })
+
+  const sessions: Sessions = { current, borrow, reconnect }
+
+  const releaseEntry = (entry: Entry) =>
     Effect.suspend(() => {
       entry.refs--
       if (entry.refs > 0) return Effect.void
       if (entries.get(entry.key) === entry) entries.delete(entry.key)
-      return Scope.close(entry.scope, Exit.void)
+      return retire(entry.live)
     })
 
   const statusOf = (config: ServerConfig, entry: Entry | undefined, bindings: ReadonlyArray<ToolBinding>): ServerStatus => ({
@@ -234,21 +375,28 @@ export const makeConnectionPool = (options: PoolOptions) => {
       const key = `${config.name}\n${JSON.stringify(config)}`
       let entry = entries.get(key)
       if (entry === undefined) {
-        const scope = yield* Scope.make()
-        const exit = yield* Effect.exit(connect(config, handle, scope).pipe(Effect.timeout(options.connectTimeout)))
-        if (Exit.isFailure(exit)) {
-          yield* Scope.close(scope, Exit.void)
-          failures.set(config.name, `${messageOf(Cause.squash(exit.cause))}; check the command, URL and secrets, then run mcp.servers.refresh`)
-          return { status: statusOf(config, undefined, []), bindings: [] } satisfies Lease
-        }
+        const values = yield* resolveValues(config.transport._tag === 'Stdio' ? config.transport.env : config.transport.headers)
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+        const opened = yield* openGeneration(config, handle, values)
+        if (Option.isNone(opened)) return { status: statusOf(config, undefined, []), bindings: [] } satisfies Lease
         failures.delete(config.name)
-        entry = { key, name: config.name, scope, live: exit.value, refs: 0 }
+        entry = {
+          key,
+          name: config.name,
+          config,
+          handle,
+          live: opened.value,
+          refs: 0,
+          lock: yield* Semaphore.make(1),
+          stale: false,
+          reopen: openGeneration(config, handle, values).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner)),
+        }
         entries.set(key, entry)
       }
       // oxlint-disable-next-line antislop/no-passthrough-variable -- `entry` is reassigned above; the finalizer and bindings need the narrowed value
       const held = entry
       held.refs++
-      yield* Effect.addFinalizer(() => release(held))
+      yield* Effect.addFinalizer(() => releaseEntry(held))
       const wanted = config.tools === undefined ? undefined : new Set(config.tools)
       const seen = new Set<string>()
       const bindings = held.live.tools
@@ -259,7 +407,7 @@ export const makeConnectionPool = (options: PoolOptions) => {
           seen.add(id)
           return true
         })
-        .map(tool => bindTool({ server: config.name, tool, live: held.live }))
+        .map(tool => bindTool({ sessions, entry: held, server: config.name, tool }))
       return { status: statusOf(config, held, bindings), bindings } satisfies Lease
     })
 
