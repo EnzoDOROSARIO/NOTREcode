@@ -1,4 +1,4 @@
-> Status (2026-11-29): **In progress**. The rest of phase 3b and phase 4 of [30-effect-ui.md](../30-effect-ui.md):
+> Status (2026-11-29): **Done** (the cutover landed; the v1 host's removal is deferred in [31-deferred.md](../31-deferred.md)). The rest of phase 3b and phase 4 of [30-effect-ui.md](../30-effect-ui.md):
 > every Foldkit view left moves to Effect UI, the shell root becomes an Effect UI root, Foldkit leaves the page, the
 > budgets go down and a plugin reload keeps every panel drawn. Progress and "Resume here" at the bottom.
 
@@ -129,8 +129,11 @@ the budgets.
 | 4.D   | Dock layout part, v2 registry, make-before-break (staged)    | landed `75451917`  | `ui-panels`, `ui-slots`, `ui-reload` (red: the old body was dropped while the next loaded)                                    |
 | 4.D2  | Plugin UI sources on the v2 registry (staged)                | landed `aa36f8d6`  | `ui-sources`, `plugin-module-v1.effect` (a v1-only module registered on the v2 registry draws)                                |
 | 4.E   | v1 marker in Settings › Plugins, v1 host                     | landed `71a1bddc`  | `plugin-manager.effect` (red without the marker), `plugin-module-v1.effect`                                                   |
-| 4.E   | Shell root (staged)                                          | landing            | `shell-root.effect`, `shell-update`, `ui-control-snapshot`                                                                    |
-| 4.E   | Cutover: entry mounts the root, Foldkit removed, budgets     | next               | before: entry 59 942 B gz, initial vendor 242 423 B gz (`node apps/web/src/bundle-size.ts`, 2026-11-29)                       |
+| 4.E   | Shell root (staged)                                          | landed `1917786c`  | `shell-root.effect`, `shell-update`, `ui-control-snapshot`                                                                    |
+| 4.E   | Cutover: entry mounts the root, Foldkit removed, budgets     | landing            | entry 59 886 → 47 952, initial 314 126 → 327 104 B gz; `shell-root.effect` (make-before-break, v1 module in the root), `bundle-budget` (no Foldkit outside the lazy v1 host) |
 
-Resume here: the cutover commit (entry.ts mounts `makeShellRoot`, imports swapped to `shell/`, Foldkit files and
-dependencies deleted, budgets lowered, system tests on Linux).
+Resume here: nothing left in this plan; the v1 host's removal is the `DEFERRED` row in [31-deferred.md](../31-deferred.md),
+and the next cut to the initial load is the layout's group menu and drop overlays behind a lazy child.
+Open: `apps/web/test/layout-store.system.test.ts` fails about one run in three on the Linux runner (main@origin passed
+3/3 there): Ctrl+Alt+\ right after a tab opens from the group menu reaches the focused tab un-prevented and the layout's
+single document listener is attached, yet no split follows; instrumented runs pass, so the cause is not found yet.

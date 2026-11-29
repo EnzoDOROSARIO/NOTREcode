@@ -213,16 +213,19 @@ export default api => {
    api.ui.Command.Service()('scratchpad/Load', { args: {}, success: Message }) {}`, a `Load.toLayer(...)` whose function
    calls `api.invoke` or `api.params`, and `Component.provide([…])` on the component the factory returns.
 
-   **v1 is transitional.** A `Module` entry with no `version` still gets the Foldkit API — `api.hosted({ State, Message,
-   Input, init, update, render })`, `api.defineView`, `api.defineMessageUnion`, `api.Command`, `api.Mount` — and the page
-   hosts that body until [plans/30-effect-ui.md](../../plans/30-effect-ui.md) drops `hosted`. A module written for both
-   hosts answers both shapes, and a page without Effect UI has no `api.version`:
+   **v1 is deprecated.** The page is Effect UI. A `Module` entry with no `version` still gets the v1 API —
+   `api.hosted({ State, Message, Input, init, update, render })`, `api.defineView`, `api.defineMessageUnion`,
+   `api.Command`, `api.Mount` — and the page draws that body through a v1 host it loads only for such a module, while
+   Settings › Plugins marks the plugin "uses the v1 UI API". The host goes away after a deprecation window
+   ([plans/31-deferred.md](../../plans/31-deferred.md#owner-delegated-decisions-2026-11-29)): declare `version: 2` and
+   answer `{ component, events }`. A module that still has to run on an older page answers both shapes; an older page has
+   no `api.version`:
 
    ```js
    export default api =>
      api.version === 2
        ? { component: Note(api), events: NoteEvents(api) }
-       : api.hosted({ /* … the same view on the Foldkit API … */ })
+       : api.hosted({ /* … the same view on the v1 API … */ })
    ```
 
 4. **An isolated plugin** cannot run code in the page: it ships a `Frame` (`{ _tag: 'Frame', path: 'ui/settings.html' }`),
