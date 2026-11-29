@@ -131,9 +131,12 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
   const items: Array<Item> = []
   // The turn the agent rows so far belong to: a human message or another run's step ends it.
   let turn = ''
+  // The call ids that turn already drew, so the live preview never draws one twice.
+  const drawn = new Set<string>()
   const endTurn = () => {
     if (turn !== '') items.push({ _tag: 'TurnEnd', key: `turn:${turn}`, runId: turn })
     turn = ''
+    drawn.clear()
   }
   for (const message of input.messages) {
     const isHuman = message.author.kind === 'human'
@@ -161,7 +164,8 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
         author = undefined
         authorName = undefined
       }
-      if (part._tag === 'ToolCall')
+      if (part._tag === 'ToolCall') {
+        drawn.add(part.callId)
         items.push({
           _tag: 'Tool',
           key,
@@ -171,13 +175,15 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
           result: results.get(part.callId),
           status: statusOf(part.callId),
         })
+      }
       if (part._tag === 'Extension' && part.kind === compactionKind) items.push({ _tag: 'Notice', key, text: 'Context compacted' })
     })
   }
 
   // The last turn is finished unless it is the one still running.
   const running = input.busy ? input.live.runId : ''
-  if (turn !== running) endTurn()
+  // A trailing turn nobody stamped (an external harness's step) is still the one running, so its rows stay deduped.
+  if (turn !== running && turn !== '') endTurn()
   // A human message inside a run (a steer, a request for changes) splits it into segments: its footer follows the last
   // one only, never a run still going, so the run's footer slot is drawn once per timeline.
   const lastEnd = new Map<string, number>()
@@ -189,15 +195,16 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
     if (input.live.text !== '')
       shown.push({ _tag: 'Prose', key: 'live', messageId: '', author: undefined, authorName: undefined, text: input.live.text, live: true })
     for (const call of input.live.calls)
-      shown.push({
-        _tag: 'Tool',
-        key: `live:${call.callId}`,
-        callId: call.callId,
-        tool: call.operationId,
-        input: call.input,
-        result: results.get(call.callId),
-        status: statusOf(call.callId),
-      })
+      if (!drawn.has(call.callId))
+        shown.push({
+          _tag: 'Tool',
+          key: `live:${call.callId}`,
+          callId: call.callId,
+          tool: call.operationId,
+          input: call.input,
+          result: results.get(call.callId),
+          status: statusOf(call.callId),
+        })
   }
   return shown
 }

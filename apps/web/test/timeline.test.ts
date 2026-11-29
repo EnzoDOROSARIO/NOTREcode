@@ -92,6 +92,53 @@ describe('timeline', () => {
     assert.isTrue(settled.every(item => !(item._tag === 'Prose' && item.live)))
   })
 
+  it('draws one row per call when a durable call without a step stamp posts while its call is still live', () => {
+    const posted = message(2, agent, [
+      { _tag: 'ToolCall', callId: 'c1', tool: 'demo.write', input: {} },
+      { _tag: 'ToolResult', callId: 'c1', output: {}, isError: false },
+    ])
+    const items = timelineItems(
+      input({
+        messages: [posted],
+        busy: true,
+        live: {
+          runId: 'r1',
+          step: 2,
+          text: 'Still working',
+          calls: [
+            { callId: 'c1', operationId: 'demo.write', input: {} },
+            { callId: 'c2', operationId: 'demo.read', input: {} },
+          ],
+        },
+      }),
+    )
+    assert.deepStrictEqual(
+      items.filter(item => item._tag === 'Tool').map(item => item.callId),
+      ['c1', 'c2'],
+    )
+    assert.isTrue(items.some(item => item._tag === 'Prose' && item.live))
+  })
+
+  it('does not hide a live call from a different run', () => {
+    const posted = message(2, agent, [
+      { _tag: 'Extension', kind: 'agent.step', data: { runId: 'other', step: 1 } },
+      { _tag: 'ToolCall', callId: 'c1', tool: 'demo.write', input: {} },
+    ])
+    const items = timelineItems(
+      input({
+        messages: [posted],
+        busy: true,
+        live: {
+          runId: 'r1',
+          step: 2,
+          text: '',
+          calls: [{ callId: 'c1', operationId: 'demo.write', input: {} }],
+        },
+      }),
+    )
+    assert.strictEqual(items.filter(item => item._tag === 'Tool').length, 2)
+  })
+
   it('folds a tool result into its call row and names only participants other than me and the default agent', () => {
     const items = timelineItems(
       input({
