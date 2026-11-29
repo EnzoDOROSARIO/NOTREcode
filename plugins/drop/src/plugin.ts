@@ -1,5 +1,5 @@
 import { EventBuses, type EventBusShape, EventTopic } from '@maocode/events-bus'
-import { CallerGrant, CallerOwner, contribute, CurrentInvocation, definePlugin, Kernel, Verdict } from '@maocode/kernel'
+import { CallerGrant, CallerOwner, contribute, contributeEach, CurrentInvocation, definePlugin, Kernel, Verdict } from '@maocode/kernel'
 import { Secrets, type SecretsShape } from '@maocode/runtime-contracts/secrets'
 import { Clock, Context, Effect, Layer, Option, Redacted, Schema, Stream } from 'effect'
 import { type Aead, KeyAgreement, type Kdf, SecureRandom } from 'effect/crypto'
@@ -30,6 +30,7 @@ import {
   operations,
   textLimitBytes,
 } from './contracts.ts'
+import { dropActivity, dropActivityKind, type ScanInput } from './audit.ts'
 import { base64Bytes, riskyFileName, safeFileName } from './file-name.ts'
 import { type DropNotice, publishDropNotice } from './notification.ts'
 import { DropCryptoLayer, openEnvelope, seal } from './seal.ts'
@@ -611,6 +612,12 @@ const makeDrop = (deps: DropPluginDeps) => {
       return { events }
     })
 
+  /**
+   * The timeline's half: the newest audit rows as entries, metadata only. No owner check here — `activity.list` decides
+   * who may read a kind, and a drop row never carries a payload to leak.
+   */
+  const scan = (input: ScanInput) => Effect.map(store.events({ limit: input.limit }), events => dropActivity(input, events))
+
   /** Subscribe first, then the snapshot: an arrival committed in between is in the snapshot or triggers a re-read. */
   const watch = Stream.unwrap(
     Effect.gen(function* () {
@@ -639,7 +646,7 @@ const makeDrop = (deps: DropPluginDeps) => {
     }),
   )
 
-  return { send, list, watch, open, accept, decline, revoke, keysRegister, keysGet, targets, audit }
+  return { send, list, watch, open, accept, decline, revoke, keysRegister, keysGet, targets, audit, scan }
 }
 
 /** An agent may not open or accept a secret unless `drop.agentSecrets` is on: the guard runs before the store is touched. */
@@ -688,6 +695,11 @@ export const makeDropPlugin = (options: DropPluginOptions = {}) =>
         contribute(dropKeysGet).impl({ name: 'sqlite', strength: 'default', run: drop.keysGet }),
         contribute(dropTargets).impl({ name: 'sqlite', strength: 'default', run: drop.targets }),
         contribute(dropAudit).impl({ name: 'sqlite', strength: 'default', run: drop.audit }),
+        // The activity plugin is another plugin: `contributeEach` selects its seam by id, so drop loads without it.
+        contributeEach({
+          select: operation => operation.id === 'activity.scan',
+          build: () => ({ phase: 'impl', name: 'drop', match: { keys: [dropActivityKind] }, run: drop.scan }),
+        }),
       ]
     }),
   })
