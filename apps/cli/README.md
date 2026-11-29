@@ -863,20 +863,31 @@ command (`agents`, `models`, `usage`, `decisions`) is another dynamic `import()`
 `__complete agents show …` boots the agent-loop capability (agent ids come from its settings); thread/run completions keep
 the core profile.
 
-Generated commands (sources, Apple M4, hyperfine `-N --warmup 3 --runs 15`, loaded machine: σ 10–20 %, so the A/B
-deltas are inside the noise). Before = a copy of `src/` with the five changed files taken from the parent revision and no
-`exposed/`, run alternately with the new tree on one home whose manifest is current:
+Generated commands, measured on the Node bundle on 2026-11-29 (`node apps/cli/build.ts --no-binaries`, then
+`hyperfine -N --warmup 5 --runs 20 'node dist/mao.mjs --help' 'node dist/mao.mjs ops'`). `on` = this tree; `off` = the
+same tree with one temporary line changed in `src/exposed/load.ts` (`return { commands: [] }` instead of planning the
+table), built into another `--out-dir`, then reverted. Both bundles read the same warm manifest (one
+`mao health list --json` on the home), so the only difference is the 351 generated commands the manifest carries: `--help`
+lists 93 group words with them, 48 without. Four passes alternating on/off/on/off, 40 runs per cell, Apple M4 (10 cores),
+16 GB, macOS 26.5.1, Node v24.21.0, hyperfine 2.0.0, load average 31 → 59 during the passes (other agents building), so
+read CPU time and instructions; wall is an upper bound and the pass order moves it more than the change does.
 
-| Command (sources)          | Before mean | After mean | Δ      |
-| -------------------------- | ----------: | ---------: | ------ |
-| `--help`                   |    579.8 ms |   570.9 ms | −1.5 % |
-| `ops`                      |    607.7 ms |   677.1 ms | +11 %  |
-| `__complete -- threads ''` |    716.2 ms |   682.5 ms | −4.7 % |
-| `__complete -- ''`         |    531.4 ms |   570.5 ms | +7.4 % |
+| Command (bundle `dist/mao.mjs`) | Generated off: wall median (min) | Generated on: wall median (min) | CPU median, off → on | Instructions median, off → on |
+| ------------------------------- | -------------------------------: | ------------------------------: | -------------------: | ----------------------------: |
+| `--help`                        |              224.2 ms (183.9 ms) |             259.6 ms (223.8 ms) | 187 → 313 ms (+67 %) |         1516 → 2425 M (+60 %) |
+| `ops`                           |              391.7 ms (258.2 ms) |             280.1 ms (245.2 ms) |  365 → 346 ms (−5 %) |          2712 → 2684 M (−1 %) |
 
-In process (`node apps/cli/bench/generated-table.ts 50`, 10 generated commands): reading the manifest 0.98 ms median
-(with the staleness check 0.95 ms), building the tree 1.1–2.0 ms with or without the generated commands. A stale or
-missing manifest before `--help` costs one runtime boot: 809 ms mean against 448 ms current (5 runs).
+`ops` is the control: a hand-written command never builds the table (`needsCurrent` is false for it), so both bundles run
+the same code and the −5 % / −1 % spread is the load. **`--help` is not free on the bundle**: the generated table costs it
++0.13 s CPU and +0.9 G instructions (+60 %), reproducibly (instructions per run 1498–1541 M off, 2401–2446 M on). A CPU
+profile of both bundles puts the extra work in the start step that attaches and prints the table (the `start`, effect/cli
+`Command` and `schema-fields` chunks), and in process (`node apps/cli/bench/generated-table.ts 20`, same home) building
+the tree takes 12.71 ms with the generated commands against 2.28 ms hand-written — so tree building is only the smaller
+half of it. The 2026-11-24 A/B ran on sources, where the ~0.5 s type-strip boot swallowed both.
+
+In process on the same home: reading the cached manifest 13.97 ms median (18.07 ms with the staleness check, p90 29.32 ms)
+for 351 generated commands. A stale or missing manifest before `--help` costs one runtime boot: 809 ms mean against
+448 ms current (5 runs).
 
 What keeps it lazy: `src/cli.ts` imports only `effect/cli`, the command table (plain data), `errors.ts`, `output.ts`
 and `settings.ts`, plus `exposed/` (the manifest reader and the schema-to-flags mapping, no runtime); every handler is a dynamic `import()` of its command module; `ops`/`describe`/`guide`/`completions`

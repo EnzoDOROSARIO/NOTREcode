@@ -38,6 +38,57 @@ so wall times swing 2–10× between runs of the same command. hyperfine 2 also 
 retired instructions per run; both barely move with load, so the plan compares variants on instructions and reads wall
 minimums only as a sanity check. Variants run one after another, not interleaved, so a load spike can favor one of them.
 
+## 2026-11-29 re-run: the variant build is broken, the shipped bundle is measured
+
+`node bench/build-experiment/build.ts` cannot build five of its seven CLI variants on this tree. Every variant that
+bundles `node_modules` and externalizes only `bun:sqlite` (`cli-modules`, `cli-packages`, `tui`, `sdk`, `runtime`,
+`web-dev`) now pulls in `plugins/carrier-iroh`'s native binding, and rolldown reads the prebuilt binary as source:
+
+```
+[UNLOADABLE_DEPENDENCY] Could not load node_modules/.pnpm/@number0+iroh-darwin-arm64@1.2.0/…/iroh.darwin-arm64.node
+  ╭─[ node_modules/.pnpm/@number0+iroh@1.2.0/node_modules/@number0/iroh/index.js:215:33 ]
+215 │  const binding = require('@number0/iroh-darwin-arm64')
+    ╰─ stream did not contain valid UTF-8
+```
+
+Only the two variants that shell out to `apps/cli/build.ts` (`cli`, `cli-bundle-only`) build, because that build
+externalizes native packages through `tooling/build-externals.ts`. The variant table and every `serve`/`tui`/`web`/`sdk`/
+`runtime` row therefore cannot be regenerated until `external` in this directory's `build.ts` names the
+`@number0/iroh*` platform packages (one line, same place `bun:sqlite` is named).
+
+What did run, on the shipped Node bundle (`dist/cli-bundle-only/mao.mjs`) and the Bun bytecode binary
+(`dist/cli/mao-bun-bytecode`), with the same recipe `measure.ts` uses for its `cli` entry: `hyperfine -N --warmup 3
+--runs 20`, `/usr/bin/env` per variant, one home holding one thread, Apple M4 (10 cores), 16 GB, macOS 26.5.1, Node
+v24.21.0, Bun 1.4.2, hyperfine 2.0.0, load average 70 → 92 during the run (other agents), so wall is an upper bound and
+instructions are the claim.
+
+| Command        | Variant              | Wall median (min) | Instructions median |
+| -------------- | -------------------- | ----------------: | ------------------: |
+| `--version`    | sources              |  137.4 ms (104.2) |                819 M |
+| `--version`    | sources + cache      |  112.1 ms (89.4)  |                488 M |
+| `--version`    | bundle               |   79.4 ms (67.6)  |                474 M |
+| `--version`    | bundle + cache       |   79.2 ms (67.6)  |                473 M |
+| `--version`    | bun bytecode binary  |   54.6 ms (38.6)  |                200 M |
+| `ops`          | sources              |  790.2 ms (690.0) |               6743 M |
+| `ops`          | sources + cache      |  534.1 ms (472.9) |               4365 M |
+| `ops`          | bundle               |  338.8 ms (258.6) |               2725 M |
+| `ops`          | bundle + cache       |  284.0 ms (217.9) |               2389 M |
+| `ops`          | bun bytecode binary  |  147.8 ms (98.6)  |                913 M |
+| `threads list` | sources              | 1416.3 ms (1084.3)|              11587 M |
+| `threads list` | sources + cache      | 1087.1 ms (873.6) |               8298 M |
+| `threads list` | bundle               |  317.3 ms (303.8) |               3252 M |
+| `threads list` | bundle + cache       |  354.8 ms (266.5) |               2880 M |
+| `threads list` | bun bytecode binary  |  208.6 ms (156.4) |               1366 M |
+
+Reading it, against the claim the plan's numbers made: the Node bundle retires **1.7–3.6×** fewer instructions than
+sources here (`--version` 819 → 474 M, `ops` 6743 → 2725 M, `threads list` 11587 → 3252 M), not the 3.5–7× recorded on
+2026-11-24 — the sources path got leaner in between (the lazy boot in `apps/cli/bench/lazy-boot`). The compiled Bun
+bytecode binary is the one that keeps the factor: **4.1–8.5×** fewer than sources, and 2.4–3.0× fewer than the Node
+bundle. `NODE_COMPILE_CACHE` still pays on sources (−35 % instructions on `ops`, −28 % on `threads list`) and barely on
+the bundle (−12 %, −11 %, ±0 on `--version`), which is what the plan said it would do. Wall times move with the load
+(the two `threads list` bundle rows invert: 317.3 against 354.8 ms for the same code plus a cache), so read them only as
+upper bounds.
+
 ## Limitations
 
 1. No idle-machine run: absolute wall times are upper bounds ([plans/17-verification-debt.md](../../plans/17-verification-debt.md)).
@@ -45,3 +96,5 @@ minimums only as a sanity check. Variants run one after another, not interleaved
    rewritten `exports`; they load the same code in the same module shape.
 3. The web dev server is measured to `READY` (transport + Vite listening), not to the first painted page; the Vite dep
    cache under `apps/web` stayed warm.
+4. The 2026-11-29 run above has bundle rows only: the per-module, per-package, TUI, web, SDK and runtime variants did not
+   build (see that section), so nothing in this directory's numbers was refreshed for them.
