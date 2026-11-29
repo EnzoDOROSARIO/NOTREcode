@@ -2000,11 +2000,19 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
           ),
         )
       // The cache was cold or stale above; the boot (when it happened) built the current table, so judge the words again.
-      // An argv that booted nothing (`--help`) still reads the built-in snapshot, which is no project's own table.
+      // An argv that booted nothing (`--help`) still reads the built-in snapshot, which is no project's own table. Its paths
+      // grade a typo (`goals lis` → `goals list`) but its silence cannot condemn a word, and the parser builds its tree from
+      // that same snapshot: so a word the snapshot plans is answered by that tree instead of refused, and one it does not
+      // plan is refused as before. Refusing the planned ones made every generated group's help fail in a directory no
+      // command had run in yet: `mao goals --help` answered `unknown command "goals"` with exit 2 while `mao --help` named
+      // the group (QA 2026-11-29, 29 groups).
       const fromSnapshot = cached.manifest?.fromSnapshot === true && !needsCurrent(args)
+      const plannedRoots = new Set(generated.commands.map(command => command.path[0] ?? ''))
+      const root = typedCommandWords(args)?.[0]
+      const snapshotServes = root !== undefined && plannedRoots.has(root)
       yield* refuseMistypedCommand({
         args,
-        generated: Effect.succeed({ paths: fromSnapshot ? [] : generatedPathsOf(generated), current: true, fromSnapshot }),
+        generated: Effect.succeed({ paths: generatedPathsOf(generated), current: !fromSnapshot || !snapshotServes, fromSnapshot }),
       })
       // A group whose plugin is off has no command behind it: say so (and how to turn the plugin on) before the parser reads
       // the word as a prompt or prints the root help. The table this process holds decides, so a served group never reaches

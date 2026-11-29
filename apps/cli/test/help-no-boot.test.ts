@@ -121,6 +121,24 @@ describe('mao --help on a project with no manifest yet', () => {
       assert.deepStrictEqual(yield* snapshot(dirs.home), before)
     }),
   )
+
+  live('a generated group answers both help spellings from that snapshot, not with an unknown command', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const before = yield* snapshot(dirs.home)
+      // The bug this covers: `mao --help` named `goals` among the groups, and `mao goals --help` answered
+      // `error: unknown command "goals"` with exit 2 in every directory no command had run in yet, so a first-run reader
+      // could not read the help of any of the 29 generated groups. The snapshot the root screen reads already plans them.
+      const group = yield* mao(dirs, ['goals', '--help'])
+      assert.isTrue(group.success, group.output)
+      assert.include(group.stdout, 'mao goals')
+      assert.include(group.stdout, 'pause', 'the group screen lists its operations')
+      const named = yield* mao(dirs, ['help', 'goals'])
+      assert.isTrue(named.success, named.output)
+      assert.include(named.stdout, 'mao goals')
+      assert.deepStrictEqual(yield* snapshot(dirs.home), before, 'help writes nothing')
+    }),
+  )
 })
 
 describe('mao --help wording', () => {
