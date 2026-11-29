@@ -1,5 +1,5 @@
 import { Command, Component, UiSchema } from '@effect/ui'
-import { Html } from '@effect/ui/html'
+import { Html, HtmlCommand } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { Revision, Workspace, workspacesDiff, workspacesIntegrate, workspacesList, workspacesRemove, workspacesStatus } from '@maocode/workspace-jj/contracts'
 import { Effect, Schema } from 'effect'
@@ -15,6 +15,10 @@ import { buttonClasses } from '../../ui/button-classes.ts'
  * `workspaces.status` reports, the patch `workspaces.diff` shows, and the two writes — integrate and remove — each
  * behind its own confirmation. An Effect UI island (`effect-ui/island.ts`): it reads through the page's connection and
  * the shell gives it a palette row and a panel kind (`effect-ui/islands.ts`).
+ *
+ * A row is one calm line of work (W15): its workspace's name, the base it moves and how many revisions sit above it;
+ * the directory and the raw state are one fold away, and the one named verb — Integrate — is filled only when the row
+ * holds a revision above its base. Diff is quiet, and Remove, the destructive one, lives last under the row's `⋯`.
  */
 
 const Row = Schema.Struct({
@@ -38,6 +42,11 @@ export const WorkspacesMessage = UiSchema.TaggedEnum({
   ClickedDiff: { thread: Schema.String },
   ClickedIntegrate: { thread: Schema.String, base: Schema.String },
   ClickedRemove: { thread: Schema.String, path: Schema.String },
+  /** The row's `⋯`: the one overflow, where Remove lives last. */
+  ToggledMenu: { thread: Schema.String },
+  ClosedMenu: {},
+  /** The row's Details: the directory and the raw state, folded away until asked for. */
+  ToggledDetails: { thread: Schema.String },
   Cancelled: {},
   Confirmed: {},
   Integrated: {
@@ -155,11 +164,13 @@ const styles = {
     gap: 1,
     paddingBlock: 1.25,
     paddingInline: 1.75,
+    minWidth: 0,
     '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
   }),
-  head: css.class({ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap' }),
+  head: css.class({ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap', minWidth: 0 }),
   title: css.class({ fontWeight: 'medium', fontSize: 'md', overflowWrap: 'anywhere' }),
-  facts: css.class({ color: 'fg-muted', fontSize: 'sm' }),
+  /** The base and the revision count: what the row's one verb would move. */
+  meta: css.class({ color: 'fg-muted', fontSize: 'sm', minWidth: 0, overflowWrap: 'anywhere' }),
   path: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
   status: css.class({
     margin: 0,
@@ -172,8 +183,40 @@ const styles = {
     whiteSpace: 'pre-wrap',
     overflowWrap: 'anywhere',
   }),
-  actions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1 }),
-  diff: css.class({ display: 'flex', flexDirection: 'column', gap: 1 }),
+  actions: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, minWidth: 0 }),
+  /** The fold: the row's directory and raw state, hidden until the user asks for them. */
+  details: css.class({ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }),
+  menu: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    margin: 0,
+    padding: 0.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+    backgroundColor: 'bg-raised',
+    boxShadow: 'control',
+  }),
+  menuItem: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    minHeight: '28px',
+    paddingInline: 1,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'transparent',
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'danger-ink',
+    fontFamily: 'sans',
+    fontSize: 'sm',
+    textAlign: 'left',
+    cursor: 'pointer',
+    phone: { minHeight: '44px' },
+    _hover: { backgroundColor: 'danger-subtle' },
+  }),
+  diff: css.class({ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }),
   patch: css.class({
     margin: 0,
     padding: 1.5,
@@ -206,6 +249,10 @@ const WorkspacesModel = Schema.Struct({
   patch: Schema.String,
   truncated: Schema.Boolean,
   pending: Schema.NullOr(PendingWrite),
+  /** The row whose `⋯` menu is open, `''` for none: one menu at a time. */
+  menu: Schema.String,
+  /** The row whose Details are unfolded, `''` for none: one fold at a time. */
+  details: Schema.String,
   notice: Schema.String,
   error: Schema.String,
   busy: Schema.Boolean,
@@ -253,6 +300,36 @@ const diffView = WorkspacesDef.fragment((h, model: WorkspacesModel) =>
     ),
 )
 
+/**
+ * The revisions a row holds above its base. An empty revision is the fresh working copy (or a description-only edit)
+ * every clean workspace carries: a placeholder, not work to integrate, so it never draws the filled verb.
+ */
+const knownWork = (row: WorkspaceRow): ReadonlyArray<Revision> => row.revisions.filter(revision => !revision.empty)
+
+/** The row's name: the workspace's own, or its directory when the record has no name. */
+const displayName = (workspace: Workspace): string => {
+  if (workspace.name.trim() !== '') return workspace.name
+  const parts = workspace.path.split('/').filter(part => part !== '')
+  return parts.at(-1) ?? workspace.path
+}
+
+/** The base as one line names it: a `refs/…` path keeps its last part, a full commit hash its short form. */
+const shortBase = (base: string): string => {
+  const named = base.startsWith('refs/') ? (base.split('/').at(-1) ?? base) : base
+  return /^[0-9a-f]{12,}$/.test(named) ? named.slice(0, 8) : named
+}
+
+/** How much work sits above the base, in the row's own words: `nothing above base` reads as an answer, not a count. */
+const revisionSummary = (row: WorkspaceRow): string => {
+  const count = knownWork(row).length
+  return count === 0 ? 'nothing above base' : `${count} revision${count === 1 ? '' : 's'} above`
+}
+
+/** The row's `⋯` control, so closing the menu by Escape puts the caret back on it. */
+const menuRef = (thread: string) => Html.ref(`workspace-row-menu-${thread}`, 'button')
+
+const returnFocus = (thread: string) => HtmlCommand.Focus.make({ ref: menuRef(thread) }).pipe(Command.asNoop)
+
 /** The confirmation of one write: nothing is integrated or removed until the user answers it. */
 const confirmView = WorkspacesDef.fragment((h, pending: PendingWriteValue) =>
   h.div
@@ -275,49 +352,126 @@ const confirmView = WorkspacesDef.fragment((h, pending: PendingWriteValue) =>
     ),
 )
 
-/** One workspace: its revision control and base, its directory, the state it is in, and the three actions. */
+/** The row's fold: the directory it lives in and the state it is in, both whole, both wrapped rather than clipped. */
+const detailsView = WorkspacesDef.fragment((h, model: WorkspacesModel, row: WorkspaceRow) => {
+  const open = model.details === row.workspace.thread
+  return h.div
+    .attr('id', `workspace-details-${row.workspace.thread}`)
+    .attr('data-details', open ? 'true' : 'false')
+    .attr('hidden', open ? undefined : '')
+    .class(styles.details)
+    .children(
+      h.p.attr('data-details-path', '').class(styles.path).children(row.workspace.path),
+      row.status.trim() === '' ? h.p.class(settingsNote).children('A clean working copy.') : h.pre.class(styles.status).children(row.status.trim()),
+    )
+})
+
+/**
+ * The row's one overflow: a real `menu`, its items buttons, Escape closing it from whichever control holds the caret.
+ * Remove is the destructive one and sits last, so the row's own line keeps one named verb.
+ */
+const rowMenu = WorkspacesDef.fragment((h, row: WorkspaceRow) =>
+  h.div
+    .attr('data-menu-items', '')
+    .attr('role', 'menu')
+    .attr('aria-label', `Actions for ${displayName(row.workspace)}`)
+    .class(styles.menu)
+    .children(
+      Button(h, {
+        props: { type: 'button' },
+        onPress: WorkspacesMessage.ClickedRemove({ thread: row.workspace.thread, path: row.workspace.path }),
+      })
+        .attr('role', 'menuitem')
+        .attr('data-action', 'remove')
+        .class(styles.menuItem)
+        .on(
+          'keydown',
+          ({ key }) =>
+            key === 'Escape'
+              ? WorkspacesMessage.ClosedMenu()
+              : key === 'Enter' || key === ' '
+                ? WorkspacesMessage.ClickedRemove({ thread: row.workspace.thread, path: row.workspace.path })
+                : undefined,
+          { preventDefault: true },
+        )
+        .children('Remove'),
+    ),
+)
+
+/**
+ * One workspace: its name, the base and the count above it, then the one named verb — filled only when the row holds
+ * work — the quiet Diff, the Details fold and the `⋯` whose last item is Remove.
+ */
 const rowView = WorkspacesDef.fragment((h, model: WorkspacesModel, row: WorkspaceRow) => {
   const thread = row.workspace.thread
   const base = row.workspace.base
   const pending = model.pending !== null && model.pending.thread === thread ? model.pending : null
+  const menuOpen = model.menu === thread
+  const detailsOpen = model.details === thread
+  const work = knownWork(row).length
+  const closesOnEscape = (key: string) => (key === 'Escape' && menuOpen ? WorkspacesMessage.ClosedMenu() : undefined)
   return h.li
     .key(thread)
     .class(styles.row)
     .attr('data-workspace', thread)
+    .attr('data-menu', menuOpen ? 'true' : 'false')
+    .on('keydown', ({ key }) => closesOnEscape(key), { preventDefault: true })
     .children(
       h.div
         .class(styles.head)
-        .children(h.span.class(styles.title).children(thread), h.span.class(styles.facts).children(`${row.workspace.vcs} · base ${base}`)),
-      h.p.class(styles.path).children(row.workspace.path),
-      row.status.trim() === '' ? [] : h.pre.class(styles.status).children(row.status.trim()),
-      h.p.class(settingsNote).children(row.revisions.length === 0 ? `No revision above ${base}.` : `${row.revisions.length} revision(s) above ${base}.`),
+        .children(
+          h.span.class(styles.title).children(displayName(row.workspace)),
+          h.span.class(styles.meta).children(`${row.workspace.vcs} · base ${shortBase(base)} · ${revisionSummary(row)}`),
+        ),
       h.div.class(styles.actions).children(
-        Button(h, { props: { type: 'button' }, onPress: WorkspacesMessage.ClickedDiff({ thread }) })
-          .attr('data-action', 'diff')
-          .class(buttonClasses.secondarySm)
-          .children('Diff'),
         Button(h, { props: { type: 'button', disabled: model.busy }, onPress: WorkspacesMessage.ClickedIntegrate({ thread, base }) })
           .attr('data-action', 'integrate')
-          .class(buttonClasses.primarySm)
+          // One filled verb, and only for a row that holds a revision above its base: a clean workspace keeps the
+          // control (the operation's own answer is still worth reaching) in the quiet treatment.
+          .attr('data-primary', work === 0 ? undefined : 'true')
+          .class(work === 0 ? buttonClasses.ghostSm : buttonClasses.primarySm)
           .children('Integrate'),
-        Button(h, { props: { type: 'button', disabled: model.busy }, onPress: WorkspacesMessage.ClickedRemove({ thread, path: row.workspace.path }) })
-          .attr('data-action', 'remove')
-          .class(buttonClasses.danger)
-          .children('Remove'),
+        Button(h, { props: { type: 'button' }, onPress: WorkspacesMessage.ClickedDiff({ thread }) })
+          .attr('data-action', 'diff')
+          .class(buttonClasses.ghostSm)
+          .children('Diff'),
+        Button(h, { props: { type: 'button' }, onPress: WorkspacesMessage.ToggledDetails({ thread }) })
+          .attr('data-action', 'details')
+          .attr('aria-expanded', detailsOpen ? 'true' : 'false')
+          .attr('aria-controls', `workspace-details-${thread}`)
+          .class(buttonClasses.ghostSm)
+          .children('Details'),
+        Button(h, { props: { type: 'button' }, onPress: WorkspacesMessage.ToggledMenu({ thread }) })
+          .attr('data-action', 'menu')
+          .attr('aria-label', `Actions for ${displayName(row.workspace)}`)
+          .attr('aria-haspopup', 'menu')
+          .attr('aria-expanded', menuOpen ? 'true' : 'false')
+          .class(buttonClasses.iconSm)
+          .ref(menuRef(thread))
+          .on('keydown', ({ key }) => closesOnEscape(key), { preventDefault: true })
+          .children('⋯'),
       ),
+      detailsView(h, model, row),
       model.diffOf === thread ? diffView(h, model) : [],
+      menuOpen ? rowMenu(h, row) : [],
       pending === null ? [] : confirmView(h, pending),
     )
 })
 
 export const WorkspacesNoDeps = WorkspacesDef.make({
-  init: $ => $.set({ rows: [], diffOf: '', patch: '', truncated: false, pending: null, notice: '', error: '', busy: false }).run(LoadWorkspaces.make()),
+  init: $ =>
+    $.set({ rows: [], diffOf: '', patch: '', truncated: false, pending: null, menu: '', details: '', notice: '', error: '', busy: false }).run(
+      LoadWorkspaces.make(),
+    ),
   update: {
     Loaded: ($, { rows }) => $.evolve({ rows, busy: false, error: '' }),
     LoadedDiff: ($, { thread, patch, truncated }) => $.evolve({ diffOf: thread, patch, truncated }),
     ClickedDiff: ($, { thread }) => $.evolve({ diffOf: thread, patch: '', truncated: false }).run(LoadDiff.make({ thread })),
-    ClickedIntegrate: ($, { thread, base }) => $.evolve({ pending: { action: 'integrate', thread, what: base }, notice: '' }),
-    ClickedRemove: ($, { thread, path }) => $.evolve({ pending: { action: 'remove', thread, what: path }, notice: '' }),
+    ClickedIntegrate: ($, { thread, base }) => $.evolve({ pending: { action: 'integrate', thread, what: base }, menu: '', notice: '' }),
+    ClickedRemove: ($, { thread, path }) => $.evolve({ pending: { action: 'remove', thread, what: path }, menu: '', notice: '' }),
+    ToggledMenu: ($, { thread }) => $.evolve({ menu: $.model.menu === thread ? '' : thread }),
+    ClosedMenu: $ => ($.model.menu === '' ? $.evolve({}) : $.evolve({ menu: '' }).run(returnFocus($.model.menu))),
+    ToggledDetails: ($, { thread }) => $.evolve({ details: $.model.details === thread ? '' : thread }),
     Cancelled: $ => $.evolve({ pending: null }),
     Confirmed: $ => {
       const pending = $.model.pending

@@ -12,27 +12,27 @@ import { Integrate, LoadDiff, LoadWorkspaces, Remove, WorkspacesMessage, Workspa
  * confirmation — nothing is integrated or removed on the first click.
  */
 
-const workspace = (thread: string, options?: { readonly base?: string }): Workspace => ({
+const workspace = (thread: string, options?: { readonly base?: string; readonly name?: string; readonly path?: string }): Workspace => ({
   thread,
   project: '/p/maocode',
-  name: `thread-${thread}`,
-  path: `/p/maocode-threads/thread-${thread}`,
+  name: options?.name ?? `thread-${thread}`,
+  path: options?.path ?? `/p/maocode-threads/thread-${thread}`,
   base: options?.base ?? 'main@origin',
   vcs: 'jj',
   createdAt: 1_700_000_000_000,
   repos: [],
 })
 
-const revision = (changeId: string, description: string, conflicted = false): Revision => ({
+const revision = (changeId: string, description: string, conflicted = false, empty = false): Revision => ({
   changeId,
   commitId: `${changeId}abcdef`,
   description,
   conflicted,
-  empty: false,
+  empty,
 })
 
-const row = (thread: string, status: string, revisions: ReadonlyArray<Revision> = []) => ({
-  workspace: workspace(thread),
+const row = (thread: string, status: string, revisions: ReadonlyArray<Revision> = [], options?: { readonly name?: string; readonly path?: string }) => ({
+  workspace: workspace(thread, options),
   status,
   revisions: [...revisions],
 })
@@ -40,6 +40,12 @@ const row = (thread: string, status: string, revisions: ReadonlyArray<Revision> 
 const inRow = (thread: string, locator: Locator.Locator) => Locator.inside(Locator.attr('data-workspace', thread), locator)
 
 const button = (name: string) => HtmlLocator.role('button', { name })
+
+/** The row's `⋯` control: the one overflow, where the destructive action lives. */
+const menu = (thread: string) => inRow(thread, Locator.attr('data-action', 'menu'))
+
+/** Remove, the menu's last item: a row never draws it outside the menu. */
+const removeItem = (thread: string) => inRow(thread, Locator.attr('data-action', 'remove'))
 
 describe('Workspaces on Effect UI', () => {
   it.effect('scene: with no workspace recorded it says how one is made', () =>
@@ -74,7 +80,7 @@ describe('Workspaces on Effect UI', () => {
         .toExist()
         .expect(inRow('t1', Locator.text('M apps/web/src/web/main.ts')))
         .toExist()
-        .expect(inRow('t1', Locator.text('1 revision(s) above main@origin.')))
+        .expect(inRow('t1', Locator.text('jj · base main@origin · 1 revision above')))
         .toExist()
         .click(inRow('t1', button('Diff')))
         .expectExact(LoadDiff.make({ thread: 't1' }))
@@ -100,7 +106,7 @@ describe('Workspaces on Effect UI', () => {
   it.effect('scene: Integrate asks first, then rebases and reads the list again', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(WorkspacesNoDeps, {})
-      s.resolve(LoadWorkspaces, WorkspacesMessage.Loaded({ rows: [row('t1', '')] }))
+      s.resolve(LoadWorkspaces, WorkspacesMessage.Loaded({ rows: [row('t1', '', [revision('k1', 'One'), revision('k2', 'Two')])] }))
         .click(inRow('t1', button('Integrate')))
         .expect(Locator.attr('data-confirm', 'integrate'))
         .toExist()
@@ -128,7 +134,7 @@ describe('Workspaces on Effect UI', () => {
   it.effect('scene: a conflicting integrate says how many revisions need resolving, as an alert', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(WorkspacesNoDeps, {})
-      s.resolve(LoadWorkspaces, WorkspacesMessage.Loaded({ rows: [row('t1', '')] }))
+      s.resolve(LoadWorkspaces, WorkspacesMessage.Loaded({ rows: [row('t1', '', [revision('k1', 'One', true)])] }))
         .click(inRow('t1', button('Integrate')))
         .click(Locator.attr('data-action', 'confirm'))
         .resolve(
@@ -153,13 +159,15 @@ describe('Workspaces on Effect UI', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(WorkspacesNoDeps, {})
       s.resolve(LoadWorkspaces, WorkspacesMessage.Loaded({ rows: [row('t1', '')] }))
-        .click(inRow('t1', button('Remove')))
+        .click(menu('t1'))
+        .click(removeItem('t1'))
         .expect(Locator.attr('data-confirm', 'remove'))
         .toExist()
         .click(Locator.attr('data-action', 'cancel'))
         .expect(Locator.attr('data-confirm', 'remove'))
         .toBeAbsent()
-        .click(inRow('t1', button('Remove')))
+        .click(menu('t1'))
+        .click(removeItem('t1'))
         .click(Locator.attr('data-action', 'confirm'))
         .expectExact(Remove.make({ thread: 't1' }))
         .resolve(Remove, WorkspacesMessage.Removed({ thread: 't1', name: 'thread-t1', path: '/p/maocode-threads/thread-t1' }))
@@ -173,7 +181,8 @@ describe('Workspaces on Effect UI', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(WorkspacesNoDeps, {})
       s.resolve(LoadWorkspaces, WorkspacesMessage.Loaded({ rows: [row('t1', '')] }))
-        .click(inRow('t1', button('Remove')))
+        .click(menu('t1'))
+        .click(removeItem('t1'))
         .click(Locator.attr('data-action', 'confirm'))
         .resolve(
           Remove,
@@ -199,6 +208,114 @@ describe('Workspaces on Effect UI', () => {
         .toExist()
         .expect(inRow('t1', Locator.text('No change against the base.')))
         .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a row is named by its workspace, and folds its path and state under Details', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(WorkspacesNoDeps, {})
+      s.resolve(LoadWorkspaces, WorkspacesMessage.Loaded({ rows: [row('t1', 'Working copy changes:\nM panel.txt', [revision('k1', 'One')])] }))
+        .expect(inRow('t1', Locator.text('thread-t1', { exact: true })))
+        .toExist()
+        .expect(inRow('t1', Locator.text('jj · base main@origin · 1 revision above')))
+        .toExist()
+        // The path and the state are one fold away: the row's head stays a name, a base and a count.
+        .expect(inRow('t1', Locator.attr('data-details', 'false')))
+        .toExist()
+        .click(inRow('t1', Locator.attr('data-action', 'details')))
+        .expect(inRow('t1', Locator.inside(Locator.attr('data-details', 'true'), Locator.text('/p/maocode-threads/thread-t1'))))
+        .toExist()
+        .expect(inRow('t1', Locator.inside(Locator.attr('data-details', 'true'), Locator.text('M panel.txt'))))
+        .toExist()
+    }),
+  )
+
+  it.effect('scene: a workspace named blank falls back to its directory name', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(WorkspacesNoDeps, {})
+      s.resolve(
+        LoadWorkspaces,
+        WorkspacesMessage.Loaded({ rows: [row('t1', '', [revision('k1', 'One')], { name: '', path: '/p/maocode-threads/thread-t1' })] }),
+      )
+        .expect(inRow('t1', Locator.text('thread-t1', { exact: true })))
+        .toExist()
+    }),
+  )
+
+  it.effect('scene: only a workspace holding a revision above its base carries the filled Integrate', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(WorkspacesNoDeps, {})
+      // The empty revision is the fresh working copy a clean workspace always has: a placeholder, not work to integrate.
+      s.resolve(
+        LoadWorkspaces,
+        WorkspacesMessage.Loaded({
+          rows: [row('t1', 'M panel.txt', [revision('k1', 'One')]), row('t2', '', [revision('k0', 'Working copy', false, true)])],
+        }),
+      )
+        .expect(inRow('t1', Locator.attr('data-action', 'integrate')))
+        .toHaveCount(1)
+        .expect(inRow('t1', Locator.attr('data-primary', 'true')))
+        .toHaveCount(1)
+        .expect(inRow('t2', Locator.attr('data-primary', 'true')))
+        .toBeAbsent()
+        // It stays reachable, quiet: the operation's own answer to a clean workspace is still the row's to show.
+        .expect(inRow('t2', Locator.attr('data-action', 'integrate')))
+        .toExist()
+        .expect(inRow('t2', Locator.text('nothing above base')))
+        .toExist()
+    }),
+  )
+
+  it.effect('scene: Cancel writes nothing, and one confirmation advances only the chosen workspace', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(WorkspacesNoDeps, {})
+      s.resolve(
+        LoadWorkspaces,
+        WorkspacesMessage.Loaded({ rows: [row('t1', 'M one.txt', [revision('k1', 'One')]), row('t2', 'M two.txt', [revision('k2', 'Two')])] }),
+      )
+        .click(inRow('t2', button('Integrate')))
+        .expect(Locator.attr('data-confirm', 'integrate'))
+        .toExist()
+        .click(Locator.attr('data-action', 'cancel'))
+        .expect(Locator.attr('data-confirm', 'integrate'))
+        .toBeAbsent()
+        .expectNone()
+        .click(inRow('t2', button('Integrate')))
+        .click(Locator.attr('data-action', 'confirm'))
+        // One write, for the row the user confirmed: the other workspace is not touched.
+        .expectExact(Integrate.make({ thread: 't2' }))
+        .resolve(
+          Integrate,
+          WorkspacesMessage.Integrated({
+            thread: 't2',
+            base: 'main@origin',
+            revisions: [revision('k2', 'Two')],
+            conflicts: [],
+            baseAdvanced: true,
+            upToDate: false,
+            note: null,
+          }),
+        )
+        // The list is read again, and the untouched workspace still says what it holds.
+        .resolve(LoadWorkspaces, WorkspacesMessage.Loaded({ rows: [row('t1', 'M one.txt', [revision('k1', 'One')]), row('t2', '', [revision('k2', 'Two')])] }))
+        .expect(inRow('t1', Locator.text('1 revision above')))
+        .toExist()
+        .expect(inRow('t1', Locator.text('M one.txt')))
+        .toExist()
+    }),
+  )
+
+  it.effect('scene: Remove sits under the row menu, never in the row itself', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(WorkspacesNoDeps, {})
+      s.resolve(LoadWorkspaces, WorkspacesMessage.Loaded({ rows: [row('t1', '', [revision('k1', 'One')])] }))
+        .expect(removeItem('t1'))
+        .toBeAbsent()
+        .click(menu('t1'))
+        .expect(inRow('t1', HtmlLocator.role('menuitem')))
+        .toHaveCount(1)
+        .expect(removeItem('t1'))
+        .toHaveText('Remove')
     }),
   )
 
