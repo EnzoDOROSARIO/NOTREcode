@@ -3,9 +3,11 @@ import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, beforeEach, describe, it } from '@effect/vitest'
 import type { PackSummary, PluginDetail, PluginSummary } from '@maocode/plugin-manager/contracts'
+import { PluginOperationFailed } from '@maocode/plugin-manager/contracts'
 import { Effect, Schema } from 'effect'
 import {
   ConfigurePlugin,
+  failureText,
   InstallPlugin,
   LoadPluginDetail,
   LoadPlugins,
@@ -170,6 +172,36 @@ describe('Settings › Plugins on Effect UI', () => {
       s.resolve(LoadPlugins, PluginManagerMessage.Failed({ message: 'Disconnected: retry' }))
         .expect(HtmlLocator.role('alert'))
         .toHaveText('Disconnected: retry')
+    }),
+  )
+
+  /**
+   * QA K21, finding 1: an install from a mistyped directory answered nothing beside the form; the sentence landed at
+   * the end of the section, below 89 plugin rows and the pack list, where the person who just pressed Install is not
+   * looking. The form is the action, so the alert belongs in it.
+   */
+  it.effect('scene: a failed install shows why inside the form it was submitted from', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(PluginManagerNoDeps, {})
+      s.resolve(LoadPlugins, loaded([]))
+        .click(Locator.attr('id', 'plugin-install-open'))
+        .type(Locator.attr('id', 'plugin-install-source'), 'nowhere/at/all')
+        .click(Locator.attr('id', 'plugin-install-submit'))
+        .expectExact(InstallPlugin.make({ source: 'nowhere/at/all', path: '', grant: [] }))
+        .resolve(InstallPlugin, PluginManagerMessage.Failed({ message: 'nowhere/at/all is neither a directory — Pass a local directory' }))
+        .expect(Locator.inside(Locator.attr('id', 'plugin-install'), HtmlLocator.role('alert')))
+        .toHaveText('nowhere/at/all is neither a directory — Pass a local directory')
+    }),
+  )
+
+  /** QA K21, finding 1: the sentence a person reads, not the error's internal tag. */
+  it.effect('a failed call reads as its sentence and hint, without the error tag', () =>
+    Effect.sync(() => {
+      assert.strictEqual(
+        failureText(new PluginOperationFailed({ message: 'nowhere/at/all is neither a directory', hint: 'Pass a local directory.' })),
+        'nowhere/at/all is neither a directory — Pass a local directory.',
+      )
+      assert.strictEqual(failureText(new Error('boom')), 'Request failed; retry, or reload the page.', 'an unknown shape keeps the page sentence')
     }),
   )
 

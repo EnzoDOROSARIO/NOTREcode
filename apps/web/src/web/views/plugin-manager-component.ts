@@ -123,7 +123,18 @@ const revertNotice = (id: string, outcome: ReloadOutcome): string => {
   }
 }
 
-const failed = (error: unknown) => Effect.succeed(PluginManagerMessage.Failed({ message: describeError(error) }))
+/**
+ * A failed call as the page says it: the error's own sentence and its recovery hint, never its internal tag. The tag is
+ * a wire name (`PluginOperationFailed`) that reads as a crash beside a form a person typed into; `describeError` keeps
+ * it for the errors whose tag is the whole message, and this drops it where a sentence follows.
+ */
+export const failureText = (error: unknown): string => {
+  const described = describeError(error)
+  const tagged = Schema.decodeUnknownOption(Schema.Struct({ _tag: Schema.String }))(error)
+  return Option.isSome(tagged) && described.startsWith(`${tagged.value._tag}: `) ? described.slice(tagged.value._tag.length + 2) : described
+}
+
+const failed = (error: unknown) => Effect.succeed(PluginManagerMessage.Failed({ message: failureText(error) }))
 
 export class LoadPlugins extends Command.Service<LoadPlugins>()('plugin-manager-island/LoadPlugins', {
   args: {},
@@ -856,8 +867,20 @@ const installView = PluginManagerDef.fragment((h, model: PluginManagerModel) =>
               .class(buttonClasses.secondarySm)
               .children('Cancel'),
           ),
+          errorView(h, model),
         )
     : h.div.attr('id', 'plugin-install').attr('hidden', ''),
+)
+
+/**
+ * Why the last action failed, drawn where the action was: inside the install form while it is open, at the top of the
+ * list otherwise. The end of the section is below every plugin row and the packs, where nobody who just pressed a
+ * button is looking.
+ */
+const errorView = PluginManagerDef.fragment((h, model: PluginManagerModel) =>
+  model.error === ''
+    ? h.p.attr('id', 'plugin-error').attr('hidden', '')
+    : h.p.attr('id', 'plugin-error').class(inlineError).attr('role', 'alert').children(model.error),
 )
 
 const planView = PluginManagerDef.fragment((h, model: PluginManagerModel, plan: PackPlan) =>
@@ -1420,13 +1443,12 @@ export const PluginManagerNoDeps = PluginManagerDef.make({
       .class(settingsPanel)
       .attr('aria-busy', String(model.busy))
       .children(
+        // While the install form is open it draws the failure itself, beside the fields that were sent.
+        model.installOpen ? [] : errorView(h, model),
         model.selected === '' ? listView(h, model) : sheetView(h, model),
         model.notice === ''
           ? h.p.attr('id', 'plugin-notice').attr('hidden', '')
           : h.p.attr('id', 'plugin-notice').class(classes(settingsNote, styles.mono)).attr('role', 'status').children(model.notice),
-        model.error === ''
-          ? h.p.attr('id', 'plugin-error').attr('hidden', '')
-          : h.p.attr('id', 'plugin-error').class(inlineError).attr('role', 'alert').children(model.error),
       ),
 })
 
