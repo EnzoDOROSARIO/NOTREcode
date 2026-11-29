@@ -1,5 +1,5 @@
 export { fileBackend, type FileBackendOptions } from './file.ts'
 export { secretStoresPlugin, type SecretStoresPluginOptions } from './plugin.ts'
 export { orderBackends, registerSecretStores } from './register.ts'
-export { findOnPath } from './run.ts'
+export { findOnPath, run, type RunOptions, type RunResult } from './run.ts'
 export { SecretStoresOptions } from './settings.ts'

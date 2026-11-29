@@ -1,8 +1,7 @@
-import { findOnPath } from '@maocode/secret-stores'
+import { findOnPath, run, type RunResult } from '@maocode/secret-stores'
 import { SecretBackendFailure, type SecretBackend } from '@maocode/runtime-contracts/secret-backends'
 import { Effect, FileSystem, Option, Path, Redacted, Schema } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
-import { runVault, type VaultRunResult } from './run.ts'
 import type { VaultSettings } from './settings.ts'
 import type { VaultDefinition } from './vaults.ts'
 
@@ -66,16 +65,15 @@ export const vaultBackend = (
     const detect = Effect.gen(function* () {
       const found = yield* findOnPath({ fs, path }, { binary: definition.binary, searchPath, platform: options.platform })
       if (Option.isNone(found)) return Option.none<Detected>()
-      const answer = yield* runVault(spawner, {
+      const answer = yield* run(spawner, found.value, {
         backend: definition.id,
-        binary: found.value,
         args: definition.versionArgs,
         env: options.env,
         next: install,
       }).pipe(
         Effect.map(Option.some),
         // The contract says a probe never fails: a binary that cannot answer its version is not usable, and `next` says how.
-        Effect.catchTag('SecretBackendFailure', () => Effect.succeed(Option.none<VaultRunResult>())),
+        Effect.catchTag('SecretBackendFailure', () => Effect.succeed(Option.none<RunResult>())),
       )
       if (Option.isNone(answer) || answer.value.exitCode !== 0) return Option.none<Detected>()
       return Option.some({ path: found.value, version: versionOf(answer.value.stdout) })
@@ -87,15 +85,14 @@ export const vaultBackend = (
     const readiness: Effect.Effect<'ready' | 'locked' | 'missing'> = Effect.gen(function* () {
       const readyBinary = yield* findOnPath({ fs, path }, { binary: definition.ready.binary, searchPath, platform: options.platform })
       if (Option.isNone(readyBinary)) return 'missing' as const
-      const answer = yield* runVault(spawner, {
+      const answer = yield* run(spawner, readyBinary.value, {
         backend: definition.id,
-        binary: readyBinary.value,
         args: definition.ready.args,
         env: options.env,
         next: definition.unlock,
       }).pipe(
         Effect.map(Option.some),
-        Effect.catchTag('SecretBackendFailure', () => Effect.succeed(Option.none<VaultRunResult>())),
+        Effect.catchTag('SecretBackendFailure', () => Effect.succeed(Option.none<RunResult>())),
       )
       if (Option.isNone(answer)) return 'missing' as const
       if (answer.value.exitCode !== 0) return 'locked' as const
@@ -140,9 +137,8 @@ export const vaultBackend = (
           if (Option.isNone(found)) return yield* Effect.fail(fail(`${definition.label} is not installed`, install))
           const name = nameOf(alias)
           if (Option.isNone(name)) return Option.none()
-          const answer = yield* runVault(spawner, {
+          const answer = yield* run(spawner, found.value.path, {
             backend: definition.id,
-            binary: found.value.path,
             args: argvOf(name.value),
             env: options.env,
             next: definition.unlock,

@@ -1,9 +1,13 @@
+import { boundedOutput } from '@maocode/kernel/bounded-output'
 import { SecretBackendFailure } from '@maocode/runtime-contracts/secret-backends'
 import { Config, Duration, Effect, FileSystem, Option, Path, Redacted, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 /** The most output one backend command may produce: a value, a list of names, a one-line error. Never a whole dump. */
 const maxOutputBytes = 64 * 1024
+
+/** What a chatty store or vault still says: the end of its answer, behind the count of what did not fit. */
+const output = boundedOutput({ maxBytes: maxOutputBytes })
 
 const timeout = Duration.seconds(10)
 
@@ -22,6 +26,11 @@ export interface RunOptions {
   readonly args: ReadonlyArray<string>
   /** The value reaches the child here and nowhere else: never in `args`, never in a span. */
   readonly stdin?: RunInput | undefined
+  /**
+   * The environment the child sees, when the caller must replace it: a vault's session (`BW_SESSION`,
+   * `OP_SERVICE_ACCOUNT_TOKEN`) is only there. Unset means the process's own environment, as an OS store expects.
+   */
+  readonly env?: Readonly<Record<string, string | undefined>> | undefined
   /** The one command that makes this store usable, named when the binary cannot be started or hangs. */
   readonly next: string
 }
@@ -83,20 +92,14 @@ export class BackendBinaries {
     Effect.map(BackendBinaries.resolve(binary), resolved => resolved.includes('/'))
 }
 
-/** Bounded text from one stream, so a chatty command cannot grow this process's heap. */
-const collect = (stream: Stream.Stream<Uint8Array, unknown>) =>
-  stream.pipe(
-    Stream.decodeText(),
-    Stream.runFold(
-      () => '',
-      (text, chunk) => (text.length >= maxOutputBytes ? text : (text + chunk).slice(0, maxOutputBytes)),
-    ),
-  )
+/** Bounded text from one stream; `boundedOutput` counts bytes and names what did not fit, unlike a character slice. */
+const collect = output.capture
 
 /**
- * Runs one store's command by its absolute path (or a PATH name such as `secret-tool`), with the value only on stdin:
- * bounded output, a ten second bound, and a failure that names the command that would fix the store. A non-zero exit is
- * the caller's answer (44 is "not found" to `/usr/bin/security`, 1 to `secret-tool`), not a failure of this function.
+ * Runs one store's or vault's command by its absolute path (or a PATH name such as `secret-tool`), with the value only
+ * on stdin: bounded output, a ten second bound, and a failure that names the command that would fix the store. A
+ * non-zero exit is the caller's answer (44 is "not found" to `/usr/bin/security`, 1 to `secret-tool`), not a failure of
+ * this function. Both secret plugins run their binaries here; the only difference between them is what they put in.
  */
 export const run = (
   spawner: ChildProcessSpawner.ChildProcessSpawner['Service'],
@@ -118,9 +121,11 @@ export const run = (
               return Stream.fromIterable(lines)
             }),
           }
-    const handle = yield* spawner
-      .spawn(ChildProcess.make(binary, [...options.args], { stdin, stdout: 'pipe', stderr: 'pipe', forceKillAfter: '1 second' }))
-      .pipe(Effect.mapError(() => fail(`could not start ${binary}`)))
+    // A caller that names an environment owns it whole: a vault's session token is the only thing its CLIs read. A
+    // store leaves it out and inherits this process's, which is what the PATH its binary was resolved from expects.
+    const spawnOptions: ChildProcess.CommandOptions = { stdin, stdout: 'pipe', stderr: 'pipe', forceKillAfter: '1 second' }
+    const spawn: ChildProcess.CommandOptions = options.env === undefined ? spawnOptions : { ...spawnOptions, env: options.env }
+    const handle = yield* spawner.spawn(ChildProcess.make(binary, [...options.args], spawn)).pipe(Effect.mapError(() => fail(`could not start ${binary}`)))
     const [stdout, stderr, exitCode] = yield* Effect.all([collect(handle.stdout), collect(handle.stderr), handle.exitCode], { concurrency: 'unbounded' }).pipe(
       Effect.mapError(() => fail(`${binary} could not be read`)),
     )
