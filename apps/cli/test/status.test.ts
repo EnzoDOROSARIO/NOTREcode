@@ -36,6 +36,10 @@ const RunningHere = Schema.Struct({
 const Running = Schema.Struct({ running: RunningHere })
 const decodeRunning = Schema.decodeUnknownSync(Schema.fromJsonString(Running))
 
+/** Where this process ran: `mode`, because `profile` is the settings profile `mao profiles` names. */
+const Where = Schema.Struct({ mode: Schema.Literals(['local', 'server', 'worker']) })
+const decodeWhere = Schema.decodeUnknownSync(Schema.fromJsonString(Where))
+
 describe('mao status', () => {
   live(
     'opens with the verdict and the one command a fresh installation needs, then one aligned key block per section',
@@ -194,5 +198,24 @@ describe('mao status', () => {
         )
       }),
     40_000,
+  )
+
+  live(
+    'calls the runtime `mode`, so `profile` in this installation answers only what `mao profiles` says it does',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const status = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['status', '--json'] })
+        assert.isTrue(status.success, status.output)
+        // `local`/`server`/`worker` is how this process runs, which `runtime.info` calls a profile; a reader asking
+        // `jq .profile` which profile of settings applied got `local`, a name `mao profiles` never prints.
+        assert.strictEqual(decodeWhere(status.stdout).mode, 'local')
+        assert.notInclude(status.stdout, '"profile":', 'the one word `profile` is the settings profile')
+        // The question the old key answered wrongly, answered by the command that owns the word.
+        const profiles = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['profiles', 'list'] })
+        assert.isTrue(profiles.success, profiles.output)
+        assert.match(profiles.stdout, /^active: /mu)
+      }),
+    20_000,
   )
 })
