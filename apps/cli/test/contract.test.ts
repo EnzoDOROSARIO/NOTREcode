@@ -316,6 +316,11 @@ describe.concurrent('guide and context', () => {
         const runs = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['guide', 'commands', 'runs'] })
         assert.include(runs.stdout, 'mao runs reject')
         assert.include(runs.stdout, 'calls: runs.reject')
+        // Where users and agents look for browser pairing: the human-confirmed flow, with the real flags.
+        const page = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['guide', 'page'] })
+        assert.include(page.stdout, 'click Pair WebMCP')
+        assert.include(page.stdout, 'mao page tools --remote --pairing <id>')
+        assert.notInclude(page.stdout, '--launch')
         const missing = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['guide', 'nope'] })
         assert.strictEqual(missing.exitCode, 4)
       }),

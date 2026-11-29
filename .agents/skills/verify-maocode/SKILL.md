@@ -58,7 +58,10 @@ $S down --dry-run && $S down             # stops the process group, deletes the 
    ```
 
 5. On a phone (390×844) the thread list is the `Threads` switcher item, not a sidebar: pass `--phone-tap Threads`.
-6. For page-level actions use `$S mao -- page call page.state --launch <web-url>` (WebMCP, the agent's own path).
+6. Page-level actions through WebMCP need a person: they click **Pair WebMCP** in the tab and give you the pairing id,
+   then `$S mao -- page tools --remote --pairing <id>` and `$S mao -- page call page.state --remote --pairing <id>`.
+   There is no `--launch` and no unattended pairing; with nobody at the browser, drive the scratch page with `shot`
+   (Playwright) instead. `mao guide page` has the whole flow.
 7. `--json` on any command prints the result as one JSON line.
 8. Never guess a command or a flag: `mao --help` prints the everyday commands and names the groups, `mao help <group>`
    (or `mao <group> --help`) one group, `mao --help --all` every hand-written and generated command, and

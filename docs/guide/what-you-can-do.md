@@ -77,11 +77,16 @@ with its switches, operations and settings; [Commands](../reference/commands.md)
 
 ## Drive the open web UI
 
-1. `mao page tools` lists what an open maocode page registered — its page actions (`page.layout.open`, `page.palette.open`,
-   `page.state`, …) and the exposed operations — over the Chrome DevTools protocol.
-2. `mao page call page.state` reads that page, `mao page call page.layout.open '{"kind":"settings"}'` opens a panel, and
-   any exposed operation id runs through the page's own connection, so the same guards and approvals apply.
-3. No browser attached yet? `--launch <url>` opens Playwright's Chromium with WebMCP for the call. Details:
+1. A person pairs the tab: in the maocode page you mean, click **Pair WebMCP**. The strip shows a random pairing id that
+   lasts five minutes, dies with the tab, and is revoked from the same strip. Nothing pairs a tab without that click.
+2. `mao page tools --remote --pairing <id>` lists what that tab registered — its page actions (`page.layout.open`,
+   `page.palette.open`, `page.state`, …) and the exposed operations.
+3. `mao page call page.state --remote --pairing <id>` reads that page,
+   `mao page call page.layout.open --input '{"kind":"settings"}' --remote --pairing <id>` opens a panel, and any exposed
+   operation id runs through the page's own connection, so the same guards and approvals apply. Approving, sending and
+   accepting a review stay the person's clicks.
+4. Nobody at the browser (a script, a scratch check)? Drive the page with Playwright instead, as the `verify-maocode`
+   skill's `shot` and `smoke` do; unattended pairing of a real profile is not offered. Details:
    [webmcp](../catalog/webmcp.md).
 
 ## Keep a setup you like

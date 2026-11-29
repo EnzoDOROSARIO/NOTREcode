@@ -279,6 +279,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 43. ✓ A signed-in browser shows the session it signed in with in Settings › Sessions, marked "This device" beside the other live sessions, and ends it from there behind a confirmation: the login link and an approved request both answer the id of the session they minted, so the sign-out ends the page that asked and never another browser, and the app then shows the sign-in state. missing: the same panel for a paired phone's relay device, and no real phone or screenshot has run it.
 44. ◐ The terminal UI says `local` when it runs on this installation, also through its own background daemon, and `remote` only for a server the user chose. missing: no test drives a real daemon attach yet; the label is proven on the model and the status line.
+45. ◐ Driving an open web UI tab through WebMCP starts with a person confirming the pairing in that tab, and the CLI guide, the user guide and the verification skill show that flow. missing: a short-lived pairing that only works on a scratch installation (deferred); unattended pairing of a real profile is rejected.
 
 ## 11. Distribution: federation, fleet, relay and pools
 

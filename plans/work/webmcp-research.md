@@ -13,6 +13,16 @@ Research date: 2026-11-27. Scope: actual-browser QA driven by page-provided tool
 5. `@maocode/webmcp/driver` and `@maocode/webmcp/devtools` remain diagnostic only: no operation, CLI flag or setting reaches them, they authorize nothing (every diagnostic callback refuses), and CDP attaches only to a browser the caller launched. `webmcp.tab`, `page.tools` and `page.call` need `@admin`.
 6. Permission changes are their own commits with refusal tests: the `@admin` exposure and the page-action consent filter.
 
+## Pairing decision (2026-11-29)
+
+The owner delegated the choice (dogfood-a2 web #12–13, tracker O28).
+
+| Item                                                       | Status     | Direction                                                                                                                                                                                                                                       |
+| ---------------------------------------------------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Human-confirmed pairing, documented where people look      | `DECIDED`  | A person clicks Pair WebMCP and hands over the id; `mao guide page`, `docs/guide/what-you-can-do.md`, the webmcp README and the `verify-maocode` skill describe that flow and drop the removed `--launch`. Proof: `apps/cli/test/contract.test.ts`. |
+| Automated unattended pairing on real profiles              | `REJECTED` | A pairing is what lets a caller act as the tab's human principal; minting one without a click would let any script with a CLI token drive a real person's signed-in page.                                                                       |
+| Short-lived, scratch-only pairing opt-in (`--pairing-file`) | `DEFERRED` | Useful for supervisors on throwaway homes, but needs a design that cannot reach a real profile (scratch marker, expiry, one tab); Playwright on a scratch instance covers the need today. Recorded in plans/31.                                     |
+
 ## Current WebMCP shape and maturity
 
 The [WebML Community Group draft](https://webmachinelearning.github.io/webmcp/) is not a W3C Recommendation or Standards Track specification. The [current explainer](https://github.com/webmachinelearning/webmcp/blob/main/README.md) uses `document.modelContext`, not the original `navigator.modelContext`. It registers tools asynchronously with `await document.modelContext.registerTool({ name, description, inputSchema, execute }, { signal })`; an `AbortController` unregisters them. The agent-side `getTools()` returns registered tool handles and `executeTool(tool, input, { signal })` calls them; `toolchange` signals registry changes. JSON Schema describes inputs; the callback runs in the owning page and returns structured content. The [historical proposal](https://webmachinelearning.github.io/webmcp/docs/proposal.html) used `navigator.modelContext`; earlier `provideContext({ tools })` bulk replacement is not in the current draft. Do not copy old `provideContext` snippets into a current implementation. Feature-detect and isolate browser-version-specific adapters.

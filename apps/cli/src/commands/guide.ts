@@ -30,7 +30,7 @@ operations and renders what comes back.
   mao <group> <command>   one-shot commands; \`mao guide commands\` lists them all
   mao ops describe <id>   the exact input/output/error schema of any operation
 
-Chapters: ${'start overview threads runs agents models workspaces plugins profiles ops config serve fleet federation json headless repl env completions'}.
+Chapters: ${'start overview threads runs agents models workspaces plugins profiles ops config serve page fleet federation json headless repl env completions'}.
 Read one with \`mao guide <chapter>\`.`,
   profiles: `A profile is one person's saved settings and plugin switches, with a name. \`minimal\` is the defaults every
 installation runs; \`full\` turns on every first-party plugin that makes sense for one person; your own (\`alex\`) is what
@@ -88,6 +88,16 @@ resolved from MAOCODE_SECRET_<ALIAS> at boot and never printed.`,
 no server.tokens, a loopback or tailnet bind mints the owner token itself (secret:SERVER_OWNER in MAOCODE_HOME/secrets,
 mode 0600, never printed); a public bind refuses and names the fix. Plugin files are watched and hot-reloaded there.
 Fleet and federation commands talk to it.`,
+  page: `Driving an open web UI tab (WebMCP) starts with a person: pairing is human-confirmed, on purpose.
+
+  1. In the maocode tab you mean, click Pair WebMCP: the strip shows a pairing id (five minutes, dies with the tab).
+  2. mao page tools --remote --pairing <id>                 what that tab registered
+  3. mao page call page.state --remote --pairing <id>       read it; any listed tool takes --input '<json>'
+  4. Revoke WebMCP in the strip, or close the tab, to end it.
+
+--remote is this installation's running \`mao serve\`; --server <name> a paired one. Approving, sending and accepting a
+review are not page tools: the person clicks them. Nobody at the browser? Use Playwright on a scratch instance (the
+verify-maocode skill's shot and smoke); unattended pairing on a real profile is not offered.`,
   fleet: `fleet.enabled turns \`mao serve\` into a coordinator. \`mao fleet enroll\` prints a \`mao worker join\` line for
 another machine; \`mao tests run <files…>\` shards test files across workers.`,
   federation: `federation.enabled lets installations share single threads with signed capabilities:
