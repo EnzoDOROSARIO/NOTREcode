@@ -75,7 +75,7 @@ import { type Journal, makeJournal, migrations, type ProjectScope, type RunRow, 
 import { type LifecycleView, type MachineEvent, RunLifecycle } from './run-machine.ts'
 import { parkedStates } from './run-schemas.ts'
 import { type ChildStatus, CurrentRunScope, type RunScopeShape } from './run-scope.ts'
-import { runsPanel } from './ui-metadata.ts'
+import { elsewherePanel, runsPanel } from './ui-metadata.ts'
 
 /** A decision lives in the journal under its wait key. `{ value }` is the pre-decision envelope, kept so an older run can resume after rePin. */
 const StoredApproval = Schema.Union([Schema.Struct({ decision: ApprovalDecision }), Schema.Struct({ value: Schema.String })])
@@ -1864,16 +1864,17 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         ...runLeftovers,
         // Its activity kind: contributed only when the activity plugin is in the generation too.
         ...runActivity,
-        // Its panel: the runs list, whose Enter opens a run's stored trace in Settings › Traces. Selected by id rather
-        // than through `@maocode/docklayout/contracts`, which would close the docklayout → mcp → tools-core → inbox →
-        // runs workspace cycle; a kernel without the layout plugin simply keeps no entry.
+        // Its panels: the runs list, whose Enter opens a run's stored trace in Settings › Traces, and running
+        // elsewhere, which draws `runs.elsewhere`. Selected by id rather than through `@maocode/docklayout/contracts`,
+        // which would close the docklayout → mcp → tools-core → inbox → runs workspace cycle; a kernel without the
+        // layout plugin simply keeps no entry.
         contributeEach({
           select: operation => operation.id === 'ui.contributions',
           build: () => ({
             phase: 'finalize',
             name: 'ui-runs',
             map: (entries: ReadonlyArray<unknown>, input: { readonly slot?: string | undefined }) =>
-              Effect.succeed(input.slot === undefined ? [...entries, runsPanel] : entries),
+              Effect.succeed(input.slot === undefined ? [...entries, runsPanel, elsewherePanel] : entries),
           }),
         }),
       ]

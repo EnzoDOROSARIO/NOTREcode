@@ -76,6 +76,17 @@ const drawn = (s: { get: (locator: Locator.Locator) => Locator.Node }): string =
 }
 
 describe('Running elsewhere on Effect UI', () => {
+  it.effect('the module the page imports for that entry is this package’s own export, and is this island', () =>
+    Effect.promise(() => import('@maocode/runs/ui/elsewhere')).pipe(
+      Effect.map(module => {
+        // The generated import table names `elsewherePanel.source.module` by hand, so the export and the entry must agree.
+        assert.strictEqual(module.default.events, IslandEvents)
+        assert.strictEqual(module.default.component !== undefined, true)
+        assert.strictEqual(module.default.component, elsewhereIsland.component)
+      }),
+    ),
+  )
+
   it.effect('the entry it contributes is a PanelKind whose code is its own island module', () =>
     Effect.sync(() =>
       assert.deepStrictEqual(elsewherePanel, {

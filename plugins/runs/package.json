@@ -11,6 +11,7 @@
     "./scope": "./src/run-scope.ts",
     "./cli/threads": "./src/cli/threads.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
+    "./ui/elsewhere": "./src/ui/elsewhere.ts",
     "./ui/runs": "./src/ui/runs.ts"
   },
   "dependencies": {
