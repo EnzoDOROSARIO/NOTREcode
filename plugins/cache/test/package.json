@@ -9,6 +9,7 @@
     "@maocode/cache": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/kernel-test": "workspace:*",
+    "@maocode/mcp": "workspace:*",
     "effect": "catalog:"
   }
 }

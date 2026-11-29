@@ -1,5 +1,4 @@
 import { Schema } from 'effect'
-import { defaultMaxEntries, maxEntryCharacters } from './contracts.ts'
 
 /** `secret:ALIAS`, resolved server-side by the runtime's Secrets; the value never reaches config, a log or a response. */
 const SecretRef = Schema.String.check(
@@ -35,10 +34,3 @@ export const CacheOptions = Schema.Struct({
   }),
 })
 export type CacheOptions = typeof CacheOptions.Type
-
-/** The operations the coordinator serves, as ids: a server profile adds them to its transport exposure. */
-export const cacheOperationIds: ReadonlyArray<string> = ['cache.get', 'cache.put', 'cache.delete', 'cache.stats']
-
-/** One line about the bounds, for a README, a doctor finding or the catalog page. */
-export const describeCacheBound = (options: CacheOptions): string =>
-  `${options.maxEntries ?? defaultMaxEntries} entries of at most ${options.maxEntryCharacters ?? maxEntryCharacters} characters`

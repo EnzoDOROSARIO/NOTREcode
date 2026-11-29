@@ -12,6 +12,6 @@ export {
   maxEntryCharacters,
   operations,
 } from './contracts.ts'
-export { cacheOperationIds, CacheOptions, describeCacheBound } from './settings.ts'
+export { CacheOptions } from './settings.ts'
 export { boundOf, makeStore, migrations } from './store.ts'
 export { cachePlugin } from './plugin.ts'

@@ -1,8 +1,9 @@
-import { contribute, definePlugin } from '@maocode/kernel'
+import { contribute, definePlugin, whenLoaded } from '@maocode/kernel'
 import { migrate } from '@maocode/storage'
 import { Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { CacheInputInvalid, cacheDelete, cacheGet, cachePut, cacheStats, isCacheKey, maxEntryCharacters as contractMaxCharacters } from './contracts.ts'
+import { exposures } from './exposures.ts'
 import { CacheOptions, type CacheOptions as CacheOptionsType } from './settings.ts'
 import { boundOf, makeStore, migrations } from './store.ts'
 
@@ -66,6 +67,7 @@ export const cachePlugin = (options: CacheOptionsType = {}) =>
           run: input => (isCacheKey(input.key) ? store.remove(input.key) : Effect.succeed({ removed: false })),
         }),
         contribute(cacheStats).impl({ name: 'sqlite', strength: 'default', run: () => store.stats() }),
+        whenLoaded(exposures),
       ]
     }),
   })
