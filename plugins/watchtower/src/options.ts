@@ -205,6 +205,16 @@ export const defaultSources: ReadonlyArray<Source> = [
     docsUrls: ['https://paradev.com/changelog'],
   },
   {
+    id: 'devlanes',
+    name: 'devlanes',
+    cohort: workbenches,
+    repo: 'https://github.com/devlanes-run/devlanes.git',
+    localPath: '~/.references/devlanes',
+    // Lanes, ports, hostnames, remote boxes; `crates/` is 75 folders of implementation, so the docs are the evidence.
+    docs: ['README.md', 'docs'],
+    packageDirs: [],
+  },
+  {
     id: 'conductor',
     name: 'Conductor',
     cohort: closed,

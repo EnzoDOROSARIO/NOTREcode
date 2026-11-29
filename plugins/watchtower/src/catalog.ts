@@ -24,6 +24,7 @@ export const projectIds = [
   'paradev',
   'boatdev',
   'conductor',
+  'devlanes',
   'cursor',
   'zed',
   'amp',

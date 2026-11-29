@@ -42,6 +42,16 @@ describe('watchtower sources', () => {
     }
   })
 
+  it('watches devlanes from its product repository only, and never runs its CLI', () => {
+    const rows = rowsOf('devlanes')
+    assert.strictEqual(rows.length, 1, 'one row, so the column and the cache directory are stable')
+    const row = rows[0]
+    assert.isDefined(row)
+    assert.strictEqual(row.repo, 'https://github.com/devlanes-run/devlanes.git', 'the product repo, not its packaging repos')
+    assert.include(row.docs ?? [], 'README.md', 'devlanes is read from its README and docs')
+    assert.isUndefined(row.help, 'devlanes is never executed: no --help capture, no product run')
+  })
+
   it('leaves the narrow tools on the research list, out of the default catalog', () => {
     for (const id of researchOnly) {
       assert.deepStrictEqual(
