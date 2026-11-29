@@ -54,6 +54,8 @@ const processReaders = [
   'bench/perf-budgets-2026-11-25/thread-switch.ts',
   'bench/perf-budgets-2026-11-25/hmr.ts',
   'bench/perf-budgets-2026-11-25/rss.ts',
+  // The thread-open bench takes its seed size and page from `argv`; it runs through the SDK's own Effect services.
+  'bench/thread-open/open.ts',
   // Hand-run bench scripts read their own `argv`, and the two that measure bookkeeping also read the heap the runtime
   // under test lives in, after a forced GC (`node --expose-gc`).
   'bench/perf-hunt/attention-ledger.ts',
