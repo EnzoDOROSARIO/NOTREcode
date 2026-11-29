@@ -1,5 +1,5 @@
 import { GenerationRejected, InvalidInput, WireError } from '@maocode/kernel'
-import { kebab } from '@maocode/mcp/kebab'
+import { cliCommand } from '@maocode/mcp/cli-naming'
 import { Option, Schema } from 'effect'
 import { commandTable } from './command-table.ts'
 
@@ -16,7 +16,7 @@ const commandForOperation = (operationId: string): string => {
   if (replaced !== undefined) return `mao ${replaced.path}`.trim()
   const handWritten = commandTable.find(entry => entry.target.kind === 'operations' && entry.target.operations.includes(operationId))
   if (handWritten !== undefined) return `mao ${handWritten.path}`.trim()
-  return `mao ${operationId.split('.').map(kebab).join(' ')}`
+  return cliCommand(operationId)
 }
 
 /**

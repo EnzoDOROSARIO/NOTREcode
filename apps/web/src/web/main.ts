@@ -1882,8 +1882,18 @@ export const threadsApplication = placements.runtime({
         model: { ...model, palette: paletteInitial, paletteRequest: null },
         commands: [MoveFocus({ selector: inCurrent(model, '#message-draft') })],
       }),
+      // A failure while a form is open is that form's own: it stays beside the fields the person filled in.
       PaletteFailed: ({ message }) => ({
-        model: { ...model, palette: { ...model.palette, answering: false, loading: false, error: message }, paletteRequest: null },
+        model: {
+          ...model,
+          palette: {
+            ...model.palette,
+            answering: false,
+            loading: false,
+            ...(model.palette.form === null ? { error: message } : { form: { ...model.palette.form, error: message } }),
+          },
+          paletteRequest: null,
+        },
       }),
       PaletteToolsLoaded: ({ tools }) => ({ model: { ...model, palette: { ...model.palette, tools } } }),
       PaletteToolEdited: ({ key, value }) =>
@@ -1907,7 +1917,8 @@ export const threadsApplication = placements.runtime({
         const built = toolsBody.inputOf(tool, form)
         if ('error' in built) return { model: { ...model, palette: { ...model.palette, form: { ...form, error: built.error } } } }
         const action = { _tag: 'RunTool' as const, operation: tool.operation, input: built.input }
-        return { model: { ...model, paletteRequest: action, palette: { ...model.palette, answering: true, error: '' } } }
+        // The previous refusal is about the values just changed: the run clears it before asking again.
+        return { model: { ...model, paletteRequest: action, palette: { ...model.palette, answering: true, error: '', form: { ...form, error: '' } } } }
       },
       PaletteToolBack: () => ({
         model: { ...model, palette: { ...model.palette, form: null, result: null, error: '' } },

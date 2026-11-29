@@ -14,8 +14,8 @@ import { Cause, Context, Effect, Layer, Option, Schema, Stream } from 'effect'
 import { McpProtocol, McpSchema, McpServer } from 'effect/ai'
 import { type Headers, HttpRouter, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { approvalIssuerFor } from './approval-issuer.ts'
+import { cliCommand } from './cli-naming.ts'
 import { type ResourceDescriptor, type ToolDescriptor, toolsCall, toolsList, toolsSurface } from './contracts.ts'
-import { kebab } from './kebab.ts'
 
 export interface McpServeOptions {
   readonly kernel: KernelShape
@@ -139,9 +139,6 @@ const closestIds = (wanted: string, ids: Iterable<string>): ReadonlyArray<string
 
 const FALLBACK_NEXT = 'Read the tool again with tools.describe, or check the harness with `mao status`.'
 
-/** The command a person types for one operation: its generated `mao <group> <verb>` path, never the operation id. */
-const userCommand = (operationId: string): string => `mao ${operationId.split('.').map(kebab).join(' ')}`
-
 /** What a failed call tells the model and the user: the cause, then the one next step the error names. */
 const errorResult = (error: WireError) => {
   const failed = error._tag === 'OperationFailed' ? Option.getOrUndefined(jsonOf(error.error)) : undefined
@@ -163,7 +160,7 @@ const errorResult = (error: WireError) => {
       ? (detail?.hint ?? error.hint ?? FALLBACK_NEXT)
       : error._tag === 'ApprovalRequired'
         ? (error.hint ??
-          `Ask the user to run \`${userCommand(error.operationId)}\`, or connect with an MCP client that supports elicitation so they can approve it here.`)
+          `Ask the user to run \`${cliCommand(error.operationId)}\`, or connect with an MCP client that supports elicitation so they can approve it here.`)
         : (error.hint ?? FALLBACK_NEXT)
   return new McpSchema.CallToolResult({ content: [text(`${what}\nnext: ${hint}`)], structuredContent: { error: encodeWireError(error) }, isError: true })
 }

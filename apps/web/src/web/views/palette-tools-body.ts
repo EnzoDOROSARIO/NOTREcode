@@ -1,5 +1,6 @@
 import { agentInterrupt } from '@maocode/agent-loop/contracts'
 import { budgetsResume } from '@maocode/budgets/contracts'
+import { cliCommand } from '@maocode/mcp/cli-naming'
 import { toolsList } from '@maocode/mcp/contracts'
 import { RenderFormatterOutput, renderedFromFormatter, renderOutput } from '@maocode/mcp/render'
 import { type FieldSpec, fieldsOf } from '@maocode/mcp/schema-fields'
@@ -10,6 +11,7 @@ import { classes, inlineError } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { runsApprove, runsReject } from '@maocode/runs/contracts'
 import type { PaletteAction } from './palette.ts'
+import { describeError } from '../errors.ts'
 import type { PaletteTool, ToolForm, ToolResult } from './palette-tools.ts'
 
 /**
@@ -122,6 +124,32 @@ const run = (options: { readonly client: TransportClient; readonly tool: Palette
       rows: rendered.table?.rows ?? [],
     } satisfies ToolResult
   })
+
+/**
+ * The refusal the transport itself sends (`packages/transport/src/exposure.ts`): this credential's grant does not reach
+ * the operation, whatever the server's exposure answers. A denial a guard or a policy raises says `by` something else
+ * and is a different story to tell the person.
+ */
+const TransportRefusal = Schema.Struct({
+  _tag: Schema.Literal('OperationDenied'),
+  by: Schema.Literal('transport'),
+  operationId: Schema.String,
+})
+
+/**
+ * What the form says when the transport refused the call for lack of grant: the operation, that this browser session may
+ * not run it, and the one next step — the command that can, run where the grant exists. The wire error's own hint asks
+ * for a `server.expose` config edit, which is not this session's to make. Any other failure answers `undefined` and
+ * keeps its own description.
+ */
+const refusalOf = (error: unknown): string | undefined =>
+  Option.match(Schema.decodeUnknownOption(TransportRefusal)(error), {
+    onNone: () => undefined,
+    onSome: refusal => `${refusal.operationId} — this browser session may not run it. Run \`${cliCommand(refusal.operationId)}\` on the host.`,
+  })
+
+/** The one line a failed call shows: a refusal for lack of grant names the command, every other failure describes itself. */
+const failureOf = (error: unknown): string => refusalOf(error) ?? describeError(error)
 
 const styles = {
   form: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5, minHeight: 0, padding: 1.75, overflowY: 'auto' }),
@@ -318,7 +346,10 @@ const answer = (client: TransportClient, request: PaletteAction) =>
       case 'RunTool': {
         const tool = (yield* list(client, [request.operation]))[0]
         if (tool === undefined) return failed(`${request.operation} is no longer exposed; reopen the palette`)
-        const result: PaletteAnswer = { _tag: 'Tool', result: yield* run({ client, tool, input: request.input }) }
+        const result: PaletteAnswer = yield* run({ client, tool, input: request.input }).pipe(
+          Effect.map((result): PaletteAnswer => ({ _tag: 'Tool', result })),
+          Effect.catch(error => Effect.succeed(failed(failureOf(error)))),
+        )
         return result
       }
       default:
@@ -326,4 +357,4 @@ const answer = (client: TransportClient, request: PaletteAction) =>
     }
   })
 
-export const PaletteTools = { list, inputOf, run, formView, isDestructive, answer }
+export const PaletteTools = { list, inputOf, run, formView, isDestructive, answer, failureOf }
