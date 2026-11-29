@@ -53,6 +53,7 @@
     "@maocode/portals": "workspace:*",
     "@maocode/processes": "workspace:*",
     "@maocode/project-checks": "workspace:*",
+    "@maocode/prompt-stash": "workspace:*",
     "@maocode/relay": "workspace:*",
     "@maocode/replay": "workspace:*",
     "@maocode/reviews": "workspace:*",

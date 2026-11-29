@@ -950,6 +950,9 @@ importers:
       '@maocode/project-checks':
         specifier: workspace:*
         version: link:../../plugins/project-checks
+      '@maocode/prompt-stash':
+        specifier: workspace:*
+        version: link:../../plugins/prompt-stash
       '@maocode/relay':
         specifier: workspace:*
         version: link:../../plugins/relay

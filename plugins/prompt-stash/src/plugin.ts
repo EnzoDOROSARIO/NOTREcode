@@ -1,10 +1,11 @@
-import { contribute, definePlugin } from '@maocode/kernel'
+import { contribute, contributeEach, definePlugin } from '@maocode/kernel'
 import { migrate } from '@maocode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { maxLibraryCharacters, maxPrompts, promptsList, promptsRemove, promptsSave } from './contracts.ts'
 import { makeLibrary } from './library.ts'
 import { migrations } from './store.ts'
+import { promptsPanel } from './ui-metadata.ts'
 
 /**
  * The plugin configuration (`plugins.builtin.prompt-stash.config` once a runtime lists it). Both bounds default to the
@@ -47,6 +48,17 @@ export const promptStashPlugin = (options: PromptStashOptions = {}) =>
         contribute(promptsList).impl({ name: 'sqlite', strength: 'default', run: input => library.list(input) }),
         contribute(promptsSave).impl({ name: 'sqlite', strength: 'default', run: input => library.save(input) }),
         contribute(promptsRemove).impl({ name: 'sqlite', strength: 'default', run: input => library.remove(input) }),
+        // Its panel: selected by id, not through `@maocode/docklayout/contracts`, so a kernel without the layout plugin
+        // keeps this entry and the plugin never depends on the layout package.
+        contributeEach({
+          select: operation => operation.id === 'ui.contributions',
+          build: () => ({
+            phase: 'finalize',
+            name: 'ui-prompts',
+            map: (entries: ReadonlyArray<unknown>, input: { readonly slot?: string | undefined }) =>
+              Effect.succeed(input.slot === undefined ? [...entries, promptsPanel] : entries),
+          }),
+        }),
       ]
     }),
   })
