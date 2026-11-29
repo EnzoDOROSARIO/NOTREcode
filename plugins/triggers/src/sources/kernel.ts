@@ -326,3 +326,149 @@ export const processSource = triggerSource({
     )
   },
 })
+
+/**
+ * `plugins.outcomes` and `plugins.history` in `@maocode/plugin-host`'s shape. The triggers plugin does not depend on
+ * plugin-host, so the fields this source reads are decoded locally; the host owns the meaning of each.
+ */
+const ReloadOutcome = Schema.Struct({
+  _tag: Schema.Literals(['Reloaded', 'Unchanged', 'Kept', 'Reverted']),
+  entry: Schema.optionalKey(Schema.Number),
+  generation: Schema.optionalKey(Schema.Number),
+  millis: Schema.optionalKey(Schema.Number),
+  reason: Schema.optionalKey(Schema.String),
+  /** `Reverted`: which plugin versions the revert changed. */
+  plugins: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** `Reloaded`: plugin ids added, removed or changed relative to the previous generation. */
+  changes: Schema.optionalKey(
+    Schema.Struct({ added: Schema.Array(Schema.String), removed: Schema.Array(Schema.String), changed: Schema.Array(Schema.String) }),
+  ),
+  imported: Schema.optionalKey(Schema.Array(Schema.String)),
+  from: Schema.optionalKey(Schema.Number),
+  target: Schema.optionalKey(Schema.Number),
+})
+type ReloadOutcome = typeof ReloadOutcome.Type
+const PluginEvent = Schema.Struct({ seq: Schema.Number, outcome: ReloadOutcome })
+type PluginEvent = typeof PluginEvent.Type
+
+const decodedPluginEvent = Schema.decodeUnknownEffect(PluginEvent)
+
+const PluginHistoryEntry = Schema.Struct({ id: Schema.Number, at: Schema.Number })
+const decodedHistory = Schema.decodeUnknownEffect(Schema.Array(PluginHistoryEntry))
+
+const PluginConfig = Schema.Struct({
+  on: Schema.Array(Schema.Literals(['Reloaded', 'Kept', 'Reverted']))
+    .check(Schema.isNonEmpty(), Schema.isMaxLength(3))
+    .annotate({
+      description:
+        'Reload outcomes that count: Reloaded (a new version serves), Kept (it did not load, the previous one keeps serving), Reverted (a previous version serves again).',
+    }),
+  plugin: Schema.optionalKey(Schema.NonEmptyString).annotate({
+    description: 'Only outcomes that name this plugin id (a Reloaded change, a Reverted plugin). A Kept outcome names none.',
+  }),
+})
+type PluginConfig = typeof PluginConfig.Type
+
+/** The plugin ids an outcome is about: the changed ones of a reload, the ones a revert moved. */
+const outcomePlugins = (outcome: ReloadOutcome): ReadonlyArray<string> => [
+  ...new Set([
+    ...(outcome.plugins ?? []),
+    ...(outcome.changes === undefined ? [] : [outcome.changes.added, outcome.changes.removed, outcome.changes.changed].flat()),
+  ]),
+]
+
+/**
+ * Which history entries existed before the trigger did, and whether any plugin activity is newer than it.
+ *
+ * `plugins.outcomes` starts every subscription with its recent outcomes, so a first run would otherwise fire a trigger
+ * for a reload that happened before it was created. `plugins.history` (whose entries carry `at`) is the only timestamp
+ * available: an outcome naming an old entry, or naming none while nothing at all happened since, is history.
+ */
+const historyBefore = (createdAt: number) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const entries = yield* kernel.invokeEncoded('plugins.history', {}).pipe(
+      Effect.flatMap(encoded => decodedHistory(encoded)),
+      // A kernel without the plugin host has no outcomes either: the stream below is where that shows.
+      Effect.orElseSucceed((): ReadonlyArray<{ readonly id: number; readonly at: number }> => []),
+    )
+    return {
+      old: new Set(entries.filter(entry => entry.at < createdAt).map(entry => entry.id)),
+      quiet: entries.every(entry => entry.at < createdAt),
+    }
+  })
+
+const pluginSummary = (outcome: ReloadOutcome) => {
+  const named = outcomePlugins(outcome)
+  const reason = outcome.reason === undefined ? '' : `: ${outcome.reason.slice(0, 160)}`
+  return `plugin ${outcome._tag}${named.length === 0 ? '' : ` ${named.join(',')}`}${reason}`
+}
+
+/** A plugin lifecycle outcome: a version started serving, was kept back, or was reverted. */
+export const pluginSource = triggerSource({
+  type: 'plugin',
+  description:
+    'A plugin lifecycle outcome (plugins.outcomes): Reloaded (a new version serves), Kept (it did not load, the previous one keeps serving) or Reverted (a previous version serves again), optionally for one plugin.',
+  config: PluginConfig,
+  validate: config =>
+    config.plugin !== undefined && config.on.every(tag => tag === 'Kept')
+      ? 'a Kept outcome names no plugin, so `plugin` can never match it; watch Reloaded or Reverted too, or drop `plugin`'
+      : null,
+  describe: config => ({ summary: `plugin ${config.on.join(',')}${config.plugin === undefined ? '' : ` of ${config.plugin}`}` }),
+  events: (config, context) => {
+    const watched = new Set<string>(config.on)
+    const previous = Template.objectOf(context.cursor)
+    const handledSeq = numberAt(previous, 'seq')
+    const handledEntry = numberAt(previous, 'entry')
+    const handled = (event: PluginEvent) =>
+      handledSeq !== undefined &&
+      event.seq <= handledSeq &&
+      // A process numbers its outcomes from 0 again: a newer history entry proves the outcome is not the one handled.
+      (event.outcome.entry === undefined || event.outcome.entry <= (handledEntry ?? 0))
+    return Stream.unwrap(
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const history = yield* historyBefore(context.createdAt)
+        const old = (outcome: ReloadOutcome) => (outcome.entry === undefined ? history.quiet : history.old.has(outcome.entry))
+        return kernel.streamEncoded('plugins.outcomes', {}).pipe(
+          Stream.mapEffect(encoded =>
+            Effect.mapError(
+              decodedPluginEvent(encoded),
+              failed('plugin', 'The plugin source reads plugins.outcomes from the plugin host; check the plugin versions with `mao plugins history`.'),
+            ),
+          ),
+          Stream.filter(event => {
+            if (!watched.has(event.outcome._tag) || old(event.outcome)) return false
+            if (config.plugin === undefined) return true
+            return outcomePlugins(event.outcome).includes(config.plugin)
+          }),
+          Stream.filter(event => !handled(event)),
+          Stream.map((event): SourceEvent => {
+            const named = outcomePlugins(event.outcome)
+            return {
+              key: `plugin:${event.seq}`,
+              subject: named.length === 1 ? `plugin:${named[0]}` : null,
+              summary: pluginSummary(event.outcome),
+              data: {
+                seq: event.seq,
+                outcome: {
+                  _tag: event.outcome._tag,
+                  entry: event.outcome.entry ?? null,
+                  generation: event.outcome.generation ?? null,
+                  reason: event.outcome.reason ?? null,
+                  plugins: named,
+                },
+              },
+              // An outcome that names no history entry (a reload that threw) keeps the last entry handled.
+              cursor: { seq: event.seq, entry: event.outcome.entry ?? handledEntry ?? 0 },
+            }
+          }),
+        )
+      }),
+    ).pipe(
+      Stream.mapError(error =>
+        error._tag === 'SourceFailed' ? error : failed('plugin', 'The plugin source reads plugins.outcomes; load the plugin host.')(error),
+      ),
+    )
+  },
+})

@@ -35,7 +35,7 @@ import { triggerActivity } from './activity.ts'
 import { defaultMaxDepth, makePipeline } from './pipeline.ts'
 import { triggerSource } from './source.ts'
 import { commandSources } from './sources/commands.ts'
-import { eventSource, processSource, runSource, threadSource } from './sources/kernel.ts'
+import { eventSource, pluginSource, processSource, runSource, threadSource } from './sources/kernel.ts'
 import { cronSource, timerSource } from './sources/time.ts'
 import { makeStore, migrations, type StoredTrigger } from './store.ts'
 import { type Json, Template } from './template.ts'
@@ -542,6 +542,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
         ...runSource,
         ...threadSource,
         ...eventSource,
+        ...pluginSource,
         ...processSource,
         ...commandSources(spawner),
         ...ownSources,
