@@ -262,6 +262,12 @@ export const shoot = Effect.fn('scratch shot')(function* (
   for (const name of options.viewports) {
     const viewport = viewports[name]
     const file = path.join(options.evidence, `${options.name}-${name}.png`)
+    /** The page this capture kept when it gave up, and the log beside it: every failure below points at both. */
+    const failed = file.replace(/\.png$/u, '-failed.png')
+    const failureHint =
+      options.log === undefined
+        ? `Look at ${failed}; the remote server’s log is not on this machine.`
+        : `Look at ${failed}; read ${options.log} for server errors.`
     const bytes = yield* Effect.tryPromise({
       try: async () => {
         const page = await browser.newPage({
@@ -289,11 +295,25 @@ export const shoot = Effect.fn('scratch shot')(function* (
           if (unconnected._tag === 'Failure') throw unconnected.failure
           if (options.phoneTap !== undefined && viewport.touch) await page.getByText(options.phoneTap, { exact: true }).first().click()
           await runSteps(page, options.steps)
-          if (options.expect !== undefined) await page.getByText(options.expect).first().waitFor({ state: 'visible', timeout: 30_000 })
-          return await page.screenshot({ fullPage: true, animations: 'disabled' })
+          if (options.expect !== undefined) {
+            const expected = options.expect
+            const timeout = 30_000
+            try {
+              await page.getByText(expected).first().waitFor({ state: 'visible', timeout })
+            } catch {
+              // Playwright's own timeout names its API, not what was asked of this page: name the viewport, the route
+              // and the quoted text instead, and say what the page showed, so a connected page with the wrong view is
+              // not read as a server connection failure.
+              throw new ScratchFailure({
+                message: `${name} screenshot of ${options.at} never showed '${expected}': waited ${timeout} ms; ${await pageState(page)}`,
+                hint: failureHint,
+              })
+            }
+          }
+          return await page.screenshot({ fullPage: true, animations: 'disabled', style: '#foldkit-devtools { display: none }' })
         } catch (error) {
           // What the page showed when the wait gave up: the first thing to look at.
-          await page.screenshot({ path: file.replace(/\.png$/u, '-failed.png'), fullPage: true }).catch(() => undefined)
+          await page.screenshot({ path: failed, fullPage: true }).catch(() => undefined)
           throw error
         } finally {
           await page.close()
@@ -304,10 +324,7 @@ export const shoot = Effect.fn('scratch shot')(function* (
           ? error
           : new ScratchFailure({
               message: `${name} screenshot of ${options.at} failed: ${error instanceof Error ? error.message.split('\n')[0] : String(error)}`,
-              hint:
-                options.log === undefined
-                  ? `Look at ${file.replace(/\.png$/u, '-failed.png')}; the remote server’s log is not on this machine.`
-                  : `Look at ${file.replace(/\.png$/u, '-failed.png')}; read ${options.log} for server errors.`,
+              hint: failureHint,
             }),
     })
     yield* writeScreenshotReported({ file, bytes })

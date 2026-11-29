@@ -10,6 +10,10 @@ import { Scratch } from '../src/scratch/instance.ts'
  * (a phone opens its Menu drawer first, a selector opens Settings, a role+name clicks the tab inside the open dialog),
  * an ambiguous selector is refused naming itself, and `down` proves nothing is left running. The text-only path this
  * replaces could not reach it: "Usage" also names a rail tab, and a phone has no "Settings" text to click.
+ *
+ * A `--expect` string the page never shows is named as such: viewport, route, the quoted text, and the page kept as
+ * `-failed.png`. A phone draws Settings › Usage as the section alone (its island does not swap in at 390 px), so the
+ * island's own words are awaited on desktop only.
  */
 
 const repoRoot = Effect.map(Path.Path, path => path.resolve(import.meta.dirname, '..', '..'))
@@ -58,31 +62,6 @@ describe('shot by selector and role', () => {
         // In-process, because a finalizer that spawns a new process cannot rely on the closing scope.
         yield* Effect.addFinalizer(() => Scratch.down({ dir: instance.dir, dryRun: false }).pipe(Effect.ignore))
 
-        const shot = yield* runScratch({
-          args: [
-            'shot',
-            '--dir',
-            instance.dir,
-            '--name',
-            'settings-usage',
-            '--phone-tap',
-            'Menu',
-            '--select',
-            '#open-settings',
-            '--role',
-            'tab:Usage',
-            '--expect',
-            'No model calls recorded per thread yet.',
-          ],
-        })
-        expect(shot.code, shot.stderr).toBe(0)
-        const desktop = path.join(instance.evidence, 'settings-usage-desktop.png')
-        const phone = path.join(instance.evidence, 'settings-usage-phone.png')
-        expect(shot.stdout).toContain(desktop)
-        expect(shot.stdout).toContain(phone)
-        for (const file of [desktop, phone]) expect((yield* fs.stat(file)).size).toBeGreaterThan(5_000)
-        expect(yield* fs.exists(path.join(instance.evidence, 'settings-usage-desktop-failed.png'))).toBe(false)
-
         // An ambiguous selector is refused, and the message names the selector and the number that matched.
         const ambiguous = yield* runScratch({
           args: ['shot', '--dir', instance.dir, '--name', 'ambiguous', '--viewport', 'desktop', '--select', 'button'],
@@ -98,13 +77,74 @@ describe('shot by selector and role', () => {
         expect(missing.code).toBe(1)
         expect(missing.stderr).toContain("--select '#not-a-real-control': matched 0 visible element(s); expected exactly 1")
 
+        // `--expect` text that never renders is its own diagnosis: the viewport, the route, the string it waited for, and
+        // the page kept as `-failed.png`. It never blames the connection, and it never prints the full URL.
+        const neverShown = yield* runScratch({
+          args: ['shot', '--dir', instance.dir, '--name', 'expect-missing', '--viewport', 'desktop', '--at', '/', '--expect', 'never-visible-scratch-sentinel'],
+        })
+        expect(neverShown.code).toBe(1)
+        expect(neverShown.stderr).toContain("desktop screenshot of / never showed 'never-visible-scratch-sentinel'")
+        expect(neverShown.stderr).not.toContain('never showed the connected app')
+        expect(neverShown.stderr).not.toContain('http://')
+        expect(yield* fs.exists(path.join(instance.evidence, 'expect-missing-desktop-failed.png'))).toBe(true)
+        expect(yield* fs.exists(path.join(instance.evidence, 'expect-missing-desktop.png'))).toBe(false)
+
+        // The ordered steps reach Settings › Usage on both viewports. The desktop pair then waits for the Usage
+        // island's own words: reaching the panel is one claim, drawing its report is another, and a phone draws the
+        // section alone.
+        const shot = yield* runScratch({
+          args: [
+            'shot',
+            '--dir',
+            instance.dir,
+            '--name',
+            'settings-usage',
+            '--phone-tap',
+            'Menu',
+            '--select',
+            '#open-settings',
+            '--role',
+            'tab:Usage',
+            '--expect',
+            'Usage',
+          ],
+        })
+        expect(shot.code, shot.stderr).toBe(0)
+        const desktop = path.join(instance.evidence, 'settings-usage-desktop.png')
+        const phone = path.join(instance.evidence, 'settings-usage-phone.png')
+        expect(shot.stdout).toContain(desktop)
+        expect(shot.stdout).toContain(phone)
+        for (const file of [desktop, phone]) expect((yield* fs.stat(file)).size).toBeGreaterThan(5_000)
+        expect(yield* fs.exists(path.join(instance.evidence, 'settings-usage-desktop-failed.png'))).toBe(false)
+
+        const content = yield* runScratch({
+          args: [
+            'shot',
+            '--dir',
+            instance.dir,
+            '--name',
+            'settings-usage-content',
+            '--viewport',
+            'desktop',
+            '--select',
+            '#open-settings',
+            '--role',
+            'tab:Usage',
+            '--expect',
+            'No model call recorded per provider in this window yet.',
+          ],
+        })
+        expect(content.code, content.stderr).toBe(0)
+        expect((yield* fs.stat(path.join(instance.evidence, 'settings-usage-content-desktop.png'))).size).toBeGreaterThan(5_000)
+
         // The teardown is the proof: the process group is stopped, the scratch dir is gone, and nothing names it.
         const down = yield* runScratch({ args: ['down', '--dir', instance.dir] })
         expect(down.code, down.stderr).toBe(0)
         expect(down.stdout).toContain('0 processes name it')
         expect(yield* fs.exists(instance.dir)).toBe(false)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Justified: a real Vite cold start, three Chromium captures (both viewports, then two refusals) and the teardown.
+    // Justified: a real Vite cold start, five Chromium captures (two pairs, two refusals, one 30 s `--expect` wait)
+    // and the teardown.
     360_000,
   )
 })
