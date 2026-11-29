@@ -104,9 +104,64 @@ const bridgeClient = (options: { readonly fetch: typeof globalThis.fetch; readon
 /** A stored key as the page reports it: the alias, the reference a config value uses, and the store. Never the value. */
 const storedLine = (stored: StoredSecretValue) => 'stored ' + stored.alias + ' as ' + stored.reference + ' in ' + stored.store
 
+/**
+ * One official CLI login the kernel detected on this machine. The directory it lives in stays on the bridge: a profile
+ * path is a credential path, so the row is what the CLI is, whether an account can use it, and the hint for next.
+ */
+const SetupLogin = Schema.Struct({
+  kind: Schema.String,
+  adoptable: Schema.Boolean,
+  account: Schema.NullOr(Schema.String),
+  hint: Schema.String,
+})
+export type SetupLogin = typeof SetupLogin.Type
+
+/** An account as this page lists it: what it is called and what it runs, never a secret reference or a profile path. */
+const SetupAccount = Schema.Struct({
+  id: Schema.String,
+  kind: Schema.String,
+  displayName: Schema.String,
+  enabled: Schema.Boolean,
+  /** The last `accounts.status` reading, or null before the first one. */
+  auth: Schema.NullOr(Schema.String),
+})
+
+/** `GET accounts`: the CLI logins on this machine, the ones no account uses yet, and the accounts that exist. */
+export const SetupLogins = Schema.Struct({
+  logins: Schema.Array(SetupLogin),
+  pending: Schema.Int,
+  settled: Schema.Boolean,
+  accounts: Schema.Array(SetupAccount),
+})
+export type SetupLogins = typeof SetupLogins.Type
+
+/** What adopting one login answered: the account ids it created, and the reason a login was passed over. */
+const SetupAdopted = Schema.Struct({ adopted: Schema.Array(Schema.String), skipped: Schema.Array(Schema.String) })
+
+/**
+ * The Accounts step's two routes, apart from `SetupOperations`: adopting a login is this flow's own step, while the
+ * shared operations (config, profiles, secrets) are what the Discover components drive in the app and in the browser.
+ */
+const loginsClient = (options: { readonly fetch: typeof globalThis.fetch; readonly csrf: string }) => ({
+  read: () =>
+    Effect.gen(function* () {
+      const response = yield* attempt(() =>
+        send(options.fetch, 'accounts', { method: 'GET', credentials: 'same-origin', headers: { 'x-maocode-csrf': options.csrf } }),
+      )
+      const answer: JsonValue = yield* attempt(() => response.json())
+      if (!response.ok) return yield* Effect.fail(refusalOf(response.status, answer))
+      return yield* Effect.mapError(Schema.decodeUnknownEffect(SetupLogins)(answer), () => mismatch)
+    }),
+  adopt: (id: string) =>
+    Effect.flatMap(post(options.fetch, 'accounts/adopt', { id }, options.csrf), answer =>
+      Effect.mapError(Schema.decodeUnknownEffect(SetupAdopted)(answer), () => mismatch),
+    ),
+})
+
 /** The local bridge as one namespace: the session exchange, the routes, and the one line a stored key becomes. */
 export class SetupBridge {
   static readonly exchange = exchangeSession
   static readonly client = bridgeClient
+  static readonly logins = loginsClient
   static readonly storedLine = storedLine
 }

@@ -1,6 +1,7 @@
 import { css } from '@maocode/design/css'
 import type { SetupApplied, SetupFailure, SetupPreview, SetupSnapshot, StoredSecret } from '@maocode/discover-ui/adapters'
 import { type BuilderState, ProfileBuilder } from '@maocode/discover-ui/builder'
+import type { SetupLogin, SetupLogins } from './bridge-client.ts'
 import type { CatalogData, DiscoverEntry, JsonValue } from '@maocode/discover-ui/catalog'
 import { CatalogView, type GuidedStep, type ViewElement } from '@maocode/discover-ui/view'
 import { Schema } from 'effect'
@@ -10,12 +11,12 @@ import { Schema } from 'effect'
  * change, apply, finish. Every effect (the bridge) lives in main.ts, so this module is a pure reducer plus the view it
  * produces — the tests drive the whole flow without a browser, a bridge or a network.
  *
- * There is no local provider detection here on purpose: the bridge exposes config, profiles and secrets only, and a page
- * that guessed "this directory means signed in" is the trap this flow refuses. What the installation already sets is
- * shown as the bridge reports it, and its switches are where the flow starts.
+ * The logins step is the bridge's `accounts.detect` answer, not a guess: the page lists the official CLIs the kernel
+ * found signed in on this machine, and adopting one writes an account only when a person clicks that row. The page itself
+ * infers nothing from a directory, and no profile path ever reaches it.
  */
 
-type WizardStep = 'welcome' | 'plugins' | 'key' | 'review' | 'applied'
+type WizardStep = 'welcome' | 'plugins' | 'key' | 'accounts' | 'review' | 'applied'
 
 export interface WizardState {
   readonly step: WizardStep
@@ -24,6 +25,8 @@ export interface WizardState {
   readonly query: string
   /** The plugin whose detail page is open, when one is. */
   readonly selected: string | null
+  /** The CLI logins this machine was found to have: null until the bridge answered, so the step appears from data. */
+  readonly logins: SetupLogins | null
   readonly preview: SetupPreview | null
   readonly applied: SetupApplied | null
   readonly stored: StoredSecret | null
@@ -35,6 +38,7 @@ const initialState = (switches: ReadonlyMap<string, boolean> = new Map()): Wizar
   switches,
   query: '',
   selected: null,
+  logins: null,
   preview: null,
   applied: null,
   stored: null,
@@ -51,6 +55,7 @@ export type WizardAction =
   | { readonly _tag: 'AskKey' }
   | { readonly _tag: 'SkipKey' }
   | { readonly _tag: 'Select'; readonly id: string | null }
+  | { readonly _tag: 'Detected'; readonly logins: SetupLogins }
   | { readonly _tag: 'Reviewed'; readonly preview: SetupPreview }
   | { readonly _tag: 'Applied'; readonly applied: SetupApplied }
   | { readonly _tag: 'SecretSaved'; readonly stored: StoredSecret }
@@ -59,17 +64,28 @@ export type WizardAction =
 
 const withSwitches = (state: WizardState, switches: ReadonlyMap<string, boolean>): WizardState => ({ ...state, switches })
 
+/** Detected logins no account uses yet: the one number the logins step exists for. */
+const waitingLogins = (state: WizardState): number => state.logins?.pending ?? 0
+
+/** True when this machine has a login waiting to be adopted, or when the reader is on the step that lists them. */
+const showsLogins = (state: WizardState): boolean => state.logins !== null && (waitingLogins(state) > 0 || state.step === 'accounts')
+
+/** Where the flow goes after the key: the logins this machine has, when one of them is waiting to be adopted. */
+const afterKey = (state: WizardState): WizardStep => (waitingLogins(state) > 0 ? 'accounts' : 'review')
+
 /** The step before this one, for the one Back link: welcome has none. */
-const previousOf = (step: WizardStep): WizardStep | null => {
-  switch (step) {
+const previousOf = (state: WizardState): WizardStep | null => {
+  switch (state.step) {
     case 'welcome':
       return null
     case 'plugins':
       return 'welcome'
     case 'key':
       return 'plugins'
-    case 'review':
+    case 'accounts':
       return 'key'
+    case 'review':
+      return waitingLogins(state) > 0 ? 'accounts' : 'key'
     case 'applied':
       return 'review'
   }
@@ -94,19 +110,21 @@ const reduce = (state: WizardState, action: WizardAction): WizardState => {
     case 'AskKey':
       return { ...state, step: 'key', failure: null }
     case 'SkipKey':
-      return { ...state, step: 'review', failure: null }
+      return { ...state, step: afterKey(state), failure: null }
     case 'Select':
       return { ...state, selected: action.id }
+    case 'Detected':
+      return { ...state, logins: action.logins }
     case 'Reviewed':
       return { ...state, step: 'review', preview: action.preview, failure: null }
     case 'Applied':
       return { ...state, step: 'applied', applied: action.applied, failure: null }
     case 'SecretSaved':
-      return { ...state, step: 'review', stored: action.stored, failure: null }
+      return { ...state, step: afterKey(state), stored: action.stored, failure: null }
     case 'Failed':
       return { ...state, failure: action.failure }
     case 'Back': {
-      const back = previousOf(state.step)
+      const back = previousOf(state)
       return back === null ? state : { ...state, step: back, failure: null }
     }
   }
@@ -148,17 +166,22 @@ const seedSwitches = (options: { readonly entries: ReadonlyArray<DiscoverEntry>;
 
 const builderState = (state: WizardState): BuilderState => ({ switches: state.switches, values: new Map() })
 
-/** The setup flow as the reader sees it, with the optional key named as optional. */
+/**
+ * The setup flow as the reader sees it, with the optional key named as optional and the logins step present only when
+ * this machine has one: a step nobody can use is not a step, it is a detour the flow would make everyone walk.
+ */
 const stepsOf = (state: WizardState): ReadonlyArray<GuidedStep> => {
   const order: ReadonlyArray<{ readonly id: WizardStep; readonly title: string; readonly detail: string }> = [
     { id: 'welcome', title: 'What this page does', detail: 'it changes this installation, only from this machine' },
     { id: 'plugins', title: 'Built-in plugins', detail: 'pick what is on; anything unnamed keeps its default' },
     { id: 'key', title: 'A key, if you have one', detail: 'optional: pasted here, stored by the local secret store' },
+    { id: 'accounts', title: 'Logins already here', detail: 'official CLIs signed in on this machine: adopt one, or leave it' },
     { id: 'review', title: 'Review and apply', detail: 'the exact differences, then one apply' },
     { id: 'applied', title: 'Done', detail: 'the bridge stops when you finish' },
   ]
-  const index = order.findIndex(step => step.id === state.step)
-  return order.map((step, position) => ({
+  const shown = order.filter(step => step.id !== 'accounts' || showsLogins(state))
+  const index = shown.findIndex(step => step.id === state.step)
+  return shown.map((step, position) => ({
     id: step.id,
     title: step.title,
     detail: step.detail,
@@ -192,6 +215,7 @@ const panelOf = (state: WizardState, data: WizardData): ViewElement => {
   if (state.step === 'welcome') return welcomePanel(data)
   if (state.step === 'plugins') return pluginPanel(state, data.entries)
   if (state.step === 'key') return keyPanel(state)
+  if (state.step === 'accounts') return loginsPanel(state)
   if (state.step === 'review') return reviewPanel(state, data.catalog)
   return appliedPanel(state)
 }
@@ -341,6 +365,41 @@ const keyPanel = (state: WizardState): ViewElement =>
       button({ 'data-action': 'skip-key' }, 'skip'),
     ]),
   ])
+
+/** One detected login: which CLI it is, the kernel's own hint, and the click that adopts it when it can be adopted. */
+const loginRow = (login: SetupLogin): ViewElement =>
+  CatalogView.el('div', { className: styles.field, attributes: { 'data-login': login.kind } }, [
+    CatalogView.el('div', { className: styles.field }, [
+      CatalogView.el('span', { children: [login.kind] }),
+      CatalogView.el('span', { className: styles.note, children: [login.hint] }),
+    ]),
+    ...(login.adoptable && login.account === null
+      ? [CatalogView.el('div', { className: styles.controls }, [button({ 'data-action': 'adopt', 'data-login': login.kind }, 'adopt ' + login.kind)])]
+      : []),
+  ])
+
+/**
+ * The logins step: the official CLIs the kernel found signed in on this machine, one row each, adopted one click at a
+ * time. Reading this list writes nothing, so Continue is offered whatever the reader decides.
+ */
+const loginsPanel = (state: WizardState): ViewElement => {
+  const waiting = waitingLogins(state)
+  return CatalogView.el('section', { className: styles.panel, attributes: { 'aria-label': 'logins already on this machine' } }, [
+    CatalogView.el('p', { className: styles.note }, [
+      'These official CLIs are already signed in on this machine. Adopting one runs the CLI as it is: maocode keeps its ' +
+        'own profile, never reads its tokens and never deletes it.',
+    ]),
+    waiting === 0
+      ? CatalogView.notice({
+          tone: 'info',
+          message: 'every login detected here already backs an account',
+          hint: 'Continue to the review, or sign in to another CLI and reload this page.',
+        })
+      : CatalogView.el('p', { className: styles.note }, [waiting === 1 ? '1 login is waiting to be adopted' : waiting + ' logins are waiting to be adopted']),
+    CatalogView.el('div', { className: styles.changes }, (state.logins?.logins ?? []).map(loginRow)),
+    CatalogView.el('div', { className: styles.controls }, [button({ 'data-action': 'review' }, 'continue', true), button({ 'data-action': 'back' }, 'back')]),
+  ])
+}
 
 /** Apply is offered once there is a reviewed plan; before that it says why it cannot be pressed. */
 const applyButton = (reviewed: boolean): ViewElement =>

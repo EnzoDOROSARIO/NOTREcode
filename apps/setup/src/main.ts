@@ -57,6 +57,15 @@ const review = async () => {
   else dispatch({ _tag: 'Failed', failure: outcome.failure })
 }
 
+/**
+ * Leave the key step: the reducer decides whether the logins step comes next, and only a state with nothing left to
+ * adopt goes straight to the review that reads the switches.
+ */
+const advanceFromKey = async () => {
+  dispatch({ _tag: 'SkipKey' })
+  if (state.step === 'review') await review()
+}
+
 /** Apply the plan that was reviewed; a drifted configuration sends the reader back to a fresh review, not into a write. */
 const apply = async () => {
   const client = clientOf()
@@ -97,10 +106,9 @@ const saveSecret = async () => {
   }
   const secret: SecretInput = { value: pasted, alias: named, replace: true }
   const outcome = await run(client.saveSecret(secret))
-  if (outcome.ok) {
-    dispatch({ _tag: 'SecretSaved', stored: outcome.value })
-    await review()
-  } else dispatch({ _tag: 'Failed', failure: outcome.failure })
+  if (!outcome.ok) return dispatch({ _tag: 'Failed', failure: outcome.failure })
+  dispatch({ _tag: 'SecretSaved', stored: outcome.value })
+  if (state.step === 'review') await review()
 }
 
 const finish = async () => {
@@ -112,6 +120,26 @@ const finish = async () => {
 }
 
 const clientOf = () => (csrfToken === null ? null : SetupBridge.client({ fetch: globalThis.fetch, csrf: csrfToken }))
+const loginsOf = () => (csrfToken === null ? null : SetupBridge.logins({ fetch: globalThis.fetch, csrf: csrfToken }))
+
+/** The CLI logins this machine has, re-read after an adoption so the rows say what the installation now is. */
+const loadLogins = async () => {
+  const client = loginsOf()
+  if (client === null) return
+  const outcome = await run(client.read())
+  if (outcome.ok) dispatch({ _tag: 'Detected', logins: outcome.value })
+  else dispatch({ _tag: 'Failed', failure: outcome.failure })
+}
+
+/** Adopt one detected login: nothing is written until this runs from a click on that row. */
+const adopt = async (id: string) => {
+  const client = loginsOf()
+  if (client === null) return
+  const outcome = await run(client.adopt(id))
+  if (!outcome.ok) return dispatch({ _tag: 'Failed', failure: outcome.failure })
+  // The rows are what the bridge reports now, not what the page hoped: the adopted one names its account.
+  await loadLogins()
+}
 
 const perform = async (action: string, element: Element) => {
   if (action === 'start') return dispatch({ _tag: 'Start' })
@@ -123,7 +151,12 @@ const perform = async (action: string, element: Element) => {
   if (action === 'all-on') return dispatch({ _tag: 'AllOn', entries: data.entries })
   if (action === 'defaults') return dispatch({ _tag: 'Defaults' })
   if (action === 'to-key') return dispatch({ _tag: 'AskKey' })
-  if (action === 'skip-key') await review()
+  if (action === 'skip-key') return advanceFromKey()
+  if (action === 'adopt') {
+    const id = element.getAttribute('data-login')
+    if (id !== null) await adopt(id)
+    return
+  }
   if (action === 'review') await review()
   if (action === 'save-secret') await saveSecret()
   if (action === 'apply') await apply()
@@ -182,6 +215,8 @@ const boot = async () => {
     catalogMissing: catalog.missing,
   }
   if (snapshot !== null && !snapshot.ok) dispatch({ _tag: 'Failed', failure: snapshot.failure })
+  // The logins this machine already has: read before the picker opens, so the flow knows whether that step is one.
+  await loadLogins()
   // Resume from the installation as it is: the switches it already sets are where the picker opens.
   dispatch({ _tag: 'Seed', switches: SetupFlow.seedSwitches({ entries: data.entries, snapshot: data.snapshot }) })
   draw()

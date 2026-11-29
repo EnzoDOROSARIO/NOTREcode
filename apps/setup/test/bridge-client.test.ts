@@ -97,4 +97,36 @@ describe('the bridge client', () => {
       'stored anthropic as secret:ANTHROPIC_API_KEY in keyring',
     )
   })
+
+  it('reads the detected logins and adopts exactly the one id it is given', async () => {
+    const listed = fetchReturning({
+      body: { logins: [{ kind: 'claude', adoptable: true, account: null, hint: 'adopt it' }], pending: 1, settled: false, accounts: [] },
+    })
+    const client = SetupBridge.logins({ fetch: listed.fetch, csrf: 'csrf-token' })
+    const answer = await Effect.runPromise(client.read())
+    expect(answer.pending).toBe(1)
+    expect(answer.logins[0]?.kind).toBe('claude')
+    expect(listed.calls[0]?.url).toBe('/api/setup/accounts')
+    expect(listed.calls[0]?.method).toBe('GET')
+    // A read names this machine's logins, so it repeats the token like every other call.
+    expect(listed.calls[0]?.headers['x-maocode-csrf']).toBe('csrf-token')
+
+    const adopted = fetchReturning({ body: { adopted: ['claude-default'], skipped: [] } })
+    const outcome = await Effect.runPromise(SetupBridge.logins({ fetch: adopted.fetch, csrf: 'csrf' }).adopt('claude'))
+    expect(outcome.adopted).toEqual(['claude-default'])
+    expect(adopted.calls[0]?.url).toBe('/api/setup/accounts/adopt')
+    expect(adopted.calls[0]?.body).toBe('{"id":"claude"}')
+  })
+
+  it('keeps the refusal of an id this machine never detected, and its next step', async () => {
+    const unknown = fetchReturning({
+      status: 404,
+      body: { error: 'no nope login was detected on this machine', hint: 'Reload the setup page to see the logins detected now.' },
+    })
+    const exit = await Effect.runPromiseExit(SetupBridge.logins({ fetch: unknown.fetch, csrf: 'csrf' }).adopt('nope'))
+    expect(exit._tag).toBe('Failure')
+    if (exit._tag !== 'Failure') return
+    expect(exit.cause.toString()).toContain('no nope login was detected on this machine')
+    expect(exit.cause.toString()).toContain('Reload the setup page')
+  })
 })

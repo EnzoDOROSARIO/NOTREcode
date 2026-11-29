@@ -2,6 +2,7 @@ import { describe, expect, it } from '@effect/vitest'
 import type { DiscoverEntry } from '@maocode/discover-ui/catalog'
 import type { SetupSnapshot } from '@maocode/discover-ui/adapters'
 import type { ViewChild } from '@maocode/discover-ui/view'
+import type { SetupLogins } from '../src/bridge-client.ts'
 import { SetupFlow, type WizardData, type WizardState } from '../src/wizard.ts'
 
 const entry = (id: string, extra: Partial<DiscoverEntry> = {}): DiscoverEntry => ({
@@ -41,6 +42,21 @@ const actions = (node: ViewChild): ReadonlyArray<string> =>
   typeof node === 'string'
     ? []
     : [...(node.attributes?.['data-action'] === undefined ? [] : [String(node.attributes['data-action'])]), ...(node.children ?? []).flatMap(actions)]
+
+/** What the bridge says this machine has: one detected Claude login, waiting or already adopted. */
+const detected = (pending: number): SetupLogins => ({
+  logins: [
+    {
+      kind: 'claude',
+      adoptable: true,
+      account: pending === 0 ? 'claude-default' : null,
+      hint: 'Adopt it to route Claude Code turns through this login; maocode keeps using its own profile.',
+    },
+  ],
+  pending,
+  settled: pending === 0,
+  accounts: [],
+})
 
 describe('the setup flow', () => {
   it('starts at the welcome step and moves to the plugin picker', () => {
@@ -140,5 +156,35 @@ describe('the setup flow', () => {
     expect(onPicker).toContain('back to the plugins')
     const later = SetupFlow.reduce(picked, { _tag: 'AskKey' })
     expect(texts(SetupFlow.render(later, data())).join(' ')).not.toContain('back to the plugins')
+  })
+
+  it('offers the logins step only when this machine has a login waiting to be adopted', () => {
+    const ids = (state: WizardState) => SetupFlow.stepsOf(state).map(step => step.id)
+    expect(ids(SetupFlow.reduce(SetupFlow.initialState(), { _tag: 'Detected', logins: detected(1) }))).toContain('accounts')
+    // No answer yet, or every login already adopted: no detour through a step with nothing to do.
+    expect(ids(SetupFlow.initialState())).not.toContain('accounts')
+    expect(ids(SetupFlow.reduce(SetupFlow.initialState(), { _tag: 'Detected', logins: detected(0) }))).not.toContain('accounts')
+  })
+
+  it('lands on the logins step after the key, and keeps the review one Back away', () => {
+    const waiting = SetupFlow.reduce(SetupFlow.initialState(), { _tag: 'Detected', logins: detected(1) })
+    const onLogins = SetupFlow.reduce(waiting, { _tag: 'SkipKey' })
+    expect(onLogins.step).toBe('accounts')
+    const reviewed = SetupFlow.reduce(onLogins, { _tag: 'Reviewed', preview: { planId: 'plan-1', preview: { changes: 1 } } })
+    expect(reviewed.step).toBe('review')
+    expect(SetupFlow.reduce(reviewed, { _tag: 'Back' }).step).toBe('accounts')
+    // Nothing waiting: the key step goes straight to the review, as it did before this step existed.
+    expect(SetupFlow.reduce(SetupFlow.initialState(), { _tag: 'SkipKey' }).step).toBe('review')
+  })
+
+  it('lists each detected login with the one click that adopts it, and says when nothing is left', () => {
+    const waiting = SetupFlow.reduce(SetupFlow.initialState(), { _tag: 'Detected', logins: detected(1) })
+    const onLogins = SetupFlow.reduce(waiting, { _tag: 'SkipKey' })
+    expect(actions(SetupFlow.render(onLogins, data()))).toContain('adopt')
+    expect(texts(SetupFlow.render(onLogins, data())).join(' ')).toContain('1 login is waiting to be adopted')
+    // The same step after that click: the row names the account and offers no second adopt.
+    const adopted = SetupFlow.reduce(onLogins, { _tag: 'Detected', logins: detected(0) })
+    expect(actions(SetupFlow.render(adopted, data())).filter(action => action === 'adopt')).toHaveLength(0)
+    expect(texts(SetupFlow.render(adopted, data())).join(' ')).toContain('every login detected here already backs an account')
   })
 })
