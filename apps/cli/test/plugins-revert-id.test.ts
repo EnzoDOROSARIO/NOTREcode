@@ -60,11 +60,12 @@ const writeSource = (source: string) =>
     }
   })
 
-/** The newest history entry that served before the active one, spelled exactly as `mao plugins history` prints it. */
-const printedEntry = (history: string) => {
-  const entries = [...history.matchAll(/^#(\d+)\t\S+\t(\S+)/gmu)].map(match => ({ printed: `#${match[1]}`, status: match[2] }))
-  return entries.findLast(entry => entry.status === 'good')?.printed
-}
+/** The newest history entry, spelled exactly as `mao plugins history` prints it. */
+const printedEntry = (history: string) =>
+  [...history.matchAll(/^#(\d+)\t\S+\t(\S+)(.*)$/gmu)].map(match => ({ printed: `#${match[1]}`, status: match[2], rest: match[3] })).at(-1)?.printed
+
+/** The first entry a fresh home records: the boot before any plugin file existed. */
+const emptyEntry = (history: string) => [...history.matchAll(/^#(\d+)\t\S+\t(\S+)\n?/gmu)].find(match => match[2] === 'good')?.[1]
 
 describe('`mao plugins revert` names the entry `mao plugins history` prints', () => {
   live(
@@ -94,10 +95,19 @@ describe('`mao plugins revert` names the entry `mao plugins history` prints', ()
         assert.include(wrong.failure?.hint ?? '', 'mao plugins history')
         assert.notInclude(wrong.failure?.message ?? '', 'Expected a string')
 
-        // The entry as the history prints it (`#1`), which the argument description promises.
+        // The entry as the history prints it (`#2`), which the argument description promises.
         const reverted = yield* mao(dirs, ['plugins', 'revert', printed])
         assert.isTrue(reverted.success, reverted.output)
-        assert.include(reverted.stdout, '"reason"')
+        assert.include(reverted.stdout, 'is already serving', 'the outcome reads as a sentence, not as its Schema')
+        assert.notInclude(reverted.stdout, '"_tag"', 'a person reads a sentence; --json is the machine path')
+
+        // The version a fresh home records before any plugin existed holds no file: reverting to it deletes them all.
+        const empty = emptyEntry(history.stdout)
+        assert.isDefined(empty, history.stdout)
+        const refused = yield* mao(dirs, ['plugins', 'revert', `#${empty}`, '--restore-files'])
+        assert.isFalse(refused.success, refused.output)
+        assert.include(refused.failure?.message ?? '', 'holds no plugin file')
+        assert.include(refused.failure?.hint ?? '', 'mao plugins remove')
       }),
     120_000,
   )

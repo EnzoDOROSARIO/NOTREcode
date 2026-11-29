@@ -86,10 +86,16 @@ const greeterSource = (dirs: Scratch) =>
     return source
   })
 
-/** The history entry a revert goes back to: the newest one that served before the active entry. */
+/**
+ * The newest history entry, as `mao plugins history` numbers it. The empty version a fresh home records before any
+ * plugin file exists is not a revert target: `plugins.revert` refuses it, because restoring it deletes every plugin.
+ */
 const revertTarget = (history: string) => {
-  const entries = [...history.matchAll(/^#(\d+)\t\S+\t(\S+)/gmu)].map(match => ({ id: Number(match[1]), status: match[2] }))
-  return String(entries.findLast(entry => entry.status === 'good')?.id ?? entries[0]?.id ?? 0)
+  const entries = [...history.matchAll(/^#(\d+)\t\S+\t(\S+)(.*)$/gmu)].map(match => ({
+    id: Number(match[1]),
+    changed: (match[3] ?? '').includes('(changed '),
+  }))
+  return String(entries.findLast(entry => entry.changed)?.id ?? 0)
 }
 
 const setState = (dirs: Scratch, args: ReadonlyArray<string>) => mao(dirs, args)
@@ -234,10 +240,19 @@ describe('the plugin-manager batch prints what the hand-written commands printed
         assert.include(packRemoved.stdout, 'removed pack coding-default')
         assert.include(packRemoved.stdout, 'restored plugin checkpoints')
 
-        // Revert is a write too: the server serves the entry it booted with (later entries are on disk, not in its memory).
-        const reverted = yield* mao(dirs, ['plugins', 'revert', '1', '--remote-url', remote.url], remoteEnv)
-        assert.isTrue(reverted.success, reverted.output)
-        assert.include(reverted.stdout, '"reason"')
+        // Revert is a write too, and the serving host owns it: the version this installation's installer recorded holds
+        // a file of a source that host never declared (it booted before the install), so it refuses rather than writing
+        // a file it does not watch. The refusal crosses the wire as a sentence, with the command that lists what it can
+        // restore, never as an encoding of its Schema.
+        const history = yield* mao(dirs, ['plugins', 'history'])
+        assert.isTrue(history.success, history.output)
+        const target = revertTarget(history.stdout)
+        assert.notStrictEqual(target, '0', history.stdout)
+        const refused = yield* mao(dirs, ['plugins', 'revert', target, '--remote-url', remote.url], remoteEnv)
+        assert.isFalse(refused.success, refused.output)
+        assert.include(refused.failure?.message ?? '', 'come from sources this host does not watch')
+        assert.include(refused.failure?.message ?? '', 'add the source or pick another version')
+        assert.include(refused.failure?.hint ?? '', 'plugins.history')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // `mao serve` and two full CLI profiles boot in this process, then one serve-side call per command checked.
     240_000,

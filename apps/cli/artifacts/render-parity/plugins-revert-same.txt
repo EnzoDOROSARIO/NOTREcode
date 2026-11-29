@@ -1,13 +1,3 @@
-$ mao plugins revert 1
-{
-  "_tag": "Reverted",
-  "target": 1,
-  "entry": 3,
-  "generation": 3,
-  "reason": "reverted to version 1 on request",
-  "plugins": [
-    "greeter"
-  ],
-  "from": 2
-}
+$ mao plugins revert 2
+version 2 is already serving
 

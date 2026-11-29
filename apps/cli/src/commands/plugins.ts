@@ -24,7 +24,6 @@ import { confirm } from '../confirm.ts'
 import { exposedManifest } from '../exposed/manifest.ts'
 import { exposedPlan } from '../exposed/plan.ts'
 import { cliErrors, type CliFailure } from '../errors.ts'
-import { formats } from '../format.ts'
 import { Output, render } from '../output.ts'
 import type { RemoteTarget } from '../remote-flags.ts'
 import { type CliEnvironment } from '../runtime.ts'
@@ -64,7 +63,16 @@ export const runPluginsRevert = (options: { readonly id: string; readonly restor
       Effect.gen(function* () {
         const out = yield* Output
         const outcome = yield* caller.invoke(pluginsRevert, { to: id, restoreFiles: options.restoreFiles })
-        yield* out.line(yield* formats.prettyJson(outcome))
+        yield* render(
+          outcome,
+          outcome._tag === 'Reverted'
+            ? out.line(
+                `reverted to version ${outcome.target ?? 'an earlier one'} (now version ${outcome.entry}, generation ${outcome.generation}): ${
+                  outcome.plugins.length === 0 ? 'nothing changed' : outcome.plugins.join(', ')
+                }`,
+              )
+            : out.line(outcome.reason),
+        )
       }),
     )
   })
