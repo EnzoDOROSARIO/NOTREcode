@@ -51,6 +51,19 @@ const withRefusalHint = (output: ShellRunResult): ShellRunResult => {
   return { ...output, stderr: `${output.stderr.trimEnd()}\n${readOnlyHint}\n` }
 }
 
+/** What `systemd-run` says when it cannot reach the user manager: no scope was created and the command never started. */
+const busRefusal = /Failed to (?:connect|talk) to bus/u
+
+/** `killed: memory cap <n> MB`, plus the setting that raises it: what a command the cgroup cap stopped reads as. */
+const memoryCapHint = (capMb: number) =>
+  `shell-sandbox: killed: memory cap ${capMb} MB. Raise it with \`mao config set tools.sandbox '{"mode":"enforce","memoryCgroupMb":<n>}'\`, or drop it with \`mao config set tools.sandbox '{"mode":"enforce"}'\`.`
+
+/** One line appended to stderr, so an empty stream does not start with the newline that separates it. */
+const appendLine = (output: ShellRunResult & { readonly _tag: 'Completed' }, line: string): ShellRunResult => {
+  const kept = output.stderr.trimEnd()
+  return { ...output, stderr: kept === '' ? `${line}\n` : `${kept}\n${line}\n` }
+}
+
 /**
  * The first binary that exists among the candidates, or the configured one when it is there. A configured path that is
  * missing resolves to nothing too, so the refusal names it instead of the shell failing with a bare 127.
@@ -135,9 +148,24 @@ export const sandboxContributions = (options: { readonly resolve: Resolver; read
           return sandboxed
         }),
     })
+    /**
+     * What the call reports: a `systemd-run` that could not reach the user manager becomes the refusal that names the
+     * `memoryMb` fallback (the command never ran, so nothing went uncapped), a command the cgroup cap stopped says which
+     * setting raises it, and a write the read-only view refused keeps the `allowWrite` hint.
+     */
     const hint = contribute(shellRun).finalize({
       name: 'sandbox-hint',
-      map: (output: ShellRunResult) => Effect.succeed(withRefusalHint(output)),
+      map: (output: ShellRunResult, input) =>
+        Effect.gen(function* () {
+          if (output._tag !== 'Completed') return output
+          if (output.exitCode !== 0 && busRefusal.test(output.stderr))
+            return yield* Effect.fail(
+              noCgroup(input.command, '`systemd-run --user` could not reach a systemd user manager, so the scope that carries the cap could not be created'),
+            )
+          // 137 is SIGKILL: inside a scope with no swap that is the OOM killer charging this command past its cap.
+          if (memoryCgroupMb !== undefined && output.exitCode === 137) return appendLine(output, memoryCapHint(memoryCgroupMb))
+          return withRefusalHint(output)
+        }),
     })
     return [prepare, hint]
   })
