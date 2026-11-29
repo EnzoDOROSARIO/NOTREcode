@@ -10,7 +10,7 @@ import { exposedPlan } from '../src/exposed/plan.ts'
 import { bufferedOutput } from '../src/output.ts'
 import { generatedInput } from '../src/exposed/call.ts'
 import { fieldsOf } from '@maocode/mcp/schema-fields'
-import { type CliResult, recordOutput, runCliIn, runMainIn } from './harness.ts'
+import { type CliResult, recordOutput, runCliIn, runMainIn, scratch, type Scratch } from './harness.ts'
 
 const exposed = (operation: string, inputSchema: Schema.Json, extra: Partial<ExposedOperation> = {}): ExposedOperation => ({
   operation,
@@ -667,6 +667,116 @@ describe('a third-party plugin appears in mao with no CLI edit', () => {
         assert.notMatch(after.stdout, /^\s+notes\s/mu)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Each command boots the full runtime with the plugin host importing the plugin from disk (about twenty boots).
+    120_000,
+  )
+})
+
+/**
+ * A plugin whose exposure renders through another operation: the `Formatter` spec (`plugins/mcp/src/render.ts`) end to
+ * end. A template cannot say everything a person wants to read, so the entry names an operation instead: the channels
+ * call it with `{ operation, input, output }` and print what it answers.
+ */
+const journalFiles = {
+  'maocode.plugin.json': JSON.stringify({
+    id: 'journal',
+    name: 'Journal',
+    description: 'Keeps a journal.',
+    version: '1.0.0',
+    entry: 'src/journal.ts',
+    capabilities: { operations: ['journal.*'] },
+  }),
+  'src/journal.ts': `import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
+import { exposeTools } from '@maocode/mcp/contracts'
+import { Effect, Schema } from 'effect'
+
+const Entry = Schema.Struct({ id: Schema.String, text: Schema.String, words: Schema.Array(Schema.String) })
+const Lines = Schema.Struct({ lines: Schema.Array(Schema.Struct({ status: Schema.Boolean, text: Schema.String })) })
+const RenderInput = Schema.Struct({ operation: Schema.String, input: Schema.Json, output: Schema.Json })
+
+const entries = [
+  { id: 'e1', text: 'a first entry', words: ['a', 'first', 'entry'] },
+  { id: 'e2', text: 'a second entry', words: ['a', 'second', 'entry'] },
+]
+const entryOf = (id: string) => entries.find(entry => entry.id === id) ?? { id, text: 'nothing written', words: [] }
+
+const show = defineOperation({ id: 'journal.show', kind: 'query', description: 'One entry.', input: Schema.Struct({ id: Schema.String }), output: Entry })
+const render = defineOperation({
+  id: 'journal.render',
+  kind: 'query',
+  description: 'Renders an entry as one line of text and a status line counting its words.',
+  input: RenderInput,
+  output: Lines,
+})
+
+export default definePlugin({
+  id: 'journal',
+  version: '1.0.0',
+  operations: [show, render],
+  setup: Effect.succeed([
+    contribute(show).impl({ name: 'journal', run: input => Effect.succeed(entryOf(input.id)) }),
+    contribute(render).impl({
+      name: 'journal',
+      run: input =>
+        Effect.map(Schema.decodeUnknownEffect(Entry)(input.output), entry => ({
+          lines: [
+            { status: false, text: entry.id + ': ' + entry.text },
+            { status: true, text: String(entry.words.length) + ' words in ' + input.operation },
+          ],
+        })),
+    }),
+    exposeTools({
+      name: 'journal',
+      entries: [
+        { _tag: 'Tool', operation: 'journal.show', render: { _tag: 'Formatter', operation: 'journal.render' } },
+        { _tag: 'Internal', operation: 'journal.render', reason: 'Renders journal.show where an exposure declares a Formatter.' },
+      ],
+    }),
+  ]),
+})
+`,
+} as const
+
+const mao = (dirs: Scratch, args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+
+/** The journal plugin's source directory, written from `journalFiles`. */
+const writeJournal = (source: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    for (const [name, text] of Object.entries(journalFiles)) {
+      yield* fs.makeDirectory(path.dirname(path.join(source, name)), { recursive: true })
+      yield* fs.writeFileString(path.join(source, name), text)
+    }
+  })
+
+describe('a Formatter render spec renders through its operation', () => {
+  it.live(
+    'the generated command prints the formatter lines, status to stderr, and --json keeps the encoded output',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const path = yield* Path.Path
+        const source = path.join(dirs.root, 'journal-source')
+        yield* writeJournal(source)
+        // Trusted, as the other CLI fixtures install: the plugin then runs in this process, so the test does not depend
+        // on the host starting an isolated child.
+        const installed = yield* mao(dirs, ['plugins', 'install', source, '--grant', 'trusted'])
+        assert.isTrue(installed.success, installed.output)
+
+        // The exposure names `journal.render`: the command prints the lines that operation answered, not the entry JSON.
+        const shown = yield* mao(dirs, ['journal', 'show', 'e1'])
+        assert.isTrue(shown.success, shown.output)
+        assert.strictEqual(shown.stdout.trim(), 'e1: a first entry')
+        // A status line is not the result: it goes to stderr, as every rendered status line does. The formatter also saw
+        // the contract it is called with: the operation it renders for, the call's input and its encoded output.
+        assert.include(shown.stderr, '3 words in journal.show')
+
+        // `--json` is the encoded output itself: a formatter never runs for a script.
+        const json = yield* mao(dirs, ['journal', 'show', 'e1', '--json'])
+        assert.isTrue(json.success, json.output)
+        assert.deepStrictEqual(JSON.parse(json.stdout), { id: 'e1', text: 'a first entry', words: ['a', 'first', 'entry'] })
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Each command boots the runtime with the plugin host importing the plugin from disk.
     120_000,
   )
 })
