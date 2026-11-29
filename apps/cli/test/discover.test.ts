@@ -146,6 +146,7 @@ describe('mao plugins discover', () => {
       const rows = listed.stdout.trimEnd().split('\n')
       assert.strictEqual(rows.length, 1, `one row for one match: ${listed.output}`)
       assert.match(rows[0] ?? '', /^● reviews +on +Review gates: a run ends in review/u)
+      assert.isAtMost((rows[0] ?? '').length, 80, `one row fits a pipe's 80 columns: ${rows[0]}`)
       assert.include(listed.stderr, '1 of 1 on')
 
       // The task a page lists, and the words of a feature, are matches too: neither is the plugin's name.
@@ -171,6 +172,7 @@ describe('mao plugins discover', () => {
       )
       const listed = yield* run(dirs, ['plugins', 'discover', '--catalog', catalog])
       assert.isTrue(listed.success, listed.output)
+      for (const line of listed.stdout.trimEnd().split('\n')) assert.isAtMost(line.length, 80, `a list row fits 80 columns: ${line}`)
       assert.match(listed.stdout, /^○ reviews +off /mu, `the installation turned reviews off: ${listed.output}`)
       assert.match(listed.stdout, /^● goals +on /mu, `and turned goals on: ${listed.output}`)
 

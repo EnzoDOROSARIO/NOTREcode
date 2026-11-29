@@ -18,7 +18,7 @@ import {
   type Requirement,
 } from '@maocode/plugin-manager/contracts'
 import { Kernel } from '@maocode/kernel'
-import { Effect, Schema } from 'effect'
+import { Effect, Schema, Terminal } from 'effect'
 import { type Caller, withCaller } from '../caller.ts'
 import { confirm } from '../confirm.ts'
 import { exposedManifest } from '../exposed/manifest.ts'
@@ -98,10 +98,117 @@ const glyphs: Readonly<Record<PluginSummary['status'], string>> = {
   failed: '✕',
   pending: '◌',
 }
-/** A configured built-in that loads no code reads neutral, never as a failure. */
-const statusNote = (status: PluginSummary['status']) => (status === 'settings-only' ? '  [settings only]' : '')
+/** The same state in words: the glyph is a scan aid, so a row says what it means even where nothing is styled. */
+const stateWords = {
+  enabled: 'enabled',
+  'settings-only': 'settings only',
+  disabled: 'disabled',
+  failed: 'failed',
+  pending: 'pending',
+} satisfies Record<PluginSummary['status'], string>
 
-const pad = (text: string, width: number) => (text.length >= width ? `${text} ` : text.padEnd(width))
+const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+
+const isWide = (code: number): boolean =>
+  (code >= 0x1100 && code <= 0x115f) ||
+  (code >= 0x2e80 && code <= 0x303e) ||
+  (code >= 0x3041 && code <= 0x33ff) ||
+  (code >= 0x3400 && code <= 0x4dbf) ||
+  (code >= 0x4e00 && code <= 0x9fff) ||
+  (code >= 0xa000 && code <= 0xa4cf) ||
+  (code >= 0xac00 && code <= 0xd7a3) ||
+  (code >= 0xf900 && code <= 0xfaff) ||
+  (code >= 0xfe30 && code <= 0xfe4f) ||
+  (code >= 0xff00 && code <= 0xff60) ||
+  (code >= 0xffe0 && code <= 0xffe6) ||
+  (code >= 0x1f300 && code <= 0x1f64f) ||
+  (code >= 0x1f900 && code <= 0x1f9ff) ||
+  (code >= 0x20000 && code <= 0x3fffd)
+
+/** Columns one grapheme takes: 0 for control and combining-only clusters, 2 for wide (CJK, emoji), else 1. */
+const graphemeWidth = (grapheme: string): number => {
+  const code = grapheme.codePointAt(0) ?? 0
+  if (code < 0x20 || (code >= 0x7f && code < 0xa0)) return 0
+  if (code >= 0x300 && code <= 0x36f) return 0
+  if (grapheme.includes('\u{fe0f}')) return 2
+  return isWide(code) ? 2 : 1
+}
+
+const graphemes = (text: string): ReadonlyArray<string> =>
+  /^[\x20-\x7e]*$/u.test(text) ? text.split('') : Array.from(segmenter.segment(text), segment => segment.segment)
+
+/** Terminal columns `text` takes: graphemes, not code units, so a row is measured in the cells a terminal draws. */
+const textWidth = (text: string): number => {
+  if (/^[\x20-\x7e]*$/u.test(text)) return text.length
+  let width = 0
+  for (const grapheme of graphemes(text)) width += graphemeWidth(grapheme)
+  return width
+}
+
+/** Cuts `text` to `width` columns, ending with `…` when something was cut: display text only, never an id or a version. */
+const truncateTo = (text: string, width: number): string => {
+  if (width <= 0) return ''
+  if (textWidth(text) <= width) return text
+  let out = ''
+  let used = 0
+  for (const grapheme of graphemes(text)) {
+    const next = graphemeWidth(grapheme)
+    if (used + next > width - 1) break
+    out += grapheme
+    used += next
+  }
+  return `${out}…`
+}
+
+/** Pads a cell to `width` columns and never cuts it: a row's identity starts the next cell where the one above it did. */
+const padTo = (text: string, width: number): string => `${text}${' '.repeat(Math.max(1, width - textWidth(text)))}`
+
+/**
+ * How many columns a row may use: the terminal's own width, or 80 when stdout is not a terminal (a pipe reports none),
+ * so what a script captures is as bounded as what a person reads.
+ */
+const frameWidth = Effect.gen(function* () {
+  const terminal = yield* Terminal.Terminal
+  const columns = yield* terminal.columns.pipe(Effect.orElseSucceed(() => 0))
+  return columns > 0 ? columns : 80
+})
+
+/**
+ * A row measured in terminal cells, shared by the lists this file renders and the catalog in `discover.ts`: the measure
+ * and the pad keep a column where the one above it was, the cut ends a display field with `…`, and the frame is what
+ * every row must fit. Adapted from the TUI's `Text` (`apps/tui/src/render/text.ts`) rather than imported: the CLI does
+ * not depend on `@maocode/tui`, and a list row needs no more than this.
+ */
+export class Row {
+  static readonly width = textWidth
+  static readonly pad = padTo
+  static readonly truncate = truncateTo
+  static readonly frame = frameWidth
+}
+
+/** One row's column widths, each the widest cell plus one space so two cells never touch. */
+interface RowColumns {
+  readonly id: number
+  readonly kind: number
+  readonly version: number
+}
+
+const widest = (cells: ReadonlyArray<string>): number => Math.max(...cells.map(cell => textWidth(cell))) + 2
+
+const versionOf = (plugin: PluginSummary): string => plugin.version ?? '-'
+
+/**
+ * One plugin on one line: the glyph, the id, where it comes from (`builtin`, `installed`, `hot`), its version and the
+ * state in words. A frame too narrow for that moves the identity onto a second line instead of cutting an id or a
+ * version; what the plugin does stays in `mao plugins info <id>` (and in `--json`, whole).
+ */
+const rowLines = (plugin: PluginSummary, columns: RowColumns, frame: number): ReadonlyArray<string> => {
+  const state = stateWords[plugin.status]
+  const glyph = glyphs[plugin.status]
+  const row = `${glyph} ${padTo(plugin.id, columns.id)}${padTo(plugin.kind, columns.kind)}${padTo(versionOf(plugin), columns.version)}${state}`
+  if (textWidth(row) <= frame) return [row]
+  return [`${glyph} ${plugin.id}  ${state}`, `    ${plugin.kind} ${versionOf(plugin)}`]
+}
 
 const describeGeneration = (generation: GenerationChange) => {
   const parts = [...generation.added.map(id => `+${id}`), ...generation.removed.map(id => `-${id}`), ...generation.changed.map(id => `~${id}`)]
@@ -148,18 +255,28 @@ const list = (options: { readonly query: string | undefined; readonly target: Re
         plugins,
         Effect.gen(function* () {
           if (plugins.length === 0) return yield* out.line(`no plugin matches ${options.query ?? ''}`)
-          const width = Math.max(...plugins.map(plugin => plugin.id.length)) + 2
-          const versionWidth = Math.max(...plugins.map(plugin => (plugin.version ?? '-').length)) + 2
+          const frame = yield* frameWidth
+          const columns: RowColumns = {
+            id: widest(plugins.map(plugin => plugin.id)),
+            kind: widest(plugins.map(plugin => plugin.kind)),
+            version: widest(plugins.map(versionOf)),
+          }
           for (const plugin of plugins) {
-            const setup = plugin.onboarding === 0 ? '' : `  [${plugin.onboarding} setup step${plugin.onboarding === 1 ? '' : 's'}: mao setup]`
-            yield* out.line(
-              `${glyphs[plugin.status]} ${pad(plugin.id, width)}${pad(plugin.kind, 10)}${pad(plugin.version ?? '-', versionWidth)}${plugin.description}${statusNote(plugin.status)}${setup}`,
-            )
+            for (const line of rowLines(plugin, columns, frame)) yield* out.line(line)
             for (const requirement of plugin.missing) yield* out.line(`    needs ${describeRequirement(requirement)}`)
             for (const line of plugin.diagnostics) yield* out.line(`    ${line}`)
+            if (plugin.onboarding > 0) yield* out.line(`    ${plugin.onboarding} setup step${plugin.onboarding === 1 ? '' : 's'} to go: mao setup`)
           }
+          const serving = plugins.filter(plugin => plugin.status === 'enabled' || plugin.status === 'settings-only').length
+          const setup = plugins.filter(plugin => plugin.onboarding > 0).length
+          const unmet = plugins.filter(plugin => plugin.missing.length > 0).length
           yield* out.status(
-            `${plugins.filter(plugin => plugin.status === 'enabled' || plugin.status === 'settings-only').length} of ${plugins.length} enabled; \`mao plugins info <id>\` for details`,
+            [
+              `${serving} of ${plugins.length} enabled`,
+              ...(setup === 0 ? [] : [`${setup} with setup steps to go: \`mao setup\``]),
+              ...(unmet === 0 ? [] : [`${unmet} missing a requirement: \`mao plugins info <id>\``]),
+              '`mao plugins info <id>` for one plugin',
+            ].join('; '),
           )
         }),
       )

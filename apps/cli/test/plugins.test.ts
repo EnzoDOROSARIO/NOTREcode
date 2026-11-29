@@ -120,10 +120,10 @@ describe('mao plugins, packs and setup', () => {
 
         const listArgs = ['plugins', 'list']
         const listed = yield* mao(...listArgs)
-        assert.match(listed.stdout, /● greeter\s+installed\s+1\.0\.0\s+Greets people\./u)
-        assert.match(listed.stdout, /○ tracing\s+builtin/u)
-        // `web` holds settings only: a neutral row with its label, never a red failure.
-        assert.match(listed.stdout, /· web\s+builtin.*\[settings only\]/u)
+        assert.match(listed.stdout, /● greeter\s+installed\s+1\.0\.0\s+enabled$/mu)
+        assert.match(listed.stdout, /○ tracing\s+builtin\s+\S+\s+disabled$/mu)
+        // `web` holds settings only: a neutral row that says so in words, never a red failure.
+        assert.match(listed.stdout, /· web\s+builtin\s+\S+\s+settings only$/mu)
         assert.notMatch(listed.stdout, /✕ web\s+builtin/u)
         yield* record('plugins-list', listArgs, listed)
         const json = JSON.parse((yield* mao('--json', 'plugins', 'list', 'greet')).stdout)
@@ -164,6 +164,67 @@ describe('mao plugins, packs and setup', () => {
         yield* record('plugins-remove', removeArgs, removed)
       }).pipe(Effect.provide(NodeServices.layer)),
     // About twenty full CLI boots (every capability plus the plugin host), each importing plugin modules from disk.
+    120_000,
+  )
+})
+
+describe('mao plugins list on a pipe', () => {
+  /** One row: the glyph, the id, where the plugin comes from, its version and the state in words. */
+  const row = /^[●·○✕◌] (\S+) +(\S+) +(\S+) +(enabled|disabled|settings only|failed|pending)$/u
+  /** A continuation line belongs to the row above it: a requirement, a diagnostic or the setup step left to run. */
+  const continuation = /^ {4}\S/u
+
+  it.live(
+    'every row fits 80 columns, says its state in words and keeps the plugin id whole, while --json keeps every field',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const mao = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+
+        const listed = yield* mao('plugins', 'list')
+        assert.isTrue(listed.success, listed.output)
+        const lines = listed.stdout.split('\n').filter(line => line !== '')
+        const rows = lines.filter(line => !continuation.test(line))
+        assert.isAtLeast(rows.length, 10, `the built-ins list: ${listed.stdout}`)
+        for (const line of rows) {
+          assert.isAtMost(line.length, 80, `a row fits a pipe's 80 columns: ${line}`)
+          assert.match(line, row, `a row names its state in words: ${line}`)
+        }
+        assert.match(listed.stdout, /^○ tracing +builtin +\S+ +disabled$/mu, `tracing is off by default: ${listed.stdout}`)
+
+        // Nothing a row leaves out is lost to a script: the id is whole in both, and the description only the JSON keeps
+        // is still the operation's own field.
+        const json = JSON.parse((yield* mao('--json', 'plugins', 'list')).stdout)
+        const byId = new Map(json.map((plugin: { readonly id: string; readonly description: string; readonly source: string }) => [plugin.id, plugin]))
+        for (const line of rows) {
+          const id = row.exec(line)?.[1] ?? ''
+          assert.isTrue(byId.has(id), `the row names a plugin the JSON lists: ${line}`)
+        }
+        const longest = json.reduce((best: { readonly description: string }, plugin: { readonly description: string }) =>
+          plugin.description.length > best.description.length ? plugin : best,
+        )
+        assert.isAbove(longest.description.length, 80, 'a description longer than a row stays whole in JSON')
+        assert.match(longest.id, /^\S+$/u)
+
+        // The state word is the switch, and a switch that changed nothing says so instead of reading like a change.
+        const enabled = yield* mao('plugins', 'enable', 'tracing')
+        assert.isTrue(enabled.success, enabled.output)
+        assert.include(enabled.stdout, '+tracing')
+        assert.match((yield* mao('plugins', 'list')).stdout, /^● tracing +builtin +\S+ +enabled$/mu)
+
+        const again = yield* mao('plugins', 'enable', 'tracing')
+        assert.isTrue(again.success, again.output)
+        assert.include(again.stdout, 'no plugin changed', 'a no-op reads as one')
+        const againJson = JSON.parse((yield* mao('--json', 'plugins', 'enable', 'tracing')).stdout)
+        assert.deepStrictEqual(againJson.generation.added, [], 'and reports an empty generation to a script')
+        assert.deepStrictEqual(againJson.generation.removed, [])
+
+        const disabled = yield* mao('plugins', 'disable', 'tracing')
+        assert.isTrue(disabled.success, disabled.output)
+        assert.include(disabled.stdout, '-tracing')
+        assert.match((yield* mao('plugins', 'list')).stdout, /^○ tracing +builtin +\S+ +disabled$/mu)
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie),
+    // Seven in-process boots of the full CLI profile on one scratch home.
     120_000,
   )
 })

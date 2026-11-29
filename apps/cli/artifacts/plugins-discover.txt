@@ -1,11 +1,11 @@
 $ mao plugins discover (one session: every built-in, a query, one page, no match)
 $ mao plugins discover --catalog <catalog>   # reviews turned off in this installation
-○ reviews  off Review gates: a run ends in review with its diff, files, commands and tests, and waits for a person or a reviewer agent to decide.
+○ reviews  off Review gates: a run ends in review with its diff, files, command…
 ○ goals    off Keep a goal in view while you work.
 0 of 2 on; `mao plugins discover <id>` for its features, key settings and next command
 
 $ mao plugins discover review --catalog <catalog>
-○ reviews  off Review gates: a run ends in review with its diff, files, commands and tests, and waits for a person or a reviewer agent to decide.
+○ reviews  off Review gates: a run ends in review with its diff, files, command…
 0 of 1 on; `mao plugins discover <id>` for its features, key settings and next command
 
 $ mao plugins discover reviews --catalog <catalog>

@@ -2,6 +2,7 @@ import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { cliErrors, type CliFailure } from '../errors.ts'
 import { Output, render } from '../output.ts'
 import type { CliRequirements } from '../runtime.ts'
+import { Row } from './plugins.ts'
 
 /**
  * `mao plugins discover`: the catalog projection the web Discover panel and the setup app read
@@ -214,11 +215,20 @@ const detailOf = (entry: typeof ProjectionEntry.Type, switches: ReadonlyMap<stri
 
 const glyph = (state: DiscoverRow['state']) => (state === 'on' ? '●' : '○')
 
-const pad = (text: string, width: number) => (text.length >= width ? `${text} ` : text.padEnd(width))
+/** Below this many columns a pitch reads worse than none, so it moves to its own line under the id. */
+const pitchRoom = 24
 
-/** One row: the switch, the id, the state, then the pitch a reader chooses by. */
-const rowLine = (row: DiscoverRow, width: number) =>
-  `${glyph(row.state)} ${pad(row.id, width)}${pad(row.state, 4)}${row.pitch ?? row.description ?? '(no pitch in this catalog)'}`
+/**
+ * One row: the switch, the id, the state, then the pitch a reader chooses by, which is a display field and the only
+ * thing on the line that yields — `mao plugins discover <id>` prints it whole.
+ */
+const rowLines = (row: DiscoverRow, idWidth: number, frame: number): ReadonlyArray<string> => {
+  const head = `${glyph(row.state)} ${Row.pad(row.id, idWidth)}${Row.pad(row.state, 4)}`
+  const pitch = row.pitch ?? row.description ?? '(no pitch in this catalog)'
+  const room = frame - Row.width(head)
+  if (room >= pitchRoom) return [`${head}${Row.truncate(pitch, room)}`]
+  return [head.trimEnd(), `    ${Row.truncate(pitch, frame - 4)}`]
+}
 
 const listing = (options: { readonly catalog: string; readonly query: string; readonly entries: ReadonlyArray<DiscoverRow> }) =>
   Effect.gen(function* () {
@@ -235,8 +245,9 @@ const listing = (options: { readonly catalog: string; readonly query: string; re
           yield* out.line('this catalog lists no plugin')
           return
         }
-        const width = Math.max(...options.entries.map(row => row.id.length)) + 2
-        for (const row of options.entries) yield* out.line(rowLine(row, width))
+        const frame = yield* Row.frame
+        const idWidth = Math.max(...options.entries.map(row => Row.width(row.id))) + 2
+        for (const row of options.entries) for (const line of rowLines(row, idWidth, frame)) yield* out.line(line)
         const on = options.entries.filter(row => row.state === 'on').length
         yield* out.status(`${on} of ${options.entries.length} on; \`mao plugins discover <id>\` for its features, key settings and next command`)
       }),
@@ -258,13 +269,13 @@ const detail = (options: { readonly catalog: string; readonly entry: DiscoverDet
           const width = Math.max(...entry.declaredFeatures.map(feature => feature.id.length)) + 2
           for (const feature of entry.declaredFeatures)
             yield* out.line(
-              `  ${pad(feature.id, width)}${feature.title}: ${feature.summary}${feature.missing.length === 0 ? '' : `  [unknown: ${feature.missing.join(', ')}]`}`,
+              `  ${Row.pad(feature.id, width)}${feature.title}: ${feature.summary}${feature.missing.length === 0 ? '' : `  [unknown: ${feature.missing.join(', ')}]`}`,
             )
         }
         if (entry.keySettings.length > 0) {
           yield* out.line('key settings')
           const width = Math.max(...entry.keySettings.map(setting => setting.key.length)) + 2
-          for (const setting of entry.keySettings) yield* out.line(`  ${pad(setting.key, width)}${setting.text}`)
+          for (const setting of entry.keySettings) yield* out.line(`  ${Row.pad(setting.key, width)}${setting.text}`)
         }
         if (entry.useCases.length > 0) {
           yield* out.line('use cases')

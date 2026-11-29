@@ -86,12 +86,26 @@ const planLines = (plan: { readonly items: ReadonlyArray<PlanItem>; readonly unm
 const planHeader = (plan: PackPlan) =>
   `${plan.installed ? 'update' : 'install'} ${plan.origin === 'claude-code' ? 'Claude Code plugin' : 'pack'} ${plan.pack}${plan.version === null ? '' : `@${plan.version}`}${plan.source === null ? '' : ` from ${plan.source}`}`
 
+/** What a plan would do, and what a change did: `install`/`updated` reads as a result, `preview:` never does. */
 const showPlan = (plan: PackPlan) =>
   Effect.gen(function* () {
     const out = yield* Output
     yield* out.line(planHeader(plan))
     yield* planLines(plan)
     for (const warning of plan.warnings) yield* out.line(`  warning: ${warning}`)
+  })
+
+/**
+ * A preview lists the plan and claims no result: it says it is a preview, and names the one command that applies it
+ * (the same argument the reader typed, so it is copyable). A write prints `installed pack …` and its undo instead.
+ */
+const showPreview = (plan: PackPlan, argument: string) =>
+  Effect.gen(function* () {
+    const out = yield* Output
+    yield* out.line(`preview: ${planHeader(plan)}`)
+    yield* planLines(plan)
+    for (const warning of plan.warnings) yield* out.line(`  warning: ${warning}`)
+    yield* out.status(`nothing applied yet: \`mao packs ${plan.installed ? 'update' : 'install'} ${argument}\` applies it`)
   })
 
 const preview = (options: {
@@ -105,7 +119,7 @@ const preview = (options: {
     Effect.gen(function* () {
       const selector = yield* selectorOf(options)
       const plan = yield* caller.invoke(packsPreview, { ...selector, ...(options.project ? { scope: 'project' as const } : {}) })
-      yield* render(plan, showPlan(plan))
+      yield* render(plan, showPreview(plan, options.pack))
     }),
   )
 
