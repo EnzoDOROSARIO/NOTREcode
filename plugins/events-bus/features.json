@@ -1,0 +1,131 @@
+{
+  "plugin": "events-bus",
+  "features": [
+    {
+      "id": "ordered-live-updates",
+      "title": "What a live view shows arrives in one order",
+      "summary": "Every watch in the harness — a thread, the inbox, an agent's event stream — subscribes to a named topic and reads it after its own cursor: it sees what was published after it subscribed, in transport offset order, and nothing twice. A publish made in this process reaches local subscribers before it returns, so a terminal prints an agent's text deltas and its approval prompt before the run-status line that follows them.",
+      "surfaces": ["server", "agent"],
+      "operations": [],
+      "settings": ["events.backend"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/events-bus/test/bus.test.ts",
+          "test": "in process: a subscriber sees what was published after it subscribed, in order, per topic"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/events-bus/test/bus.test.ts",
+          "test": "a scripted turn reaches local subscribers in the same order over sqlite as in process, without the follower"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/events-bus/test/bus.test.ts",
+          "test": "in process: a subscriber that starts after an offset gets every event after it, then live"
+        }
+      ]
+    },
+    {
+      "id": "lag-instead-of-blocking",
+      "title": "A slow view never slows the run",
+      "summary": "A topic keeps a bounded log and each subscriber holds a cursor, not a queue, so memory stays at the capacity however many subscribers watch and however slow they are. A subscriber that falls behind the evicted range gets one Lagged naming the offsets it lost and continues with what is retained; the publisher is never blocked by it. The owning operation resumes from its own store on a Lagged, so a durable change is still delivered.",
+      "surfaces": ["server"],
+      "operations": [],
+      "settings": ["events.capacity"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/events-bus/test/bus.test.ts",
+          "test": "a slow subscriber holds no queue: past the capacity it gets one Lagged, then the retained events"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/events-bus/test/bus.test.ts",
+          "test": "a subscriber that keeps up never lags, however many events pass through"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/events-bus/test/bus.test.ts",
+          "test": "in process: a resume offset the topic dropped arrives as one Lagged, then the retained events"
+        }
+      ]
+    },
+    {
+      "id": "across-processes",
+      "title": "A CLI sees what the server publishes",
+      "summary": "With the sqlite backend every process on one home appends to the append-only `bus_events` table and reads it back with its own cursor, so a change made by `mao serve` reaches a `mao` command watching the same home, in offset order and exactly once. A `:memory:` home stays in-process, and the plain in-process backend is still one setting away.",
+      "surfaces": ["server"],
+      "operations": [],
+      "settings": ["events.backend", "events.batchSize"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/events-bus/test/bus.test.ts",
+          "test": "sqlite: two connections to one file see each other’s events through bus_events"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/events-bus/test/bus.test.ts",
+          "test": "sqlite: the follower delivers other processes’ rows and skips the ones this process already ingested"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/events-bus/test/bus.test.ts",
+          "test": "sqlite: a local publish first ingests what another process appended before it, in offset order"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/events-bus/test/bus.test.ts",
+          "test": "sqlite: a subscription after an offset replays records another process appended before it subscribed"
+        }
+      ]
+    },
+    {
+      "id": "cheap-wait",
+      "title": "An idle watcher costs one index lookup",
+      "summary": "Waiting for another process's next event asks for the newest offset instead of reading the table: on the `probe` notice that is one index lookup and no row, no payload and no decode, and the wait backs off over a quiet spell so an idle home wakes about twice a second. Delivery does not change — a backlog still arrives in offset order in batches of `batchSize` — and the earlier timer (`notification: 'poll'`, reading every `pollIntervalMs`) stays switchable per installation.",
+      "surfaces": ["server"],
+      "operations": [],
+      "settings": ["events.notification", "events.probeIntervalMs", "events.probeMaxIntervalMs", "events.pollIntervalMs"],
+      "vision": ["16.32"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/events-bus/test/bus.test.ts",
+          "test": "sqlite: an idle follower asks for the newest offset instead of reading the table every 100 ms"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/events-bus/test/bus.test.ts",
+          "test": "sqlite: the poll path still reads every pollIntervalMs, so the old behaviour stays switchable"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/events-bus/test/bus.test.ts",
+          "test": "sqlite: a follower parked in its wait delivers the next append, in order"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/events-bus/test/bus.test.ts",
+          "test": "sqlite: a bounded batch read delivers a backlog in order, every read carrying the batch size"
+        }
+      ]
+    },
+    {
+      "id": "bounded-table",
+      "title": "The event table cannot grow without bound",
+      "summary": "`bus_events` keeps at most `retention.maxRows` rows and none older than `retention.maxAgeMs`, pruned every `pruneEveryMs`. A long-lived home therefore keeps a bounded, self-pruning record of what crossed a process boundary instead of an ever-growing log.",
+      "surfaces": ["server"],
+      "operations": [],
+      "settings": ["events.retention.maxRows", "events.retention.maxAgeMs", "events.pruneEveryMs"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/events-bus/test/bus.test.ts",
+          "test": "sqlite retention keeps at most maxRows rows and none older than maxAgeMs"
+        }
+      ]
+    }
+  ]
+}
