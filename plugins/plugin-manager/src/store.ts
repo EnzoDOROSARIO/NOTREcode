@@ -165,12 +165,15 @@ const readLock = (file: string) =>
 
 const encodeLock = Schema.encodeSync(Schema.fromJsonString(Lockfile))
 
+/** The text `encodeLock` printed, read back as plain JSON so it can be written out indented. */
+const readBackJson = Schema.decodeUnknownSync(JsonText)
+
 /** Sorted by id, so the same set of plugins always writes the same bytes. */
 const writeLock = (file: string, lock: Lockfile) =>
   writeText(
     file,
     `${JSON.stringify(
-      JSON.parse(
+      readBackJson(
         encodeLock({ lockfileVersion: 1, plugins: Object.fromEntries(Object.entries(lock.plugins).sort(([left], [right]) => left.localeCompare(right))) }),
       ),
       null,

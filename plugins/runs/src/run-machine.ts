@@ -1,4 +1,4 @@
-import { Schema } from 'effect'
+import { Effect, Schema } from 'effect'
 import { createActor, setup, type Snapshot } from 'xstate'
 import { restoreActor } from 'xstate/persist'
 import { ApprovalMode } from './approval.ts'
@@ -123,6 +123,23 @@ export interface LifecycleView {
   readonly pendingWait: PendingWait | null
 }
 
+/** A key a snapshot's status does not use: JSON drops it when it is `undefined`, so decoding fills it back in. */
+const unusedKey = Schema.Undefined.pipe(Schema.withDecodingDefaultKey(Effect.succeed(undefined)))
+
+/**
+ * A run's persisted actor snapshot, as `restoreActor` resumes from it: the run's own state and context plus the actor
+ * fields xstate keeps. A run's actor is either live (`active`) or entered one of its final states (`done`).
+ */
+const PersistedSnapshot = Schema.Union([
+  Schema.StructWithRest(Schema.Struct({ status: Schema.Literal('active'), value: Schema.Json, context: Schema.Json, output: unusedKey, error: unusedKey }), [
+    Schema.Record(Schema.String, Schema.Json),
+  ]),
+  Schema.StructWithRest(Schema.Struct({ status: Schema.Literal('done'), value: Schema.Json, context: Schema.Json, output: unusedKey, error: unusedKey }), [
+    Schema.Record(Schema.String, Schema.Json),
+  ]),
+])
+const decodeSnapshot = Schema.decodeUnknownSync(Schema.fromJsonString(PersistedSnapshot))
+
 const PersistedView = Schema.Struct({ value: RunState, context: RunContext })
 const decodeView = Schema.decodeUnknownSync(PersistedView)
 
@@ -153,7 +170,7 @@ const initial = (runId: string): MachineStep => {
 
 /** Load, apply one event, persist, stop: the actor lives for one transition and its state lives in the journal. */
 const apply = (stored: string, event: MachineEvent): MachineStep => {
-  const actor = restoreActor(runMachine, JSON.parse(stored)).start()
+  const actor = restoreActor(runMachine, decodeSnapshot(stored)).start()
   const before = actor.getSnapshot()
   actor.send(event)
   const after = actor.getSnapshot()
@@ -166,6 +183,6 @@ const apply = (stored: string, event: MachineEvent): MachineStep => {
 export const RunLifecycle = {
   initial,
   apply,
-  read: (stored: string): LifecycleView => view(JSON.parse(stored)),
+  read: (stored: string): LifecycleView => view(decodeSnapshot(stored)),
   isFinal: (state: RunState): boolean => state === 'completed' || state === 'cancelled',
 }
