@@ -3,6 +3,7 @@ import { exposeTools } from '@maocode/mcp/contracts'
 import { ModelError, modelsInvoke, providerOf } from '@maocode/models'
 import { type Message, messagesList } from '@maocode/threads/contracts'
 import { Effect, Stream } from 'effect'
+import { type AutoConsultMode, autoConsult } from './auto-consult.ts'
 import { AdvisorNotConfigured, advisorAsk, operations } from './contracts.ts'
 import { advisorExposures } from './exposures.ts'
 
@@ -13,10 +14,18 @@ export interface AdvisorOptions {
   readonly maxExcerptChars?: number
   /** Output tokens the advisor may spend. Default 2000. */
   readonly maxOutputTokens?: number
+  /**
+   * `repeated-failure` asks the advisor once per turn when the same tool fails twice in a row and hands its answer to
+   * the next step (`plugins.builtin.advisor.config.autoConsult`). Off by default: it spends tokens on its own.
+   */
+  readonly autoConsult?: AutoConsultMode
+  /** How long one automatic consult may take before the step hears nothing. Default 30000. */
+  readonly consultTimeoutMillis?: number
 }
 
 const defaultMaxExcerptChars = 24_000
 const defaultMaxOutputTokens = 2_000
+const defaultConsultTimeoutMillis = 30_000
 
 /** What the advisor is shown, fixed so every advisor call reads the same rules. */
 const reviewerPrompt = [
@@ -127,6 +136,11 @@ export const advisorPlugin = (options: AdvisorOptions = {}) =>
     operations,
     setup: Effect.sync(() => [
       contribute(advisorAsk).impl({ name: 'advisor', run: ask(options) }),
+      // Off by default: a consult spends tokens on its own and adds prompt bytes, so nothing is contributed unless the
+      // installation asks for it.
+      ...(options.autoConsult === undefined || options.autoConsult === 'off'
+        ? []
+        : [autoConsult({ timeoutMillis: options.consultTimeoutMillis ?? defaultConsultTimeoutMillis })]),
       ...[exposeTools({ name: 'advisor', entries: advisorExposures })].map(whenLoaded),
     ]),
   })
