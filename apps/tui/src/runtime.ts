@@ -1,4 +1,5 @@
 import type { Connection } from '@maocode/sdk/client'
+import type { UiController } from '@maocode/ui-control'
 import { Deferred, Effect, Fiber, Queue, type Schema, Stream } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import type * as Commands from './app/commands.ts'
@@ -9,6 +10,7 @@ import { MODEL_VERSION } from './app/model-version.ts'
 import { type Copy, Selection } from './app/selection.ts'
 import { type TuiAction, TuiActions } from './app/actions.ts'
 import { monoTheme, themeFor, type Theme } from './app/theme.ts'
+import { TuiControl } from './app/ui-control.ts'
 import type { Next } from './app/update.ts'
 import { type ActionOutcome, pairingLoop } from './pairing.ts'
 import { type Frame, type Hit, view } from './app/view.ts'
@@ -62,21 +64,31 @@ export interface TuiOptions {
   readonly onMessage?: (msg: Msg, origin: 'input' | 'generated') => Effect.Effect<void>
   /** Called after the OSC 52 bytes for a copied selection were written (tests, recordings). */
   readonly onCopy?: (text: string) => Effect.Effect<void>
+  /**
+   * The terminal as a controller, once the loop publishes it: what `tui.tools` and `tui.call` are answered by, so a test
+   * or a recording reads the same commands, frame and log a paired agent reaches.
+   */
+  readonly onControl?: (control: UiController) => Effect.Effect<void>
 }
 
-/** What wakes the loop: a message the app answers, or a code candidate waiting to be validated and swapped in. */
-/** One action a paired agent asked for, answered once the loop applied it to the model it holds. */
-interface ActionRequest {
-  readonly action: TuiAction
-  readonly input: Schema.Json
-  readonly reply: Deferred.Deferred<ActionOutcome>
-}
+/** One request the pairing channel wakes the loop with, answered once the loop applied it and drew the frame. */
+type Ask =
+  /** The Messages a paired call's command sends: the controller decided the command, the loop runs the update. */
+  | { readonly _tag: 'Apply'; readonly messages: ReadonlyArray<Msg>; readonly reply: Deferred.Deferred<void> }
+  /** An action the catalogue declares and no command covers yet: run exactly as the person's own key would be. */
+  | {
+      readonly _tag: 'Action'
+      readonly action: TuiAction
+      readonly input: Schema.Json
+      readonly reply: Deferred.Deferred<ActionOutcome>
+    }
 
+/** What wakes the loop: a message the app answers, a code candidate to swap in, or a paired call to answer. */
 type Signal =
   | { readonly _tag: 'Message'; readonly msg: Msg }
   | { readonly _tag: 'Hot'; readonly candidate: HotCandidate }
-  /** An action a paired agent asked for: it wakes the loop the way a key does, because it runs the same update. */
-  | { readonly _tag: 'Action'; readonly request: ActionRequest }
+  /** A paired call a terminal answers: it wakes the loop the way a key does, because it runs the same update. */
+  | { readonly _tag: 'Ask'; readonly ask: Ask }
 
 /**
  * The full-screen TUI: an Elm-style loop over `effect/Terminal`. Input, resizes, kernel answers and subscription events
@@ -291,38 +303,69 @@ export const runTui = (options: TuiOptions): Effect.Effect<void, never, Terminal
       const hotSignal: Effect.Effect<Signal> =
         hotCandidates === undefined ? Effect.never : Queue.take(hotCandidates).pipe(Effect.map(candidate => ({ _tag: 'Hot' as const, candidate })))
 
-      const requests = yield* Queue.bounded<ActionRequest>(4)
+      const asks = yield* Queue.bounded<Ask>(4)
       /**
-       * The action a request names, applied exactly as the person's own key would be: the registry decides the Messages,
-       * the loop's own `applyMessage` runs them, and the answer is the frame it drew afterwards.
+       * What a paired call leaves behind, applied exactly as the person's own key would be: the controller decided the
+       * Messages, the loop's own `applyMessage` runs them, and the answer is the frame it drew afterwards.
        */
-      const answerRequest = (request: ActionRequest) =>
+      const answerAsk = (ask: Ask) =>
         Effect.gen(function* () {
-          const action = request.action
-          if (action.kind === 'read') {
-            yield* Deferred.succeed(request.reply, { text: action.read(serving.view(model, theme)) })
+          if (ask._tag === 'Apply') {
+            yield* Effect.forEach(ask.messages, applyMessage, { discard: true })
+            yield* render()
+            yield* Deferred.succeed(ask.reply, undefined)
             return
           }
-          const messages = action.messages(request.input, model)
+          const action = ask.action
+          if (action.kind === 'read') {
+            yield* Deferred.succeed(ask.reply, { text: action.read(serving.view(model, theme)) })
+            return
+          }
+          const messages = action.messages(ask.input, model)
           if (typeof messages === 'string') {
-            yield* Deferred.succeed(request.reply, { reason: messages })
+            yield* Deferred.succeed(ask.reply, { reason: messages })
             return
           }
           yield* Effect.forEach(messages, applyMessage, { discard: true })
           const drawn = yield* render()
-          yield* Deferred.succeed(request.reply, { text: Canvas.toPlainText(drawn.frame.screen) })
+          yield* Deferred.succeed(ask.reply, { text: Canvas.toPlainText(drawn.frame.screen) })
         })
 
       /**
-       * Asks the loop to run one action and waits for what it shows: the pairing fiber owns the connection, never the
-       * model, so the sequencing stays the loop's own.
+       * The Messages a command sends, applied by the loop and answered once the frame is drawn: the pairing fiber owns the
+       * connection and the controller, never the model, so the sequencing stays the loop's own.
        */
-      const ask = (request: { readonly action: TuiAction; readonly input: Schema.Json }) =>
+      const dispatch = (messages: ReadonlyArray<Msg>) =>
         Effect.gen(function* () {
-          const reply = yield* Deferred.make<ActionOutcome>()
-          yield* Queue.offer(requests, { action: request.action, input: request.input, reply })
+          const reply = yield* Deferred.make<void>()
+          yield* Queue.offer(asks, { _tag: 'Apply', messages, reply })
           return yield* Deferred.await(reply)
         })
+
+      /**
+       * Runs one action of the catalogue that no command covers yet -- the frame read and the three row tools -- and
+       * answers with what the terminal shows: the same path the finished chunk left, until each of them is a command.
+       */
+      const invoke = (request: { readonly action: string; readonly input: Schema.Json }) =>
+        Effect.gen(function* () {
+          const action = TuiActions.of(request.action)
+          if (action === undefined) {
+            const unknown: ActionOutcome = {
+              reason: `unknown action ${request.action}: this terminal offers ${TuiActions.list.map(entry => entry.name).join(', ')}`,
+            }
+            return unknown
+          }
+          const reply = yield* Deferred.make<ActionOutcome>()
+          yield* Queue.offer(asks, { _tag: 'Action', action, input: request.input, reply })
+          return yield* Deferred.await(reply)
+        })
+
+      /** The frame on screen as text: what a call answered through the controller leaves the person looking at. */
+      const drawn = () => Effect.sync(() => (lastScreen === undefined ? '' : Canvas.toPlainText(lastScreen)))
+
+      /** The terminal as a controller: one command vocabulary for a key, the palette and a paired agent alike. */
+      const control = yield* TuiControl.make({ model: () => model, commands: TuiControl.commands, dispatch })
+      if (options.onControl !== undefined) yield* options.onControl(control)
 
       /** One poll fiber per live lease: a new lease (a generation, a re-pair) replaces the one before it. */
       let paired: { readonly pairing: string; readonly fiber: Fiber.Fiber<void> } | undefined
@@ -333,7 +376,7 @@ export const runTui = (options: TuiOptions): Effect.Effect<void, never, Terminal
           if (paired !== undefined) yield* Fiber.interrupt(paired.fiber)
           paired = undefined
           if (pairing === undefined) return
-          const fiber = yield* Effect.forkScoped(pairingLoop({ connection, pairing, ask, describe: () => TuiActions.describe() }))
+          const fiber = yield* Effect.forkScoped(pairingLoop({ connection, pairing, control, describe: () => TuiActions.describe(), invoke, drawn }))
           paired = { pairing, fiber }
         })
 
@@ -342,7 +385,7 @@ export const runTui = (options: TuiOptions): Effect.Effect<void, never, Terminal
       while (!model.quit) {
         const signal = yield* Effect.raceFirst(
           Effect.raceFirst(Queue.take(inbox).pipe(Effect.map(msg => ({ _tag: 'Message' as const, msg }))), hotSignal),
-          Queue.take(requests).pipe(Effect.map(request => ({ _tag: 'Action' as const, request }))),
+          Queue.take(asks).pipe(Effect.map(ask => ({ _tag: 'Ask' as const, ask }))),
         )
         // A swap happens between batches only: the code serving the batch finishes it before the new code reads the
         // model, and the newest candidate is the one that runs.
@@ -352,8 +395,8 @@ export const runTui = (options: TuiOptions): Effect.Effect<void, never, Terminal
 
         const batch = signal._tag === 'Message' ? [signal.msg, ...(yield* ready(inbox))] : yield* ready(inbox)
         yield* Effect.forEach(batch, applyMessage, { discard: true })
-        const asked = signal._tag === 'Action' ? [signal.request, ...(yield* ready(requests))] : yield* ready(requests)
-        for (const request of asked) yield* answerRequest(request)
+        const asked = signal._tag === 'Ask' ? [signal.ask, ...(yield* ready(asks))] : yield* ready(asks)
+        for (const ask of asked) yield* answerAsk(ask)
         if (model.quit) break
         yield* reconcile(subscriptionStream)
         yield* reconcilePairing()

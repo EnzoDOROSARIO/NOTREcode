@@ -1,8 +1,8 @@
 import { tuiPairOp } from '@maocode/tui-mcp/contracts'
 import type { TuiActionTool, TuiAnswer, TuiDispatch } from '@maocode/tui-mcp/contracts'
 import type { Connection } from '@maocode/sdk/client'
+import type { UiController } from '@maocode/ui-control'
 import { Effect, type Schema } from 'effect'
-import { type TuiAction, TuiActions } from './app/actions.ts'
 
 /**
  * The terminal's half of the channel: while a lease is live, one fiber polls it for what an agent asked, claims one
@@ -17,10 +17,17 @@ export type ActionOutcome = { readonly text: string } | { readonly reason: strin
 export interface PairingLoopOptions {
   readonly connection: Connection
   readonly pairing: string
-  /** Runs one action against the model the loop holds, and answers with what the terminal shows afterwards. */
-  readonly ask: (request: { readonly action: TuiAction; readonly input: Schema.Json }) => Effect.Effect<ActionOutcome>
+  /**
+   * The terminal as a controller: the commands a key press, the palette and a paired agent share, with the authority each
+   * one declares and the log of what ran.
+   */
+  readonly control: UiController
   /** What the terminal's registry declares, for a list request. */
   readonly describe: () => ReadonlyArray<TuiActionTool>
+  /** Runs one action against the model the loop holds, and answers with what the terminal shows afterwards. */
+  readonly invoke: (request: { readonly action: string; readonly input: Schema.Json }) => Effect.Effect<ActionOutcome>
+  /** The frame the terminal shows last, as text. */
+  readonly drawn: () => Effect.Effect<string>
 }
 
 /** What one action answers, as the channel's own union: a refusal is text, never a fabricated success. */
@@ -34,7 +41,7 @@ const answerOf = (asked: ActionOutcome): TuiAnswer => {
 }
 
 /** One claimed request, answered from the terminal's own registry: a list, a readiness check, or the action itself. */
-const answerFor = (dispatch: TuiDispatch, options: Pick<PairingLoopOptions, 'ask' | 'describe'>): Effect.Effect<TuiAnswer> =>
+const answerFor = (dispatch: TuiDispatch, options: PairingLoopOptions): Effect.Effect<TuiAnswer> =>
   Effect.gen(function* () {
     if (dispatch._tag === 'List') {
       const listed: TuiAnswer = { _tag: 'Listed', tools: [...options.describe()] }
@@ -44,15 +51,7 @@ const answerFor = (dispatch: TuiDispatch, options: Pick<PairingLoopOptions, 'ask
       const ready: TuiAnswer = { _tag: 'Checked' }
       return ready
     }
-    const action = TuiActions.of(dispatch.action)
-    if (action === undefined) {
-      const refused: TuiAnswer = {
-        _tag: 'Refused',
-        message: `unknown action ${dispatch.action}: this terminal offers ${TuiActions.list.map(entry => entry.name).join(', ')}`,
-      }
-      return refused
-    }
-    return answerOf(yield* options.ask({ action, input: dispatch.input }))
+    return answerOf(yield* options.invoke({ action: dispatch.action, input: dispatch.input }))
   })
 
 /**
