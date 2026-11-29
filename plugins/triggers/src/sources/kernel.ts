@@ -246,12 +246,7 @@ export const eventSource = triggerSource({
   // The hub's sequence restarts with the process, so the watch is live only: no persisted cursor to replay from.
   events: config =>
     Stream.unwrap(
-      Effect.map(Effect.service(Kernel), kernel =>
-        kernel.streamEncoded('events.watch', {
-          ...(config.sources === undefined ? {} : { sources: config.sources }),
-          ...(config.types === undefined ? {} : { types: config.types }),
-        }),
-      ),
+      Effect.map(Effect.service(Kernel), kernel => kernel.streamEncoded('events.watch', Template.present({ sources: config.sources, types: config.types }))),
     ).pipe(
       Stream.mapEffect(event => decodeHarnessEvent(event)),
       Stream.map((event): SourceEvent => ({

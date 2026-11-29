@@ -1,7 +1,7 @@
 import { CallerGrant, CallerOwner, CallerSession, type CallerSessionShape, CurrentInvocation, Kernel } from '@maocode/kernel'
 import { toolsList } from '@maocode/mcp/contracts'
 import { Clock, Deferred, Effect, Schema } from 'effect'
-import { PageUnavailable, pageCallOp, pageReadTools, pageToolsOp, type TabDispatch, type TabResult, webmcpPage, webmcpTab } from './contracts.ts'
+import { PageUnavailable, pageCallOp, pageReadTools, pageToolsOp, type TabDispatch, type TabResult, webmcpPage, webmcpTab, type Writable } from './contracts.ts'
 
 const ttlMillis = 5 * 60_000
 const maxTabs = 32
@@ -259,7 +259,9 @@ export const makePageChannel = () => {
         yield* checked({ tab, caller: caller.session, channel: pageCallOp.id })
         if (answer._tag === 'Refused') return yield* unavailable(answer.message)
         if (answer._tag !== 'Called') return yield* unavailable('The paired tab did not complete the action.')
-        return { page, tool: input.tool, text: answer.text, ...(answer.structuredContent === undefined ? {} : { structuredContent: answer.structuredContent }) }
+        const optional: Writable<Pick<typeof pageCallOp.output.Type, 'structuredContent'>> = {}
+        if (answer.structuredContent !== undefined) optional.structuredContent = answer.structuredContent
+        return { page, tool: input.tool, text: answer.text, ...optional }
       }
       if (!policy.operations) return yield* unavailable('Kernel operations are disabled for this tab.')
       if (decision({ operation: target.operation, approvals: declared }))

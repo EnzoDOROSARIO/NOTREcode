@@ -2,7 +2,7 @@ import { CurrentInvocation, type Invocation, Kernel, type Participant, withInvoc
 import { runsGet, runsList, runsSignal, runsStart } from '@maocode/runs'
 import { messagesSend } from '@maocode/threads/contracts'
 import { Clock, Effect, Option, Schema, type Scope } from 'effect'
-import { type Fire, type SourceEvent, type StepAction, type Trigger, type TriggerAction, triggersAdmit, wakeThreadOf } from './contracts.ts'
+import { type Fire, type SourceEvent, type StepAction, type Trigger, type TriggerAction, triggersAdmit, wakeThreadOf, type Writable } from './contracts.ts'
 import type { Store } from './store.ts'
 import { type Json, Template } from './template.ts'
 
@@ -123,7 +123,7 @@ export const makePipeline = (options: {
           const agent = action.agent ?? remembered.agent
           const model = action.model ?? remembered.model
           const started = yield* kernel
-            .invokeEncoded('agent.run', { threadId: action.threadId, ...(agent === undefined ? {} : { agent }), ...(model === undefined ? {} : { model }) })
+            .invokeEncoded('agent.run', Template.present({ threadId: action.threadId, agent, model }))
             .pipe(Effect.flatMap(decodeAgentRun))
           yield* produced(`run:${started.runId}`)
           return { messageId: message.id, runId: started.runId, started: started.started, agent: agent ?? null } satisfies Json
@@ -134,20 +134,15 @@ export const makePipeline = (options: {
           const input = Template.render(action.input, context)
           const invocation = yield* CurrentInvocation
           yield* produced(`run:${runId}`)
+          const thread: Writable<Pick<typeof runsStart.input.Type, 'threadId'>> = {}
+          if (action.threadId !== undefined) thread.threadId = Template.renderText(action.threadId, context)
           yield* Effect.forkIn(
-            kernel
-              .invoke(runsStart, {
-                kind: action.kind,
-                input,
-                runId,
-                ...(action.threadId === undefined ? {} : { threadId: Template.renderText(action.threadId, context) }),
-              })
-              .pipe(
-                withInvocation(invocation),
-                Effect.catchCause(cause =>
-                  Effect.logWarning(`trigger ${trigger.id} started run ${runId}, which failed to drive; inspect it with runs.get`, cause),
-                ),
+            kernel.invoke(runsStart, { kind: action.kind, input, runId, ...thread }).pipe(
+              withInvocation(invocation),
+              Effect.catchCause(cause =>
+                Effect.logWarning(`trigger ${trigger.id} started run ${runId}, which failed to drive; inspect it with runs.get`, cause),
               ),
+            ),
             options.scope,
           )
           return { runId, kind: action.kind } satisfies Json
@@ -161,11 +156,10 @@ export const makePipeline = (options: {
         case 'Signal': {
           const data = action.data === undefined ? undefined : Template.render(action.data, context)
           const runId = action.runId === undefined ? undefined : Template.renderText(action.runId, context)
-          const result = yield* kernel.invoke(runsSignal, {
-            event: Template.renderText(action.event, context),
-            ...(runId === undefined ? {} : { runId }),
-            ...(data === undefined ? {} : { data }),
-          })
+          const target: Writable<Pick<typeof runsSignal.input.Type, 'runId' | 'data'>> = {}
+          if (runId !== undefined) target.runId = runId
+          if (data !== undefined) target.data = data
+          const result = yield* kernel.invoke(runsSignal, { event: Template.renderText(action.event, context), ...target })
           return { delivered: result.delivered.map(entry => ({ runId: entry.runId, recorded: entry.recorded, state: entry.state })) } satisfies Json
         }
       }
@@ -288,12 +282,10 @@ export const makePipeline = (options: {
       }
       // Guards (budgets) refuse a fire before it spends anything; the refusal is history, not a failure.
       const kernel = yield* Kernel
+      const wake: Writable<Pick<typeof triggersAdmit.input.Type, 'threadId'>> = {}
+      if (wakeThread !== null) wake.threadId = wakeThread
       const admitted = yield* kernel
-        .invoke(triggersAdmit, {
-          triggerId: trigger.id,
-          action: trigger.action._tag,
-          ...(wakeThread === null ? {} : { threadId: wakeThread }),
-        })
+        .invoke(triggersAdmit, { triggerId: trigger.id, action: trigger.action._tag, ...wake })
         .pipe(withInvocation(invocation), Effect.result)
       if (admitted._tag === 'Failure' && (admitted.failure._tag === 'OperationDenied' || admitted.failure._tag === 'ApprovalRequired'))
         return yield* settle({ ...base, outcome: 'skipped', reason: `${why}; skipped: ${admitted.failure.reason}`, dedupKey: null, depth })

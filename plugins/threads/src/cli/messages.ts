@@ -24,6 +24,33 @@ const nextPage = (options: {
  */
 const resolved = (caller: CallerShape, thread: string) => Effect.map(caller.invoke(threadsGet, { thread }), found => found.id)
 
+/** An operation input with writable members, so a builder adds a key only when the command was given it. */
+type Writable<T> = { -readonly [K in keyof T]: T[K] }
+
+/**
+ * `messages.list`'s input with only the keys the command was given: the contract declares them `optionalKey`, which
+ * admits an absent key and refuses one holding `undefined`.
+ */
+const listInput = (options: {
+  readonly thread: string
+  readonly limit: number | undefined
+  readonly cursor: number | undefined
+  readonly order: 'asc' | 'desc' | undefined
+}) => {
+  const optional: Writable<Pick<typeof messagesList.input.Type, 'limit' | 'cursor' | 'order'>> = {}
+  if (options.limit !== undefined) optional.limit = options.limit
+  if (options.cursor !== undefined) optional.cursor = options.cursor
+  if (options.order !== undefined) optional.order = options.order
+  return { thread: options.thread, ...optional }
+}
+
+/** `messages.watch`'s input, `cursor` present only when the command named one. */
+const watchInput = (thread: string, cursor: number | undefined) => {
+  const optional: Writable<Pick<typeof messagesWatch.input.Type, 'cursor'>> = {}
+  if (cursor !== undefined) optional.cursor = cursor
+  return { thread, ...optional }
+}
+
 /** One page of a thread's messages; `next` is the `--cursor` of the following page. */
 const messages = (options: {
   readonly thread: string
@@ -35,12 +62,7 @@ const messages = (options: {
     const caller = yield* Caller
     const out = yield* Output
     const thread = yield* resolved(caller, options.thread)
-    const page = yield* caller.invoke(messagesList, {
-      thread,
-      ...(options.limit === undefined ? {} : { limit: options.limit }),
-      ...(options.cursor === undefined ? {} : { cursor: options.cursor }),
-      ...(options.order === undefined ? {} : { order: options.order }),
-    })
+    const page = yield* caller.invoke(messagesList, listInput({ ...options, thread }))
     yield* render(
       page,
       Effect.gen(function* () {
@@ -110,12 +132,10 @@ const tail = (options: { readonly thread: string; readonly cursor: number | unde
         )
       })
     const watched = caller
-      .stream(messagesWatch, { thread, ...(options.cursor === undefined ? {} : { cursor: options.cursor }) })
+      .stream(messagesWatch, watchInput(thread, options.cursor))
       .pipe(Stream.flatMap(event => Stream.fromIterable(event._tag === 'Snapshot' ? event.messages : [event.message])))
     const polled = Stream.tick(Duration.millis(options.pollMs)).pipe(
-      Stream.mapEffect(() =>
-        Effect.flatMap(Ref.get(seen), cursor => caller.invoke(messagesList, { thread, limit: 500, ...(cursor === undefined ? {} : { cursor }) })),
-      ),
+      Stream.mapEffect(() => Effect.flatMap(Ref.get(seen), cursor => caller.invoke(messagesList, listInput({ thread, limit: 500, cursor, order: undefined })))),
       Stream.flatMap(page => Stream.fromIterable(page.messages)),
     )
     yield* Stream.merge(watched, polled).pipe(

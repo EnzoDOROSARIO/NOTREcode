@@ -1,6 +1,6 @@
 import type { ToolDescriptor } from '@maocode/mcp/contracts'
 import { Effect, Option, Schema } from 'effect'
-import { correlationPrefix, type PageAction, pageToolPrefix } from './contracts.ts'
+import { correlationPrefix, type PageAction, pageToolPrefix, type Writable } from './contracts.ts'
 
 /**
  * The page half of WebMCP, loaded only when the plugin is on and the browser offers `document.modelContext`: it
@@ -56,10 +56,11 @@ const toJson = Schema.decodeUnknownOption(Schema.Json)
  * What an answer carries: whatever the page or the kernel produced (a JSON value, `page.state`, a snapshot, the visible
  * errors). The bridge serializes it, and `structuredContent` carries it only when it is a JSON object.
  */
-export const answer = <Payload>(value: Payload): ToolAnswer => ({
-  content: [{ type: 'text', text: JSON.stringify(value ?? null, null, 2) }],
-  ...(isJsonObject(value) ? { structuredContent: value } : {}),
-})
+export const answer = <Payload>(value: Payload): ToolAnswer => {
+  const optional: Writable<Pick<ToolAnswer, 'structuredContent'>> = {}
+  if (isJsonObject(value)) optional.structuredContent = value
+  return { content: [{ type: 'text', text: JSON.stringify(value ?? null, null, 2) }], ...optional }
+}
 
 export const refusal = (text: string): ToolAnswer => ({ content: [{ type: 'text', text }], isError: true })
 
@@ -111,14 +112,16 @@ const kernelCallOf = (operation: string, input: Schema.Json): { readonly operati
 const operationTool = (options: { readonly tool: ToolDescriptor; readonly kernel: KernelCall }): ModelContextTool => {
   const tool = options.tool
   const destructive = tool.destructive
+  const optional: Writable<Pick<ModelContextTool, 'title' | 'inputSchema'>> = {}
+  if (tool.title !== undefined) optional.title = tool.title
+  if (isJsonObject(tool.inputSchema)) optional.inputSchema = tool.inputSchema
   return {
     name: tool.operation,
-    ...(tool.title === undefined ? {} : { title: tool.title }),
     description: destructive
       ? `${tool.description} Destructive: it runs only with its confirmation field set to true; call it only when the user asked for exactly this.`
       : tool.description,
-    ...(isJsonObject(tool.inputSchema) ? { inputSchema: tool.inputSchema } : {}),
     annotations: { readOnlyHint: tool.readOnly, untrustedContentHint: true, consequentialHint: !tool.readOnly || destructive },
+    ...optional,
     execute: input =>
       Effect.runPromise(
         Option.match(toJson(input), {

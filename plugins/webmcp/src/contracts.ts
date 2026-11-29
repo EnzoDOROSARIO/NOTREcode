@@ -258,6 +258,9 @@ export const operations = [webmcpPage, pageToolsOp, pageCallOp, webmcpTab] as co
  * as if the user had clicked, or the reason the input was refused. `@maocode/docklayout` declares its own with the
  * same shape (`layoutActions`), without depending on this plugin.
  */
+/** A contract with writable members, so a builder adds a key only when its flag was given. */
+export type Writable<T> = { -readonly [K in keyof T]: T[K] }
+
 export interface PageAction<Message> {
   readonly name: string
   readonly title: string
@@ -279,13 +282,15 @@ export const pageAction = <S extends Schema.Top & Schema.ConstraintDecoder<unkno
   readonly messages: (input: S['Type']) => ReadonlyArray<Message>
 }): PageAction<Message> => {
   const decode = Schema.decodeUnknownResult(options.input)
+  const optional: Writable<Pick<PageAction<Message>, 'readOnly' | 'destructive'>> = {}
+  if (options.readOnly !== undefined) optional.readOnly = options.readOnly
+  if (options.destructive !== undefined) optional.destructive = options.destructive
   return {
     name: options.name,
     title: options.title,
     description: options.description,
     input: options.input,
-    ...(options.readOnly === undefined ? {} : { readOnly: options.readOnly }),
-    ...(options.destructive === undefined ? {} : { destructive: options.destructive }),
+    ...optional,
     messages: input => Result.match(decode(input), { onFailure: error => error.message, onSuccess: options.messages }),
   }
 }

@@ -109,6 +109,13 @@ const safeRegExp = (source: string): RegExp | null => {
   }
 }
 
+/**
+ * The object with only the fields that hold a value. An operation input declares its optional keys `optionalKey`, which
+ * admits an absent key and refuses one holding `undefined`, so a payload built from optional flags drops them here.
+ */
+const present = (fields: Readonly<Record<string, Json | undefined>>): Json =>
+  Object.fromEntries(Object.entries(fields).filter((entry): entry is [string, Json] => entry[1] !== undefined))
+
 /** Keeps history rows bounded: a JSON value larger than `maxChars` is replaced by a clipped text preview. */
 const bounded = (value: Json, maxChars = 4_000): Json => {
   const text = JSON.stringify(value)
@@ -117,4 +124,4 @@ const bounded = (value: Json, maxChars = 4_000): Json => {
 }
 
 /** JSON helpers for trigger events: path reads, `{{path}}` templates, `where` conditions, bounded history payloads. */
-export const Template = { isJsonObject, objectOf, fieldOf, readPath, render, renderText, matchesAll, safeRegExp, bounded }
+export const Template = { isJsonObject, objectOf, fieldOf, readPath, render, renderText, present, matchesAll, safeRegExp, bounded }

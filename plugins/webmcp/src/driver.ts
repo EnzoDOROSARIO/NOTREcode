@@ -1,4 +1,5 @@
 import { Schema } from 'effect'
+import type { Writable } from './contracts.ts'
 
 /**
  * The dev/test side of WebMCP: drives a page through its registered tools the way an agent does (`getTools`, then
@@ -69,14 +70,18 @@ const inPage = async (request: Request): Promise<typeof Schema.Json.Type> => {
   if (request._tag === 'list') {
     const registered: ReadonlyArray<RegisteredTool> = await getTools()
     return registered
-      .map((tool: RegisteredTool) => ({
-        name: tool.name,
-        ...(tool.title === undefined ? {} : { title: tool.title }),
-        ...(tool.description === undefined ? {} : { description: tool.description }),
-        ...(tool.inputSchema === undefined ? {} : { inputSchema: tool.inputSchema }),
-        readOnly: tool.annotations?.readOnlyHint === true,
-        consequential: tool.annotations?.consequentialHint === true,
-      }))
+      .map((tool: RegisteredTool) => {
+        const optional: Writable<Pick<RegisteredTool, 'title' | 'description' | 'inputSchema'>> = {}
+        if (tool.title !== undefined) optional.title = tool.title
+        if (tool.description !== undefined) optional.description = tool.description
+        if (tool.inputSchema !== undefined) optional.inputSchema = tool.inputSchema
+        return {
+          name: tool.name,
+          ...optional,
+          readOnly: tool.annotations?.readOnlyHint === true,
+          consequential: tool.annotations?.consequentialHint === true,
+        }
+      })
       .sort((left: { readonly name: string }, right: { readonly name: string }) => left.name.localeCompare(right.name))
   }
   if (request._tag === 'settled') {

@@ -1,7 +1,7 @@
 import { participantKinds } from '@maocode/threads/contracts'
-import type { TriggerSpec, WakeInput } from './contracts.ts'
+import type { TriggerAction, TriggerSpec, WakeInput, Writable } from './contracts.ts'
 import { Durations } from './duration.ts'
-import type { Json } from './template.ts'
+import { Template, type Json } from './template.ts'
 
 export type Expanded = { readonly _tag: 'Spec'; readonly spec: TriggerSpec } | { readonly _tag: 'Invalid'; readonly message: string; readonly hint: string }
 
@@ -41,12 +41,11 @@ export const expandWake = (input: WakeInput, threadId: string): Expanded => {
       case 'thread':
         return target === ''
           ? need('a thread id')
-          : source('thread', {
-              threadId: target,
+          : source(
+              'thread',
               // Waking on your own thread hears people only; another thread's agents are what you wait for.
-              authors: target === threadId ? ['human'] : conversationalAuthors,
-              ...(input.match === undefined ? {} : { match: input.match }),
-            })
+              Template.present({ threadId: target, authors: target === threadId ? ['human'] : conversationalAuthors, match: input.match }),
+            )
       case 'process':
         return target === ''
           ? need('a process name')
@@ -60,7 +59,7 @@ export const expandWake = (input: WakeInput, threadId: string): Expanded => {
       case 'event':
         return target === ''
           ? need('an event source like mcp:github')
-          : source('event', { sources: [target], ...(input.event === undefined ? {} : { types: input.event.split(',') }) })
+          : source('event', Template.present({ sources: [target], types: input.event === undefined ? undefined : input.event.split(',') }))
       case 'poll':
         return target === '' ? need('a command whose output to watch') : source('poll', { command: target, every: input.every ?? '1m' })
       case 'script':
@@ -70,12 +69,12 @@ export const expandWake = (input: WakeInput, threadId: string): Expanded => {
         if (parsed === null) return invalid(`cannot read "${target}" as owner/repo#number`, 'Use e.g. astahmer/maocode#12.')
         return source(
           'github.pr',
-          {
+          Template.present({
             repo: parsed[1] ?? '',
             number: Number(parsed[2]),
             every: input.every ?? '1m',
-            ...(input.event === undefined ? {} : { events: input.event.split(',') }),
-          },
+            events: input.event === undefined ? undefined : input.event.split(','),
+          }),
           input.event === undefined ? undefined : input.event.split(',').every(name => name === 'merged' || name === 'closed'),
         )
       }
@@ -86,23 +85,23 @@ export const expandWake = (input: WakeInput, threadId: string): Expanded => {
             'wake on webhook needs a secret reference',
             'Pass secret: "secret:GITHUB_WEBHOOK" and export MAOCODE_SECRET_GITHUB_WEBHOOK where the server runs.',
           )
-        return source('webhook', { preset, secret: input.secret, ...(input.event === undefined ? {} : { events: input.event.split(',') }) })
+        return source('webhook', Template.present({ preset, secret: input.secret, events: input.event === undefined ? undefined : input.event.split(',') }))
       }
     }
   }
   const picked = pick()
   if ('_tag' in picked) return picked
   const once = input.once ?? picked.once
+  const wake: Writable<Pick<Extract<TriggerAction, { _tag: 'Wake' }>, 'message' | 'agent'>> = {}
+  if (input.message !== undefined) wake.message = input.message
+  if (input.agent !== undefined) wake.agent = input.agent
+  const optional: Writable<Pick<TriggerSpec, 'once'>> = {}
+  if (once !== undefined) optional.once = once
   const spec: TriggerSpec = {
     name: `wake ${threadId} on ${input.on}${target === '' ? '' : ` ${target}`}${input.event === undefined ? '' : ` (${input.event})`}`.slice(0, 120),
     source: { type: picked.type, config: picked.config },
-    action: {
-      _tag: 'Wake',
-      threadId,
-      ...(input.message === undefined ? {} : { message: input.message }),
-      ...(input.agent === undefined ? {} : { agent: input.agent }),
-    },
-    ...(once === undefined ? {} : { once }),
+    action: { _tag: 'Wake', threadId, ...wake },
+    ...optional,
   }
   return { _tag: 'Spec', spec }
 }

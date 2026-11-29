@@ -7,6 +7,9 @@ import { Schema } from 'effect'
  * happened" without touching this plugin.
  */
 
+/** An operation input with writable members, so a builder adds a key only when its flag was given. */
+export type Writable<T> = { -readonly [K in keyof T]: T[K] }
+
 export const SourceType = Schema.String.check(Schema.isPattern(/^[a-z][\w.-]*$/)).annotate({
   description: 'A registered source type (triggers.sources): timer, cron, event, run, thread, process, operation, tests, webhook, poll, script, github.pr, …',
 })

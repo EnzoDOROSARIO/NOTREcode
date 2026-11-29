@@ -41,7 +41,10 @@ const runCommand = (
   )
 
 const shellCommand = (command: string, cwd: string | undefined) =>
-  ChildProcess.make(command, { shell: true, stdin: 'ignore', forceKillAfter: '1 second', ...(cwd === undefined ? {} : { cwd }) })
+  ChildProcess.make(
+    command,
+    cwd === undefined ? { shell: true, stdin: 'ignore', forceKillAfter: '1 second' } : { shell: true, stdin: 'ignore', forceKillAfter: '1 second', cwd },
+  )
 
 /**
  * Observes `observe` every `every` milliseconds and emits when the observed value changes. The first observation only

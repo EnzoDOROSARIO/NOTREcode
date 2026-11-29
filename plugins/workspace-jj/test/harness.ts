@@ -77,12 +77,11 @@ export const autoWorkspaceKernel = (projectRoot?: string) =>
     const git = yield* executable('git')
     return yield* makeKernel([
       threadsPlugin,
-      workspaceJjPlugin({
-        command: jj,
-        git: { command: git },
-        environment: gitEnvironment,
-        ...(projectRoot === undefined ? {} : { autoWorkspace: { projectRoot } }),
-      }),
+      workspaceJjPlugin(
+        projectRoot === undefined
+          ? { command: jj, git: { command: git }, environment: gitEnvironment }
+          : { command: jj, git: { command: git }, environment: gitEnvironment, autoWorkspace: { projectRoot } },
+      ),
       toolsCorePlugin(),
     ])
   })

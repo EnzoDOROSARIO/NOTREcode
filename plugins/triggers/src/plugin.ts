@@ -30,6 +30,7 @@ import {
   triggersWebhook,
   type WebhookResult,
   wakeMe,
+  type Writable,
 } from './contracts.ts'
 import { triggerExposures } from './exposures.ts'
 import { triggerActivity } from './activity.ts'
@@ -560,6 +561,8 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
             Effect.gen(function* () {
               const current = (yield* load(input.id)).trigger
               const dedupKey = input.dedupKey === undefined ? current.dedupKey : input.dedupKey
+              const optional: Writable<Pick<typeof triggersCreate.input.Type, 'dedupKey'>> = {}
+              if (dedupKey !== null) optional.dedupKey = dedupKey
               return yield* save(
                 {
                   id: current.id,
@@ -567,10 +570,10 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
                   source: input.source ?? current.source,
                   where: input.where ?? current.where,
                   action: input.action ?? current.action,
-                  ...(dedupKey === null ? {} : { dedupKey }),
                   rateLimit: input.rateLimit ?? current.rateLimit,
                   once: input.once ?? current.once,
                   enabled: current.enabled,
+                  ...optional,
                 },
                 { origin: current.origin, file: current.file },
               )
