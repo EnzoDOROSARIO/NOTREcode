@@ -24,6 +24,7 @@ import {
   artifactsOpen,
   artifactsPrune,
   artifactsPut,
+  artifactsRelease,
   artifactsRemove,
   ArtifactStorageFailure,
   type ArtifactPutInput,
@@ -185,6 +186,14 @@ const exposures = exposeTools({
       cli: { capabilities: [] },
       render: { _tag: 'Text', lines: [{ status: 'removed {removed} expired file(s), freed {freedBytes} bytes' }] },
     },
+    {
+      _tag: 'Tool',
+      operation: artifactsRelease.id,
+      destructive: true,
+      title: "Release a holder's files",
+      cli: { capabilities: [] },
+      render: { _tag: 'Text', lines: [{ status: 'released {holder}: removed {removed} file(s), freed {freedBytes} bytes' }] },
+    },
     { _tag: 'Internal', operation: artifactsOpen.id, reason: 'redeems a read handle for the HTTP route; callers use artifacts.get with include' },
   ],
 })
@@ -338,12 +347,17 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
       const release = (holder: string) =>
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis
+          let removed = 0
+          let freedBytes = 0
           for (const id of yield* entries.release(holder)) {
             const artifact = yield* entries.get(id)
             if (artifact === undefined || artifact.pinned || artifact.expiresAt === null || artifact.expiresAt > now) continue
             yield* entries.remove(id)
             yield* store.remove(id).pipe(Effect.mapError(blobFailure))
+            removed += 1
+            freedBytes += artifact.size
           }
+          return { removed, freedBytes }
         }).pipe(Effect.withSpan('artifacts release', { attributes: { holder } }))
 
       const put = Effect.fn('artifacts put')(function* (input: ArtifactPutInput) {
@@ -478,6 +492,11 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
             }).pipe(Effect.withSpan('artifacts remove')),
         }),
         contribute(artifactsPrune).impl({ name: 'store', strength: 'default', run: () => prune }),
+        contribute(artifactsRelease).impl({
+          name: 'store',
+          strength: 'default',
+          run: input => Effect.map(release(input.holder), counts => ({ holder: input.holder, ...counts })),
+        }),
         contribute(artifactsOpen).impl({
           name: 'store',
           strength: 'default',

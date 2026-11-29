@@ -175,6 +175,22 @@ export const artifactsPrune = defineOperation({
   error: ArtifactStorageFailure,
 })
 
+/** What `artifacts.put { holder }` accepts: `run:<runId>`, `space:<pageId>`. */
+export const Holder = Schema.String.check(Schema.isPattern(/^[a-z]+:.+$/))
+
+export const artifactsRelease = defineOperation({
+  id: 'artifacts.release',
+  kind: 'mutation',
+  description:
+    'Drop every hold one holder keeps and delete the files nothing else holds (`space:<pageId>` when a page is deleted, `run:<runId>` when a run is pruned). A file another holder keeps, a pinned one, or one still inside its own retention stays. Cannot be undone: requires `confirm: true` and runs only when the user asked.',
+  input: Schema.Struct({
+    holder: Holder.annotate({ description: 'The holder whose holds to drop, as `artifacts.list` prints it: `space:<pageId>` or `run:<runId>`.' }),
+    confirm: Schema.Literal(true),
+  }),
+  output: Schema.Struct({ holder: Schema.String, removed: Schema.Int, freedBytes: Bytes }),
+  error: ArtifactStorageFailure,
+})
+
 /** Redeems a read handle: what the HTTP route (`GET /artifacts/<id>?token=`) calls. Callers use `artifacts.get` instead. */
 export const artifactsOpen = defineOperation({
   id: 'artifacts.open',
@@ -185,4 +201,4 @@ export const artifactsOpen = defineOperation({
   error: Schema.Union([ArtifactNotFound, ArtifactHandleInvalid, ArtifactStorageFailure]),
 })
 
-export const operations = [artifactsPut, artifactsGet, artifactsList, artifactsRemove, artifactsPrune, artifactsOpen] as const
+export const operations = [artifactsPut, artifactsGet, artifactsList, artifactsRemove, artifactsPrune, artifactsRelease, artifactsOpen] as const

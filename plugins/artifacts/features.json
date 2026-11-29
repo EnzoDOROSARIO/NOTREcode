@@ -6,7 +6,7 @@
       "title": "Files and images stored once by their content",
       "summary": "artifacts.put stores bytes from a path, a URL, base64 or text under the SHA-256 of their content: the same bytes twice are one artifact and one file. artifacts.get returns metadata and a short-lived signed read handle, artifacts.open redeems it, artifacts.list pages newest first with the total bytes, and artifacts.remove needs `confirm: true`. Run `mao artifacts list` or `mao artifacts get <id>`.",
       "surfaces": ["web", "cli", "agent", "mcp"],
-      "operations": ["artifacts.put", "artifacts.get", "artifacts.list", "artifacts.open", "artifacts.remove"],
+      "operations": ["artifacts.put", "artifacts.get", "artifacts.list", "artifacts.open", "artifacts.remove", "artifacts.release"],
       "settings": ["artifacts.store", "artifacts.maxBytes", "artifacts.maxTotalBytes", "artifacts.handleTtlSeconds"],
       "proof": [
         {
@@ -34,7 +34,15 @@
           "file": "plugins/artifacts/test/artifacts.test.ts",
           "test": "removal needs confirm and deletes the bytes"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/artifacts-list.txt" },
+        {
+          "kind": "unit",
+          "file": "plugins/artifacts/test/artifacts.test.ts",
+          "test": "releasing a holder deletes the file only it kept and keeps the one another holder keeps"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/artifacts-list.txt"
+        },
         {
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/desktop-attachments-02-timeline.png",

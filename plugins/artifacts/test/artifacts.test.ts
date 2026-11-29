@@ -7,7 +7,7 @@ import { SqlClient } from 'effect/sql'
 import { node } from '@maocode/storage-sqlite/node'
 import { TestClock } from 'effect/testing'
 import { HttpServerResponse } from 'effect/http'
-import { artifactsGet, artifactsList, artifactsOpen, artifactsPrune, artifactsPut, artifactsRemove } from '../src/contracts.ts'
+import { artifactsGet, artifactsList, artifactsOpen, artifactsPrune, artifactsPut, artifactsRelease, artifactsRemove } from '../src/contracts.ts'
 import { sniffMediaType } from '../src/sniff.ts'
 import { runsPlugin, runsStorage } from '@maocode/runs'
 import { alice, artifactsKernel, httpStub, pngBase64, pngBytes, scratch } from './harness.ts'
@@ -139,6 +139,33 @@ describe('artifacts store', () => {
       const hex = stored.id.slice('sha256:'.length)
       assert.isFalse(yield* fs.exists(dir.join('artifacts', 'sha256', hex.slice(0, 2), hex)))
       assert.strictEqual(failureOf(yield* Effect.exit(kernel.invoke(artifactsGet, { id: stored.id })))._tag, 'ArtifactNotFound')
+    }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('releasing a holder deletes the file only it kept and keeps the one another holder keeps', () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch
+      const fs = yield* FileSystem.FileSystem
+      const kernel = yield* artifactsKernel({ scratch: dir })
+      const sole = yield* kernel.invoke(artifactsPut, { text: 'a page someone deleted', holder: 'space:page-1' })
+      const shared = yield* kernel.invoke(artifactsPut, { text: 'kept by two pages', holder: 'space:page-1' })
+      yield* kernel.invoke(artifactsPut, { text: 'kept by two pages', holder: 'space:page-2' })
+      const unconfirmed = yield* Effect.exit(kernel.invokeEncoded('artifacts.release', { holder: 'space:page-1' }))
+      assert.isTrue(Exit.isFailure(unconfirmed), 'releasing deletes files, so it needs confirm')
+      assert.deepStrictEqual(yield* kernel.invoke(artifactsRelease, { holder: 'space:page-1', confirm: true }), {
+        holder: 'space:page-1',
+        removed: 1,
+        freedBytes: sole.size,
+      })
+      const hex = sole.id.slice('sha256:'.length)
+      assert.isFalse(yield* fs.exists(dir.join('artifacts', 'sha256', hex.slice(0, 2), hex)))
+      assert.strictEqual(failureOf(yield* Effect.exit(kernel.invoke(artifactsGet, { id: sole.id })))._tag, 'ArtifactNotFound')
+      assert.strictEqual((yield* kernel.invoke(artifactsGet, { id: shared.id })).artifact.id, shared.id)
+      assert.deepStrictEqual(yield* kernel.invoke(artifactsRelease, { holder: 'space:page-1', confirm: true }), {
+        holder: 'space:page-1',
+        removed: 0,
+        freedBytes: 0,
+      })
     }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })
