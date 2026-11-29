@@ -1,9 +1,9 @@
 import { CallerGrant, contribute, CurrentInvocation, definePlugin, type Invocation, Kernel, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { reportHealth } from '@maocode/observability/health'
-import { migrate } from '@maocode/storage'
+import { migrate, type Migration } from '@maocode/storage'
 import type { NotificationSeverity } from '@maocode/runtime-contracts/notifications'
-import { Clock, Effect, Result } from 'effect'
+import { Clock, Effect, Option, Ref, Result, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
   inAppChannel,
@@ -19,10 +19,12 @@ import {
   notificationsUnmute,
   notifyRoute,
   type PreferencesView,
+  type QuietHours,
   type RouteChannelDecision,
-  type RoutingStorageFailure,
+  RoutingStorageFailure,
   type RouteOutcome,
   type RouteRequest,
+  type UrgencyAdvice,
 } from './contracts.ts'
 import { makePreferencesStore, migrations, type Principal, PreferenceRules } from './preferences-store.ts'
 import { QuietHoursWindow } from './quiet-hours.ts'
@@ -32,6 +34,14 @@ export interface NotificationRoutingOptions {
   readonly channels?: ReadonlyArray<string> | undefined
   /** The severities that interrupt a quiet window unless the person's own preference says otherwise. Default `['blocking']`. */
   readonly breakthrough?: ReadonlyArray<NotificationSeverity> | undefined
+  /**
+   * `off` (default) decides quiet hours by severity alone. `decide` asks a judge — the `decide.ask` seam, by operation
+   * id — whether a notification held back by quiet hours is urgent, records the answer on the route decision and orders
+   * the in-app row first. The judge's advice is an opinion: it may break a window only where the person set
+   * `quietHours.breakthroughByAdvice`, never a mute or a channel preference. It spends one judge call per kind and
+   * subject per window, so it stays off until a measurement shows it pays.
+   */
+  readonly urgencyAdvice?: 'off' | 'decide' | undefined
   /**
    * Trusted resolvers for the Owner, Team and Thread audiences (composed from the members and team plugins). Absent,
    * those audiences answer `Unsupported`: an audience is a selector, never a broadcast.
@@ -49,6 +59,32 @@ export interface NotificationRoutingOptions {
 const defaultChannels: ReadonlyArray<string> = [inAppChannel]
 const defaultBreakthrough: ReadonlyArray<NotificationSeverity> = ['blocking']
 const defaultMaxRecipients = 200
+
+/** The judge seam, reached by id: this plugin depends on no decide package, only on the operation being loaded. */
+const decideAsk = 'decide.ask'
+
+const urgencyQuestion = 'Is this notification urgent enough to interrupt the person during their quiet hours?'
+
+const urgencyCriteria =
+  'Urgent means the person has to act before their quiet window closes: something they own is failing now, a blocking decision waits on them, or their silence stops somebody else. A status update, a routine completion, a progress report, or a repeat of an event already routed is not urgent.'
+
+/** How long one advice holds for one kind and subject: a burst of the same event asks the judge once. */
+const adviceCacheMillis = 5 * 60_000
+
+/** Only a readable verdict, reason and author count: an answer in any other shape is an abstention, never an urgent. */
+const JudgeAnswer = Schema.Struct({ verdict: Schema.Literals(['pass', 'fail']), reason: Schema.String, decidedBy: Schema.String })
+const decodeJudgeAnswer = Schema.decodeUnknownOption(JudgeAnswer)
+
+/**
+ * The advice permission is a column on the window row it narrows, so re-saving quiet hours keeps the person's answer
+ * about advice instead of dropping it with the times.
+ */
+const advicePermissionMigration: Migration = {
+  id: '002-notification-routing-advice',
+  run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+    Effect.asVoid(sql`ALTER TABLE notification_routing_quiet_hours ADD COLUMN breakthrough_by_advice INTEGER`),
+  ),
+}
 
 const principalOf = (recipient: NotificationRecipient): Principal => ({ participant: recipient.id, installation: recipient.installation })
 
@@ -73,26 +109,53 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
     operations: [notifyRoute, notificationsPreferences, notificationsSetPreference, notificationsSetQuietHours, notificationsMute, notificationsUnmute],
     setup: Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
-      yield* migrate({ plugin: 'notification-routing', migrations })
+      yield* migrate({ plugin: 'notification-routing', migrations: [...migrations, advicePermissionMigration] })
       const store = makePreferencesStore({ sql })
       const channels = options.channels ?? defaultChannels
       const knownChannels = new Set(channels)
       const breakthrough = options.breakthrough ?? defaultBreakthrough
       const maxRecipients = options.maxRecipients ?? defaultMaxRecipients
+      const urgencyAdvice = options.urgencyAdvice ?? 'off'
+      const adviceCache = yield* Ref.make(new Map<string, { readonly advice: UrgencyAdvice; readonly at: number }>())
 
       const callerPrincipal = (invocation: Invocation): Principal => ({
         participant: invocation.participant.id,
         installation: invocation.participant.installation ?? null,
       })
 
+      /** A storage failure with the recovery path a person can act on, never a bare driver message. */
+      const storageFailure =
+        (what: string) =>
+        (error: unknown): RoutingStorageFailure =>
+          new RoutingStorageFailure({
+            message: `${what}: ${error instanceof Error ? error.message.slice(0, 400) : String(error)}`,
+            hint: 'Check that the SQLite database under MAOCODE_HOME is writable, then retry; the notification itself is unaffected.',
+          })
+
+      /** The devices whose stored window lets the judge's advice break through; the account row reads as `''`. */
+      const adviceDevices = (principal: Principal) =>
+        sql`SELECT device FROM notification_routing_quiet_hours
+          WHERE participant = ${principal.participant} AND installation = ${principal.installation ?? ''} AND breakthrough_by_advice = 1`.pipe(
+          Effect.flatMap(rows => Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ device: Schema.String })))(rows)),
+          Effect.map(rows => new Set(rows.map(row => row.device))),
+          Effect.mapError(storageFailure('quiet hours could not be read')),
+          Effect.withSpan('notification routing read advice permission'),
+        )
+
       /** Everything the calling person's settings read back, and nothing of anybody else's. */
       const viewFor = (principal: Principal): Effect.Effect<PreferencesView, RoutingStorageFailure> =>
         Effect.gen(function* () {
           const rules = yield* store.rules(principal)
           const windows = yield* store.quietWindows(principal)
+          const allowed = yield* adviceDevices(principal)
           return {
             rules: rules.map(rule => ({ ...rule })),
-            quietWindows: windows.map(window => ({ quiet: window.quiet, device: window.device, updatedAt: window.updatedAt })),
+            quietWindows: windows.map(window => ({
+              // The flag lives beside the window, so the settings read as the person saved them.
+              quiet: allowed.has(window.device ?? '') ? { ...window.quiet, breakthroughByAdvice: true } : window.quiet,
+              device: window.device,
+              updatedAt: window.updatedAt,
+            })),
           }
         })
 
@@ -154,6 +217,47 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
           }),
         )
 
+      /**
+       * What the judge says about one notification, asked at most once per kind and subject inside a window. A missing
+       * implementation, an abstain, a refusal (timeout, budget, an unreadable answer) answers `undefined`, and the
+       * quiet-hours rule stands exactly as it would without any advice.
+       */
+      const adviceFor = (input: RouteRequest, window: QuietHours, now: number) =>
+        Effect.gen(function* () {
+          const key = `${input.kind}\u0000${input.subject.kind}\u0000${input.subject.id}`
+          const cached = (yield* Ref.get(adviceCache)).get(key)
+          if (cached !== undefined && now - cached.at < adviceCacheMillis) return cached.advice
+          const kernel = yield* Kernel
+          if (Option.isNone(yield* Effect.option(kernel.operation(decideAsk)))) return undefined
+          const answer = yield* kernel
+            .invokeEncoded(decideAsk, {
+              question: urgencyQuestion,
+              criteria: urgencyCriteria,
+              evidence: [
+                `kind: ${input.kind}`,
+                `severity: ${input.severity}`,
+                `subject: ${input.subject.kind} ${input.subject.id}`,
+                `quiet window: ${window.zone} ${window.start}-${window.end} (${window.days.join(', ')})`,
+              ]
+                .join('; ')
+                .slice(0, 1_000),
+            })
+            .pipe(
+              Effect.timeoutOption('10 seconds'),
+              Effect.catchCause(cause => Effect.logDebug('notification routing: the urgency advice abstained', cause).pipe(Effect.as(Option.none<unknown>()))),
+            )
+          if (Option.isNone(answer)) return undefined
+          const decoded = decodeJudgeAnswer(answer.value)
+          if (Option.isNone(decoded)) return undefined
+          const advice: UrgencyAdvice = {
+            urgency: decoded.value.verdict === 'pass' ? 'urgent' : 'routine',
+            reason: decoded.value.reason.slice(0, 4_000),
+            decidedBy: decoded.value.decidedBy,
+          }
+          yield* Ref.update(adviceCache, entries => new Map(entries).set(key, { advice, at: now }))
+          return advice
+        }).pipe(Effect.withSpan('notification routing urgency advice', { attributes: { kind: input.kind } }))
+
       const route = (input: RouteRequest): Effect.Effect<RouteOutcome, RoutingStorageFailure, Kernel> =>
         Effect.gen(function* () {
           const invocation = yield* CurrentInvocation
@@ -167,7 +271,8 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
           if (Result.isFailure(resolved)) return resolved.failure
           const now = yield* Clock.currentTimeMillis
           const requested = input.channels ?? channels
-          const recipients = yield* Effect.forEach(
+          /** Everything that decides one recipient's channels, read once so the judge can be asked once for the whole event. */
+          const settings = yield* Effect.forEach(
             resolved.success,
             recipient =>
               Effect.gen(function* () {
@@ -177,19 +282,38 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
                 const quiet = window !== undefined && QuietHoursWindow.active({ quiet: window.quiet, at: now })
                 const breaks =
                   window === undefined ? breakthrough.includes(input.severity) : (window.quiet.breakthrough ?? breakthrough.includes(input.severity))
-                const decided = requested.map((channel): RouteChannelDecision => {
-                  // A channel this installation has no adapter for cannot deliver, whatever the rules say.
-                  if (!knownChannels.has(channel)) return { channel, decision: 'suppress', reason: 'permission' }
-                  const preference = PreferenceRules.decide({ rules, kind: input.kind, subject: input.subject, channel, device: input.device })
-                  if (preference.decision !== 'enabled') return { channel, decision: 'suppress', reason: preference.reason }
-                  // The in-app row is the record a person reads later, so quiet hours silence interruptions only.
-                  if (!quiet || channel === inAppChannel) return { channel, decision: 'deliver', reason: preference.reason }
-                  return breaks ? { channel, decision: 'deliver', reason: 'breakthrough' } : { channel, decision: 'suppress', reason: 'quiet-hours' }
-                })
-                return { participant: recipient, channels: decided }
+                // Only a window the person opened to advice may be broken by one; read only when it could matter.
+                const adviceBreaks = quiet && window !== undefined ? (yield* adviceDevices(principal)).has(window.device ?? '') : false
+                return { recipient, rules, window: window?.quiet, quiet, breaks, adviceBreaks }
               }),
             { concurrency: 'unbounded' },
           )
+          const quietSettings = settings.find(entry => entry.quiet && entry.window !== undefined)
+          // One question per notification, asked only when quiet hours actually hold something back.
+          const advice =
+            urgencyAdvice === 'decide' && quietSettings !== undefined && quietSettings.window !== undefined
+              ? yield* adviceFor(input, quietSettings.window, now)
+              : undefined
+          const recipients = settings.map(entry => {
+            const decided = requested.map((channel): RouteChannelDecision => {
+              // A channel this installation has no adapter for cannot deliver, whatever the rules say.
+              if (!knownChannels.has(channel)) return { channel, decision: 'suppress', reason: 'permission' }
+              const preference = PreferenceRules.decide({ rules: entry.rules, kind: input.kind, subject: input.subject, channel, device: input.device })
+              if (preference.decision !== 'enabled') return { channel, decision: 'suppress', reason: preference.reason }
+              // The in-app row is the record a person reads later, so quiet hours silence interruptions only.
+              if (!entry.quiet || channel === inAppChannel) return { channel, decision: 'deliver', reason: preference.reason }
+              if (entry.breaks) return { channel, decision: 'deliver', reason: 'breakthrough' }
+              // The advice is an opinion, so it breaks only a window the person opened to it; a mute returned above and stands.
+              if (entry.adviceBreaks && advice?.urgency === 'urgent') return { channel, decision: 'deliver', reason: 'advice' }
+              return { channel, decision: 'suppress', reason: 'quiet-hours' }
+            })
+            // For an urgent notification the row the person reads comes first, ahead of the interruption that woke them.
+            const ordered =
+              entry.quiet && advice?.urgency === 'urgent'
+                ? [...decided].sort((left, right) => Number(right.channel === inAppChannel) - Number(left.channel === inAppChannel))
+                : decided
+            return advice === undefined ? { participant: entry.recipient, channels: ordered } : { participant: entry.recipient, channels: ordered, advice }
+          })
           return { _tag: 'Routed', recipients } satisfies RouteOutcome
         }).pipe(Effect.withSpan('notification routing route', { attributes: { kind: input.kind, audience: input.audience._tag } }))
 
@@ -253,6 +377,13 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
           }
           const device = yield* writableDevice(invocation, input.device)
           yield* store.saveQuiet({ principal, quiet: input.quiet, device, at: yield* Clock.currentTimeMillis })
+          // The advice permission rides on the same row, so saving the window's times keeps the person's answer about it.
+          if (input.quiet !== null)
+            yield* sql`UPDATE notification_routing_quiet_hours SET breakthrough_by_advice = ${input.quiet.breakthroughByAdvice === true ? 1 : 0}
+              WHERE participant = ${principal.participant} AND installation = ${principal.installation ?? ''} AND device = ${device ?? ''}`.pipe(
+              Effect.asVoid,
+              Effect.mapError(storageFailure('quiet hours could not store the advice permission')),
+            )
           return yield* viewFor(principal)
         }).pipe(Effect.withSpan('notification routing set quiet hours'))
 

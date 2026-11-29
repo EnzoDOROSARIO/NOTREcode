@@ -37,6 +37,12 @@ export const QuietHours = Schema.Struct({
    * by default). This can only narrow a quiet window; it never overrides OS Focus or a refused permission.
    */
   breakthrough: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Whether a judge's urgency advice may interrupt this window when the installation asks for one. Absent or `false`
+   * keeps every non-breaking event held back; it can only widen this window, never a mute, a channel preference or the
+   * OS's own Focus mode.
+   */
+  breakthroughByAdvice: Schema.optionalKey(Schema.Boolean),
 })
 export type QuietHours = typeof QuietHours.Type
 
@@ -85,7 +91,7 @@ export class NotificationSelectors {
 }
 
 /** Why one channel got its decision, so a surface can explain a silent notification instead of guessing. */
-const routeReasons = ['default', 'preference', 'mute', 'quiet-hours', 'breakthrough', 'permission'] as const
+const routeReasons = ['default', 'preference', 'mute', 'quiet-hours', 'breakthrough', 'advice', 'permission'] as const
 export const RouteReason = Schema.Literals(routeReasons)
 export type RouteReason = typeof RouteReason.Type
 
@@ -97,8 +103,29 @@ export const RouteChannelDecision = Schema.Struct({
 })
 export type RouteChannelDecision = typeof RouteChannelDecision.Type
 
+/**
+ * What a judge answered about one notification's urgency, recorded on the route decision when the installation opted
+ * into asking (`notificationRouting.urgencyAdvice: 'decide'`). It is an opinion, never an authorization: it orders the
+ * in-app row first and may break a quiet window only where the person allowed it, and it changes nothing a mute or a
+ * channel preference already decided.
+ */
+export const UrgencyAdvice = Schema.Struct({
+  /** `urgent` means the person should hear it before the window closes; `routine` means it can wait. */
+  urgency: Schema.Literals(['urgent', 'routine']),
+  /** Why, in the judge's own words, so a surface can show the reason beside the row it ordered. */
+  reason: Schema.String,
+  /** The implementation that answered (`decide/judge-turn`, or the adapter a plugin contributed), so an advice is traceable. */
+  decidedBy: Schema.String,
+})
+export type UrgencyAdvice = typeof UrgencyAdvice.Type
+
 /** One authorized recipient and the effective decision per channel. */
-const RouteRecipient = Schema.Struct({ participant: NotificationRecipient, channels: Schema.Array(RouteChannelDecision) })
+const RouteRecipient = Schema.Struct({
+  participant: NotificationRecipient,
+  channels: Schema.Array(RouteChannelDecision),
+  /** The judge's urgency advice for this notification, present only when the installation asked for one. */
+  advice: Schema.optionalKey(UrgencyAdvice),
+})
 
 /**
  * What routing answered. `Routed` is the only form a dispatcher delivers from; `Unsupported` is a typed refusal to guess
