@@ -10,6 +10,7 @@ const stateOf = (overrides: Partial<typeof PageUrl.initial>) => ({ ...PageUrl.in
 const patchOf = (state: typeof PageUrl.initial) => ({
   thread: state.thread === '' ? null : state.thread,
   panel: state.panel === '' ? null : state.panel,
+  view: state.view === '' ? null : state.view,
   settings: state.settings === '' ? null : state.settings,
   q: state.q === '' ? null : state.q,
   sort: state.sort === PageUrl.initial.sort ? null : state.sort,
@@ -52,12 +53,13 @@ describe('the typed URL state', () => {
   it('decodes every parameter it owns, and the new-thread page from an empty search', () => {
     assert.deepStrictEqual(PageUrl.decode(''), PageUrl.initial)
     assert.deepStrictEqual(
-      PageUrl.decode('?thread=t1&panel=p2&settings=island:health&discover=goals&pluginsQ=git&plugin=goals&q=release+notes'),
+      PageUrl.decode('?thread=t1&panel=p2&view=usage&settings=island:health&discover=goals&pluginsQ=git&plugin=goals&q=release+notes'),
       // Spelled from the defaults, so a new parameter states its own case here instead of failing this one.
       {
         ...PageUrl.initial,
         thread: 't1',
         panel: 'p2',
+        view: 'usage',
         settings: 'island:health',
         discover: 'goals',
         pluginsQ: 'git',
@@ -95,6 +97,7 @@ describe('the typed URL state', () => {
     const state = stateOf({
       thread: 't7',
       panel: 'p4',
+      view: 'settings',
       settings: 'usage',
       q: 'x',
       sort: 'title',

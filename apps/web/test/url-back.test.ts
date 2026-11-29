@@ -141,7 +141,11 @@ describe('the phone writes one entry per place, and Back returns to it', () => {
     Effect.gen(function* () {
       fresh()
       const first = yield* withThreadA()
-      assert.strictEqual(search(), '?panel=p1&thread=tA', 'opening a thread names it in the address bar')
+      assert.strictEqual(
+        search(),
+        '?panel=p1&view=thread&thread=tA',
+        'opening a thread names it in the address bar, with the kind a link from another device lands on',
+      )
       const mark = entries()
 
       const second = yield* openSecondThread(first)
@@ -171,7 +175,7 @@ describe('the phone writes one entry per place, and Back returns to it', () => {
       const closed = yield* step(opened, App.Message.GotPanelsMessage({ message: { _tag: 'ClosedTab', panel: panelB } }))
       assert.isUndefined(closed.panels.layout.panels[panelB], 'the tab is gone')
       assert.strictEqual(entries(), mark + 1, 'closing the shown tab is exactly one more entry')
-      assert.strictEqual(search(), '?panel=p1&thread=tA', 'naming the tab now shown')
+      assert.strictEqual(search(), '?panel=p1&view=thread&thread=tA', 'naming the tab now shown')
 
       const back = yield* pressBack(closed)
       assert.strictEqual(shownThread(back), 'tB', 'Back shows the closed tab again')
@@ -186,7 +190,7 @@ describe('the phone writes one entry per place, and Back returns to it', () => {
 
       // The person clicks the Usage tab: a place, though it shows no thread.
       const usage = yield* step(thread, App.Message.GotPanelsMessage({ message: { _tag: 'ActivatedTab', panel: 'p3' } }))
-      assert.strictEqual(search(), '?panel=p3', 'the Usage tab is in the address bar')
+      assert.strictEqual(search(), '?panel=p3&view=usage', 'the Usage tab is in the address bar, with its kind')
       assert.strictEqual(entries(), mark + 1, 'and is exactly one entry')
 
       // Then the Traces tab: another place, even though neither shows a thread.
@@ -229,6 +233,28 @@ describe('the phone writes one entry per place, and Back returns to it', () => {
       assert.strictEqual(shownThread(back), 'tB', 'the closed tab view is back')
       assert.include(search(), 'thread=tB', 'the address bar names the thread it shows')
       assert.notInclude(search(), `panel=${panelB}`, 'in the tab the page minted for it, not the one that is gone')
+    }),
+  )
+
+  it.effect('a link from another device lands on the kind of panel it names, since that device minted the id', () =>
+    Effect.gen(function* () {
+      fresh()
+      const page = yield* booted()
+      const mark = entries()
+      // A link a desktop wrote, opened here: `p9` is a panel id this device never minted, and `view` is the tab to land
+      // on instead. The browser landed on that URL, so the page catches up with it rather than making a place.
+      globalThis.history.replaceState(null, '', '/?panel=p9&view=usage')
+      const landed = yield* step(page, App.Message.ChangedUrl({ search: 'panel=p9&view=usage' }))
+      assert.strictEqual(shownPanel(landed)?.kind, 'usage', 'the tab of the kind the link names is shown')
+      assert.strictEqual(shownPanel(landed)?.id, 'p3', 'the layout’s own tab of that kind')
+      assert.include(search(), 'panel=p3', 'the address bar names the tab this device shows')
+      assert.strictEqual(entries(), mark, 'a link is not a step of its own: the entry it landed on is refined')
+
+      // A kind no panel of this layout has: the view stays where it is instead of half-applying the link.
+      const elsewhere = yield* booted()
+      globalThis.history.replaceState(null, '', '/?panel=p9&view=nope')
+      const unchanged = yield* step(elsewhere, App.Message.ChangedUrl({ search: 'panel=p9&view=nope' }))
+      assert.strictEqual(shownPanel(unchanged)?.id, shownPanel(elsewhere)?.id, 'no panel of that kind, so no move')
     }),
   )
 })

@@ -59,6 +59,20 @@ Two shapes are deliberately **not** in the table: a choice a second panel of the
 | 10  | Activity: `activitySince`, `activityLevel`, `activityKinds`, `activityEntry` | ✅ | `url-state-views.test.ts`                       |
 | 11  | Entry budget: measured and raised to 66 000 B gz (65 952)  | ✅    | `apps/web/src/bundle-size.ts` note, `bundle-budget.test.ts`   |
 | 12  | Triggers: `trigger` (the open trigger's history)            | ✅    | `url-state-views.test.ts`, `triggers.effect.test.ts`          |
+| 13  | The panel's kind: `view`, so a link from another device lands on that kind of tab | ✅ | `url-state.test.ts`, `layout-url.test.ts`, `url-back.test.ts` |
+
+Chunk 13 landed 2026-11-29 (`fg-url-state-proof`, recovered from the `r-url-state` patch series): a panel id is minted
+per device, so `?panel=` alone left a shared link with nothing to focus on another device. The page writes the focused
+panel's kind beside its id, `layout-url.ts` applies `thread` → `panel` → `view` at boot, and `appliedUrl` follows a kind
+when the link's id is not this device's. Measured: entry 64 385 → 64 481 B gz (`node apps/web/src/bundle-size.ts`),
+budget 66 000 B gz.
+
+The same change fixed the proof this plan relies on: `url-restore.system.test.ts` waited for `#thread-title` to be
+*visible* with no timeout, and after a reload that element is empty and a phone's Settings covers the panel, so the
+phone half never ran and the file spent the whole 240 s budget (measured on clean `origin/main`, twice). It now waits on
+the page's text, bounded, and the file passes in 8.2 s at both viewports, writing
+`apps/web/artifacts/url-state-{desktop,phone}-0{1-settings,2-reloaded,3-back,4-forward}.png` with
+`MAOCODE_SCREENSHOTS=1`.
 
 **Resume here:** nothing in this plan is open. What is left for someone else's chunk, in order:
 

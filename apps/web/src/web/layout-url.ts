@@ -53,18 +53,22 @@ const openThreadTab = (
 
 /**
  * A link's state applied to a restored layout: `thread` focuses a tab already showing that thread or opens one for
- * it, `panel` focuses a named tab (a shared link's hint, since panel ids are per device). A returned document is a
- * copy; the same document comes back untouched when the URL names neither.
+ * it, `panel` focuses a named tab (a shared link's hint, since panel ids are per device), and `view` is the kind it
+ * falls back to when this device never minted that panel id. A returned document is a copy; the same document comes
+ * back untouched when the URL names none of them.
  */
-export const applyThreadUrl = (document: LayoutDocument, url: Pick<PageUrlState, 'thread' | 'panel'>): LayoutDocument => {
+export const applyThreadUrl = (document: LayoutDocument, url: Pick<PageUrlState, 'thread' | 'panel' | 'view'>): LayoutDocument => {
   const threadId = url.thread
   const panelId = url.panel
-  if (threadId === '' && panelId === '') return document
+  if (threadId === '' && panelId === '' && url.view === '') return document
   if (threadId !== '') {
     const open = Object.values(document.layout.panels).find(panel => panel.kind === 'thread' && threadOf(panel) === threadId)
     if (open !== undefined) return focusPanel(document, open.id)
     const opened = openThreadTab(document, threadId, panelId)
     return opened === undefined ? document : focusPanel(opened.document, opened.panel)
   }
-  return document.layout.panels[panelId] === undefined ? document : focusPanel(document, panelId)
+  const named = document.layout.panels[panelId]
+  if (named !== undefined) return focusPanel(document, named.id)
+  const kindred = url.view === '' ? undefined : Object.values(document.layout.panels).find(panel => panel.kind === url.view)
+  return kindred === undefined ? document : focusPanel(document, kindred.id)
 }

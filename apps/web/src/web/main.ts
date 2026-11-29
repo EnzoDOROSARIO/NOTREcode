@@ -551,22 +551,23 @@ const settingsShowing = (model: Model): boolean =>
 
 /**
  * The focused thread and panel as the model holds them: a thread a panel just created lives in its view before the
- * layout's params catch up, so the view is the truth here and the params are the fallback.
+ * layout's params catch up, so the view is the truth here and the params are the fallback. The panel's kind rides
+ * along, because a panel id is minted per device and a link's kind is what another device can land on.
  */
-const focusedUrlState = (model: Model): Pick<PageUrlState, 'thread' | 'panel'> => {
+const focusedUrlState = (model: Model): Pick<PageUrlState, 'thread' | 'panel' | 'view'> => {
   const focused = focusedPanel(model.panels.layout)
-  if (focused === undefined) return { thread: '', panel: '' }
-  return { thread: model.threads[focused.id]?.threadView.threadId || threadOf(focused), panel: focused.id }
+  if (focused === undefined) return { thread: '', panel: '', view: '' }
+  return { thread: model.threads[focused.id]?.threadView.threadId || threadOf(focused), panel: focused.id, view: focused.kind }
 }
 
 /** What the URL named when the page booted: that state is not a navigation step of its own, so it is written with `replace`. */
 const bootUrl = PageUrl.read()
 
-/** The place the page shows: the focused thread and tab, and the Settings section it holds (`''` when Settings is shut). */
-type Place = Pick<PageUrlState, 'thread' | 'panel' | 'settings'>
+/** The place the page shows: the focused thread and tab (with its kind), and the Settings section it holds (`''` when Settings is shut). */
+type Place = Pick<PageUrlState, 'thread' | 'panel' | 'view' | 'settings'>
 
 /** The place the URL last named, as the page wrote it: where a step the person takes starts from. */
-let writtenPlace: Place = { thread: bootUrl.thread, panel: bootUrl.panel, settings: bootUrl.settings }
+let writtenPlace: Place = { thread: bootUrl.thread, panel: bootUrl.panel, view: bootUrl.view, settings: bootUrl.settings }
 
 /** Whether this page has written the place yet: the first write lands where the page booted, never as a new step. */
 let wrotePlace = false
@@ -583,16 +584,18 @@ let wrotePlace = false
  */
 const writePlace = (state: Place): void => {
   const named = PageUrl.read()
-  const browserMoved = named.thread !== writtenPlace.thread || named.panel !== writtenPlace.panel || named.settings !== writtenPlace.settings
+  const browserMoved =
+    named.thread !== writtenPlace.thread || named.panel !== writtenPlace.panel || named.view !== writtenPlace.view || named.settings !== writtenPlace.settings
   const placeMoved = state.thread !== writtenPlace.thread || state.panel !== writtenPlace.panel
   const settingsDropped = state.settings === '' && writtenPlace.settings !== ''
   const mode = !wrotePlace || browserMoved || (settingsDropped && !placeMoved) ? 'replace' : 'push'
   wrotePlace = true
-  writtenPlace = { thread: state.thread, panel: state.panel, settings: state.settings }
+  writtenPlace = { thread: state.thread, panel: state.panel, view: state.view, settings: state.settings }
   PageUrl.write(
     {
       thread: state.thread === '' ? null : state.thread,
       panel: state.panel === '' ? null : state.panel,
+      view: state.view === '' ? null : state.view,
       settings: state.settings === '' ? null : state.settings,
     },
     mode,
@@ -612,11 +615,14 @@ const appliedUrl = (previous: Model, state: PageUrlState) => {
   // The layout follows the URL: the thread it names (opened, focused, or the focused tab retargeted to the new-thread
   // page when it names none), or the tab it names. A tab of another kind is shown where it is — a Forward onto the
   // Usage or Traces tab is that tab, not a thread — and a panel id this device has no tab for (a link from another
-  // device, a tab closed since) leaves the view alone instead of opening a blank thread tab for it.
+  // device, a tab closed since) falls back to the kind the link carries, or leaves the view alone when this layout has
+  // no panel of that kind either.
+  const kindred =
+    named ?? (state.thread === '' && state.view !== '' ? Object.values(model.panels.layout.panels).find(panel => panel.kind === state.view) : undefined)
   const differs = shown.thread !== state.thread || shown.panel !== state.panel
   const namesThread = state.thread !== '' || shown.thread !== '' || named !== undefined
-  if (named !== undefined && named.kind !== shellKinds.thread) {
-    if (shown.panel !== named.id) commands.push(FollowUrlPanel({ panel: named.id }))
+  if (kindred !== undefined && kindred.kind !== shellKinds.thread) {
+    if (shown.panel !== kindred.id) commands.push(FollowUrlPanel({ panel: kindred.id }))
   } else if (differs && namesThread) commands.push(OpenThreadPanel({ threadId: state.thread, title: '', replace: true, panel: state.panel }))
   if (state.settings === '') {
     if (!settingsShowing(model)) return { model: { ...model, settingsTab: 'general' }, commands }
@@ -767,11 +773,11 @@ const ownSubscriptions = Subscription.make<Model, Message, KernelClient>()(entry
   // never two; closing Settings drops its parameter where it stands. The layout has to have restored first: until then
   // the Model holds no panel and its empty state is not a navigation.
   placeUrl: entry(
-    { restored: Schema.Boolean, thread: Schema.String, panel: Schema.String, settings: Schema.String },
+    { restored: Schema.Boolean, thread: Schema.String, panel: Schema.String, view: Schema.String, settings: Schema.String },
     {
       modelToDependencies: model => ({ restored: model.panels.restored, ...focusedUrlState(model), settings: settingsShowing(model) ? model.settingsTab : '' }),
-      dependenciesToStream: ({ restored, thread, panel, settings }) =>
-        restored ? Stream.fromEffect(Effect.sync(() => writePlace({ thread, panel, settings }))).pipe(Stream.drain) : Stream.empty,
+      dependenciesToStream: ({ restored, thread, panel, view, settings }) =>
+        restored ? Stream.fromEffect(Effect.sync(() => writePlace({ thread, panel, view, settings }))).pipe(Stream.drain) : Stream.empty,
     },
   ),
   // A palette approval, rejection or interrupt runs once, from the Model: the update never runs Effects itself.

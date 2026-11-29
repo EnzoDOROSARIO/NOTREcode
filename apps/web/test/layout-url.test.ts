@@ -41,7 +41,20 @@ describe('the thread in the URL', () => {
     const focused = applyThreadUrl(documentOf(base), { ...PageUrl.initial, panel: 'p2' })
     assert.strictEqual(focused.layout.groups['g1']?.active, 'p2')
     const untouched = documentOf(base)
-    assert.strictEqual(applyThreadUrl(untouched, { thread: '', panel: '' }), untouched, 'a URL that names no thread or panel changes nothing')
+    assert.strictEqual(applyThreadUrl(untouched, { thread: '', panel: '', view: '' }), untouched, 'a URL that names no thread or panel changes nothing')
     assert.strictEqual(applyThreadUrl(untouched, PageUrl.initial).layout.panels['p1']?.params['threadId'], '')
+  })
+
+  it('lands a link from another device on the kind of panel it names, since that device minted the panel id', () => {
+    const foreign = applyThreadUrl(documentOf(base), { ...PageUrl.initial, panel: 'p9-elsewhere', view: 'usage' })
+    assert.strictEqual(foreign.layout.groups['g1']?.active, 'p2', 'the panel of the kind the link names is focused')
+    const noSuchKind = documentOf(base)
+    assert.strictEqual(
+      applyThreadUrl(noSuchKind, { ...PageUrl.initial, panel: 'p9-elsewhere', view: 'traces' }),
+      noSuchKind,
+      'a kind this layout has no panel of leaves the layout alone',
+    )
+    const namedHere = applyThreadUrl(documentOf(base), { ...PageUrl.initial, panel: 'p1', view: 'usage' })
+    assert.strictEqual(namedHere.layout.groups['g1']?.active, 'p1', 'the panel id wins over the kind when this device has it')
   })
 })

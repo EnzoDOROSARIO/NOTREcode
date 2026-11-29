@@ -45,6 +45,8 @@ const SettingsSection = Schema.String.check(
 export interface PageUrlState {
   readonly thread: string
   readonly panel: string
+  /** The panel's kind: a panel id is minted per device, so a link from another device carries the kind it lands on. */
+  readonly view: string
   readonly settings: string
   /** The Settings list's own filter: the sections it draws, not which one is open (`settings`). */
   readonly settingsQ: string
@@ -79,6 +81,7 @@ export interface PageUrlState {
 const initial: PageUrlState = {
   thread: '',
   panel: '',
+  view: '',
   settings: '',
   settingsQ: '',
   discover: '',
@@ -128,6 +131,7 @@ export class PageUrl {
     return {
       thread: raw(params, 'thread'),
       panel: raw(params, 'panel'),
+      view: raw(params, 'view'),
       settings: decoded(SettingsSection, raw(params, 'settings'), ''),
       settingsQ: raw(params, 'settingsQ'),
       discover: raw(params, 'discover'),
