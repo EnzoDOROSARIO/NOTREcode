@@ -1,6 +1,11 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Option, Schema } from 'effect'
-import { claudeCodeProtocol, codexProtocol } from '../src/index.ts'
+import { harnessVersionTargets } from '@maocode/agent-runtime-contracts'
+import { fakeProtocol } from '@maocode/agent-runtime-contracts/testing'
+import { contribute, definePlugin, Kernel, type Plugin } from '@maocode/kernel'
+import { Effect, Layer, Option, Schema } from 'effect'
+import { claudeCodeProtocol, codexProtocol, externalAgentPlugin, withProtocols } from '../src/index.ts'
+import { scratch, session } from './harness.ts'
 
 const eventsOf = (protocol: typeof claudeCodeProtocol, line: typeof Schema.Json.Type) => {
   const parsed = protocol.parseLine(JSON.stringify(line))
@@ -185,4 +190,66 @@ describe('claude code arguments', () => {
     assert.include(claudeCodeProtocol.stdin('hi') ?? '', '"type":"user"')
     assert.include(claudeCodeProtocol.stdin('hi') ?? '', '"text":"hi"')
   })
+})
+
+/** Provides a plugin's services from the test entry point, as an entry point does at boot. */
+const withServices = <R>(plugin: Plugin<R>, services: Layer.Layer<R>): Plugin<never> =>
+  definePlugin({
+    id: plugin.id,
+    version: plugin.version,
+    operations: plugin.operations ?? [],
+    setup: Effect.flatMap(Layer.build(services), context => Effect.provide(plugin.setup, context)),
+  })
+
+/** Registers the operation the runtimes append to; `@maocode/ai-accounts` does this in a real installation. */
+const versionTargetsPlugin = definePlugin({
+  id: 'test-version-targets',
+  version: '1',
+  operations: [harnessVersionTargets],
+  setup: Effect.succeed([contribute(harnessVersionTargets).impl({ name: 'targets', run: () => Effect.succeed([]) })]),
+})
+
+const isUnknownProtocol = (
+  value: unknown,
+): value is { readonly _tag: 'UnknownProtocol'; readonly protocol: string; readonly known: ReadonlyArray<string>; readonly hint: string } =>
+  typeof value === 'object' && value !== null && '_tag' in value && value._tag === 'UnknownProtocol'
+
+describe('the protocols a boot resolves', () => {
+  it.effect('a provider adds a protocol through the layer, and an unknown id still fails by name', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const runtime = externalAgentPlugin({ id: 'fake-cli', description: 'A CLI this repository does not ship.', protocol: 'fake-cli' })
+      const targets = yield* session(
+        {
+          ...dirs,
+          mode: 'claude',
+          plugins: [withServices(runtime, Layer.merge(NodeServices.layer, withProtocols([fakeProtocol]))), versionTargetsPlugin],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          return yield* kernel.invoke(harnessVersionTargets, {})
+        }),
+      )
+      assert.deepStrictEqual(
+        targets.find(target => target.agent === 'fake-cli'),
+        {
+          agent: 'fake-cli',
+          protocol: 'fake-cli',
+          binary: 'fake-cli',
+          args: [],
+        },
+      )
+      // Only the one protocol came through the layer: the five the provider never mentioned still resolve.
+      assert.isTrue(targets.some(target => target.agent === 'claude-code'))
+
+      const unknown = externalAgentPlugin({ id: 'nope-cli', description: 'Names a protocol no boot resolves.', protocol: 'nope' })
+      const failure = yield* Effect.flip(Effect.scoped(unknown.setup))
+      assert.isTrue(isUnknownProtocol(failure), `expected an UnknownProtocol, got ${String(failure)}`)
+      if (!isUnknownProtocol(failure)) return
+      assert.strictEqual(failure.protocol, 'nope')
+      // The alternatives it names are the five, so a provider that adds none keeps today's ids and its hint.
+      assert.deepStrictEqual(failure.known, ['claude-code', 'codex', 'opencode', 'copilot', 'vibe'])
+      assert.include(failure.hint, 'claude-code')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
 })

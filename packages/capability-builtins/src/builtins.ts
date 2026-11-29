@@ -461,13 +461,16 @@ const agentRuntimesEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =
     config: AgentRuntimesConfig,
     manifest: { name: 'Agent runtimes', requires: { plugins: ['agent-loop', 'runs'] }, capabilities: { permissions: ['process'] } },
     load: async config => {
-      const { claudeCodeRuntime, codexRuntime, copilotRuntime, opencodeRuntime, vibeRuntime } = await import('@maocode/agent-runtimes')
+      const { claudeCodeRuntime, codexRuntime, copilotRuntime, opencodeRuntime, protocolsLayer, vibeRuntime } = await import('@maocode/agent-runtimes')
+      // The protocols these five runtimes resolve, declared once here: a distribution that ships another CLI swaps this
+      // layer for `withProtocols([itsProtocol])`, which keeps the five and adds its own.
+      const platform = Layer.merge(options.platform, protocolsLayer)
       return [
-        withSetupServices<never, PlatformServices>(claudeCodeRuntime(), options.platform),
-        withSetupServices<never, PlatformServices>(codexRuntime(), options.platform),
-        withSetupServices<never, PlatformServices>(copilotRuntime(), options.platform),
-        withSetupServices<never, PlatformServices>(opencodeRuntime(), options.platform),
-        withSetupServices<never, PlatformServices>(vibeRuntime({ auth: config.auth ?? 'cli' }), options.platform),
+        withSetupServices<never, PlatformServices>(claudeCodeRuntime(), platform),
+        withSetupServices<never, PlatformServices>(codexRuntime(), platform),
+        withSetupServices<never, PlatformServices>(copilotRuntime(), platform),
+        withSetupServices<never, PlatformServices>(opencodeRuntime(), platform),
+        withSetupServices<never, PlatformServices>(vibeRuntime({ auth: config.auth ?? 'cli' }), platform),
       ]
     },
   })

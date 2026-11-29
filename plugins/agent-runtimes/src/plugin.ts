@@ -30,7 +30,7 @@ import {
   UnknownProtocol,
 } from '@maocode/agent-runtime-contracts'
 import { ExternalThreadHistory } from './history.ts'
-import { builtinProtocols } from './protocols.ts'
+import { Protocols } from './protocols.ts'
 import { externalTurnBody } from './turn.ts'
 
 const activeStates = ['queued', 'running', 'waitingApproval', 'paused'] as const
@@ -87,7 +87,8 @@ const selectedDefaultAgent = Effect.gen(function* () {
 /**
  * The generic external-agent runtime: one `agent.run` impl for `definition.id`, its own `agent.external.<id>` run kind, an
  * `agents.list`/`agents.get` entry, and an `agent.interrupt` that kills the CLI's process group. The two built-ins
- * (`claudeCodeRuntime`, `codexRuntime`) only choose the protocol, id and defaults.
+ * (`claudeCodeRuntime`, `codexRuntime`) only choose the protocol, id and defaults. The protocols it may name come from
+ * the `Protocols` layer; `extra.protocols` adds to them for this one runtime, for a test or a one-off adapter.
  */
 export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { readonly protocols?: ReadonlyArray<ExternalProtocol> }) =>
   definePlugin({
@@ -102,8 +103,9 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
       const fileSystem = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const forkScope = yield* Effect.scope
-      // The protocols this runtime may name: the five adapters, or a provider's own list instead of them.
-      const registry = protocolRegistry(extra?.protocols ?? builtinProtocols)
+      // The protocols this boot resolves, from the layer (`Protocols` defaults to the five adapters), plus any a caller
+      // hands this one runtime: a provider adds itself instead of editing the built-ins.
+      const registry = protocolRegistry([...(yield* Protocols), ...(extra?.protocols ?? [])])
       const resolved = registry.of(definition.protocol)
       if (Option.isNone(resolved))
         return yield* new UnknownProtocol({

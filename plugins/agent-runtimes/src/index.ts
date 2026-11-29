@@ -16,7 +16,16 @@ import { externalAgentPlugin } from './plugin.ts'
 // The contract this adapter implements, re-exported so a consumer or a test reads a runtime's types beside its
 // constructors; @maocode/agent-runtime-contracts stays the source and is what a provider imports alone.
 export * from '@maocode/agent-runtime-contracts'
-export { builtinProtocols, claudeCodeProtocol, codexProtocol, copilotProtocol, opencodeProtocol, vibeProtocol } from './protocols.ts'
+export {
+  builtinProtocols,
+  claudeCodeProtocol,
+  codexProtocol,
+  copilotProtocol,
+  opencodeProtocol,
+  protocolsLayer,
+  vibeProtocol,
+  withProtocols,
+} from './protocols.ts'
 export { externalAgentPlugin } from './plugin.ts'
 export { vibeDefaultModel } from './protocol-vibe.ts'
 
