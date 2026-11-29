@@ -2063,9 +2063,7 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
     // file read, not a boot.
     const bare = bareCommand(typed)
     const knownBare = bare?.length === 1 && visibleCommands.some(entry => entry.path === bare[0])
-    const cached = knownBare
-      ? { paths: [], aliases: [], current: false, fromSnapshot: true, manifest: undefined }
-      : yield* cachedGenerated
+    const cached = knownBare ? { paths: [], aliases: [], current: false, fromSnapshot: true, manifest: undefined } : yield* cachedGenerated
     const known = expandAliases(typed, commandAliases.build({ derived: cached.aliases ?? [], paths: cached.paths }))
     yield* refuseMistypedCommand({ args: known, generated: Effect.succeed(cached) })
     const generated = yield* generatedFor.args(known, cached.manifest)

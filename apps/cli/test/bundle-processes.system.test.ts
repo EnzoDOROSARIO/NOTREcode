@@ -133,7 +133,10 @@ describe('the Node bundle copied out of the checkout', () => {
                 Effect.flatMap(fs.readFileString(path.join(coverage, name)), Schema.decodeUnknownEffect(Coverage)),
               )
               const bundleUrl = yield* path.toFileUrl(yield* fs.realPath(bundle))
-              assert.include(scripts.flatMap(report => report.result.map(script => script.url)), bundleUrl.href)
+              assert.include(
+                scripts.flatMap(report => report.result.map(script => script.url)),
+                bundleUrl.href,
+              )
               assert.isFalse(yield* fs.exists(registrationFile))
               assert.isFalse(yield* fs.exists(path.join(home, 'processes', 'supervisor.lock')))
             }),
