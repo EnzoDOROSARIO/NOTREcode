@@ -79,7 +79,7 @@ describe('criterion 5: kill and restart the harness without losing committed pro
         const detail = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(RunDetail))((yield* maoOk(cli, where, ['runs', 'show', runId])).stdout.trim())
         assert.strictEqual(detail.state, 'completed')
         const names = detail.activities.map(activity => activity.name)
-        assert.strictEqual(names.filter(name => name === 'step:1:tool:0').length, 1, 'the committed step was journaled once')
+        assert.strictEqual(names.filter(name => name === 'step:1:tool:0:shell.run').length, 1, 'the committed step was journaled once')
         assert.include(names, 'step:3:model')
         assert.deepStrictEqual(
           (yield* fs.readFileString(sideLog)).trim().split('\n'),

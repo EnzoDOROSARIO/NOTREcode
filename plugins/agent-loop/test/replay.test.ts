@@ -106,7 +106,7 @@ describe('agent turn replay and run records', () => {
         )
         assert.strictEqual(replayed.report.outcome, 'identical', replayed.report.message)
         assert.isNull(replayed.report.planDrift)
-        assert.includeMembers([...replayed.report.replayed], ['step:1:model', 'step:1:tool:0', 'step:1:results', 'step:2:model'])
+        assert.includeMembers([...replayed.report.replayed], ['step:1:model', 'step:1:tool:0:fixture.echo', 'step:1:results', 'step:2:model'])
         assert.strictEqual(yield* Ref.get(modelCalls), 2, 'the replay called no model')
         assert.strictEqual(yield* Ref.get(toolCalls), 1, 'the replay called no tool')
         assert.deepStrictEqual(replayed.messages, first.messages, 'the thread holds the same messages: the replay posted nothing')

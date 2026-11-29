@@ -23,8 +23,13 @@ export interface FailureGroup extends ToolFailureGroup {
   readonly seqs: ReadonlyArray<number>
 }
 
-/** An agent turn journals each call as `step:<n>:tool:<i>` and an approved call as `<name>:approved`: the step is not the tool. */
+/**
+ * An agent turn journals each call as `step:<n>:tool:<i>:<activity>`, and an approved call as `<name>:approved`: neither
+ * the step nor the call's position in it is the activity that failed. A journal written before the activity's name was
+ * recorded stops at the index (`step:<n>:tool:<i>`), and then the index is all there is to name the group by.
+ */
 const stepPrefix = /^step:\d+:/
+const callPrefix = /^tool:\d+:/
 const approvalSuffix = /:approved$/
 
 /** `exited with code 2`, `exit code 2`, `exit status 2`, `exit 2`. */
@@ -36,7 +41,7 @@ const denialPattern = /\b(?:permission denied|operation not permitted|access den
 const cut = 200
 
 /** The activity a failure belongs to, with the step an agent turn wrapped it in and its approval marker stripped. */
-const toolOf = (name: string): string => name.replace(stepPrefix, '').replace(approvalSuffix, '')
+const toolOf = (name: string): string => name.replace(stepPrefix, '').replace(callPrefix, '').replace(approvalSuffix, '')
 
 const normalize = (error: string): string | null => {
   const line = (error.split('\n')[0] ?? '').replace(/\s+/g, ' ').trim()
@@ -58,8 +63,8 @@ const kindOf = (reason: string | null, exitCode: number | null): ToolFailureKind
 }
 
 /**
- * The failures of one run, oldest first, each run of consecutive ones of the same step for the same reason collapsed
- * into a group with a count. A different reason, a different kind or another step's failure in between starts a new
+ * The failures of one run, oldest first, each run of consecutive ones of the same activity for the same reason collapsed
+ * into a group with a count. A different reason, a different kind or another activity's failure in between starts a new
  * group, so a count always means "it failed exactly this way, again". A group also names the `started` row of each
  * attempt it counts, so the timeline can leave those attempts out of its one-line-per-step view.
  */

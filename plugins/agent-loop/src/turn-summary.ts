@@ -33,7 +33,8 @@ const decodePath = Schema.decodeUnknownOption(PathInput)
 const PatchInput = Schema.Struct({ patch: Schema.String })
 const decodePatch = Schema.decodeUnknownOption(PatchInput)
 const finished = new Set(['completed', 'failed', 'cancelled'])
-const toolActivity = /^step:(\d+):tool:(\d+)(:approved)?$/
+/** `step:<n>:tool:<i>:<activity>`: the step and the call's index address it, the activity (when recorded) is not compared. */
+const toolActivity = /^step:(\d+):tool:(\d+)(?::[^:]+)?(:approved)?$/
 
 interface Call {
   readonly callId: string

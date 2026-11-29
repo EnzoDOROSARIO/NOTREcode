@@ -42,8 +42,8 @@ describe('runs.timeline summarizes repeated tool failures', () => {
     Effect.sync(() => {
       const denied = 'shell.run exited with code 2: npm test failed'
       const events = [1, 2, 3, 4].flatMap(step => [
-        activity(step * 2 - 1, step * 10, `step:${step}:tool:0`, 'started'),
-        activity(step * 2, step * 10 + 1, `step:${step}:tool:0`, 'failed', denied),
+        activity(step * 2 - 1, step * 10, `step:${step}:tool:0:shell.run`, 'started'),
+        activity(step * 2, step * 10 + 1, `step:${step}:tool:0:shell.run`, 'failed', denied),
       ])
       const activities = activitiesOf(events)
       assert.lengthOf(activities, 1, 'four identical failures read back as one line')
@@ -52,7 +52,47 @@ describe('runs.timeline summarizes repeated tool failures', () => {
 
       const failures = timelineOf(events).failures
       assert.lengthOf(failures, 1)
-      assert.deepInclude(failures[0], { tool: 'tool:0', kind: 'exit-code', exitCode: 2, count: 4 })
+      assert.deepInclude(failures[0], { tool: 'shell.run', kind: 'exit-code', exitCode: 2, count: 4 })
+    }),
+  )
+
+  it.effect('two tools refused the same way at the same call index are two failures, each named by its tool', () =>
+    Effect.sync(() => {
+      // The journal names each call `step:<n>:tool:<i>:<activity>`: the index alone repeats across steps, so grouping on
+      // it merged a denied `shell` with a denied `fs.read` that only happened to be the first call of their steps.
+      const denied = 'permission denied'
+      const events = [
+        activity(1, 10, 'step:1:tool:0:shell.run', 'started'),
+        activity(2, 11, 'step:1:tool:0:shell.run', 'failed', denied),
+        activity(3, 20, 'step:2:tool:0:fs.read', 'started'),
+        activity(4, 21, 'step:2:tool:0:fs.read', 'failed', denied),
+      ]
+      assert.deepStrictEqual(
+        timelineOf(events).failures.map(group => [group.tool, group.kind, group.count]),
+        [
+          ['shell.run', 'permission-denied', 1],
+          ['fs.read', 'permission-denied', 1],
+        ],
+        'one count never spans two tools',
+      )
+      assert.lengthOf(activitiesOf(events), 2, 'each refused tool keeps its own line')
+    }),
+  )
+
+  it.effect('a journal written before the tool name was recorded still reads as one group per call', () =>
+    Effect.sync(() => {
+      const denied = 'permission denied'
+      const events = [
+        activity(1, 10, 'step:1:tool:0', 'started'),
+        activity(2, 11, 'step:1:tool:0', 'failed', denied),
+        activity(3, 20, 'step:2:tool:0', 'started'),
+        activity(4, 21, 'step:2:tool:0', 'failed', denied),
+      ]
+      assert.deepStrictEqual(
+        timelineOf(events).failures.map(group => [group.tool, group.count]),
+        [['tool:0', 2]],
+        'an older journal keeps the coordinates it recorded',
+      )
     }),
   )
 

@@ -459,10 +459,13 @@ export type TimelineEntry = typeof TimelineEntry.Type
 export const ToolFailureKind = Schema.Literals(['exit-code', 'missing-telemetry', 'permission-denied', 'reported'])
 export type ToolFailureKind = typeof ToolFailureKind.Type
 
-/** Consecutive failures of one step for one reason, as `runs.timeline` groups them. */
+/** Consecutive failures of one activity for one reason, as `runs.timeline` groups them. */
 export const ToolFailureGroup = Schema.Struct({
   kind: ToolFailureKind,
-  /** The activity the failures belong to, without the step an agent turn wraps around it (`step:3:tool:0` → `tool:0`). */
+  /**
+   * The activity the failures belong to, without the step an agent turn wraps around it and without the call's index
+   * (`step:3:tool:0:fs.read` → `fs.read`); a journal older than that name reads `tool:0`, its only coordinates.
+   */
   tool: Schema.String,
   /** The exit status the failure named, also when it is a denial the status wrapped; `null` when it named none. */
   exitCode: Schema.NullOr(Schema.Number),

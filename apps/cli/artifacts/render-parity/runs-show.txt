@@ -34,7 +34,7 @@ $ mao runs show <id>
   "activities": [
 
     {
-      "name": "approval:step:2:tool:0",
+      "name": "approval:step:2:tool:0:fs.edit",
       "committedAt": <ms>
     },    {
       "name": "step:1:model",
@@ -45,7 +45,7 @@ $ mao runs show <id>
       "committedAt": <ms>
     },
     {
-      "name": "step:1:tool:0",
+      "name": "step:1:tool:0:fs.read",
       "committedAt": <ms>
     },
     {
@@ -57,11 +57,11 @@ $ mao runs show <id>
       "committedAt": <ms>
     },
     {
-      "name": "step:2:tool:0:approved",
+      "name": "step:2:tool:0:fs.edit:approved",
       "committedAt": <ms>
     },
     {
-      "name": "step:2:tool:0",
+      "name": "step:2:tool:0:fs.edit",
       "committedAt": <ms>
     },
     {

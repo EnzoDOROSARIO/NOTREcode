@@ -421,7 +421,10 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
 
     const toolStep = (step: number, index: number, call: ToolCallRecord, through: number, slot: ToolSlot) =>
       Effect.gen(function* () {
-        const name = `step:${step}:tool:${index}`
+        // The activity keeps the call it ran in its name, beside its step: the index alone repeats across steps, so a
+        // journal that named the call `step:<n>:tool:<i>` could not tell two tools' failures apart (runs.timeline groups
+        // repeated failures by activity). It is the tool's operation when the kernel knows one, its name otherwise.
+        const name = `step:${step}:tool:${index}:${call.operationId ?? call.toolName}`
         const operation = call.operationId === null ? undefined : yield* kernel.operation(call.operationId)
         // Plan mode refuses mutations outright, so asking for approval first would only make the user answer for nothing.
         const asksFirst = mode === 'build' && agent.approvalMode === 'ask' && operation !== undefined && operation.kind === 'mutation'

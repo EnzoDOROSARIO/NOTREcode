@@ -745,7 +745,7 @@ describe('agent loop', () => {
           assert.include(detail.pendingApproval?.reason ?? '', 'agent careful asks before every change')
           assert.includeMembers(
             detail.activities.map(entry => entry.name),
-            ['step:1:model', 'step:1:tool:0', 'step:1:tool:1'],
+            ['step:1:model', 'step:1:tool:0:fs.glob', 'step:1:tool:1:fs.write'],
           )
           assert.isFalse(yield* dirs.exists('out.txt'))
           const approved = yield* kernel.invoke(runsApprove, { runId: parked.runId })

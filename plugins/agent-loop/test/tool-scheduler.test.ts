@@ -133,11 +133,11 @@ describe('tool scheduling', () => {
           const journal = yield* toolJournal(run.runId)
           assert.deepEqual(
             journal.filter(entry => entry.startsWith('started:')),
-            ten.map(index => `started:step:1:tool:${index}`),
+            ten.map(index => `started:step:1:tool:${index}:fixture.read`),
           )
           assert.deepEqual(
             journal.filter(entry => entry.startsWith('committed:')),
-            ten.map(index => `committed:step:1:tool:${index}`),
+            ten.map(index => `committed:step:1:tool:${index}:fixture.read`),
           )
         }),
       )
@@ -338,7 +338,7 @@ describe('tool scheduling', () => {
             assert.strictEqual(replay.outcome, 'identical', replay.message)
             assert.deepEqual(
               replay.replayed.filter(name => name.startsWith('step:1:tool:')),
-              ['step:1:tool:0', 'step:1:tool:1'],
+              ['step:1:tool:0:fixture.read', 'step:1:tool:1:fixture.read'],
             )
           }),
         )
