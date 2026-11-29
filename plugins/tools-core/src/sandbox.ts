@@ -7,6 +7,7 @@ import type { Resolver } from './workspace.ts'
 /** Absolute paths only, like the plugin host's network wrapper: a PATH lookup could pick a look-alike. */
 const bwrapCandidates = ['/usr/bin/bwrap', '/bin/bwrap', '/run/current-system/sw/bin/bwrap']
 const prlimitCandidates = ['/usr/bin/prlimit', '/bin/prlimit', '/run/current-system/sw/bin/prlimit']
+const systemdRunCandidates = ['/usr/bin/systemd-run', '/bin/systemd-run', '/run/current-system/sw/bin/systemd-run']
 
 /** The one next step a refused, unsandboxed command names: install the tool, or turn the sandbox off on purpose. */
 const installHint =
@@ -17,6 +18,17 @@ const noSandbox = (command: string, reason: string) =>
     command,
     message: `shell.run is configured to run inside the OS sandbox (mode: enforce), but ${reason}; the command did not run.`,
     hint: installHint,
+  })
+
+/**
+ * A cgroup memory cap runs the whole sandbox inside one `systemd-run --user` scope, so it needs a user systemd manager
+ * as well as the binary: without one the call is refused, and the hint names the address-space limit it can use instead.
+ */
+const noCgroup = (command: string, reason: string) =>
+  new ShellFailure({
+    command,
+    message: `shell.run is configured with a cgroup memory cap (tools.sandbox.memoryCgroupMb), but ${reason}; the command did not run uncapped.`,
+    hint: 'A cgroup cap needs a reachable systemd user manager (`systemd-run --user --scope true` succeeds when one is): log in on the machine, or start the user manager, then try again. To cap memory without one, use the address-space limit instead: `mao config set tools.sandbox \'{"mode":"enforce","memoryMb":<n>}\'`. To drop the cap, set the sandbox again without it: `mao config set tools.sandbox \'{"mode":"enforce"}\'`.',
   })
 
 const missingPath = (command: string, path: string) =>
@@ -74,6 +86,8 @@ export const sandboxContributions = (options: { readonly resolve: Resolver; read
     const bwrap = yield* findBinary({ fs, configured: sandbox.bwrap, candidates: bwrapCandidates })
     const capped = sandbox.capped
     const prlimit = capped ? yield* findBinary({ fs, configured: undefined, candidates: prlimitCandidates }) : undefined
+    const memoryCgroupMb = sandbox.memoryCgroupMb
+    const systemdRun = memoryCgroupMb === undefined ? undefined : yield* findBinary({ fs, configured: undefined, candidates: systemdRunCandidates })
     const noBwrap =
       sandbox.bwrap === undefined
         ? 'no bubblewrap binary was found (`/usr/bin/bwrap`, `/bin/bwrap` or a Nix profile)'
@@ -83,6 +97,8 @@ export const sandboxContributions = (options: { readonly resolve: Resolver; read
       if (bwrap === undefined) return Option.some(noSandbox(command, noBwrap))
       if (capped && prlimit === undefined)
         return Option.some(noSandbox(command, 'a resource cap is configured but no `prlimit` binary was found, so the cap could not be enforced'))
+      if (memoryCgroupMb !== undefined && systemdRun === undefined)
+        return Option.some(noCgroup(command, 'no `systemd-run` binary was found (`/usr/bin/systemd-run`, `/bin/systemd-run` or a Nix profile)'))
       return Option.none<ShellFailure>()
     }
     const prepare = contribute(shellRun).prepare({
@@ -109,6 +125,8 @@ export const sandboxContributions = (options: { readonly resolve: Resolver; read
               allowWrite: sandbox.allowWrite,
               caps: sandbox.caps,
               prlimit,
+              systemdRun,
+              memoryCgroupMb,
             }),
           }
           if (input.cwd !== undefined) sandboxed.cwd = input.cwd
