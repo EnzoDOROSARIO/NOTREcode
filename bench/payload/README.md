@@ -12,6 +12,12 @@ leaving the bodies behind would buy. Its `page` and `resume` rows are the refere
 10 000 messages, not a proposal — the unbounded frame they are measured against is what a client that sends no `tail`
 still asks for.
 
+**Where the codec lands (2026-11-29).** The one candidate this bench recommends against doing by default is now available
+as a setting, not as a default: `packages/transport/src/compression.ts` deflates a frame that must stay large, off
+unless a server turns it on, and only for a peer that negotiated it — see
+[the compression this bench recommends](#the-compression-this-bench-recommends-landed). The shape half (`page-previews`)
+stays a `CANDIDATE`.
+
 ```sh
 node bench/payload/transcripts.ts                     # build the fixture once (8.9 MB, cached, gitignored)
 node bench/payload/node.ts                            # shape × codec: bytes, encode/decode CPU, peak RSS
@@ -174,15 +180,47 @@ Verified by reading `packages/transport/src/{protocol,client,server,node-server}
 1. **One JSON text frame per WebSocket message.** `decodeClientFrame` / `decodeServerFrame` are
    `Schema.decodeUnknownEffect(Schema.fromJsonString(...))`, and the server writes `encodeServerFrame(frame)` as a string
    (`Socket.readerString` / `writer.write`), on both Node hosts and browsers.
-2. **No compression anywhere**: nothing sets `permessage-deflate`, and nothing compresses a frame before writing it.
-   `node-server.ts` passes `websocket: { clientTracking: false }` straight to the `ws` server, so a Node host could add
-   `perMessageDeflate: true` in one option — the browser negotiates it with no client change and frames stay text.
-3. **No binary frames** are used today; a codec that sends bytes would need a protocol version bump next to the existing
-   v1/v2 negotiation (`ProtocolRange`, `flowControlVersion`) so an older peer keeps getting JSON text.
+2. **Compression is a setting, off by default** (`packages/transport/src/compression.ts`, landed 2026-11-29): a server
+   that turns `frameCompression.codec` on deflates a frame, but only for a peer that negotiated it and only once the frame
+   is over `minFrameBytes`, which defaults to 1 MiB — the size below which this bench stops paying. Nothing sets
+   `permessage-deflate`, and `node-server.ts` still passes `websocket: { clientTracking: false }` straight to the `ws`
+   server, so a Node host can keep that one-line experiment too (the browser negotiates it with no client change at all).
+3. **Binary frames now have exactly one shape**: `MC`, an envelope version, then a codec id, then the deflated bytes,
+   written only to a peer that negotiated a codec. A text frame is JSON, unchanged, which is what every peer from before
+   this setting keeps receiving; a binary frame that is not that envelope is refused with a version hint instead of being
+   parsed as JSON. The wire types themselves did not move: `ClientFrame` / `ServerFrame` are the same v1/v2 contracts.
 4. **The shape is the operation's.** `messages.watch` emits one `Snapshot` element, then one `Delta` per new message; with
    `tail` the snapshot holds only the newest page and carries `earlier` to page backwards with `messages.list`, which
    already pages (500 messages max, `cursor` = last `seq`). Without `tail` it is still every message after the cursor,
    which is the row this bench's baseline measures.
+
+## The compression this bench recommends (landed)
+
+Recommendation 3 below (`json + deflate-raw`) is the one candidate that changes no contract, and it lands as a setting
+rather than a default, because every number in this bench is a decision about a frame that *must* stay large.
+`packages/transport/src/compression.ts` is that setting:
+
+| setting                                                                    | what one frame goes out as                                                        |
+| -------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `codec: 'off'` (the default)                                               | the same JSON text; one branch per frame, nothing allocated, no encoder            |
+| `codec: 'deflate-raw'`, peer did not negotiate                             | the same JSON text — a peer from before this setting is never sent bytes           |
+| `codec: 'deflate-raw'`, negotiated, frame under `minFrameBytes` (1 MiB)     | text: below about a megabyte this bench measures the codec losing                 |
+| `codec: 'deflate-raw'`, negotiated, frame over the floor                   | `MC`, envelope version, codec id, then the deflated bytes: one binary frame        |
+
+The bytes, same fixture and same commands on this box (2026-11-29 fixture, 8 899 566 B; medians of 15 encodes of a page
+and 5 of the whole thread, the frame built by `messages.watch`'s own encoder):
+
+| frame                                      | before      | after       | after, as a share | encode    | decode   |
+| ------------------------------------------ | ----------- | ----------- | ----------------- | --------- | -------- |
+| one first page (the newest 100, `tail`)     | 80 831 B    | 14 120 B    | 17.5 %            | 1.3 ms    | 0.3 ms   |
+| the unbounded snapshot (all 10 000)         | 8 899 566 B | 1 196 826 B | 13.4 %            | 123.9 ms  | —        |
+
+`32 KiB` is the budget one first page is held to (`firstPageByteTarget`): it holds `page-previews` (23 kB) and a deflated
+page (14 kB) with room for a page that still carries bodies, and today's undeflated page (80 831 B) is 2.5× over it. A
+server that must send that page lowers `minFrameBytes` to 0; the default floor keeps the codec off every frame where it
+does not pay. The assertion lives next to the code, in
+[`packages/transport/test/compression.test.ts`](../../packages/transport/test/compression.test.ts): the page is over the
+budget before the codec, under it after, and the decoded frame is the frame that went in.
 
 ## Reading the numbers
 
@@ -220,18 +258,22 @@ is the one this bench was built to argue for:
 2. `previews` — if every message must be in the first frame: 2.29 MB and 5.4–9.4 ms of decode, with bodies on demand.
 3. `json + deflate-raw` — the smallest change that touches only the transport (`perMessageDeflate: true` on the Node
    host, or a `CompressionStream` before `writer.write` with a protocol v3 flag): 13 % of today's bytes, +110 to +210 ms
-   of server CPU and +5 to +17 ms of browser decode per open. Worth it only for frames that must stay large.
+   of server CPU and +5 to +17 ms of browser decode per open. Worth it only for frames that must stay large. **Landed as
+   a setting** ([the compression this bench recommends](#the-compression-this-bench-recommends-landed)): off by default,
+   negotiated, and floored at the megabyte below which this bench measures it losing.
 4. `columnar + gzip` — 837 kB, the best single-frame shape, if paging is impossible and the contract may change.
 
 Two candidates are not worth building: `columnar` without a codec (74 % of today's bytes for a second encoding of the
 same data) and any level above `gzip -6` (a few percent for hundreds of milliseconds).
 
-What this bench does *not* ask for is a change to the transport. Every number above is a decision about the **shape** the
-`messages.watch` contract sends, which is why the page needed no protocol move at all: the frame stays JSON text, no
-version bumps, and an older peer that sends no `tail` keeps getting the unbounded snapshot it asks for. Enabling
-`perMessageDeflate` remains a one-line experiment on any host that must keep sending large frames, and this bench still
-recommends against it: +110 to +210 ms of server CPU per open, a *higher* browser decode, and no first-paint gain this
-bench could resolve on a busy machine.
+What this bench does *not* ask for is a change to the **contract**. Every number above is a decision about the **shape**
+the `messages.watch` contract sends, which is why the page needed no protocol move at all: the frame stays JSON text, no
+version bumps, and an older peer that sends no `tail` keeps getting the unbounded snapshot it asks for. The codec is the
+one thing that touches the transport, and it does so without moving a wire type: a peer that has not negotiated keeps
+reading text, and only the frames past the floor are binary. Turning `perMessageDeflate` on instead stays a one-line
+experiment on any host that must keep sending large frames, and this bench still recommends against it as a default:
++110 to +210 ms of server CPU per open, a *higher* browser decode, and no first-paint gain this bench could resolve on a
+busy machine.
 
 ## Not measured here
 
