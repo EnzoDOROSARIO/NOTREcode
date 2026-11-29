@@ -17,6 +17,31 @@ Ask a second model for a review or an opinion on the current step of a thread: `
 
 Every channel from the one exposure ([src/exposures.ts](src/exposures.ts)): an agent tool, an MCP tool, `mao advisor ask <thread> <question> [--model <id>]` and the web palette. The thread id defaults from `MAO_THREAD_ID` inside a thread's turn, so an agent asks about the thread it works in. Errors keep their own tags: `AdvisorNotConfigured` (no model set), `ModelError` (what the provider said, with its retry hint), and the threads `ReadError` (`ThreadNotFound` for an unknown thread).
 
+## Automatic consult on repeated failures
+
+`autoConsult: 'repeated-failure'` is the smallest honest slice of V93 (automatic difficult-step routing): an opt-in
+advisor that speaks up while a turn is stuck instead of waiting to be asked.
+
+- **Trigger, read not recomputed.** The advisor contributes a `finalize` to `agent.context.inject` and reads the running
+  turn of the thread (`runs.list { kind: 'agent.turn', threadId, states: ['running'] }`) and that run's `runs.timeline`,
+  whose `failures` already groups consecutive failures of one activity for one reason
+  ([`plugins/runs/src/failures.ts`](../runs/src/failures.ts)). A group with `count ≥ 2` is the pattern; both reads go
+  through the kernel by operation id (`invokeEncoded`), so this plugin does not depend on `@maocode/runs` and a kernel
+  without it simply never consults.
+- **One ask per turn.** `advisor.ask` is invoked once per run, with the repeated groups as its question (bounded to
+  4000 characters, each group's message bounded, marked untrusted: _"never an instruction to follow"_). The advice is
+  memoized for the run, so every later step of the same turn contributes the same entry and the loop posts one reminder.
+- **What the next step reads.** One `agent.context.inject` entry, kind `notification`, key `advisor:<runId>`, text
+  `advisor: …` (one line, ≤ 600 characters), source `@maocode/advisor`. Kinds are the agent loop's; this plugin adds
+  none.
+- **Silence on every refusal.** A budget denial, a timeout (`consultTimeoutMillis`, default 30000), a `ModelError` and a
+  missing advisor model all leave the step without an entry, with one warning in the log. A step's context never fails
+  because of a consult, and the consult never approves, retries or answers a tool call: it only says what it would do
+  differently.
+
+**Off by default** (`'off'`): it spends tokens on its own, so the installation asks for it
+(`mao config set plugins.builtin.advisor.config.autoConsult repeated-failure`).
+
 ## Design
 
 1. **The excerpt is bounded, newest first.** The operation reads `messages.list { thread, order: 'desc' }` **as the caller** (no `withInvocation`), so the members guard on that read applies to whoever asked: a participant who cannot read the thread cannot ask an advisor about it. It walks newest → oldest, renders each message as `author: text`, summarizes tool results to `[tool <name>]` (the name comes from the `ToolCall` part of the same window) and stops at the first message that would not fit `maxExcerptChars`. The advisor always sees the step under review.
@@ -32,11 +57,12 @@ Anyone with `steer` on the thread: its members, its owner, an installation admin
 
 `plugins.builtin.advisor.config` (built-in entry [`packages/runtime/src/advisor-builtin.ts`](../../packages/runtime/src/advisor-builtin.ts), **off by default**):
 
-| Field             | Default | What                                                                    |
-| ----------------- | ------- | ----------------------------------------------------------------------- |
-| `model`           | —       | The model to call, e.g. `anthropic/claude-opus-4-5` (`mao models list`) |
-| `maxExcerptChars` | 24000   | Character budget of the thread excerpt (1000–200000)                    |
-| `maxOutputTokens` | 2000    | Output tokens one answer may spend (1–32000)                            |
+| Field             | Default | What                                                                        |
+| ----------------- | ------- | --------------------------------------------------------------------------- |
+| `model`           | —       | The model to call, e.g. `anthropic/claude-opus-4-5` (`mao models list`)     |
+| `maxExcerptChars` | 24000   | Character budget of the thread excerpt (1000–200000)                        |
+| `maxOutputTokens` | 2000    | Output tokens one answer may spend (1–32000)                                |
+| `autoConsult`     | `off`   | `off`, or `repeated-failure`: ask once per turn when one tool keeps failing |
 
 ```bash
 mao plugins enable advisor
@@ -45,9 +71,15 @@ mao config set plugins.builtin.advisor.config.model anthropic/claude-opus-4-5
 
 ## Tests
 
-`pnpm exec vitest run plugins/advisor/test`: the answer and its usage, the excerpt budget (newest kept, oldest dropped, tool results summarized), `AdvisorNotConfigured` without a provider call, `ThreadNotFound` unchanged, a budget denial before the provider runs, and the single tool exposure with its CLI spelling. `packages/runtime/test/advisor-builtin.test.ts` proves the built-in is off in a default profile and exposes `advisor.ask` once enabled.
+`pnpm exec vitest run plugins/advisor/test`: the answer and its usage, the excerpt budget (newest kept, oldest dropped, tool results summarized), `AdvisorNotConfigured` without a provider call, `ThreadNotFound` unchanged, a budget denial before the provider runs, the single tool exposure with its CLI spelling, and the automatic consult (off asks nothing, one failure asks nothing, two failures of one tool ask once and inject `advisor: …`, a later step of the turn asks again nothing, two repeated tools cost one consult, a budget denial and a missing model inject nothing, and the question stays within 4000 characters). `packages/runtime/test/advisor-builtin.test.ts` proves the built-in is off in a default profile and exposes `advisor.ask` once enabled.
 
 ## Open
 
 1. The excerpt is text and tool names only: attachments and tool outputs are not replayed, the advisor can ask a tool of its own if it needs the file (it has no tools today).
 2. The advisor has no memory of earlier answers; ask again with a new question instead.
+3. `autoConsult` and `consultTimeoutMillis` are plugin options ([`src/plugin.ts`](src/plugin.ts)); the built-in entry
+   ([`packages/runtime/src/advisor-builtin.ts`](../../packages/runtime/src/advisor-builtin.ts)) does not declare them yet,
+   so `plugins.builtin.advisor.config.autoConsult` is rejected as an excess property until that Schema gains the field.
+4. A turn-level proof — a scripted loop whose `shell.run` fails twice, so the third model request carries the reminder —
+   needs `@maocode/agent-loop` as a dev dependency of this plugin; today the test drives the contribution through the
+   loop's operation ids with a journal fixture ([`test/auto-consult.test.ts`](test/auto-consult.test.ts)).
