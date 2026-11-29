@@ -7,10 +7,26 @@
   "exports": {
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
-    "./exposures": "./src/exposures.ts"
+    "./exposures": "./src/exposures.ts",
+    "./tui/activity": "./src/tui/activity.ts"
   },
   "dependencies": {
+    "@maocode/cli-plugin": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "effect": "catalog:"
+  },
+  "maocode": {
+    "id": "activity",
+    "tui": [
+      {
+        "screen": "activity",
+        "title": "Activity",
+        "slash": "activity",
+        "module": "./tui/activity",
+        "operations": [
+          "activity.list"
+        ]
+      }
+    ]
   }
 }

@@ -3,6 +3,7 @@ import type { ContributedScreen } from '@maocode/cli-plugin/tui'
 
 // oxfmt-ignore
 export const contributedScreens: ReadonlyArray<ContributedScreen> = [
+  { screen: "activity", title: "Activity", slash: "activity", operations: ["activity.list"], load: () => import('@maocode/activity/tui/activity').then(module => module.default) },
   { screen: "budgets", title: "Budgets", slash: "budgets", operations: ["budgets.status","budgets.resume"], load: () => import('@maocode/budgets/tui/budgets').then(module => module.default) },
   { screen: "compute", title: "Compute", slash: "compute", operations: ["compute.list","compute.providers"], load: () => import('@maocode/compute/tui/compute').then(module => module.default) },
   { screen: "profiles", title: "Profiles", slash: "profiles", operations: ["profiles.list","profiles.use"], load: () => import('@maocode/config/tui/profiles').then(module => module.default) },
