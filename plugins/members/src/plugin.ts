@@ -42,6 +42,7 @@ import { exposures } from './exposures.ts'
 import { audienceLimit, audienceUnsupported, MembershipAudience, membersNotificationAudience, notificationAudienceExposure } from './notification-audience.ts'
 import { defaultOperationRights, Policy, type Snapshot } from './policy.ts'
 import { makeStore } from './store.ts'
+import { requestsContributions, requestsExposures } from './requests.ts'
 
 export interface MembersPluginOptions extends MembersOptions {
   /** Operation id → the right it needs on its thread; replaces the default table (`defaultOperationRights`). */
@@ -900,6 +901,9 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
 
         whenLoaded(exposures),
         whenLoaded(notificationAudienceExposure),
+        // Asking to join any organization, teams included: its own tables, and one writer shared with every membership change.
+        ...(yield* requestsContributions({ sql, store, installationOwners, write })),
+        whenLoaded(requestsExposures),
       ]
     }),
   })

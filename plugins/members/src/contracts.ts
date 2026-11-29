@@ -76,6 +76,38 @@ export const Invitation = Schema.Struct({
 })
 export type Invitation = typeof Invitation.Type
 
+/**
+ * How a person gets into an organization: with an invitation code an admin mints (`invite`), by a request an admin
+ * answers (`request`, the default), or freely (`open`, admitted by the policy with nobody deciding).
+ */
+export const JoinPolicy = Schema.Literals(['invite', 'request', 'open'])
+export type JoinPolicy = typeof JoinPolicy.Type
+
+/** Where a request to join an organization stands. `open` joins land `allowed` with no person deciding them. */
+export const RequestState = Schema.Literals(['pending', 'allowed', 'refused', 'withdrawn'])
+export type RequestState = typeof RequestState.Type
+
+/**
+ * One request to join an organization, filed by the participant it names. Asking twice answers the same pending
+ * request, so an admin never sees the same person twice.
+ */
+export const MembershipRequest = Schema.Struct({
+  id: Schema.String,
+  org: OrgId,
+  /** The participant that asked, as its signed call named it: a local person, a paired device or a peer's did. */
+  participant: Schema.String,
+  /** The installation the ask came from, when it reached this one as a peer; `null` for a local caller. */
+  installation: Schema.NullOr(Schema.String),
+  kind: Schema.Literals(['join']),
+  note: Schema.NullOr(Schema.String),
+  state: RequestState,
+  createdAt: Millis,
+  /** Who decided it: an owner or admin of the organization, `policy` for an `open` join, `null` while pending. */
+  decidedBy: Schema.NullOr(Schema.String),
+  decidedAt: Schema.NullOr(Millis),
+})
+export type MembershipRequest = typeof MembershipRequest.Type
+
 export const ThreadGrant = Schema.Struct({ participant: Schema.String, rights: Schema.Array(Right), grantedBy: Schema.String, at: Millis })
 export type ThreadGrant = typeof ThreadGrant.Type
 
@@ -308,6 +340,85 @@ export const membersCandidates = defineOperation({
   error: MembersFailure,
 })
 
+const joinPolicy = JoinPolicy.annotate({
+  description: '`invite` needs an invitation code, `request` waits for an owner or admin to answer, `open` admits at once.',
+})
+
+export const orgsJoinPolicyGet = defineOperation({
+  id: 'orgs.joinPolicy.get',
+  kind: 'query',
+  description:
+    'How one organization lets people in: `invite` (an invitation code), `request` (an owner or admin answers, the default) or `open` (admitted at once). Its members read it.',
+  input: Schema.Struct({ org }),
+  output: Schema.Struct({ org: OrgId, policy: JoinPolicy }),
+  error: MembersFailure,
+})
+
+export const orgsJoinPolicySet = defineOperation({
+  id: 'orgs.joinPolicy.set',
+  kind: 'mutation',
+  description:
+    'Sets how an organization lets people in. `open` lets anyone who asks in with no decision, so it is an owner or admin call. Runs only when the user asked.',
+  input: Schema.Struct({ org, policy: joinPolicy }),
+  output: Schema.Struct({ org: OrgId, policy: JoinPolicy }),
+  error: MembersFailure,
+})
+
+const requestNote = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(1_000)).annotate({
+  description: 'One line for whoever decides: `mao members requests` prints it beside the request.',
+})
+
+export const membersRequest = defineOperation({
+  id: 'members.request',
+  kind: 'mutation',
+  description:
+    'Asks to join an organization as the caller: `request` (the default policy) files a signed request an owner or admin answers, `open` admits at once, `invite` refuses and names the invitation instead. Asking twice answers the same pending request, and a member asks for nothing. Reachable from a paired device and from a peer installation over the federation allowlist, which is how a teammate joins a team. Runs only when the user asked.',
+  input: Schema.Struct({
+    org,
+    note: Schema.optionalKey(requestNote),
+    kind: Schema.optionalKey(Schema.Literal('join')).annotate({
+      description: 'What the request asks for: `join` (the only kind today, and the default) asks to become a member of the organization.',
+    }),
+  }),
+  output: MembershipRequest,
+  error: MembersFailure,
+})
+
+export const membersRequests = defineOperation({
+  id: 'members.requests',
+  kind: 'query',
+  description:
+    'Requests to join an organization, newest first. Owners and admins see every request of the organizations they run; anyone else sees only the requests they filed themselves.',
+  input: Schema.Struct({ org: Schema.optionalKey(org) }),
+  output: Schema.Array(MembershipRequest),
+  error: MembersFailure,
+})
+
+export const membersDecide = defineOperation({
+  id: 'members.decide',
+  kind: 'mutation',
+  approval: true,
+  description:
+    'Answers one pending request to join an organization: `allow` makes the asker a member (role `member`, or the role the request named) and `allow: false` refuses it. Only an owner or admin of that organization decides, also when the request reached them from a peer. Runs only when the person asked; it needs `confirm: true`.',
+  input: Schema.Struct({
+    request: Schema.NonEmptyString.annotate({ description: 'The request id, as members.requests lists it.' }),
+    allow: Schema.Boolean.annotate({ description: '`true` makes the asker a member, `false` refuses the request for good.' }),
+    confirm: Schema.Literal(true),
+  }),
+  output: Schema.Struct({ request: MembershipRequest, membership: Schema.NullOr(Membership) }),
+  error: MembersFailure,
+})
+
+export const membersWithdraw = defineOperation({
+  id: 'members.withdraw',
+  kind: 'mutation',
+  description:
+    'Withdraws a request to join: the asker cancels their own, an owner or admin of the organization withdraws one nobody should decide. A withdrawn request is never decided, and asking again files a new one. Runs only when the user asked.',
+  input: Schema.Struct({ request: Schema.NonEmptyString.annotate({ description: 'The request id, as members.requests lists it.' }) }),
+  output: MembershipRequest,
+  error: MembersFailure,
+})
+
 const thread = Schema.NonEmptyString.annotate({ description: 'The thread id.' })
 
 export const threadsAccess = defineOperation({
@@ -363,6 +474,12 @@ export const operations = [
   membersAccept,
   membersMe,
   membersCandidates,
+  orgsJoinPolicyGet,
+  orgsJoinPolicySet,
+  membersRequest,
+  membersRequests,
+  membersDecide,
+  membersWithdraw,
   threadsAccess,
   threadsShare,
   threadsUnshare,

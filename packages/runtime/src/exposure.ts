@@ -247,6 +247,14 @@ export const clientOperations: ReadonlyArray<string> = [
   'members.uninvite',
   'members.accept',
   'members.candidates',
+  // Asking to join: a person files their own request, checks it, and cancels it — the plugin answers only their own rows
+  // to a non-admin. Answering a request is a decision on someone else's access, so `members.decide` stays @admin with
+  // `pairing.decide`, and only an owner or admin of the organization may run it there.
+  'members.request',
+  'members.requests',
+  'members.withdraw',
+  // Reading how an organization lets people in is a member's read; changing it lets everyone in, which is @admin.
+  'orgs.joinPolicy.get',
   'threads.access',
   'threads.share',
   'threads.unshare',
@@ -436,6 +444,10 @@ export const adminOperations: ReadonlyArray<string> = [
   // Creating an organization turns membership on for everyone; removing one deletes its memberships.
   'orgs.create',
   'orgs.remove',
+  // Answering a join request gives someone access to the organization's threads, and opening the door for everyone
+  // (`open`) gives it to whoever asks: the same decision as creating the organization, so @admin, like `pairing.decide`.
+  'members.decide',
+  'orgs.joinPolicy.set',
   // It stops processes and deletes workspace folders: only an admin token may run it.
   'leftovers.remove',
   // Reads that name what a client token must not learn: every secret alias, the variable behind it and where it is
