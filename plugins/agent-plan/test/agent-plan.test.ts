@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { createRegistry, slotItemKey } from '@maocode/docklayout'
-import { uiContributions } from '@maocode/docklayout/contracts'
+import { type UiContribution, uiContributions } from '@maocode/docklayout/contracts'
 import { layoutPlugin } from '@maocode/docklayout/plugin'
 import { PluginUi } from '@maocode/docklayout/sources'
 import { contribute, definePlugin, type Invocation, makeKernel, withInvocation } from '@maocode/kernel'
@@ -32,6 +32,17 @@ const exposureBase = definePlugin({
   operations: [toolsExposed],
   setup: Effect.succeed([contribute(toolsExposed).impl({ name: 'base', strength: 'default', run: () => Effect.succeed([]) })]),
 })
+
+/**
+ * The producer asks for the Effect UI body (`version: 2`, mounted in apps/web/test/agent-plan-chip.effect.test.ts); the
+ * same module still answers the v1 Foldkit body, which is what a rollback of that declaration serves and what this
+ * headless test drives.
+ */
+const asRolledBack = (entries: ReadonlyArray<UiContribution>): ReadonlyArray<UiContribution> =>
+  entries.map(entry => {
+    assert.deepNestedInclude(entry, { 'source.version': 2 }, `${entry.id} asks for the Effect UI body`)
+    return entry.source._tag === 'Module' ? { ...entry, source: { _tag: 'Module', path: entry.source.path } } : entry
+  })
 
 describe('plan progress (ported from @dshfiles/agent-plan)', () => {
   it('times each step from the writes that started and finished it and points at the active step', () => {
@@ -149,7 +160,12 @@ describe('pinned step (Foldkit module in the thread header)', () => {
           { id: 'agent-plan.pinned-step', plugin: 'agent-plan' },
         )
         const registry = createRegistry()
-        PluginUi.registerContributions({ registry, entries, builtins: {}, invoke: (operation, input) => kernel.invoke(operation, input) })
+        PluginUi.registerContributions({
+          registry,
+          entries: asRolledBack(entries),
+          builtins: {},
+          invoke: (operation, input) => kernel.invoke(operation, input),
+        })
         const body = yield* Effect.promise(() => registry.load(slotItemKey({ slot: 'thread.header.actions', id: 'agent-plan.pinned-step' })))
         assert.isDefined(body)
         const started = Option.getOrThrow(body?.init({ threadId: 't1' }) ?? Option.none())
@@ -174,7 +190,7 @@ describe('pinned step (Foldkit module in the thread header)', () => {
         const offline = createRegistry()
         PluginUi.registerContributions({
           registry: offline,
-          entries,
+          entries: asRolledBack(entries),
           builtins: {},
           // The page lost its server: ui.module still answers (cached here), every other call fails.
           invoke: (operation, input) => (operation.id === 'ui.module' ? kernel.invoke(operation, input) : Effect.fail(new Error('connection lost'))),

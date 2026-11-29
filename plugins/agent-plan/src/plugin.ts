@@ -102,7 +102,7 @@ export const agentPlanPlugin = (options: AgentPlanOptions = {}) =>
                     slot: 'thread.header.actions',
                     id: 'agent-plan.pinned-step',
                     title: 'Plan',
-                    source: { _tag: 'Module', path: 'ui/pinned-step.js' },
+                    source: { _tag: 'Module', path: 'ui/pinned-step.js', version: 2 },
                   },
                 ],
               }),
