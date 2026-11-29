@@ -3,6 +3,20 @@ import { Duration, Effect, Ref, Schema, Stream } from 'effect'
 import { type Message, messagesList, messagesSend, messagesWatch, threadsGet } from '../contracts.ts'
 import { type AuthorNames, messageText } from './message-text.ts'
 
+/**
+ * The command that reads the following page, filters and all: a reader who passed `--limit` or `--order` gets it back in
+ * the hint they paste, so the copy returns exactly the next page instead of the default one.
+ */
+const nextPage = (options: {
+  readonly thread: string
+  readonly limit: number | undefined
+  readonly order: 'asc' | 'desc' | undefined
+  readonly next: number
+}) =>
+  `mao threads messages ${options.thread}${options.limit === undefined ? '' : ` --limit ${options.limit}`}${
+    options.order === 'desc' ? ' --order desc' : ''
+  } --cursor ${options.next}`
+
 /** One page of a thread's messages; `next` is the `--cursor` of the following page. */
 const messages = (options: {
   readonly thread: string
@@ -22,11 +36,16 @@ const messages = (options: {
     yield* render(
       page,
       Effect.gen(function* () {
-        if (page.messages.length === 0) return yield* out.line('no messages on this page.')
+        // Two different nothings: a thread with no message yet has one thing to do, a page past the end has another.
+        if (page.messages.length === 0)
+          return yield* out.line(
+            options.cursor === undefined
+              ? `no messages yet; post one with \`mao threads send ${options.thread} "<text>"\``
+              : `no messages on this page; the thread starts over with \`mao threads messages ${options.thread}\``,
+          )
         const names = yield* messageText.authorNames(caller, page.messages)
         for (const message of page.messages) yield* out.line(messageText.line(message, names))
-        if (page.next !== null)
-          yield* out.status(`more messages: mao threads messages ${options.thread} --cursor ${page.next}${options.order === 'desc' ? ' --order desc' : ''}`)
+        if (page.next !== null) yield* out.status(`more messages: ${nextPage({ ...options, next: page.next })}`)
       }),
     )
   })

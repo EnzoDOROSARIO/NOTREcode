@@ -77,13 +77,11 @@ export interface ThreadDigest {
   readonly truncated: boolean
 }
 
+/** The widest a one-line excerpt may be, in terminal cells (a CJK or emoji character is two). */
 const excerptLength = 80
 
-/** One line, at most `excerptLength` characters: digests are read on a terminal. */
-const excerpt = (text: string): string => {
-  const flat = text.replace(/\s+/gu, ' ').trim()
-  return flat.length <= excerptLength ? flat : `${flat.slice(0, excerptLength - 1)}…`
-}
+/** One line, at most `excerptLength` cells: digests are read on a terminal, and a wide character takes two cells. */
+const excerpt = (text: string): string => messageText.fitCells(text.replace(/\s+/gu, ' ').trim(), excerptLength)
 
 const who = messageText.authorOf
 

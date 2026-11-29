@@ -1,5 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { messageText } from '@maocode/threads/cli/message-text'
 import { Effect, type Scope } from 'effect'
 import { recordOutput, runCliIn, runMainIn, scratch, startCli } from './harness.ts'
 
@@ -60,7 +61,13 @@ describe.concurrent('threads messages, send and tail', () => {
 
         const human = yield* run(['threads', 'messages', thread, '--limit', '2'])
         assert.include(human.stdout, '1\thuman:local\tone')
-        assert.include(human.stderr, `mao threads messages ${thread} --cursor 2`)
+        // The hint is the command that reads the rest: the filter the reader chose stays on it.
+        assert.include(human.stderr, `mao threads messages ${thread} --limit 2 --cursor 2`)
+        const copied = /^more messages: (mao .+)$/mu.exec(human.stderr)?.[1] ?? ''
+        const restPage = yield* run(copied.split(' ').slice(1))
+        assert.isTrue(restPage.success, restPage.output)
+        assert.include(restPage.stdout, '3\thuman:local\tthree from stdin')
+        assert.notInclude(restPage.stdout, '1\thuman:local\tone')
         yield* recordOutput({
           name: 'threads-messages',
           command: `mao threads messages <thread> --limit 2`,
@@ -258,6 +265,23 @@ describe.concurrent('threads digest', () => {
 
         const missing = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['threads', 'digest', 'nope', '--json'] })
         assert.strictEqual(missing.exitCode, 4)
+      }),
+    30_000,
+  )
+
+  live(
+    'a long non-ASCII prompt is excerpted to 80 cells, so a digest line stays one terminal line',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const run = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+        const thread = parse<{ id: string }>((yield* run(['threads', 'new', 'wide prompt', '--json'])).stdout).id
+        yield* run(['threads', 'send', thread, '日本語のとても長い説明🙂'.repeat(12)])
+        const digest = parse<DigestJson>((yield* run(['threads', 'digest', thread, '--json'])).stdout)
+        const prompt = digest.turns[0]?.prompt ?? ''
+        assert.isAtMost(messageText.cellWidth(prompt), 80, prompt)
+        assert.isTrue(prompt.endsWith('…'), prompt)
+        assert.notMatch(prompt, /[\uD800-\uDBFF]/u, 'never half of a surrogate pair')
       }),
     30_000,
   )

@@ -72,6 +72,42 @@ describe('message text author labels', () => {
   })
 })
 
+/**
+ * A row a person reads is one terminal line: at the 80-cell layout a title gives way while the id in front of it stays
+ * whole, and a wide (CJK, emoji) character counts two cells so a nearly-cut row cannot overflow.
+ */
+describe('message rows fit the 80-cell layout', () => {
+  it('measures display cells: a wide character is two, a combining mark none', () => {
+    assert.strictEqual(messageText.cellWidth('abc'), 3)
+    assert.strictEqual(messageText.cellWidth('日本語'), 6)
+    assert.strictEqual(messageText.cellWidth('e\u0301'), 1, 'a combining accent adds no cell of its own')
+    assert.strictEqual(messageText.cellWidth('🙂'), 2)
+  })
+
+  it('cuts prose to the cell budget without splitting a character, and says it cut', () => {
+    const long = '日本語のとても長い説明🙂'.repeat(20)
+    const fitted = messageText.fitCells(long, 80)
+    assert.isAtMost(messageText.cellWidth(fitted), 80)
+    assert.isTrue(fitted.endsWith('…'), fitted)
+    assert.notMatch(fitted, /[\uD800-\uDBFF]/u, 'never half of a surrogate pair')
+    assert.strictEqual(messageText.fitCells('short', 80), 'short', 'a row that fits is not touched')
+    assert.strictEqual(messageText.fitCells('日本語', 0), '', 'no room, nothing printed')
+  })
+
+  it('prints what a person wrote whole, and keeps a title to the layout width', () => {
+    const long: Message = { ...message(local), parts: [{ _tag: 'Text', text: '日本語'.repeat(60) }] }
+    // What someone wrote is content, not a column: the row is printed whole and the terminal wraps it.
+    assert.include(messageText.line(long, undefined), '日本語'.repeat(60))
+    assert.include(messageText.timedLine(long, undefined), '日本語'.repeat(60))
+    assert.strictEqual(messageText.line(message(local), undefined), '1\thuman:local\thello')
+    // A title is prose about the row: it gives way to the layout width, the id in front of it does not.
+    const id = '12345678-1234-1234-1234-123456789abc'
+    const title = messageText.fitCells('日本語'.repeat(20), messageText.narrowColumns - id.length - 1)
+    assert.isAtMost(id.length + 1 + messageText.cellWidth(title), messageText.narrowColumns)
+    assert.isTrue(title.endsWith('…'), title)
+  })
+})
+
 /** A real SQLite database in a temp dir: the participants plugin's own storage, never a stub. */
 const database = Layer.unwrap(
   Effect.gen(function* () {

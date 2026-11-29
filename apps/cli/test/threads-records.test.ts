@@ -1,5 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { messageText } from '@maocode/threads/cli/message-text'
 import { Effect, type Scope } from 'effect'
 import { type CliResult, recordOutput, runCliIn, scratch, type Scratch } from './harness.ts'
 
@@ -94,6 +95,68 @@ describe('mao threads: search, export/import, archive and purge', () => {
 
         const text = transcript.text()
         yield* recordOutput({ name: 'threads-search', command: 'mao threads new|send|archive|search (one session)', text, replace: placeholders(text, dirs) })
+      }),
+    45_000,
+  )
+
+  /**
+   * Two long non-ASCII threads: the row that has to fit 80 cells is the title row, where the id stays whole and the
+   * title, the prose about the row, gives way with `…`. A message is content and is printed whole. The page hint prints
+   * the command a reader can paste, filters and all, and that command returns the other page.
+   */
+  live(
+    'two long non-ASCII threads: the title row fits 80 cells and the page-two copy command returns the other page',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const transcript = session(dirs)
+        const title = '日本語の長いスレッド名🙂'.repeat(6)
+        const thread = yield* newThread(transcript.run, title)
+        yield* newThread(transcript.run, 'second thread, short name')
+        yield* send(transcript.run, thread, '日本語のとても長いメッセージ🙂'.repeat(9))
+        yield* send(transcript.run, thread, 'second message')
+
+        const rows = (text: string) => text.trimEnd().split('\n')
+
+        const page = yield* transcript.run(['threads', 'messages', thread, '--limit', '1'])
+        assert.isTrue(page.success, page.output)
+        // A message is content, not a column: the row is printed whole and the terminal wraps it.
+        const [first] = rows(page.stdout)
+        assert.isTrue(first?.startsWith('1\thuman:local\t'), first)
+        assert.include(first ?? '', '日本語のとても長いメッセージ🙂'.repeat(9))
+
+        // The hint is a command to paste, carrying the filter the reader chose and the cursor the page answered.
+        const copied = /^more messages: (mao .+)$/mu.exec(page.stderr)?.[1] ?? ''
+        assert.include(copied, '--limit 1')
+        assert.include(copied, '--cursor 1')
+        const rest = yield* transcript.run(copied.split(' ').slice(1))
+        assert.isTrue(rest.success, rest.output)
+        assert.include(rest.stdout, '2\thuman:local\tsecond message')
+
+        const shown = yield* transcript.run(['threads', 'show', thread])
+        assert.isTrue(shown.success, shown.output)
+        const preview = rows(shown.stdout)
+        // The title row is the row that must fit: the id stays whole and the title, which is prose about the row, gives way.
+        assert.isAtMost(messageText.cellWidth(preview[0] ?? ''), messageText.narrowColumns, preview[0])
+        assert.isTrue(preview[0]?.startsWith(`${thread}\t`), 'the id stays whole')
+        assert.isTrue(preview[0]?.endsWith('…'), 'the title is the prose that gives way')
+        assert.isTrue(
+          preview.some(row => row.startsWith('1\thuman:local\t')),
+          'the preview shows the messages',
+        )
+        assert.notMatch(shown.stdout, /[\uD800-\uDBFF]/u, 'never half of a surrogate pair')
+
+        // A script reads the whole page: the machine answer keeps the full title and the cursor unchanged.
+        // SAFETY: `threads messages --json` prints the page the assertions below read, seq and cursor alike.
+        const json = JSON.parse((yield* transcript.run(['threads', 'messages', thread, '--limit', '1', '--json'])).stdout) as {
+          messages: ReadonlyArray<{ seq: number }>
+          next: number | null
+        }
+        assert.deepStrictEqual(
+          json.messages.map(each => each.seq),
+          [1],
+        )
+        assert.strictEqual(json.next, 1)
       }),
     45_000,
   )

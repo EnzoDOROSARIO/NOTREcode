@@ -50,12 +50,79 @@ const authorOf = (message: Message, names?: AuthorNames): string => {
   return name === undefined || name === labelOf(message.author.id) ? tagged : `${name} (${tagged})`
 }
 
-/** `seq  kind:id  text`: the line `threads show`, `threads messages` and `threads tail` print per message. */
-const line = (message: Message, names?: AuthorNames): string =>
-  `${message.seq}\t${authorOf(message, names)}\t${message.parts
+/** The text of one message with its non-text parts as markers: the row's content, before any width applies. */
+const body = (message: Message): string =>
+  message.parts
     .map(partText)
     .filter(fragment => fragment !== '')
-    .join(' ')}`
+    .join(' ')
+
+/**
+ * The layout width every row here is designed for. A terminal is often wider, but a phone client and a pasted
+ * transcript are not: a row that fits 80 cells fits anywhere, and a seq or an author never gives way to it.
+ */
+const narrowColumns = 80
+
+/**
+ * A combining mark, a zero-width joiner or a variation selector takes no cell of its own. The code point ranges are
+ * tested one by one: a character class mixing combining marks with ranges is a data-loss trap in a regex.
+ */
+const zeroWidth = (character: string): boolean => {
+  const code = character.codePointAt(0) ?? 0
+  return /\p{Mn}|\p{Me}/u.test(character) || (code >= 0x200b && code <= 0x200f) || (code >= 0xfe00 && code <= 0xfe0f)
+}
+
+/** East Asian wide and fullwidth forms, and the emoji blocks: two terminal cells for one character. */
+const wide = (codePoint: number): boolean =>
+  (codePoint >= 0x1100 && codePoint <= 0x115f) ||
+  (codePoint >= 0x2e80 && codePoint <= 0x303e) ||
+  (codePoint >= 0x3041 && codePoint <= 0x33ff) ||
+  (codePoint >= 0x3400 && codePoint <= 0x4dbf) ||
+  (codePoint >= 0x4e00 && codePoint <= 0x9fff) ||
+  (codePoint >= 0xa000 && codePoint <= 0xa4cf) ||
+  (codePoint >= 0xac00 && codePoint <= 0xd7a3) ||
+  (codePoint >= 0xf900 && codePoint <= 0xfaff) ||
+  (codePoint >= 0xfe30 && codePoint <= 0xfe4f) ||
+  (codePoint >= 0xff00 && codePoint <= 0xff60) ||
+  (codePoint >= 0xffe0 && codePoint <= 0xffe6) ||
+  (codePoint >= 0x1f300 && codePoint <= 0x1faff) ||
+  (codePoint >= 0x20000 && codePoint <= 0x3fffd)
+
+const sizeOf = (character: string): number => (zeroWidth(character) ? 0 : wide(character.codePointAt(0) ?? 0) ? 2 : 1)
+
+/** How many terminal cells `text` occupies: a wide character two, a combining mark none. */
+const cellWidth = (text: string): number => {
+  let width = 0
+  for (const character of text) width += sizeOf(character)
+  return width
+}
+
+/**
+ * `text` cut to `cells` terminal cells as one row: the `…` takes the last cell, the whitespace flattens, a cut lands on
+ * a word boundary when one is close, and a surrogate pair or a combining mark is never split.
+ */
+const fitCells = (text: string, cells: number): string => {
+  if (cells <= 0) return ''
+  if (cellWidth(text) <= cells) return text
+  const room = cells - 1
+  let kept = ''
+  let width = 0
+  for (const character of text.replace(/\s+/gu, ' ').trim()) {
+    const size = sizeOf(character)
+    if (width + size > room) break
+    kept += character
+    width += size
+  }
+  const space = kept.lastIndexOf(' ')
+  return `${(space > kept.length / 2 ? kept.slice(0, space) : kept).trimEnd()}…`
+}
+
+/**
+ * `seq  kind:id  text`: the line `threads show`, `threads messages` and `threads tail` print per message. What a person
+ * wrote is content, not a column, so it is printed whole and the terminal wraps it: only a title, which is prose about
+ * the row, gives way to `narrowColumns`.
+ */
+const line = (message: Message, names?: AuthorNames): string => `${message.seq}\t${authorOf(message, names)}\t${body(message)}`
 
 /** Like `line`, with the time first: a tail is read as it happens. */
 const timedLine = (message: Message, names?: AuthorNames): string => `${isoTime(message.at)}\t${line(message, names)}`
@@ -116,4 +183,4 @@ const authorNames = (caller: CallerShape, messages: ReadonlyArray<Message>): Eff
   })
 
 /** Message rendering shared by the thread commands. */
-export const messageText = { authorNames, authorOf, line, partText, timedLine }
+export const messageText = { authorNames, authorOf, cellWidth, fitCells, line, narrowColumns, partText, timedLine }

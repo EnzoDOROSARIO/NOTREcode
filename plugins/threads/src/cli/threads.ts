@@ -65,18 +65,28 @@ const create = (title: string, project: string | undefined) =>
     )
   })
 
+/**
+ * How many messages `threads show` previews. The summary is the end of the thread, so only the latest page is worth
+ * reading here; the paging hint below names the command for the rest.
+ */
+const showMessages = 10
+
 const show = (thread: string) =>
   Effect.gen(function* () {
     const caller = yield* Caller
     const out = yield* Output
     const found = yield* caller.invoke(threadsGet, { thread })
-    const page = yield* caller.invoke(messagesList, { thread: found.id, limit: 50 })
+    // Only `order: desc` answers the newest page; it is printed oldest first, so the preview still reads as a
+    // transcript. `next` is the seq to read the earlier page from, unchanged.
+    const page = yield* caller.invoke(messagesList, { thread: found.id, limit: showMessages, order: 'desc' })
+    const latest = page.messages.toReversed()
     // A server older than `threads.model` still shows the thread, without the model line.
     const model = yield* caller.invoke(threadsModel, { thread: found.id }).pipe(Effect.orElseSucceed(() => null))
     yield* render(
-      { thread: found, messages: page.messages, next: page.next, model },
+      { thread: found, messages: latest, next: page.next, model },
       Effect.gen(function* () {
-        yield* out.line(`${found.id}\t${found.title}`)
+        // The id is the one thing a reader copies, so it stays whole and the title gives way.
+        yield* out.line(`${found.id}\t${messageText.fitCells(found.title, messageText.narrowColumns - messageText.cellWidth(found.id) - 1)}`)
         yield* out.line(`created ${isoTime(found.createdAt)} · updated ${isoTime(found.updatedAt)} · project ${found.project ?? '(none)'}`)
         const current = model?.current ?? null
         if (model !== null && current !== null) {
@@ -84,10 +94,11 @@ const show = (thread: string) =>
           const changed = model.changes.length > 1 ? ` · ${model.changes.length - 1} change(s): mao threads model ${found.id}` : ''
           yield* out.line(`model ${ModelChanges.label(current)}${origin}${changed}`)
         }
-        if (page.messages.length === 0) return yield* out.line('no messages yet.')
-        const names = yield* messageText.authorNames(caller, page.messages)
-        for (const message of page.messages) yield* out.line(messageText.line(message, names))
-        if (page.next !== null) yield* out.line(`(${page.messages.length} shown; more messages follow)`)
+        if (latest.length === 0) return yield* out.line('no messages yet.')
+        const names = yield* messageText.authorNames(caller, latest)
+        for (const message of latest) yield* out.line(messageText.line(message, names))
+        if (page.next !== null)
+          yield* out.status(`earlier messages: mao threads messages ${found.id} --limit ${showMessages} --order desc --cursor ${page.next}`)
       }),
     )
   })
