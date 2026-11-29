@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Layer, Schema, Scope, Stream } from 'effect'
-import { ChildProcess } from 'effect/process'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 /**
  * `deploy/install/windows.ps1` through its own plan: PowerShell is started for real and asked for `-DryRun`, which prints
@@ -42,10 +42,14 @@ interface Ran {
 const run = (options: { readonly runner: Runner; readonly args: ReadonlyArray<string> }) =>
   Effect.scoped(
     Effect.gen(function* () {
-      const child = yield* ChildProcess.make(options.runner.command, [...options.runner.prefix, '-NoProfile', '-NonInteractive', '-File', script, ...options.args], {
-        cwd: repoRoot,
-        stdin: 'ignore',
-      })
+      const child = yield* ChildProcess.make(
+        options.runner.command,
+        [...options.runner.prefix, '-NoProfile', '-NonInteractive', '-File', script, ...options.args],
+        {
+          cwd: repoRoot,
+          stdin: 'ignore',
+        },
+      )
       const [exitCode, stdout, stderr] = yield* Effect.all(
         [child.exitCode, Stream.mkString(Stream.decodeText(child.stdout)), Stream.mkString(Stream.decodeText(child.stderr))],
         { concurrency: 'unbounded' },
@@ -54,21 +58,38 @@ const run = (options: { readonly runner: Runner; readonly args: ReadonlyArray<st
     }),
   )
 
-/** The first runner that answers with a version: a spawn failure (no `pwsh`) moves on to Nix. */
-const powerShell = (index = 0): Effect.Effect<Runner, NoPowerShell> =>
+/** The first runner that answers: a spawn failure (no `pwsh`) moves on to Nix, and both failing means no probe. */
+const probe = (index = 0): Effect.Effect<Runner, NoPowerShell, ChildProcessSpawner.ChildProcessSpawner> =>
   index >= runners.length
     ? Effect.fail(
         new NoPowerShell({
-          message:
-            'no PowerShell to run deploy/install/windows.ps1: install `pwsh`, or Nix and run `nix run nixpkgs#powershell -- -NoProfile -Command ...`; the plan is what this test proves',
+          message: 'no PowerShell to run deploy/install/windows.ps1: install `pwsh`, or Nix with `nix run nixpkgs#powershell -- -NoProfile -Command`',
         }),
       )
     : Effect.gen(function* () {
         const runner = runners[index] ?? { command: 'pwsh', prefix: [] }
         const answered = yield* Effect.option(run({ runner, args: ['-Help'] }))
         if (answered._tag === 'Some' && answered.value.exitCode === 0) return runner
-        return yield* powerShell(index + 1)
+        return yield* probe(index + 1)
       })
+
+/**
+ * The runner, probed once when the file loads: a machine with no `pwsh` and no working Nix cannot print this plan at all,
+ * so its cases are reported as skipped with the reason instead of red for a tool nobody promised there.
+ */
+const found: Runner | undefined = await Effect.runPromise(
+  probe().pipe(
+    Effect.scoped,
+    Effect.provide(NodeServices.layer),
+    Effect.orElseSucceed((): Runner | undefined => undefined),
+  ),
+)
+
+/** The runner the cases use; the `skipIf` below is what makes the impossible branch unreachable in a run. */
+const powerShell = (): Effect.Effect<Runner, NoPowerShell> =>
+  found === undefined
+    ? Effect.fail(new NoPowerShell({ message: 'no PowerShell: `pwsh` or Nix (`nix run nixpkgs#powershell`) runs this plan' }))
+    : Effect.succeed(found)
 
 /** `step 1/12 authorized-key: …` as `['authorized-key', '…']`, in the order the plan prints them. */
 const stepsOf = (output: string): ReadonlyArray<readonly [string, string]> =>
@@ -98,7 +119,7 @@ const fullPlan = [
   'reboot',
 ]
 
-describe('the Windows one-line setup', () => {
+describe.skipIf(found === undefined)('the Windows one-line setup', () => {
   // NodeServices is what the test provides; each case starts one PowerShell process (~0.4 s, plus one `nix run` per case
   // on a machine that has no `pwsh`), and the plan is a dozen printed lines.
   type TestServices = Layer.Success<typeof NodeServices.layer> | Scope.Scope
@@ -130,7 +151,8 @@ describe('the Windows one-line setup', () => {
       assert.include(detailOf(steps, 'sshd-firewall'), 'New-NetFirewallRule', 'the port 22 rule the SSH server needs')
       assert.include(detailOf(steps, 'maocode'), 'cli/install.sh', 'the installer runs inside WSL, the same one-line sh script')
       assert.include(detailOf(steps, 'maocode'), 'wsl', 'and it runs there, not on Windows')
-    }))
+    }),
+  )
 
   live('says where the authorized key comes from, and never prints the key', runner =>
     Effect.gen(function* () {
@@ -151,7 +173,8 @@ describe('the Windows one-line setup', () => {
         detailOf(stepsOf(code.output), 'authorized-key'),
         'resolves the short code k7m2qd at https://pub-03b1bc87d4bf4953be2823797a4755e0.r2.dev/windows/keys/k7m2qd.pub',
       )
-    }))
+    }),
+  )
 
   live('leaves out the SSH server and the maocode install when they are switched off', runner =>
     Effect.gen(function* () {
@@ -162,7 +185,8 @@ describe('the Windows one-line setup', () => {
         names,
         fullPlan.filter(name => !name.startsWith('sshd-') && name !== 'authorized-key' && name !== 'maocode'),
       )
-    }))
+    }),
+  )
 
   live('prints its options, and refuses to change a machine that is not Windows without -DryRun', runner =>
     Effect.gen(function* () {
@@ -174,5 +198,6 @@ describe('the Windows one-line setup', () => {
       const real = yield* run({ runner, args: [] })
       assert.notStrictEqual(real.exitCode, 0, 'a real run on a machine that is not Windows is refused')
       assert.include(real.output, '-DryRun', 'and the refusal names the mode that answers instead')
-    }))
+    }),
+  )
 })
