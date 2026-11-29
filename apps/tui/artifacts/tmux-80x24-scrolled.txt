@@ -1,0 +1,26 @@
+$ mao tui, tmux 80x24, three wheel notches up over the transcript
+
+┌─ threads 1 ──────────┐┌─ hello from tmux ───────────────────────── ↑ 98 ─────┐
+│/ search              ││  line 094 of the transcript                          │
+│● hello from tmux     ││  line 095 of the transcript                          │
+│                      ││  line 096 of the transcript                          │
+│                      ││  line 097 of the transcript                          │
+│                      ││  line 098 of the transcript                          │
+│                      ││  line 099 of the transcript                          │
+│                      ││  line 100 of the transcript                          │
+│                      ││  line 101 of the transcript                          │
+│                      ││  line 102 of the transcript                          │
+│                      ││  line 103 of the transcript                          │
+│                      ││  line 104 of the transcript                          │
+│                      ││  line 105 of the transcript                          │
+│                      ││  line 106 of the transcript                          │
+│                      ││  line 107 of the transcript                          │
+│                      ││  line 108 of the transcript                          │
+│                      ││  line 109 of the transcript                          │
+│                      ││  line 110 of the transcript                          │
+│                      ││  line 111 of the transcript                          │
+│                      │└─────────────────────────────────────────── ↓ 9 ──────┘
+│                      │┌─ steer · enter next step · meta+enter now ───────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ▶ step 1  default · scripted/default  pair 9e6de91f     enter next step
