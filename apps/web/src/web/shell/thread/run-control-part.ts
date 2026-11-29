@@ -1,0 +1,149 @@
+import { Command, Subscription, UiSchema } from '@effect/ui'
+import type { Html } from '@effect/ui/html'
+import { PendingApproval, RunEvent, runsApprove, runsReject, runsWatch } from '@maocode/runs/contracts'
+import { Effect, Schema, Stream } from 'effect'
+import { describeError } from '../../errors.ts'
+import { scopedId } from '../../id-scope.ts'
+import { KernelClient } from '../../kernel-client.ts'
+import { makeKeptStreams } from '../../kept-streams.ts'
+import { RunControl } from '../../views/run-control-component.ts'
+import { runControlChannels } from '../../views/run-control-facts.ts'
+
+/**
+ * The run control as a part of the Effect UI shell (`plans/work/effect-ui-phase4.md` §6): the run's state and the
+ * approval it waits on, from `runs.watch`, and the answer the card reports. The page's commands and the ui-control
+ * snapshot read this Model, so it stays in the shell's composed Model; the card itself is `run-control-component.ts`.
+ */
+export const RunControlModel = Schema.Struct({
+  runId: Schema.String,
+  state: Schema.String,
+  reason: Schema.String,
+  pendingApproval: Schema.NullOr(PendingApproval),
+  /** An answer is on its way: both buttons wait for it. */
+  answering: Schema.Boolean,
+  error: Schema.String,
+})
+export type RunControlModel = typeof RunControlModel.Type
+
+export const RunControlMessage = UiSchema.TaggedEnum({
+  ReceivedRunEvent: { event: RunEvent },
+  Approve: {},
+  Reject: {},
+  Answered: { state: Schema.String },
+  Failed: { message: Schema.String },
+})
+export type RunControlMessage = typeof RunControlMessage.Type
+
+class AnswerApproval extends Command.Service<AnswerApproval>()('AnswerApproval', {
+  args: { runId: Schema.String, approval: Schema.String, approve: Schema.Boolean },
+  success: RunControlMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ runId, approval, approve }) =>
+        (approve ? client.invoke(runsApprove, { runId, approval }) : client.invoke(runsReject, { runId, approval, reason: 'rejected in the web UI' })).pipe(
+          Effect.map(result => RunControlMessage.Answered({ state: result.run.state })),
+          Effect.catch(error => Effect.succeed(RunControlMessage.Failed({ message: describeError(error) }))),
+        )
+    }),
+  )
+}
+
+interface RunControlStep {
+  readonly model: RunControlModel
+  readonly commands: ReadonlyArray<Command.Command<RunControlMessage, AnswerApproval>>
+}
+
+const init = (runId: string): RunControlModel => ({ runId, state: '', reason: '', pendingApproval: null, answering: false, error: '' })
+
+const answer = (model: RunControlModel, approve: boolean): RunControlStep =>
+  model.pendingApproval === null || model.answering
+    ? { model, commands: [] }
+    : { model: { ...model, answering: true }, commands: [AnswerApproval.make({ runId: model.runId, approval: model.pendingApproval.key, approve })] }
+
+const update = (model: RunControlModel, message: RunControlMessage): RunControlStep => {
+  switch (message._tag) {
+    case 'ReceivedRunEvent':
+      return message.event.event._tag === 'Lifecycle'
+        ? {
+            model: {
+              ...model,
+              state: message.event.event.state,
+              reason: message.event.event.reason ?? '',
+              pendingApproval: message.event.event.pendingApproval,
+            },
+            commands: [],
+          }
+        : { model, commands: [] }
+    case 'Approve':
+      return answer(model, true)
+    case 'Reject':
+      return answer(model, false)
+    case 'Answered':
+      return { model: { ...model, state: message.state, pendingApproval: null, answering: false, error: '' }, commands: [] }
+    case 'Failed':
+      return { model: { ...model, answering: false, error: message.message }, commands: [] }
+  }
+}
+
+/** This tab's stream outlives the shell's Subscription restarts (`kept-streams.ts`, plans/17 WB5). */
+const liveStreams = makeKeptStreams<RunControlMessage>({ grace: '5 seconds' })
+
+const watchRun = (runId: string): Stream.Stream<RunControlMessage, never, KernelClient> =>
+  liveStreams.stream(
+    `run:${runId}`,
+    Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(runsWatch, { runId })))).pipe(
+      Stream.map(event => RunControlMessage.ReceivedRunEvent({ event })),
+      Stream.catch(error => Stream.make(RunControlMessage.Failed({ message: describeError(error) }))),
+    ),
+  )
+
+/** `prefix` keeps two panels' keys apart in one shell instance (a key may appear once per instance). */
+const subscriptions = <M>(
+  model: RunControlModel,
+  wrap: (message: RunControlMessage) => M,
+  prefix = '',
+): ReadonlyArray<Subscription.Subscription<M, KernelClient>> =>
+  model.runId === '' ? [] : [Subscription.make(`${prefix}runs`, model.runId, runId => watchRun(runId).pipe(Stream.map(wrap)))]
+
+interface RunControlInputs<M> {
+  /** The call the run is parked on, read from the thread view; absent until its event arrives. */
+  readonly call: { readonly tool: string; readonly summary: string } | null
+  /** The layout's panel id: the card's facts travel on this tab's own channel. */
+  readonly panel: string
+  readonly wrap: (message: RunControlMessage) => M
+}
+
+/** The card's host: this draw's run, published on the tab's channel the card reads (`run-control-facts.ts`). */
+const view = <M>(h: Html.H<M>, model: RunControlModel, inputs: RunControlInputs<M>) => {
+  runControlChannels.of(inputs.panel).publish({
+    scope: scopedId('').replace(/^--/u, ''),
+    state: model.state,
+    reason: model.reason,
+    pendingApproval: model.pendingApproval,
+    call: inputs.call,
+    answering: model.answering,
+    error: model.error,
+  })
+  return h.div
+    .key(`run-control:${inputs.panel}`)
+    .attr('data-run-control-island', '')
+    .children(
+      RunControl(h, {
+        key: `run-control:${inputs.panel}`,
+        props: { panel: inputs.panel },
+        onEmit: event => inputs.wrap(event._tag === 'Approve' ? RunControlMessage.Approve() : RunControlMessage.Reject()),
+      }),
+    )
+}
+
+/** The run control part: what the shell root calls for each thread panel. */
+export class RunControlPart {
+  /** What the run control's Command needs: the page's connection. */
+  static readonly layer = AnswerApproval.layer
+  static readonly init = init
+  static readonly update = update
+  static readonly subscriptions = subscriptions
+  static readonly view = view
+}
