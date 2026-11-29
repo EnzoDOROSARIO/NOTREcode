@@ -41,9 +41,6 @@ const SettingsSection = Schema.String.check(
   }),
 )
 
-/** A flag parameter: `1` means on, and an absent parameter (or any other value) means off. */
-const Flag = Schema.Literals(['1'])
-
 /** The page's URL state with every default filled in: what a view reads, and what a link is written from. */
 export interface PageUrlState {
   readonly thread: string
@@ -129,7 +126,7 @@ export class PageUrl {
       pluginsQ: raw(params, 'pluginsQ'),
       plugin: raw(params, 'plugin'),
       configQ: raw(params, 'configQ'),
-      configOnly: decoded(Flag, raw(params, 'configOnly'), '') === '1',
+      configOnly: params.get('configOnly') === '1',
       trace: raw(params, 'trace'),
       teamOwner: raw(params, 'teamOwner'),
       memoryQ: raw(params, 'memoryQ'),
@@ -140,7 +137,7 @@ export class PageUrl {
       q: raw(params, 'q'),
       sort: decoded(ThreadSort, raw(params, 'sort'), initial.sort),
       filter: decoded(ThreadFilter, raw(params, 'filter'), initial.filter),
-      board: decoded(Flag, raw(params, 'board'), '') === '1',
+      board: params.get('board') === '1',
       boardFilter: decoded(BoardFilter, raw(params, 'boardFilter'), initial.boardFilter),
       usageBy: decoded(UsageChartBy, raw(params, 'usageBy'), initial.usageBy),
       usageRange: decoded(UsageRange, raw(params, 'usageRange'), initial.usageRange),
