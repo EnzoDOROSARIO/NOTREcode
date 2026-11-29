@@ -12,6 +12,7 @@ import { Effect, FileSystem, Path } from 'effect'
 const coreScreens = {
   'accounts.ts': 'moves to plugins/ai-accounts (plugin-first-cli TUI batch)',
   'checkpoints.ts': 'moves to plugins/checkpoints (plugin-first-cli TUI batch)',
+  'elsewhere.ts': 'moves to plugins/runs with the other shell screens (`runs.elsewhere` is its only read); until then it ships beside team.ts',
   'health.ts': 'moves to plugins/observability (plugin-first-cli TUI batch)',
   'index.ts': 'keep: the screen registry, core screens plus every plugin’s declared one',
   'plugins.ts': 'keep: plugin management is core, symmetric with `mao plugins *`',

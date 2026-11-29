@@ -8,7 +8,7 @@
 │ │   Team scratch thread local · team · idle                                │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
-│ │ [esc] close                                                              │ │
+│ │ [a] Allow twice  [x] Refuse twice  [s] Ask to steer twice  [esc] close   │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      ││                                                      │
 │                      ││                                                      │
