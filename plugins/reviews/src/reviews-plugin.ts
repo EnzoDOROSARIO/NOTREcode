@@ -1,3 +1,4 @@
+import { contributeUi } from '@maocode/docklayout/contracts'
 import { contribute, CurrentInvocation, definePlugin, type Invocation, Kernel, withInvocation, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { runsSignal, runsWatch } from '@maocode/runs'
@@ -42,6 +43,7 @@ import { publishRequestedReview } from './notification.ts'
 import { anchorExists } from './diff.ts'
 import { resolveMode, type ReviewsSettings } from './settings.ts'
 import { makeReviewStore, type ReviewListFilter } from './store.ts'
+import { pendingReviewsPanel } from './ui-metadata.ts'
 
 /** `ReviewListFilter` with writable fields, so a narrowing is added only when the caller asked for it. */
 type ReviewFilterFields = { -readonly [Key in keyof ReviewListFilter]: ReviewListFilter[Key] }
@@ -737,6 +739,8 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
         contribute(reviewsThreadComment).admit({ name: 'humans-decide', guard: () => Humans.only("comment on a thread's change set") }),
         contribute(messagesSend).prepare({ name: 'review-comments', map: attachComments }),
         contribute(messagesSend).finalize({ name: 'review-comments-sent', map: markSent }),
+        // The panel that lists what waits for a decision (`plans/work/plugin-ui.md` §4, row G).
+        contributeUi({ plugin: 'reviews', entries: [pendingReviewsPanel] }),
         ...[
           exposeTools({
             name: 'reviews',
