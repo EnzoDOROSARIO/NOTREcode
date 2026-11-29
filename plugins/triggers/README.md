@@ -2,8 +2,9 @@
 
 The one wake primitive. A **trigger** is a **source** (what can happen) + an optional **where** filter + an **action**
 (what to do). Anything can wake an agent or start work: a timer or cron, a run reaching a state, a message in a thread,
-a managed process, `tests.run`, any `events.watch` event (MCP server notifications included), a webhook (GitHub, Linear,
-generic HMAC), a poll whose output changed, a custom script's stdout, a GitHub PR. Sources are contributions
+a managed process, `tests.run`, any `events.watch` event (MCP server notifications included), a plugin lifecycle outcome
+(a version reloaded, kept or reverted), a webhook (GitHub, Linear, generic HMAC), a poll whose output changed, a custom
+script's stdout, a GitHub PR. Sources are contributions
 (`triggerSource`), so a plugin adds a new "something happened" without touching this one.
 
 Every fire goes through one pipeline — filter → loop check → dedup key → rate limit → action — and every decision is
@@ -52,6 +53,7 @@ default agent's allowlist.
 | `poll`      | `command` or `operation` (+`input`), `every`, `select?` (JSON path), `fireOnStart?`                    | `poll:<fingerprint>`                  |
 | `script`    | `command` (long-running; each stdout line is an event, JSON lines keep `key`/`summary`)                | `script:<key>` or none                |
 | `github.pr` | `repo`, `number`, `every?`, `events?` (merged, closed, reopened, review, checks, comment, push), `gh?` | `pr:<repo>#<n>:<event>:<detail>`      |
+| `plugin`    | `on` (`Reloaded`/`Kept`/`Reverted`, at least one), `plugin?` (one plugin id)                           | `plugin:<seq>`                        |
 
 ### Actions
 
@@ -119,7 +121,11 @@ Runtime built-in `triggers` (on by default), `plugins.builtin.triggers.config`: 
    records.
 3. **Durable cursors.** Each event carries the source's resume point; it is persisted after the event is handled
    (`checkpoint` events only move it: a first observation, skipped messages). A restart resumes from it: messages after
-   the last seq, the run journal after the last cursor, the last observed poll value, the last timer instant.
+   the last seq, the run journal after the last cursor, the last observed poll value, the last timer instant. The
+   `plugin` source resumes by `{ seq, entry }`: `plugins.outcomes` restarts on every generation change and replays its
+   recent outcomes, and `plugins.history` (whose entries carry `at`) says which of them predate the trigger, so a first
+   start fires for nothing that happened before it was created and a replay never refires. `seq` alone would not do:
+   a process numbers its outcomes from 0 again, so the cursor also keeps the history entry it last handled.
 4. **At-least-once with dedup.** The fire row is inserted as `firing` under a partial unique index on
    `(trigger, dedupKey)` for live fires; a duplicate key is `deduped`, a failed fire frees the key for a retry. The key
    is the source's (`delivery:<id>`, `message:<id>`, `run:<id>:<state>`) or a template.
@@ -161,6 +167,7 @@ Runtime built-in `triggers` (on by default), `plugins.builtin.triggers.config`: 
 3. `wake.test.ts`: `wake.me` on a 30-minute timer survives a restart (new runtime on the same home, `TestClock`), wakes
    the agent with the message and disables itself; every `wake … on …` expansion and its invalid forms.
 4. Coordinator wake: `plugins/delegation/test`. CLI: `apps/cli/test/wake.test.ts` (records the artifact; an open REPL fires a due timer). Web: `apps/web/test/wake-menu.system.test.ts` (header menu, desktop and phone screenshots `apps/web/artifacts/*-wake-*.png`).
+5. `plugin-source.test.ts`: `triggers.sources` lists the `plugin` source with its config JSON Schema, and `triggers.check` refuses an unknown or empty `on` and `plugin` beside `Kept` alone; a `Reverted` outcome fires once and a `Reloaded` one only when watched; an outcome older than the trigger's `createdAt` never fires it; a restart from the cursor skips what it handled while a newer history entry still fires across processes; `plugin` narrows to the outcomes that name it.
 
 ## Open
 
@@ -174,7 +181,10 @@ Runtime built-in `triggers` (on by default), `plugins.builtin.triggers.config`: 
 5. The web "Wake me when…" menu offers presets only (30 minutes, 2 hours, the current run, a PR merge); other sources go through the CLI, MCP or an agent.
 6. The `process` source needs the `processes` capability loaded in the supervising process; untested here (the supervisor
    tests in `plugins/processes` cover `processes.follow`).
-7. **A failed `Steps` fire frees its dedup key, so a retried fire re-runs the earlier steps.** Each step is at-least-once
+7. The `plugin` source judges "old" by `plugins.history`: an outcome that names no history entry (a `Kept` from a reload
+   that threw before writing one) is deduped by `seq` alone, so after a process restart the first such outcome may be
+   skipped while the new process's `seq` is still below the stored cursor.
+8. **A failed `Steps` fire frees its dedup key, so a retried fire re-runs the earlier steps.** Each step is at-least-once
    work with no compensation: a step that must not run twice has to be idempotent on its own input. A durable multi-step
    workflow (resume, retry per step, compensation) is a run kind started with `StartRun` — a durable run kind for a
    trigger-launched saga is an open item.
