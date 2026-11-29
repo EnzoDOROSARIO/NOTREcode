@@ -249,7 +249,11 @@ const pluginState = (id: string): Effect.Effect<PluginState, never, FileSystem.F
       if (entry !== undefined) state = entry.enabled === false ? 'disabled' : 'enabled'
     }
     if (state !== 'absent') return state
-    return yield* builtinPluginState({ id, settings: builtinSettings(id, layers) })
+    const builtin = yield* builtinPluginState({ id, settings: builtinSettings(id, layers) })
+    if (builtin !== 'absent') return builtin
+    // A plugin this build declares off while no distribution entry here carries it (`codemode`, the same table the
+    // refusals place its operations from): nothing recorded means off, not a word nobody knows.
+    return Object.hasOwn(dormantOperations, id) ? 'builtin-off' : 'absent'
   }).pipe(Effect.orElseSucceed(() => 'absent' as const))
 
 /**

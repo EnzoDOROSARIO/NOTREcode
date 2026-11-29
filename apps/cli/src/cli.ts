@@ -2,7 +2,7 @@ import { Argument, CliConfig, CliError, CliOutput, Command, Flag, GlobalFlag } f
 import { Cause, Config, ConfigProvider, Effect, FileSystem, Layer, Logger, Option, Path, References, Stdio } from 'effect'
 import { CliVersion } from '@maocode/cli-plugin'
 import { type AliasTable, type CommandAlias, commandAliases, type ShortcutConfig } from './command-aliases.ts'
-import { commandEntry, commandGroups, commandTable, describeCommand, visibleCommands } from './command-table.ts'
+import { type CommandEntry, commandEntry, commandGroups, commandTable, describeCommand, visibleCommands } from './command-table.ts'
 import { contributedRoots } from './contributed-index.ts'
 import { contributedTree } from './contributed.ts'
 import { type Generated, generatedCommands } from './exposed/commands.ts'
@@ -2094,6 +2094,18 @@ const configNamesPlugins = Effect.gen(function* () {
 }).pipe(Effect.orElseSucceed(() => false))
 
 /**
+ * The command a typed line names: the longest prefix of its words the table holds, so a line with its arguments
+ * (`mao drop send phone`) is the command `drop send`, whose entry says who writes it.
+ */
+const declaredCommand = (words: ReadonlyArray<string>): CommandEntry | undefined => {
+  for (let length = words.length; length > 0; length -= 1) {
+    const entry = commandEntry(words.slice(0, length).join(' '))
+    if (entry !== undefined) return entry
+  }
+  return undefined
+}
+
+/**
  * A bare `mao` that names no command starts a thread with the word as its prompt; a typo must not cost a runtime boot.
  * The refusal is a usage failure (exit 2), its hint names the command that was meant and how to send the word as a prompt.
  *
@@ -2111,11 +2123,20 @@ const refuseMistypedCommand = <Known extends GeneratedCommandsKnown, R>(options:
     const words = typedCommandWords(options.args)
     if (words === undefined || words.length === 0) return
     const generated = yield* options.generated
-    const asksForACommand = words.length > 1 || options.args.some(arg => arg === '--help' || arg === '-h')
+    const asksForHelp = options.args.some(arg => arg === '--help' || arg === '-h')
+    const asksForACommand = words.length > 1 || asksForHelp
     const paths = [...handWrittenPaths, ...generated.paths]
-    // A command the whole table knows (`mao hello greet Ada`, a generated command) is not judged at all; the boot's table
-    // is what knows it, and it is the one that answers.
-    if (isKnownLine(words, paths)) return generated
+    /**
+     * A command the whole table knows (`mao hello greet Ada`, a generated command) is not judged at all; the boot's table
+     * is what knows it, and it is the one that answers. The commands this build hand-writes for a plugin's operations are
+     * the exception (`mao drop list` is in the table whether or not the drop plugin is on, so it would otherwise boot and
+     * report the operation id): those are judged below. `--help` is a question about a command, not a call, so the table
+     * answers it even then, and a command a plugin contributes (`mao budgets set`) answers for its own plugin.
+     */
+    const entry = declaredCommand(words)
+    const handWrittenForAPlugin = entry !== undefined && entry.plugin === undefined && !asksForHelp
+    const known = isKnownLine(words, paths)
+    if (known && !handWrittenForAPlugin) return generated
     const mistyped = mistypedCommand({ words, paths })
     /**
      * A root word one keystroke from a command (or a prefix of one) is a typo whether or not this process has read the
@@ -2127,11 +2148,12 @@ const refuseMistypedCommand = <Known extends GeneratedCommandsKnown, R>(options:
     const namesAGroup = isKnownCommand([word], paths)
     // A command line this installation turned off is the command the person expected: name the plugin and the command
     // that turns it on, before the word is guessed as a typo and before the parser or the root answers in its own words.
-    // A misspelt verb below a hand-written group (`mao drop lsit`) stays that group's business: its parser knows the verbs
-    // and suggests one. A prompt takes one argv (`mao "explain this"`) and is no command path, so it pays for no lookup.
+    // A line no table declares, below a hand-written group (`mao drop lsit`), stays that group's business instead: its
+    // parser knows the verbs and suggests one. A prompt takes one argv (`mao "explain this"`) and is no command path, so
+    // it pays for no lookup.
     const mayBeACommand = word !== '' && !/\s/u.test(word)
     const off = mayBeACommand ? yield* offPluginFor(words) : undefined
-    const parserJudgesBelow = handWrittenPaths.some(path => path.length > 1 && path[0] === word)
+    const parserJudgesBelow = !known && handWrittenPaths.some(path => path.length > 1 && path[0] === word)
     if (off !== undefined && !parserJudgesBelow) return yield* Effect.fail(offPluginFailure(off))
     if (certainTypo) {
       const asPrompt = `${words.join(' ')}`

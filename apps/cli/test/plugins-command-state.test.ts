@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path, type Scope } from 'effect'
-import { runCliIn, scratch, type Scratch } from './harness.ts'
+import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
+import { runCliIn, runMainIn, scratch, type Scratch } from './harness.ts'
 
 /**
  * QA 2026-11-28, M4: `mao hello greet Ada` on a disabled plugin answered `unknown command "hello"` with a line about
@@ -176,6 +176,51 @@ describe('a built-in plugin that is off', () => {
         assert.include(refused.failure?.message ?? '', 'mao code run is not a command')
         assert.include(refused.failure?.hint ?? '', 'mao plugins enable codemode')
         assert.notInclude(refused.failure?.message ?? '', 'Unknown subcommand')
+      }),
+    120_000,
+  )
+
+  live(
+    'a hand-written command group whose plugin is off names the plugin, not the operation id it calls',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        // `mao drop`, `mao drop list`, `mao drop targets` and `mao drop send <target>` are hand-written commands in
+        // `cli.ts` whose handlers call `drop.*`: the table lists them whatever this installation enabled, so the guard
+        // answered nothing and the boot reported `drop.list: UnknownOperation — drop.list is not registered in this
+        // generation`. A misspelt verb below the group (`mao drop lsit`) stays the parser's, which names the verb meant.
+        for (const args of [['drop'], ['drop', 'list'], ['drop', 'targets'], ['drop', 'send', 'someone']]) {
+          const refused = yield* mao(dirs, args)
+          assert.isFalse(refused.success, refused.output)
+          assert.strictEqual(refused.exitCode, 2, `mao ${args.join(' ')} is a usage failure, as every off plugin's is`)
+          assert.strictEqual(refused.failure?.code, 'unknown_command')
+          assert.include(refused.failure?.message ?? '', 'the drop plugin is built in and disabled')
+          assert.include(refused.failure?.message ?? '', 'mao drop is not a command')
+          assert.include(refused.failure?.hint ?? '', 'mao plugins enable drop')
+          assert.include(refused.failure?.hint ?? '', 'mao plugins info drop')
+          assert.notInclude(refused.failure?.message ?? '', 'UnknownOperation', 'the kernel kind is not a person’s answer')
+          assert.notInclude(refused.failure?.message ?? '', 'generation')
+        }
+
+        // The `--json` envelope keeps its shape, with the same code, message and hint.
+        const json = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['drop', 'list', '--json'] })
+        assert.strictEqual(json.exitCode, 2)
+        const envelope = Schema.decodeUnknownSync(
+          Schema.Struct({
+            schemaVersion: Schema.Number,
+            ok: Schema.Boolean,
+            error: Schema.Struct({ code: Schema.String, message: Schema.String, hint: Schema.String }),
+          }),
+        )(JSON.parse(json.stderr))
+        assert.strictEqual(envelope.schemaVersion, 1)
+        assert.strictEqual(envelope.ok, false)
+        assert.strictEqual(envelope.error.code, 'unknown_command')
+        assert.include(envelope.error.message, 'the drop plugin is built in and disabled')
+        assert.include(envelope.error.hint, 'mao plugins enable drop')
+
+        // A command the plugin's own package contributes keeps its own answer (`mao budgets` explains how to define one).
+        const budgets = yield* mao(dirs, ['budgets'])
+        assert.include(budgets.failure?.hint ?? '', 'mao budgets set')
       }),
     120_000,
   )
