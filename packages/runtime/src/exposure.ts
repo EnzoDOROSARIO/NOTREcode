@@ -225,6 +225,10 @@ export const clientOperations: ReadonlyArray<string> = [
   'processes.list',
   // Which resources peers shared with this participant.
   'capabilities.list',
+  // The shared threads this installation already cached: resource id, title, owner and fetch time, read from the local
+  // cache so a status or a picker names them with the owner unreachable. Titles the caller already holds a grant for;
+  // messages still come from `messages.list`, which asks the owner.
+  'federation.remoteThreads.cached',
   // Membership (members built-in): reads for members, writes refused in the plugin unless the caller's role allows them.
   'orgs.list',
   'orgs.get',
