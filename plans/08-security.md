@@ -31,6 +31,15 @@ These cost almost nothing now and are expensive to retrofit:
 5. Codex-style trust pinned to the content hash of user-config hooks.
 6. Untrusted shared compute: code and data exposure risks for owners and consumers, verification of results.
 7. Redaction before sharing threads across installations.
+8. **An OS sandbox for agent shell commands** (VISION 13.8). `DECIDED` for the contract and the Linux mechanism,
+   `CANDIDATE` for macOS (`sandbox-exec` Seatbelt profile plus an `sandbox_init` helper) and Windows (restricted token,
+   job object, AppContainer). `plugins.builtin.tools.config.sandbox` — `mode: off` by default, `enforce` to confine —
+   rewrites `shell.run` into `bwrap --ro-bind / / --bind <workspace> <workspace> --tmpfs /tmp --unshare-pid
+   --unshare-net … -- /bin/sh -c <command>` through a `prepare` contribution, and appends the `allowWrite` hint to a
+   command whose write the read-only view refused. No mechanism means a refusal naming the install command and
+   `mode: off`: there is no silent unsandboxed fallback. Proven with real bubblewrap in
+   `plugins/tools-core/test/sandbox.system.test.ts` (read-only disk, granted path, private netns, `RLIMIT_FSIZE`,
+   refusal when the binary is missing, `mode: off`). Design and follow-ups: [work/os-sandbox.md](work/os-sandbox.md).
 
 ## Relay threat model
 

@@ -339,7 +339,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 5. ✓ A plugin cannot forge an approval.
 6. ✓ Destructive operations need an explicit opt-in with no default.
 7. ✓ Code mode runs in a sandbox with no network.
-8. ○ An OS sandbox for agent shell commands.
+8. ◐ An OS sandbox for agent shell commands: `plugins.builtin.tools.config.sandbox` confines `shell.run` inside bubblewrap on Linux (read-only disk, the workspace read-write, granted paths, a private network namespace and `prlimit` caps), refuses whenever that mechanism is unavailable instead of running unsandboxed, and the refusal names the next step. missing: the macOS and Windows mechanisms, a cgroup memory cap, and the measurement that would let `mode: enforce` become the default.
 9. ○ Per-host network allow lists; worker, WASM and microVM sandboxes.
 10. ○ Thread content encrypted end to end on shared servers (the relay already is).
 11. ✗ Full hardening: policies untrusted plugins cannot bypass, verified results from untrusted compute (deferred).
