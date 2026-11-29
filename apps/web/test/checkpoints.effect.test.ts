@@ -33,7 +33,7 @@ const checkpoint = (id: string, over: Partial<Checkpoint> = {}): Checkpoint => (
   ...over,
 })
 
-const diff = (checkpointId: string): CheckpointDiffResult => ({
+const diff = (checkpointId: string, over: Partial<CheckpointDiffResult> = {}): CheckpointDiffResult => ({
   checkpointId,
   threadId: 't1',
   messageSeq: 4,
@@ -45,6 +45,7 @@ const diff = (checkpointId: string): CheckpointDiffResult => ({
   patchTruncated: false,
   truncated: false,
   conversation: { newMessages: 2, latestSeq: 6, truncated: false },
+  ...over,
 })
 
 const rewind = (over: Partial<RewindResult> = {}): RewindResult => ({
@@ -109,6 +110,43 @@ describe('Checkpoints on Effect UI', () => {
         .toExist()
         .expect(Locator.text('2 message(s) after seq 4 (latest 6).'))
         .toExist()
+    }),
+  )
+
+  it.effect('scene: Diff shows the patch since the checkpoint, and its cut is its own note', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(CheckpointsNoDeps, {})
+      const patch = ['diff --git a/panel.txt b/panel.txt', '--- a/panel.txt', '+++ b/panel.txt', '@@ -1 +1,2 @@', ' hello', '+world'].join('\n')
+      s.resolve(LoadCheckpoints, loaded([checkpoint('cp1')]))
+        .click(inCheckpoint('cp1', button('Diff')))
+        .resolve(LoadDiff, CheckpointsMessage.LoadedDiff({ checkpointId: 'cp1', diff: diff('cp1', { patch, patchTruncated: true }) }))
+        .expect(Locator.attr('data-checkpoint-patch', ''))
+        .toExist()
+        .expect(Locator.text('@@ -1 +1,2 @@'))
+        .toExist()
+        .expect(Locator.text('+world'))
+        .toExist()
+        .expect(Locator.attr('data-checkpoint-patch-truncated', ''))
+        .toHaveText('The patch stops at a file boundary: open the workspace for the rest.')
+        .expect(Locator.text('apps/web/src/web/main.ts'))
+        .toExist()
+        .expect(Locator.text('No file changed since this checkpoint.'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a diff with no patch keeps its file list and claims nothing about the change', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(CheckpointsNoDeps, {})
+      s.resolve(LoadCheckpoints, loaded([checkpoint('cp1')]))
+        .click(inCheckpoint('cp1', button('Diff')))
+        .resolve(LoadDiff, CheckpointsMessage.LoadedDiff({ checkpointId: 'cp1', diff: diff('cp1') }))
+        .expect(Locator.text('apps/web/src/web/new.ts'))
+        .toExist()
+        .expect(Locator.attr('data-checkpoint-patch', ''))
+        .toBeAbsent()
+        .expect(Locator.attr('data-checkpoint-patch-truncated', ''))
+        .toBeAbsent()
     }),
   )
 

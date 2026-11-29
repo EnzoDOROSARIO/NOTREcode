@@ -112,6 +112,18 @@ const styles = {
   files: css.class({ margin: 0, padding: 0, listStyle: 'none', fontFamily: 'mono', fontSize: 'xs', lineHeight: 'code' }),
   file: css.class({ display: 'flex', gap: 1.5, overflowWrap: 'anywhere' }),
   change: css.class({ flex: 'none', width: '64px', color: 'fg-muted' }),
+  patch: css.class({
+    margin: 0,
+    padding: 1.5,
+    backgroundColor: 'bg-code',
+    borderRadius: 'md',
+    fontFamily: 'mono',
+    fontSize: 'xs',
+    lineHeight: 'code',
+    maxHeight: '320px',
+    overflow: 'auto',
+    whiteSpace: 'pre',
+  }),
   confirm: css.class({
     display: 'flex',
     flexWrap: 'wrap',
@@ -167,7 +179,7 @@ const rewindNotice = (result: RewindResult): string => {
 
 const pendingOf = (model: CheckpointsModel, checkpointId: string) => model.pending === checkpointId
 
-/** `checkpoints.diff`: the files it would restore and the messages posted after the checkpoint. */
+/** `checkpoints.diff`: the files it would restore, the patch since the checkpoint, and the messages posted after it. */
 const diffView = CheckpointsDef.fragment((h, model: CheckpointsModel) => {
   const diff = model.diff
   if (diff === null) return h.div.class(styles.diff)
@@ -184,6 +196,12 @@ const diffView = CheckpointsDef.fragment((h, model: CheckpointsModel) => {
                 h.li.key(file.path).class(styles.file).children(h.span.class(styles.change).children(file.change), h.span.children(file.path)),
               ),
             ),
+      // The patch itself, so a turn is reviewable here instead of reconstructed from filenames in the workspace. Its cut
+      // is its own fact: the file list can be complete while the patch stops at a boundary.
+      diff.patch === '' ? [] : h.pre.attr('data-checkpoint-patch', '').class(styles.patch).children(diff.patch),
+      diff.patchTruncated
+        ? h.p.attr('data-checkpoint-patch-truncated', '').class(settingsNote).children('The patch stops at a file boundary: open the workspace for the rest.')
+        : [],
       diff.truncated ? h.p.class(settingsNote).children('More files changed than one page shows: rewind, or read the workspace itself.') : [],
       h.p
         .class(settingsNote)

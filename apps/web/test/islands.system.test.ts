@@ -254,10 +254,13 @@ describe('web: registry islands', () => {
             yield* seeText(page, '[data-checkpoint]', 'JJ')
             yield* shoot('checkpoints-02-rows')
 
-            // Its diff: the files changed since the checkpoint, and how many messages arrived after its seq.
+            // Its diff: the files changed since the checkpoint, the patch itself, and how many messages arrived after its
+            // seq. The hunk is the fixture's own line, so the panel is reviewable without opening the workspace.
             yield* clickSelector(page, '[data-checkpoint] [data-checkpoint-action="diff"]')
             yield* seeAttached(page, '[data-checkpoint-diff]')
             yield* seeText(page, '[data-checkpoint-diff]', 'panel.txt')
+            yield* seeAttached(page, '[data-checkpoint-patch]')
+            yield* seeText(page, '[data-checkpoint-patch]', '+panel row')
             yield* seeText(page, '[data-checkpoint-diff]', 'message(s) after seq 1')
             yield* shoot('checkpoints-03-diff')
 
