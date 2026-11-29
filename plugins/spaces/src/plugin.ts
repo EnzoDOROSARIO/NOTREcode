@@ -13,6 +13,7 @@ import { ArtifactNotFound, ArtifactRejected, ArtifactStorageFailure, artifactsPu
 import { type EventBusShape, EventBuses, EventTopic } from '@maocode/events-bus'
 import { instructionsResolve } from '@maocode/instructions'
 import { contribute, CurrentInvocation, definePlugin, type InvokeError, Kernel, whenLoaded } from '@maocode/kernel'
+import { contributeUi } from '@maocode/docklayout/contracts'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { migrate } from '@maocode/storage'
 import { Clock, Context, Effect, Option, Result, Schema, Stream } from 'effect'
@@ -70,6 +71,7 @@ import { PageSearch } from './search.ts'
 import { defaultsOf, SpacesOptions } from './settings.ts'
 import { makeStore, migrations } from './store.ts'
 import { PageText } from './text-ops.ts'
+import { spacesPanel } from './ui-metadata.ts'
 
 /**
  * Spaces: a titled tree of Markdown pages people and agents edit at the same time. The tree, the revision history, pins
@@ -254,6 +256,12 @@ const exposureEntries = [
 ] as const
 
 const exposures = exposeTools({ name: 'spaces', entries: exposureEntries })
+
+/**
+ * The Spaces panel: the tree, a page's text, the edit box and the history sheet, as one Effect UI island the palette
+ * opens. `whenLoaded` keeps the plugin loading in a kernel without the layout plugin, where no UI exists to contribute to.
+ */
+const panelUi = contributeUi({ plugin: 'spaces', entries: [spacesPanel] })
 
 /**
  * The change feed. A notice carries identities and a kind, never text: a watcher re-reads the tree it can address, so a
@@ -1086,6 +1094,7 @@ export const makeSpacesPlugin = (options: SpacesOptions = {}) =>
         whenLoaded(checkpoint),
         whenLoaded(pinnedPages),
         whenLoaded(exposures),
+        panelUi,
       ]
     }),
   })

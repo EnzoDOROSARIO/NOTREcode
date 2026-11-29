@@ -7,7 +7,9 @@
   "exports": {
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
-    "./settings": "./src/settings.ts"
+    "./settings": "./src/settings.ts",
+    "./ui-metadata": "./src/ui-metadata.ts",
+    "./ui/spaces": "./src/ui/spaces.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",

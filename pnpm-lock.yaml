@@ -911,6 +911,9 @@ importers:
       '@maocode/skills':
         specifier: workspace:*
         version: link:../../plugins/skills
+      '@maocode/spaces':
+        specifier: workspace:*
+        version: link:../../plugins/spaces
       '@maocode/team':
         specifier: workspace:*
         version: link:../../plugins/team

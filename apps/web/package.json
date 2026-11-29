@@ -57,6 +57,7 @@
     "@maocode/sessions": "workspace:*",
     "@maocode/side-chat": "workspace:*",
     "@maocode/skills": "workspace:*",
+    "@maocode/spaces": "workspace:*",
     "@maocode/team": "workspace:*",
     "@maocode/threads": "workspace:*",
     "@maocode/tools-core": "workspace:*",
