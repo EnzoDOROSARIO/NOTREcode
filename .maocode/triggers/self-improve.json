@@ -1,0 +1,18 @@
+[
+  {
+    "name": "self-improve after friction",
+    "source": { "type": "operation", "config": { "operation": "improve.record" } },
+    "action": { "_tag": "Invoke", "operation": "improve.retro", "input": {} },
+    "dedupKey": "self-improve:retro",
+    "rateLimit": { "max": 1, "perSeconds": 3600 },
+    "enabled": false
+  },
+  {
+    "name": "self-improve nightly",
+    "source": { "type": "cron", "config": { "expression": "0 4 * * *" } },
+    "action": { "_tag": "Invoke", "operation": "improve.retro", "input": {} },
+    "dedupKey": "self-improve:nightly:{{event.key}}",
+    "rateLimit": { "max": 1, "perSeconds": 3600 },
+    "enabled": false
+  }
+]

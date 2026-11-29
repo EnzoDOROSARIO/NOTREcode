@@ -29,6 +29,8 @@ import {
   improvePatterns,
   improveProposals,
   improveRecord,
+  improveRetro,
+  improveRetros,
   improveReview,
   improveSignals,
   improveVerdict,
@@ -40,6 +42,7 @@ import {
   ProposalNotFound,
   ProposalNotOpen,
   ProposalRejected,
+  type Retro,
   type RetroSkip,
   type Signal,
   type SignalKind,
@@ -108,6 +111,20 @@ const proposalLines = [
   },
 ]
 
+/**
+ * What the loop reads of `budgets.status`: enough to say whether it may spend and, if not, what a person changes. Declared
+ * here rather than imported, so the plugin boots without `@maocode/budgets` and an installation without it fails closed.
+ */
+const BudgetCeiling = Schema.Struct({
+  metric: Schema.String,
+  window: Schema.String,
+  spent: Schema.Number,
+  limit: Schema.Number,
+  remaining: Schema.Number,
+  state: Schema.String,
+})
+const decodeCeilings = Schema.decodeUnknownOption(Schema.Array(BudgetCeiling))
+
 /** Rendered once as data: `mao improve …`, the TUI and the palette print the same text (dogfooding F19: they printed JSON). */
 const exposures = exposeTools({
   name: 'self-improve',
@@ -164,6 +181,31 @@ const exposures = exposeTools({
       },
     },
     { _tag: 'Tool' as const, operation: improveProposals.id, render: { _tag: 'Text' as const, lines: proposalLines } },
+    {
+      _tag: 'Tool' as const,
+      operation: improveRetros.id,
+      render: {
+        _tag: 'Table' as const,
+        rows: 'retros',
+        columns: [
+          { label: 'AT', value: '{at|time}' },
+          { label: 'OUTCOME', value: '{outcome}' },
+          { label: 'PROPOSALS', value: '{proposals}' },
+          { label: 'MODEL', value: '{model|default:-}' },
+          { label: 'REASON', value: '{reason|default:-}' },
+        ],
+        empty:
+          'the loop has not fired yet: it runs on a trigger only when plugins.builtin.self-improve.config.retro.enabled is set, and every skip it records says why.',
+      },
+    },
+    {
+      _tag: 'Tool' as const,
+      operation: improveRetro.id,
+      render: {
+        _tag: 'Text' as const,
+        lines: ['{outcome}  {proposals} proposal(s)  {model|default:rules only}', { status: '[[{reason}]]' }],
+      },
+    },
     { _tag: 'Tool' as const, operation: improveRecord.id },
     { _tag: 'Tool' as const, operation: improveDismiss.id },
     {
@@ -217,6 +259,9 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
       // classification. Never called with the setting off, which is why turning it on is the only thing that spends.
       const adviceJudge = SignalAdvice.judge({ model: reviewOptions?.model ?? defaultReviewModel })
       const ceilingMicros = reviewOptions?.dailyCeilingMicros
+      const retroOptions = options.retro
+      const minEvents = reviewOptions?.minEvents ?? 5
+      const cooldownMillis = (retroOptions?.cooldownMinutes ?? 60) * 60 * 1_000
       const ignoredErrors = new Set(options.ignoreErrors ?? ['RunSuspended'])
       // Optional: the review then skips its duplicate-rule check, and apply names the workspace root when it has one.
       const workspace = yield* Effect.serviceOption(Workspace)
@@ -588,6 +633,69 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
           return { proposals: stored, model: usedModel, skipped, warnings }
         }).pipe(Effect.withSpan('self-improve review'))
 
+      /**
+       * What the loop's ceiling says, or undefined when it may spend. An unreadable ceiling is a reason to stop, not to
+       * spend: an unbounded fire is worse than a skipped one.
+       */
+      const ceilingOf = (id: string) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const read = yield* Effect.result(kernel.invokeEncoded('budgets.status', { id }))
+          if (read._tag === 'Failure') {
+            const failure = read.failure
+            if (failure._tag === 'ResolutionError' && failure.kind === 'UnknownOperation')
+              return `retro.budgetId names ${id}, which this installation cannot read: the budgets plugin is not loaded, so the retro did not spend. Enable it with \`mao plugins enable budgets\`, or clear retro.budgetId.`
+            return `retro.budgetId names ${id}, which could not be read (${errorTagOf(failure)}), so the retro did not spend. Check \`mao budgets show ${id}\`, or clear retro.budgetId.`
+          }
+          const tightest = Option.getOrElse(decodeCeilings(read.success), () => []).toSorted((left, right) => left.remaining - right.remaining)[0]
+          if (tightest === undefined) return undefined
+          if (tightest.state !== 'exhausted' && tightest.remaining > 0) return undefined
+          return `the loop’s budget ${id} has ${tightest.spent} of ${tightest.limit} ${tightest.metric} left this ${tightest.window}: raise it with \`mao budgets set ${id} --limit <n>\`, or point retro.budgetId at another budget.`
+        })
+
+      /** A trigger fires this. Every path — including each skip — writes the row that says what happened and why. */
+      const retro = (_input: typeof improveRetro.input.Type) =>
+        Effect.gen(function* () {
+          const now = yield* Clock.currentTimeMillis
+          const record = (input: {
+            readonly outcome: Retro['outcome']
+            readonly reason: string | null
+            readonly proposals: number
+            readonly model: string | null
+          }) =>
+            Effect.gen(function* () {
+              const row: Retro = {
+                id: crypto.randomUUID(),
+                at: now,
+                outcome: input.outcome,
+                reason: input.reason === null ? null : input.reason.slice(0, 500),
+                proposals: input.proposals,
+                model: input.model,
+              }
+              yield* store.putRetro(row)
+              return row
+            })
+          const skip = (reason: string) => record({ outcome: 'skipped', reason, proposals: 0, model: null })
+          if (retroOptions?.enabled !== true)
+            return yield* skip(
+              'the loop runs on a trigger only when retro.enabled is set, because a fire spends tokens: set plugins.builtin.self-improve.config.retro.enabled, or run `mao improve review` for one review by hand.',
+            )
+          const lastRun = yield* store.newestRetro('ran')
+          if (lastRun !== undefined && now - lastRun.at < cooldownMillis)
+            return yield* skip(
+              `the last retro ran ${Math.floor((now - lastRun.at) / 60_000)} minute(s) ago and retro.cooldownMinutes is ${retroOptions?.cooldownMinutes ?? 60}, so this fire spends nothing.`,
+            )
+          const events = (yield* store.signals({ since: lastRun?.at, recurringOnly: false, limit: 1, thresholds })).events
+          if (events < minEvents)
+            return yield* skip(`${events} new friction event(s) since the last retro and review.minEvents is ${minEvents}, so this fire spends nothing.`)
+          if (retroOptions?.budgetId !== undefined) {
+            const ceiling = yield* ceilingOf(retroOptions.budgetId)
+            if (ceiling !== undefined) return yield* skip(ceiling)
+          }
+          const reviewed = yield* invoke(improveReview, {})
+          return yield* record({ outcome: 'ran', reason: null, proposals: reviewed.proposals.length, model: reviewed.model })
+        }).pipe(Effect.withSpan('self-improve retro'))
+
       const openProposal = (store: Store, id: string) =>
         Effect.gen(function* () {
           const proposal = yield* store.proposal(id)
@@ -730,6 +838,12 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
             }),
         }),
         contribute(improveReview).impl({ name: 'rules', strength: 'default', run: runReview }),
+        contribute(improveRetro).impl({ name: 'rules', strength: 'default', run: retro }),
+        contribute(improveRetros).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: query => Effect.map(store.retros({ limit: query.limit ?? 20 }), retros => ({ retros })),
+        }),
         contribute(improveProposals).impl({
           name: 'sqlite',
           strength: 'default',

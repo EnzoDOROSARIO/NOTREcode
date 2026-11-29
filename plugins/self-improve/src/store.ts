@@ -8,6 +8,8 @@ import {
   type PatternKind as PatternKindType,
   Proposal,
   type ProposalStatus,
+  Retro,
+  type RetroOutcome,
   type SessionPattern,
   type Signal,
   SignalKind,
@@ -57,6 +59,17 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    id: '003-retros',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        Effect.all([
+          sql`CREATE TABLE self_improve_retros (id TEXT PRIMARY KEY, at INTEGER NOT NULL, outcome TEXT NOT NULL, reason TEXT, proposals INTEGER NOT NULL, model TEXT)`,
+          sql`CREATE INDEX self_improve_retros_by_at ON self_improve_retros (at DESC)`,
+        ]),
+      ),
+    ),
+  },
 ]
 
 const SignalRow = Schema.Struct({
@@ -80,6 +93,7 @@ const decodeCount = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ tota
 const ProposalJson = Schema.fromJsonString(Proposal)
 const decodeProposalBodies = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ body: ProposalJson })))
 const encodeProposal = Schema.encodeEffect(ProposalJson)
+const decodeRetros = Schema.decodeUnknownEffect(Schema.Array(Retro))
 
 const storageFailure = (error: unknown): ImproveStorageFailure =>
   error instanceof ImproveStorageFailure
@@ -240,6 +254,35 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
             sql`INSERT INTO self_improve_proposals (id, key, status, body, updated_at)
               VALUES (${proposal.id}, ${proposal.key}, ${proposal.status}, ${body}, ${proposal.updatedAt})
               ON CONFLICT (id) DO UPDATE SET status = excluded.status, body = excluded.body, updated_at = excluded.updated_at`,
+        ),
+      ),
+
+    /** One row per fire and per skip: the loop's own ledger, kept apart from the friction it reads. */
+    putRetro: (retro: Retro) =>
+      fail(
+        sql`INSERT INTO self_improve_retros (id, at, outcome, reason, proposals, model)
+          VALUES (${retro.id}, ${retro.at}, ${retro.outcome}, ${retro.reason}, ${retro.proposals}, ${retro.model})`,
+      ),
+
+    retros: (query: { readonly limit: number }) =>
+      fail(
+        Effect.flatMap(
+          sql`SELECT id, at, outcome, reason, proposals, model FROM self_improve_retros ORDER BY at DESC, rowid DESC LIMIT ${query.limit}`,
+          decodeRetros,
+        ),
+      ),
+
+    /** The newest fire, whatever its outcome: the cooldown and the `minEvents` baseline are both read from it. */
+    newestRetro: (outcome: RetroOutcome | 'all') =>
+      fail(
+        Effect.map(
+          Effect.flatMap(
+            outcome === 'all'
+              ? sql`SELECT id, at, outcome, reason, proposals, model FROM self_improve_retros ORDER BY at DESC, rowid DESC LIMIT 1`
+              : sql`SELECT id, at, outcome, reason, proposals, model FROM self_improve_retros WHERE outcome = ${outcome} ORDER BY at DESC, rowid DESC LIMIT 1`,
+            decodeRetros,
+          ),
+          rows => rows[0],
         ),
       ),
   }

@@ -1,0 +1,3 @@
+$ mao improve retros
+AT                            OUTCOME  PROPOSALS  MODEL  REASON
+<time>                        skipped          0  -      the loop runs on a trigger…

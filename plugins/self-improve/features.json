@@ -136,6 +136,43 @@
           "test": "runs no automatic retro when no ceiling is set: only a person spends"
         }
       ]
+    },
+    {
+      "id": "retro",
+      "title": "The retro runs on a trigger, off until you enable it, and never past its budget",
+      "summary": "A trigger fires `improve.retro`, which runs one review only when `retro.enabled` is set, at most once per `retro.cooldownMinutes`, and only after `review.minEvents` new friction events; while the budget `retro.budgetId` names has nothing left (or cannot be read) it spends nothing. Every fire and every skip writes a row with its reason, and `improve.retros` (mao improve retros) lists them. `.maocode/triggers/self-improve.json` ships the nightly and after-friction triggers disabled until a person turns them on.",
+      "surfaces": ["cli", "agent"],
+      "operations": ["improve.retro", "improve.retros"],
+      "settings": ["self-improve.retro", "self-improve.review"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/self-improve/test/retro.test.ts",
+          "test": "runs only when a person enables it, and records why it skipped until then"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/self-improve/test/retro.test.ts",
+          "test": "runs the review on a trigger fire, once per cooldown"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/self-improve/test/retro.test.ts",
+          "test": "waits for review.minEvents new friction events instead of spending on every event"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/self-improve/test/retro.test.ts",
+          "test": "stops at the budget ceiling and records the reason instead of spending"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/self-improve/test/retro.test.ts",
+          "test": "fails closed when the ceiling it was told to respect cannot be read"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/improve-retro.txt" },
+        { "kind": "cli", "recording": "apps/cli/artifacts/improve-retros.txt" }
+      ]
     }
   ]
 }

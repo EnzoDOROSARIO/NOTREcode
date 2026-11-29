@@ -1,4 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
+import { presentation } from '@maocode/cli-plugin/presentation'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { recordOutput, runCliIn, scratch } from './harness.ts'
@@ -31,6 +32,24 @@ describe('self-improve: a built-in, on by default, recording only', () => {
         assert.include(review.stdout, 'no proposals')
         assert.include(review.stderr, 'warning: no signal is recurring yet: 1 key(s)')
         yield* recordOutput({ name: 'improve-review', command: 'mao improve review', text: review.output, replace: [] })
+
+        // The loop runs on a trigger only when a person enables it: a fire records why it skipped instead of spending.
+        const retro = yield* mao('improve', 'retro')
+        assert.isTrue(retro.success, retro.output)
+        assert.include(retro.stdout, 'skipped')
+        assert.include(retro.stderr, 'retro.enabled')
+        yield* recordOutput({ name: 'improve-retro', command: 'mao improve retro', text: retro.output, replace: [] })
+        const retros = yield* mao('improve', 'retros')
+        assert.isTrue(retros.success, retros.output)
+        assert.match(retros.stdout, /^AT\s+OUTCOME\s+PROPOSALS\s+MODEL\s+REASON$/mu)
+        // REASON is prose in a bounded table: at the 80 columns a pipe has, it ends in `…`, and `--json` carries the
+        // whole sentence for a reader or a script that needs the setting name in it.
+        assert.match(retros.stdout, /skipped\s+0\s+-\s+the loop runs on a trigger/u)
+        for (const line of retros.stdout.split('\n')) assert.isAtMost(presentation.cellWidth(line), 80, line)
+        const retrosJson = yield* mao('improve', 'retros', '--json')
+        assert.isTrue(retrosJson.success, retrosJson.output)
+        assert.include(retrosJson.stdout, 'the loop runs on a trigger only when retro.enabled is set')
+        yield* recordOutput({ name: 'improve-retros', command: 'mao improve retros', text: retros.output, replace: [] })
 
         const disabled = yield* mao('plugins', 'disable', 'self-improve')
         assert.isTrue(disabled.success, disabled.output)

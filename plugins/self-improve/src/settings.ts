@@ -113,6 +113,30 @@ export const SelfImproveOptions = Schema.Struct({
       }),
     }).annotate({ description: 'The model review that turns recorded friction into proposals: off until it is enabled.' }),
   ),
+  /**
+   * `improve.retro`: the loop running on its own. Off until a person turns it on, because a fire spends tokens; and never
+   * past the budget it names.
+   */
+  retro: Schema.optionalKey(
+    Schema.Struct({
+      /** Run the retro on a trigger. Default off: a fire spends tokens, so nobody's installation starts spending on its own. */
+      enabled: Schema.Boolean.annotate({
+        description: 'Run the retro on a trigger. Default off: a fire spends tokens, so nobody’s installation starts spending on its own.',
+      }),
+      /** At most one fire per this many minutes, whatever the trigger asks for. Default 60. */
+      cooldownMinutes: Schema.optionalKey(PositiveInt).annotate({
+        description: 'At most one fire per this many minutes, whatever the trigger asks for. Default 60.',
+      }),
+      /**
+       * The `@maocode/budgets` definition that is the loop's ceiling: a fire is skipped while it has nothing left. Omitted
+       * or unreadable means the loop does not spend either.
+       */
+      budgetId: Schema.optionalKey(Schema.NonEmptyString).annotate({
+        description:
+          "The budgets definition that is the loop's ceiling: a fire is skipped while it has nothing left. When it is set and cannot be read, the loop does not spend.",
+      }),
+    }).annotate({ description: 'The loop running on its own: off by default, at most one fire per cooldown, never past its budget.' }),
+  ),
 })
 export type SelfImproveOptions = typeof SelfImproveOptions.Type
 

@@ -201,4 +201,37 @@ Done: `pnpm exec vitest run plugins/self-improve` → 20 tests green (14 existin
    skipped and the skip is recorded in `improve.review`'s `skipped` (`reason`, `spentMicros`, `ceilingMicros`,
    `resetsAt`) and in `warnings`; the free rules half still runs. Proof: `plugins/self-improve/test/self-improve.test.ts`
    (`retro ceiling`: charge attribution, the skip, and the no-ceiling case). Triggers (A1–A3) remain chunk 3's other
-   half and are not built here.
+   half; both halves land in §8 below.
+
+## 8. Chunk 3 progress (2026-11-29, worktree `d5-self-improve-c3`, base `main@origin` `cd953d96`)
+
+Checked against the code first: chunk 3 was **not** started. `grep -rn "improve.retro"` found nothing; `plugins/self-improve/src/settings.ts`
+had no `retro` block even though `review.minEvents` was already documented as "the trigger's threshold"; no `.maocode/triggers/`
+existed at all, and `plugins/self-improve/features.json` had no row for a fire or a skip.
+
+| Step | State | Where |
+| --- | --- | --- |
+| `improve.retro`: the one entry point a trigger invokes | **landed**: gate → review → ledger row | `plugins/self-improve/src/plugin.ts` |
+| The gate: `retro.enabled` (off by default), `retro.cooldownMinutes` (60), `review.minEvents` (5) new events | **landed** | `src/settings.ts`, `src/plugin.ts` |
+| The budget ceiling: `retro.budgetId`, read through `budgets.status`; fail closed when it cannot be read | **landed** | `src/plugin.ts` |
+| A skip is recorded with its reason (`disabled`, `cooling-down`, `no-new-friction`, `budget`) | **landed**, `improve.retros` reads it | `src/store.ts` (migration `003-retros`) |
+| Trigger definitions, `enabled: false` until a person flips them | **landed**: `si-after-failures` (`operation` on `improve.record`) and `si-nightly` (`cron 0 4 * * *`) | `.maocode/triggers/self-improve.json` |
+| Scripted-model proof: the fire runs the retro, the ceiling stops it with the reason | **landed**: 4 tests | `plugins/self-improve/test/retro.test.ts` |
+| `si-after-correction` and `si-after-land` | **deferred**: the correction collector exists but a theme-keyed dedup would fire once per repeated complaint; `si-after-land` needs a landing run kind to exist. Both listed in [plans/31-deferred.md](../31-deferred.md) | — |
+
+Decisions this chunk had to make (not in §3, recorded here rather than silently):
+
+1. **The retro is an operation, not a trigger-only path.** `improve.retro` is what the trigger's `Invoke` action names, so the
+   gate is reachable and testable without a running supervisor, and `mao improve retro` (generated from the registry) runs the
+   same code. It calls `improve.review` through the kernel, so the review keeps its own span and guards.
+2. **The ceiling is read, not inferred.** `retro.budgetId` names a `@maocode/budgets` definition; the retro asks
+   `budgets.status` for it and skips when a status has nothing left (`remaining <= 0` or `exhausted`) — a limit of 0 is a
+   ceiling too. Budgets absent or unreadable fails **closed** with the reason recorded: an unbounded fire is worse than a
+   skipped one. The plan's own definition (`scope: participant`, `self-improve:retro`) is what `.maocode/profiles/alex.json`
+   will carry when a person turns the loop on; the plugin does not assume a definition exists.
+3. **`review.minEvents` stays the one threshold.** §3 and the README already named it; the `retro` block holds only what was
+   missing (`enabled`, `cooldownMinutes`, `budgetId`) instead of a second events knob.
+
+**Resume here:** chunk 3 is done and proven; chunk 4 (`tooling/self-improve` gate rules, the `lint` proposal target) is next,
+then chunk 5 (the skill rewrite) and chunk 6 (the inspiration log). Open follow-ups: the two deferred triggers above, and the
+loop's own `budgets` definition in the `alex` profile once someone turns `retro.enabled` on.

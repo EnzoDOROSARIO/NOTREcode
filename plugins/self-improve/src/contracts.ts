@@ -154,6 +154,24 @@ export const Proposal = Schema.Struct({
 })
 export type Proposal = typeof Proposal.Type
 
+/** A fire or a skip of the loop. `skipped` always says why it did not run: the loop never spends past a ceiling silently. */
+const retroOutcomes = ['ran', 'skipped'] as const
+export const RetroOutcome = Schema.Literals(retroOutcomes)
+export type RetroOutcome = typeof RetroOutcome.Type
+
+export const Retro = Schema.Struct({
+  id: Schema.String,
+  at: Millis,
+  outcome: RetroOutcome,
+  /** Why it skipped (`retro.enabled`, `retro.cooldownMinutes`, `review.minEvents`, the budget); null when it ran. */
+  reason: Schema.NullOr(Schema.String),
+  /** Proposals the fire stored; 0 on a skip, which is the point of stopping before the model call. */
+  proposals: Count,
+  /** The model that refined them; null when the review ran on rules only, or did not run. */
+  model: Schema.NullOr(Schema.String),
+})
+export type Retro = typeof Retro.Type
+
 export class ImproveStorageFailure extends Schema.TaggedError<ImproveStorageFailure>()('ImproveStorageFailure', {
   message: Schema.String,
   hint: Schema.String,
@@ -266,6 +284,25 @@ export const improveReview = defineOperation({
   error: ImproveStorageFailure,
 })
 
+export const improveRetro = defineOperation({
+  id: 'improve.retro',
+  kind: 'mutation',
+  description:
+    'The one way the loop runs unattended: a trigger fires it. It runs `improve.review` only when `retro.enabled` is set, at most once per `retro.cooldownMinutes`, only after `review.minEvents` new friction events, and never while the budget `retro.budgetId` names has nothing left; a skip is recorded with its reason (`improve.retros`) and spends nothing. `improve.apply` still needs a person. Runs only when the user asked or a trigger they enabled fired.',
+  input: Schema.Struct({}),
+  output: Retro,
+  error: ImproveStorageFailure,
+})
+
+export const improveRetros = defineOperation({
+  id: 'improve.retros',
+  kind: 'query',
+  description: 'Recent fires of the loop, newest first: what each one proposed, and why a skipped one did not run.',
+  input: Schema.Struct({ limit: Limit }),
+  output: Schema.Struct({ retros: Schema.Array(Retro) }),
+  error: ImproveStorageFailure,
+})
+
 export const improveProposals = defineOperation({
   id: 'improve.proposals',
   kind: 'query',
@@ -316,6 +353,8 @@ export const operations = [
   improveSignals,
   improvePatterns,
   improveReview,
+  improveRetro,
+  improveRetros,
   improveProposals,
   improveApply,
   improveDismiss,
