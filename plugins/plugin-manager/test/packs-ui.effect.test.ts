@@ -1,8 +1,12 @@
+import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
+import { Locator } from '@effect/ui/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { uiContributions } from '@maocode/docklayout/contracts'
 import { Kernel } from '@maocode/kernel'
 import { Effect } from 'effect'
+import { type PackPlan, PackSummary } from '../src/contracts.ts'
+import { Export, Install, LoadPacks, PacksMessage, PacksNoDeps, Preview } from '../src/ui/packs.ts'
 import { scratch, session } from './harness.ts'
 
 /**
@@ -17,6 +21,56 @@ import { scratch, session } from './harness.ts'
 
 /** Booting the runtime loads every built-in and writes a fresh home; the default 10 s is for a unit of code, not a boot. */
 const boots = 30_000
+
+const pack = (name: string, over: Partial<PackSummary> = {}): PackSummary => ({
+  name,
+  description: `${name} in one line.`,
+  version: '1.0.0',
+  plugins: [{ id: 'models' }],
+  contents: { plugins: ['models'], agents: [], skills: [], triggers: [], mcpServers: [], prompts: [] },
+  origin: 'builtin',
+  applied: false,
+  installed: null,
+  readme: null,
+  ...over,
+})
+
+const planItem = (over: Partial<PackPlan['items'][number]> & Pick<PackPlan['items'][number], 'kind' | 'id' | 'action'>): PackPlan['items'][number] => ({
+  detail: `${over.id} as the pack carries it`,
+  operation: 'plugins.enable',
+  reason: null,
+  ...over,
+})
+
+const plan = (name: string, items: ReadonlyArray<PackPlan['items'][number]>, over: Partial<PackPlan> = {}): PackPlan => ({
+  pack: name,
+  version: '1.0.0',
+  description: `${name} in one line.`,
+  origin: 'maocode',
+  source: null,
+  installed: false,
+  fingerprint: 'fp-1',
+  items: [...items],
+  unmapped: [],
+  warnings: [],
+  readme: null,
+  ...over,
+})
+
+const codingDefault = pack('coding-default', { description: 'A coding agent on this machine.' })
+const multiplayer = pack('multiplayer-server', { description: 'A shared server.', origin: 'installation', applied: true })
+
+/** The two packs the scene starts from, and the plan Preview answers with. */
+const loaded = (packs: ReadonlyArray<PackSummary>) => PacksMessage.Loaded({ packs: [...packs] })
+
+const item = Locator.attr('data-plan-item', 'plugin models')
+
+/** The string `packs.export` answers with, as the textarea shows it: the document a person copies or saves. */
+const shareString = JSON.stringify(
+  { format: 'maocode.pack', schema: 2, name: 'my-setup', description: 'This installation', plugins: [{ id: 'models' }] },
+  null,
+  2,
+)
 
 describe('Packs panel', () => {
   it.effect(
@@ -39,5 +93,134 @@ describe('Packs panel', () => {
         assert.deepStrictEqual(packs.source, { _tag: 'Island', module: '@maocode/plugin-manager/ui/packs' })
       }).pipe(Effect.provide(NodeServices.layer)),
     boots,
+  )
+
+  it.effect('scene: the list names every known pack with where it comes from and what it holds', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(PacksNoDeps, {})
+      s.resolve(LoadPacks, loaded([codingDefault, multiplayer]))
+        .expect(Locator.attr('data-pack', 'coding-default'))
+        .toExist()
+        .expect(Locator.attr('data-pack', 'multiplayer-server'))
+        .toExist()
+        // Where it comes from and whether this installation has it, on one line under the name.
+        .expect(Locator.text('builtin · v1.0.0 · not applied · 1 plugins'))
+        .toExist()
+        .expect(Locator.text('A coding agent on this machine.'))
+        .toExist()
+    }),
+  )
+
+  it.effect('scene: Preview draws the item diff and installs nothing', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(PacksNoDeps, {})
+      s.resolve(LoadPacks, loaded([codingDefault, multiplayer]))
+        .click(Locator.inside(Locator.attr('data-pack', 'coding-default'), HtmlLocator.role('button', { name: 'Preview' })))
+        .expectExact(Preview.make({ name: 'coding-default' }))
+        .resolve(
+          Preview,
+          PacksMessage.Previewed({
+            plan: plan('coding-default', [
+              planItem({ kind: 'plugin', id: 'models', action: 'add' }),
+              planItem({ kind: 'plugin', id: 'memory', action: 'unchanged' }),
+            ]),
+          }),
+        )
+        .expect(Locator.attr('data-plan', 'coding-default'))
+        .toExist()
+        .expect(item)
+        .toHaveText('add plugin models — models as the pack carries it')
+        .expect(Locator.attr('data-plan-action', 'unchanged'))
+        .toHaveText('unchanged plugin memory — memory as the pack carries it')
+        // A diff is all it drew: nothing is pending, so no install was dispatched to show it.
+        .expectNone()
+    }),
+  )
+
+  it.effect('scene: Install asks once, then invokes packs.install with the fingerprint it previewed', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(PacksNoDeps, {})
+      s.resolve(LoadPacks, loaded([codingDefault]))
+        .click(Locator.inside(Locator.attr('data-pack', 'coding-default'), HtmlLocator.role('button', { name: 'Preview' })))
+        .expectExact(Preview.make({ name: 'coding-default' }))
+        .resolve(Preview, PacksMessage.Previewed({ plan: plan('coding-default', [planItem({ kind: 'plugin', id: 'models', action: 'add' })]) }))
+        .click(Locator.inside(Locator.attr('data-pack', 'coding-default'), HtmlLocator.role('button', { name: 'Install' })))
+        // The confirmation step, not the install: nothing runs until the person presses Install now.
+        .expectNone()
+        .expect(Locator.attr('data-confirm', 'coding-default'))
+        .toExist()
+        .click(HtmlLocator.role('button', { name: 'Install now' }))
+        .expectExact(Install.make({ name: 'coding-default', expect: 'fp-1' }))
+        .resolve(Install, PacksMessage.Installed({ pack: 'coding-default', summary: '7 added, 7 enabled, 1 configured' }))
+        .expect(Locator.text('Installed coding-default (7 added, 7 enabled, 1 configured).'))
+        .toExist()
+        // The list is read again, and the confirm step is gone.
+        .expectExact(LoadPacks)
+        .resolve(LoadPacks, loaded([pack('coding-default', { applied: true })]))
+        .expect(Locator.attr('data-confirm', 'coding-default'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: Cancelling the confirmation leaves nothing to install', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(PacksNoDeps, {})
+      s.resolve(LoadPacks, loaded([multiplayer]))
+        .click(Locator.inside(Locator.attr('data-pack', 'multiplayer-server'), HtmlLocator.role('button', { name: 'Install' })))
+        .expectNone()
+        .click(HtmlLocator.role('button', { name: 'Cancel' }))
+        .expectNone()
+        .expect(Locator.attr('data-confirm', 'multiplayer-server'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: Export hands back the pack document to copy or save', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(PacksNoDeps, {})
+      // The button stays disabled until the pack has a name.
+      s.resolve(LoadPacks, loaded([codingDefault]))
+        .expect(HtmlLocator.role('button', { name: 'Export' }))
+        .toBeDisabled()
+        .type(HtmlLocator.label('Pack name'), 'my-setup')
+        .expect(HtmlLocator.role('button', { name: 'Export' }))
+        .toBeDisabled(false)
+        .click(HtmlLocator.role('button', { name: 'Export' }))
+        .expectExact(Export.make({ name: 'my-setup' }))
+        .resolve(Export, PacksMessage.Exported({ document: shareString }))
+        .expect(Locator.text('Save it as <home>/packs/my-setup.json, or copy the string and send it.'))
+        .toExist()
+        .expect(Locator.attr('id', 'packs-export-text'))
+        .toHaveValue(shareString)
+    }),
+  )
+
+  it.effect('scene: two instances keep their own preview and their own export name', () =>
+    Effect.gen(function* () {
+      const one = yield* HtmlScene.make(PacksNoDeps, {})
+      const two = yield* HtmlScene.make(PacksNoDeps, {})
+      two.resolve(LoadPacks, loaded([codingDefault, multiplayer]))
+      one
+        .resolve(LoadPacks, loaded([codingDefault, multiplayer]))
+        .click(Locator.inside(Locator.attr('data-pack', 'coding-default'), HtmlLocator.role('button', { name: 'Preview' })))
+        .expectExact(Preview.make({ name: 'coding-default' }))
+        .resolve(Preview, PacksMessage.Previewed({ plan: plan('coding-default', [planItem({ kind: 'plugin', id: 'models', action: 'add' })]) }))
+        .type(HtmlLocator.label('Pack name'), 'my-setup')
+        .expect(Locator.attr('data-plan', 'coding-default'))
+        .toExist()
+      // The second instance drew neither the diff nor the typed name (rule 7: each panel keeps its own presentation state).
+      two.expect(Locator.attr('data-plan', 'coding-default')).toBeAbsent().expect(HtmlLocator.label('Pack name')).toHaveValue('')
+    }),
+  )
+
+  it.effect('scene: a failed read shows why, and no empty state claims there is no pack', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(PacksNoDeps, {})
+      s.resolve(LoadPacks, PacksMessage.Failed({ message: 'PluginOperationFailed: <home>/packs is not readable — check its permissions' }))
+        .expect(HtmlLocator.role('alert'))
+        .toHaveText('PluginOperationFailed: <home>/packs is not readable — check its permissions')
+        .expect(Locator.text('No pack here yet'))
+        .toBeAbsent()
+    }),
   )
 })
