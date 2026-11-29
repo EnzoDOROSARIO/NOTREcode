@@ -1,7 +1,13 @@
+import { Schema } from 'effect'
+
+const JsonObject = Schema.Record(Schema.String, Schema.Json)
+const isJsonObject = Schema.is(JsonObject)
+const isJsonArray = Schema.is(Schema.Array(Schema.Json))
+
 /** JSON with object keys sorted, so two equal values serialize the same whatever order their keys were built in. */
-const canonical = (value: unknown): string => {
-  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`
-  if (value !== null && typeof value === 'object')
+const canonical = (value: Schema.Json): string => {
+  if (isJsonArray(value)) return `[${value.map(canonical).join(',')}]`
+  if (isJsonObject(value))
     return `{${Object.entries(value)
       .filter(([, entry]) => entry !== undefined)
       .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
@@ -28,7 +34,7 @@ const hashed = (text: string): string => {
  * A 64-bit content address of a JSON-like value: two 32-bit FNV-1a hashes with different offset bases, in one pass over
  * its canonical JSON. What a run record stores for prompts and tool definitions; not a security hash.
  */
-export const fingerprint = (value: unknown): string => hashed(canonical(value))
+export const fingerprint = (value: Schema.Json): string => hashed(canonical(value))
 
 /**
  * A tool definition a model call advertises, as far as hashing is concerned: the name a record keys on, and whatever

@@ -51,9 +51,18 @@ export type TraceStoreOutcome =
 const maxAttributes = 32
 const maxValue = 256
 
-const text = (value: unknown): string => {
-  if (typeof value === 'string') return value
-  if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') return String(value)
+const isString = Schema.is(Schema.String)
+const isNumber = Schema.is(Schema.Number)
+const isBoolean = Schema.is(Schema.Boolean)
+const isBigInt = Schema.is(Schema.BigInt)
+
+/**
+ * The boundary where a span attribute value becomes text: primitives render as themselves (a `bigint` count included),
+ * anything else as its JSON.
+ */
+const formatAttributeText = (value: unknown): string => {
+  if (isString(value)) return value
+  if (isNumber(value) || isBoolean(value) || isBigInt(value)) return String(value)
   return JSON.stringify(value) ?? String(value)
 }
 
@@ -61,7 +70,7 @@ const text = (value: unknown): string => {
 const boundedAttributes = (attributes: ReadonlyMap<string, unknown>) => {
   const out: Record<string, string> = {}
   for (const [key, value] of [...attributes].slice(0, maxAttributes)) {
-    const rendered = text(value)
+    const rendered = formatAttributeText(value)
     out[key] = rendered.length > maxValue ? `${rendered.slice(0, maxValue - 1)}…` : rendered
   }
   return out
@@ -69,7 +78,7 @@ const boundedAttributes = (attributes: ReadonlyMap<string, unknown>) => {
 
 const attributeOf = (attributes: ReadonlyMap<string, unknown>, key: string) => {
   const value = attributes.get(key)
-  return typeof value === 'string' ? value : null
+  return isString(value) ? value : null
 }
 
 const SpanRow = Schema.Struct({

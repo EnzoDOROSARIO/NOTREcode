@@ -134,7 +134,8 @@ export const policiesPlugin = (options: PoliciesOptions = {}) =>
           strength: 'default',
           run: input =>
             Effect.map(allRules, rules => {
-              const rule = PolicyMatch.denying(rules, { tool: input.tool, input: input.arguments })
+              // A call without arguments serializes as `null`, the same text a rule matches an empty input against.
+              const rule = PolicyMatch.denying(rules, { tool: input.tool, input: input.arguments ?? null })
               return rule === undefined ? { denied: false, rule: null, reason: null } : { denied: true, rule: rule.name, reason: PolicyMatch.refusal(rule) }
             }),
         }),

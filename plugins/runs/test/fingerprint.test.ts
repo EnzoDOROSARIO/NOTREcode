@@ -2,7 +2,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { StepRecords } from '../src/authoring.ts'
 
-interface Spec {
+/** A tool definition as the model advertises it; a type alias so it is also a JSON value. */
+type Spec = {
   readonly name: string
   readonly description: string
   readonly parameters: { readonly type: 'object'; readonly properties: Record<string, { type: string }> }

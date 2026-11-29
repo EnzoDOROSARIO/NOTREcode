@@ -1,3 +1,4 @@
+import { Schema } from 'effect'
 import type { EnvelopeScope } from './contracts.ts'
 
 const escape = (text: string) => text.replace(/[.+^${}()|[\]\\]/g, '\\$&')
@@ -35,6 +36,14 @@ const operationAllowed = (patterns: ReadonlyArray<string>, operationId: string) 
 const pathKeys = new Set(['path', 'paths', 'file', 'files', 'cwd', 'directory', 'target', 'from', 'to'])
 const commandKeys = new Set(['command', 'cmd'])
 
+const JsonRecord = Schema.Record(Schema.String, Schema.Json)
+const isJsonRecord = Schema.is(JsonRecord)
+const isJsonArray = Schema.is(Schema.Array(Schema.Json))
+const isString = Schema.is(Schema.String)
+
+/** The strings one field holds: a string, or an array whose string entries count (other entries are neither a path nor a command). */
+const stringValues = (value: Schema.Json): ReadonlyArray<string> => (isJsonArray(value) ? value.filter(isString) : isString(value) ? [value] : [])
+
 /** The files a Codex-format patch touches (`*** Add/Update/Delete File:` and `*** Move to:`). */
 const patchPaths = (patch: string) =>
   patch.split('\n').flatMap(line => {
@@ -43,14 +52,12 @@ const patchPaths = (patch: string) =>
   })
 
 /** Path-like and command fields of a call's input, at the top level (where file and shell tools keep them). */
-const fieldsOf = (input: unknown) => {
+const fieldsOf = (input: Schema.Json) => {
   const paths: Array<string> = []
   const commands: Array<string> = []
-  if (typeof input !== 'object' || input === null || Array.isArray(input)) return { paths, commands }
+  if (!isJsonRecord(input)) return { paths, commands }
   for (const [key, value] of Object.entries(input)) {
-    const values = Array.isArray(value) ? value : [value]
-    for (const item of values) {
-      if (typeof item !== 'string') continue
+    for (const item of stringValues(value)) {
       if (pathKeys.has(key)) paths.push(item)
       if (commandKeys.has(key)) commands.push(item)
       if (key === 'patch') paths.push(...patchPaths(item))
@@ -62,7 +69,7 @@ const fieldsOf = (input: unknown) => {
 const normalize = (path: string) => path.replace(/^\.\/+/, '').replace(/\/+$/, '')
 
 /** Why a call falls outside the scope, or `undefined` when the scope covers it. */
-const outsideScope = (scope: EnvelopeScope, call: { readonly operationId: string; readonly input: unknown }): string | undefined => {
+const outsideScope = (scope: EnvelopeScope, call: { readonly operationId: string; readonly input: Schema.Json }): string | undefined => {
   if (!operationAllowed(scope.operations, call.operationId)) return `${call.operationId} is not in the envelope's operations (${scope.operations.join(', ')})`
   const fields = fieldsOf(call.input)
   if (scope.paths !== undefined) {

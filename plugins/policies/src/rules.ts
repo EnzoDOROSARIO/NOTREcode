@@ -1,3 +1,4 @@
+import { Schema } from 'effect'
 import type { PolicyRule } from './contracts.ts'
 
 /**
@@ -47,7 +48,7 @@ const patternProblem = (source: string): string | undefined => {
   }
 }
 
-const serialize = (input: unknown): string => {
+const serialize = (input: Schema.Json): string => {
   try {
     return JSON.stringify(input ?? null) ?? 'null'
   } catch {
@@ -56,7 +57,7 @@ const serialize = (input: unknown): string => {
 }
 
 /** The first enabled rule that denies this call. A rule whose pattern does not compile denies every call of its tool: a policy fails closed. */
-const denying = <Rule extends PolicyRule>(rules: ReadonlyArray<Rule>, call: { readonly tool: string; readonly input: unknown }): Rule | undefined => {
+const denying = <Rule extends PolicyRule>(rules: ReadonlyArray<Rule>, call: { readonly tool: string; readonly input: Schema.Json }): Rule | undefined => {
   const toolName = toolNameOf(call.tool)
   let serialized: string | undefined
   return rules.find(rule => {

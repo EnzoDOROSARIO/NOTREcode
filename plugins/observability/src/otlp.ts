@@ -1,4 +1,4 @@
-import { Context, Duration, Effect, Layer, Queue, Schedule, type Scope } from 'effect'
+import { Context, Duration, Effect, Layer, Queue, Schedule, Schema, type Scope } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { OtlpResource, OtlpSerialization, type OtlpTracer } from 'effect/observability'
 import type { FinishedSpan, SpanExporter } from './tracer-exporter.ts'
@@ -32,7 +32,10 @@ export type OtlpOutcome =
 
 const tracesUrl = (endpoint: string) => (endpoint.replace(/\/+$/u, '').endsWith('/v1/traces') ? endpoint : `${endpoint.replace(/\/+$/u, '')}/v1/traces`)
 
-const attributeValue = (value: unknown) => (typeof value === 'bigint' ? value.toString() : value)
+const isBigInt = Schema.is(Schema.BigInt)
+
+/** The boundary where a span attribute value becomes an OTLP one: JSON has no `bigint`, so a count goes as a string. */
+const toOtlpAttributeValue = (value: unknown) => (isBigInt(value) ? value.toString() : value)
 
 const toOtlpSpan = (span: FinishedSpan) => ({
   traceId: span.traceId.padStart(32, '0'),
@@ -42,7 +45,7 @@ const toOtlpSpan = (span: FinishedSpan) => ({
   kind: 1,
   startTimeUnixNano: String(span.startTimeNanos),
   endTimeUnixNano: String(span.endTimeNanos),
-  attributes: OtlpResource.entriesToAttributes([...span.attributes].map(([key, value]): [string, unknown] => [key, attributeValue(value)])),
+  attributes: OtlpResource.entriesToAttributes([...span.attributes].map(([key, value]): [string, unknown] => [key, toOtlpAttributeValue(value)])),
   droppedAttributesCount: 0,
   events: [],
   droppedEventsCount: 0,

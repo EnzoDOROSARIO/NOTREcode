@@ -74,6 +74,15 @@ const decodeThreadCommentDocs = Schema.decodeUnknownEffect(ThreadCommentDocs)
 const Docs = Schema.Array(Schema.Struct({ doc: Schema.String }))
 const decodeDocs = Schema.decodeUnknownEffect(Docs)
 
+/** What `store.list` narrows reviews by: every field but `limit` is set only when the caller asked for it. */
+export type ReviewListFilter = {
+  readonly status?: string
+  readonly threadId?: string
+  readonly runId?: string
+  readonly reviewerThread?: string
+  readonly limit: number
+}
+
 const reviewsFailure = (what: string) => (cause: unknown) =>
   new ReviewsFailure({ message: `${what}: ${String(cause)}`, hint: 'Check the installation database (`mao status`), then retry.' })
 
@@ -90,7 +99,7 @@ export const makeReviewStore = Effect.gen(function* () {
         ON CONFLICT (id) DO UPDATE SET status = excluded.status, undelivered = excluded.undelivered, reviewer_thread = excluded.reviewer_thread, doc = excluded.doc`,
     ).pipe(Effect.asVoid, Effect.mapError(reviewsFailure('write review')))
 
-  const docsOf = (rows: unknown) => Effect.flatMap(decodeDocs(rows), docs => Effect.forEach(docs, row => decodeReview(row.doc)))
+  const docsOf = (rows: ReadonlyArray<unknown>) => Effect.flatMap(decodeDocs(rows), docs => Effect.forEach(docs, row => decodeReview(row.doc)))
 
   const find = (id: string) =>
     Effect.flatMap(sql`SELECT doc FROM reviews WHERE id = ${id}`, docsOf).pipe(
@@ -98,13 +107,7 @@ export const makeReviewStore = Effect.gen(function* () {
       Effect.mapError(reviewsFailure('read review')),
     )
 
-  const list = (filter: {
-    readonly status?: string
-    readonly threadId?: string
-    readonly runId?: string
-    readonly reviewerThread?: string
-    readonly limit: number
-  }) =>
+  const list = (filter: ReviewListFilter) =>
     Effect.flatMap(
       sql`SELECT doc FROM reviews WHERE 1 = 1
         ${filter.status === undefined ? sql`` : sql`AND status = ${filter.status}`}
@@ -172,6 +175,9 @@ export const makeReviewStore = Effect.gen(function* () {
   return { save, find, list, withUndelivered, update, threadComments, undeliveredThreadComments, addThreadComment, markThreadCommentsDelivered }
 })
 
+/** What `store.list` narrows envelopes by: both fields are set only when the caller asked for them. */
+export type EnvelopeListFilter = { readonly threadId?: string; readonly activeAt?: number }
+
 const EnvelopeJson = Schema.fromJsonString(Envelope)
 const decodeEnvelope = Schema.decodeUnknownEffect(EnvelopeJson)
 const encodeEnvelope = Schema.encodeEffect(EnvelopeJson)
@@ -182,7 +188,7 @@ const envelopesFailure = (what: string) => (cause: unknown) =>
 export const makeEnvelopeStore = Effect.gen(function* () {
   yield* migrate({ plugin: 'envelopes', migrations: envelopeMigrations })
   const sql = yield* SqlClient.SqlClient
-  const docsOf = (rows: unknown) => Effect.flatMap(decodeDocs(rows), docs => Effect.forEach(docs, row => decodeEnvelope(row.doc)))
+  const docsOf = (rows: ReadonlyArray<unknown>) => Effect.flatMap(decodeDocs(rows), docs => Effect.forEach(docs, row => decodeEnvelope(row.doc)))
 
   const save = (envelope: Envelope) =>
     Effect.flatMap(
@@ -198,7 +204,7 @@ export const makeEnvelopeStore = Effect.gen(function* () {
       Effect.mapError(envelopesFailure('read envelope')),
     )
 
-  const list = (filter: { readonly threadId?: string; readonly activeAt?: number }) =>
+  const list = (filter: EnvelopeListFilter) =>
     Effect.flatMap(
       sql`SELECT doc FROM envelopes WHERE 1 = 1
         ${filter.threadId === undefined ? sql`` : sql`AND thread_id = ${filter.threadId}`}

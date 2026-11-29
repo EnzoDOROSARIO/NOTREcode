@@ -1,5 +1,5 @@
 import { contributeEach, CurrentInvocation, CurrentPin, definePlugin, principalOf } from '@maocode/kernel'
-import { Context, Effect, Stream, Tracer } from 'effect'
+import { Context, Effect, Option, Schema, Stream, Tracer } from 'effect'
 
 /** A type alias, not an interface, so it stays assignable to Effect's `Record<string, unknown>` span attributes. */
 type OperationSpanAttributes = {
@@ -17,13 +17,12 @@ type OperationSpanAttributes = {
   'run.id'?: string
 }
 
-const runIdOf = (input: unknown) => {
-  if (typeof input !== 'object' || input === null || !('runId' in input)) return undefined
-  return typeof input.runId === 'string' ? input.runId : undefined
-}
+/** The one input field that names the run a call acts on, decoded once at the contribution's boundary. */
+const RunInput = Schema.Struct({ runId: Schema.String })
+const decodeRunInput = Schema.decodeUnknownOption(RunInput)
 
 /** One context read gives the caller and, for a durable run, the pinned plan identity that served it. */
-const attributesOf = (operation: { readonly id: string; readonly kind: string }, context: Context.Context<never>, input: unknown) => {
+const attributesOf = (operation: { readonly id: string; readonly kind: string }, context: Context.Context<never>, runId: Option.Option<string>) => {
   const invocation = Context.get(context, CurrentInvocation)
   const pin = Context.get(context, CurrentPin)
   const attributes: OperationSpanAttributes = {
@@ -36,9 +35,7 @@ const attributesOf = (operation: { readonly id: string; readonly kind: string },
   if (invocation.scope.project) attributes['scope.project'] = invocation.scope.project
   if (invocation.participant.onBehalfOf !== undefined) attributes['principal.id'] = principalOf(invocation.participant).id
   if (pin) attributes['plan.identity'] = pin.identity
-  // Reads (`runs.get`, `runs.inspect`, `runs.watch`) look at a run without driving it.
-  const runId = operation.kind === 'mutation' ? runIdOf(input) : undefined
-  if (runId !== undefined) attributes['run.id'] = runId
+  if (Option.isSome(runId)) attributes['run.id'] = runId.value
   return attributes
 }
 
@@ -57,12 +54,14 @@ export const spanContribution = (tracer: Tracer.Tracer | undefined, skip: Readon
       wrap: next => input => {
         const run = next(input)
         const name = `op ${operation.id}`
+        // Reads (`runs.get`, `runs.inspect`, `runs.watch`) look at a run without driving it.
+        const runId = operation.kind === 'mutation' ? Option.map(decodeRunInput(input), decoded => decoded.runId) : Option.none<string>()
         if (Effect.isEffect(run)) {
-          const traced = Effect.flatMap(Effect.context<never>(), context => Effect.withSpan(run, name, { attributes: attributesOf(operation, context, input) }))
+          const traced = Effect.flatMap(Effect.context<never>(), context => Effect.withSpan(run, name, { attributes: attributesOf(operation, context, runId) }))
           return tracer === undefined ? traced : Effect.withTracer(traced, tracer)
         }
         const traced = Stream.unwrap(
-          Effect.map(Effect.context<never>(), context => Stream.withSpan(run, name, { attributes: attributesOf(operation, context, input) })),
+          Effect.map(Effect.context<never>(), context => Stream.withSpan(run, name, { attributes: attributesOf(operation, context, runId) })),
         )
         return tracer === undefined ? traced : Stream.provideService(traced, Tracer.Tracer, tracer)
       },
