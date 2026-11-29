@@ -157,7 +157,15 @@ const asideBase = {
   wide: { display: 'flex' },
 } as const
 
+/**
+ * The panel reads its own width, never the window's: a dock pane is 360 px wide inside a 1280 px window, where no media
+ * query knows that the review is narrow. The section is a query container, and every `@container review-pane
+ * (max-width: 520px)` rule below answers the pane the review is docked in. The condition is written out at each use:
+ * the extractor folds a style object's keys only when they are literals.
+ */
 const styles = {
+  /** The panel as its own query container, so the rules below measure this section, whichever dock holds it. */
+  panel: css.class({ containerType: 'inline-size', containerName: 'review-pane', minWidth: 0 }),
   header: css.class({
     display: 'flex',
     flexWrap: 'wrap',
@@ -178,8 +186,12 @@ const styles = {
     gap: 2,
     minWidth: 0,
     wide: { gridTemplateColumns: 'minmax(160px, 240px) 1fr' },
+    // A pane narrower than two columns stacks them: the changed files first, the diff under them.
+    '@container review-pane (max-width: 520px)': { gridTemplateColumns: '1fr' },
   }),
   tree: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, margin: 0, padding: 0, minWidth: 0, listStyle: 'none' }),
+  /** A narrow pane keeps the tree compact: its own short list, so the diff below it is reachable without scrolling past it. */
+  treeNav: css.class({ '@container review-pane (max-width: 520px)': { maxHeight: '38vh', overflowY: 'auto' } }),
   /** A folder's own list: one step in from its label, so `src/lib/app.ts` reads as three levels. */
   treeIn: css.class({
     display: 'flex',
@@ -200,7 +212,21 @@ const styles = {
   letterModified: css.class({ color: 'warning-ink' }),
   letterDeleted: css.class({ color: 'danger-ink' }),
   letterRenamed: css.class({ color: 'accent-ink' }),
-  path: css.class({ flex: '1 1 auto', minWidth: 0, color: 'fg' }),
+  /**
+   * The path leads its row. A wide tree is 240 px at most, so it ends in an ellipsis (the row's `title` holds the whole
+   * text); a narrow pane has the width for the whole path, and wraps it instead of hiding its tail.
+   */
+  path: css.class({
+    flex: '1 1 auto',
+    minWidth: 0,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    color: 'fg',
+    '@container review-pane (max-width: 520px)': { overflow: 'visible', whiteSpace: 'normal', overflowWrap: 'anywhere' },
+  }),
+  /** The path a rename came from: no room for it in a 240 px tree, so a narrow pane is where it is read. */
+  oldPath: css.class({ display: 'none', color: 'fg-muted', '@container review-pane (max-width: 520px)': { display: 'inline' } }),
   counts: css.class({ flex: 'none', color: 'fg-subtle', fontVariantNumeric: 'tabular-nums' }),
   binary: css.class({ flex: 'none', color: 'fg-subtle' }),
   diff: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5, minWidth: 0 }),
@@ -259,7 +285,12 @@ const styles = {
   aside: css.class(asideBase),
   gutter: css.class({ flex: 'none', width: '32px', color: 'fg-subtle', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }),
   sign: css.class({ flex: 'none', width: '8px', color: 'fg-muted' }),
-  text: css.class({ flex: '1 1 auto', minWidth: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }),
+  /**
+   * One line's text: code is read as it was written, so a long line scrolls inside its own cell rather than wrapping
+   * mid-token and pushing the pane wide. The number and the sign stay put, and the comment input under the row is
+   * outside the scroller, so it never slides away with the line.
+   */
+  text: css.class({ flex: '1 1 auto', minWidth: 0, whiteSpace: 'pre', overflowX: 'auto', overflowY: 'hidden' }),
   empty: css.class({ flex: '1 1 auto', minWidth: 0 }),
   editor: css.class({
     display: 'flex',
@@ -287,6 +318,8 @@ const styles = {
     fontSize: 'sm',
     phone: { minHeight: '44px' },
   }),
+  /** Add and Cancel wrap as one pair: a narrow pane moves both to the next line, never one away from the other. */
+  editorActions: css.class({ display: 'flex', flex: 'none', alignItems: 'center', gap: 1 }),
   comment: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -423,14 +456,16 @@ const editorView = ReviewDef.fragment((h, model: ReviewModel) =>
         .class(styles.input)
         .value(model.draft)
         .on('input', ({ value }) => ReviewMessage.DraftedComment({ body: value })),
-      Button(h, { props: { type: 'button', disabled: model.busy || model.draft.trim() === '' }, onPress: ReviewMessage.SubmittedComment() })
-        .attr('id', 'review-line-comment-add')
-        .class(buttonClasses.primarySm)
-        .children('Comment'),
-      Button(h, { props: { type: 'button' }, onPress: ReviewMessage.ClosedEditor() })
-        .attr('id', 'review-line-comment-cancel')
-        .class(buttonClasses.ghostSm)
-        .children('Cancel'),
+      h.div.class(styles.editorActions).children(
+        Button(h, { props: { type: 'button', disabled: model.busy || model.draft.trim() === '' }, onPress: ReviewMessage.SubmittedComment() })
+          .attr('id', 'review-line-comment-add')
+          .class(buttonClasses.primarySm)
+          .children('Comment'),
+        Button(h, { props: { type: 'button' }, onPress: ReviewMessage.ClosedEditor() })
+          .attr('id', 'review-line-comment-cancel')
+          .class(buttonClasses.ghostSm)
+          .children('Cancel'),
+      ),
     ),
 )
 
@@ -457,7 +492,10 @@ const lineButton = ReviewDef.fragment((h, model: ReviewModel, file: FileRow, lin
     .children(
       h.span.class(styles.gutter).children(String(number)),
       h.span.class(styles.sign).children(sign[line.kind]),
-      h.span.class(styles.text).children(line.text === '' ? ' ' : line.text),
+      h.span
+        .attr('data-line-text', '')
+        .class(styles.text)
+        .children(line.text === '' ? ' ' : line.text),
     )
 })
 
@@ -498,7 +536,11 @@ const hunkView = ReviewDef.fragment((h, model: ReviewModel, file: FileRow, hunk:
     .children(h.p.class(active ? styles.hunkHeadOn : styles.hunkHead).children(hunk.header), ...hunk.lines.map(line => rowView(h, model, file, line, diff)))
 })
 
-/** One file in the tree: its status letter, its path, its line counts and its binary marker. */
+/** A file's path as a reviewer reads it: a rename names both revisions, and only a change of lines carries counts. */
+const pathText = (file: FileRow): string => (file.status === 'renamed' && file.oldPath !== null ? `${file.oldPath} → ${file.path}` : file.path)
+const countText = (file: FileRow): ReadonlyArray<string> => (file.additions + file.deletions === 0 ? [] : [`+${file.additions} -${file.deletions}`])
+
+/** One file in the tree: its status letter, its path (both, for a rename), its line counts and its binary marker. */
 const fileRow = ReviewDef.fragment((h, model: ReviewModel, file: FileRow) =>
   h.li.key(file.path).children(
     h.button
@@ -506,13 +548,22 @@ const fileRow = ReviewDef.fragment((h, model: ReviewModel, file: FileRow) =>
       .attr('data-file', file.path)
       .attr('data-selected', String(model.file === file.path))
       .attr('data-binary', String(file.binary))
+      // The whole path, both revisions of a rename, stays reachable where the row is too narrow to draw it.
+      .attr('title', pathText(file))
       .attr('aria-current', model.file === file.path ? 'true' : 'false')
       .class(model.file === file.path ? styles.fileOn : styles.file)
       .on('click', () => ReviewMessage.SelectedFile({ path: file.path }))
       .children(
         h.span.attr('data-file-status', letter[file.status]).class(classes(styles.letter, letterStyle[file.status])).children(letter[file.status]),
-        h.span.class(classes(styles.path, truncate)).children(file.path),
-        h.span.class(styles.counts).children(`+${file.additions} -${file.deletions}`),
+        h.span
+          .class(styles.path)
+          .children(
+            ...(file.status === 'renamed' && file.oldPath !== null
+              ? [h.span.attr('data-file-old', '').class(styles.oldPath).children(`${file.oldPath} → `)]
+              : []),
+            file.path,
+          ),
+        ...countText(file).map(counts => h.span.class(styles.counts).children(counts)),
         ...(file.binary ? [h.span.class(styles.binary).children('bin')] : []),
       ),
   ),
@@ -546,8 +597,8 @@ const diffView = ReviewDef.fragment((h, model: ReviewModel, diff: ThreadDiff, fi
     .class(styles.diff)
     .children(
       h.div.class(styles.fileHead).children(
-        h.span.class(styles.fileTitle).children(file.status === 'renamed' && file.oldPath !== null ? `${file.oldPath} → ${file.path}` : file.path),
-        h.span.class(styles.counts).children(`+${file.additions} -${file.deletions}`),
+        h.span.class(styles.fileTitle).children(pathText(file)),
+        ...countText(file).map(counts => h.span.class(styles.counts).children(counts)),
         ...(file.binary ? [h.span.class(styles.binary).children('bin')] : []),
         // A phone draws the toggle's absence: one column is the only reading of a diff at 390 px.
         h.div
@@ -665,7 +716,7 @@ const ReviewNoDeps = ReviewDef.make({
             editable || (key !== 'n' && key !== 'N') ? undefined : ReviewMessage.MovedHunk({ delta: key === 'N' || shift ? -1 : 1 }),
           { preventDefault: true },
         )
-        .class(settingsPanel)
+        .class(classes(settingsPanel, styles.panel))
         .children(
           model.error === ''
             ? h.p.attr('data-review-error', '')
@@ -678,7 +729,7 @@ const ReviewNoDeps = ReviewDef.make({
               h.nav
                 .attr('data-review-tree', '')
                 .attr('aria-label', 'Changed files')
-                .class(styles.folder)
+                .class(classes(styles.folder, styles.treeNav))
                 .children(folderView(h, model, folderOf(diff.files), '')),
               shown === undefined ? noteView(h, 'no-file', 'No changed file.') : diffView(h, model, diff, shown),
             ),

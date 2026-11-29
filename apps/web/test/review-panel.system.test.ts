@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test'
 import { ThreadDiff } from '@maocode/reviews/thread-diff'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { invokeOperation, jj } from '@maocode/kernel-test/child'
-import { fill, openSession, openThreads, platform, pressKey, seeAttached, seeText, type Viewport } from './dev-session.ts'
+import { fill, openSession, openThreads, platform, pressKey, seeAttached, seeText, text, type Viewport } from './dev-session.ts'
 
 /**
  * The Review island on the real app, on a real change set: a scratch JJ repository whose base holds the files a thread
@@ -11,6 +11,11 @@ import { fill, openSession, openThreads, platform, pressKey, seeAttached, seeTex
  * totals `reviews.threadDiff` reports, the tree with its status letters, the hunks `n`/`N` walk, and the comment a line's
  * input posts back through `reviews.threadDiff`. Screenshots under `apps/web/artifacts/` (desktop 1280 and phone 390)
  * with `MAOCODE_SCREENSHOTS=1`.
+ *
+ * The second run is the pane, not the window: the panel sits in a 360 px right dock of a 1280 px window and on a 390 px
+ * phone, where a renamed nested path, a 200-character line and the comment editor have to stay readable and inside the
+ * pane — the path leads, the long line scrolls its own row, the Add and Cancel controls stay put, and a comment still
+ * anchors on the deleted line it was written on across a file switch.
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -32,6 +37,15 @@ const utilBase = 'export const util = 1\n'
 const utilEdited = 'export const util = 2\n'
 const oldName = 'the same bytes under another name\n'
 const goneBase = 'a file the change set deletes\n'
+/** A rename deep in the tree: the row has to name both paths, and neither fits a 360 px pane on one line. */
+const nestedOld = 'src/lib/deep/nested/tree/the-same-module-under-another-name.ts'
+const nestedNew = 'src/lib/deep/nested/tree/a-more-descriptive-module-name.ts'
+const nestedText = 'export const nested = 1\n'
+/** A line nothing can break: 200 characters with no space, which a pane must scroll rather than squeeze. */
+const chunkPath = 'src/lib/deep/nested/tree/chunk.ts'
+const longToken = 'x'.repeat(198)
+const chunkBase = 'export const chunk = 1\n'
+const chunkLong = `export const chunk = "${longToken}"\n`
 
 /** The base files: what the workspace starts from, so the diff has a modification, a rename and a deletion to show. */
 const baseFiles = {
@@ -39,6 +53,8 @@ const baseFiles = {
   'old-name.txt': oldName,
   'gone.txt': goneBase,
   'src/lib/util.ts': utilBase,
+  [nestedOld]: nestedText,
+  [chunkPath]: chunkBase,
 } satisfies Record<string, string>
 
 /** A real JJ repository with a `main` bookmark on its base revision and an empty working copy on top. */
@@ -88,6 +104,8 @@ const fixture = (options: { readonly page: Page; readonly project: string; reado
     yield* fs.writeFileString(path.join(workspace, 'app.ts'), appEdited)
     yield* fs.writeFileString(path.join(workspace, 'src', 'lib', 'util.ts'), utilEdited)
     yield* fs.rename(path.join(workspace, 'old-name.txt'), path.join(workspace, 'renamed.txt'))
+    yield* fs.rename(path.join(workspace, nestedOld), path.join(workspace, nestedNew))
+    yield* fs.writeFileString(path.join(workspace, chunkPath), chunkLong)
     yield* fs.remove(path.join(workspace, 'gone.txt'))
     // A NUL in the first bytes is what both JJ and Git read as "binary": the file has no line to comment on.
     yield* fs.writeFileString(path.join(workspace, 'binary.bin'), '\u0000\u0001binary payload\n')
@@ -142,6 +160,27 @@ const readThreadDiff = (page: Page, thread: string) =>
     return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(ThreadDiff))(body)
   })
 
+/** One element's box: a control that is not drawn has no box to measure, and that fails here by name. */
+const boxOf = (page: Page, selector: string) =>
+  Effect.promise(async () => {
+    const box = await page.locator(selector).first().boundingBox()
+    if (box === null) throw new Error(`${selector} is not drawn`)
+    return box
+  })
+
+/** How far an element's own content reaches past its box, and how far the page does: the pane and the diff, measured. */
+const metricsOf = (page: Page, selector: string) =>
+  Effect.promise(() =>
+    page
+      .locator(selector)
+      .first()
+      .evaluate(element => ({
+        scroll: element.scrollWidth,
+        client: element.clientWidth,
+        root: document.documentElement.scrollWidth - window.innerWidth,
+      })),
+  )
+
 describe('web: review island', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
@@ -167,7 +206,7 @@ describe('web: review island', () => {
             // What the operation reports is what the panel draws: the same files, letters, totals and base.
             const diff = yield* readThreadDiff(page, thread)
             assert.isAtLeast(diff.files.length, 3, 'the change set holds the fixture’s files')
-            assert.strictEqual(diff.files.filter(file => file.status === 'renamed').length, 1, 'the fixture’s rename is one renamed file')
+            assert.strictEqual(diff.files.filter(file => file.status === 'renamed').length, 2, 'the fixture’s two renames are two renamed files')
             assert.strictEqual(diff.files.filter(file => file.binary).length, 1, 'the fixture’s binary is one binary file')
             const twoHunks = diff.files.find(file => file.hunks.length >= 2)
             assert.isDefined(twoHunks, 'one file has two hunks for n and N to walk')
@@ -255,6 +294,139 @@ describe('web: review island', () => {
         }).pipe(Effect.scoped),
       // Boots the dev server (Vite + runtime) and Chromium, creates a JJ repository and a thread workspace, then drives
       // two viewports: measured ~45 s.
+      180_000,
+    )
+
+    it.effect(
+      'keeps a renamed nested path, a 200-character line and the comment editor inside a narrow pane, and anchors a deleted line’s comment across a file switch',
+      () =>
+        Effect.gen(function* () {
+          const project = yield* makeProject
+          const { paths, open, pageErrors } = yield* openSession(script, { devArgs: ['--project', project] })
+
+          for (const viewport of viewports) {
+            const page = yield* open(viewport)
+            const shoot = (name: string) => paths.shoot(page, `${viewport.name}-review-narrow-${name}.png`)
+            const title = `Review narrow pane (${viewport.name})`
+            const { thread } = yield* fixture({ page, project, title })
+            yield* openThread(page, viewport, title)
+            yield* openFromPalette(page, 'Open Review')
+            yield* seeAttached(page, '[data-review-panel]')
+
+            // A phone is a narrow pane already. A wide window narrows the pane instead: the panel moves into the right
+            // dock and the splitter is dragged out 40 px, to 360, where the window's own breakpoints say nothing about it.
+            if (!phone(viewport)) {
+              yield* clickSelector(page, '[data-wb-center] [data-wb-menu]')
+              yield* clickSelector(page, '[data-wb-center] [data-wb-action="toRight"]')
+              yield* seeAttached(page, '[data-wb-dock="right"] [data-review-panel]')
+              yield* Effect.promise(async () => {
+                const handle = page.locator('[data-wb-dock-splitter="right"]')
+                const box = await handle.boundingBox()
+                if (box === null) throw new Error('the right dock has no splitter to drag')
+                const x = box.x + box.width / 2
+                const y = box.y + box.height / 2
+                await page.mouse.move(x, y)
+                await page.mouse.down()
+                await page.mouse.move(x - 40, y, { steps: 8 })
+                await page.mouse.up()
+              })
+            }
+            const pane = yield* boxOf(page, '[data-review-panel]')
+            assert.isAtMost(pane.width, 400, `the pane is narrow (${pane.width} px wide)`)
+
+            // The renamed path leads its row with both revisions, and the whole `old → new` text stays reachable.
+            yield* clickSelector(page, `[data-file="${nestedNew}"]`)
+            yield* seeAttached(page, `[data-review-diff="${nestedNew}"]`)
+            const renamed = yield* text(page, `[data-file="${nestedNew}"]`)
+            assert.include(renamed, '→', 'a rename names both paths in its row')
+            assert.include(renamed, nestedOld, 'the old path is readable beside the new one')
+            assert.include(renamed, nestedNew)
+            assert.strictEqual(
+              yield* attribute(page, `[data-file="${nestedNew}"]`, 'title'),
+              `${nestedOld} → ${nestedNew}`,
+              'the full old → new text is reachable even where the row wraps',
+            )
+            // Counts are only drawn when they say something: a rename that changes no line has no `+0 -0`.
+            assert.notInclude(renamed, '-0')
+            assert.notInclude(yield* text(page, '[data-file="binary.bin"]'), '-0')
+            assert.include(yield* text(page, `[data-file="${chunkPath}"]`), '+1', 'a changed file still shows its counts')
+            yield* shoot('01-rename')
+
+            // A 200-character line scrolls inside its own row instead of squeezing the pane or wrapping mid-token.
+            yield* clickSelector(page, `[data-file="${chunkPath}"]`)
+            yield* seeAttached(page, `[data-review-diff="${chunkPath}"]`)
+            const longLine = yield* metricsOf(page, `[data-review-diff="${chunkPath}"] [data-kind="add"] [data-line-text]`)
+            assert.isAbove(longLine.scroll, longLine.client + 100, 'the 200-character line scrolls inside its own row')
+            assert.isAtMost(longLine.root, 0, 'the diff never scrolls the page sideways')
+            const paneMetrics = yield* metricsOf(page, '[data-review-panel]')
+            assert.isAtMost(paneMetrics.scroll - paneMetrics.client, 1, 'the pane itself never scrolls sideways')
+            // One file is selected at a time, and both signs of a changed line are still drawn.
+            assert.strictEqual(
+              yield* Effect.promise(() => page.locator('[data-file][data-selected="true"]').count()),
+              1,
+              'the tree carries one selected-file cue',
+            )
+            assert.include(yield* text(page, `[data-review-diff="${chunkPath}"] [data-kind="add"]`), '+', 'an added line keeps its sign')
+            assert.include(yield* text(page, `[data-review-diff="${chunkPath}"] [data-kind="delete"]`), '-', 'a deleted line keeps its sign')
+            // A narrow pane stacks the changed files above the diff rather than squeezing both into one row.
+            const tree = yield* boxOf(page, '[data-review-tree]')
+            const shown = yield* boxOf(page, '[data-review-diff]')
+            assert.isBelow(tree.y + tree.height, shown.y + 1, 'the changed files sit above the diff in a narrow pane')
+
+            // The comment editor and its two controls stay inside the pane, whichever row opened them.
+            yield* clickSelector(page, `[data-review-diff="${chunkPath}"] [data-kind="add"]`)
+            yield* seeAttached(page, '[data-review-editor]')
+            const editor = yield* boxOf(page, '[data-review-editor]')
+            const add = yield* boxOf(page, '#review-line-comment-add')
+            const cancel = yield* boxOf(page, '#review-line-comment-cancel')
+            for (const [name, control] of [
+              ['Comment', add],
+              ['Cancel', cancel],
+            ] as const) {
+              assert.isAtLeast(control.x, pane.x - 1, `${name} starts inside the pane`)
+              assert.isAtMost(control.x + control.width, pane.x + pane.width + 1, `${name} ends inside the pane`)
+              assert.isAtLeast(control.height, 24, `${name} stays a control, not a word in the row`)
+            }
+            assert.isAtMost(editor.x + editor.width, pane.x + pane.width + 1, 'the comment editor stays inside the pane')
+            if (phone(viewport)) {
+              yield* seeTouchTarget(page, '#review-line-comment-add')
+              yield* seeTouchTarget(page, '#review-line-comment-cancel')
+            }
+            yield* shoot('02-editor')
+
+            // A deleted line's comment anchors on the old line it was written on, whichever file was looked at between.
+            yield* clickSelector(page, '#review-line-comment-cancel')
+            const deleted = '[data-review-diff="gone.txt"] [data-kind="delete"]'
+            yield* clickSelector(page, '[data-file="gone.txt"]')
+            yield* seeAttached(page, '[data-review-diff="gone.txt"]')
+            yield* clickSelector(page, deleted)
+            yield* seeAttached(page, '[data-review-editor]')
+            assert.strictEqual(yield* attribute(page, deleted, 'data-side'), 'old', 'a deleted line anchors on the old side')
+            const deletedLine = yield* attribute(page, deleted, 'data-line')
+            assert.isNotNull(deletedLine)
+            yield* clickSelector(page, `[data-file="${chunkPath}"]`)
+            yield* seeAttached(page, `[data-review-diff="${chunkPath}"]`)
+            yield* clickSelector(page, '[data-file="gone.txt"]')
+            yield* seeAttached(page, '[data-review-diff="gone.txt"]')
+            yield* clickSelector(page, deleted)
+            yield* seeAttached(page, '[data-review-editor]')
+            yield* fill(page, '#review-line-comment', 'Why delete this file?')
+            yield* clickSelector(page, '#review-line-comment-add')
+            yield* seeText(page, '[data-review-diff="gone.txt"] [data-comment]', 'Why delete this file?')
+            const after = yield* readThreadDiff(page, thread)
+            const posted = after.comments.find(comment => comment.body === 'Why delete this file?')
+            assert.isDefined(posted, 'the comment reached reviews.threadDiff')
+            assert.strictEqual(posted?.file, 'gone.txt')
+            assert.strictEqual(posted?.side, 'old', 'the comment is anchored on the deleted line, not the new side')
+            assert.strictEqual(String(posted?.line), deletedLine, 'the comment keeps the deleted line number across the switch')
+            yield* shoot('03-deleted-comment')
+
+            yield* Effect.promise(() => page.close())
+          }
+
+          assert.deepStrictEqual(pageErrors, [], 'no page errors: the panel reflows and writes from inside its pane')
+        }).pipe(Effect.scoped),
+      // Boots the dev server and Chromium, then drives both viewports: one pane narrowing, the other a whole phone.
       180_000,
     )
   })
