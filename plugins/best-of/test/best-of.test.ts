@@ -9,8 +9,9 @@ import type { ScriptedStep } from '@maocode/models'
 import type { ModelRequest } from '@maocode/models/contracts'
 import { checksRun } from '@maocode/project-checks/contracts'
 import { runsList, runsWatch } from '@maocode/runs/contracts'
-import { threadsCreate } from '@maocode/threads/contracts'
-import { Effect, FileSystem, Option, Path, Stream } from 'effect'
+import { threadsCreate, threadsList } from '@maocode/threads/contracts'
+import { workspacesList } from '@maocode/workspace-jj/contracts'
+import { Effect, Exit, FileSystem, Option, Path, Stream } from 'effect'
 import { entries } from '../src/exposures.ts'
 import { initRepo, scratch, session } from './harness.ts'
 
@@ -136,7 +137,9 @@ describe('best-of-N', () => {
             const held = refused.discarded[0]
             assert.strictEqual(held?.index, 0)
             assert.isFalse(held?.removed, 'the workspace holding an unkept change stays')
-            assert.isNotNull(held?.reason)
+            // The refusal is only useful with its recovery: what holds the change and how to keep it or drop it.
+            assert.include(held?.reason ?? '', 'workspaces.integrate', 'the refusal names how to land the change it keeps')
+            assert.include(held?.reason ?? '', 'force', 'the refusal names the explicit opt-out')
             assert.isTrue(yield* fs.exists(first?.workspace ?? ''), 'its directory is still on disk')
           }),
         ).pipe(Effect.provideService(CurrentInvocation, alice))
@@ -176,6 +179,44 @@ describe('best-of-N', () => {
         ).pipe(Effect.provideService(CurrentInvocation, alice))
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime, creates two JJ workspaces and runs two scripted agent turns.
+    30_000,
+  )
+
+  it.live(
+    'a fan-out that fails half-way leaves no thread and no workspace behind',
+    () =>
+      Effect.gen(function* () {
+        const root = yield* scratch
+        yield* initRepo(root.project)
+        yield* session(
+          // No stagger: the second attempt is refused while the first one is already running.
+          { home: root.home, project: root.project, turns, bestOf: { staggerMillis: 0 } },
+          Effect.gen(function* () {
+            const kernel = yield* KernelTag
+            const coordinator = yield* kernel.invoke(threadsCreate, { title: 'fix the failing test', project: root.project })
+            const attempt = yield* Effect.exit(
+              kernel.invoke(bestofStart, {
+                threadId: coordinator.id,
+                project: root.project,
+                task: 'Fix the failing test in the parser.',
+                // The harness registers no `ghost` agent: this attempt is refused after the first one started.
+                candidates: [{ label: 'fast' }, { label: 'careful', agent: 'ghost' }],
+              }),
+            )
+            assert.isTrue(Exit.isFailure(attempt), 'a fan-out whose attempt cannot start fails instead of returning a batch')
+
+            const workspaces = yield* kernel.invoke(workspacesList, { project: root.project })
+            assert.deepStrictEqual(workspaces, [], 'the aborted fan-out keeps no workspace, and no folder of one')
+            const threads = yield* kernel.invoke(threadsList, { project: root.project, includeArchived: true })
+            assert.deepStrictEqual(
+              threads.threads.map(each => each.id),
+              [coordinator.id],
+              'only the coordinator thread survives the abort',
+            )
+          }),
+        ).pipe(Effect.provideService(CurrentInvocation, alice))
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots the local runtime, creates one JJ workspace and runs one scripted agent turn.
     30_000,
   )
 })

@@ -1,8 +1,8 @@
 import { CurrentInvocation, contribute, definePlugin, Kernel, resolveIdPrefix, whenLoaded, withInvocation } from '@maocode/kernel'
-import { runsCancel, runsGet } from '@maocode/runs'
+import { runsCancel, runsGet, runsWatch } from '@maocode/runs'
 import { type Migration, migrate } from '@maocode/storage'
 import { messagesSend, threadsCreate, threadsGet } from '@maocode/threads/contracts'
-import { Clock, Effect, Option, Schema } from 'effect'
+import { Clock, Effect, Option, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { comparisonNote, rank } from './compare.ts'
 import {
@@ -311,6 +311,8 @@ export const bestOfPlugin = (options: BestOfOptions = {}) =>
           const at = yield* Clock.currentTimeMillis
           const title = input.title ?? parent.title.slice(0, 80)
           const startedRunIds: Array<string> = []
+          /** The attempt threads this call made: an abort removes them, and their workspaces, so none is left behind. */
+          const createdThreads: Array<string> = []
 
           /** One attempt: thread, optional workspace, task message, then its turn. `base` is the batch's, once known. */
           const spawn = (index: number) =>
@@ -327,6 +329,7 @@ export const bestOfPlugin = (options: BestOfOptions = {}) =>
                     : { title: titleOfAttempt, notifyCreator: false, project: projectPath },
                 )
                 .pipe(Effect.mapError(error => describeFailure('threads.create', error, 'Check the threads plugin, then start the batch again.')))
+              createdThreads.push(thread.id)
               const createdWorkspace =
                 isolated && projectPath !== undefined
                   ? yield* kernel
@@ -398,11 +401,41 @@ export const bestOfPlugin = (options: BestOfOptions = {}) =>
               }
             })
 
-          // A fan-out that fails half-way leaves no phantom batch: the runs it started are cancelled and its rows go.
+          // A fan-out that fails half-way leaves nothing behind: the runs it started are cancelled and awaited, the
+          // workspaces and threads it made are removed (a batch that never returned holds no evidence worth keeping,
+          // so its workspaces go with `force`), and then its rows go.
+          const settled = (runId: string) =>
+            kernel.stream(runsWatch, { runId }).pipe(
+              Stream.filter(event => event.event._tag === 'Lifecycle' && terminalStates.includes(event.event.state)),
+              Stream.runHead,
+              Effect.timeout('30 seconds'),
+              Effect.ignore,
+            )
           const abort = Effect.ignore(
-            Effect.flatMap(
+            Effect.andThen(
               Effect.forEach(startedRunIds, id => Effect.ignore(kernel.invoke(runsCancel, { runId: id })), { discard: true }),
-              () => Effect.andThen(sql`DELETE FROM best_of_candidates WHERE batch = ${batchId}`, sql`DELETE FROM best_of_batches WHERE id = ${batchId}`),
+              Effect.andThen(
+                Effect.forEach(startedRunIds, settled, { discard: true }),
+                Effect.andThen(
+                  Effect.forEach(createdThreads, thread => Effect.ignore(kernel.invokeEncoded('workspaces.remove', { thread, confirm: true, force: true })), {
+                    discard: true,
+                  }),
+                  Effect.andThen(
+                    Effect.forEach(
+                      createdThreads,
+                      thread =>
+                        Effect.ignore(
+                          Effect.andThen(
+                            kernel.invokeEncoded('threads.archive', { thread }),
+                            kernel.invokeEncoded('threads.purge', { threads: [thread], confirm: true }),
+                          ),
+                        ),
+                      { discard: true },
+                    ),
+                    Effect.andThen(sql`DELETE FROM best_of_candidates WHERE batch = ${batchId}`, sql`DELETE FROM best_of_batches WHERE id = ${batchId}`),
+                  ),
+                ),
+              ),
             ),
           )
           // Attempts are created one after the other, in order, so a failure stops before more threads are made. The
@@ -562,15 +595,24 @@ export const bestOfPlugin = (options: BestOfOptions = {}) =>
                 )
                 if (outcome.removed)
                   return { index: candidate.index, threadId: candidate.threadId, workspace, removed: true, reason: null } satisfies BestOfDiscard
+                // A refusal without its recovery is a dead end: the reason carries the message and the hint together.
+                const refused =
+                  outcome.error === undefined
+                    ? undefined
+                    : describeFailure(
+                        'workspaces.remove',
+                        outcome.error,
+                        'Keep this attempt with `mao best-of discard <batch> --keep <index>`, or land its change with `mao workspaces integrate` first.',
+                      )
                 return {
                   index: candidate.index,
                   threadId: candidate.threadId,
                   workspace,
                   removed: false,
                   reason:
-                    outcome.error === undefined
-                      ? 'the workspace could not be removed'
-                      : describeFailure('workspaces.remove', outcome.error, 'Keep this attempt, or land its change with workspaces.integrate first.').message,
+                    refused === undefined
+                      ? 'the workspace could not be removed: retry with `mao best-of discard <batch> --keep <index>`, or remove it with `mao workspaces remove --force`.'
+                      : `${refused.message}. ${refused.hint}`,
                 } satisfies BestOfDiscard
               }),
             { concurrency: 1 },
