@@ -123,6 +123,11 @@ goes stale the next time the line moves.
 A fifth commit, `chore(lint): lower the knip caps the two splits made loose`, brings `tooling/knip/caps.json` down to what
 the tree now has; nothing else moves with it.
 
-Deliberately open: the SQL dialect itself (one dialect, by design); down migrations; a second *engine* behind the storage
-contract (the in-memory driver proves the port, not another engine); and an end-to-end turn on a third-party protocol that
-spawns its CLI (the test boots the runtime and reports it through `harness.versionTargets`, with no process).
+Deliberately open: the SQL dialect itself (one dialect, by design); down migrations; and a second *engine* behind the
+storage contract (the in-memory driver proves the port, not another engine).
+
+Closed since: an end-to-end turn on a third-party protocol that spawns its CLI. `test/third-party.protocol.test.ts` ran
+the runtime and reported it through `harness.versionTargets` with no process; it now boots the boot's `Protocols` layer,
+runs one thread's turn through the fixture CLI and lands the reply in the thread, and refuses an id nothing registered with
+`UnknownProtocol` naming the ids that boot loaded. A provider is a definition plus a protocol, the same shape the five
+built-ins take.

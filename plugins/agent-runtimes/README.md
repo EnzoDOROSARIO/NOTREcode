@@ -7,7 +7,9 @@ and the same interrupt. Claude Code and OpenAI Codex are built in; the spawn/par
 The contract lives in [`@maocode/agent-runtime-contracts`](../../packages/agent-runtime-contracts/README.md): the operations, the
 option Schemas, the turn and event types and the `ExternalProtocol` port. This package is the five protocol adapters (Claude
 Code, Codex, OpenCode, Copilot, Vibe) and the runtime that drives them, so a team with its own CLI imports the contract and
-registers a protocol instead of forking this package.
+registers a protocol instead of forking this package: its protocol joins the `Protocols` layer, its runtime names the id,
+and the turns then run like any other — `test/third-party.protocol.test.ts` proves it with a CLI this repository does not
+ship.
 
 The native `agent-run` loop is one implementation of `agent.run`. This plugin adds more implementations without forking
 it: `agent.run`'s `matchKey` is the agent id, so `claude-code` and `codex` are separate `impl` contributions at
@@ -15,14 +17,15 @@ it: `agent.run`'s `matchKey` is the agent id, so `claude-code` and `codex` are s
 
 ## What it provides
 
-| Export (`@maocode/agent-runtimes`)                                                                                                                                    | What                                                                                                                                                                                               |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `claudeCodeRuntime(options?)`                                                                                                                                         | Plugin: `agent.run` for agent id `claude-code` through `claude -p` (+ `--resume`), plus an `agents.list`/`agents.get` entry.                                                                       |
-| `codexRuntime(options?)`                                                                                                                                              | Plugin: `agent.run` for agent id `codex` through `codex exec --json` (+ `exec resume`), plus an `agents.list`/`agents.get` entry.                                                                  |
-| `externalAgentPlugin(definition, { protocols? })`                                                                                                                     | The generic runtime: any agent id, a protocol id it resolves, its own binary and extra args. `protocols` replaces the five it ships with, for a provider whose CLI speaks its own protocol.        |
-| `ExternalRuntimeOptions`, `ExternalAgentDefinition`, `ExternalProtocol`                                                                                               | Config schemas/types: `binary`, `args`, `model` usage label, `resume` (default true).                                                                                                              |
-| `claudeCodeProtocol`, `codexProtocol`, `copilotProtocol`, `opencodeProtocol`, `vibeProtocol`, `builtinProtocols`                                                      | The CLI protocols themselves; useful for tests and for another adapter without spawning.                                                                                                           |
-| `externalTurnKind`, `externalTurnKindOf`, `claudeCodeAgentId`, `codexAgentId`, `sessionMarkerKind`, `ExternalAgentFailure`, `ExternalTurnInput`, `ExternalTurnOutput` | Constants and schemas: the durable run kind of an agent (`agent.external.<agent id>`, e.g. `agent.external.claude-code`), agent ids, the thread marker kind, the run failure and its input/output. |
+| Export (`@maocode/agent-runtimes`)                                                                                                                                    | What                                                                                                                                                                                                 |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `claudeCodeRuntime(options?)`                                                                                                                                         | Plugin: `agent.run` for agent id `claude-code` through `claude -p` (+ `--resume`), plus an `agents.list`/`agents.get` entry.                                                                         |
+| `codexRuntime(options?)`                                                                                                                                              | Plugin: `agent.run` for agent id `codex` through `codex exec --json` (+ `exec resume`), plus an `agents.list`/`agents.get` entry.                                                                    |
+| `externalAgentPlugin(definition, { protocols? })`                                                                                                                     | The generic runtime: any agent id, a protocol id it resolves, its own binary and extra args. The protocols it may name are the `Protocols` layer's; `protocols` adds to them for this runtime alone. |
+| `protocolsLayer`, `withProtocols(extra)`                                                                                                                              | The layer a provider supplies its protocol through, `withProtocols([mine])` on top of the five; a boot that provides none still resolves the five.                                                   |
+| `ExternalRuntimeOptions`, `ExternalAgentDefinition`, `ExternalProtocol`                                                                                               | Config schemas/types: `binary`, `args`, `model` usage label, `resume` (default true).                                                                                                                |
+| `claudeCodeProtocol`, `codexProtocol`, `copilotProtocol`, `opencodeProtocol`, `vibeProtocol`, `builtinProtocols`                                                      | The CLI protocols themselves; useful for tests and for another adapter without spawning.                                                                                                             |
+| `externalTurnKind`, `externalTurnKindOf`, `claudeCodeAgentId`, `codexAgentId`, `sessionMarkerKind`, `ExternalAgentFailure`, `ExternalTurnInput`, `ExternalTurnOutput` | Constants and schemas: the durable run kind of an agent (`agent.external.<agent id>`, e.g. `agent.external.claude-code`), agent ids, the thread marker kind, the run failure and its input/output.   |
 
 ### Operations it defines or extends
 
@@ -181,6 +184,11 @@ on an ended Claude run starts a follow-up turn that resumes `sess-1`, and `now` 
    over loopback, and a stand-in account plugin leasing a profile on that worker. One turn runs the fake CLI in the
    worker's materialized snapshot (its `cwd` is under the worker's `runs/`, its `profile:` is the leased directory) and the
    run's output says `ranOn: 'w1'`; `agent.interrupt` cancels a hanging remote turn.
+4. `test/third-party.protocol.test.ts` (unit project, real processes): a protocol this repository does not ship, registered
+   through `withProtocols` and driven by `fakeProtocol`'s CLI
+   (`packages/agent-runtime-contracts/test/fixtures/fake-protocol-cli.mjs`). One thread runs one turn through it — the
+   fixture's answer is a thread message and the session it named is stored — and an id nothing registered is refused at
+   boot with `UnknownProtocol`, naming that id and the protocols this boot did load.
 
 Opt-in smoke test, never run by vitest:
 

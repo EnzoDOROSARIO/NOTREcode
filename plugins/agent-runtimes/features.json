@@ -117,10 +117,20 @@
     {
       "id": "any-cli",
       "title": "Any CLI with a protocol, not just the two built in",
-      "summary": "The spawn/parse core is generic: externalAgentPlugin takes an id, one of the protocols (Claude Code, Codex, OpenCode, Copilot, Vibe), its binary and extra args, so another CLI becomes an agent without forking agent.run. Each protocol maps its own event stream onto text, reasoning, tool calls, tool results and usage, and ignores the lines it does not know.",
+      "summary": "The spawn/parse core is generic: externalAgentPlugin takes an id, one of the protocols (Claude Code, Codex, OpenCode, Copilot, Vibe) or a provider's own through the Protocols layer, its binary and extra args, so another CLI becomes an agent without forking agent.run. Each protocol maps its own event stream onto text, reasoning, tool calls, tool results and usage, and ignores the lines it does not know.",
       "surfaces": ["agent", "server"],
       "operations": ["agent.run", "runs.kinds"],
       "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/agent-runtimes/test/third-party.protocol.test.ts",
+          "test": "one turn runs through a third-party protocol: its CLI answers and the reply lands in the thread"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-runtimes/test/third-party.protocol.test.ts",
+          "test": "an id nothing registered is refused at boot, naming the id and the protocols this boot loaded"
+        },
         {
           "kind": "system",
           "file": "plugins/agent-runtimes/test/opencode.system.test.ts",

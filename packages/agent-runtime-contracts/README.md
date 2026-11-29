@@ -7,7 +7,7 @@ the built-in registry and tests import it without loading `@maocode/agent-runtim
 | Entry       | What                                                                                                                                                                                                                                                                        |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `.`         | The operations (`agent.external.account`, `agent.external.rateLimits`, `agent.external.accountFailed`, `harness.versionTargets`), the option Schemas, the turn and event types, the errors, the protocol port, `protocolRegistry`, the `agent.osc` kind and its dedupe key. |
-| `./testing` | `protocolCases`, the cases any protocol must satisfy, `fakeProtocol` as a starting point, and `ProtocolContractBreach`.                                                                                                                                                     |
+| `./testing` | `protocolCases`, the cases any protocol must satisfy, `fakeProtocol` as a starting point, `fakeProtocolCli` — the executable that speaks `fakeProtocol`'s line format, for a test that spawns it — and `ProtocolContractBreach`.                                            |
 
 ## Protocols
 
@@ -28,6 +28,8 @@ registers itself instead of editing the five built-ins.
 
 ## Tests
 
-`protocolCases` are what any protocol must satisfy: a registry resolves it by id, one turn carries the prompt in its
-arguments or on stdin, and a line it does not know is no event. `@maocode/agent-runtimes`' own tests run them on the fake
-and the five built-ins, and boot a runtime that speaks `fakeProtocol` beside the built-ins.
+`protocolCases` are what any protocol must satisfy: a registry resolves it by id and refuses an id nothing registered by
+name, one turn carries the prompt in its arguments or on stdin, and a line it does not know is no event. Two tests use
+them: `test/substitution.test.ts` here, on `fakeProtocolCli`'s line format with no process, and
+`@maocode/agent-runtimes`' `test/third-party.protocol.test.ts`, which runs a whole turn through that CLI beside the five
+built-ins. A provider copies the fixture before wiring its own CLI in.
