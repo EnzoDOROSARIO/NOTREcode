@@ -1300,6 +1300,7 @@ const threadInputs = (model: Model, h: HtmlBuilder<Message>, item: ThreadPanelMo
   const at = (slot: string, key: string) => slotIn(`${slot}:${panel}:${key}`)
   const chipLabel = threadView.agent.model !== '' ? threadView.agent.model : threadView.agent.id !== '' ? threadView.agent.id : 'Choose model'
   return {
+    panel,
     lead: () => drawerButton(model, h, scopedId('open-sidebar')),
     chip: () =>
       h.button(

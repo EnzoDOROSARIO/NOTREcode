@@ -1,9 +1,7 @@
 import { Schema, Stream } from 'effect'
 import type { Html, HtmlBuilder } from 'foldkit/html'
-import { phoneTargets } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import type { FileRef } from '../timeline.ts'
-import { scopedId } from '../id-scope.ts'
 
 /** A file picked, dropped or pasted into the composer, read as a data URL until the message is sent. */
 export const Pending = Schema.Struct({ name: Schema.String, mediaType: Schema.String, size: Schema.Number, dataUrl: Schema.String })
@@ -40,7 +38,6 @@ const pastedFiles = (threadId: string): Stream.Stream<ReadonlyArray<globalThis.F
 const sizeLabel = (size: number) => (size < 1024 ? `${size} B` : size < 1024 * 1024 ? `${Math.round(size / 1024)} KB` : `${(size / 1024 / 1024).toFixed(1)} MB`)
 
 const styles = {
-  tray: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1, paddingInline: 2, paddingTop: 1 }),
   chip: css.class({
     position: 'relative',
     display: 'flex',
@@ -60,20 +57,6 @@ const styles = {
   }),
   chipName: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'fg' }),
   chipMeta: css.class({ flex: 'none', whiteSpace: 'nowrap' }),
-  thumb: css.class({ flex: 'none', width: '36px', height: '36px', borderRadius: 'md', objectFit: 'cover', backgroundColor: 'bg' }),
-  remove: css.class({
-    flex: 'none',
-    minWidth: '28px',
-    minHeight: '28px',
-    border: 0,
-    borderRadius: 'full',
-    backgroundColor: 'transparent',
-    color: 'fg-muted',
-    font: 'inherit',
-    cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
-    phone: { minWidth: '44px', minHeight: '44px' },
-  }),
   files: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'flex-end', gap: 1, marginBottom: 0.5 }),
   image: css.class({
     display: 'block',
@@ -88,25 +71,6 @@ const styles = {
   }),
   placeholder: css.class({ width: '120px', height: '90px', borderRadius: 'lg', backgroundColor: 'bg-muted' }),
 }
-
-/** The files waiting to be sent, each with a preview (images) or its type, and a remove button. */
-const trayView = <Message>(pending: ReadonlyArray<Pending>, remove: (index: number) => Message, h: HtmlBuilder<Message>): Html =>
-  pending.length === 0
-    ? h.div([h.Id(scopedId('attachment-tray')), h.Hidden(true)], [])
-    : h.ul(
-        [h.Id(scopedId('attachment-tray')), h.Class(styles.tray), h.AriaLabel('Attachments')],
-        pending.map((file, index) =>
-          h.li(
-            [h.Class(styles.chip), h.DataAttribute('part', 'pending-file')],
-            [
-              ...(isImage(file.mediaType) ? [h.img([h.Class(styles.thumb), h.Src(file.dataUrl), h.Alt('')])] : []),
-              h.span([h.Class(styles.chipName), h.Title(file.name)], [file.name]),
-              h.span([h.Class(styles.chipMeta)], [sizeLabel(file.size)]),
-              h.button([h.Type('button'), h.Class(`${styles.remove} ${phoneTargets}`), h.AriaLabel(`Remove ${file.name}`), h.OnClick(remove(index))], ['×']),
-            ],
-          ),
-        ),
-      )
 
 /** A sent message's files: images as thumbnails once loaded, everything else as a chip with its name and size. */
 const filesView = <Message>(files: ReadonlyArray<FileRef>, thumbs: Readonly<Record<string, string>>, h: HtmlBuilder<Message>): Html =>
@@ -129,6 +93,6 @@ const filesView = <Message>(files: ReadonlyArray<FileRef>, thumbs: Readonly<Reco
 export class Attachments {
   static readonly isImage = isImage
   static readonly pasted = pastedFiles
-  static readonly tray = trayView
+  static readonly sizeLabel = sizeLabel
   static readonly files = filesView
 }

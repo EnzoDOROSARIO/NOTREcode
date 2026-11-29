@@ -9,14 +9,14 @@ import {
   messagesWatch,
   threadsCreate,
 } from '@maocode/threads/contracts'
-import { Effect, Option, Schema, Stream } from 'effect'
+import { Effect, Schema, Stream } from 'effect'
 import { Command, Mount, Subscription, type Update } from 'foldkit'
 import type { Html, HtmlBuilder } from 'foldkit/html'
 import { defineMessageUnion } from 'foldkit/message'
 import { defineView } from 'foldkit/submodel'
 import { Bundle } from 'foldkit-bundle'
 import { Button } from 'foldkit-mixins-ui'
-import { classes, inlineError, phoneTargets, srOnly, truncate } from '../design/common.ts'
+import { classes, phoneTargets, srOnly, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { Format } from '../format.ts'
@@ -26,6 +26,7 @@ import { directStreams, makeKeptStreams } from '../kept-streams.ts'
 import { markdownView, prose } from '../markdown.ts'
 import { type Item, type SteerStatus, timelineItems, timelinePage, windowItems, type ToolRow } from '../timeline.ts'
 import { Attachments, maxPending, Pending, PickedFile } from './attachments.ts'
+import { composerChannels } from './composer-facts.ts'
 import { RecentThread, remember } from './recent-threads.ts'
 import { ButtonStyles } from '../ui/button.ts'
 import { scopedId } from '../id-scope.ts'
@@ -389,19 +390,6 @@ const ShareDraft = Command.define('ShareDraft', {
       ),
       Effect.map(created => Message.DraftShared({ draftId: created.draft.id, title: created.draft.title })),
       Effect.catch(error => Effect.succeed(Message.Failed({ message: describeError(error) }))),
-    ),
-})
-
-/** The composer's `@` completion binds its field, list and keys: the page's own code loads with the composer, never with the page. */
-const MentionComposer = Mount.defineStream('MentionComposer', {
-  args: {},
-  messages: [Message.UpdatedDraft],
-  execute: ({ element }) =>
-    Stream.unwrap(
-      Effect.map(
-        Effect.promise(() => import('./mention-composer.ts')),
-        composer => composer.compose({ element, updated: Message.UpdatedDraft }),
-      ),
     ),
 })
 
@@ -1029,170 +1017,88 @@ const timelineView = (model: Model, inputs: Inputs, h: HtmlBuilder<Message>): Ht
   )
 }
 
-const IconSquareStyle = ButtonStyles.iconSquare
-
 /**
- * The thread's shared composer: a shim that loads presence on mount, and the CRDT binder (drafts + Yjs) only once two
- * people watch (plan invite-collab C7/H1), so the first load pays neither.
+ * The composer, an Effect UI island (`composer-component.ts`): the bridge and the component load lazily with the first
+ * thread tab, so the entry chunk carries neither. Its events are this view's own composer messages, and the facts it
+ * draws come down this tab's channel (`composer-facts.ts`), published on every draw below.
  */
-const SharedComposer = Mount.defineStream('SharedComposer', {
-  args: { threadId: Schema.String },
-  messages: [Message.UpdatedDraft],
-  execute: ({ element, threadId }) =>
+const ComposerIsland = Mount.defineStream('ComposerIsland', {
+  args: { panel: Schema.String },
+  messages: [
+    Message.UpdatedDraft,
+    Message.SlashAsked,
+    Message.Submitted,
+    Message.SubmittedNow,
+    Message.PickFiles,
+    Message.GotFiles,
+    Message.RemovedFile,
+    Message.Interrupt,
+    Message.ReceivedStarters,
+    Message.SelectedStarter,
+  ],
+  execute: input =>
     Stream.unwrap(
-      Effect.map(
-        Effect.promise(() => import('./composer-presence.ts')),
-        gate => gate.compose({ element, threadId, updated: Message.UpdatedDraft }),
-      ),
-    ),
-})
-
-/**
- * The empty thread's starter tasks, an empty host above the composer: `starter-tasks.ts` loads with this mount, reads
- * `starters.list` and draws the rows, so the page carries neither the contract nor a row until an empty thread exists
- * (VISION §2.14). The shell leaves the host out while the first-run card shows, keeping the page to one prompt (§2.13).
- */
-const StarterTasks = Mount.defineStream('StarterTasks', {
-  args: {},
-  messages: [Message.ReceivedStarters, Message.SelectedStarter],
-  execute: ({ element }) =>
-    Stream.unwrap(
-      Effect.map(
-        Effect.promise(() => import('./starter-tasks.ts')),
-        starter =>
-          starter.tasks<ReturnType<typeof Message.ReceivedStarters> | ReturnType<typeof Message.SelectedStarter>>({
-            element,
-            received: Message.ReceivedStarters,
-            selected: Message.SelectedStarter,
-          }),
-      ),
-    ),
-})
-
-/**
- * The composer's `@` completion: this empty host is all the page draws of it (`mention-composer.ts` mounts there and
- * fills it while a mention is open), so the rows, the grammar and the keys cost the first load nothing.
- */
-const composerView = (model: Model, inputs: Inputs, h: HtmlBuilder<Message>): Html =>
-  h.div(
-    [],
-    [
-      model.error === '' ? null : h.p([h.Id(scopedId('thread-error')), h.Class(inlineError), h.Role('alert')], [model.error]),
-      // The starter tasks wait while the first-run card is the empty page's prompt (VISION §2.13).
-      inputs.showStarters === true && model.threadId === '' && model.messages.length === 0 ? h.div([h.OnMount(StarterTasks({}))], []) : null,
-      Attachments.tray(model.pending, index => Message.RemovedFile({ index }), h),
-      h.div(
-        [
-          h.DataAttribute('part', 'mentions'),
-          h.DataAttribute('thread', model.threadId),
-          h.DataAttribute('menuId', scopedId('mentions')),
-          h.OnMount(MentionComposer({})),
-        ],
-        [],
-      ),
-      h.form(
-        [
-          h.Id(scopedId('composer')),
-          h.DataAttribute('part', 'composer'),
-          h.Class(styles.composer),
-          h.OnSubmit(Message.Submitted({})),
-          h.AllowDrop(),
-          h.OnDropFiles(files => Message.GotFiles({ files })),
-        ],
-        [
-          Button.view(
+      Effect.promise(() => import('../effect-ui/island.ts')).pipe(
+        Effect.map(bridge =>
+          bridge.IslandBridge.run(
             {
-              label: 'Attach files',
-              icon: icon('attach', h, '2xs'),
-              style: IconSquareStyle,
-              disabled: model.busy || model.pending.length >= maxPending,
-              onClick: Message.PickFiles(),
-              attributes: { button: [h.Id(scopedId('attach')), h.Class(classes(styles.interrupt, phoneTargets))] },
+              load: () => import('./composer-component.ts').then(chunk => ({ component: chunk.Composer, events: chunk.ComposerEvents })),
+              toMessage: event => {
+                switch (event._tag) {
+                  case 'Typed':
+                    return Message.UpdatedDraft({ value: event.value })
+                  case 'SlashAsked':
+                    return Message.SlashAsked()
+                  case 'Submitted':
+                    return Message.Submitted({})
+                  case 'SubmittedNow':
+                    return Message.SubmittedNow()
+                  case 'PickFiles':
+                    return Message.PickFiles()
+                  case 'GotFiles':
+                    return Message.GotFiles({ files: event.files })
+                  case 'RemovedFile':
+                    return Message.RemovedFile({ index: event.index })
+                  case 'Interrupt':
+                    return Message.Interrupt()
+                  case 'ReceivedStarters':
+                    return Message.ReceivedStarters({ tasks: event.tasks })
+                  case 'SelectedStarter':
+                    return Message.SelectedStarter({ id: event.id })
+                }
+              },
             },
-            h,
+            { panel: input.panel },
+            input.element,
           ),
-          inputs.accessories?.() ?? null,
-          h.textarea([
-            h.Id(scopedId('message-draft')),
-            h.Class(styles.composerInput),
-            h.AriaLabel('Message'),
-            h.Placeholder(model.threadId === '' ? 'Start a new thread' : 'Reply'),
-            h.Rows(1),
-            h.Value(model.draft),
-            h.OnInput(value => Message.UpdatedDraft({ value })),
-            h.OnKeyDownPreventDefault((key, modifiers) => {
-              const plain = !modifiers.shiftKey && !modifiers.altKey && !modifiers.metaKey && !modifiers.ctrlKey
-              // `/` on an empty composer opens the command list (a command typed mid-sentence keeps typing).
-              if (key === '/' && model.draft === '' && plain) return Option.some(Message.SlashAsked({}))
-              if (key !== 'Enter' || modifiers.shiftKey || modifiers.altKey) return Option.none()
-              return Option.some(model.busy && (modifiers.metaKey || modifiers.ctrlKey) ? Message.SubmittedNow() : Message.Submitted({}))
-            }),
-          ]),
-          // Keyed by thread: the mount starts when a thread opens and restarts when another one shows, and its element is
-          // the caret overlay's container (the shared-draft binder draws the other people's carets there).
-          model.threadId === ''
-            ? null
-            : h.keyed('div')(
-                model.threadId,
-                [h.DataAttribute('part', 'composer-cursors'), h.AriaHidden(true), h.OnMount(SharedComposer({ threadId: model.threadId }))],
-                [],
-              ),
-          h.div(
-            [h.Class(classes(styles.composerBar, phoneTargets))],
-            model.busy
-              ? [
-                  Button.view(
-                    {
-                      label: 'Stop',
-                      icon: icon('stop', h, '2xs'),
-                      style: IconSquareStyle,
-                      disabled: model.runId === '',
-                      onClick: Message.Interrupt(),
-                      attributes: { button: [h.Id(scopedId('interrupt')), h.Class(styles.interrupt)] },
-                    },
-                    h,
-                  ),
-                  Button.view(
-                    {
-                      label: 'Interrupt and send now (⌘/Ctrl+Enter)',
-                      icon: icon('now', h, '2xs'),
-                      style: IconSquareStyle,
-                      disabled: model.draft.trim() === '' || model.runId === '',
-                      onClick: Message.SubmittedNow(),
-                      attributes: { button: [h.Id(scopedId('steer-now')), h.Class(styles.interrupt)] },
-                    },
-                    h,
-                  ),
-                  Button.view(
-                    {
-                      label: 'Steer at the next step (Enter)',
-                      icon: icon('steer', h),
-                      type: 'submit',
-                      style: IconSquareStyle,
-                      disabled: model.draft.trim() === '' || model.runId === '',
-                      attributes: { button: [h.Id(scopedId('send')), h.Class(styles.send)] },
-                    },
-                    h,
-                  ),
-                ]
-              : [
-                  Button.view(
-                    {
-                      label: 'Send',
-                      icon: icon('send', h),
-                      type: 'submit',
-                      style: IconSquareStyle,
-                      disabled: model.draft.trim() === '' && model.pending.length === 0,
-                      attributes: { button: [h.Id(scopedId('send')), h.Class(styles.send)] },
-                    },
-                    h,
-                  ),
-                ],
-          ),
-        ],
+        ),
       ),
-    ],
+    ),
+})
+
+const composerHost = css.class({ display: 'flex', alignItems: 'flex-end', gap: 1, minWidth: 0, '& > [data-composer-island]': { flex: 1, minWidth: 0 } })
+
+/**
+ * The composer's host. The thread view's facts are published here, where this draw knows them; plugin accessories
+ * (`thread.composer.accessories`) are Foldkit drawings, so they sit beside the island rather than inside its form.
+ */
+const composerView = (model: Model, inputs: Inputs, h: HtmlBuilder<Message>): Html => {
+  const panel = inputs.panel ?? ''
+  composerChannels.of(panel).publish({
+    scope: scopedId('').replace(/^--/u, ''),
+    threadId: model.threadId,
+    draft: model.draft,
+    busy: model.busy,
+    runId: model.runId,
+    pending: model.pending,
+    error: model.error,
+    starters: inputs.showStarters === true && model.threadId === '' && model.messages.length === 0,
+  })
+  return h.div(
+    [h.Class(composerHost)],
+    [inputs.accessories?.() ?? null, h.keyed('div')(`composer:${panel}`, [h.DataAttribute('composer-island', ''), h.OnMount(ComposerIsland({ panel }))], [])],
   )
+}
 
 interface Inputs {
   /** The shell draws the timeline in its scroll column and the composer under it, from one placement. */
@@ -1203,8 +1109,10 @@ interface Inputs {
   readonly toolMeta?: (row: { readonly tool: string; readonly callId: string }) => Html | null
   /** Plugin lines after a finished agent turn (`timeline.turn.footer`); `null` when nothing is contributed. */
   readonly turnFooter?: (turn: { readonly runId: string }) => Html | null
-  /** Plugin controls beside Attach (`thread.composer.accessories`). */
+  /** Plugin controls beside the composer (`thread.composer.accessories`). */
   readonly accessories?: () => Html | null
+  /** The layout's panel id: the composer's facts channel (`composer-facts.ts`). */
+  readonly panel?: string
   /** The drafts plugin is on: each posted message offers "Share as draft". */
   readonly shareDraft?: boolean
   /** The shell drew no first-run card: an empty thread may offer its starter tasks (one prompt at a time). */

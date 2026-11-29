@@ -35,9 +35,18 @@ with its lowest-risk view, the sidebar's thread list (`views/thread-list-compone
 shell channel that carries the shell's own facts to any island), `97aeb93d` (the island itself) and `95bc3164` (its URL
 state); 3c (Settings › Triggers) landed 2026-11-29. Phase 3b's first view, the command palette, moved 2026-11-29
 (`views/palette-component.ts`: query, rows, keys, search hits and generated forms are the body's own; the shell keeps
-whether it is open and the seed a command gives it, and a reseed remounts the body by revision); the composer,
-timeline and thread panel are still to come, and phase 4 (the shell root) follows them. Chunk E is done: the TUI
-decision is recorded in `apps/tui/README.md` §Framework and was verified there on 2026-11-29.
+with its lowest-risk view, the sidebar's thread list (`views/thread-list-component.ts`), landed as 3a: `44148b63` (the
+shell channel that carries the shell's own facts to any island), `97aeb93d` (the island itself) and `95bc3164` (its URL
+state); 3c (Settings › Triggers) landed 2026-11-29. Phase 3b's first view, the command palette, moved 2026-11-29
+(`views/palette-component.ts`: query, rows, keys, search hits and generated forms are the body's own; the shell keeps
+whether it is open and the seed a command gives it, and a reseed remounts the body by revision). The composer moved
+next (`views/composer-component.ts`: field, keys, controls, tray and the mention, shared-draft and starter hosts; the
+thread view keeps the draft, files and run that `page.composer.*` read, and publishes them on the tab's own channel,
+`views/composer-facts.ts`, where the composer drops late echoes of its own typing). The timeline and the thread panel
+draw plugin slot bodies (`timeline.card:*`, `timeline.tool.meta`, `timeline.turn.footer`, `thread.header.actions`) that
+are still v1 Foldkit `hosted` bodies, so they wait on those producers moving to v2 (phase 2b) and on an Effect UI slot
+host; phase 4 (the shell root) follows them. Chunk E is done: the TUI decision is recorded in `apps/tui/README.md`
+§Framework and was verified there on 2026-11-29.
 
 ## 1. Decision and evidence
 

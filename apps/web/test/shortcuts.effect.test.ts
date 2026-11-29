@@ -22,9 +22,9 @@ const search = () => Locator.attr('id', 'shortcuts-search')
 
 /** The handler literals the sheet's rows rest on: a changed key in any of them fails the drift case below. */
 const handlers: ReadonlyArray<{ readonly file: string; readonly binding: string; readonly source: string }> = [
-  { file: 'views/thread-view.ts', binding: 'Enter', source: "key !== 'Enter'" },
-  { file: 'views/thread-view.ts', binding: 'Shift+Enter', source: 'modifiers.shiftKey' },
-  { file: 'views/thread-view.ts', binding: 'Mod+Enter', source: 'modifiers.metaKey || modifiers.ctrlKey' },
+  { file: 'views/composer-component.ts', binding: 'Enter', source: "key !== 'Enter'" },
+  { file: 'views/composer-component.ts', binding: 'Shift+Enter', source: 'shift || alt' },
+  { file: 'views/composer-component.ts', binding: 'Mod+Enter', source: 'meta || ctrl' },
   { file: 'views/palette-component.ts', binding: 'ArrowDown', source: "key === 'ArrowDown'" },
   { file: 'views/palette-component.ts', binding: 'ArrowUp', source: "key === 'ArrowUp'" },
   { file: 'views/palette-component.ts', binding: 'Enter', source: "key === 'Enter'" },

@@ -215,6 +215,8 @@ interface Inputs {
   /** No first-run card on screen: the empty thread's starter tasks may show (VISION §2.13 and §2.14). */
   readonly showStarters: boolean
   readonly accessories: () => Html | null
+  /** The layout's panel id: the composer's facts travel on this tab's own channel (`views/composer-facts.ts`). */
+  readonly panel: string
 }
 
 const threadPart = children.threadView.viewIn('thread-timeline')
@@ -286,7 +288,7 @@ const view = defineView<Model, Message, Inputs>((model, inputs, h) =>
         [h.Class(styles.composerColumn)],
         [
           planModePart(model, h, { part: 'composer' }),
-          composerPart(model, h, { part: 'composer', accessories: inputs.accessories, showStarters: inputs.showStarters }),
+          composerPart(model, h, { part: 'composer', accessories: inputs.accessories, showStarters: inputs.showStarters, panel: inputs.panel }),
         ],
       ),
     ],
