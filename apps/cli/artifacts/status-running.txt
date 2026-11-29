@@ -1,0 +1,16 @@
+$ mao status
+maocode local · boot 0 ms
+home    <home>
+who     local (human)
+project <project>
+sqlite  <home>/data/maocode.sqlite
+plugins off: no plugin file loads, the builtins below do
+builtins threads, runs, inbox, notification-routing, mcp, usage, decisions, health, triggers, delegation, goals, decide, plans, handoff, reviews, agent-mail, thread-notify, skills, web-tools, artifacts, backup, doctor, secrets, secret-stores, drafts, members, presence, participants, server-clients, docklayout, webmcp, tui, web, web-app, invites, compositions, agent-plan, self-improve, agent-presets, keep-awake, starters, side-chat, leftovers, activity, plugin-manager, models, agent-loop
+model   offline/default (nothing answers yet: mao setup)
+approvals ask
+trust   trusted (nothing-to-load)
+inbox   1 unread · 1 need you · mao inbox
+
+Running here
+  thread <thread> waiting for you · 2 s · mao chat <thread> --follow
+  leftovers 1 · mao leftovers
