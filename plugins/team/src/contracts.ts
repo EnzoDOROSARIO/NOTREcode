@@ -1,6 +1,6 @@
 import { Did, HostUrl, Invitation, ResourceId } from '@maocode/federation/contracts'
 import { defineOperation } from '@maocode/kernel'
-import { Schema } from 'effect'
+import { Effect, Schema } from 'effect'
 
 /**
  * A team is a signed roster of installations working on the same repository, with no central server. The installation
@@ -217,6 +217,13 @@ export const TeamFeedRow = Schema.Struct({
   updatedAt: Schema.Int,
   /** The run going on right now, if any: id and state, never its input or output. */
   run: Schema.NullOr(Schema.Struct({ id: Schema.String, status: Schema.String })),
+  /**
+   * People watching the thread right now, counted on the installation that hosts it: a count, never who they are. A
+   * member still on an older version answers no count, which decodes as nobody rather than breaking the row.
+   */
+  watchers: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
+  /** True when a person watches it now; an agent run is reported as `run`, never as an audience. */
+  attended: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
 })
 export type TeamFeedRow = typeof TeamFeedRow.Type
 

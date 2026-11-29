@@ -5606,6 +5606,9 @@ importers:
       '@maocode/kernel-test':
         specifier: workspace:*
         version: link:../../../packages/kernel/test
+      '@maocode/presence':
+        specifier: workspace:*
+        version: link:../../presence
       '@maocode/runtime':
         specifier: workspace:*
         version: link:../../../packages/runtime

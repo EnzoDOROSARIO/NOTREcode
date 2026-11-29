@@ -1,5 +1,6 @@
 import type { Thread } from '@maocode/threads/contracts'
 import type { TeamVisibilityLevel } from './contracts.ts'
+import { type FeedAttendance, nobodyWatching } from './presence.ts'
 import { Visibility, type VisibilityRow } from './visibility.ts'
 
 /**
@@ -39,6 +40,10 @@ export interface FeedRow {
   readonly level: 'team' | 'steerable'
   readonly updatedAt: number
   readonly run: FeedRun | null
+  /** People watching the thread right now, counted on the installation that hosts it; never who they are. */
+  readonly watchers: number
+  /** True when a person watches it now: an agent run is the row's `run`, never an audience. */
+  readonly attended: boolean
 }
 
 /** The feed rules: which threads a team may see, and how rows from several installations join. */
@@ -69,17 +74,24 @@ export class Feed {
     readonly owner: string
     readonly visible: ReadonlyArray<VisibleThread>
     readonly runs?: ReadonlyMap<string, FeedRun> | undefined
+    /** Who watches each thread on this installation, from `presence.list`; absent when it is not served. */
+    readonly attendance?: ReadonlyMap<string, FeedAttendance> | undefined
   }): ReadonlyArray<FeedRow> =>
-    options.visible.map(({ thread, resource, level }) => ({
-      team: options.team,
-      thread: resource,
-      title: thread.title,
-      project: options.repoKey,
-      owner: options.owner,
-      level,
-      updatedAt: thread.updatedAt,
-      run: options.runs?.get(thread.id) ?? null,
-    }))
+    options.visible.map(({ thread, resource, level }) => {
+      const attendance = options.attendance?.get(thread.id) ?? nobodyWatching
+      return {
+        team: options.team,
+        thread: resource,
+        title: thread.title,
+        project: options.repoKey,
+        owner: options.owner,
+        level,
+        updatedAt: thread.updatedAt,
+        run: options.runs?.get(thread.id) ?? null,
+        watchers: attendance.watchers,
+        attended: attendance.attended,
+      }
+    })
 
   /** Newest first, one row per thread: two installations answering about the same thread never double it. */
   static readonly merge = (rows: ReadonlyArray<FeedRow>): ReadonlyArray<FeedRow> => {

@@ -67,6 +67,8 @@ const row = (over: Partial<TeamFeedRow> = {}): TeamFeedRow => ({
   level: 'team',
   updatedAt: 1_700_000_100_000,
   run: null,
+  watchers: 0,
+  attended: false,
   ...over,
 })
 

@@ -53,6 +53,7 @@ import {
 } from './notification-audience.ts'
 import { Comments } from './comments.ts'
 import { Feed, type FeedRow, type FeedRun } from './feed.ts'
+import { Presence } from './presence.ts'
 import { reconcile } from './grants.ts'
 import { Resolve } from './resolve.ts'
 import { Roster, readRepoKey } from './roster.ts'
@@ -704,8 +705,9 @@ export const teamPlugin = definePlugin({
       Effect.gen(function* () {
         const shown = Feed.shown(yield* teamThreads(row))
         const runs = yield* runsOf(shown.map(each => each.thread.id))
+        const attendance = yield* Presence.of(shown.map(each => each.thread.id))
         const me = members.find(member => member.installation === local.identity.did)
-        return Feed.rows({ team: row.team, repoKey: row.repoKey, owner: me?.name ?? local.identity.did, visible: shown, runs })
+        return Feed.rows({ team: row.team, repoKey: row.repoKey, owner: me?.name ?? local.identity.did, visible: shown, runs, attendance })
       })
 
     /**
