@@ -8,9 +8,14 @@
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
     "./local-source": "./src/local-source.ts",
-    "./options": "./src/options.ts"
+    "./options": "./src/options.ts",
+    "./ui-metadata": "./src/ui-metadata.ts",
+    "./ui/deliverables": "./src/ui/deliverables.ts"
   },
   "dependencies": {
+    "@effect/ui": "catalog:",
+    "@effect/ui-kit": "catalog:",
+    "@maocode/design": "workspace:*",
     "@maocode/docklayout": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/leftovers": "workspace:*",
@@ -20,6 +25,7 @@
     "@maocode/storage": "workspace:*",
     "@maocode/threads": "workspace:*",
     "@maocode/tools-core": "workspace:*",
+    "@maocode/web-plugin": "workspace:*",
     "@maocode/web-tools": "workspace:*",
     "effect": "catalog:"
   }

@@ -41,6 +41,13 @@ import { s3ArtifactStore } from './s3-store.ts'
 import { isTextual, sniffMediaType } from './sniff.ts'
 import { loadSource } from './sources.ts'
 import { threadsAttachments } from './thread-attachments.ts'
+import { deliverablesPanel } from './ui-metadata.ts'
+
+/**
+ * The Deliverables panel's kind, as data (`src/ui-metadata.ts`): the page lists it in `ui.contributions`, so the palette
+ * opens it and the layout keeps its tab, while the panel's code loads only when it first draws.
+ */
+const artifactsUi = contributeUi({ plugin: 'artifacts', entries: [deliverablesPanel] })
 
 /** Resolves `secret:ALIAS` server-side; the runtime passes its Secrets service (`compute-hetzner`'s contract). */
 type ResolveSecret = (ref: string) => Effect.Effect<Redacted.Redacted<string>, { readonly message: string }>
@@ -477,6 +484,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
 
       return [
         ...cards,
+        artifactsUi,
         contribute(artifactsPut).impl({ name: 'store', strength: 'default', run: put }),
         contribute(artifactsGet).impl({
           name: 'store',
