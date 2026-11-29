@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { createRegistry, slotItemKey } from '@maocode/docklayout'
-import { uiContributions } from '@maocode/docklayout/contracts'
+import { type UiContribution, uiContributions } from '@maocode/docklayout/contracts'
 import { layoutPlugin } from '@maocode/docklayout/plugin'
 import { PluginUi } from '@maocode/docklayout/sources'
 import { contribute, definePlugin, makeKernel } from '@maocode/kernel'
@@ -61,6 +61,16 @@ const Seen = Schema.Struct({ _tag: Schema.Literal('Seen'), portals: Schema.Array
 
 const decode = <A>(schema: Schema.ConstraintDecoder<A>, value: unknown): A => Option.getOrThrow(Schema.decodeUnknownOption(schema)(value))
 
+/**
+ * The producer asks for the Effect UI body (`version: 2`, mounted by the page's slot host); the same module still answers
+ * the v1 Foldkit body, which is what a rollback of that declaration serves and what the cases below drive headlessly.
+ */
+const asRolledBack = (entries: ReadonlyArray<UiContribution>): ReadonlyArray<UiContribution> =>
+  entries.map(entry => {
+    assert.deepNestedInclude(entry, { 'source.version': 2 }, `${entry.id} asks for the Effect UI body`)
+    return entry.source._tag === 'Module' ? { ...entry, source: { _tag: 'Module', path: entry.source.path } } : entry
+  })
+
 /** Runs one Command a chip returned: the poll sleeps first, so each runs alone. */
 const runCommand = <A>(command: { readonly effect: Effect.Effect<A> } | undefined) =>
   command === undefined ? Effect.die(new Error('the chip returned no command here')) : command.effect
@@ -85,7 +95,7 @@ describe('the portals status item', () => {
       const registry = createRegistry()
       PluginUi.registerContributions({
         registry,
-        entries,
+        entries: asRolledBack(entries),
         builtins: {},
         // The page reads the chip's module through `ui.module`; only the portal read is answered below.
         invoke: (operation, input) => kernel.invoke(operation, input),
