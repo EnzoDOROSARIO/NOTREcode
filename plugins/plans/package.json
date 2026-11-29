@@ -9,9 +9,12 @@
     "./contracts": "./src/contracts.ts"
   },
   "dependencies": {
+    "@maocode/agent-loop": "workspace:*",
     "@maocode/agent-plan": "workspace:*",
+    "@maocode/decide": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
+    "@maocode/project-checks": "workspace:*",
     "@maocode/runs": "workspace:*",
     "@maocode/storage": "workspace:*",
     "@maocode/threads": "workspace:*",

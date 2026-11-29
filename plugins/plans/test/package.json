@@ -8,9 +8,11 @@
     "@maocode/agent-plan": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/plans": "workspace:*",
+    "@maocode/project-checks": "workspace:*",
     "@maocode/runs": "workspace:*",
     "@maocode/runtime": "workspace:*",
     "@maocode/threads": "workspace:*",
+    "@maocode/tools-core": "workspace:*",
     "effect": "catalog:"
   }
 }
