@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Thread } from '@maocode/threads/contracts'
+import type { Goal } from '@maocode/goals/contracts'
 import { TuiActions } from '../src/app/actions.ts'
 import { step } from '../src/app/loop.ts'
 import { type Model, type Msg, TuiModel } from '../src/app/model.ts'
@@ -133,6 +134,30 @@ describe('the terminal action registry', () => {
     const completing = call('tui.palette.run', { action: 'goal.complete' })
     assert.include(String(completing), 'goal.complete decides')
     assert.include(String(completing), 'presses it')
+    // goals.resume is human-only on the server: the TUI's own human connection must not resume it for a paired agent.
+    const goal: Goal = {
+      id: 'g1',
+      threadId: 't1',
+      objective: 'Ship the release notes.',
+      phase: 'paused',
+      revision: 3,
+      rounds: 3,
+      maxRounds: 12,
+      idleRounds: 0,
+      blockReports: 0,
+      reason: null,
+      evidence: null,
+      triggerId: 'goal-g1',
+      budgetId: null,
+      owner: 'local',
+      createdBy: 'local',
+      createdAt: 0,
+      updatedAt: 0,
+    }
+    const paused: Model = { ...base(), selected: 't1', goal }
+    assert.isArray(call('tui.palette.run', { action: 'goal.pause' }, { ...paused, goal: { ...goal, phase: 'active' } }), 'pausing stays open to an agent')
+    const resuming = call('tui.palette.run', { action: 'goal.resume' }, paused)
+    assert.include(String(resuming), 'goal.resume decides')
     assert.include(String(call('tui.palette.run', { action: 'nope' })), 'unknown palette row nope')
   })
 
