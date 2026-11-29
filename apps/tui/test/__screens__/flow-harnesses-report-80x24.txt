@@ -1,0 +1,24 @@
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/┌─ harness.fleetUpdate ────────────────────────────────────────────────────┐ │
+│ │ peer-ubuntu (machine-ubuntu) · unreachable                               │ │
+│ │   nothing reached peer-ubuntu.                                           │ │
+│ │   peer-ubuntu is enrolled without an address, so nothing was sent to it. │ │
+│ │ Enroll it again with the address its `mao serve` listens on: `mao        │ │
+│ │ harness peer-enroll --peer-id peer-ubuntu --kind worker --principal      │ │
+│ │ installation:coordinator --machine-id machine-ubuntu --url               │ │
+│ │ ws://HOST:PORT --token-ref secret:ALIAS --yes`.                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │ ↑↓ scroll · c copy · [esc] close                                         │─┘
+│ └──────────────────────────────────────────────────────────────────────────┘─┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>    esc back · ↑↓ scroll · pgup pgdn page

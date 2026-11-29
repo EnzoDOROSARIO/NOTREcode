@@ -9,11 +9,13 @@
     "./contracts": "./src/contracts.ts",
     "./harness": "./src/harness.ts",
     "./notification": "./src/notification.ts",
-    "./options": "./src/options.ts"
+    "./options": "./src/options.ts",
+    "./tui/harnesses": "./src/tui/harnesses.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
     "@maocode/agent-runtime-contracts": "workspace:*",
+    "@maocode/cli-plugin": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/models": "workspace:*",
     "@maocode/runtime-contracts": "workspace:*",
@@ -28,5 +30,21 @@
     "@maocode/relay": "workspace:*",
     "@maocode/runs": "workspace:*",
     "@maocode/threads": "workspace:*"
+  },
+  "maocode": {
+    "id": "ai-accounts",
+    "tui": [
+      {
+        "screen": "harnesses",
+        "title": "Harnesses",
+        "slash": "harnesses",
+        "module": "./tui/harnesses",
+        "operations": [
+          "harness.updatePlan",
+          "harness.fleetPlan",
+          "harness.fleetUpdate"
+        ]
+      }
+    ]
   }
 }

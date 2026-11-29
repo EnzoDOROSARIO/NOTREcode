@@ -1,0 +1,24 @@
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/┌─ harness.updatePlan ─────────────────────────────────────────────────────┐ │
+│ │ Claude Code · nothing maocode runs                                       │ │
+│ │   2.1.314 · manual install                                               │ │
+│ │   None: maocode changed nothing on this machine.                         │ │
+│ │   undo: None needed: nothing changed.                                    │ │
+│ │   Update it the way it was installed: `mao harness versions --json`      │ │
+│ │ shows the owner evidence. `mao harness versions --refresh` looks up the  │ │
+│ │ registry version; pass `--version` when the registry is not the answer.  │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │ ↑↓ scroll · c copy · [esc] close                                         │─┘
+│ └──────────────────────────────────────────────────────────────────────────┘─┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>    esc back · ↑↓ scroll · pgup pgdn page

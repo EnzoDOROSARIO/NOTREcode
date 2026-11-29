@@ -1,0 +1,24 @@
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/ search              ││                                                      │
+│ no threads yet       ││                                                      │
+│                      ││                                                      │
+│ ┌─ Harnesses · machines · 6 ───────────────────────────────────────────────┐ │
+│ │   ! Claude Code 2.1.314              nothing maocode runs · manual inst… │ │
+│ │   ! Codex 0.159.2                    nothing maocode runs · manual inst… │ │
+│ │   ○ OpenCode not installed           not installed · manual install      │ │
+│ │   ○ GitHub Copilot CLI not installed not installed · manual install      │ │
+│ │   ○ Mistral Vibe not installed       not installed · manual install      │ │
+│ │ › ○ peer-ubuntu · machine-ubuntu     unreachable · grant missing · peer… │ │
+│ │                                                                          │ │
+│ │ [⏎] Show this CLI’s plan  [u] Update every machine twice  [esc] close    │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ new thread · enter sends ───────────────────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>        esc close · ↑↓ move · tab section
