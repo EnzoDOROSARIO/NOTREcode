@@ -238,6 +238,27 @@ describe('the thread list rows', () => {
     }),
   )
 
+  it.effect('scene: marks a thread from another installation, and leaves a local row as it was', () =>
+    Effect.gen(function* () {
+      const remote = 'mao://peer/thread-9'
+      const s = yield* loadedScene([thread('a', 2), thread(remote, 1)])
+      const localRow = Locator.attr('data-thread', 'a')
+      const remoteRow = Locator.attr('data-thread', remote)
+      const marker = HtmlLocator.label('On another installation')
+      s.expect(localRow).toExist()
+      s.expect(remoteRow).toExist()
+      // The marker sits beside the title, never instead of it: the row is still the thread's own name and actions.
+      s.expect(Locator.inside(remoteRow, Locator.text(remote))).toExist()
+      s.expect(Locator.inside(remoteRow, marker)).toExist()
+      s.expect(Locator.inside(remoteRow, marker)).toHaveText('Remote')
+      // A thread this installation hosts wears nothing, so the marker means exactly one thing.
+      s.expect(Locator.inside(localRow, marker)).toBeAbsent()
+      // The actions are the same on both rows: a remote row opens, renames and archives like a local one.
+      s.expect(HtmlLocator.role('button', { name: `Thread actions for ${remote}` })).toExist()
+      s.expect(HtmlLocator.role('button', { name: 'Thread actions for a' })).toExist()
+    }),
+  )
+
   it.effect('scene: the row of the thread the shell shows reads as current', () =>
     Effect.gen(function* () {
       shellChannel.publish({ activeThreadId: 'a', openThreadIds: [] })

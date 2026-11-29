@@ -487,6 +487,18 @@ const styles = {
   snippet: css.class({ display: 'block', width: '100%', color: 'fg-subtle', fontSize: 'xs' }),
   age: css.class(ageBase),
   creator: css.class({ flex: 'none', maxWidth: '7rem', color: 'fg-subtle', fontSize: 'xs' }),
+  /** Beside the title of a thread another installation shared: a word, not a colour, so the row reads without colour. */
+  remote: css.class({
+    flex: 'none',
+    paddingInline: 0.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'sm',
+    color: 'fg-subtle',
+    fontSize: 'xs',
+    lineHeight: 'tight',
+  }),
   hitTitleRow: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, width: '100%', minWidth: 0 }),
   rowActions: css.class({
     flex: 'none',
@@ -622,6 +634,9 @@ const styles = {
 
 /** `group` is the marker the row's hover and focus conditions (`_groupHover`, `_groupFocusWithin`) look for. */
 const rowClass = classes('group')
+
+/** A thread another installation hosts carries its owner key in its id, as an owner-keyed `mao://…` resource. */
+const isRemoteThread = (threadId: string): boolean => threadId.startsWith('mao://')
 
 const ThreadListDef = Html.component({
   name: 'ThreadList',
@@ -1017,6 +1032,17 @@ export const ThreadListNoDeps = ThreadListDef.make({
               onNone: () => [],
               onSome: (id: string) => [h.span.attr('data-creator', id).attr('title', `started by ${id}`).class(classes(styles.creator, truncate)).children(id)],
             }),
+            // A thread another installation hosts says so beside its title: the word carries it, the colour does not.
+            ...(isRemoteThread(thread.id)
+              ? [
+                  h.span
+                    .attr('data-part', 'remote')
+                    .attr('aria-label', 'On another installation')
+                    .attr('title', 'On another installation')
+                    .class(styles.remote)
+                    .children('Remote'),
+                ]
+              : []),
             ...unreadBadge(thread.id),
             h.span.class(styles.age).children(Format.relativeTime({ now: model.now, at: thread.updatedAt })),
           ),
