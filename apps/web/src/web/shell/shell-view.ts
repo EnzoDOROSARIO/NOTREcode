@@ -449,59 +449,63 @@ export const makeShellView = (options: ShellViewOptions) => {
     const item = ShellRead.currentThread(model)
     const empty = item === undefined || item.threadView.threadId === ''
     const context = paletteContext(model)
-    return h.div
-      .class(shellStyles.app)
-      .attr('data-sidebar', model.sidebarOpen ? 'open' : 'closed')
-      .children(
-        // A phone draws no rail: its app menu is a drawer the switcher's lead button opens.
-        model.panels.phone ? sidebarView(h, model, identity) : null,
-        model.panels.phone ? h.div.class(shellStyles.scrim).attr('aria-hidden', 'true').on('click', ShellMessage.ClosedSidebar()) : null,
-        h.main
-          .attr('id', 'thread-view')
-          .class(shellStyles.main)
-          .attr('data-empty', empty ? 'true' : 'false')
-          .children(
-            webmcpStrip(h, model),
-            layoutView(h, model.panels, {
-              wrap: toPanels,
-              panelView: panel => panelView(h, model, panel),
-              panelTitle: panel => ShellRead.panelTitle(model, panel),
-              // Everything moved into the sidebars or closed: the main area offers a new thread instead of a blank.
-              emptyMain: () =>
-                ShellChrome.button(h, {
-                  label: 'New thread',
-                  icon: 'plus',
-                  variant: 'secondary',
-                  onClick: ShellMessage.PaletteRan({ action: { _tag: 'NewThread' } }),
-                  id: 'main-new-thread',
-                }),
-              // The left rail's foot: the app's own controls (Settings, theme, Install, Board, connection).
-              railFoot: side =>
-                side === 'left'
-                  ? h.div
-                      .class(shellStyles.menuList)
-                      .attr('data-rail-foot', '')
-                      .children(...ShellChrome.appControls(h, model, { compact: true, wrap: identity }))
-                  : null,
-              // A thread panel draws its own drawer button; every other panel gets it before the phone's switcher.
-              phoneLead: panel =>
-                panel?.kind === shellKinds.thread
-                  ? null
-                  : h.span.class(phoneTargets).children(ShellChrome.drawerButton(h, model, { id: 'open-sidebar', wrap: identity })),
-            }),
-          ),
-        settingsDialog(h, model, { sections: settingsSections(h, model), wrap: identity }),
-        backlog(h, model),
-        picker(h, model),
-        paletteFrame(h, {
-          palette: model.palette,
-          context,
-          onClose: ShellMessage.ClosedPalette(),
-          onRan: action => ShellMessage.PaletteRan({ action }),
-          pluginActions: filled(shellSlots.palette) ? slot(h, model, { name: shellSlots.palette, input: context, key: 'palette' }) : null,
-        }),
-        shortcuts(h, model),
-      )
+    return (
+      h.div
+        .class(shellStyles.app)
+        .attr('data-sidebar', model.sidebarOpen ? 'open' : 'closed')
+        // The shell's controls are settled once `plugins.list` answered: a capture waits for it before pressing a row.
+        .attr('data-plugins', model.pluginsLoaded ? 'loaded' : 'pending')
+        .children(
+          // A phone draws no rail: its app menu is a drawer the switcher's lead button opens.
+          model.panels.phone ? sidebarView(h, model, identity) : null,
+          model.panels.phone ? h.div.class(shellStyles.scrim).attr('aria-hidden', 'true').on('click', ShellMessage.ClosedSidebar()) : null,
+          h.main
+            .attr('id', 'thread-view')
+            .class(shellStyles.main)
+            .attr('data-empty', empty ? 'true' : 'false')
+            .children(
+              webmcpStrip(h, model),
+              layoutView(h, model.panels, {
+                wrap: toPanels,
+                panelView: panel => panelView(h, model, panel),
+                panelTitle: panel => ShellRead.panelTitle(model, panel),
+                // Everything moved into the sidebars or closed: the main area offers a new thread instead of a blank.
+                emptyMain: () =>
+                  ShellChrome.button(h, {
+                    label: 'New thread',
+                    icon: 'plus',
+                    variant: 'secondary',
+                    onClick: ShellMessage.PaletteRan({ action: { _tag: 'NewThread' } }),
+                    id: 'main-new-thread',
+                  }),
+                // The left rail's foot: the app's own controls (Settings, theme, Install, Board, connection).
+                railFoot: side =>
+                  side === 'left'
+                    ? h.div
+                        .class(shellStyles.menuList)
+                        .attr('data-rail-foot', '')
+                        .children(...ShellChrome.appControls(h, model, { compact: true, wrap: identity }))
+                    : null,
+                // A thread panel draws its own drawer button; every other panel gets it before the phone's switcher.
+                phoneLead: panel =>
+                  panel?.kind === shellKinds.thread
+                    ? null
+                    : h.span.class(phoneTargets).children(ShellChrome.drawerButton(h, model, { id: 'open-sidebar', wrap: identity })),
+              }),
+            ),
+          settingsDialog(h, model, { sections: settingsSections(h, model), wrap: identity }),
+          backlog(h, model),
+          picker(h, model),
+          paletteFrame(h, {
+            palette: model.palette,
+            context,
+            onClose: ShellMessage.ClosedPalette(),
+            onRan: action => ShellMessage.PaletteRan({ action }),
+            pluginActions: filled(shellSlots.palette) ? slot(h, model, { name: shellSlots.palette, input: context, key: 'palette' }) : null,
+          }),
+          shortcuts(h, model),
+        )
+    )
   }
 
   return { view, title }

@@ -76,6 +76,14 @@ export type ViewportName = keyof typeof viewports
 export const connectedSelector = '#connection[data-status="connected"]'
 
 /**
+ * The shell once its controls are settled: `plugins.list` answered, so the menu holds every row it will hold. The
+ * launchers a plugin adds (`Board`, `Notifications`, `Pair WebMCP`) are drawn above the theme switch and `Settings`, so
+ * the rows still arrive for a moment after the page connects and moving the ones below them — a press aimed at
+ * `Settings` in the phone's menu while it fills lands on the row that took its place.
+ */
+export const settledSelector = '[data-plugins="loaded"]'
+
+/**
  * What the page shows while it is not the connected app, read in the same pass as the failed wait.
  */
 const pageState = async (page: Page) => {
@@ -108,8 +116,9 @@ const servedInvalided = (refused: ReadonlyArray<string> | undefined) =>
     : `; the dev server answered ${[...new Set(refused)].slice(0, 4).join(', ')}, so its dependency pre-bundle was invalidated`
 
 /**
- * Waits for the app's connection dot on a page that loaded, and names both sides when it never appears: what was waited
- * for, what the page showed instead, and where to look (the page Chromium kept, or the server's own log).
+ * Waits for the app's connection dot on a page that loaded, then for its controls to settle, and names both sides when
+ * either never appears: what was waited for, what the page showed instead, and where to look (the page Chromium kept, or
+ * the server's own log).
  */
 export const waitConnected = (options: {
   readonly page: Page
@@ -127,18 +136,22 @@ export const waitConnected = (options: {
         try {
           // The dot mounts on the update after the transport connected; a minute covers a cold Vite transform of the shell.
           await options.page.locator(connectedSelector).waitFor({ state: 'attached', timeout })
+          // Its controls only settle once `plugins.list` answered: a step pressed before that aims at rows that move.
+          await options.page.locator(settledSelector).waitFor({ state: 'attached', timeout })
         } catch {
-          throw new Error(`waited ${timeout} ms for ${connectedSelector}; ${await pageState(options.page)}${servedInvalided(options.refused)}`)
+          throw new Error(
+            `waited ${timeout} ms for ${connectedSelector}, then ${settledSelector}; ${await pageState(options.page)}${servedInvalided(options.refused)}`,
+          )
         }
       },
       catch: error => error,
     }),
     error =>
       new ScratchFailure({
-        message: `${options.page.url()} never showed the connected app: ${error instanceof Error ? error.message : String(error)}`,
+        message: `${options.page.url()} never showed the settled, connected app: ${error instanceof Error ? error.message : String(error)}`,
         hint:
           options.log === undefined
-            ? `Look at ${options.file}: the page serves itself and did not reach its server, or sits on its login screen.`
+            ? `Look at ${options.file}: the page serves itself and did not reach its server, sits on its login screen, or never finished reading its plugins.`
             : `Look at ${options.file}; read ${options.log} for server errors.`,
       }),
   )

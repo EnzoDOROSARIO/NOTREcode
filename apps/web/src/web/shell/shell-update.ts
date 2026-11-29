@@ -336,7 +336,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       case 'MovedFocus':
         return step(model)
       case 'LoadedPluginUi':
-        return step({ ...model, enabledPlugins: message.enabled })
+        return step({ ...model, enabledPlugins: message.enabled, pluginsLoaded: true })
       case 'RequestedThreadPanel':
         return step({ ...model, threadPanelRequest: null }, [
           OpenThreadPanel.make({
@@ -546,6 +546,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       runFollow: {},
       installable: false,
       enabledPlugins: [],
+      pluginsLoaded: false,
       settingsExpanded: false,
       threadTitles: [],
       threads: {},

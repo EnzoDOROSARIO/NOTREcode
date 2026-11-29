@@ -75,6 +75,12 @@ export const ShellModel = Schema.Struct({
   installable: Schema.Boolean,
   /** The enabled plugins (`plugins.list`, read again with every generation): a plugin's launcher shows only while it is on. */
   enabledPlugins: Schema.Array(Schema.String),
+  /**
+   * Whether `plugins.list` has answered: until it has, `enabledPlugins` is empty because nothing is known, not because
+   * nothing is on. The launchers a menu draws from it arrive a moment after the page connects, so anything reading the
+   * shell's controls (a person's eye, a script) can tell a settled menu from one still filling.
+   */
+  pluginsLoaded: Schema.Boolean,
   settingsExpanded: Schema.Boolean,
   /** The thread whose tab should close (it was archived): a subscription hands it to the update once. */
   closedThread: Schema.NullOr(Schema.String),

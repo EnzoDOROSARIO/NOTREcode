@@ -76,6 +76,17 @@ describe('the shell as an Effect UI root', () => {
     }).pipe(Effect.scoped),
   )
 
+  it.effect('says whether plugins.list answered, so a capture presses rows that are final', () =>
+    Effect.gen(function* () {
+      const page = yield* booted
+      // Before the answer: `enabledPlugins` is empty because nothing is known, not because nothing is on.
+      yield* appeared(page.element, '[data-plugins="pending"]')
+      page.root.send(ShellMessage.LoadedPluginUi({ entries: 0, enabled: ['backlog'] }))
+      yield* appeared(page.element, '[data-plugins="loaded"]')
+      assert.deepStrictEqual(page.model().enabledPlugins, ['backlog'])
+    }).pipe(Effect.scoped),
+  )
+
   it.effect('keeps two thread tabs’ drafts apart (Writing plugins 7)', () =>
     Effect.gen(function* () {
       const page = yield* booted

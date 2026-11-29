@@ -84,7 +84,7 @@ describe('shot by selector and role', () => {
         })
         expect(neverShown.code).toBe(1)
         expect(neverShown.stderr).toContain("desktop screenshot of / never showed 'never-visible-scratch-sentinel'")
-        expect(neverShown.stderr).not.toContain('never showed the connected app')
+        expect(neverShown.stderr).not.toContain('never showed the settled, connected app')
         expect(neverShown.stderr).not.toContain('http://')
         expect(yield* fs.exists(path.join(instance.evidence, 'expect-missing-desktop-failed.png'))).toBe(true)
         expect(yield* fs.exists(path.join(instance.evidence, 'expect-missing-desktop.png'))).toBe(false)
