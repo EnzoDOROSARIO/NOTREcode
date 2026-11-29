@@ -1,0 +1,26 @@
+$ mao plugins discover (one session: every built-in, a query, one page, no match)
+$ mao plugins discover --catalog <catalog>   # reviews turned off in this installation
+○ reviews  off Review gates: a run ends in review with its diff, files, commands and tests, and waits for a person or a reviewer agent to decide.
+○ goals    off Keep a goal in view while you work.
+0 of 2 on; `mao plugins discover <id>` for its features, key settings and next command
+
+$ mao plugins discover review --catalog <catalog>
+○ reviews  off Review gates: a run ends in review with its diff, files, commands and tests, and waits for a person or a reviewer agent to decide.
+0 of 1 on; `mao plugins discover <id>` for its features, key settings and next command
+
+$ mao plugins discover reviews --catalog <catalog>
+○ reviews 1.0.0 · off
+Review gates: a run ends in review with its diff, files, commands and tests, and waits for a person or a reviewer agent to decide.
+Review gates and approval envelopes.
+features (1)
+  review-gates  A run ends in review: its diff, files, commands and tests wait for a decision  [unknown: evidence]
+key settings
+  reviews.mode               who reviews a finished run: off, a human, an agent, or an agent then a human.
+  reviews.integrateOnAccept  integrate the thread workspace onto the base bookmark when a review is accepted.
+settings  2 (--json names them)
+next      mao plugins enable reviews
+it is built in and this installation has it off
+
+$ mao plugins discover codegen --catalog <catalog>
+no plugin matches "codegen"
+every plugin: mao plugins discover; one of them: mao plugins discover <id>; a plugin that is not built in: mao plugins add <id>
