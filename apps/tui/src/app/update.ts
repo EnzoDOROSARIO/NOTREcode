@@ -139,6 +139,8 @@ const openThread = (model: Model, id: string | null, focus: Focus = 'composer'):
     selected: id,
     panes: Layout.of(model).mode === 'threads' ? { intent: 'auto' } : model.panes,
     messages: [],
+    earlier: null,
+    earlierLoading: false,
     live: emptyLive,
     toolStatus: {},
     steers: {},
@@ -881,6 +883,19 @@ const scrollBy = (model: Model, back: number): Model => {
   return { ...model, timeline: { ...model.timeline, view: TranscriptViewport.scroll(model.timeline.view, room, -back, transcript.blocks) } }
 }
 
+/**
+ * Scrolling back to the first loaded row reads the page before it, once: a bounded snapshot carries the newest page, so
+ * the history behind it arrives a page at a time instead of with the open.
+ */
+const scrolled = (model: Model, back: number): Next => {
+  const next = scrollBy(model, back)
+  const thread = next.selected
+  if (back <= 0 || thread === null || next.earlier === null || next.earlierLoading) return stay(next)
+  const { transcript, room } = transcriptOfModel(next)
+  if (TranscriptViewport.above(next.timeline.view, room, transcript.blocks) > 0) return stay(next)
+  return run({ ...next, earlierLoading: true }, { _tag: 'LoadOlder', thread, cursor: next.earlier })
+}
+
 const updateSidebar = (model: Model, key: KeyPress): Next => {
   const threads = Lists.sidebarThreads(model)
   const sidebar = model.sidebar
@@ -1077,7 +1092,7 @@ const globalKey = (model: Model, key: KeyPress): Next | undefined => {
     case 'shift+tab':
       return stay(cycleFocus(model, -1))
     case 'pageup':
-      return stay(scrollBy(model, Math.max(1, Layout.of(model).timeline.height - 3)))
+      return scrolled(model, Math.max(1, Layout.of(model).timeline.height - 3))
     case 'pagedown':
       return stay(scrollBy(model, -Math.max(1, Layout.of(model).timeline.height - 3)))
     default:
@@ -1260,7 +1275,7 @@ const updatePointer = (model: Model, action: Extract<Msg, { _tag: 'Pointer' }>['
     return { model, commands: [], copy: { _tag: 'Selection', selection: model.selection } }
   }
   if (wheel !== 0) {
-    if (inTimeline(target)) return stay(scrollBy(model, -wheel * 3))
+    if (inTimeline(target)) return scrolled(model, -wheel * 3)
     if (inSidebar(target)) {
       const max = Math.max(0, Lists.sidebarThreads(model).length - 1)
       return stay({ ...model, sidebar: { ...model.sidebar, index: Math.min(max, Math.max(0, model.sidebar.index + wheel)) } })
@@ -1414,11 +1429,24 @@ const update = (model: Model, msg: Msg): Next => {
       // `messages.watch` restarts on a generation change and resumes from the last seq it delivered, so the snapshot a
       // switch (a profile, a setting) produces carries only what came after it: merging keeps the transcript, and a
       // freshly opened thread starts from the empty list `openThread` set.
-      if (msg.event._tag === 'Snapshot') return stay({ ...model, messages: upsertMessages(model.messages, msg.event.messages) })
+      if (msg.event._tag === 'Snapshot')
+        return stay({
+          ...model,
+          messages: upsertMessages(model.messages, msg.event.messages),
+          // A bounded snapshot is the thread's newest page: its `earlier` is where the pages before it start. An
+          // unbounded one (a resume after a generation change, an older server) says nothing about them, so it keeps
+          // the cursor the transcript already has.
+          earlier: msg.event.earlier === undefined ? model.earlier : msg.event.earlier,
+          earlierLoading: false,
+        })
       const next: Model = { ...model, messages: upsertMessage(model.messages, msg.event.message) }
       return asksQuestion(msg.event.message) && !next.unavailable.includes('questions')
         ? run(next, { _tag: 'LoadQuestions', thread: msg.thread, attempts: 10 })
         : stay(next)
+    }
+    case 'MessagesOlder': {
+      if (msg.thread !== model.selected) return stay(model)
+      return stay({ ...model, messages: upsertMessages(model.messages, msg.messages), earlier: msg.earlier, earlierLoading: false })
     }
     case 'Agent': {
       if (msg.thread !== model.selected) return stay(model)

@@ -314,10 +314,10 @@
 ┌─ threads 1 ──────────┐┌─ Say hello ──────────────────────────────────────────┐
 │/ search              ││ local                                                │
 │● Say hello           ││  Say hello                                           │
+│                      ││  ── Model scripted/default ──                        │
 │                      ││                                                      │
 │                      ││ default                                              │
 │                      ││  Hello from the agent.                               │
-│                      ││                                                      │
 │                      ││                                                      │
 │                      ││                                                      │
 │                      ││                                                      │
@@ -334,16 +334,16 @@
 │                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
 │                      ││                                                      │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- remote  ✓ done  default  pair 11111111             enter send · ctrl+j newline
+ remote  ✓ done  default · scripted/default  pair 11111111           enter send
 
 --- frame 13 120x40
 ┌─ threads 1 ──────────────────┐┌─ Say hello ──────────────────────────────────────────────────────────────────────────┐
 │/ search                      ││ local                                                                                │
 │● Say hello                   ││  Say hello                                                                           │
+│                              ││  ── Model scripted/default ──                                                        │
 │                              ││                                                                                      │
 │                              ││ default                                                                              │
 │                              ││  Hello from the agent.                                                               │
-│                              ││                                                                                      │
 │                              ││                                                                                      │
 │                              ││                                                                                      │
 │                              ││                                                                                      │
@@ -376,16 +376,16 @@
 │                              │┌─ message · enter sends · ctrl+j newline ─────────────────────────────────────────────┐
 │                              ││                                                                                      │
 └──────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────────┘
- remote  ✓ done  default  ✉ 1  pair 11111111            enter send · ctrl+t inbox · ctrl+j newline · tab focus · ? keys
+ remote  ✓ done  default · scripted/default  ✉ 1  pair 11111111  enter send · ctrl+t inbox · ctrl+j newline · tab focus
 
 --- frame 14 120x40
 ┌─ threads 1 ──────────────────┐┌─ Say hello ──────────────────────────────────────────────────────────────────────────┐
 │/ search                      ││ local                                                                                │
 │› Say hello                   ││  Say hello                                                                           │
+│                              ││  ── Model scripted/default ──                                                        │
 │                              ││                                                                                      │
 │                              ││ default                                                                              │
 │                              ││  Hello from the agent.                                                               │
-│                              ││                                                                                      │
 │                              ││                                                                                      │
 │                              ││                                                                                      │
 │                              ││                                                                                      │
@@ -418,7 +418,7 @@
 │                              │┌─ message · enter sends · ctrl+j newline ─────────────────────────────────────────────┐
 │                              ││                                                                                      │
 └──────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────────┘
- remote  ✓ done  default  ✉ 1  pair 11111111             esc composer · ctrl+t inbox · enter open · / search · r rename
+ remote  ✓ done  default · scripted/default  ✉ 1  pair 11111111     esc composer · ctrl+t inbox · enter open · / search
 
 --- frame 15 120x40
 ┌─ threads 1 ──────────────────┐┌─ new thread ─────────────────────────────────────────────────────────────────────────┐

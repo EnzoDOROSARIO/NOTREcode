@@ -94,6 +94,9 @@ export class TranscriptViewport {
     return window.rows.slice(window.start, window.start + window.room)
   }
 
+  /** How many rows sit above the window: 0 once the reader reaches the first loaded row. */
+  static readonly above = (state: ViewportState, height: number, blocks: ReadonlyArray<ViewportBlock>): number => geometry(state, height, blocks).start
+
   /** How many rows sit below the window. */
   static readonly below = (state: ViewportState, height: number, blocks: ReadonlyArray<ViewportBlock>): number => {
     const window = geometry(state, height, blocks)

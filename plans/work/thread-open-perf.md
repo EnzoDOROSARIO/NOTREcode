@@ -85,8 +85,9 @@ fields are `optionalKey`, so an old client decodes a new server's frames and a n
 
 A replay asks for exactly what its recording asked for: the web view sends `tail` on a live open and the plain `{ thread }`
 under playback, so an archive recorded before paging stays replayable byte for byte and a new one records `tail` in its
-projected input. The TUI's own thread view is untouched — `apps/tui` keeps the unbounded open, which is what its
-recordings hold.
+projected input. The TUI asks for `tail: 80` (its `olderPage`) and pages backwards the same way, so `messages.watch` and
+`messages.list` gained their input fields in `tuiReplayProjectors`; `apps/tui/test/__replay__/tui-session.maoreplay` was
+re-recorded from this build (`MAOCODE_REPLAY_FIXTURES=1`), which also refreshed the frames to the current TUI.
 
 ## Chunks (disjoint files)
 

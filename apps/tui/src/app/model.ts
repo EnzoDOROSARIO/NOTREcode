@@ -193,6 +193,13 @@ export interface Model {
   /** The open thread; null is a new-thread draft. */
   readonly selected: string | null
   readonly messages: ReadonlyArray<Message>
+  /**
+   * The `messages.list` cursor of the page before the loaded messages, from a bounded snapshot's `earlier`: a thread's
+   * snapshot carries its newest page only, so null means its first message is loaded.
+   */
+  readonly earlier: number | null
+  /** A page of earlier messages is on its way: a scroll to the top asks once, not once per frame. */
+  readonly earlierLoading: boolean
   readonly live: LiveStep
   readonly toolStatus: Readonly<Record<string, 'running' | 'approval' | 'done' | 'failed'>>
   readonly steers: Readonly<Record<string, SteerStatus>>
@@ -269,6 +276,8 @@ const initialModel = (options: {
   panes: { intent: 'auto' },
   selected: null,
   messages: [],
+  earlier: null,
+  earlierLoading: false,
   live: emptyLive,
   toolStatus: {},
   steers: {},
@@ -321,6 +330,8 @@ export type Msg =
   | { readonly _tag: 'Threads'; readonly event: ThreadsEvent }
   | { readonly _tag: 'SearchHits'; readonly query: string; readonly hits: ReadonlyArray<ThreadSearchHit> }
   | { readonly _tag: 'Messages'; readonly thread: string; readonly event: MessagesEvent }
+  /** A page of messages older than the snapshot's, read through `messages.list`. */
+  | { readonly _tag: 'MessagesOlder'; readonly thread: string; readonly messages: ReadonlyArray<Message>; readonly earlier: number | null }
   | { readonly _tag: 'Agent'; readonly thread: string; readonly event: AgentEvent }
   | { readonly _tag: 'RunFound'; readonly thread: string; readonly run: RunSummary | null }
   | { readonly _tag: 'RunStarted'; readonly thread: string; readonly runId: string }
@@ -413,6 +424,8 @@ export type Command =
   | { readonly _tag: 'DecideInbox'; readonly id: string; readonly eventId: string; readonly action: string; readonly confirm?: boolean }
   | { readonly _tag: 'LoadBudget'; readonly thread: string | null }
   | { readonly _tag: 'LoadContext'; readonly thread: string }
+  /** Reads the page of messages before the loaded ones: a bounded snapshot carries the thread's newest page only. */
+  | { readonly _tag: 'LoadOlder'; readonly thread: string; readonly cursor: number }
   | { readonly _tag: 'LoadGoal'; readonly thread: string }
   /** `goals.pause` / `goals.resume` for the open thread (`/goal pause`, `/goal resume`); the chip redraws from its answer. */
   | { readonly _tag: 'PauseGoal'; readonly thread: string }

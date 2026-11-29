@@ -9,7 +9,7 @@ import { modelsList } from '@maocode/models/contracts'
 import { reviewsAccept, reviewsList, reviewsReject, reviewsRequestChanges } from '@maocode/reviews/contracts'
 import { runsApprove, runsGet, runsList, runsReject, runsWatch } from '@maocode/runs/contracts'
 import { type Connection, errorHint, OperationDenied, ResolutionError } from '@maocode/sdk/client'
-import { messagesSend, messagesWatch, type Thread, threadsCreate, threadsList, threadsSearch, threadsWatch } from '@maocode/threads/contracts'
+import { messagesList, messagesSend, messagesWatch, type Thread, threadsCreate, threadsList, threadsSearch, threadsWatch } from '@maocode/threads/contracts'
 import { fsMentions } from '@maocode/tools-core/contracts'
 import { tuiPairOp } from '@maocode/tui-mcp/contracts'
 import { Cause, Effect, Option, Schema, Stream } from 'effect'
@@ -38,6 +38,12 @@ class ScreenLoadFailed extends Schema.TaggedError<ScreenLoadFailed>()('ScreenLoa
 }) {}
 
 type Emit = (msg: Msg) => Effect.Effect<void>
+
+/**
+ * Messages one `LoadOlder` reads: a few screens of transcript, read when the reader scrolls back rather than with the
+ * snapshot. A bounded `messages.watch` carries the thread's newest page, so this is what fills the history behind it.
+ */
+const olderPage = 80
 
 /**
  * The archived rows the sidebar's filter reads: at most one page of them, and the most pages of `threads.list` the
@@ -238,6 +244,11 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
       return Effect.flatMap(connection.invoke(goalsComplete, { threadId: command.thread, evidence: command.evidence }), goal =>
         emit({ _tag: 'GoalSet', thread: command.thread, goal }),
       )
+    case 'LoadOlder':
+      // The page before the loaded messages: `messages.list` reads backwards from the snapshot's `earlier` cursor.
+      return Effect.flatMap(connection.invoke(messagesList, { thread: command.thread, cursor: command.cursor, order: 'desc', limit: olderPage }), page =>
+        emit({ _tag: 'MessagesOlder', thread: command.thread, messages: page.messages, earlier: page.next }),
+      )
     case 'LoadContext':
       return Effect.flatMap(connection.invoke(agentContext, { threadId: command.thread }), context =>
         emit({
@@ -414,7 +425,8 @@ export const subscriptionStream = (connection: Connection, subscription: Subscri
       case 'Threads':
         return Stream.map(connection.stream(threadsWatch, {}), (event): Msg => ({ _tag: 'Threads', event }))
       case 'Messages':
-        return Stream.map(connection.stream(messagesWatch, { thread: subscription.thread }), (event): Msg => ({
+        // Bounded: opening a thread reads its newest page, and the snapshot's `earlier` pages backwards from there.
+        return Stream.map(connection.stream(messagesWatch, { thread: subscription.thread, tail: olderPage }), (event): Msg => ({
           _tag: 'Messages',
           thread: subscription.thread,
           event,

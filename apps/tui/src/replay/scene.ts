@@ -75,7 +75,9 @@ export const tuiReplayProjectors: ReadonlyArray<Projector> = [
   { operations: ['threads.list'], fields: ['limit', 'project', 'includeArchived'] },
   { operations: ['threads.watch'], fields: ['project', 'includeArchived'] },
   { operations: ['messages.send'], fields: ['thread', 'parts'] },
-  { operations: ['messages.watch'], fields: ['thread', 'cursor'] },
+  { operations: ['messages.watch'], fields: ['thread', 'cursor', 'tail'] },
+  // The page a bounded open leaves out: the cursor it pages back from, and the page size the view asked for.
+  { operations: ['messages.list'], fields: ['thread', 'cursor', 'order', 'limit'] },
   { operations: ['agent.run'], fields: ['threadId', 'wait', 'agent', 'model'] },
   // The TUI's own interrupt: the run it stops and the constant reason it sends, never free text from the session.
   { operations: ['agent.interrupt'], fields: ['runId', 'reason'] },
