@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { type KernelShape, withInvocation } from '@maocode/kernel'
-import { anthropicProvider, type ModelRequest, modelsInvoke, modelsList, openAiCompatibleProvider, scriptedModels } from '@maocode/models'
+import { anthropicProvider, type ModelRequest, modelsInvoke, modelsList, openAiCompatibleProvider, openAiProvider, scriptedModels } from '@maocode/models'
 import { ConfigProvider, Effect, Schema, Stream } from 'effect'
 import type { Prompt } from 'effect/ai'
 import { HttpServerResponse } from 'effect/http'
@@ -241,6 +241,81 @@ describe('OpenAI-compatible vision over HTTP', () => {
       Effect.scoped,
       Effect.provide(NodeServices.layer),
       Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ LOCAL_TEST_KEY: 'sk-local' }))),
+    ),
+  )
+})
+
+/** One Responses API event stream of a three-word answer, shaped as `@effect/ai-openai` reads it. */
+const responsesAnswer = [
+  event('response.created', {
+    sequence_number: 0,
+    response: { id: 'resp_1', object: 'response', created_at: 0, status: 'in_progress', model: 'gpt-5-mini', output: [] },
+  }),
+  event('response.output_text.delta', { sequence_number: 1, item_id: 'msg_1', output_index: 0, content_index: 0, delta: 'a dot', logprobs: [] }),
+  event('response.completed', {
+    sequence_number: 2,
+    response: {
+      id: 'resp_1',
+      object: 'response',
+      created_at: 0,
+      status: 'completed',
+      model: 'gpt-5-mini',
+      output: [
+        {
+          id: 'msg_1',
+          type: 'message',
+          role: 'assistant',
+          status: 'completed',
+          content: [{ type: 'output_text', text: 'a dot', annotations: [], logprobs: [] }],
+        },
+      ],
+      usage: { input_tokens: 10, output_tokens: 2, total_tokens: 12, input_tokens_details: { cached_tokens: 0 } },
+    },
+  }),
+].join('')
+
+const ResponsesBody = Schema.Struct({
+  input: Schema.Array(
+    Schema.Struct({
+      role: Schema.String,
+      content: Schema.Array(
+        Schema.Struct({
+          type: Schema.String,
+          text: Schema.optionalKey(Schema.String),
+          image_url: Schema.optionalKey(Schema.String),
+        }),
+      ),
+    }),
+  ),
+})
+
+describe('OpenAI Responses vision over HTTP', () => {
+  it.live('an attached artifact image is sent as an input_image data URL in the Responses request', () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch
+      const server = yield* httpStub(() => Effect.succeed(HttpServerResponse.text(responsesAnswer, { contentType: 'text/event-stream' })))
+      const kernel = yield* artifactsKernel({
+        scratch: dir,
+        providers: [openAiProvider()],
+        models: { accounts: [{ id: 'work', provider: 'openai', apiKey: 'secret:OPENAI_TEST_KEY', baseUrl: server.baseUrl }] },
+      })
+      const image = yield* kernel.invoke(artifactsPut, { base64: pngBase64, name: 'screen.png' })
+      const parts = yield* run(kernel, { ...withRef(image.uri, 'image/png', 'screen.png'), model: 'openai/gpt-5-mini' })
+      assert.include(
+        Array.from(parts)
+          .flatMap(part => (part._tag === 'TextDelta' ? [part.delta] : []))
+          .join(''),
+        'a dot',
+      )
+      const body = Schema.decodeUnknownSync(Schema.fromJsonString(ResponsesBody))(server.received[0]?.body)
+      const user = body.input.find(item => item.role === 'user')
+      assert.deepStrictEqual(user?.content[0], { type: 'input_text', text: 'look' })
+      assert.deepInclude(user?.content[1], { type: 'input_image', image_url: `data:image/png;base64,${pngBase64}` })
+    }).pipe(
+      withInvocation(alice),
+      Effect.scoped,
+      Effect.provide(NodeServices.layer),
+      Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ OPENAI_TEST_KEY: 'sk-openai-test' }))),
     ),
   )
 })
