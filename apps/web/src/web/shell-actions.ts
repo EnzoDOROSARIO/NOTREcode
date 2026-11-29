@@ -564,6 +564,12 @@ export const shellActions: ReadonlyArray<ShellAction> = [
 ]
 
 /**
+ * Every action the page declares: the list above, plus the panel opener, which reads the layout's registry when it lists
+ * rather than when this chunk loads. The palette lists them and the WebMCP bridge registers them, so both start here.
+ */
+export const pageActions: ReadonlyArray<ShellAction> = [...shellActions, panelOpenAction]
+
+/**
  * The actions the palette does not list, and why: each is the palette itself, the drop or × the user does in place, or
  * the thread rows' own action. `test/shell-actions.test.ts` fails when an action is neither listed nor named here.
  */

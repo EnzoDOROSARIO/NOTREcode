@@ -1,18 +1,27 @@
 import { layoutActions } from '@maocode/docklayout/actions'
 import { correlationPrefix, type PageAction, pageToolPrefix } from '@maocode/webmcp/contracts'
 import type { ShellMessage, ShellMessages, ShellModel } from './main.ts'
-import { shellActions } from './shell-actions.ts'
+import { pageActions } from './shell-actions.ts'
+import { webCommands } from './ui-control/commands.ts'
 
 /**
  * The page actions WebMCP registers: the shell's (`shell-actions.ts`, the list the command palette shows too) and the
  * layout's (`layoutActions`, @maocode/docklayout) lifted into the shell's `GotPanelsMessage`. A control drawn without
  * a declaration is a gap: add it to `shell-actions.ts` next to the palette row. Loaded with the WebMCP bridge only.
+ *
+ * The shell's tool list is the command catalogue (`ui-control/commands.ts`) filtered to the commands an agent may run, so
+ * a tool exists exactly when a command with authority `any` exists: a name, an input Schema and an authority are declared
+ * once, and a human-only command is not a tool by construction rather than by a second flag.
  */
 export const shellPageActions = (m: ShellMessages, model: () => ShellModel): ReadonlyArray<PageAction<ShellMessage>> => {
   let calls = 0
   return [
-    ...shellActions
-      .filter(action => action.webmcpLocal)
+    ...webCommands(pageActions)
+      .filter(command => command.authority === 'any')
+      .flatMap(command => {
+        const action = pageActions.find(candidate => `page.${candidate.name}` === command.id)
+        return action === undefined ? [] : [action]
+      })
       .map((action): PageAction<ShellMessage> => ({
         name: action.name,
         title: action.title,

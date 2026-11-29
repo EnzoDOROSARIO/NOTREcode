@@ -1,8 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { islands } from '../src/web/effect-ui/islands.ts'
-import { threadsApplication } from '../src/web/main.ts'
-import { paletteless, shellActions } from '../src/web/shell-actions.ts'
+import { App, threadsApplication } from '../src/web/main.ts'
+import { shellPageActions } from '../src/web/page-actions.ts'
+import { pageActions, paletteless } from '../src/web/shell-actions.ts'
 import { ThreadPanel } from '../src/web/thread-panel.ts'
 import { loadShellActions } from '../src/web/views/palette.ts'
 import { islandBinding, webBinding, webCommandId, webCommands, webKeyBindings } from '../src/web/ui-control/commands.ts'
@@ -114,8 +115,24 @@ describe('the web command catalog', () => {
     for (const name of Object.keys(paletteless)) assert.isTrue(byId.has(webCommandId(name)), `${name} is declared`)
   })
 
+  it('registers a page tool exactly for the commands an agent may run', () => {
+    const tools = shellPageActions(App.Message, () => threadsApplication.init(pageUrl()).model).filter(tool => byId.has(`page.${tool.name}`))
+    assert.deepEqual(
+      tools.map(tool => `page.${tool.name}`).toSorted(),
+      declared
+        .filter(command => command.authority === 'any')
+        .map(command => command.id)
+        .toSorted(),
+    )
+    // A decision a person answers is not a tool, so an agent cannot reach it by name.
+    assert.notInclude(
+      tools.map(tool => tool.name),
+      'composer.send',
+    )
+  })
+
   it('refuses to load an action no command covers, with the edit that resolves it', () => {
-    const stranger = [...shellActions, { ...shellActions[0], name: 'a.stranger' } as (typeof shellActions)[number]]
+    const stranger = [...pageActions, { ...pageActions[0], name: 'a.stranger' } as (typeof pageActions)[number]]
     assert.throws(
       () => webCommands(stranger),
       /the web action `a.stranger` has no command spec/u,

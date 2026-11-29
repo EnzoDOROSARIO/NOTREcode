@@ -18,7 +18,7 @@ let loadedActions: ReadonlyArray<ShellAction> | undefined
 export const loadShellActions: Effect.Effect<ReadonlyArray<ShellAction>> = Effect.suspend(() =>
   loadedActions === undefined
     ? Effect.promise(() => import('../shell-actions.ts')).pipe(
-        Effect.map(chunk => [...chunk.shellActions, chunk.panelOpenAction]),
+        Effect.map(chunk => chunk.pageActions),
         Effect.tap(actions => Effect.sync(() => (loadedActions = actions))),
       )
     : Effect.succeed(loadedActions),
