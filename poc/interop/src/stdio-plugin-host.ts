@@ -67,8 +67,9 @@ const connectStdio = Effect.fn('stdio-plugin connect')(function* (options: Stdio
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const requests = yield* Queue.unbounded<string, Cause.Done>()
   const child = yield* spawner.spawn(
+    // `env` is optional in Effect's own option type: absent and `undefined` mean the same there.
     ChildProcess.make(options.command, [...options.args], {
-      ...(options.env ? { env: options.env } : {}),
+      env: options.env,
       extendEnv: true,
       stdin: Stream.encodeText(Stream.fromQueue(requests)),
       stderr: 'inherit',
@@ -95,15 +96,8 @@ const connectStdio = Effect.fn('stdio-plugin connect')(function* (options: Stdio
       pending.delete(response.id)
       if (response.error) {
         const error = response.error
-        yield* Deferred.fail(
-          deferred,
-          new StdioRemoteError({
-            pluginId: options.pluginId,
-            code: error.code,
-            message: error.message,
-            ...(error.data === undefined ? {} : { data: error.data }),
-          }),
-        )
+        const fields = { pluginId: options.pluginId, code: error.code, message: error.message }
+        yield* Deferred.fail(deferred, error.data === undefined ? new StdioRemoteError(fields) : new StdioRemoteError({ ...fields, data: error.data }))
         return
       }
       yield* Deferred.succeed(deferred, response.result ?? null)
@@ -156,16 +150,16 @@ const bindRemote = (options: { readonly pluginId: string; readonly connection: S
       const input = yield* encodeInput(payload.input).pipe(Effect.catch(violation(contributionId, 'input')))
       const output = payload.output === undefined ? undefined : yield* encodeOutput(payload.output).pipe(Effect.catch(violation(contributionId, 'output')))
       const invocation = yield* CurrentInvocation
-      const params: Schema.Json = {
+      const requested = {
         contribution: options.name,
         input,
-        ...(output === undefined ? {} : { output }),
         invocation: {
           participant: { id: invocation.participant.id, kind: invocation.participant.kind },
           scope: { ...invocation.scope },
           correlationId: invocation.correlationId,
         },
       }
+      const params: Schema.Json = output === undefined ? requested : { ...requested, output }
       const result = yield* options.connection.call({ method: 'invoke', params }).pipe(Effect.catch(fromRemote))
       return yield* decodeOutput(result).pipe(Effect.catch(violation(contributionId, 'output')))
     })

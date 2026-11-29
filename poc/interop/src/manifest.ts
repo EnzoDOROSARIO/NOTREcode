@@ -10,13 +10,13 @@ type StandaloneSchema = JsonSchema.JsonSchema & { readonly $schema: string; read
 interface OperationContract {
   readonly id: string
   readonly kind: Kind
-  readonly description?: string
+  readonly description?: string | undefined
   /** Hash of the wire contract. Changes iff a peer must re-check compatibility. */
   readonly fingerprint: string
-  readonly onGenerationChange?: 'keep' | 'restart'
+  readonly onGenerationChange?: 'keep' | 'restart' | undefined
   readonly input: StandaloneSchema
   readonly output: StandaloneSchema
-  readonly error?: StandaloneSchema
+  readonly error?: StandaloneSchema | undefined
 }
 
 export interface ContractManifest {
@@ -32,8 +32,17 @@ const standalone = (schema: Schema.Top, id: string): StandaloneSchema => {
   return { $schema: 'https://json-schema.org/draft/2020-12/schema', $id: id, ...document.schema, ...definitions }
 }
 
+/** What the fingerprint covers: the wire contract, as the JSON document the manifest writes it. */
+interface FingerprintInput {
+  readonly id: string
+  readonly kind: Kind
+  readonly input: StandaloneSchema
+  readonly output: StandaloneSchema
+  readonly error: StandaloneSchema | undefined
+}
+
 // Key order matters for a stable hash; the generator emits keys deterministically, so plain JSON.stringify is enough here.
-const fingerprintOf = Effect.fn('contract fingerprint')(function* (parts: unknown) {
+const fingerprintOf = Effect.fn('contract fingerprint')(function* (parts: FingerprintInput) {
   const digest = yield* Digest.Digest
   const hex = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(JSON.stringify(parts)))
   return hex.slice(0, 16)
@@ -47,12 +56,12 @@ const operationContract = Effect.fn('contract export')(function* (operation: Any
   return {
     id: operation.id,
     kind: operation.kind,
-    ...(operation.description === undefined ? {} : { description: operation.description }),
+    description: operation.description,
     fingerprint: yield* fingerprintOf({ id: operation.id, kind: operation.kind, input, output, error }),
-    ...(operation.onGenerationChange === undefined ? {} : { onGenerationChange: operation.onGenerationChange }),
+    onGenerationChange: operation.onGenerationChange,
     input,
     output,
-    ...(error === undefined ? {} : { error }),
+    error,
   } satisfies OperationContract
 })
 

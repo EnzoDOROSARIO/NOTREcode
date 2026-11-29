@@ -11,8 +11,8 @@ export const pythonPaths = Effect.gen(function* () {
 
 export const pyTextPlugin = (
   options: { readonly script?: string; readonly version?: string; readonly onConnected?: (connection: StdioConnection) => void } = {},
-) =>
-  stdioPlugin({
+) => {
+  const plugin = {
     id: 'py-text',
     version: options.version ?? '1.0.0',
     process: Effect.map(pythonPaths, paths => ({
@@ -21,5 +21,6 @@ export const pyTextPlugin = (
       env: { PYTHONPATH: paths.directory },
     })),
     contracts: noteOperations,
-    ...(options.onConnected ? { onConnected: options.onConnected } : {}),
-  })
+  }
+  return stdioPlugin(options.onConnected === undefined ? plugin : { ...plugin, onConnected: options.onConnected })
+}
