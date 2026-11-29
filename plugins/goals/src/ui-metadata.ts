@@ -1,0 +1,18 @@
+import type { UiContribution } from '@maocode/docklayout/contracts'
+
+/**
+ * The Goals panel as data (`plans/work/plugin-ui.md` §7, row `goals`): the palette opens it, and the shell loads its
+ * code only then, from the plugin's own `./ui/goals` export — nothing of the panel is in the page's entry chunk.
+ *
+ * `multiple: true`: two goals panels are two independent lists (their own selection, their own open goal), which is
+ * what a second panel of one kind means (writing plugins, rule 7).
+ */
+export const goalsPanel = {
+  _tag: 'PanelKind',
+  plugin: 'goals',
+  id: 'goals',
+  title: 'Goals',
+  icon: 'now',
+  multiple: true,
+  source: { _tag: 'Island', module: '@maocode/goals/ui/goals' },
+} satisfies UiContribution

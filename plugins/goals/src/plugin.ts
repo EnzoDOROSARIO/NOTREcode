@@ -1,3 +1,4 @@
+import { contributeUi } from '@maocode/docklayout/contracts'
 import { contribute, CurrentInvocation, definePlugin, Kernel, minIdPrefix, type Participant, resolveIdPrefix, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { type RunState, runsGet, runsList } from '@maocode/runs'
@@ -36,6 +37,7 @@ import { goalExposures } from './exposures.ts'
 import { GoalRules } from './rules.ts'
 import { goalTurnsSource } from './source.ts'
 import { makeStore, migrations, type StoredGoal } from './store.ts'
+import { goalsPanel } from './ui-metadata.ts'
 
 /** The plugin configuration (`plugins.builtin.goals.config`). Every field is optional; the defaults follow DSH. */
 export const GoalsOptions = Schema.Struct({
@@ -49,6 +51,13 @@ export const GoalsOptions = Schema.Struct({
   roundsPerHour: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000 }))),
 })
 export type GoalsOptions = typeof GoalsOptions.Type
+
+/**
+ * The plugin's UI (`plans/work/plugin-ui.md` §7, row `goals`): one panel kind, drawn by its own Effect UI island, which
+ * the shell loads when the panel is first opened. Guarded by `whenLoaded`, so a kernel without the layout plugin still
+ * loads this one.
+ */
+const goalsUi = contributeUi({ plugin: 'goals', entries: [goalsPanel] })
 
 const activeStates: ReadonlyArray<RunState> = ['queued', 'running', 'waitingApproval', 'waiting', 'paused']
 const triggerPrefix = 'goal-'
@@ -714,6 +723,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
           tap: event => (event._tag === 'Denied' || event._tag === 'Asked' ? onAdmitDenied(event.input.triggerId, event.reason) : Effect.void),
         }),
         ...goalTurnsSource(store),
+        goalsUi,
         // Exposure marks apply only when the mcp plugin (tools.exposed) is loaded.
         ...[exposeTools({ name: 'goals', entries: goalExposures })].map(whenLoaded),
       ]
