@@ -8,15 +8,17 @@ import { threadsCreate } from '@maocode/threads/contracts'
 import { connect } from '@maocode/transport/client'
 import { Effect, Layer, Option } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
-import { InvalidConfig, Runtime, runtimeInfo, SecretNotFound, server } from '../src/index.ts'
+import { adminOperations, InvalidConfig, Runtime, runtimeInfo, SecretNotFound, server } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
 
 const token = 'alice-token-7c1e'
 
-const post = (options: { readonly url: string; readonly operation: string; readonly token?: string }) =>
+const post = (options: { readonly url: string; readonly operation: string; readonly token?: string; readonly body?: string }) =>
   Effect.gen(function* () {
     const client = yield* HttpClient.HttpClient
-    const request = HttpClientRequest.post(`${options.url}/invoke/${options.operation}`).pipe(HttpClientRequest.bodyText('{}', 'application/json'))
+    const request = HttpClientRequest.post(`${options.url}/invoke/${options.operation}`).pipe(
+      HttpClientRequest.bodyText(options.body ?? '{}', 'application/json'),
+    )
     const response = yield* client.execute(
       options.token === undefined ? request : HttpClientRequest.setHeader(request, 'authorization', `Bearer ${options.token}`),
     )
@@ -76,7 +78,8 @@ beforeAll(
 
 /**
  * Each test boots a real loopback server and talks to it over HTTP and WebSocket: 0.17–0.75 s measured once the shared
- * boot is warm, 1.1–2.1 s under eight CPU burners. 10 s is that budget with room for a loaded runner.
+ * boot is warm, 1.1–2.1 s under eight CPU burners. The @tools sweep adds one request per offered and per @admin id
+ * (~430 calls, eight at a time: 1.5–1.9 s measured). 10 s is that budget with room for a loaded runner.
  */
 const timeout = 10_000
 
@@ -139,6 +142,81 @@ describe('server profile over loopback', () => {
             assert.notInclude(offered, 'runs.recover')
             assert.strictEqual(yield* post({ url: running.url, operation: 'runs.recover', token }), 403)
             assert.strictEqual(yield* post({ url: running.url, operation: 'plugins.install', token }), 403, '@tools never widens to @admin')
+
+            /**
+             * The whole set, not one sample of it. `null` is the input of no operation in the catalog (`tools.list`
+             * builds every input Schema, and every root rejects it), so the transport decodes it as InvalidInput before
+             * any contribution runs: 400 is "served, input refused", 403 is the unexposed refusal. That makes the sweep
+             * destructive-safe by construction — nothing runs, so a guard's own refusal never masks a leak — while the
+             * verdict is the transport's exposure check itself, the one this and the two assertions above come from.
+             *
+             * `@tools` serves what `tools.list` offers minus the @admin family (`grantOf` drops it), the documented
+             * carve-out: an @admin operation is still a `mao` command on this machine (rule 3), while a transport caller
+             * needs `@admin` for it. Written down, because it is a permission set — an operation that joins or leaves it
+             * is a review event, not something the sweep may absorb by reading `adminOperations` back at run time.
+             */
+            const carveOut = [
+              'installation.backup',
+              'installation.restore',
+              'installation.restorePreview',
+              'invites.audit',
+              'leftovers.list',
+              'leftovers.remove',
+              'mcp.servers.add',
+              'orgs.create',
+              'orgs.remove',
+              'page.call',
+              'page.tools',
+              'participants.list',
+              'participants.setFor',
+              'secrets.backends',
+              'secrets.list',
+              'secrets.remove',
+              'secrets.set',
+              'server.clients',
+              'server.history',
+              'skills.import',
+              'skills.importable',
+              'skills.remove',
+              'threads.import',
+              'triggers.remove',
+              'trust.grant',
+              'tui.call',
+              'tui.tools',
+              'web.accessRequests',
+              'web.approveAccess',
+              'web.denyAccess',
+              'web.login',
+              'web.open',
+              'web.revoke',
+              'web.servers',
+              'web.sessions',
+            ]
+            const verdicts = new Map(
+              yield* Effect.forEach(
+                [...new Set([...offered, ...adminOperations])].sort(),
+                operation => Effect.map(post({ url: running.url, operation, token, body: 'null' }), status => [operation, status] as const),
+                { concurrency: 8 },
+              ),
+            )
+            // Served is exactly "offered, and not @admin": the refusal over the offered set is the carve-out, no more...
+            assert.deepStrictEqual(
+              [...offered].filter(operation => verdicts.get(operation) === 403).sort(),
+              carveOut,
+              'the offered set is served minus the @admin carve-out',
+            )
+            // ...and nothing else came back: a 200 would be a probe input that ran, any other status a third answer.
+            assert.deepStrictEqual(
+              [...verdicts].filter(([, status]) => status !== 400 && status !== 403).map(([operation, status]) => `${operation}: ${status}`),
+              [],
+              'every probed id answers the transport exposure verdict: 400 served, 403 refused',
+            )
+            // No @admin leak anywhere in the family, offered as a tool or not.
+            assert.deepStrictEqual(
+              adminOperations.filter(operation => verdicts.get(operation) !== 403),
+              [],
+              '@tools never widens to @admin',
+            )
           }).pipe(
             Effect.provide(
               server({ project: null, pluginLoad: 'off' }).pipe(Layer.provide(environment({ MAOCODE_HOME: dirs.home, MAOCODE_SECRET_ALICE: token }))),
