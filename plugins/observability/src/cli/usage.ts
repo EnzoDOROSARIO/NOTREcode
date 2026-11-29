@@ -1,6 +1,6 @@
 import { Caller, defineCliCommand, failure, Output, render } from '@maocode/cli-plugin'
 import { Clock, Effect, Schema } from 'effect'
-import { UsageQuery, usageReport } from '../contracts.ts'
+import { type UsageGroup, type UsageGroupBy, UsageQuery, usageReport } from '../contracts.ts'
 import { emptyUsageLine, usageLine } from '../usage-lines.ts'
 
 /** The groups `mao usage --by` takes, in the order the contract lists them. */
@@ -55,6 +55,27 @@ const sinceFrom = (value: string) =>
 const queryOf = (fields: Readonly<Record<string, string | number | undefined>>) =>
   Schema.decodeUnknownSync(UsageQuery)(Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)))
 
+/**
+ * The report as a table: one row per group under a header that names what each column counts, every number right-aligned
+ * over the rows printed so two magnitudes compare by eye. The cells are `usageLine`'s own, units included, so a report of
+ * one row comes out as that line; the padding is measured over the rows present, never a fixed width.
+ */
+const reportLines = (groups: ReadonlyArray<UsageGroup>, groupBy: UsageGroupBy) => {
+  const rows = groups.map(group => usageLine(group, groupBy).split('\t'))
+  const columns = Math.max(...rows.map(cells => cells.length))
+  const grid = rows.map(cells => [...cells, ...Array<string>(columns - cells.length).fill('')])
+  // `usageLine` appends the estimated count last, and only on rows that have one: the header follows the columns present.
+  const names = [groupBy, 'calls', 'in', 'out', 'cached (hit)', 'cost', 'estimated'].slice(0, columns)
+  // The group is a name and reads left; every other column is a count or a cost and reads right-aligned.
+  const widths = Array.from({ length: columns }, (_, column) => Math.max(...[...grid, names].map(cells => (cells[column] ?? '').length)))
+  const line = (cells: ReadonlyArray<string>) =>
+    cells
+      .map((cell, column) => (column === 0 ? cell.padEnd(widths[column] ?? 0) : cell.padStart(widths[column] ?? 0)))
+      .join('\t')
+      .trimEnd()
+  return [line(names), ...grid.map(cells => line(cells))]
+}
+
 /** `mao usage` and `mao usage report`: the same report, grouped by participant unless `--by` names another. */
 const report = (options: {
   readonly by?: (typeof groupBys)[number] | undefined
@@ -75,7 +96,7 @@ const report = (options: {
     )
     yield* render(
       asked,
-      asked.groups.length === 0 ? out.line(emptyUsageLine) : Effect.forEach(asked.groups, group => out.line(usageLine(group, groupBy)), { discard: true }),
+      asked.groups.length === 0 ? out.line(emptyUsageLine) : Effect.forEach(reportLines(asked.groups, groupBy), line => out.line(line), { discard: true }),
     )
   })
 

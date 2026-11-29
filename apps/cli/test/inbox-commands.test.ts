@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { runCliIn, scratch } from './harness.ts'
+import { runCliIn, scratch, withScript } from './harness.ts'
 
 /**
  * The inbox and notification-center reads have both spellings (QA remote #8): `mao inbox` is the bare shortcut with
@@ -36,6 +36,45 @@ describe('mao inbox list and mao notifications list reach the recorded rows', ()
         // help does not advertise it; the row the reader wants is in the inbox either way.
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Three in-process commands, each booting the core profile.
+    30_000,
+  )
+
+  it.live(
+    'separates what needs you from what is only for information, and names the one next step',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const script = yield* withScript(dirs, [{ text: ['Counted.'], usage: { inputTokens: 40, outputTokens: 10 } }])
+        // A finished turn is informational: it leaves a row and asks nothing of the reader.
+        const turn = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['chat', 'new', 'count the files'], env: script })
+        assert.isTrue(turn.success, turn.output)
+
+        const inbox = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['inbox'] })
+        assert.isTrue(inbox.success, inbox.output)
+        // Empty pending approvals: no row needs an answer, and the line says so with the scope of what is left.
+        assert.match(inbox.stdout, /^nothing needs you; 1 for information\.$/mu)
+        assert.notInclude(inbox.stdout, '1 needs you')
+        // The listing ends with the way on: how to clear a row, and how to see the ones already read.
+        assert.include(inbox.stdout, '`mao inbox read <id…>` marks items read')
+        assert.include(inbox.stdout, '`mao inbox --all` shows read items too')
+        // The rows themselves are unchanged, and the machine read is still the page contract.
+        assert.match(inbox.stdout, /\t \t\*\tfinished\t/mu)
+        const json = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['inbox', '--json'] })
+        assert.isTrue(json.success, json.output)
+        // SAFETY: `--json` prints `inbox.storage`'s own `InboxPage`, whose `items` carry `needsYou`.
+        const page = JSON.parse(json.stdout) as { items: ReadonlyArray<{ needsYou: boolean }> }
+        assert.deepStrictEqual(
+          page.items.map(item => item.needsYou),
+          [false],
+        )
+
+        // An inbox with nothing in it keeps its own empty line: scope, then the command that widens it.
+        const fresh = yield* scratch
+        const empty = yield* runCliIn({ home: fresh.home, project: fresh.project, args: ['inbox'] })
+        assert.isTrue(empty.success, empty.output)
+        assert.include(empty.stdout, 'nothing unread; `mao inbox --all` shows read items too.')
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // A scripted turn, two inbox reads on its home, and one on an empty installation.
     30_000,
   )
 })

@@ -1,10 +1,12 @@
 $ # one session: a review gate holds a turn; comment a line, request changes, accept the next round; approve an envelope and revoke it
 $ mao -p 'add a greeting file' --output-format json
-{"type":"result","subtype":"error_waiting_review","is_error":true,"result":"Added greeting.txt.\n","session_id":"<thread>","threadId":"<thread>","runId":"<run>","state":"waiting","reason":null,"num_turns":2,"duration_ms":73,"usage":{"input_tokens":195,"output_tokens":5,"cached_tokens":0},"total_cost_usd":0}
+{"type":"result","subtype":"error_waiting_review","is_error":true,"result":"Added greeting.txt.\n","session_id":"<thread>","threadId":"<thread>","runId":"<run>","state":"waiting","reason":null,"num_turns":2,"duration_ms":0,"usage":{"input_tokens":195,"output_tokens":5,"cached_tokens":0},"total_cost_usd":0}
 error: the turn is held for review
 hint: Decide it with `mao review list`, then `mao review accept|changes|reject <review>`; the run continues or ends from there.
 
 $ mao review list
+1 pending in this project	`mao review show <run>-r1` reads it, `mao review accept <run>-r1` integrates it, `mao review changes <run>-r1 --text …` asks for more.
+review                                 	status 	  round	agent  	  files	  comments	created                 	thread
 <run>-r1	pending	round 1	default	1 files	0 comments	<time>	<thread>
 
 $ mao review show <run>-r1
@@ -29,24 +31,27 @@ $ mao review changes <run>-r1 --text 'Use title case.'
 <run>-r1	changes-requested
 
 $ mao review list
+1 pending in this project	`mao review show <run>-r2` reads it, `mao review accept <run>-r2` integrates it, `mao review changes <run>-r2 --text …` asks for more.
+review                                 	status 	  round	agent  	  files	  comments	created                 	thread
 <run>-r2	pending	round 2	default	1 files	0 comments	<time>	<thread>
 
 $ mao review accept <run>-r2
 <run>-r2	accepted
 
 $ mao review list --all
-<run>-r2	accepted	round 2	default	1 files	0 comments	<time>	<thread>
+review                                 	status           	  round	agent  	  files	  comments	created                 	thread
+<run>-r2	accepted         	round 2	default	1 files	0 comments	<time>	<thread>
 <run>-r1	changes-requested	round 1	default	1 files	1 comments	<time>	<thread>
 
 $ mao envelopes create --thread <thread> --op fs.write --path src/** --command 'pnpm test*' --for '30 minutes'
 <envelope>	until <time>	fs.write	src/**	0 uses	thread <thread>
 
 $ mao envelopes create --thread <thread>
-error: an envelope needs at least one --op
-hint: Pass the operations it covers, e.g. `--op fs.write --op shell.run`.
+error: mao envelopes create needs --op
+hint: Run `mao envelopes create --op <string>`, or pass the whole input with --input; `mao envelopes create --help` lists every flag.
 
 $ mao envelopes list
-<envelope>	until <time>	fs.write	src/**	0 uses	thread <thread>
+<envelope>	until <time>	fs.write	src/**	0 uses (no call limit)	thread <thread>
 
 $ mao envelopes show <envelope>
 <envelope>	until <time>	fs.write	src/**	0 uses	thread <thread>	approved by local

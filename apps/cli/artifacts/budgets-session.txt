@@ -14,10 +14,10 @@ hint: Run `mao budgets set --help` for the flags it takes; `mao ops describe bud
 
 $ mao chat new 'count the files'
 Counted.
-[run completed]
 run <id-1>: completed
 
 $ mao budgets
+budget     	subject     	    spent / limit	used	state    	forecast
 daily-calls	installation	1 calls / 1 calls	100%	exhausted	forecast 2 calls
 
 $ mao chat new 'and now the lines'
@@ -29,7 +29,6 @@ allowed 1 more call through daily-calls
 
 $ mao chat new 'and now the lines'
 Counted.
-[run completed]
 run <id-2>: completed
 
 $ mao chat new 'one more'
@@ -37,16 +36,20 @@ error: agent.run was refused by budgets/spend: budget daily-calls (installation)
 hint: budgets/spend refused this call: run operations.explain on agent.run to see the guard, then change its configuration or ask a person to allow the call.
 
 $ mao budgets
+budget     	subject     	    spent / limit	used	state    	forecast
 daily-calls	installation	2 calls / 1 calls	200%	exhausted	forecast 4 calls
 
 $ mao inbox
+1 needs you, 3 for information.
 <id-3>	!	*	failed	<time>	Budget daily-calls refused a call	
 <id-4>	 	*	finished	<time>	Run finished: agent.turn	run <id-2>
 <id-5>	 	*	finished	<time>	Run finished: agent.turn	run <id-1>
 <id-6>	 	*	finished	<time>	Budget daily-calls at 100%	
+`mao inbox read <id…>` marks items read; `mao inbox --all` shows read items too.
 
 $ mao budgets set daily-calls --limit 10
 updated	daily-calls	on	installation	calls	day	10 calls	alert 80% pause 1000% deny	stored
 
 $ mao budgets list
-daily-calls	on	installation	calls	day	10 calls	alert 80% pause 1000% deny	stored
+budget     	state	scope       	metric	window	   limit	thresholds                	source
+daily-calls	on   	installation	calls 	day   	10 calls	alert 80% pause 1000% deny	stored

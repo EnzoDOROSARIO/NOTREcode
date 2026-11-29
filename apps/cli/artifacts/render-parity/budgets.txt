@@ -1,4 +1,5 @@
 $ mao budgets
-counted	installation	1 calls / 5 calls	20%	ok	2 overrides left
-temp	installation	1 calls / 7 calls	14%	ok
+budget 	subject     	    spent / limit	used	state	allowances
+counted	installation	1 calls / 5 calls	 20%	ok   	2 overrides left
+temp   	installation	1 calls / 7 calls	 14%	ok
 

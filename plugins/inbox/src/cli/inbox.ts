@@ -16,11 +16,20 @@ export const list = defineCliCommand({
       const out = yield* Output
       const all = flags.all === true
       const page = yield* caller.invoke(inboxList, { status: all ? 'all' : 'unread' })
+      // What needs an answer is separated from what is only for information, so a quiet inbox does not read as work.
+      const needsYou = page.items.filter(item => item.needsYou).length
+      const information = page.items.length - needsYou
+      const split = needsYou === 0 ? `nothing needs you; ${information} for information.` : `${needsYou} needs you, ${information} for information.`
       yield* render(
         page,
         page.items.length === 0
           ? out.line(all ? 'the inbox is empty.' : 'nothing unread; `mao inbox --all` shows read items too.')
-          : Effect.forEach(page.items, item => out.line(itemLine(item)), { discard: true }),
+          : Effect.gen(function* () {
+              yield* out.line(split)
+              yield* Effect.forEach(page.items, item => out.line(itemLine(item)), { discard: true })
+              // The way on: clear a row, or widen the listing to the ones already read.
+              yield* out.line('`mao inbox read <id…>` marks items read; `mao inbox --all` shows read items too.')
+            }),
       )
     }),
 })

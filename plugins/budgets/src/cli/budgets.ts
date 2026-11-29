@@ -8,6 +8,7 @@ import {
   budgetScopes,
   budgetWindows,
   budgetsGet,
+  type HeldRun,
   budgetsList,
   budgetsOverride,
   budgetsRemove,
@@ -29,31 +30,74 @@ const amounts: Record<BudgetMetric, (value: number) => string> = {
 
 const amount = (metric: BudgetMetric, value: number) => amounts[metric](value)
 
-const statusLine = (status: BudgetStatus) =>
-  [
-    status.id,
-    status.subject ?? 'installation',
-    `${amount(status.metric, status.spent)} / ${amount(status.metric, status.limit)}`,
-    `${status.percent}%`,
-    status.state,
-    status.forecast === null ? '' : `forecast ${amount(status.metric, status.forecast)}`,
-    status.held.length === 0 ? '' : `held ${status.held.map(held => `${held.runId} (${held.mode})`).join(', ')}`,
-    status.overrides === 0 ? '' : `${status.overrides} override${status.overrides === 1 ? '' : 's'} left`,
-  ]
-    .filter(cell => cell !== '')
-    .join('\t')
+/**
+ * A table: every column as wide as its widest cell, the numbers right-aligned so a magnitude compares by eye, the words
+ * left so they read as words. A column no row fills is dropped with its header name, so an empty forecast says none
+ * without naming a value that is not there, and padding is measured over the rows printed.
+ */
+const aligned = (header: ReadonlyArray<string>, rows: ReadonlyArray<ReadonlyArray<string>>, right: ReadonlySet<number>) => {
+  const columns = Math.max(header.length, ...rows.map(cells => cells.length))
+  const fill = (cells: ReadonlyArray<string>) => [...cells, ...Array<string>(columns - cells.length).fill('')]
+  const grid = rows.map(fill)
+  const kept = Array.from({ length: columns }, (_, column) => column).filter(column => column === 0 || grid.some(cells => (cells[column] ?? '') !== ''))
+  const all = [fill(header), ...grid].map(cells => kept.map(column => cells[column] ?? ''))
+  const widths = kept.map((_, index) => Math.max(...all.map(cells => (cells[index] ?? '').length)))
+  return all.map(cells =>
+    cells
+      .map((cell, index) => (right.has(kept[index] ?? -1) ? cell.padStart(widths[index] ?? 0) : cell.padEnd(widths[index] ?? 0)))
+      .join('\t')
+      .trimEnd(),
+  )
+}
 
-const definitionLine = (budget: Budget, source: string) =>
-  [
-    budget.id,
-    budget.enabled === false ? 'off' : 'on',
-    `${budget.scope}${budget.subject === undefined ? '' : `:${budget.subject}`}`,
-    `${budget.metric}${budget.account === undefined ? '' : `@${budget.account}`}`,
-    budget.window === 'rolling' ? `rolling ${budget.rollingMinutes}m` : budget.window,
-    amount(budget.metric, budget.limit),
-    `alert ${budget.alertPercent ?? 80}% pause ${budget.pausePercent ?? 100}% ${budget.onExceed ?? 'deny'}`,
-    source,
-  ].join('\t')
+/** The status table's columns, in the order `statusCells` fills them: a header, so `1 calls / 5 calls` is identified. */
+const statusHeader = ['budget', 'subject', 'spent / limit', 'used', 'state', 'forecast', 'allowances']
+
+/** One status row's cells. A total or rolling window has no end, so it has no forecast and the cell stays empty. */
+const statusCells = (status: BudgetStatus) => [
+  status.id,
+  status.subject ?? 'installation',
+  `${amount(status.metric, status.spent)} / ${amount(status.metric, status.limit)}`,
+  `${status.percent}%`,
+  status.state,
+  status.forecast === null ? '' : `forecast ${amount(status.metric, status.forecast)}`,
+  status.overrides === 0 ? '' : `${status.overrides} override${status.overrides === 1 ? '' : 's'} left`,
+]
+
+/** How a held run continues: a paused one resumes, one whose call was refused retries from the call that failed. */
+const resumeHint = (held: HeldRun) => (held.mode === 'paused' ? `mao runs resume ${held.runId}` : `mao runs retry ${held.runId}`)
+
+/**
+ * Held runs are what a person has to answer for: they come before the history rows, each naming the budget and scope it
+ * counts against and the one command that continues it, so nothing is left as a bare runner id in a cell.
+ */
+const heldLines = (statuses: ReadonlyArray<BudgetStatus>) => {
+  const held = statuses.flatMap(status => status.held.map(run => ({ status, run })))
+  if (held.length === 0) return []
+  return [
+    'needs you',
+    ...held.map(({ status, run }) => [`${status.id}`, status.subject ?? 'installation', `run ${run.runId}`, run.mode, run.reason, resumeHint(run)].join('\t')),
+  ]
+}
+
+/** A status block: what needs you first, then the spend each budget holds. */
+const statusLines = (statuses: ReadonlyArray<BudgetStatus>) => [...heldLines(statuses), ...aligned(statusHeader, statuses.map(statusCells), new Set([2, 3]))]
+
+const definitionCells = (budget: Budget, source: string) => [
+  budget.id,
+  budget.enabled === false ? 'off' : 'on',
+  `${budget.scope}${budget.subject === undefined ? '' : `:${budget.subject}`}`,
+  `${budget.metric}${budget.account === undefined ? '' : `@${budget.account}`}`,
+  budget.window === 'rolling' ? `rolling ${budget.rollingMinutes}m` : budget.window,
+  amount(budget.metric, budget.limit),
+  `alert ${budget.alertPercent ?? 80}% pause ${budget.pausePercent ?? 100}% ${budget.onExceed ?? 'deny'}`,
+  source,
+]
+
+/** The list's columns, in the order `definitionCells` fills them. */
+const definitionHeader = ['budget', 'state', 'scope', 'metric', 'window', 'limit', 'thresholds', 'source']
+
+const definitionLine = (budget: Budget, source: string) => definitionCells(budget, source).join('\t')
 
 /**
  * Budgets are on once one is defined: say how to define one instead of a resolution error. The probe reads the list, so it
@@ -104,7 +148,7 @@ const showStatus = (options: { readonly id: string | undefined; readonly thread:
       statuses,
       statuses.length === 0
         ? out.line('no budget has spend to report; create one with `mao budgets set <id> --scope thread --metric costMicros --window day --limit 5000000`.')
-        : Effect.forEach(statuses, entry => out.line(statusLine(entry)), { discard: true }),
+        : Effect.forEach(statusLines(statuses), line => out.line(line), { discard: true }),
     )
   })
 
@@ -118,7 +162,15 @@ const listDefinitions = () =>
       entries,
       entries.length === 0
         ? out.line('no budgets; create one with `mao budgets set <id> --scope … --metric … --window … --limit …`.')
-        : Effect.forEach(entries, entry => out.line(definitionLine(entry.budget, entry.source)), { discard: true }),
+        : Effect.forEach(
+            aligned(
+              definitionHeader,
+              entries.map(entry => definitionCells(entry.budget, entry.source)),
+              new Set([5]),
+            ),
+            line => out.line(line),
+            { discard: true },
+          ),
     )
   })
 
@@ -132,7 +184,7 @@ const showDefinition = (id: string) =>
       view,
       Effect.gen(function* () {
         yield* out.line(definitionLine(view.entry.budget, view.entry.source))
-        yield* Effect.forEach(view.statuses, entry => out.line(statusLine(entry)), { discard: true })
+        yield* Effect.forEach(statusLines(view.statuses), line => out.line(line), { discard: true })
       }),
     )
   })

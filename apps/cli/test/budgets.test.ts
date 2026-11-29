@@ -144,4 +144,45 @@ export default definePlugin({ id: 'remove-guard', version: '1.0.0', setup: Effec
     // A home-local plugin file plus three boots, two of them the full profile.
     30_000,
   )
+
+  live(
+    'a run a budget holds reads as what needs you, beside the history row: which budget, which scope, how to continue it',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const scriptFile = yield* withScript(dirs, script)
+        const mao = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args, env: scriptFile })
+        // Thread scope, one call, the default pause threshold: the turn parks at its next boundary and is held.
+        const created = yield* mao(['budgets', 'set', 'held-calls', '--scope', 'thread', '--metric', 'calls', '--window', 'total', '--limit', '1'])
+        assert.isTrue(created.success, created.output)
+        const chat = yield* mao(['chat', 'new', 'count the files'])
+        assert.isTrue(chat.success, chat.output)
+        const runId = /run ([\w-]+): paused/u.exec(chat.stderr)?.[1] ?? ''
+        assert.notStrictEqual(runId, '', chat.output)
+
+        const status = yield* mao(['budgets', 'status'])
+        assert.isTrue(status.success, status.output)
+        // What needs you leads, then a header, so `1 calls / 1 calls` and `100%` are not numbers a reader has to identify.
+        assert.match(status.stdout, /^budget\s+subject\s+spent \/ limit\s+used\s+state$/mu)
+        // The held run is not a cell of the history row: it is separated, and the line names the scope and the way on.
+        assert.match(status.stdout, /^needs you$/mu)
+        assert.match(status.stdout, new RegExp(`held-calls\\t\\S+\\trun ${runId}\\tpaused\\t[^\\t]+\\tmao runs resume ${runId}`, 'u'))
+        // A `total` window has no end, so it has no forecast: the row leaves the column out instead of inventing a zero.
+        assert.notInclude(status.stdout, 'forecast')
+
+        // `--json` still carries the machine record, the held run and the unknown forecast included.
+        const json = yield* mao(['budgets', 'status', '--json'])
+        assert.isTrue(json.success, json.output)
+        // SAFETY: `budgets status --json` prints `budgets.status`'s own `BudgetStatus[]`.
+        const [entry] = JSON.parse(json.stdout) as ReadonlyArray<{ id: string; forecast: number | null; held: ReadonlyArray<{ runId: string; mode: string }> }>
+        assert.strictEqual(entry?.id, 'held-calls')
+        assert.strictEqual(entry?.forecast, null)
+        assert.deepStrictEqual(
+          entry?.held.map(held => held.runId),
+          [runId],
+        )
+      }),
+    // A budget, a scripted turn the budget holds, then two status reads.
+    20_000,
+  )
 })

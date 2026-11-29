@@ -67,7 +67,8 @@ describe('mao review / mao envelopes', () => {
         assert.isTrue(accepted.success, accepted.output)
         assert.include(accepted.stdout, 'accepted')
         const decided = yield* mao('review', 'list', '--all')
-        assert.lengthOf(decided.stdout.trim().split('\n'), 2)
+        // The header, then the two rounds this session produced.
+        assert.lengthOf(decided.stdout.trim().split('\n'), 3)
 
         const created = yield* mao(
           'envelopes',
@@ -111,5 +112,70 @@ describe('mao review / mao envelopes', () => {
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Seven in-process CLI boots with the full capability set (each ~400 ms here).
     20_000,
+  )
+
+  it.live(
+    'a pending review names what to do next, and an envelope with no call cap says so instead of inventing a limit',
+    () =>
+      Effect.gen(function* () {
+        const dir = yield* scratch
+        yield* dir.writeFile(`${dir.root}/script.json`, modelScript)
+        yield* dir.writeFile(
+          `${dir.home}/config.json`,
+          JSON.stringify({ approvals: { mode: 'auto-edit' }, plugins: { builtin: { reviews: { config: { mode: 'human' } } } } }),
+        )
+        const env = { MAOCODE_SCRIPTED_MODEL: `${dir.root}/script.json` }
+        const mao = (...args: ReadonlyArray<string>) => runCliIn({ home: dir.home, project: dir.project, args, env })
+        // The gate holds the turn, so one review waits for a person.
+        const turn = yield* mao('-p', 'add a greeting file', '--output-format', 'json')
+        assert.include(turn.stdout, 'error_waiting_review')
+
+        const pending = yield* mao('review', 'list')
+        assert.isTrue(pending.success, pending.output)
+        const reviewId = /^(\S+-r1)\tpending/m.exec(pending.stdout)?.[1] ?? ''
+        assert.notStrictEqual(reviewId, '')
+        const thread = /\t([0-9a-f-]{36})$/m.exec(pending.stdout)?.[1] ?? ''
+        // Counts are right-aligned in their column, and the rows sit under a header that names them.
+        assert.match(pending.stdout, /^review\s+status\s+round\s+agent\s+files\s+comments\s+created\s+thread$/mu)
+        const ends = (pattern: RegExp) =>
+          pending.stdout
+            .trimEnd()
+            .split('\n')
+            .filter(line => /^\S+\t(?:pending|accepted|rejected|changes-requested)/u.test(line))
+            .map(line => {
+              const match = pattern.exec(line)
+              return match === null ? -1 : (match.index ?? 0) + (match[1] ?? '').length
+            })
+        for (const column of [/round (\d+)/u, /(\d+) files/u, /(\d+) comments/u]) assert.deepStrictEqual(new Set(ends(column)).size, 1)
+        // What is pending is scoped and leads, and the next step is named without a person's decision being taken for them.
+        assert.match(pending.stdout, /^1 pending in this project\t/mu)
+        assert.include(pending.stdout, `mao review show ${reviewId}`)
+        assert.include(pending.stdout, `mao review accept ${reviewId}`)
+        // The scope follows what was asked for: a thread listing says whose reviews it counted.
+        const threaded = yield* mao('review', 'list', '--thread', thread)
+        assert.match(threaded.stdout, new RegExp(`^1 pending in thread ${thread}\t`, 'mu'))
+
+        // No `--max-calls`: the envelope's cap is unknown, and the row says that rather than printing a bare count.
+        const uncapped = yield* mao('envelopes', 'create', '--thread', thread, '--op', 'fs.write', '--for', '30 minutes')
+        assert.isTrue(uncapped.success, uncapped.output)
+        const uncappedId = /^([0-9a-f-]{36})\t/mu.exec(uncapped.stdout)?.[1] ?? ''
+        assert.notStrictEqual(uncappedId, '')
+        const listed = yield* mao('envelopes', 'list')
+        assert.match(listed.stdout, new RegExp(`${uncappedId}\\t[^\\t]+\\t[^\\t]+\\t[^\\t]+\\t0 uses \\(no call limit\\)`, 'u'))
+        // A cap the envelope does carry keeps its denominator.
+        const capped = yield* mao('envelopes', 'create', '--thread', thread, '--op', 'fs.write', '--for', '30 minutes', '--max-calls', '3')
+        assert.isTrue(capped.success, capped.output)
+        const cappedId = /^([0-9a-f-]{36})\t/mu.exec(capped.stdout)?.[1] ?? ''
+        const cappedList = yield* mao('envelopes', 'list')
+        assert.match(cappedList.stdout, new RegExp(`${cappedId}\\t[^\\t]+\\t[^\\t]+\\t[^\\t]+\\t0/3 uses`, 'u'))
+        // `--json` keeps the machine shape: the review list is still the operation's array.
+        const json = yield* mao('review', 'list', '--json')
+        assert.isTrue(json.success, json.output)
+        // SAFETY: `review list --json` prints `reviews.list`'s own `ReviewSummary[]`.
+        const rows = JSON.parse(json.stdout) as ReadonlyArray<{ id: string; status: string }>
+        assert.isTrue(rows.some(row => row.id === reviewId && row.status === 'pending'))
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Eight in-process CLI boots with the full capability set: the gate, two lists, three envelopes and one JSON read.
+    30_000,
   )
 })

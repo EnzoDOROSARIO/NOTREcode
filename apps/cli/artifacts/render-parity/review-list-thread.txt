@@ -1,3 +1,5 @@
 $ mao review list --thread <id>
+1 pending in thread <id>	`mao review show <id>-r1` reads it, `mao review accept <id>-r1` integrates it, `mao review changes <id>-r1 --text …` asks for more.
+review                                 	status 	  round	agent  	  files	  comments	created                 	thread
 <id>-r1	pending	round 1	default	1 files	0 comments	<time>	<id>
 
