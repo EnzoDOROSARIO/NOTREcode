@@ -57,7 +57,7 @@ the only mode that can refuse: there is no fallback path back to an unsandboxed 
 1. **No mechanism.** `mode: enforce` with no working `bwrap` refuses every command:
    `shell.run is configured to run inside the OS sandbox (mode: enforce) but the bubblewrap binary /usr/bin/bwrap
    does not exist; the command did not run.` The hint names the install command for this distro and
-   `mao config set plugins.builtin.tools.config.sandbox.mode off`.
+   `mao config set tools.sandbox '{"mode":"off"}'`.
 2. **A cap with no `prlimit`.** Same shape, naming `prlimit` and the two ways out.
 3. **An `allowWrite` path that does not exist.** `bwrap` cannot bind a missing source, so the call is refused before
    the spawn with the path, the setting and "create it or drop it".

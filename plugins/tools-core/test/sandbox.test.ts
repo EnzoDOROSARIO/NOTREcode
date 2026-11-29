@@ -1,6 +1,9 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Schema } from 'effect'
+import { Effect, FileSystem, Schema } from 'effect'
+import { shellRun } from '../src/contracts.ts'
 import { resolveSandbox, SandboxOptions, sandboxCommand } from '../src/sandbox-settings.ts'
+import { workspace } from './harness.ts'
 
 const invocation = {
   bwrap: '/usr/bin/bwrap',
@@ -78,4 +81,19 @@ describe('sandbox command', () => {
     const spaced = sandboxCommand({ ...invocation, root: '/ws with space', command: 'true' })
     assert.include(spaced, "--bind '/ws with space' '/ws with space'")
   })
+})
+
+/** The refusal's way out is a command a person copies: it must name a setting the registry knows (`tools.sandbox`). */
+describe('sandbox refusal hint', () => {
+  it.live('names `mao config set tools.sandbox`, the key config.set accepts', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'sandbox-hint-' })
+      const bound = yield* workspace({ root, tools: { sandbox: { mode: 'enforce', bwrap: '/nonexistent/bwrap' } } })
+      const error = yield* Effect.flip(bound.kernel.invoke(shellRun, { command: 'true' }))
+      if (error._tag !== 'ShellFailure') return assert.fail(`expected ShellFailure, got ${error._tag}`)
+      assert.include(error.hint, `mao config set tools.sandbox '{"mode":"off"}'`)
+      assert.notInclude(error.hint, 'plugins.builtin.tools.config')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
 })

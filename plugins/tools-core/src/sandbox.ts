@@ -10,7 +10,7 @@ const prlimitCandidates = ['/usr/bin/prlimit', '/bin/prlimit', '/run/current-sys
 
 /** The one next step a refused, unsandboxed command names: install the tool, or turn the sandbox off on purpose. */
 const installHint =
-  'Install bubblewrap (`sudo pacman -S bubblewrap` on Arch, `sudo apt install bubblewrap` on Debian), or turn the sandbox off with `mao config set plugins.builtin.tools.config.sandbox.mode off`.'
+  'The sandbox runs on Linux only. Install bubblewrap (`sudo pacman -S bubblewrap` on Arch, `sudo apt install bubblewrap` on Debian), or turn the sandbox off with `mao config set tools.sandbox \'{"mode":"off"}\'`.'
 
 const noSandbox = (command: string, reason: string) =>
   new ShellFailure({
@@ -23,11 +23,11 @@ const missingPath = (command: string, path: string) =>
   new ShellFailure({
     command,
     message: `shell.run cannot start the sandbox: the extra writable path ${path} does not exist, so it cannot be bound into it; the command did not run.`,
-    hint: `Create ${path}, or drop it from \`mao config set plugins.builtin.tools.config.sandbox.allowWrite\`.`,
+    hint: `Create ${path}, or set the list again without it: \`mao config set tools.sandbox '{"mode":"enforce","allowWrite":[]}'\`.`,
   })
 
 const readOnlyHint =
-  'shell-sandbox: the rest of the disk is read-only inside the sandbox, so that write was refused. Grant a path with `mao config set plugins.builtin.tools.config.sandbox.allowWrite \'["<path>"]\'`, or write inside the workspace.'
+  'shell-sandbox: the rest of the disk is read-only inside the sandbox, so that write was refused. Grant a path with `mao config set tools.sandbox \'{"mode":"enforce","allowWrite":["<path>"]}\'`, or write inside the workspace.'
 
 /** What a stream says when the sandbox's read-only view refused a write. */
 const readOnlyRefusal = /Read-only file system|EROFS/u
