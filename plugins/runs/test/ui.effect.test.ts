@@ -1,0 +1,135 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { HtmlScene } from '@effect/ui/html/testing'
+import { Locator } from '@effect/ui/testing'
+import { assert, describe, it } from '@effect/vitest'
+import { makeKernel } from '@maocode/kernel'
+import { node } from '@maocode/storage-sqlite/node'
+import { IslandEvents } from '@maocode/web-plugin'
+import { Effect, FileSystem, Layer, Path } from 'effect'
+import { runsList, type RunSummary, runsPlugin } from '../src/index.ts'
+import { runsPanel } from '../src/ui-metadata.ts'
+import runsIsland, { LoadRunTrace, LoadRuns, Runs, RunsEvents, RunsMessage, RunsNoDeps } from '../src/ui/runs.ts'
+
+/**
+ * The Runs panel (`plans/work/plugin-ui.md` chunk G): the runs `runs.list` holds, newest first, each with its state,
+ * its thread and how long it took, and Enter opening that run's stored trace in Settings › Traces through the island's
+ * one upward event — the run is inspected in the view that owns spans, instead of by typing an id again.
+ */
+
+const database = Layer.unwrap(
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    return node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'runs-ui.db') })
+  }),
+).pipe(Layer.provideMerge(NodeServices.layer))
+
+/** One row as `runs.list` returns it: the fixtures only vary what the panel draws. */
+const run = (runId: string, over: Partial<RunSummary> = {}): RunSummary => ({
+  runId,
+  kind: 'agent',
+  threadId: 'thread-abc',
+  state: 'completed',
+  reason: null,
+  pendingApproval: null,
+  pendingWait: null,
+  createdAt: 1_700_000_000_000,
+  updatedAt: 1_700_000_002_400,
+  ...over,
+})
+
+const loaded = (rows: ReadonlyArray<RunSummary>) => RunsMessage.Loaded({ rows: [...rows] })
+
+describe('Runs on Effect UI', () => {
+  it.effect('the entry it contributes is a PanelKind whose code is its own island module', () =>
+    Effect.sync(() =>
+      assert.deepStrictEqual(runsPanel, {
+        _tag: 'PanelKind',
+        plugin: 'runs',
+        id: 'runs',
+        title: 'Runs',
+        icon: 'clock',
+        multiple: true,
+        source: { _tag: 'Island', module: '@maocode/runs/ui/runs' },
+      }),
+    ),
+  )
+
+  it.effect('the module the layout loads is the component with both reads provided, and its events schema', () =>
+    Effect.sync(() => {
+      assert.strictEqual(runsIsland.component, Runs)
+      assert.strictEqual(runsIsland.events, RunsEvents)
+    }),
+  )
+
+  it.live('loads in a kernel without the layout plugin, so its panel stays an optional contribution', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([runsPlugin()])
+      assert.deepStrictEqual(yield* kernel.invoke(runsList, {}), [])
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.effect('scene: three runs draw as three rows in the order the list returned them', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(RunsNoDeps, {})
+      s.resolve(LoadRuns, loaded([run('run_cccccccc'), run('run_aaaaaaaa'), run('run_bbbbbbbb', { state: 'failed', reason: 'the model failed' })]))
+        .expect(Locator.attr('data-run'))
+        .toHaveCount(3)
+        .expect(Locator.attr('data-runs-list'))
+        .toHaveText(/run_cccccccc[\s\S]*run_aaaaaaaa[\s\S]*run_bbbbbbbb/)
+        .expect(Locator.attr('data-run', 'run_bbbbbbbb'))
+        .toHaveText(/failed · agent · thread thread-a · 2\.4 s/)
+        .expect(Locator.attr('data-runs-empty'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: Enter on a row opens that run’s trace in Settings › Traces', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(RunsNoDeps, {})
+      s.resolve(LoadRuns, loaded([run('run_aaaaaaaa'), run('run_bbbbbbbb')]))
+        .keydown(Locator.attr('data-run-open', 'run_bbbbbbbb'), 'Enter')
+        .expectExact(LoadRunTrace.make({ runId: 'run_bbbbbbbb' }))
+        .resolve(LoadRunTrace, RunsMessage.OpenedTrace({ traceId: 'trace_1' }))
+        .emitted(IslandEvents.OpenPanel({ kind: 'traces', params: { trace: 'trace_1' } }))
+    }),
+  )
+
+  it.effect('scene: a run whose trace was never recorded says so, and navigates nowhere', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(RunsNoDeps, {})
+      s.resolve(LoadRuns, loaded([run('run_aaaaaaaa')]))
+        .keydown(Locator.attr('data-run-open', 'run_aaaaaaaa'), 'Enter')
+        .expectExact(LoadRunTrace.make({ runId: 'run_aaaaaaaa' }))
+        .resolve(LoadRunTrace, RunsMessage.TraceAbsent({ runId: 'run_aaaaaaaa' }))
+        .expect(Locator.attr('data-runs-notice'))
+        .toHaveText(/Tracing was off while this run ran: Settings › Traces turns it on/)
+    }),
+  )
+
+  it.effect('scene: two panels keep their own filter, so one narrows without the other moving', () =>
+    Effect.gen(function* () {
+      const rows = [run('run_aaaaaaaa'), run('run_bbbbbbbb', { state: 'failed' })]
+      const first = yield* HtmlScene.make(RunsNoDeps, {})
+      const second = yield* HtmlScene.make(RunsNoDeps, {})
+      first
+        .resolve(LoadRuns, loaded(rows))
+        .expect(Locator.attr('data-run'))
+        .toHaveCount(2)
+        .type(Locator.attr('data-runs-filter'), 'failed')
+        .expect(Locator.attr('data-run'))
+        .toHaveCount(1)
+        .expect(Locator.attr('data-run', 'run_aaaaaaaa'))
+        .toBeAbsent()
+      second
+        .resolve(LoadRuns, loaded(rows))
+        .type(Locator.attr('data-runs-filter'), 'run_aaaaaaaa')
+        .expect(Locator.attr('data-run'))
+        .toHaveCount(1)
+        .expect(Locator.attr('data-run', 'run_bbbbbbbb'))
+        .toBeAbsent()
+      // The first panel still holds its own filter: a second instance changes nothing of it.
+      first.expect(Locator.attr('data-run')).toHaveCount(1).expect(Locator.attr('data-run', 'run_bbbbbbbb')).toExist()
+    }),
+  )
+})
