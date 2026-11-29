@@ -97,6 +97,31 @@ Does not hold (be honest):
 3. Side effects of the inner operations are as safe as those operations: code mode makes many calls cheap, so an agent in `full-auto` can do more per step than before.
 4. A program that interleaves an approval-needing call with concurrent calls may see those concurrent calls interrupted when it parks; they are re-run on resume if they had not completed.
 
+## Measured (AMD Ryzen 7 3800X, 16 threads, WSL2 Linux 6.18.58.1, Node 24.22.3; commit `4634eaf0`; a shared box, so read the load average with the numbers)
+
+`node plugins/codemode/bench/spawn.ts 20`: 20 cold launches per row, median and p95 of spawn → done, milliseconds. A
+launch spawns one `node --permission … sandbox-runner.ts` child (`src/sandbox.ts`); the spawn-ready row spawns the same
+command line and closes stdin without a program, so it is Node's boot plus loading the runner with no program at all, and
+the program's own run is the launch minus that.
+
+| Row                                             | run 1 (load 11.24) | run 2 (load 14.89) |
+| ----------------------------------------------- | ------------------ | ------------------ |
+| spawn-ready (spawn, then exit, no program)      | 186 ms / 242       | 159 ms / 342       |
+| launch of an empty program                      | 175 ms / 247       | 162 ms / 261       |
+| launch of a program making one `api` call       | 199 ms / 250       | 173 ms / 269       |
+| launch of a program busy-looping 100 ms         | 292 ms / 351       | 262 ms / 381       |
+| the empty program alone (launch − its own boot) | −10 ms / 39        | −2 ms / 64         |
+
+1. **The child's boot is the launch.** A program's own run does not rise above the noise at this resolution (paired
+   median −10 and −2 ms over 20 launches), and one operation call does not either: the round trip is a few hundred
+   microseconds against 160–190 ms of boot. A 100 ms busy loop does move the launch by 104 and 117 ms, so the split is
+   real and a program cost that was there would show.
+2. **The number is the machine, not the plugin.** A third run at load 5.38 (the quietest of the day) measured 132 ms
+   spawn-ready and 134 ms for the empty program. Open 4's "~100–150 ms on an M-series laptop" is the same thing on a
+   quieter machine; no number here is a universal constant.
+3. **A warm pool is the only lever**: nothing above the ~160 ms is the program, so cutting cold-launch latency means
+   reusing a child (Open 4), not a faster sandbox protocol.
+
 ## Tests
 
 `pnpm exec vitest run plugins/codemode` (unit + system):
@@ -113,7 +138,9 @@ Does not hold (be honest):
 1. **Default agent**: agent-loop's default allowlist gains `code.run` when this plugin is loaded; the tool mode (`tools` by default) still decides whether the model sees it.
 2. **A cleaner seam**: an agent's program API now comes from `agent.tools` (always-loaded tools plus the deferred tools a search in the thread found), so a program can call what `tools.search` found. Tool modes still rewrite `models.invoke` requests, so `agent.context` shows the un-rewritten prompt.
 3. **One approval per program run in agent-loop**: agent-loop asks once per tool call and reports "still not allowed after approval" if the re-run asks again. A program with two approval-needing calls gets the first approved, then the model sees that error and can run the program again (the journal replays both completed calls). A loop that re-asks within one tool call would need an agent-loop change. Proven by `test/agent-loop.system.test.ts` (plans/17 E4).
-4. **Process per program** (~100–150 ms spawn on an M-series laptop). A warm pool would cut latency; it is not done because reusing a process weakens isolation between programs.
+4. **Process per program** (~100–150 ms spawn on an M-series laptop; 132–186 ms median on the Linux box in Measured, and
+   the program's own run is inside that). A warm pool would cut latency; it is not done because reusing a process
+   weakens isolation between programs. `bench/spawn.ts` is what a pool would have to beat (plans/17 E2).
 5. **Network isolation** needs an OS sandbox on Node 24 (see the threat model); on Node 25+ the runner should add `--permission` network denial when available.
 6. **Logs on timeout** are lost (they live in the killed child); streaming them as they are written would keep them. Proven by `test/sandbox.system.test.ts` (plans/17 E3).
 7. **Progressive disclosure**: the whole API goes into the prompt. For large registries a `search`/`describe` pair (Cloudflare) or per-namespace loading (Anthropic) would keep the prompt small.
