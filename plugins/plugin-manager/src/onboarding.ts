@@ -43,7 +43,6 @@ const harnessTail: ReadonlyArray<OnboardingStep> = [
       label: 'Use this model',
       prompts: [{ key: 'model', label: 'Model', choicesFrom: { operation: 'models.recommend', path: 'choices' } }],
     },
-    command: 'mao config set agent-loop.defaultModel <provider/model>',
   },
   {
     // Dogfooding F7: adopted subscriptions are agents, not model routes; nothing used them after `mao setup --yes`.
@@ -58,7 +57,6 @@ const harnessTail: ReadonlyArray<OnboardingStep> = [
       label: 'Use this agent',
       prompts: [{ key: 'agent', label: 'Agent', choicesFrom: { operation: 'models.recommend', path: 'agents' } }],
     },
-    command: 'mao config set agent-loop.defaultAgent <codex|claude-code>',
     optional: true,
   },
   {
@@ -182,8 +180,21 @@ const fillTemplate = (value: Schema.Json, answers: Readonly<Record<string, strin
 const choicesOf = (value: Schema.Json): ReadonlyArray<string> =>
   isArray(value) ? value.flatMap(item => (typeof item === 'string' ? [item] : isRecord(item) && typeof item['id'] === 'string' ? [item['id']] : [])) : []
 
+/** A step's action with its `choicesFrom` prompts filled from their queries: what a channel prompts with. */
+interface ResolvedAction {
+  readonly operation: string
+  readonly input: Schema.Json
+  readonly label: string
+  readonly prompts: ReadonlyArray<{
+    readonly key: string
+    readonly label: string
+    readonly default: string | null
+    readonly choices: ReadonlyArray<string>
+  }>
+}
+
 /** The step's action with each `choicesFrom` prompt filled from its query; a query that fails leaves the static choices. */
-const actionOf = (step: OnboardingStep) =>
+const actionOf = (step: OnboardingStep): Effect.Effect<ResolvedAction | null, never, Kernel> =>
   Effect.gen(function* () {
     if (step.action === undefined) return null
     const kernel = yield* Kernel
@@ -211,6 +222,31 @@ export const CheckingOnboarding = Context.Reference<boolean>('maocode/plugin-man
 
 /** `<plugin>/<step id>`: how a skipped step is recorded. */
 const stepKey = (plugin: string, id: string) => `${plugin}/${id}`
+
+/** The steps whose command is derived from the choice they offer, by the `config set` it would run. */
+const derivedCommands = new Map([
+  ['harness/default-model', 'mao config set agent-loop.defaultModel'],
+  ['harness/subscription-agent', 'mao config set agent-loop.defaultAgent'],
+])
+
+/** A value that survives a shell unquoted, so the command it ends can be pasted as printed. */
+const commandValue = /^[A-Za-z0-9][A-Za-z0-9._:/@%+=,-]*$/u
+
+/**
+ * Dogfooding a1 #3: setup printed `mao config set agent-loop.defaultModel <provider/model>` and `mao config set
+ * agent-loop.defaultAgent <codex|claude-code>`, which nobody can paste. For these two steps the command is the `config
+ * set` its action would run, with the default its prompt offers once the choices are resolved — the same value the text,
+ * the JSON and the web card read. A step with no choice to name (done, unavailable, or a resolved list that is empty)
+ * gets null: never a command naming a choice the installation does not have.
+ */
+const commandOf = (plugin: string, step: OnboardingStep, action: ResolvedAction | null): string | null => {
+  const prefix = derivedCommands.get(stepKey(plugin, step.id))
+  if (prefix === undefined) return step.command ?? null
+  const prompt = action?.prompts[0]
+  if (prompt === undefined) return null
+  const value = prompt.default
+  return value === null || !prompt.choices.includes(value) || !commandValue.test(value) ? null : `${prefix} ${value}`
+}
 
 /**
  * The steps that decide whether maocode can answer at all, in the order a first run asks them: trust and a model before
@@ -247,11 +283,11 @@ const evaluateStep = (plugin: string, step: OnboardingStep, registered: Readonly
       title: step.title,
       optional: step.optional ?? false,
       unattended: step.unattended ?? 'run',
-      command: step.command ?? null,
     }
     if (!registered.has(step.check.operation))
       return {
         ...base,
+        command: commandOf(plugin, step, null),
         action: null,
         status: 'unavailable',
         hint: `${step.check.operation} is not loaded: enable the plugin that serves it (mao plugins list), then check again.`,
@@ -262,10 +298,10 @@ const evaluateStep = (plugin: string, step: OnboardingStep, registered: Readonly
     )
     const json = output._tag === 'Failure' ? Option.none() : Schema.decodeUnknownOption(Schema.Json)(output.success)
     const done = Option.isSome(json) && isDone(step, json.value)
-    if (done) return { ...base, action: null, status: 'done', hint: step.hint } satisfies OnboardingStepStatus
+    if (done) return { ...base, command: commandOf(plugin, step, null), action: null, status: 'done', hint: step.hint } satisfies OnboardingStepStatus
     const action = yield* actionOf(step)
     const status = skipped.has(stepKey(plugin, step.id)) ? 'skipped' : 'todo'
-    const reported: OnboardingStepStatus = { ...base, action, status, hint: step.hint }
+    const reported: OnboardingStepStatus = { ...base, command: commandOf(plugin, step, action), action, status, hint: step.hint }
     // What the check saw, so a setup action that ran without taking effect names the state it left behind.
     if (Option.isNone(json)) return reported satisfies OnboardingStepStatus
     return {

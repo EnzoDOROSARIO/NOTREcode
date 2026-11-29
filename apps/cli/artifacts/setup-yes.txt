@@ -129,7 +129,7 @@ $ mao --json setup --yes
         "optional": false,
         "unattended": "run",
         "hint": "The cheapest available model is offered first; with no account the offline fallback answers until you add one.",
-        "command": "mao config set agent-loop.defaultModel <provider/model>",
+        "command": null,
         "action": null
       },
       {
@@ -140,7 +140,7 @@ $ mao --json setup --yes
         "optional": true,
         "unattended": "run",
         "hint": "A signed-in subscription (Codex, Claude Code) runs turns through its official CLI at no cost per call: make its agent the default.",
-        "command": "mao config set agent-loop.defaultAgent <codex|claude-code>",
+        "command": null,
         "action": null
       },
       {

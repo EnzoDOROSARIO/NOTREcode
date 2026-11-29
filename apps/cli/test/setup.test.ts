@@ -16,6 +16,7 @@ interface Step {
   readonly id: string
   readonly status: string
   readonly optional: boolean
+  readonly command: string | null
   readonly action: {
     readonly operation: string
     readonly prompts: ReadonlyArray<{ readonly key: string; readonly default: string | null; readonly choices: ReadonlyArray<string> }>
@@ -58,7 +59,9 @@ describe('mao setup: a real first run', () => {
         assert.isFalse(listed.success, 'an incomplete installation exits non-zero, so an installer can tell')
         assert.strictEqual(listed.exitCode, 1, listed.output)
         assert.include(listed.stdout, '◻ harness/default-model', 'the first required step still to do')
-        assert.include(listed.stdout, 'next: mao config set agent-loop.defaultModel <provider/model>', 'one next action, not the whole list')
+        // The one next action names the choice the step offers, not a placeholder: it is copyable as printed.
+        assert.include(listed.stdout, 'next: mao config set agent-loop.defaultModel offline/default', 'one next action, not the whole list')
+        assert.notInclude(listed.stdout, '<provider/model>', 'no unresolved placeholder in the command setup prints')
         assert.notInclude(listed.stdout, 'operation: plugins.configure', 'the wall of rows is what --json prints')
         yield* recordOutput({ name: 'setup-first-run', command: 'mao setup', text: listed.output, replace })
 
@@ -92,6 +95,14 @@ describe('mao setup: a real first run', () => {
         const serveWeb = fresh.steps.find((step: Step) => step.id === 'serve-web')
         assert.strictEqual(serveWeb?.action?.operation, 'server.ownerToken', 'the serve step mints the same owner token as `mao serve`')
         assert.deepStrictEqual(model.action.prompts[0].choices, ['offline/default'], 'no account: the offline fallback is the only choice')
+        // JSON and text read the same recommendation: the command is the choice the step offers.
+        assert.strictEqual(model.command, 'mao config set agent-loop.defaultModel offline/default')
+        // The subscription step has no agent to offer (nothing is signed in), so it prints no command at all rather than
+        // a template naming both agents.
+        const subscription = fresh.steps.find((step: Step) => step.id === 'subscription-agent')
+        assert.strictEqual(subscription?.status, 'done', 'no signed-in subscription: no agent choice is waiting')
+        assert.isNull(subscription?.command, 'a step with no choice to offer has no command to print')
+        assert.notInclude(listed.stdout, '<codex|claude-code>', 'the retired agent placeholder is gone from the text too')
         assert.isFalse(fresh.complete)
 
         const yes = yield* mao('--json', 'setup', '--yes')
@@ -166,6 +177,57 @@ describe('mao setup: a real first run', () => {
         assert.isAbove(imported.imported.length, 0)
         const done = JSON.parse((yield* mao('--json', 'setup')).stdout)
         assert.deepInclude(statusOf(done.steps), { 'sessions/session-sources': 'done', 'sessions/import-recent': 'done' })
+      }),
+    boots,
+  )
+
+  /**
+   * Dogfooding a1 #3: setup printed `mao config set agent-loop.defaultModel <provider/model>` and `mao config set
+   * agent-loop.defaultAgent <codex|claude-code>`, which nobody can paste. Each command is now the choice its step
+   * offers: here a signed-in Codex login whose runtime is loaded, so the agent step's only choice is `codex`.
+   */
+  live(
+    'a signed-in subscription prints the command that makes its agent the default',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* writeFixtureHome(dirs.home)
+        // Codex is signed in and its runtime is loaded: a subscription is not a model route, so the model step still
+        // offers only the offline demo while the agent step offers codex.
+        const bin = yield* fixtureClis({
+          root: dirs.root,
+          home: dirs.home,
+          // The fixture keys its profiles by the basename of the directory each CLI reads: `.codex` is signed in.
+          profiles: { '.claude': { loggedIn: false }, '.codex': { loggedIn: true }, opencode: { loggedIn: false } },
+        })
+        yield* onlyOnPath(bin)
+        const mao = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+        // The two steps a first run settles before these: adopt the login, then load the runtime it runs turns as.
+        assert.isTrue((yield* mao('accounts', 'adopt')).success)
+        assert.isTrue((yield* mao('plugins', 'enable', 'agent-runtimes')).success)
+        const report = JSON.parse((yield* mao('--json', 'setup')).stdout)
+        const model = report.steps.find((step: Step) => step.id === 'default-model')
+        const agent = report.steps.find((step: Step) => step.id === 'subscription-agent')
+        assert.deepStrictEqual(
+          {
+            model: model?.status,
+            agent: agent?.status,
+            choices: agent?.action?.prompts[0]?.choices,
+          },
+          { model: 'todo', agent: 'todo', choices: ['codex'] },
+          'the model is unpicked and the signed-in subscription is the agent on offer',
+        )
+        assert.deepStrictEqual(
+          { model: model?.command, agent: agent?.command },
+          {
+            model: 'mao config set agent-loop.defaultModel offline/default',
+            agent: 'mao config set agent-loop.defaultAgent codex',
+          },
+          'each command names the choice its step offers',
+        )
+        // Text and JSON read the same recommendation: the printed next action is the step's own command.
+        const listed = yield* mao('setup')
+        assert.include(listed.stdout, 'next: mao config set agent-loop.defaultModel offline/default')
       }),
     boots,
   )
