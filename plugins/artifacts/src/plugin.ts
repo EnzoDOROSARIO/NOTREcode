@@ -434,7 +434,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
                     slot: `timeline.card:${artifactsPut.id}`,
                     id: 'artifacts.render-card',
                     title: 'Page or diagram',
-                    source: { _tag: 'Module', path: 'ui/render-card.js' },
+                    source: { _tag: 'Module', path: 'ui/render-card.js', version: 2 },
                   },
                 ],
               }),

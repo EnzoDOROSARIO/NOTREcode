@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { createRegistry, slotItemKey } from '@maocode/docklayout'
-import { uiContributions } from '@maocode/docklayout/contracts'
+import { type UiContribution, uiContributions } from '@maocode/docklayout/contracts'
 import { layoutPlugin } from '@maocode/docklayout/plugin'
 import { PluginUi } from '@maocode/docklayout/sources'
 import { type KernelShape, withInvocation } from '@maocode/kernel'
@@ -21,6 +21,17 @@ const shown = (kernel: KernelShape, thread: string, callId: string, input: { rea
         { _tag: 'ToolResult', callId, output: { id: artifact.id, mediaType: artifact.mediaType, name: artifact.name }, isError: false },
       ],
     })
+  })
+
+/**
+ * The producer asks for the Effect UI body (`version: 2`, mounted in apps/web/test/artifacts-card.effect.test.ts); the
+ * same module still answers the v1 Foldkit body, which is what a rollback of that declaration serves and what this
+ * headless test loads.
+ */
+const asRolledBack = (entries: ReadonlyArray<UiContribution>): ReadonlyArray<UiContribution> =>
+  entries.map(entry => {
+    assert.deepNestedInclude(entry, { 'source.version': 2 }, `${entry.id} asks for the Effect UI body`)
+    return entry.source._tag === 'Module' ? { ...entry, source: { _tag: 'Module', path: entry.source.path } } : entry
   })
 
 describe('page and diagram cards (artifacts.put tool rows)', () => {
@@ -46,7 +57,7 @@ describe('page and diagram cards (artifacts.put tool rows)', () => {
         const registry = createRegistry()
         PluginUi.registerContributions({
           registry,
-          entries,
+          entries: asRolledBack(entries),
           builtins: {},
           invoke: (operation, input) => kernel.invoke(operation, input).pipe(withInvocation(alice)),
         })

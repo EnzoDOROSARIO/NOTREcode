@@ -1,12 +1,39 @@
 // HTML and Mermaid cards in the conversation (timeline.card:artifacts.put), reimplementing @dshfiles/html-render's
-// sandboxed page card and @dshfiles/mermaid-diagrams' lazily loaded renderer (MIT, React) as a Foldkit module. An agent
-// shows a page or a diagram by storing it with artifacts.put (`text` + `mediaType: "text/html"` or
-// `"text/vnd.mermaid"`); the card under that tool row draws it in a sandboxed frame: an opaque origin that cannot reach
-// the page, the kernel or the user's cookies. HTML gets no network at all; a diagram may load only the pinned Mermaid
-// build, and shows its source until (or unless) that loads. Any other artifact draws nothing here.
-export default api => {
+// sandboxed page card and @dshfiles/mermaid-diagrams' lazily loaded renderer (MIT, React). An agent shows a page or a
+// diagram by storing it with artifacts.put (`text` + `mediaType: "text/html"` or `"text/vnd.mermaid"`); the card under
+// that tool row draws it in a sandboxed frame: an opaque origin that cannot reach the page, the kernel or the user's
+// cookies. HTML gets no network at all; a diagram may load only the pinned Mermaid build, and shows its source until
+// (or unless) that loads. Any other artifact draws nothing here. An Effect UI component on a page with the plugin UI
+// API v2, the Foldkit body on an older page.
+export default api => (api.version === 2 ? effectUi(api) : foldkit(api))
+
+const mermaidModule = 'https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.esm.min.mjs'
+
+const kindOf = stored => {
+  const type = stored.mediaType.split(';')[0].trim().toLowerCase()
+  const name = (stored.name ?? '').toLowerCase()
+  if (type === 'text/html' || name.endsWith('.html')) return 'html'
+  if (type === 'text/vnd.mermaid' || name.endsWith('.mmd') || name.endsWith('.mermaid')) return 'mermaid'
+  return null
+}
+
+const escape = text => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+const htmlDocument = source =>
+  `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:">${source}`
+const mermaidDocument = source =>
+  `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'unsafe-inline'; img-src data:; font-src data:">` +
+  `<style>body{margin:0;font:14px system-ui;display:flex;justify-content:center}pre{white-space:pre-wrap;color:#555}</style>` +
+  `<pre class="mermaid">${escape(source)}</pre>` +
+  `<script type="module">import m from '${mermaidModule}';m.initialize({startOnLoad:false,securityLevel:'strict'});await m.run({querySelector:'.mermaid'})</script>`
+
+const figureStyle = { margin: '4px 0 8px', border: '1px solid var(--mao-color-border)', borderRadius: '8px', overflow: 'hidden' }
+const frameStyle = kind => ({ display: 'block', width: '100%', height: kind === 'html' ? '360px' : '320px', border: 'none', background: 'white' })
+const captionStyle = { padding: '4px 8px', fontSize: '12px', color: 'var(--mao-color-fg-muted)' }
+const caption = card => `${card.title}${card.truncated ? ' (shortened to 200 000 characters)' : ''}`
+
+/** The card's shapes, and its one read: the artifact the tool row stored, as `{ card }` (null for no card) or `{ error }`. */
+const cards = api => {
   const { Schema, Effect } = api
-  const mermaidModule = 'https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.esm.min.mjs'
   const Stored = Schema.Struct({ id: Schema.String, mediaType: Schema.String, name: Schema.NullOr(Schema.String) })
   const decodeStored = Schema.decodeUnknownOption(Stored)
   const Page = Schema.Struct({ messages: Schema.Array(Schema.Struct({ parts: Schema.Array(Schema.Unknown) })) })
@@ -18,16 +45,6 @@ export default api => {
   const Kind = Schema.Literals(['html', 'mermaid'])
   const Card = Schema.Struct({ kind: Kind, title: Schema.String, source: Schema.String, truncated: Schema.Boolean })
   const State = Schema.Struct({ card: Schema.NullOr(Card), error: Schema.NullOr(Schema.String) })
-  const Input = Schema.Struct({ threadId: Schema.String, callId: Schema.String })
-  const Message = api.defineMessageUnion({ Loaded: { card: Schema.NullOr(Card) }, Failed: { error: Schema.String } })
-
-  const kindOf = stored => {
-    const type = stored.mediaType.split(';')[0].trim().toLowerCase()
-    const name = (stored.name ?? '').toLowerCase()
-    if (type === 'text/html' || name.endsWith('.html')) return 'html'
-    if (type === 'text/vnd.mermaid' || name.endsWith('.mmd') || name.endsWith('.mermaid')) return 'mermaid'
-    return null
-  }
 
   const storedFor = (threadId, callId) =>
     Effect.map(api.invoke('messages.list', { thread: threadId, order: 'desc', limit: 200 }), output => {
@@ -44,32 +61,76 @@ export default api => {
       return null
     })
 
+  const cardFor = (threadId, callId) =>
+    Effect.gen(function* () {
+      const stored = yield* storedFor(threadId, callId)
+      const kind = stored === null ? null : kindOf(stored)
+      if (stored === null || kind === null) return { card: null }
+      const read = decodeRead(yield* api.invoke('artifacts.get', { id: stored.id, include: 'text', maxChars: 200_000 }))
+      if (read._tag === 'None' || read.value.text === null) return { card: null }
+      return { card: { kind, title: stored.name ?? (kind === 'html' ? 'Page' : 'Diagram'), source: read.value.text, truncated: read.value.truncated } }
+    }).pipe(Effect.catch(error => Effect.succeed({ error: `${error?.message ?? 'The card could not be read'}. Reload the thread to retry.` })))
+
+  return { Card, State, cardFor }
+}
+
+const effectUi = api => {
+  const { Schema, Effect } = api
+  const { Card, State, cardFor } = cards(api)
+  const Message = api.ui.UiSchema.TaggedEnum({ Loaded: { card: Schema.NullOr(Card) }, Failed: { error: Schema.String } })
+  const Events = api.ui.UiSchema.TaggedEnum({})
+
+  class Load extends api.ui.Command.Service()('artifact-card/Load', { args: {}, success: Message }) {}
+  const load = Load.toLayer(
+    Effect.succeed(() =>
+      api.params.use(params =>
+        Effect.map(cardFor(params.threadId ?? '', params.callId ?? ''), result =>
+          'error' in result ? Message.Failed({ error: result.error }) : Message.Loaded({ card: result.card }),
+        ),
+      ),
+    ),
+  )
+
+  const View = api.html.Html.component({ name: 'ArtifactCard', model: State, message: Message, events: Events }).make({
+    init: $ => $.set({ card: null, error: null }).run(Load.make()),
+    update: {
+      Loaded: ($, { card }) => $.set({ card, error: null }),
+      Failed: ($, { error }) => $.evolve({ error }),
+    },
+    view: (h, state) => {
+      const card = state.card
+      if (card === null)
+        return state.error === null
+          ? h.span.attr('data-artifact-card', 'none')
+          : h.p.attr('role', 'alert').attr('data-artifact-card', 'failed').children(state.error)
+      return h.figure
+        .attr('data-artifact-card', card.kind)
+        .style(figureStyle)
+        .children(
+          h.iframe
+            .attr('title', card.title)
+            .attr('sandbox', 'allow-scripts')
+            .attr('srcdoc', card.kind === 'html' ? htmlDocument(card.source) : mermaidDocument(card.source))
+            .style(frameStyle(card.kind)),
+          h.figcaption.style(captionStyle).children(caption(card)),
+        )
+    },
+  })
+  return { component: View.pipe(api.ui.Component.provide([load])), events: Events }
+}
+
+const foldkit = api => {
+  const { Schema, Effect } = api
+  const { Card, State, cardFor } = cards(api)
+  const Input = Schema.Struct({ threadId: Schema.String, callId: Schema.String })
+  const Message = api.defineMessageUnion({ Loaded: { card: Schema.NullOr(Card) }, Failed: { error: Schema.String } })
+
   const Load = api.Command.define('ArtifactCardLoad', {
     args: { threadId: Schema.String, callId: Schema.String },
     messages: [Message.Loaded, Message.Failed],
     execute: ({ threadId, callId }) =>
-      Effect.gen(function* () {
-        const stored = yield* storedFor(threadId, callId)
-        const kind = stored === null ? null : kindOf(stored)
-        if (stored === null || kind === null) return Message.Loaded({ card: null })
-        const read = decodeRead(yield* api.invoke('artifacts.get', { id: stored.id, include: 'text', maxChars: 200_000 }))
-        if (read._tag === 'None' || read.value.text === null) return Message.Loaded({ card: null })
-        return Message.Loaded({
-          card: { kind, title: stored.name ?? (kind === 'html' ? 'Page' : 'Diagram'), source: read.value.text, truncated: read.value.truncated },
-        })
-      }).pipe(
-        Effect.catch(error => Effect.succeed(Message.Failed({ error: `${error?.message ?? 'The card could not be read'}. Reload the thread to retry.` }))),
-      ),
+      Effect.map(cardFor(threadId, callId), result => ('error' in result ? Message.Failed({ error: result.error }) : Message.Loaded({ card: result.card }))),
   })
-
-  const escape = text => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
-  const htmlDocument = source =>
-    `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:">${source}`
-  const mermaidDocument = source =>
-    `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'unsafe-inline'; img-src data:; font-src data:">` +
-    `<style>body{margin:0;font:14px system-ui;display:flex;justify-content:center}pre{white-space:pre-wrap;color:#555}</style>` +
-    `<pre class="mermaid">${escape(source)}</pre>` +
-    `<script type="module">import m from '${mermaidModule}';m.initialize({startOnLoad:false,securityLevel:'strict'});await m.run({querySelector:'.mermaid'})</script>`
 
   const view = api.defineView((state, _input, h) => {
     const card = state.card
@@ -78,24 +139,18 @@ export default api => {
         ? h.span([h.DataAttribute('artifact-card', 'none')], [])
         : h.p([h.Role('alert'), h.DataAttribute('artifact-card', 'failed')], [state.error])
     return h.figure(
-      [
-        h.DataAttribute('artifact-card', card.kind),
-        h.Style({ margin: '4px 0 8px', border: '1px solid var(--mao-color-border)', borderRadius: '8px', overflow: 'hidden' }),
-      ],
+      [h.DataAttribute('artifact-card', card.kind), h.Style(figureStyle)],
       [
         h.iframe(
           [
             h.Title(card.title),
             h.Sandbox('allow-scripts'),
             h.Srcdoc(card.kind === 'html' ? htmlDocument(card.source) : mermaidDocument(card.source)),
-            h.Style({ display: 'block', width: '100%', height: card.kind === 'html' ? '360px' : '320px', border: 'none', background: 'white' }),
+            h.Style(frameStyle(card.kind)),
           ],
           [],
         ),
-        h.figcaption(
-          [h.Style({ padding: '4px 8px', fontSize: '12px', color: 'var(--mao-color-fg-muted)' })],
-          [`${card.title}${card.truncated ? ' (shortened to 200 000 characters)' : ''}`],
-        ),
+        h.figcaption([h.Style(captionStyle)], [caption(card)]),
       ],
     )
   })
