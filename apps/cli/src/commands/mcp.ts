@@ -1,6 +1,6 @@
 import { mcpServersAdd, type ServerConfig } from '@maocode/mcp/contracts'
 import { titleProcess } from '@maocode/host'
-import { Effect, Layer } from 'effect'
+import { Effect, Layer, Terminal } from 'effect'
 import { withCaller } from '../caller.ts'
 import { cliErrors } from '../errors.ts'
 import { Output, render } from '../output.ts'
@@ -78,13 +78,71 @@ const transportOf = (options: AddOptions) =>
     }
   })
 
-const statusLine = (status: {
-  readonly name: string
-  readonly state: string
-  readonly target: string
-  readonly operations: ReadonlyArray<string>
-  readonly error: string | null
-}) => [status.name, status.state, `${status.operations.length} tools`, status.target, status.error ?? ''].join('\t')
+/** The label column both stacked fields share, so a value and its continuation lines line up. */
+const LABEL = '  target  '
+const ERROR_LABEL = '  error   '
+
+/** A terminal too narrow to say is treated as the usual 80 columns, the width every transcript is read at. */
+const widthOf = Effect.gen(function* () {
+  const terminal = yield* Terminal.Terminal
+  const columns = yield* terminal.columns.pipe(Effect.orElseSucceed(() => 0))
+  return columns >= 40 ? columns : 80
+})
+
+/**
+ * `text` wrapped to fit `width` columns after `indent`, breaking inside a word only when one word is wider than the
+ * room (a long path or URL). Nothing is truncated: every character the operation reported is printed.
+ */
+const wrap = (text: string, width: number, indent: string): ReadonlyArray<string> => {
+  const room = Math.max(width - indent.length, 16)
+  const lines: Array<string> = []
+  let current = ''
+  const flush = () => {
+    if (current.length > 0) lines.push(`${indent}${current}`)
+    current = ''
+  }
+  for (const word of text.split(/\s+/u).filter(part => part.length > 0)) {
+    if (current.length === 0 && word.length <= room) {
+      current = word
+      continue
+    }
+    if (`${current} ${word}`.length <= room) {
+      current = `${current} ${word}`
+      continue
+    }
+    flush()
+    let rest = word
+    while (rest.length > room) {
+      lines.push(`${indent}${rest.slice(0, room)}`)
+      rest = rest.slice(room)
+    }
+    current = rest
+  }
+  flush()
+  return lines
+}
+
+/**
+ * One server as a person reads it: its name and whether it works on the first line, then the fields that run long — a
+ * local command, a URL, the error — stacked under a label. The tab-joined row this replaced put all five on one line
+ * with no header, so a local server whose command is longer than the terminal spilled across it and the reader had to
+ * guess which field was which.
+ */
+const statusLines = (
+  status: {
+    readonly name: string
+    readonly state: string
+    readonly target: string
+    readonly operations: ReadonlyArray<string>
+    readonly error: string | null
+  },
+  width: number,
+): ReadonlyArray<string> => [
+  `${status.name}  ${status.state}  ${status.operations.length} tools`,
+  ...wrap(status.target, width, LABEL),
+  ...(status.error === null ? [] : wrap(status.error, width, ERROR_LABEL)),
+  ...status.operations.map(operation => `  ${operation}`),
+]
 
 const add = (target: RemoteTarget, options: AddOptions) =>
   withCaller(target, core, caller =>
@@ -100,8 +158,8 @@ const add = (target: RemoteTarget, options: AddOptions) =>
       yield* render(
         status,
         Effect.gen(function* () {
-          yield* out.line(statusLine(status))
-          for (const operation of status.operations) yield* out.line(`  ${operation}`)
+          const width = yield* widthOf
+          for (const line of statusLines(status, width)) yield* out.line(line)
         }),
       )
     }),

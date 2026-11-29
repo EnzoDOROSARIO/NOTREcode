@@ -72,6 +72,63 @@ describe('exposed tools and MCP servers on the CLI', () => {
   )
 
   live(
+    '`mao mcp add` keeps its status inside the terminal width and stacks the whole target under it',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const run = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+        // A local server whose command is wider than the terminal: the block stacks the target instead of one tab-joined
+        // row that spills across 80 columns with no header and a guess about which field is which.
+        const command = '/opt/mao-fixtures/an-mcp-server-binary-that-is-not-installed'
+        const flags = ['--transport', 'stdio', '--log-level', 'debug']
+        const added = yield* run(['mcp', 'add', 'long', '--', command, ...flags])
+        assert.isTrue(added.success, added.output)
+        const lines = added.stdout.split('\n').filter(line => line.length > 0)
+        assert.isTrue(
+          lines.every(line => line.length <= 80),
+          `every line fits 80 columns:\n${added.stdout}`,
+        )
+        // The value is kept whole: the field's first line and its continuations join back to the command that was
+        // added, nothing truncated or elided.
+        const field = (label: string) => {
+          const rows: Array<string> = []
+          let inside = false
+          for (const line of added.stdout.split('\n')) {
+            if (line.startsWith(`  ${label}`)) inside = true
+            else if (!(inside && line.startsWith(' '.repeat(10)))) inside = false
+            if (inside) rows.push(line.slice(10).trim())
+          }
+          return rows.join(' ').replace(/\s+/gu, ' ')
+        }
+        assert.strictEqual(field('target'), [command, ...flags].join(' '))
+        assert.notInclude(added.stdout, '\t')
+        assert.match(added.stdout, /^long  \S+  \d+ tools$/m)
+      }),
+    20_000,
+  )
+
+  live(
+    '`mao mcp list` names the setup step when empty, answers `[]` in JSON, and an add keeps the JSON target verbatim',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const run = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+        const empty = yield* run(['mcp', 'list'])
+        assert.isTrue(empty.success, empty.output)
+        assert.include(empty.stdout, 'mao mcp add')
+        const emptyJson = yield* run(['mcp', 'list', '--json'])
+        assert.isTrue(emptyJson.success, emptyJson.output)
+        assert.deepStrictEqual(parse<ReadonlyArray<unknown>>(emptyJson.stdout), [])
+        const target = 'http://127.0.0.1:9/mcp'
+        const added = yield* run(['mcp', 'add', 'offline', '--url', target, '--json'])
+        assert.isTrue(added.success, added.output)
+        // Machine output is the stored status: the target exactly as given, never the wrapped human block.
+        assert.strictEqual(parse<{ target: string }>(added.stdout).target, target)
+      }),
+    20_000,
+  )
+
+  live(
     '`mao mcp add/list/refresh/remove` manage a server; one that cannot connect is listed as failed with a hint',
     () =>
       Effect.gen(function* () {
