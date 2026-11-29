@@ -23,7 +23,7 @@ import { directStreams, makeKeptStreams } from '../kept-streams.ts'
 import { type Item, type SteerStatus, timelineItems, timelinePage, windowItems, type ToolRow } from '../timeline.ts'
 import { Attachments, maxPending, Pending, PickedFile } from './attachments.ts'
 import { composerChannels } from './composer-facts.ts'
-import { timelineChannels } from './timeline-facts.ts'
+import { type TimelineFacts, timelineChannels } from './timeline-facts.ts'
 import { RecentThread, remember } from './recent-threads.ts'
 import { scopedId } from '../id-scope.ts'
 
@@ -647,6 +647,8 @@ export const Recording = {
       { operation: runsList.id, stream: entries.lastRun.dependenciesToStream(entries.lastRun.modelToDependencies(model)) },
     ]
   },
+  /** What the timeline draws at one waypoint: the replay page shows one per recorded input. */
+  timeline: (model: Model): TimelineFacts => timelineFactsOf(model, false),
 }
 
 const itemsOf = (model: Model) =>
@@ -714,19 +716,24 @@ const TimelineIsland = Mount.defineStream('TimelineIsland', {
     ),
 })
 
-/** The timeline's host: this draw's rows, windowed, published on the tab's channel where the island reads them. */
-const timelineView = (model: Model, inputs: Inputs, h: HtmlBuilder<Message>): Html => {
-  const panel = inputs.panel ?? ''
+/** What the timeline draws for one Model: its rows, windowed. */
+const timelineFactsOf = (model: Model, shareDraft: boolean): TimelineFacts => {
   const visible = windowItems({ items: rowsOf(model), shown: model.shown })
-  timelineChannels.of(panel).publish({
+  return {
     scope: scopedId('').replace(/^--/u, ''),
     threadId: model.threadId,
     items: visible.items,
     earlier: visible.earlier > 0 || model.earlier !== null,
     expanded: model.expanded,
     thumbs: model.thumbs,
-    shareDraft: inputs.shareDraft === true,
-  })
+    shareDraft,
+  }
+}
+
+/** The timeline's host: this draw's rows, windowed, published on the tab's channel where the island reads them. */
+const timelineView = (model: Model, inputs: Inputs, h: HtmlBuilder<Message>): Html => {
+  const panel = inputs.panel ?? ''
+  timelineChannels.of(panel).publish(timelineFactsOf(model, inputs.shareDraft === true))
   return h.keyed('div')(`timeline:${panel}`, [h.DataAttribute('timeline-island', ''), h.OnMount(TimelineIsland({ panel }))], [])
 }
 
