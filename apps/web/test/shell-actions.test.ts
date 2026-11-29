@@ -116,7 +116,7 @@ describe('shell actions: one list for the palette and WebMCP', () => {
       'approval.approve',
       'approval.reject',
       'review.accept',
-      'review.requestChanges',
+      'review.requestchanges',
       'review.reject',
       'composer.send',
       'budget.resume',
@@ -158,7 +158,7 @@ describe('shell actions: one list for the palette and WebMCP', () => {
         message: ThreadPanelMessage.GotThreadViewMessage({ message: { _tag: 'UpdatedDraft', value: 'hello' } }),
       }),
     ])
-    const refused = await byName('page.composer.removeAttachment')?.execute({ index: 0 })
+    const refused = await byName('page.composer.removeattachment')?.execute({ index: 0 })
     assert.isTrue(refused?.isError)
     assert.lengthOf(dispatched, 1)
   })

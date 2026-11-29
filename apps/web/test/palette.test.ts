@@ -91,9 +91,9 @@ describe('command palette rows', () => {
       rowsOf({ query, hits: [], context: { ...context, busy: false, pendingApproval: null, ...over } }).map(row => row.key)
     assert.notInclude(keys({}), 'action:composer.send')
     assert.include(keys({ canSend: true }), 'action:composer.send')
-    assert.notInclude(keys({ canAttach: true }), 'action:composer.pickFiles', 'attaching is listed for a query only')
-    assert.include(keys({ canAttach: true }, 'attach'), 'action:composer.pickFiles')
-    assert.notInclude(keys({ canAttach: false }, 'attach'), 'action:composer.pickFiles')
+    assert.notInclude(keys({ canAttach: true }), 'action:composer.pickfiles', 'attaching is listed for a query only')
+    assert.include(keys({ canAttach: true }, 'attach'), 'action:composer.pickfiles')
+    assert.notInclude(keys({ canAttach: false }, 'attach'), 'action:composer.pickfiles')
   })
 
   it('offers the pending review decision, the resume of each budget holding runs, and nothing on a new thread', () => {
@@ -106,7 +106,7 @@ describe('command palette rows', () => {
       rows.slice(3).map(row => [row.key, row.label, row.action]),
       [
         ['action:review.accept', 'Accept review', { _tag: 'Page', name: 'review.accept', input: {} }],
-        ['action:review.requestChanges', 'Request changes', { _tag: 'Page', name: 'review.requestChanges', input: {} }],
+        ['action:review.requestchanges', 'Request changes', { _tag: 'Page', name: 'review.requestchanges', input: {} }],
         ['action:review.reject', 'Reject review', { _tag: 'Page', name: 'review.reject', input: { confirm: true } }],
         ['action:budget.resume:daily', 'Resume runs held by daily', { _tag: 'Page', name: 'budget.resume', input: { budgetId: 'daily' } }],
         ['action:wake.open', 'Wake me when…', { _tag: 'Page', name: 'wake.open', input: {} }],

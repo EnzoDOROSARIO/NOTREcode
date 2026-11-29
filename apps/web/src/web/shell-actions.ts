@@ -276,7 +276,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     palette: query => (query.pendingReview === null ? [] : [{ label: 'Accept review', keywords: 'approve merge land', input: empty }]),
   }),
   action({
-    name: 'review.requestChanges',
+    name: 'review.requestchanges',
     title: 'Request changes on the review',
     description:
       "Sends the focused thread's open review back with `text` (and its undelivered line comments), as the review card's Request changes button does. Run only when the user asked.",
@@ -340,7 +340,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     palette: query => (query.canSend ? [{ label: 'Send the message', keywords: 'submit post reply', input: empty }] : []),
   }),
   action({
-    name: 'composer.pickFiles',
+    name: 'composer.pickfiles',
     title: 'Attach files',
     description: "Opens the browser's file chooser for the focused thread's message box, as Attach files does; the files are the user's choice.",
     input: noInput,
@@ -370,7 +370,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     },
   }),
   action({
-    name: 'composer.removeAttachment',
+    name: 'composer.removeattachment',
     webmcpLocal: true,
     title: 'Remove an attached file',
     description: "Removes the attached file at `index` (0 is the first in the tray) from the focused thread's message box, as its × button does.",
@@ -450,6 +450,19 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       call.m.GotSettingsSectionsMessage({ message: SettingsSectionsMessage.Opened({ value: 'profile', push: call.model.panels.phone }) }),
     ],
     palette: () => [{ label: 'Switch profile', keywords: 'user person minimal full', input: empty, onQuery: true }],
+  }),
+  action({
+    name: 'settings.section',
+    webmcpLocal: true,
+    title: 'Open a Settings section',
+    description:
+      'Opens Settings on one section: `profile`, `plugins`, `usage`, or one island panel’s own tab as `island:<id>`. The section ids are the ones Settings lists.',
+    input: Schema.Struct({ section: Schema.String.check(Schema.isNonEmpty()) }),
+    // A phone pushes the section past the list, as its own palette row does: the row names the section.
+    run: call => [
+      call.m.OpenedSettings(),
+      call.m.GotSettingsSectionsMessage({ message: SettingsSectionsMessage.Opened({ value: call.input.section, push: call.model.panels.phone }) }),
+    ],
   }),
   action({
     name: 'settings.tab',
@@ -563,5 +576,6 @@ export const paletteless: Readonly<Record<string, string>> = {
   'composer.type': 'the palette has no text of its own; the message box is where typing happens',
   'composer.starter': 'starter tasks are listed on the empty thread itself',
   'composer.attach': 'the palette has no file contents; it lists Attach files (page.composer.pickFiles)',
-  'composer.removeAttachment': 'each attached file has its own × button in the tray',
+  'composer.removeattachment': 'each attached file has its own × button in the tray',
+  'settings.section': 'the palette lists each island’s Settings row, which runs it',
 }

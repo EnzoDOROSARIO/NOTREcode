@@ -1,0 +1,124 @@
+import { assert, describe, it } from '@effect/vitest'
+import { Effect } from 'effect'
+import { islands } from '../src/web/effect-ui/islands.ts'
+import { threadsApplication } from '../src/web/main.ts'
+import { paletteless, shellActions } from '../src/web/shell-actions.ts'
+import { ThreadPanel } from '../src/web/thread-panel.ts'
+import { loadShellActions } from '../src/web/views/palette.ts'
+import { islandBinding, webBinding, webCommandId, webCommands, webKeyBindings } from '../src/web/ui-control/commands.ts'
+import { webPlaceOf, webUiSnapshot } from '../src/web/ui-control/snapshot.ts'
+import { pageUrl } from './fixtures/url.ts'
+
+/**
+ * The page's commands, as data (golden rule 12): every action the palette lists, every generated island row and every key
+ * the shell answers names one declared command, and every command says who may run it and what the frame must show. The
+ * table is the contract a driver reads, so a new control that is not bound here fails the last test instead of drifting.
+ */
+
+const place = webPlaceOf('http://127.0.0.1:7340/')
+
+/** The shell with one thread tab focused, its message box holding `draft`, a gate parked at `approval`. */
+const frame = (options: { readonly draft?: string; readonly busy?: boolean; readonly approval?: string | null; readonly review?: boolean } = {}) => {
+  const shell = threadsApplication.init(pageUrl()).model
+  const panel = ThreadPanel.init().model
+  const tab = {
+    ...panel,
+    threadView: { ...panel.threadView, threadId: 't1', draft: options.draft ?? '', busy: options.busy ?? false },
+    runControl: {
+      ...panel.runControl,
+      runId: options.busy === true || options.approval != null ? 'run-1' : '',
+      pendingApproval: options.approval == null ? null : { key: options.approval },
+    },
+    reviewCard: options.review === true ? { ...panel.reviewCard, review: { ...panel.reviewCard.review, id: 'r1', status: 'pending' } } : panel.reviewCard,
+  }
+  return webUiSnapshot({ ...shell, currentPanel: 'p1', threads: { p1: tab } }, place, 1)
+}
+
+const commands = await Effect.runPromise(loadShellActions)
+const declared = webCommands(commands)
+const byId = new Map(declared.map(command => [command.id, command]))
+
+describe('the web command catalog', () => {
+  it('declares one command per action, with an id a driver can name and no id twice', () => {
+    const ids = declared.map(command => command.id)
+    assert.deepEqual(new Set(ids).size, ids.length)
+    assert.notInclude(ids, webCommandId('island.workspaces'), 'a generated island row is a binding, not a command')
+    assert.include(ids, webCommandId('panel.open'))
+    assert.include(ids, webCommandId('settings.section'))
+    for (const command of declared) assert.include(command.label, command.label.trim(), `${command.id} has a label`)
+  })
+
+  it('says who may run each command: a page tool for an agent, a person for everything else', () => {
+    const forAgents = declared.filter(command => command.authority === 'any').map(command => command.id.replace('page.', ''))
+    assert.deepEqual(
+      forAgents.toSorted(),
+      commands
+        .filter(action => action.webmcpLocal)
+        .map(action => action.name)
+        .toSorted(),
+    )
+    // The decisions a person answers: the approval, the review, the send, the file chooser, the interrupt, the budget.
+    for (const name of ['approval.approve', 'approval.reject', 'review.accept', 'review.requestchanges', 'review.reject', 'composer.send', 'composer.pickfiles'])
+      assert.equal(byId.get(webCommandId(name))?.authority, 'human', name)
+    for (const name of ['thread.new', 'thread.open', 'palette.open', 'panel.open', 'composer.type'])
+      assert.equal(byId.get(webCommandId(name))?.authority, 'any', name)
+  })
+
+  it('reads its preconditions off the frame, so commands() answers without running anything', () => {
+    const idle = frame()
+    assert.isFalse(byId.get(webCommandId('approval.approve'))?.allows(idle))
+    assert.isFalse(byId.get(webCommandId('run.interrupt'))?.allows(idle))
+    assert.isFalse(byId.get(webCommandId('overlays.dismiss'))?.allows(idle))
+    assert.isFalse(byId.get(webCommandId('composer.removeattachment'))?.allows(idle))
+    assert.isTrue(byId.get(webCommandId('palette.open'))?.allows(idle))
+
+    const gate = frame({ draft: 'go', busy: true, approval: 'a7', review: true })
+    for (const name of ['approval.approve', 'approval.reject', 'review.accept', 'review.requestchanges', 'review.reject', 'run.interrupt'])
+      assert.isTrue(byId.get(webCommandId(name))?.allows(gate), name)
+  })
+
+  it('names the state paths a command changes', () => {
+    assert.deepEqual(byId.get(webCommandId('composer.type'))?.affects, ['composer.length'])
+    assert.deepEqual(byId.get(webCommandId('thread.new'))?.affects, ['place', 'items.tabs'])
+    assert.deepEqual(byId.get(webCommandId('approval.approve'))?.affects, ['items.approvals'])
+  })
+
+  it('binds every generated island row to the command that opens it, and refuses a view it no longer registers', () => {
+    const panelIsland = islands.find(entry => entry.place === 'panel')
+    const settingsIsland = islands.find(entry => entry.place === 'settings')
+    assert.isDefined(panelIsland)
+    assert.isDefined(settingsIsland)
+    if (panelIsland === undefined || settingsIsland === undefined) return
+    assert.deepEqual(webBinding(`island.${panelIsland.id}`, {}, islands), islandBinding(panelIsland))
+    assert.deepEqual(islandBinding(panelIsland), { id: 'page.panel.open', input: { kind: panelIsland.id } })
+    assert.deepEqual(islandBinding(settingsIsland), { id: 'page.settings.section', input: { section: `island:${settingsIsland.id}` } })
+    assert.isTrue(byId.has('page.panel.open'))
+    assert.isTrue(byId.has('page.settings.section'))
+    assert.isString(webBinding('island.a-view-that-left', {}, islands))
+  })
+
+  it('binds every row of the palette and every key the shell answers to a declared command', () => {
+    for (const action of commands) {
+      const bound = webBinding(action.name, {}, islands)
+      if (typeof bound === 'string') assert.match(bound, /no longer registers/u, action.name)
+      else assert.isTrue(byId.has(bound.id), `${action.name} binds to ${bound.id}, which ${bound.id.startsWith('page.island.') ? 'does not exist' : 'is declared'}`)
+    }
+    for (const binding of webKeyBindings) assert.isTrue(byId.has(binding.command), `${binding.keys} runs ${binding.command}`)
+    // Every command is reachable: a palette row, a key, or a named reason it is reached another way.
+    const boundIds = new Set([
+      ...commands.map(action => webBinding(action.name, {}, islands)).flatMap(bound => (typeof bound === 'string' ? [] : [bound.id])),
+      ...webKeyBindings.map(binding => binding.command),
+    ])
+    const unbound = declared.filter(command => !boundIds.has(command.id)).map(command => command.id)
+    assert.deepEqual(unbound, [], 'every command has a binding')
+    for (const name of Object.keys(paletteless)) assert.isTrue(byId.has(webCommandId(name)), `${name} is declared`)
+  })
+
+  it('refuses to load an action no command covers, with the edit that resolves it', () => {
+    const stranger = [...shellActions, { ...shellActions[0], name: 'a.stranger' } as (typeof shellActions)[number]]
+    assert.throws(
+      () => webCommands(stranger),
+      /the web action `a.stranger` has no command spec/u,
+    )
+  })
+})
