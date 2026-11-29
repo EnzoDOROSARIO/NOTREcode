@@ -7,16 +7,22 @@
   "exports": {
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
-    "./lease-context": "./src/lease-context.ts"
+    "./lease-context": "./src/lease-context.ts",
+    "./ui-metadata": "./src/ui-metadata.ts",
+    "./ui/pools": "./src/ui/pools.ts"
   },
   "dependencies": {
+    "@effect/ui": "catalog:",
+    "@effect/ui-kit": "catalog:",
     "@maocode/ai-accounts": "workspace:*",
+    "@maocode/design": "workspace:*",
     "@maocode/federation": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/models": "workspace:*",
     "@maocode/observability": "workspace:*",
     "@maocode/storage": "workspace:*",
+    "@maocode/web-plugin": "workspace:*",
     "effect": "catalog:"
   }
 }

@@ -60,6 +60,7 @@ import { CurrentLease, type LeaseUsage, withLease } from './lease-context.ts'
 import { Peers } from './peer.ts'
 import { defaultRates, PoolPolicy, type UnitRates } from './policy.ts'
 import { makeStore } from './store.ts'
+import { poolsPanel } from './ui-metadata.ts'
 
 export interface PoolsOptions {
   /** How a use becomes normalized units. Default: 1 per token, 1000 per slot-second. */
@@ -1052,6 +1053,17 @@ export const poolsPlugin = (options: PoolsOptions = {}) =>
               ),
           }),
         ),
+        // Its panel: selected by id, not through `@maocode/docklayout/contracts`, so a kernel without the layout plugin
+        // keeps this entry and pools never depends on the layout package.
+        contributeEach({
+          select: operation => operation.id === 'ui.contributions',
+          build: () => ({
+            phase: 'finalize',
+            name: 'ui-pools',
+            map: (entries: ReadonlyArray<unknown>, input: { readonly slot?: string | undefined }) =>
+              Effect.succeed(input.slot === undefined ? [...entries, poolsPanel] : entries),
+          }),
+        }),
         // Peers may call the pool operations on the coordinator and pools.execute on an offer's owner (federation's allowlist).
         whenLoaded(
           allowPeerOperations({
