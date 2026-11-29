@@ -37,6 +37,7 @@ import {
   operations,
 } from './contracts.ts'
 import { exposures } from './exposures.ts'
+import { FlakeAdvice, type FlakeAdviceVerdict } from './flake-advice.ts'
 import { type ParkedStatus, parkedStatuses, publishParkedIntegration } from './notification.ts'
 import { makeEntryStore, migrations } from './store.ts'
 import { queueUi } from './ui-metadata.ts'
@@ -86,6 +87,11 @@ const ChecksOutput = Schema.Struct({
   failed: Schema.Array(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed<ReadonlyArray<string>>([]))),
   /** The first line the failing check printed: what the culprit's verdict carries, so a person reads the cause. */
   firstLine: Schema.String.pipe(Schema.withDecodingDefaultKey(Effect.succeed(''))),
+  /**
+   * The judge's answer when `integration-queue.flakeAdvice` asked about an accepted flake, and null when nobody was
+   * asked. Recorded on the entry, never acted on: the gate's verdict stands.
+   */
+  advice: Schema.NullOr(FlakeAdvice.Verdict).pipe(Schema.withDecodingDefaultKey(Effect.succeed<FlakeAdviceVerdict | null>(null))),
 })
 type ChecksOutput = typeof ChecksOutput.Type
 
@@ -177,6 +183,13 @@ const failedText = (entry: IntegrationEntry, note: string | null) =>
 const flakyText = (entry: IntegrationEntry, flaky: ReadonlyArray<string>) =>
   `Integration ${entry.id.slice(0, 8)} onto ${entry.base} landed with a flake: ${flaky.join(', ')} failed in the batch and passed alone. Read the receipt with \`mao checks get\` if it fails again.`
 
+/** What a landed entry carries: the flake line when the gate accepted one, and the judge's answer after it. */
+const landedNote = (entry: IntegrationEntry, gateResult: ChecksOutput) => {
+  if (gateResult.flaky.length === 0) return gateResult.verdict === 'skipped' ? gateResult.reason : null
+  const flake = flakyText(entry, gateResult.flaky)
+  return gateResult.advice === null ? flake : `${flake} ${FlakeAdvice.text(gateResult.advice)}`
+}
+
 const exhaustedText = (entry: IntegrationEntry, note: string | null) =>
   `Integration ${entry.id.slice(0, 8)} onto ${entry.base} could not land: its base moved under all ${entry.attempts} attempt(s) (\`integration-queue.maxAttempts\`). ${note ?? 'the landing did not say why'} Enqueue again once the base settles.`
 
@@ -216,6 +229,8 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
       const maxAttempts = settings.maxAttempts ?? 2
       // How many queued entries of one target the queue stacks and gates together: four by default, 1 lands one at a time.
       const batchSize = settings.batchSize ?? 4
+      // Whether an accepted flake is put to a judge: off by default, since the advice spends tokens per flake.
+      const flakeAdvice = settings.flakeAdvice ?? 'off'
       // Run ids a queue pump in this process is driving right now. The run's own `ensuring` only pumps when it ended a
       // run nobody here drives (one a restart recovered); otherwise the pump that started it continues the loop itself.
       const driving = new Set<string>()
@@ -308,6 +323,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
         flaky: [],
         failed: [],
         firstLine: '',
+        advice: null,
       })
 
       /** A checks run that died leaves no receipt: no landing, and the cause goes into the entry's note. */
@@ -318,6 +334,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
         flaky: [],
         failed: [],
         firstLine: '',
+        advice: null,
       })
 
       /** The required checks a receipt says failed, in declared order: the isolated rerun runs exactly these. */
@@ -361,6 +378,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
                   flaky: [],
                   failed: [],
                   firstLine: '',
+                  advice: null,
                 } satisfies ChecksOutput)
               // A receipt that is not done without a failed check (a stale revision, a skipped required check) has nothing
               // to rerun: the reason says what to fix.
@@ -372,6 +390,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
                   flaky: [],
                   failed,
                   firstLine: firstFailureLine(first.receipt),
+                  advice: null,
                 } satisfies ChecksOutput)
               return Effect.map(attempt(failed), second =>
                 second.done.done
@@ -382,6 +401,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
                       flaky: failed,
                       failed: [],
                       firstLine: '',
+                      advice: null,
                     } satisfies ChecksOutput)
                   : ({
                       verdict: 'refused' as const,
@@ -390,6 +410,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
                       flaky: [],
                       failed: failingChecks(second.receipt),
                       firstLine: firstFailureLine(second.receipt),
+                      advice: null,
                     } satisfies ChecksOutput),
               )
             }),
@@ -794,11 +815,23 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
                   { output: StackOutput },
                 ).pipe(Effect.withSpan('integration queue stack', { attributes: { batch: members.length, depth } }))
 
-              /** One gate run: the project checks on the tree the stack of `batch` produces, in its last unit's workspace. */
+              /**
+               * One gate run: the project checks on the tree the stack of `batch` produces, in its last unit's workspace.
+               * A gate that accepted a flake for a single entry puts it to a judge when the setting asks, so the answer is
+               * journaled with the gate it belongs to and the landing records it.
+               */
               const gate = (batch: ReadonlyArray<Stacked>, last: Stacked, depth: number) =>
-                activity(key('gate'), () => runChecks(kernel, last.thread), { output: ChecksOutput }).pipe(
-                  Effect.withSpan('integration queue gate', { attributes: { batch: batch.length, depth } }),
-                )
+                activity(
+                  key('gate'),
+                  () =>
+                    Effect.gen(function* () {
+                      const result = yield* runChecks(kernel, last.thread)
+                      if (!FlakeAdvice.due({ advice: flakeAdvice, size: batch.length, flaky: result.flaky })) return result
+                      const advice = yield* FlakeAdvice.ask(kernel, { checks: result.flaky, size: batch.length, firstLine: result.firstLine })
+                      return Option.isSome(advice) ? { ...result, advice: advice.value } : result
+                    }),
+                  { output: ChecksOutput },
+                ).pipe(Effect.withSpan('integration queue gate', { attributes: { batch: batch.length, depth } }))
 
               /** Advances the target to `tip` when the base is still where the gate saw it. */
               const land = (tip: Stacked, depth: number) =>
@@ -946,7 +979,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
                   for (const unit of passed)
                     yield* record(unit.entry, {
                       status: 'landed',
-                      note: gateResult.flaky.length > 0 ? flakyText(unit.entry, gateResult.flaky) : gateResult.verdict === 'skipped' ? gateResult.reason : null,
+                      note: landedNote(unit.entry, gateResult),
                       checkRunId: gateResult.checkRunId,
                       failedChecks: gateResult.flaky,
                     })
@@ -1001,7 +1034,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
                     }
                     yield* record(unit.entry, {
                       status: 'landed',
-                      note: gateResult.flaky.length > 0 ? flakyText(unit.entry, gateResult.flaky) : gateResult.verdict === 'skipped' ? gateResult.reason : null,
+                      note: landedNote(unit.entry, gateResult),
                       checkRunId: gateResult.checkRunId,
                       failedChecks: gateResult.flaky,
                     })

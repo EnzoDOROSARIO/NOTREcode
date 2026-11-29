@@ -1,6 +1,7 @@
 import { defineOperation } from '@maocode/kernel'
 import { ParticipantRef } from '@maocode/threads/contracts'
 import { Schema } from 'effect'
+import { FlakeAdvice } from './flake-advice.ts'
 
 /**
  * An opt-in queue that lands thread workspaces one at a time per target: each entry is a durable run that rebases the
@@ -136,6 +137,15 @@ export const IntegrationQueueOptions = Schema.Struct({
       description: 'Queued entries stacked and gated together per target; default 4, and 1 lands one entry at a time.',
     }),
   ),
+  /**
+   * Ask a judge (`decide.ask`) whether a flake the gate accepted was really a flake: `decide` puts the question for a
+   * single entry's flake and records the verdict on the entry it settles, `off` never asks. The gate's verdict stands
+   * either way: the advice is a note, never a second gate. Default `off`, because it spends model tokens per flake.
+   */
+  flakeAdvice: Schema.optionalKey(Schema.Literals(FlakeAdvice.modes)).annotate({
+    description:
+      'Ask a judge (`decide.ask`) whether a flake the gate accepted was really a flake: `decide` records the verdict on the settled entry, `off` never asks. The gate’s verdict stands either way. Default `off`, because it spends model tokens per accepted flake.',
+  }),
 })
 export type IntegrationQueueOptions = typeof IntegrationQueueOptions.Type
 
