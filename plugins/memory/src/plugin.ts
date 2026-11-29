@@ -1,8 +1,8 @@
-import { contribute, CurrentInvocation, definePlugin } from '@maocode/kernel'
+import { contribute, CurrentInvocation, definePlugin, Kernel, type KernelShape } from '@maocode/kernel'
 import { migrate } from '@maocode/storage'
-import { Clock, Effect } from 'effect'
+import { Clock, Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { type Note, memoryDigest, memoryForget, memoryList, memoryNote, memorySearch, operations } from './contracts.ts'
+import { type Note, type NoteScope, memoryDigest, memoryForget, memoryList, memoryNote, memorySearch, operations } from './contracts.ts'
 import { redactText } from './redaction.ts'
 import { MemoryScoring } from './scoring.ts'
 import { makeStore, migrations, prepareFullTextSearch } from './store.ts'
@@ -13,6 +13,13 @@ export interface MemoryOptions {
    * `like` always takes the fallback, which tests use to prove both paths behave the same way.
    */
   readonly search?: 'auto' | 'like'
+  /**
+   * `off` (default) returns the retrieval order. `decide` asks a judge — the `decide.ask` seam, by operation id — whether
+   * each of the top hits is relevant to the query, and puts the ones it passed first. A hit the judge abstains on keeps
+   * retrieval order, and nothing is ever dropped. It spends one judge call per hit per search, so it stays off until a
+   * measurement shows it pays.
+   */
+  readonly rerank?: 'off' | 'decide'
   /** Extra literal secrets to redact on top of the ported credential shapes; short literals are ignored. */
   readonly redactLiterals?: ReadonlyArray<string>
 }
@@ -24,6 +31,37 @@ const defaultDigestBytes = 1_200
 
 /** Candidate depth: score recency and kind boosts over more rows than the caller asked for, never fewer than 50. */
 const candidateLimit = (limit: number): number => Math.max(50, limit * 5)
+
+/** The judge seam, reached by id: this plugin depends on no decide package, only on the operation being loaded. */
+const decideAsk = 'decide.ask'
+
+/** Judge calls one search may make: the top ten hits, so a wide page never turns into a wide model bill. */
+const rerankBudget = 10
+
+/** Only the verdict matters here, and an answer in any other shape counts as an abstention, never a pass. */
+const JudgeAnswer = Schema.Struct({ verdict: Schema.Literals(['pass', 'fail']) })
+const decodeJudgeAnswer = Schema.decodeUnknownOption(JudgeAnswer)
+
+/**
+ * One relevance question, answered `true` only on an explicit pass. A missing judge, a refused or unreadable answer, a
+ * timeout and an exhausted budget all abstain: the hit keeps the place retrieval gave it.
+ */
+const judgeRelevant = (kernel: KernelShape, query: string, note: Note) =>
+  kernel
+    .invokeEncoded(decideAsk, {
+      question: MemoryScoring.rerankQuestion(query),
+      criteria: MemoryScoring.rerankCriteria,
+      evidence: MemoryScoring.rerankEvidence(note),
+    })
+    .pipe(
+      Effect.map(answer =>
+        Option.match(decodeJudgeAnswer(answer), {
+          onNone: (): boolean | undefined => undefined,
+          onSome: judgment => judgment.verdict === 'pass',
+        }),
+      ),
+      Effect.catch(() => Effect.succeed<boolean | undefined>(undefined)),
+    )
 
 /**
  * Notes, ranked search and prompt-ready digests over SQLite. Setup needs the `SqlClient` the entry point provides and
@@ -41,6 +79,29 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
       const fullTextSearch = options.search === 'like' ? false : yield* prepareFullTextSearch(sql)
       const store = makeStore({ sql, fullTextSearch })
       const redactLiterals = options.redactLiterals ?? []
+
+      /** Full-text retrieval order: BM25's ranked candidates, scored and cut to the caller's page. */
+      const searchFullText = (scope: NoteScope | undefined, terms: ReadonlyArray<string>, now: number, limit: number) =>
+        Effect.gen(function* () {
+          const match = MemoryScoring.ftsMatchExpression(terms)
+          if (match === undefined) return []
+          const candidates = yield* store.searchFullText({ match, scope, limit: candidateLimit(limit) })
+          return candidates
+            .map(({ note, rank }) => ({ note, score: MemoryScoring.rankNote({ note, now, matchScore: MemoryScoring.reciprocalRank(rank) }) }))
+            .sort(MemoryScoring.compareRanked)
+            .slice(0, limit)
+        })
+
+      /** Fallback retrieval order for SQLite builds without FTS5: coverage × frequency, zero-scoring rows dropped. */
+      const searchLike = (scope: NoteScope | undefined, terms: ReadonlyArray<string>, now: number, limit: number) =>
+        Effect.gen(function* () {
+          const found = yield* store.searchLike({ terms, scope, limit: candidateLimit(limit) })
+          return found
+            .map(note => ({ note, score: MemoryScoring.rankNote({ note, now, matchScore: MemoryScoring.likeMatchScore(note, terms) }) }))
+            .filter(hit => hit.score > 0)
+            .sort(MemoryScoring.compareRanked)
+            .slice(0, limit)
+        })
 
       const redactTags = (tags: ReadonlyArray<string>): { readonly tags: ReadonlyArray<string>; readonly count: number } =>
         tags.reduce<{ tags: Array<string>; count: number }>(
@@ -97,21 +158,16 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
               const terms = MemoryScoring.queryTerms(input.query)
               if (terms.length === 0) return []
               const now = yield* Clock.currentTimeMillis
-              if (store.fullTextSearch) {
-                const match = MemoryScoring.ftsMatchExpression(terms)
-                if (match === undefined) return []
-                const candidates = yield* store.searchFullText({ match, scope: input.scope, limit: candidateLimit(limit) })
-                return candidates
-                  .map(({ note, rank }) => ({ note, score: MemoryScoring.rankNote({ note, now, matchScore: MemoryScoring.reciprocalRank(rank) }) }))
-                  .sort(MemoryScoring.compareRanked)
-                  .slice(0, limit)
-              }
-              const found = yield* store.searchLike({ terms, scope: input.scope, limit: candidateLimit(limit) })
-              return found
-                .map(note => ({ note, score: MemoryScoring.rankNote({ note, now, matchScore: MemoryScoring.likeMatchScore(note, terms) }) }))
-                .filter(hit => hit.score > 0)
-                .sort(MemoryScoring.compareRanked)
-                .slice(0, limit)
+              const ranked = store.fullTextSearch ? yield* searchFullText(input.scope, terms, now, limit) : yield* searchLike(input.scope, terms, now, limit)
+              if ((options.rerank ?? 'off') === 'off' || ranked.length < 2) return ranked
+              const kernel = yield* Kernel
+              if (Option.isNone(yield* Effect.option(kernel.operation(decideAsk)))) return ranked
+              const verdicts = yield* Effect.forEach(
+                ranked.slice(0, Math.min(ranked.length, rerankBudget)),
+                hit => judgeRelevant(kernel, input.query, hit.note),
+                { concurrency: 1 },
+              )
+              return MemoryScoring.applyRerank(ranked, verdicts)
             }),
         }),
 
