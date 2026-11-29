@@ -15,6 +15,7 @@ import { ConfigMessage, ConfigNoDeps, LoadConfig } from '../src/web/views/config
 import { LoadTraces, OpenTrace, TracesMessage, TracesNoDeps } from '../src/web/views/traces-component.ts'
 import { LoadTeam, TeamMessage, TeamNoDeps } from '../src/web/views/islands/team-component.ts'
 import { LoadNotes, MemoryMessage, MemoryNoDeps, Search as SearchNotes } from '../src/web/views/islands/memory-component.ts'
+import { ActivityMessage, ActivityNoDeps, LoadActivity } from '../src/web/views/islands/activity-component.ts'
 
 /**
  * Every view that owns a shareable choice writes it to the address bar, through `PageUrl`: this drives each view's own
@@ -234,6 +235,47 @@ describe('a view writes the choice it owns to the URL', () => {
         .resolve(SearchNotes, MemoryMessage.Searched({ hits: [] }))
       assert.strictEqual(reloaded.model.query, 'release notes')
       assert.isFalse(reloaded.model.busy)
+    }),
+  )
+
+  it.effect('the activity chips and the open entry, and Back restoring the ones before', () =>
+    Effect.gen(function* () {
+      const panel = yield* Story.make(ActivityNoDeps, {})
+      panel.resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [] }))
+      panel
+        .send(ActivityMessage.ClickedSince({ since: '2h' }))
+        .expectExact(LoadActivity.make({ since: '2h', level: '', kinds: [] }))
+      panel.resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [] }))
+      assert.include(search(), 'activitySince=2h')
+      panel
+        .send(ActivityMessage.ClickedLevel({ level: 'error' }))
+        .expectExact(LoadActivity.make({ since: '2h', level: 'error', kinds: [] }))
+      panel.resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [] }))
+      panel
+        .send(ActivityMessage.ToggledKind({ kind: 'run' }))
+        .expectExact(LoadActivity.make({ since: '2h', level: 'error', kinds: ['run'] }))
+      panel.resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [] }))
+      assert.include(search(), 'activityKinds=run')
+      panel.send(ActivityMessage.ClickedEntry({ id: 'run:r1' }))
+      assert.include(search(), 'activityEntry=run%3Ar1')
+
+      // Back: the address bar names the window and level before the kind chip, and the panel is those again.
+      globalThis.history.replaceState(null, '', '/?activitySince=2h&activityLevel=error')
+      panel
+        .send(ActivityMessage.FilteredByUrl({ since: '2h', level: 'error', kinds: [], entry: '' }))
+        .expectExact(LoadActivity.make({ since: '2h', level: 'error', kinds: [] }))
+      panel.resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [] }))
+      assert.deepStrictEqual(panel.model.kindsFilter, [])
+      assert.strictEqual(panel.model.expanded, '')
+
+      // A reload boots on the URL it names: the window, the level, the kind set and the open entry.
+      globalThis.history.replaceState(null, '', '/?activitySince=7d&activityLevel=warn&activityKinds=run%2Chealth&activityEntry=run%3Ar1')
+      const reloaded = yield* Story.make(ActivityNoDeps, {})
+      reloaded.resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [] }))
+      assert.strictEqual(reloaded.model.since, '7d')
+      assert.strictEqual(reloaded.model.level, 'warn')
+      assert.deepStrictEqual(reloaded.model.kindsFilter, ['run', 'health'])
+      assert.strictEqual(reloaded.model.expanded, 'run:r1')
     }),
   )
 

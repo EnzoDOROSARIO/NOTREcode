@@ -1,13 +1,14 @@
-import { Command, Component, UiSchema } from '@effect/ui'
+import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { ActivityEntry, activityList, KindReport } from '@maocode/activity/contracts'
-import { Effect, Schema } from 'effect'
+import { Effect, Schema, Stream } from 'effect'
 import { inlineError, settingsNote, settingsPanel } from '../../design/common.ts'
 import { css } from '../../design/css.ts'
 import { IslandEvents } from '../../effect-ui/island.ts'
 import { describeError } from '../../errors.ts'
 import { KernelClient } from '../../kernel-client.ts'
+import { PageUrl } from '../../url-state.ts'
 import { buttonClasses } from '../../ui/button-classes.ts'
 
 /**
@@ -49,6 +50,8 @@ export const ActivityMessage = UiSchema.TaggedEnum({
   ClickedLevel: { level: Schema.String },
   ToggledKind: { kind: Schema.String },
   ClickedEntry: { id: Schema.String },
+  /** The address bar moved (Back or Forward): these filters and this open entry are the ones it names now. */
+  FilteredByUrl: { since: Schema.String, level: Schema.String, kinds: Schema.Array(Schema.String), entry: Schema.String },
   Failed: { message: Schema.String },
 })
 
@@ -269,23 +272,66 @@ const filterBar = ActivityDef.fragment((h, model: ActivityModel) =>
 const load = (model: ActivityModel) => LoadActivity.make({ since: model.since, level: model.level, kinds: [...model.kindsFilter] })
 
 export const ActivityNoDeps = ActivityDef.make({
-  init: $ =>
-    $.set({ entries: [], kinds: [], catalog: [], since: '', level: '', kindsFilter: [], expanded: '', error: '' }).run(
-      LoadActivity.make({ since: '', level: '', kinds: [] }),
-    ),
+  init: $ => {
+    // A link names the window, the level, the kinds and the open entry: the panel reads exactly those.
+    const url = PageUrl.read()
+    const kindsFilter = [...url.activityKinds]
+    return $.set({
+      entries: [],
+      kinds: [],
+      catalog: [],
+      since: url.activitySince,
+      level: url.activityLevel,
+      kindsFilter,
+      expanded: url.activityEntry,
+      error: '',
+    }).run(LoadActivity.make({ since: url.activitySince, level: url.activityLevel, kinds: kindsFilter }))
+  },
   update: {
     // A filter change asks again from this instance's own model: the answer carries the kinds' states for it.
     Loaded: ($, { entries, kinds }) =>
       $.evolve({ entries, kinds, error: '', catalog: $.model.kindsFilter.length === 0 ? kinds.map(kind => kind.kind) : $.model.catalog }),
-    ClickedSince: ($, { since }) => $.evolve({ since, expanded: '', error: '' }).run(load({ ...$.model, since })),
-    ClickedLevel: ($, { level }) => $.evolve({ level, expanded: '', error: '' }).run(load({ ...$.model, level })),
+    ClickedSince: ($, { since }) => {
+      PageUrl.write({ activitySince: since === '' ? null : since })
+      return $.evolve({ since, expanded: '', error: '' }).run(load({ ...$.model, since }))
+    },
+    ClickedLevel: ($, { level }) => {
+      PageUrl.write({ activityLevel: level === '' ? null : level })
+      return $.evolve({ level, expanded: '', error: '' }).run(load({ ...$.model, level }))
+    },
     ToggledKind: ($, { kind }) => {
       const kindsFilter = toggle($.model.kindsFilter, kind)
+      PageUrl.write({ activityKinds: kindsFilter.length === 0 ? null : kindsFilter.join(',') })
       return $.evolve({ kindsFilter: [...kindsFilter], expanded: '', error: '' }).run(load({ ...$.model, kindsFilter }))
     },
-    ClickedEntry: ($, { id }) => $.evolve({ expanded: id }),
+    ClickedEntry: ($, { id }) => {
+      PageUrl.write({ activityEntry: id === '' ? null : id })
+      return $.evolve({ expanded: id })
+    },
+    FilteredByUrl: ($, { since, level, kinds, entry }) => {
+      const kindsFilter = [...kinds]
+      return $.evolve({ since, level, kindsFilter, expanded: entry, error: '' }).run(load({ ...$.model, since, level, kindsFilter }))
+    },
     Failed: ($, { message }) => $.evolve({ error: message }),
   },
+  subscriptions: () => [
+    // The chips and the open entry are what a link carries, so Back and Forward are those choices again.
+    Subscription.make(
+      'activityUrl',
+      typeof window === 'undefined'
+        ? Stream.empty
+        : Stream.fromEventListener<PopStateEvent>(window, 'popstate').pipe(
+            Stream.map(() =>
+              ActivityMessage.FilteredByUrl({
+                since: PageUrl.read().activitySince,
+                level: PageUrl.read().activityLevel,
+                kinds: [...PageUrl.read().activityKinds],
+                entry: PageUrl.read().activityEntry,
+              }),
+            ),
+          ),
+    ),
+  ],
   view: (h, model) =>
     h.section
       .attr('id', 'activity-panel')

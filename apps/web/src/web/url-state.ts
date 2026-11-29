@@ -57,6 +57,11 @@ export interface PageUrlState {
   readonly trace: string
   readonly teamOwner: string
   readonly memoryQ: string
+  /** Settings › Activity: the window its chips name, the level, the kinds it asks for, and the entry it has open. */
+  readonly activitySince: string
+  readonly activityLevel: string
+  readonly activityKinds: ReadonlyArray<string>
+  readonly activityEntry: string
   readonly q: string
   readonly sort: ThreadSort
   readonly filter: ThreadFilter
@@ -79,6 +84,10 @@ const initial: PageUrlState = {
   trace: '',
   teamOwner: '',
   memoryQ: '',
+  activitySince: '',
+  activityLevel: '',
+  activityKinds: [],
+  activityEntry: '',
   q: '',
   sort: 'recent',
   filter: 'all',
@@ -120,6 +129,10 @@ export class PageUrl {
       trace: raw(params, 'trace'),
       teamOwner: raw(params, 'teamOwner'),
       memoryQ: raw(params, 'memoryQ'),
+      activitySince: raw(params, 'activitySince'),
+      activityLevel: raw(params, 'activityLevel'),
+      activityKinds: raw(params, 'activityKinds') === '' ? [] : raw(params, 'activityKinds').split(','),
+      activityEntry: raw(params, 'activityEntry'),
       q: raw(params, 'q'),
       sort: decoded(ThreadSort, raw(params, 'sort'), initial.sort),
       filter: decoded(ThreadFilter, raw(params, 'filter'), initial.filter),
