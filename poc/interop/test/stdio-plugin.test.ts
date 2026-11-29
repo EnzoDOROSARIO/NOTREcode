@@ -15,7 +15,17 @@ const scriptWithSuffix = Effect.fn('script copy')(function* (suffix: string) {
   return target
 })
 
-const defectOf = (exit: Exit.Exit<unknown, unknown>): unknown => (Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined)
+/** What a failed call carries: the two defects the stdio host raises, whichever channel they arrive on. */
+type StdioDefect = StdioContractViolation | StdioPluginExited
+
+const isStdioDefect = (value: unknown): value is StdioDefect => value instanceof StdioContractViolation || value instanceof StdioPluginExited
+
+/** The host's own defect out of an exit, or `undefined` when the call succeeded or failed with something else. */
+const defectOf = (exit: Exit.Exit<unknown, unknown>): StdioDefect | undefined => {
+  if (Exit.isSuccess(exit)) return undefined
+  const squashed = Cause.squash(exit.cause)
+  return isStdioDefect(squashed) ? squashed : undefined
+}
 
 /** Talks to one process directly, bypassing the kernel: reaches an old generation's process after a reload. */
 const slugifyOn = (connection: StdioConnection | undefined, text: string) =>
