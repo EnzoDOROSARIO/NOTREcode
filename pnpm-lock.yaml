@@ -679,6 +679,9 @@ importers:
       '@maocode/federation':
         specifier: workspace:*
         version: link:../../plugins/federation
+      '@maocode/fleet':
+        specifier: workspace:*
+        version: link:../../plugins/fleet
       '@maocode/goals':
         specifier: workspace:*
         version: link:../../plugins/goals

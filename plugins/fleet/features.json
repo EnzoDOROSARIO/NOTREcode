@@ -5,7 +5,7 @@
       "id": "workers",
       "title": "Workers dial out, enroll with a short-lived token and say what they can do",
       "summary": "fleet.enroll issues a short-lived enrollment token and the coordinator URL; a worker dials out, enrolls and advertises its cpus, slots, tools and platform, so no port forwarding or VPN is needed. fleet.workers lists the connected workers, their capabilities and how many blobs each has cached, and a bad or expired token is denied.",
-      "surfaces": ["agent"],
+      "surfaces": ["agent", "tui"],
       "operations": ["fleet.enroll", "fleet.workers"],
       "settings": ["fleet.enabled", "fleet.leaseTtlMs"],
       "proof": [
@@ -18,6 +18,11 @@
           "kind": "unit",
           "file": "plugins/fleet/test/fleet.test.ts",
           "test": "the runtime-hosted plugin owns its coordinator, and a joined worker reports readiness and every frame it handles"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/tui/test/screen-fleet.test.ts",
+          "test": "lists the worker the coordinator leased, with its platform, its slots and its lease, and offers no way to enroll or run"
         }
       ]
     },

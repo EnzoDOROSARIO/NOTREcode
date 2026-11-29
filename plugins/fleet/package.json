@@ -11,7 +11,8 @@
     "./move-exposures": "./src/move-exposures.ts",
     "./cli/fleet": "./src/cli/fleet.ts",
     "./cli/tests": "./src/cli/tests.ts",
-    "./cli/worker": "./src/cli/worker.ts"
+    "./cli/worker": "./src/cli/worker.ts",
+    "./tui/fleet": "./src/tui/fleet.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
@@ -26,6 +27,17 @@
   },
   "maocode": {
     "id": "fleet",
+    "tui": [
+      {
+        "screen": "fleet",
+        "title": "Fleet",
+        "slash": "fleet",
+        "module": "./tui/fleet",
+        "operations": [
+          "fleet.workers"
+        ]
+      }
+    ],
     "cli": [
       {
         "path": [
