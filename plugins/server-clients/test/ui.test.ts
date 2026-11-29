@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { createRegistry, slotItemKey } from '@maocode/docklayout'
-import { uiContributions } from '@maocode/docklayout/contracts'
+import { type UiContribution, uiContributions } from '@maocode/docklayout/contracts'
 import { layoutPlugin } from '@maocode/docklayout/plugin'
 import { PluginUi } from '@maocode/docklayout/sources'
 import { makeKernel, withInvocation } from '@maocode/kernel'
@@ -12,10 +12,10 @@ import { makeConnectionRegistry } from '@maocode/transport'
 import { Duration, Effect, Layer, Option, Schedule, Schema } from 'effect'
 
 /**
- * The `server-clients` web surface: the status-bar chip (`statusbar.items`) and the Clients panel, as Foldkit modules on
- * the plugin UI API v1 (the API presence's watching chip uses). The bodies are driven against the real plugin and a real
- * `ConnectionRegistry` through the page's `invokeById` path, so the operations' answers reach the chip and the panel
- * without a browser.
+ * The `server-clients` web surface: the status-bar chip (`statusbar.items`) and the Clients panel. The producer asks for
+ * the Effect UI body (`version: 2`) and both modules still answer the v1 Foldkit body, which is what a rollback of that
+ * declaration serves and what this headless file drives — against the real plugin and a real `ConnectionRegistry`
+ * through the page's `invokeById` path, so the operations' answers reach the chip and the panel without a browser.
  */
 
 const alice = human('alice')
@@ -31,12 +31,28 @@ const asOwner =
   (operation, input) =>
     kernel.invokeEncoded(operation, input).pipe(withInvocation(alice))
 
+/**
+ * The producer asks for the Effect UI body on both modules; the v1 Foldkit body each module still answers is what a page
+ * without the v2 API hosts, so dropping the declaration is what this file's bodies run as.
+ */
+const asRolledBack = (entries: ReadonlyArray<UiContribution>): ReadonlyArray<UiContribution> =>
+  entries.map(entry => {
+    assert.deepNestedInclude(entry, { 'source.version': 2 }, `${entry.id} asks for the Effect UI body`)
+    return entry.source._tag === 'Module' ? { ...entry, source: { _tag: 'Module', path: entry.source.path } } : entry
+  })
+
 /** One loaded body, the way the layout hosts it: its own state per instance and its view rendered to text. */
 const load = (kernel: Kernel, options: { readonly slot?: string; readonly id: string }, invokeById: InvokeById) =>
   Effect.gen(function* () {
     const entries = yield* kernel.invoke(uiContributions, {})
     const registry = createRegistry()
-    PluginUi.registerContributions({ registry, entries, builtins: {}, invoke: (operation, input) => kernel.invoke(operation, input), invokeById })
+    PluginUi.registerContributions({
+      registry,
+      entries: asRolledBack(entries),
+      builtins: {},
+      invoke: (operation, input) => kernel.invoke(operation, input),
+      invokeById,
+    })
     const key = options.slot === undefined ? options.id : slotItemKey({ slot: options.slot, id: options.id })
     const body = yield* Effect.promise(() => registry.load(key))
     if (body === undefined) return yield* Effect.die(new Error(`${options.id} did not load`))
