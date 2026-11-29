@@ -1,4 +1,5 @@
 $ mao setup
-◻ harness/default-model	Pick a default model
+setup: 2 blocking, 9 recommended, 4 ready
+blocking    harness/default-model	Pick a default model
   next: mao config set agent-loop.defaultModel offline/default
-  1 step after it, in order
+  1 more blocking step, in order

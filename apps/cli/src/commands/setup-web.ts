@@ -316,6 +316,33 @@ const openBrowser = Effect.fn('setup web browser open')(function* (url: string) 
 /** The page `mao setup --web` serves: the setup app, or the docs profile builder. */
 export type SetupPage = 'builder' | 'app'
 
+/** Where one `mao setup --web` session stands: serving its one-use link, finished by the page, or past its lifetime. */
+export type SetupLinkState =
+  | { readonly _tag: 'Ready'; readonly url: string; readonly opened: boolean }
+  | { readonly _tag: 'Done' }
+  | { readonly _tag: 'Expired' }
+
+const stateNames = { ready: 'ready', done: 'done', expired: 'expired' } as const
+
+/** A state word in a fixed column, then what it says: two sessions line up, and a pipe greps the word, never a glyph. */
+const stateLine = (state: keyof typeof stateNames, text: string) => `${stateNames[state].padEnd(8)} ${text}`
+
+/**
+ * The lines a terminal reads for one state of `mao setup --web`: the word that says where the walk stands, the link with
+ * its host and port (rooted and pasteable, never a relative path), then the one action that comes next.
+ */
+export const setupLinkLines = (state: SetupLinkState): ReadonlyArray<string> =>
+  state._tag === 'Ready'
+    ? [
+        stateLine('ready', `setup: ${state.url}`),
+        state.opened
+          ? 'next: finish the page in the browser that opened it (MAOCODE_OPEN=0 skips opening it); Ctrl+C stops the server'
+          : 'next: open that link in a browser to finish setup; Ctrl+C stops the server',
+      ]
+    : state._tag === 'Expired'
+      ? [stateLine('expired', 'setup link expired; the server stopped'), 'next: run `mao setup --web` again for a fresh link']
+      : [stateLine('done', 'setup finished; the server stopped')]
+
 /** Serve the setup page with its API until it finishes, expires or is interrupted (Ctrl+C). */
 export const setupWeb = (options: { readonly port: number; readonly page: SetupPage | undefined }) =>
   withCliRuntime(({ kernel }) =>
@@ -382,15 +409,16 @@ export const setupWeb = (options: { readonly port: number; readonly page: SetupP
           ),
         )
         const url = `${address}/#${bridge.bootstrap()}`
-        yield* out.line(`setup: ${url}`)
-        if (yield* openBrowser(address)) yield* out.status('opened it in your browser (MAOCODE_OPEN=0 skips that); Ctrl+C stops the server')
-        else yield* out.status('open the URL above in a browser; Ctrl+C stops the server')
+        // The link is the command's answer, so it goes to stdout; the action left goes beside it as a diagnostic.
+        const serving = setupLinkLines({ _tag: 'Ready', url, opened: yield* openBrowser(address) })
+        yield* out.line(serving[0] ?? '')
+        for (const line of serving.slice(1)) yield* out.status(line)
         const remaining = Math.max(0, bridge.expiresAt - Date.now())
         yield* Effect.raceFirst(Deferred.await(finish), Effect.sleep(Duration.millis(remaining)))
         if (Option.isNone(yield* Deferred.poll(finish))) {
           bridge.revoke()
-          yield* out.status('setup expired and the server stopped; run `mao setup --web` again for a fresh link')
-        } else yield* out.status('setup finished; the server stopped')
+          for (const line of setupLinkLines({ _tag: 'Expired' })) yield* out.status(line)
+        } else for (const line of setupLinkLines({ _tag: 'Done' })) yield* out.status(line)
       }),
     ),
   )

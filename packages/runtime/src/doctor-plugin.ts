@@ -90,7 +90,8 @@ const exposures = exposeTools({
       cli: { path: ['doctor'], verdict: { field: 'worst', fail: ['fail'] }, featured: true },
       render: {
         _tag: 'Text',
-        lines: [{ each: 'findings', lines: ['{status|pad:8}{check|pad:10}{summary}', '[[          → {hint}]]'] }, 'worst: {worst}'],
+        // The verdict first: what a reader came for before the reasons, and the line a script greps.
+        lines: ['worst: {worst}', { each: 'findings', lines: ['{status|pad:8}{check|pad:10}{summary}', '[[          → {hint}]]'] }],
       },
     },
   ],
@@ -336,7 +337,12 @@ export const doctorPlugin = definePlugin({
         )
       const usable = picked.value.usable ?? !picked.value.fallback
       if (!usable) return warn('model', 'nothing answers but the offline demo', 'mao setup (adopt a login) or mao accounts adopt')
-      return ok('model', picked.value.fallback ? 'a signed-in subscription agent answers turns' : `${picked.value.recommended} answers turns`)
+      // A fallback answers without a provider, so no account is behind it: naming a signed-in subscription would claim a
+      // sign-in the accounts check can see does not exist (a scripted provider in a test, a demo build in a fixture).
+      return ok(
+        'model',
+        picked.value.fallback ? `${picked.value.recommended} answers turns without a model account` : `${picked.value.recommended} answers turns`,
+      )
     })
 
     const healthCheck = Effect.fn('doctor health')(function* () {

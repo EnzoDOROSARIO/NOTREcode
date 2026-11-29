@@ -186,20 +186,34 @@ const incomplete = (report: OnboardingReport, ran: 'terminal' | 'pipe') =>
     )
   })
 
+/** A count a person reads: `1 step`, `3 steps`. */
+const plural = (count: number, one: string) => `${count} ${one}${count === 1 ? '' : 's'}`
+
+/** The state a step is in, as a word a reader greps and a pipe keeps: only the word carries the meaning, never a glyph. */
+const stateWord = (name: 'blocking' | 'recommended') => `${name.padEnd(11)} `
+
 /**
- * What a pipe prints: the next step to do and its one action, with how many block after it. A blocking step comes first;
- * with none left, the recommended one it names does not fail the run. The whole list is `--json setup`'s job, or
- * `mao setup` on a terminal's; a person looking at a pipe came for the next thing to do.
+ * What a pipe prints: how many steps block, would improve the setup, and are already done; then the one step to do next
+ * and its one action. A blocking step comes first; with none left, the recommended one it names does not fail the run.
+ * The whole list is `--json setup`'s job, or `mao setup` on a terminal's; a person looking at a pipe came for the next
+ * thing to do.
  */
 const nextStep = (report: OnboardingReport) =>
   Effect.gen(function* () {
     const out = yield* Output
-    const left = requiredLeft(report)
-    const next = left[0] ?? recommendedLeft(report)[0]
-    if (next === undefined) return yield* out.line('setup complete')
-    yield* out.line(`${mark(next)} ${keyOf(next)}\t${next.title}`)
+    const blocking = requiredLeft(report)
+    const recommended = recommendedLeft(report)
+    const ready = report.steps.filter(step => step.status === 'done')
+    const next = blocking[0] ?? recommended[0]
+    if (next === undefined) return yield* out.line(`setup complete: ${plural(ready.length, 'step')} ready`)
+    yield* out.line(
+      `setup: ${blocking.length === 0 ? 'nothing blocking' : `${blocking.length} blocking`}, ${recommended.length} recommended, ${ready.length} ready`,
+    )
+    const state = blocking.length === 0 ? 'recommended' : 'blocking'
+    yield* out.line(`${stateWord(state)}${keyOf(next)}\t${next.title}${next.status === 'skipped' ? ' (skipped)' : ''}`)
     yield* out.line(`  next: ${nextMove(next)}`)
-    if (left.length > 1) yield* out.line(`  ${left.length - 1} step${left.length === 2 ? '' : 's'} after it, in order`)
+    const after = state === 'blocking' ? blocking.length - 1 : 0
+    if (after > 0) yield* out.line(`  ${plural(after, 'more blocking step')}, in order`)
   })
 
 const summarize = (report: OnboardingReport) =>

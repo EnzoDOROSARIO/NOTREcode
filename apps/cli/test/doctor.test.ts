@@ -58,10 +58,11 @@ describe('mao doctor', () => {
 
         const text = yield* mao('doctor')
         assert.isTrue(text.success, text.output)
+        // The verdict leads: what a reader came for comes before the reasons, and the first line is what a script greps.
+        assert.strictEqual(text.stdout.split('\n')[0], 'worst: warn', text.stdout)
         assert.include(text.stdout, 'lkg')
         assert.include(text.stdout, '→')
         assert.include(text.stdout, 'warn    model     nothing answers but the offline demo')
-        assert.match(text.stdout, /worst: (warn|ok|fail)$/mu)
         yield* recordOutput({
           name: 'doctor',
           command: 'mao doctor',
@@ -82,7 +83,15 @@ describe('mao doctor', () => {
           env: script,
         })
         assert.isTrue(scripted.success, scripted.output)
-        assert.strictEqual(reportOf(scripted.stdout).findings.find(finding => finding.check === 'model')?.status, 'ok')
+        const scriptedReport = reportOf(scripted.stdout)
+        const scriptedModel = scriptedReport.findings.find(finding => finding.check === 'model')
+        assert.strictEqual(scriptedModel?.status, 'ok')
+        // A scripted provider is a fallback, not a subscription: with zero accounts nothing is signed in, so the check
+        // names the model that answers instead of claiming a sign-in that does not exist.
+        assert.include(scriptedReport.findings.find(finding => finding.check === 'accounts')?.summary ?? '', '0 account')
+        assert.notInclude(scriptedModel?.summary ?? '', 'signed-in', 'no account is signed in here')
+        assert.include(scriptedModel?.summary ?? '', 'scripted/', 'the model that answers, named')
+        assert.include(scriptedModel?.summary ?? '', 'without a model account', 'and why it answers with nothing configured')
 
         // An invalid config never reaches a check: the runtime refuses to boot, names the file and exits 1.
         yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ server: { port: 'nope' } }))

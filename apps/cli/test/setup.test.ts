@@ -58,7 +58,9 @@ describe('mao setup: a real first run', () => {
         const listed = yield* mao('setup')
         assert.isFalse(listed.success, 'an incomplete installation exits non-zero, so an installer can tell')
         assert.strictEqual(listed.exitCode, 1, listed.output)
-        assert.include(listed.stdout, '◻ harness/default-model', 'the first required step still to do')
+        // The three states, counted first: how much blocks, what would improve it, and what is already done.
+        assert.match(listed.stdout, /^setup: \d+ blocking, \d+ recommended, \d+ ready$/mu, listed.output)
+        assert.include(listed.stdout, 'blocking    harness/default-model', 'the first required step still to do')
         // The one next action names the choice the step offers, not a placeholder: it is copyable as printed.
         assert.include(listed.stdout, 'next: mao config set agent-loop.defaultModel offline/default', 'one next action, not the whole list')
         assert.notInclude(listed.stdout, '<provider/model>', 'no unresolved placeholder in the command setup prints')
@@ -291,7 +293,7 @@ describe('mao setup: a real first run', () => {
         const blocked = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['setup'] })
         assert.isFalse(blocked.success, 'a blocking step keeps the non-zero exit')
         assert.strictEqual(blocked.exitCode, 1, blocked.output)
-        assert.include(blocked.stdout, '◻ harness/default-model', 'the step that blocks, not the recommended one')
+        assert.include(blocked.stdout, 'blocking    harness/default-model', 'the step that blocks, not the recommended one')
         assert.include(blocked.stdout, 'next: ', 'its one action, not the whole list')
       }),
     boots,
@@ -319,7 +321,7 @@ describe('mao setup: a real first run', () => {
         assert.notInclude(listed.stdout, 'setup complete', 'a skipped required step is still owed')
         assert.isFalse(listed.success, 'so an installer still sees a failure')
         assert.strictEqual(listed.exitCode, 1, listed.output)
-        assert.include(listed.stdout, '↷ harness/default-model', 'the step that is owed, marked as stopped asking')
+        assert.include(listed.stdout, 'blocking    harness/default-model\tPick a default model (skipped)', 'the step that is owed, marked as stopped asking')
         assert.include(listed.failure?.hint ?? '', 'mao setup --unskip harness/default-model', 'the one action that offers it again')
         assert.include(listed.failure?.hint ?? '', 'mao config set agent-loop.defaultModel offline/default', 'and the step’s own action')
         assert.isFalse((yield* mao('--json', 'setup')).success, 'the JSON run exits non-zero too')

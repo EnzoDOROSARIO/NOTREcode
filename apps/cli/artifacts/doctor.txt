@@ -1,4 +1,5 @@
 $ mao doctor
+worst: warn
 ok      home      <home> is writable
 ok      database  <home>/data/maocode.sqlite opens and answers a query
 ok      config    every saved setting applies (<home> config decoded)
@@ -11,8 +12,7 @@ warn    model     nothing answers but the offline demo
           → mao setup (adopt a login) or mao accounts adopt
 ok      health    no background failure recorded
 ok      disk      the database is 1 MB of a 1024 MB warning size
-ok      tools     node 24.21.0, pnpm 12.23.0, git 2.56.0 and jj 0.46.0 meet the minimums this build needs
+ok      tools     node 24.21.0, pnpm 12.23.0, git 2.50.1 and jj 0.46.0 meet the minimums this build needs
 warn    secrets   keys are stored in plain text at <home>/secrets/store.json (plain text, 0600)
-          → Enable a keyring backend for darwin so keys stop living in a plain file (`mao secrets backends` lists what is available).
+          → Make the keyring usable so keys stop living in a plain file: Unlock the login keychain: `security unlock-keychain ~/Library/Keychains/login.keychain-db`..
 ok      inhibitor caffeinate holds a run in flight; no hold has failed here
-worst: warn

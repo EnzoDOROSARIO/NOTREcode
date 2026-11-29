@@ -5,6 +5,7 @@ import { Base64 } from 'effect/encoding'
 import { setupAssetsPlugin } from '../setup-assets.ts'
 import { decodeEmbeddedSetupAssets, loadSetupAssets } from '../src/commands/setup-bridge-assets.ts'
 import { makeSetupBridge } from '../src/commands/setup-bridge.ts'
+import { setupLinkLines } from '../src/commands/setup-web.ts'
 import { servedContentType, servedFile } from '../src/served-assets.ts'
 import { runCliIn, scratch } from './harness.ts'
 
@@ -210,6 +211,36 @@ describe('the setup app a binary carries, and the files it serves', () => {
       'export const embeddedSetupAssets = {"/index.html":"abc"}' + String.fromCharCode(10),
     )
     assert.isNull(plugin.load('/repo/apps/cli/src/commands/setup-web.ts'))
+  })
+})
+
+/**
+ * What a person at the terminal reads, in each state the command can end in: the state word first (so a reader greps
+ * "expired" instead of decoding a glyph), the one-use link with its host and port, then the one action left.
+ */
+describe('what `mao setup --web` tells the terminal', () => {
+  const url = 'http://127.0.0.1:41234/#a'.concat('0'.repeat(47))
+
+  it('leads with the state word and prints the link it serves, rooted, with the one action', () => {
+    assert.deepStrictEqual(setupLinkLines({ _tag: 'Ready', url, opened: false }), [
+      `ready    setup: ${url}`,
+      'next: open that link in a browser to finish setup; Ctrl+C stops the server',
+    ])
+    assert.deepStrictEqual(setupLinkLines({ _tag: 'Ready', url, opened: true }), [
+      `ready    setup: ${url}`,
+      'next: finish the page in the browser that opened it (MAOCODE_OPEN=0 skips opening it); Ctrl+C stops the server',
+    ])
+  })
+
+  it('says an expired link expired, and names the command that makes a fresh one', () => {
+    assert.deepStrictEqual(setupLinkLines({ _tag: 'Expired' }), [
+      'expired  setup link expired; the server stopped',
+      'next: run `mao setup --web` again for a fresh link',
+    ])
+  })
+
+  it('says a finished session finished, with nothing left to do', () => {
+    assert.deepStrictEqual(setupLinkLines({ _tag: 'Done' }), ['done     setup finished; the server stopped'])
   })
 })
 
