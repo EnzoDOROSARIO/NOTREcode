@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { createRegistry, slotItemKey } from '@maocode/docklayout'
-import { uiContributions } from '@maocode/docklayout/contracts'
+import { type UiContribution, uiContributions } from '@maocode/docklayout/contracts'
 import { layoutPlugin } from '@maocode/docklayout/plugin'
 import { PluginUi } from '@maocode/docklayout/sources'
 import { contribute, CurrentInvocation, defineOperation, definePlugin, type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
@@ -87,6 +87,17 @@ const exposureBase = definePlugin({
   operations: [toolsExposed],
   setup: Effect.succeed([contribute(toolsExposed).impl({ name: 'base', strength: 'default', run: () => Effect.succeed([]) })]),
 })
+
+/**
+ * The producer asks for the Effect UI body (`version: 2`, mounted in apps/web/test/thread-header-slots.effect.test.ts);
+ * the same module still answers the v1 Foldkit body, which is what a rollback of that declaration serves and what this
+ * headless test drives.
+ */
+const asRolledBack = (entries: ReadonlyArray<UiContribution>): ReadonlyArray<UiContribution> =>
+  entries.map(entry => {
+    assert.deepNestedInclude(entry, { 'source.version': 2 }, `${entry.id} asks for the Effect UI body`)
+    return entry.source._tag === 'Module' ? { ...entry, source: { _tag: 'Module', path: entry.source.path } } : entry
+  })
 
 describe('presence leases', () => {
   it.effect('a heartbeat lists its watcher, a second watcher sees two, two tabs of one person count once, leave removes it', () =>
@@ -429,7 +440,7 @@ describe('watching chip (Foldkit module in the thread header)', () => {
       const registry = createRegistry()
       PluginUi.registerContributions({
         registry,
-        entries,
+        entries: asRolledBack(entries),
         builtins: {},
         invoke: (operation, input) => kernel.invoke(operation, input),
         invokeById: (operation, input) => {
@@ -453,7 +464,7 @@ describe('watching chip (Foldkit module in the thread header)', () => {
       const broken = createRegistry()
       PluginUi.registerContributions({
         registry: broken,
-        entries,
+        entries: asRolledBack(entries),
         builtins: {},
         invoke: (operation, input) => (operation.id === 'ui.module' ? kernel.invoke(operation, input) : Effect.fail(new Error('connection lost'))),
       })
@@ -472,7 +483,7 @@ describe('watching chip (Foldkit module in the thread header)', () => {
       const registry = createRegistry()
       PluginUi.registerContributions({
         registry,
-        entries,
+        entries: asRolledBack(entries),
         builtins: {},
         invoke: (operation, input) => kernel.invoke(operation, input),
         // The real plugin answers through its operations, as the page would over the transport.

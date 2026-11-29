@@ -375,7 +375,7 @@ export const makePresencePlugin = (options: PresenceOptions = {}) =>
                   slot: 'thread.header.actions',
                   id: 'presence.watching',
                   title: 'Watching',
-                  source: { _tag: 'Module', path: 'ui/watching.js' },
+                  source: { _tag: 'Module', path: 'ui/watching.js', version: 2 },
                 },
               ],
             }),
