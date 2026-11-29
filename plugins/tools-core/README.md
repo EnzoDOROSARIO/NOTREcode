@@ -29,7 +29,8 @@ Every error is a `Schema.TaggedError` with a `hint` that says what to do next (`
 - `toolsCorePlugin(options?)`: the tools. Setup needs `FileSystem`, `Path`, `ChildProcessSpawner` (all in
   `NodeServices.layer`), `Workspace` and `ShellJobs`. Options: `limits` (partial `ToolLimits`, see `defaultLimits`),
   `shell.environment` (base environment; defaults to the host's), `shell.shell` (`true` = `/bin/sh`, or a shell path),
-  `sandbox` (`SandboxOptions` from `@maocode/tools-core/sandbox-settings`; `mode: 'off'` by default).
+  `sandbox` (`SandboxOptions` from `@maocode/tools-core/sandbox-settings`; `mode: 'off'` by default),
+  `fileChanged` (see below; off by default).
 - `sandboxContributions` (through `toolsCorePlugin({ sandbox })`): one `prepare` on `shell.run` that rewrites the command
   into a bubblewrap invocation, and one `finalize` that appends the `allowWrite` hint to a write the read-only view
   refused. Off unless `mode` is `enforce`; with no mechanism it refuses each call (naming the install command and
@@ -94,6 +95,15 @@ program.pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, Wo
    third-party sandbox replaces it with its own contribution. Nothing is built while `mode` is `off`; a missing
    mechanism refuses the call rather than spawning it (no silent unsandboxed run); the caps are `prlimit` limits inside
    the sandbox, not a cgroup, and none is set by default.
+8. **A file changed outside the agent's edits reaches the next step.** With
+   `toolsCorePlugin({ fileChanged: { enabled: true } })`, the read ledger's receipts are also remembered with the time of
+   the read, and one `finalize` on `agent.context.inject` (selected by id: the loop owns the contract, so this package
+   stays below it) adds one `file-changed` entry per file this thread read that is no longer the version it read. A file
+   the thread wrote itself is not a change — `fs.write`, `fs.edit` and `fs.applyPatch` record the version they leave —
+   and the reminder names the path relative to the workspace and the two times, never the contents, at most ten paths
+   plus a count (`maxEntries`). Off by default: no contribution is built, no `stat` runs. There is no watcher and no
+   timer; the work happens when the loop asks for that step's context, so a step over a large read set costs one `stat`
+   per read file. Receipts are per thread and per process, like the ledger's.
 
 ## Tests
 
@@ -109,6 +119,9 @@ program.pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, Wo
   bubblewrap: the disk read-only outside the workspace, a granted path writable, a private network namespace, an
   enforced `RLIMIT_FSIZE`, the refusal when the binary is missing (the command never runs), a missing `allowWrite` path,
   and `mode: off` as the only unsandboxed run.
+- `test/file-changed.test.ts`: a file written from outside the tools is reported at the next step with its relative path
+  and no contents, a file the thread edited is not, a second change is reported again, a removed file is a change, the
+  list stops at ten plus a count, receipts are per thread, and the default (off) reports nothing.
 
 `shell.run` strips terminal notification escapes (OSC 9, 99, 777; `@maocode/inbox/osc`) from both streams as they
 arrive, a sequence split across chunks included, and records each one through `notifications.terminal` with source
@@ -127,3 +140,5 @@ arrive, a sequence split across chunks included, and records each one through `n
    runtime without it the shell gets an empty environment unless `shell.environment` is passed.
 6. `fs.read` reads the whole file to window it (bounded by the 10 MiB limit); streaming windows are not implemented.
 7. Approval asks surface as the kernel's `ApprovalRequired`; resuming after a human approves is the runs plugin's job.
+8. `fileChanged` is a plugin option only: the `tools` builtin's config schema (`packages/capability-builtins`) does not
+   expose it yet, so nothing a user types turns it on. The wiring is one `Schema.Boolean` there and one argument here.
