@@ -9,8 +9,7 @@ export type InstallRuntime = typeof VersionProvider.Type
  * it. `npm`, `uv` and `pipx` are package managers whose argv is exact; `script` is the vendor's own one-liner, which a
  * shell runs — that is the only case `pipesScript` is true for.
  */
-export const HarnessInstallManager = Schema.Literals(['npm', 'uv', 'pipx', 'script'])
-export type HarnessInstallManager = typeof HarnessInstallManager.Type
+const HarnessInstallManager = Schema.Literals(['npm', 'uv', 'pipx', 'script'])
 
 export const HarnessInstallCommand = Schema.Struct({
   manager: HarnessInstallManager,
@@ -85,12 +84,6 @@ export const HarnessInstallReport = Schema.Struct({
 })
 export type HarnessInstallReport = typeof HarnessInstallReport.Type
 
-/** The plan or the install could not answer; no side effect was attempted. */
-export class HarnessInstallUnavailable extends Schema.TaggedError<HarnessInstallUnavailable>()('HarnessInstallUnavailable', {
-  message: Schema.String,
-  hint: Schema.String,
-}) {}
-
 /**
  * The machine changed between the plan and the install, so the approved command is not the one this machine would run
  * now. Nothing was executed, and the person plans again.
@@ -101,8 +94,6 @@ export class HarnessInstallPlanStale extends Schema.TaggedError<HarnessInstallPl
   hint: Schema.String,
 }) {}
 
-const HarnessInstallError = Schema.Union([HarnessInstallUnavailable, HarnessInstallPlanStale])
-
 export const harnessInstallPlan = defineOperation({
   id: 'harness.installPlan',
   kind: 'query',
@@ -112,19 +103,18 @@ export const harnessInstallPlan = defineOperation({
     runtime: VersionProvider.annotate({ description: 'The CLI to install, for example `vibe` or `claude`.' }),
   }),
   output: HarnessInstallPlan,
-  error: HarnessInstallError,
 })
 
 export const harnessInstall = defineOperation({
   id: 'harness.install',
   kind: 'mutation',
   description:
-    'Install one missing harness CLI through its official installer, after the person approved the exact command: it needs the planId `harness.installPlan` printed and confirm:true, recomputes that plan and refuses when the machine changed since. The installer runs with no credential of this installation in its environment, and once it exits 0 the CLI is started to prove it answers; the CLI’s own sign-in is the next step, and maocode never reads the token it writes.',
+    'Install one missing harness CLI through its official installer, after the person approved the exact command: it needs the planId `harness.installPlan` printed and confirm:true, recomputes that plan and refuses when the machine changed since. The installer runs with no credential of this installation in its environment, and once it exits 0 the CLI is started to prove it answers; the CLI’s own sign-in is the next step, and maocode never reads the token it writes. Runs only when the user asked.',
   input: Schema.Struct({
     runtime: VersionProvider.annotate({ description: 'The CLI to install, as the plan named it.' }),
     planId: Schema.String.annotate({ description: 'The planId `harness.installPlan` printed for the command the person approved.' }),
     confirm: Schema.Literal(true).annotate({ description: 'The person ran the command the plan printed, or approved it having read it.' }),
   }),
   output: HarnessInstallReport,
-  error: HarnessInstallError,
+  error: HarnessInstallPlanStale,
 })

@@ -30,13 +30,7 @@ const installer = (options: { readonly witness: string; readonly installs?: stri
     `printf x >> '${options.witness}'`,
     ...(options.installs === undefined
       ? []
-      : [
-          `cat > '${options.installs}' <<'CLI'`,
-          '#!/bin/sh',
-          "printf '2.1.314 (Claude Code)\\n'",
-          'CLI',
-          `chmod 755 '${options.installs}'`,
-        ]),
+      : [`cat > '${options.installs}' <<'CLI'`, '#!/bin/sh', "printf '2.1.314 (Claude Code)\\n'", 'CLI', `chmod 755 '${options.installs}'`]),
     'exit 0',
     '',
   ].join('\n')
@@ -65,7 +59,7 @@ describe('harness install', () => {
         const vibe = targetOf(scripted)
         assert.strictEqual(vibe.state, 'missing')
         assert.strictEqual(vibe.command?.manager, 'script')
-        assert.true(vibe.command?.pipesScript)
+        assert.isTrue(vibe.command?.pipesScript)
         assert.deepEqual(vibe.command?.argv.slice(0, 2), ['/bin/sh', '-c'])
         assert.include(vibe.command?.argv[2] ?? '', 'curl -LsSf https://mistral.ai/vibe/install.sh | bash')
         assert.include(vibe.command?.documentedAt ?? '', 'mistral-vibe')
@@ -74,7 +68,7 @@ describe('harness install', () => {
         const managed = targetOf(yield* planOf({ searchPath, runtime: 'vibe', home: root }))
         assert.strictEqual(managed.state, 'missing')
         assert.strictEqual(managed.command?.manager, 'uv')
-        assert.false(managed.command?.pipesScript ?? true)
+        assert.isFalse(managed.command?.pipesScript ?? true)
         assert.deepEqual(managed.command?.argv, [`${root}/bin/uv`, 'tool', 'install', 'mistral-vibe'])
         // Signing in is the CLI's own step: the plan hands off to it and never asks for a token.
         assert.deepEqual(managed.signIn.argv, ['vibe'])
@@ -88,15 +82,12 @@ describe('harness install', () => {
       Effect.gen(function* () {
         const { file, searchPath, root, bin } = yield* fixtureRoot
         const witness = `${root}/runs`
-        yield* file(
-          'npm',
-          installer({ witness, installs: `${bin}/claude` }),
-        )
+        yield* file('npm', installer({ witness, installs: `${bin}/claude` }))
         const planned = yield* planOf({ searchPath, runtime: 'claude', home: root })
         const claude = targetOf(planned)
         assert.strictEqual(claude.state, 'missing')
         assert.strictEqual(claude.command?.manager, 'npm')
-        assert.false(claude.command?.pipesScript ?? true)
+        assert.isFalse(claude.command?.pipesScript ?? true)
         assert.deepEqual(claude.command?.argv, [`${bin}/npm`, 'install', '--global', '@anthropic-ai/claude-code'])
 
         const { kernel } = yield* accountsKernel({ accounts: { cli: {} } })
@@ -124,7 +115,7 @@ describe('harness install', () => {
         // The plan is printed while the CLI is missing, then something else installs it: the approved command is no
         // longer the one this machine would run, so the approval does not cover it.
         const planned = yield* planOf({ searchPath, runtime: 'claude', home: root })
-        yield* file('claude', '#!/bin/sh\nprintf \'2.1.314 (Claude Code)\\n\'\n')
+        yield* file('claude', "#!/bin/sh\nprintf '2.1.314 (Claude Code)\\n'\n")
         const { kernel } = yield* accountsKernel({ accounts: { cli: {} } })
         const refused = yield* Effect.flip(
           kernel
@@ -144,7 +135,7 @@ describe('harness install', () => {
         const { file, searchPath, root, bin } = yield* fixtureRoot
         const witness = `${root}/runs`
         yield* file('npm', installer({ witness }))
-        yield* file('claude', '#!/bin/sh\nprintf \'2.1.314 (Claude Code)\\n\'\n')
+        yield* file('claude', "#!/bin/sh\nprintf '2.1.314 (Claude Code)\\n'\n")
         const planned = yield* planOf({ searchPath, runtime: 'claude', home: root })
         assert.strictEqual(targetOf(planned).state, 'installed')
         assert.isNull(targetOf(planned).command)

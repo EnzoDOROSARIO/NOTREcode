@@ -61,6 +61,7 @@ import { harnessVersions } from './version-contract.ts'
 import { makeVersionInventory } from './version-inventory.ts'
 import { harnessUpdate, harnessUpdateNow, harnessUpdatePlan, HarnessUpdateUnavailable } from './version-update-contract.ts'
 import { makeVersionUpdate } from './version-update.ts'
+import { harnessInstallContributions, harnessInstallOperations, makeHarnessInstall } from './harness-install.ts'
 import {
   harnessFleetPlan,
   harnessFleetUpdate,
@@ -139,6 +140,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
       harnessUpdatePlan,
       harnessUpdateNow,
       harnessUpdate,
+      ...harnessInstallOperations,
       ...maintenanceOperations,
       releasesVerify,
     ],
@@ -171,6 +173,9 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         managerTimeoutMs: decoded.managerTimeoutMs ?? 10 * minute,
         planTtlMs: decoded.updatePlanTtlMs ?? 10 * minute,
       })
+      // Installing a CLI maocode is missing is its own seam: the plan names the vendor's documented step, the install
+      // runs it once after one approval, and the CLI signs in itself afterwards.
+      const install = yield* makeHarnessInstall()
       // The accounts the active user profile declares: references only, reconciled into this store on first use.
       const profile = Option.getOrUndefined(yield* Effect.serviceOption(RuntimeProfile))
       const settings: AccountsSettings = {
@@ -448,6 +453,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         contribute(accountsProvisionRevoke).impl({ name: 'receipts', run: input => provision.revoke(input) }),
         contribute(accountsProvisionList).impl({ name: 'receipts', run: input => provision.list(input) }),
         ...strategies,
+        ...harnessInstallContributions(install),
         ...agentIntegration,
         subscriptionRoute({ agents, list: accounts.list({ host: localHost }), status: accounts.status }),
       ]
