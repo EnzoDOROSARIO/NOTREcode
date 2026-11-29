@@ -64,7 +64,7 @@ Value: H/M/L (frequency × importance). Effort: S (≤1 file+test) / M (2–3 fi
 | 22 | Presence (who watches)                                                      | V   | —   | L   | S   |                                   |
 | 23 | Health + doctor (`health.*`, `installation.doctor`)                         | P   | P   | M   | S   |                                   |
 | 24 | Setup checklist (`setup`, `onboarding.*`)                                   | V   | —   | H   | S   | ⟳ onboarding (TUI notice)         |
-| 25 | Accounts (`accounts.*`)                                                     | P   | P   | H   | M   | ⟳ Settings › Accounts (web)       |
+| 25 | Accounts (`accounts.*`)                                                     | P   | ◐   | H   | M   | TUI `/accounts`: `s` checks the highlighted sign-in, `r` re-reads the quota and redraws; add/remove/enable stay palette rows; ⟳ Settings › Accounts (web) |
 | 26 | Config get/set/diff/import/export/search                                    | V   | P   | M   | —   |                                   |
 | 27 | Config profiles (`profiles.*`)                                              | V   | P   | L   | S   |                                   |
 | 28 | Plugins manage / versions / revert (`plugins *`)                            | V   | P   | M   | S   |                                   |
@@ -148,6 +148,9 @@ the operation's hint, phone 390 px, 44 px targets, keyboard only. No new operati
    `/mode` and `/goal complete` are still open.
 8. **Plugins** screen (`/plugins`): list, `e` enable/disable, `c` configure (OpForm), `v` revert.
 9. **Accounts** screen (`/accounts`): status + quota per account, `l` login shows the command to run.
+   Landed (2026-11-29, channel parity rank 5): `s` calls `accounts.status` for the row under the cursor and shows what the
+   CLI answered in the detail view, `r` calls `accounts.refresh` and reloads `accounts.list`, so the new quota reading is
+   the row's own rather than a result view that hides the other accounts (`apps/tui/test/screen-accounts.test.ts`).
 10. **Setup** screen (`/setup`): `onboarding.status` steps, Enter on a step runs its action; coordinate ⟳ onboarding.
 
 ## 6. Chunks (Flash executors)

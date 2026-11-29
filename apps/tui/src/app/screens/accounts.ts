@@ -2,9 +2,11 @@ import { Schema } from 'effect'
 import { type ScreenRow, type ScreenSpec, ScreenSpecs } from './spec.ts'
 
 const AuthStatus = Schema.Struct({
+  account: Schema.String,
   state: Schema.Literals(['authenticated', 'unauthenticated', 'unknown']),
   method: Schema.NullOr(Schema.String),
   detail: Schema.String,
+  checkedAt: Schema.Int,
 })
 
 const QuotaWindow = Schema.Struct({
@@ -51,14 +53,19 @@ const RowKey = Schema.Struct({ account: Schema.String })
 
 const accountOf = (row: ScreenRow) => ScreenSpecs.decode(RowKey, row.data).account
 
-/** Signed in, signed out, not checked yet, or switched off: the one thing an account row is read for. */
-const stateOf = (view: Schema.Schema.Type<typeof AccountView>) => {
-  if (!view.account.enabled) return { glyph: '○', text: 'disabled' }
-  if (view.auth === null) return { glyph: '?', text: 'status not checked' }
-  if (view.auth.state === 'authenticated') return { glyph: '✓', text: 'signed in' }
-  if (view.auth.state === 'unauthenticated') return { glyph: '✗', text: 'signed out' }
+/** `2023-11-15 06:13` in UTC: when a CLI answered, the same in every terminal. */
+const moment = (at: number): string => new Date(at).toISOString().slice(0, 16).replace('T', ' ')
+
+/** Signed in, signed out, or not checked yet: what a status check said, in one glyph and one phrase. */
+const authOf = (auth: Schema.Schema.Type<typeof AuthStatus> | null) => {
+  if (auth === null) return { glyph: '?', text: 'status not checked' }
+  if (auth.state === 'authenticated') return { glyph: '✓', text: 'signed in' }
+  if (auth.state === 'unauthenticated') return { glyph: '✗', text: 'signed out' }
   return { glyph: '?', text: 'status unknown' }
 }
+
+/** Signed in, signed out, not checked yet, or switched off: the one thing an account row is read for. */
+const stateOf = (view: Schema.Schema.Type<typeof AccountView>) => (view.account.enabled ? authOf(view.auth) : { glyph: '○', text: 'disabled' })
 
 /** What the last quota read said, in one phrase: the fullest plan window's remaining share. */
 const quotaText = (view: Schema.Schema.Type<typeof AccountView>) => {
@@ -101,7 +108,24 @@ const adoptText = (output: Schema.Json): string => {
   ].join('\n')
 }
 
-/** The AI accounts with their signed-in state and plan quota: `l` shows the command to sign one in, `a` adopts the logins already here. */
+/** One account's last status check: what its CLI answered, by which method, when, and what to do when it is signed out. */
+const statusText = (output: Schema.Json): string => {
+  const status = ScreenSpecs.decode(AuthStatus, output)
+  const state = authOf(status)
+  return [
+    `${status.account} · ${state.text}${status.method === null ? '' : ` · ${status.method}`}`,
+    '',
+    status.detail,
+    `checked ${moment(status.checkedAt)}`,
+    ...(status.state === 'authenticated' ? [] : ['l shows the command that signs it in · a adopts the logins already on this machine']),
+  ].join('\n')
+}
+
+/**
+ * The AI accounts with their signed-in state and plan quota: `s` asks the highlighted one's own CLI whether it is signed
+ * in, `r` re-reads the quota each enabled one has left, `l` shows the command to sign one in, `a` adopts the logins
+ * already here.
+ */
 export const accountsScreen: ScreenSpec = {
   id: 'accounts',
   title: 'Accounts',
@@ -109,6 +133,25 @@ export const accountsScreen: ScreenSpec = {
   load: { operation: 'accounts.list', input: () => ({}) },
   rows,
   actions: [
+    {
+      key: 's',
+      label: 'Status',
+      operation: 'accounts.status',
+      input: row => ({ account: accountOf(row) }),
+      confirm: false,
+      after: 'result',
+      format: statusText,
+    },
+    {
+      // `accounts.refresh` records what it reads, so reloading the rows is what shows the new quota: the reading belongs
+      // to the account it was read from, not to a result view that would hide every other account.
+      key: 'r',
+      label: 'Refresh',
+      operation: 'accounts.refresh',
+      input: () => ({}),
+      confirm: false,
+      after: 'reload',
+    },
     {
       key: 'l',
       label: 'Login',
