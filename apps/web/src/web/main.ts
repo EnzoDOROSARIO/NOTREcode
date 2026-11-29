@@ -1026,6 +1026,7 @@ const styles = {
     '&[data-active="true"]': { backgroundColor: 'bg-active', color: 'fg' },
   }),
   drawerEmpty: css.class({ paddingInline: 1.5, paddingBlock: 1 }),
+  landing: css.class({ display: 'flex', flexDirection: 'column', minHeight: 0, marginBottom: 2 }),
   // The agent/model choice reads as a quiet control: an icon and the model's name, a surface only on hover or open.
   chip: css.class({
     display: 'inline-flex',
@@ -1268,9 +1269,27 @@ const drawerThreads = (model: Model, h: HtmlBuilder<Message>): Html => {
   )
 }
 
+const openThreadIdsOf = (model: Model): ReadonlyArray<string> =>
+  Object.values(model.threads).flatMap(item => (item.threadView.threadId === '' ? [] : [item.threadView.threadId]))
+
+/**
+ * A phone's new-thread page draws the thread list above its composer: agent workbenches on a phone (Codex, Cursor,
+ * Claude Code, opencode, Copilot) open on the running and recent work beside a way to start new, and a list only
+ * behind the menu made an app with threads look empty (plans/09-decisions.md, Phone landing). The phone shows one
+ * panel at a time, so this is the list's only draw while the page shows; a wide screen docks it beside the page, and a
+ * first run with no thread keeps the page to its setup card.
+ */
+const landingThreads = (model: Model, h: HtmlBuilder<Message>): Html | null =>
+  model.panels.phone && model.threadTitles.length > 0
+    ? h.div(
+        [h.Class(classes(styles.landing, phoneTargets)), h.DataAttribute('landing-threads', '')],
+        [children.threadList.view(model, h, { activeId: '', openIds: openThreadIdsOf(model) })],
+      )
+    : null
+
 /** The thread list as a panel: the left sidebar's Threads by default, with the plugins' sidebar sections and status items. */
 const threadsPanelView = (model: Model, h: HtmlBuilder<Message>): Html => {
-  const openThreadIds = Object.values(model.threads).flatMap(item => (item.threadView.threadId === '' ? [] : [item.threadView.threadId]))
+  const openThreadIds = openThreadIdsOf(model)
   return h.div(
     [h.Class(classes(styles.threadsPanel, phoneTargets)), h.DataAttribute('threads-panel', '')],
     [
@@ -1354,6 +1373,7 @@ const threadInputs = (model: Model, h: HtmlBuilder<Message>, item: ThreadPanelMo
         ? children.onboarding.view(model, h)
         : h.p([h.Class(settingsNote)], ['Type below to start this thread.'])
     },
+    landing: () => (threadId === '' && (model.currentPanel === '' || model.threads[model.currentPanel] === item) ? landingThreads(model, h) : null),
     toolCard: (row: { readonly tool: string; readonly callId: string }) =>
       filled(shellSlots.toolCard(row.tool))
         ? at('timeline-card-slot', row.callId)(model, h, {

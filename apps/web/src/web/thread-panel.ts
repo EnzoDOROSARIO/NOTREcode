@@ -205,6 +205,8 @@ interface Inputs {
   readonly commands: () => Html
   /** The first-run checklist, on the empty page only. */
   readonly onboarding: () => Html | null
+  /** The threads to resume, on a phone's empty page only. */
+  readonly landing: () => Html | null
   readonly toolCard: (row: { readonly tool: string; readonly callId: string }) => Html
   readonly toolMeta: (row: { readonly tool: string; readonly callId: string }) => Html | null
   readonly turnFooter: (turn: { readonly runId: string }) => Html | null
@@ -265,6 +267,7 @@ const view = defineView<Model, Message, Inputs>((model, inputs, h) =>
           h.div(
             [h.Class(styles.timelineColumn)],
             [
+              inputs.landing(),
               inputs.onboarding(),
               threadPart(model, h, {
                 part: 'timeline',
