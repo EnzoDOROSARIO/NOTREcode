@@ -11,7 +11,11 @@
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
+    "@effect/ui": "catalog:",
+    "@effect/ui-kit": "catalog:",
     "@maocode/conformance": "workspace:*",
+    "@maocode/design": "workspace:*",
+    "@maocode/docklayout": "workspace:*",
     "@maocode/host": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
@@ -20,6 +24,7 @@
     "@maocode/runtime": "workspace:*",
     "@maocode/skills": "workspace:*",
     "@maocode/triggers": "workspace:*",
+    "@maocode/web-plugin": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
