@@ -102,20 +102,26 @@ notification or secret boundary already split in the earlier waves.
 
 Snapshot `v2026-11-29`; both splits are in.
 
-1. Audit: change `b759b3dd`. This document's surface tables and the "what a second provider must re-do" lists.
-2. `@maocode/storage` interface plus the SQLite adapter: change `b899c4b4`. `packages/storage` holds `Migration`,
+The series is named by subject rather than by id: refining or landing it rewrites commit ids, and a plan that quotes one
+goes stale the next time the line moves.
+
+1. `docs(plans): audit what storage and agent runtimes own`. This document's surface tables and the "what a second
+   provider must re-do" lists.
+2. `refactor(storage): split the SQL contract from the SQLite adapter`. `packages/storage` holds `Migration`,
    `migrate`, `transaction`, the option Schemas, the `StorageDriver` port and `openStorage`; `plugins/storage-sqlite`
    keeps the three drivers and registers `sqliteDriver`. 105 callers moved to the contract, `storage.driver` (default
    `sqlite`) selects, and `storageDrivers` lets a profile load another.
-3. Storage substitution: change `d4b99ddb`. The driver cases moved to `@maocode/storage/testing`; `packages/storage/test`
-   adds an in-memory driver fixture and a test that boots the kernel on both drivers by config, plus the unknown-driver
-   failure.
-4. `@maocode/agent-runtime-contracts` interface plus the runtimes adapter: the last change of the series (a commit cannot name
-   its own id, so it is the last four commits above it that carry the ids).
+3. `test(storage): prove a second driver through the contract`. The driver cases moved to `@maocode/storage/testing`;
+   `packages/storage/test` adds an in-memory driver fixture and a test that boots the kernel on both drivers by config,
+   plus the unknown-driver failure.
+4. `refactor(agent-runtimes): split the runtime contract from its five CLIs`.
    `packages/agent-runtime-contracts` holds the four operations, the option Schemas, the types, the errors, the
    `ExternalProtocol` port with `protocolRegistry` and `UnknownProtocol`, the `agent.osc` kind and `./testing`;
    `plugins/agent-runtimes` keeps the five protocols and the runtime, and `externalAgentPlugin(definition, { protocols })`
    runs a provider's own protocol. `@maocode/ai-accounts` imports the contract package.
+
+A fifth commit, `chore(lint): lower the knip caps the two splits made loose`, brings `tooling/knip/caps.json` down to what
+the tree now has; nothing else moves with it.
 
 Deliberately open: the SQL dialect itself (one dialect, by design); down migrations; a second *engine* behind the storage
 contract (the in-memory driver proves the port, not another engine); and an end-to-end turn on a third-party protocol that
