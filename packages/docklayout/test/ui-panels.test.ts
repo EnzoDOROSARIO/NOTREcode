@@ -1,0 +1,473 @@
+// @vitest-environment happy-dom
+import { HtmlScene } from '@effect/ui/html/testing'
+import { Locator } from '@effect/ui/testing'
+import { assert, describe, expect, it } from '@effect/vitest'
+import type { IslandParams } from '@maocode/web-plugin'
+import { Effect } from 'effect'
+import { documentVersion, emptyLayout, type Layout, layoutProblem, type LayoutDocument, Layouts } from '../src/layout/index.ts'
+import { createRegistry, slotItemKey } from '../src/ui/body.ts'
+import { LayoutMessage, type LayoutModel } from '../src/ui/model.ts'
+import { ApplyPreset, FocusSelector, type LayoutStep, LoadLayout, LoadPresets, makeLayoutPart, SaveLayout, SavePreset } from '../src/ui/update.ts'
+import { appeared, emptyDocument, labelBody, layoutHost, mounted, registerDemoKinds } from './ui-host.ts'
+
+/**
+ * `panels.test.ts` on the Effect UI layout part (`src/ui/`): the same Messages through `layoutUpdate`, the same
+ * assertions. A v2 body keeps its own state, so the cases about the layout holding a body's State read it from the
+ * drawn body instead (the last describe).
+ */
+
+const setup = async (defaultDocument: () => LayoutDocument = emptyDocument) => {
+  const registry = createRegistry<IslandParams>()
+  registerDemoKinds(registry)
+  registry.registerSlotItem({ slot: 'statusbar.items', id: 'panels', body: () => Promise.resolve(labelBody('status')) })
+  await Promise.all([registry.load('notes'), registry.load('counter')])
+  const part = makeLayoutPart({ registry, defaultDocument })
+  let model: LayoutModel = { ...part.layoutInit().model, restored: true }
+  const names: Array<string> = []
+  const issued: Array<LayoutStep['commands'][number]> = []
+  const send = (message: LayoutMessage) => {
+    const result = part.layoutUpdate(model, message)
+    model = result.model
+    for (const command of result.commands) {
+      if ('name' in command) names.push(command.name)
+      issued.push(command)
+    }
+    expect(layoutProblem(model.layout)).toBeUndefined()
+    return model
+  }
+  return { registry, part, send, current: () => model, commands: () => names, issued: () => issued }
+}
+
+describe('layout update', () => {
+  it('keeps two instances of one kind apart, and saves the layout without body states', async () => {
+    const { send, current, issued } = await setup()
+    send(LayoutMessage.OpenedPanel({ kind: 'notes', params: { topic: 'a' } }))
+    send(LayoutMessage.OpenedPanel({ kind: 'notes', params: { topic: 'b' } }))
+    expect(Object.values(current().layout.panels).map(panel => [panel.id, panel.kind, panel.params])).toEqual([
+      ['p0', 'notes', { topic: 'a' }],
+      ['p2', 'notes', { topic: 'b' }],
+    ])
+    send(LayoutMessage.SaveDue({ revision: current().revision }))
+    const save = issued().find(command => 'name' in command && command.name === SaveLayout.key)
+    expect(save).toMatchObject({ args: { document: { states: {} } } })
+    send(LayoutMessage.ClosedTab({ panel: 'p0' }))
+    expect(Object.keys(current().layout.panels)).toEqual(['p2'])
+  })
+
+  it('ignores a body event that asks for nothing, and opens the panel a body asks for', async () => {
+    const { send, current } = await setup()
+    send(LayoutMessage.OpenedPanel({ kind: 'notes', params: {} }))
+    const before = current()
+    send(LayoutMessage.BodyEmitted({ instance: 'p0', body: 'notes', event: { _tag: 'Edited', text: 3 } }))
+    expect(current()).toBe(before)
+    send(LayoutMessage.BodyEmitted({ instance: 'p0', body: 'notes', event: { _tag: 'OpenPanel', kind: 'thread', params: { threadId: 't9' } } }))
+    expect(Object.values(current().layout.panels).map(panel => panel.params)).toEqual([{}, { threadId: 't9' }])
+  })
+
+  it('focuses the open instance for a single-instance kind or the same instance key', async () => {
+    const { send, current } = await setup()
+    send(LayoutMessage.OpenedPanel({ kind: 'counter', params: {} }))
+    send(LayoutMessage.OpenedPanel({ kind: 'thread', params: { threadId: 't1' } }))
+    send(LayoutMessage.OpenedPanel({ kind: 'thread', params: { threadId: 't2' } }))
+    send(LayoutMessage.OpenedPanel({ kind: 'counter', params: {} }))
+    expect(current().layout.groups.g1?.active).toBe('p0')
+    send(LayoutMessage.OpenedPanel({ kind: 'thread', params: { threadId: 't1' } }))
+    expect(Object.values(current().layout.panels).map(panel => panel.kind)).toEqual(['counter', 'thread', 'thread'])
+    expect(current().layout.groups.g1?.active).toBe('p2')
+  })
+
+  it('shows another instance in the focused panel on replace, and opens a tab when the focused panel is another kind', async () => {
+    const { send, current } = await setup()
+    send(LayoutMessage.OpenedPanel({ kind: 'thread', params: { threadId: 't1' }, title: 'One' }))
+    send(LayoutMessage.OpenedPanel({ kind: 'thread', params: { threadId: 't2' }, title: 'Two', replace: true }))
+    expect(Object.values(current().layout.panels).map(panel => [panel.id, panel.params, panel.title])).toEqual([['p0', { threadId: 't2' }, 'Two']])
+    send(LayoutMessage.OpenedPanel({ kind: 'thread', params: { threadId: 't3' }, replace: true }))
+    expect(current().layout.panels.p0?.title, 'a retarget without a title drops the old one').toBeUndefined()
+    send(LayoutMessage.OpenedPanel({ kind: 'notes', params: {} }))
+    send(LayoutMessage.OpenedPanel({ kind: 'thread', params: { threadId: 't4' }, replace: true }))
+    expect(Object.keys(current().layout.panels)).toEqual(['p0', 'p2', 'p3'])
+    send(LayoutMessage.OpenedPanel({ kind: 'thread', params: { threadId: 't3' }, replace: true }))
+    expect(current().layout.groups.g1?.active, 'an open instance is focused, not duplicated').toBe('p0')
+  })
+
+  it('opens through the helpers the shell calls', async () => {
+    const { part, current } = await setup()
+    const opened = part.helpers.open(current(), { kind: 'notes', params: {} }).model
+    expect(Object.keys(opened.layout.panels)).toEqual(['p0'])
+    expect(part.helpers.reset(opened).model.layout).toEqual(emptyLayout)
+    expect(part.helpers.apply(opened, emptyDocument()).model.layout.panels).toEqual({})
+  })
+
+  it('closes a second instance of a single-instance kind or key in a restored or applied document', async () => {
+    const leaf = (group: string) => ({ size: 0.25, node: { _tag: 'Leaf' as const, group } })
+    const layout: Layout = {
+      ...emptyLayout,
+      root: { _tag: 'Branch' as const, orientation: 'row' as const, children: ['g1', 'g2', 'g3', 'g4'].map(leaf) },
+      groups: {
+        g1: { id: 'g1', panels: ['p1'], active: 'p1' },
+        g2: { id: 'g2', panels: ['p2', 'p5'], active: 'p2' },
+        g3: { id: 'g3', panels: ['p3'], active: 'p3' },
+        g4: { id: 'g4', panels: ['p4'], active: 'p4' },
+      },
+      panels: {
+        p1: { id: 'p1', kind: 'counter', params: {} },
+        p2: { id: 'p2', kind: 'counter', params: {} },
+        p3: { id: 'p3', kind: 'thread', params: { threadId: 't1' } },
+        p4: { id: 'p4', kind: 'thread', params: { threadId: 't1' } },
+        p5: { id: 'p5', kind: 'notes', params: {} },
+      },
+      active: 'g1',
+      seq: 6,
+    }
+    const document: LayoutDocument = { version: documentVersion, layout, states: {} }
+    const { send, current } = await setup()
+    send(LayoutMessage.Restored({ document, notice: '' }))
+    expect(Object.keys(current().layout.panels).sort()).toEqual(['p1', 'p3', 'p5'])
+    send(LayoutMessage.AppliedDocument({ document }))
+    expect(Object.keys(current().layout.panels).sort()).toEqual(['p1', 'p3', 'p5'])
+  })
+
+  it('drags a tab past the threshold onto a group edge, and a click never moves it', async () => {
+    const { send, current } = await setup()
+    send(LayoutMessage.OpenedPanel({ kind: 'notes', params: {} }))
+    send(LayoutMessage.OpenedPanel({ kind: 'notes', params: {} }))
+    const target = { _tag: 'Edge', group: 'g1', edge: 'right' } as const
+    send(LayoutMessage.PressedTab({ panel: 'p0', x: 10, y: 10, button: 0 }))
+    send(LayoutMessage.PointerMoved({ x: 12, y: 11, target, extent: 0, width: 800, height: 600 }))
+    expect(current().gesture.value).toBe('pressed')
+    send(LayoutMessage.PointerReleased())
+    expect(current().layout.root).toEqual({ _tag: 'Leaf', group: 'g1' })
+    send(LayoutMessage.PressedTab({ panel: 'p0', x: 10, y: 10, button: 0 }))
+    send(LayoutMessage.PointerMoved({ x: 400, y: 300, target, extent: 0, width: 800, height: 600 }))
+    expect(current().gesture).toMatchObject({ value: 'dragging', context: { panel: 'p0', target } })
+    send(LayoutMessage.PointerReleased())
+    expect(current().gesture.value).toBe('idle')
+    expect(current().layout.root).toMatchObject({ _tag: 'Branch', orientation: 'row' })
+    expect(current().layout.groups.g3?.panels).toEqual(['p0'])
+  })
+
+  it('cancels a drag with Escape and ignores a secondary button', async () => {
+    const { send, current } = await setup()
+    send(LayoutMessage.OpenedPanel({ kind: 'notes', params: {} }))
+    send(LayoutMessage.OpenedPanel({ kind: 'notes', params: {} }))
+    send(LayoutMessage.PressedTab({ panel: 'p0', x: 0, y: 0, button: 2 }))
+    expect(current().gesture.value).toBe('idle')
+    send(LayoutMessage.PressedTab({ panel: 'p0', x: 0, y: 0, button: 0 }))
+    send(LayoutMessage.PointerMoved({ x: 100, y: 0, target: { _tag: 'Root', edge: 'left' }, extent: 0, width: 800, height: 600 }))
+    const layout = current().layout
+    send(LayoutMessage.GestureCancelled())
+    send(LayoutMessage.PointerReleased())
+    expect(current().layout).toBe(layout)
+  })
+
+  it('resizes from the press position against the branch extent, and Escape restores the sizes', async () => {
+    const { send, current } = await setup()
+    send(LayoutMessage.OpenedPanel({ kind: 'notes', params: {} }))
+    send(LayoutMessage.OpenedPanel({ kind: 'notes', params: {}, to: { _tag: 'Root', edge: 'bottom' } }))
+    const sizes = () => {
+      const root = current().layout.root
+      return root?._tag === 'Branch' ? root.children.map(child => Number(child.size.toFixed(3))) : []
+    }
+    send(LayoutMessage.PressedSplitter({ path: [], index: 0, x: 0, y: 500 }))
+    send(LayoutMessage.PointerMoved({ x: 0, y: 700, target: null, extent: 1000, width: 1000, height: 1000 }))
+    expect(sizes()).toEqual([0.7, 0.3])
+    const revision = current().revision
+    send(LayoutMessage.PointerReleased())
+    expect(current().revision).toBe(revision + 1)
+    send(LayoutMessage.PressedSplitter({ path: [], index: 0, x: 0, y: 500 }))
+    send(LayoutMessage.PointerMoved({ x: 0, y: 5000, target: null, extent: 1000, width: 1000, height: 1000 }))
+    expect(sizes()).toEqual([0.95, 0.05])
+    send(LayoutMessage.GestureCancelled())
+    expect(sizes()).toEqual([0.7, 0.3])
+    send(LayoutMessage.NudgedSplitter({ path: [], index: 0, delta: -0.2 }))
+    expect(sizes()).toEqual([0.5, 0.5])
+  })
+
+  it('restores a saved document', async () => {
+    const layout = Layouts.openPanel(Layouts.openPanel(emptyLayout, { kind: 'counter' }), { kind: 'notes', to: { _tag: 'Root', edge: 'right' } })
+    const { send, current } = await setup()
+    send(LayoutMessage.Restored({ document: { version: documentVersion, layout, states: { p0: { count: 5 } } }, notice: '' }))
+    expect(current().layout).toEqual(layout)
+  })
+
+  it('keeps a change made before the saved layout arrived', async () => {
+    const { current } = await setup()
+    const fresh = { ...current(), restored: false }
+    const part = makeLayoutPart({ registry: createRegistry(), defaultDocument: emptyDocument })
+    const changed = part.layoutUpdate(fresh, LayoutMessage.OpenedPanel({ kind: 'notes', params: {} })).model
+    const restored = part.layoutUpdate(changed, LayoutMessage.Restored({ document: emptyDocument(), notice: '' })).model
+    expect(Object.keys(restored.layout.panels)).toEqual(['p0'])
+    expect(restored.restored).toBe(true)
+  })
+
+  it('saves only the latest revision, after the layout was read', async () => {
+    const { send, current, commands } = await setup()
+    send(LayoutMessage.OpenedPanel({ kind: 'notes', params: {} }))
+    send(LayoutMessage.SaveDue({ revision: 0 }))
+    expect(commands()).not.toContain(SaveLayout.key)
+    send(LayoutMessage.SaveDue({ revision: current().revision }))
+    expect(commands()).toContain(SaveLayout.key)
+    send(LayoutMessage.Saved({ revision: current().revision }))
+    expect(current().saved).toBe(current().revision)
+  })
+
+  it('runs keyboard commands and group actions', async () => {
+    const { send, current } = await setup()
+    send(LayoutMessage.OpenedPanel({ kind: 'notes', params: {} }))
+    send(LayoutMessage.OpenedPanel({ kind: 'notes', params: {} }))
+    send(LayoutMessage.Pressed({ command: 'splitRight' }))
+    expect(current().layout.active).toBe('g3')
+    send(LayoutMessage.Pressed({ command: 'focusNext' }))
+    expect(current().layout.active).toBe('g1')
+    send(LayoutMessage.Pressed({ command: 'maximize' }))
+    expect(current().layout.maximized).toBe('g1')
+    send(LayoutMessage.ChoseGroupAction({ group: 'g3', action: 'float' }))
+    expect(current().layout.floating.map(entry => entry.group)).toEqual(['g3'])
+    send(LayoutMessage.Pressed({ command: 'float' }))
+    expect(current().layout.floating).toEqual([])
+    send(LayoutMessage.Pressed({ command: 'closeTab' }))
+    expect(Object.keys(current().layout.panels)).toEqual(['p0'])
+    send(LayoutMessage.ResetLayout())
+    expect(current().layout).toEqual(emptyLayout)
+  })
+
+  it('moves a floating group by the pointer, clamped inside the layout', async () => {
+    const { send, current } = await setup()
+    const layout = Layouts.movePanel(Layouts.openPanel(Layouts.openPanel(emptyLayout, { kind: 'notes' }), { kind: 'notes' }), {
+      panel: 'p2',
+      to: { _tag: 'Float', rect: { x: 0.1, y: 0.1, width: 0.4, height: 0.4 } },
+    })
+    send(LayoutMessage.Restored({ document: { version: documentVersion, layout, states: {} }, notice: '' }))
+    send(LayoutMessage.PressedFloating({ group: 'g3', x: 100, y: 100 }))
+    send(LayoutMessage.PointerMoved({ x: 300, y: 2000, target: null, extent: 0, width: 1000, height: 1000 }))
+    expect(current().layout.floating[0]?.rect).toEqual({ x: 0.30000000000000004, y: 0.6, width: 0.4, height: 0.4 })
+  })
+
+  /** Opens three Notes tabs in one group and shows A, then C: closing C goes back where the user was. */
+  const closeBack = async (phone: boolean) => {
+    const { send, current } = await setup()
+    send(LayoutMessage.ChangedViewport({ phone }))
+    send(LayoutMessage.OpenedPanel({ kind: 'notes', params: { topic: 'a' } }))
+    send(LayoutMessage.OpenedPanel({ kind: 'notes', params: { topic: 'b' } }))
+    send(LayoutMessage.OpenedPanel({ kind: 'notes', params: { topic: 'c' } }))
+    const [a, b, c] = Object.keys(current().layout.panels)
+    expect(current().layout.groups.g1?.panels).toEqual([a, b, c])
+    send(LayoutMessage.ActivatedTab({ panel: a ?? '' }))
+    send(LayoutMessage.ActivatedTab({ panel: c ?? '' }))
+    send(LayoutMessage.ClosedTab({ panel: c ?? '' }))
+    return { shown: Layouts.activePanel(current().layout)?.id, a, b }
+  }
+
+  it('goes back to the panel shown before on a phone, and to the group neighbour on a desktop', async () => {
+    const onPhone = await closeBack(true)
+    expect(onPhone.shown, 'a phone goes back to the panel shown before C').toBe(onPhone.a)
+    const onDesktop = await closeBack(false)
+    expect(onDesktop.shown, "a desktop close picks the closed tab's neighbour").toBe(onDesktop.b)
+  })
+
+  it('closes every panel of a phone, down to an empty layout', async () => {
+    const { send, current } = await setup()
+    send(LayoutMessage.ChangedViewport({ phone: true }))
+    send(LayoutMessage.OpenedPanel({ kind: 'notes', params: {} }))
+    send(LayoutMessage.OpenedPanel({ kind: 'notes', params: {} }))
+    for (const panel of Object.keys(current().layout.panels)) send(LayoutMessage.ClosedTab({ panel }))
+    expect(current().layout.root).toBeNull()
+    expect(Object.keys(current().layout.panels)).toEqual([])
+  })
+
+  it('shows one panel alone in zen mode, holds the layout while it shows, and restores it on leaving', async () => {
+    const { send, current } = await setup()
+    send(LayoutMessage.OpenedPanel({ kind: 'notes', params: {} }))
+    send(LayoutMessage.Pressed({ command: 'splitRight' }))
+    const before = current().layout
+    send(LayoutMessage.Pressed({ command: 'zen' }))
+    expect(current().zen, 'the focused panel').toBe(Layouts.activePanel(before)?.id)
+    send(LayoutMessage.Pressed({ command: 'splitDown' }))
+    send(LayoutMessage.Pressed({ command: 'closeTab' }))
+    expect(current().layout, 'layout commands wait until zen is left').toBe(before)
+    send(LayoutMessage.Pressed({ command: 'zen' }))
+    expect(current().zen).toBeNull()
+    expect(current().layout).toBe(before)
+  })
+
+  it('leaves zen when its panel closes or another panel shows, and opens it on a chosen group', async () => {
+    const { send, current } = await setup()
+    send(LayoutMessage.OpenedPanel({ kind: 'notes', params: {} }))
+    send(LayoutMessage.Pressed({ command: 'splitRight' }))
+    const first = Layouts.activePanel(current().layout)?.id ?? ''
+    send(LayoutMessage.Pressed({ command: 'zen' }))
+    expect(current().zen).toBe(first)
+    send(LayoutMessage.OpenedPanel({ kind: 'notes', params: {} }))
+    expect(current().zen, 'another panel shown leaves zen').toBeNull()
+    send(LayoutMessage.Pressed({ command: 'zen' }))
+    send(LayoutMessage.ClosedTab({ panel: current().zen ?? '' }))
+    expect(current().zen, 'closing the shown panel leaves zen').toBeNull()
+    send(LayoutMessage.ChoseGroupAction({ group: 'g1', action: 'zen' }))
+    expect(current().zen).toBe(current().layout.groups.g1?.active)
+  })
+})
+
+describe('docks', () => {
+  /** Notes in the left dock, a thread in the tree, the thread's group focused. */
+  const docked = async () => {
+    const harness = await setup()
+    harness.send(LayoutMessage.OpenedPanel({ kind: 'notes', params: {}, to: { _tag: 'Dock', side: 'left', index: 0 } }))
+    harness.send(LayoutMessage.OpenedPanel({ kind: 'thread', params: { threadId: 't1' }, to: { _tag: 'Root', edge: 'right' } }))
+    return harness
+  }
+
+  it('collapses the dock when its shown rail item is clicked, and a press on a rail item never activates it', async () => {
+    const { send, current } = await docked()
+    send(LayoutMessage.OpenedPanel({ kind: 'counter', params: {}, to: { _tag: 'Dock', side: 'left', index: 1 } }))
+    expect(current().layout.groups.g1?.active).toBe('p4')
+    send(LayoutMessage.PressedTab({ panel: 'p0', x: 10, y: 10, button: 0 }))
+    send(LayoutMessage.PointerReleased())
+    expect(current().layout.groups.g1?.active, 'the press leaves the shown item alone').toBe('p4')
+    send(LayoutMessage.ClickedRail({ panel: 'p0' }))
+    expect(current().layout.groups.g1?.active).toBe('p0')
+    expect(Layouts.docksOf(current().layout).left.collapsed).toBe(false)
+    send(LayoutMessage.ClickedRail({ panel: 'p0' }))
+    expect(Layouts.docksOf(current().layout).left.collapsed).toBe(true)
+    send(LayoutMessage.ClickedRail({ panel: 'p4' }))
+    expect(Layouts.docksOf(current().layout).left.collapsed, 'another item opens it again').toBe(false)
+    send(LayoutMessage.Pressed({ command: 'toggleLeft' }))
+    expect(Layouts.docksOf(current().layout).left.collapsed).toBe(true)
+  })
+
+  it('drags a thread tab onto the rail and back into the tree', async () => {
+    const { send, current } = await docked()
+    send(LayoutMessage.PressedTab({ panel: 'p2', x: 300, y: 10, button: 0 }))
+    send(LayoutMessage.PointerMoved({ x: 20, y: 80, target: { _tag: 'Dock', side: 'left', index: 1 }, extent: 0, width: 1000, height: 800 }))
+    send(LayoutMessage.PointerReleased())
+    expect(current().layout.groups.g1?.panels).toEqual(['p0', 'p2'])
+    expect(current().layout.root).toBeNull()
+    send(LayoutMessage.ChoseGroupAction({ group: 'g1', action: 'toMain' }))
+    expect(current().layout.groups.g1?.panels).toEqual(['p0'])
+    expect(current().layout.root?._tag).toBe('Leaf')
+    send(LayoutMessage.ChoseGroupAction({ group: 'g1', action: 'toRight' }))
+    expect(Layouts.docksOf(current().layout).left.group).toBeNull()
+    expect(Layouts.docksOf(current().layout).right.group).not.toBeNull()
+  })
+
+  it("opens a panel in the main area while the sidebar has focus, and replaces the main area's panel, not the sidebar's", async () => {
+    const { send, current } = await docked()
+    send(LayoutMessage.FocusedGroup({ group: 'g1' }))
+    send(LayoutMessage.OpenedPanel({ kind: 'thread', params: { threadId: 't2' } }))
+    expect(current().layout.groups.g1?.panels, 'the sidebar keeps its own tabs').toEqual(['p0'])
+    expect(current().layout.groups.g3?.panels).toEqual(['p2', 'p4'])
+    send(LayoutMessage.FocusedGroup({ group: 'g1' }))
+    send(LayoutMessage.OpenedPanel({ kind: 'thread', params: { threadId: 't3' }, replace: true }))
+    expect(current().layout.panels.p4?.params).toEqual({ threadId: 't3' })
+  })
+
+  it('reloads a body a plugin reload cleared, instead of leaving its panel on Loading…', async () => {
+    const { send, registry, current, commands } = await setup()
+    const key = slotItemKey({ slot: 'statusbar.items', id: 'panels' })
+    send(LayoutMessage.ShownBody({ key }))
+    send(LayoutMessage.LoadedBody({ key }))
+    expect(current().loaded).toContain(key)
+    // A generation reload re-registers the slot item, which drops its code from the registry.
+    registry.registerSlotItem({ slot: 'statusbar.items', id: 'panels', body: () => Promise.resolve(labelBody('status')) })
+    expect(registry.loaded(key)).toBeUndefined()
+    send(LayoutMessage.ChangedKinds({ version: registry.version() }))
+    expect(current().loaded, 'the dropped code is forgotten').not.toContain(key)
+    send(LayoutMessage.ShownBody({ key }))
+    expect(commands(), 'the placeholder asks for the code again').toContain('LoadBody')
+  })
+
+  it('resizes a dock by pointer from the press width, restores it on cancel, and nudges it by keyboard', async () => {
+    const { send, current } = await docked()
+    send(LayoutMessage.PressedDockSplitter({ side: 'left', x: 264, y: 100 }))
+    send(LayoutMessage.PointerMoved({ x: 364, y: 100, target: null, extent: 0, width: 1000, height: 800 }))
+    expect(Layouts.docksOf(current().layout).left.width).toBe(364)
+    send(LayoutMessage.GestureCancelled())
+    expect(Layouts.docksOf(current().layout).left.width).toBe(264)
+    send(LayoutMessage.NudgedDock({ side: 'left', delta: 16 }))
+    expect(Layouts.docksOf(current().layout).left.width).toBe(280)
+  })
+})
+
+describe('tab keyboard', () => {
+  /**
+   * Two Notes tabs, the first shown and the second only holding the keyboard: `role=tab` is a button, so Enter or
+   * Space on the focused tab shows it. A tab that answers only the pointer and the arrow keys leaves the first
+   * tab's body up.
+   */
+  const showOnKey = (key: string) =>
+    Effect.gen(function* () {
+      const { send, current, registry } = yield* Effect.promise(() => setup())
+      send(LayoutMessage.OpenedPanel({ kind: 'notes', params: { topic: 'a' } }))
+      send(LayoutMessage.OpenedPanel({ kind: 'notes', params: { topic: 'b' } }))
+      const [first = '', second = ''] = Object.keys(current().layout.panels)
+      send(LayoutMessage.ActivatedTab({ panel: first }))
+      const tab = (panel: string) => Locator.attr('data-wb-tab', panel)
+      // Bodies already loaded: no placeholder to mount, so the scene is only about the key.
+      const { Host } = layoutHost({ registry, defaultDocument: emptyDocument })
+      const s = yield* HtmlScene.make(Host, {})
+      s.given({ ...current(), loaded: ['notes'] })
+        .expect(tab(first))
+        .toHaveAttribute('aria-selected', 'true')
+        .expect(tab(second))
+        .toHaveAttribute('aria-selected', 'false')
+        .keydown(tab(second), key)
+        .resolve(FocusSelector, LayoutMessage.FocusedElement())
+        .expect(tab(second))
+        .toHaveAttribute('aria-selected', 'true')
+        .expect(tab(first))
+        .toHaveAttribute('aria-selected', 'false')
+    })
+
+  it.effect('shows the focused tab on Enter', () => showOnKey('Enter'))
+
+  it.effect('shows the focused tab on Space', () => showOnKey(' '))
+})
+
+describe('group menu', () => {
+  it.effect('reads the saved layout, lists the presets when it opens, saves the arrangement under a name and applies a preset', () =>
+    Effect.gen(function* () {
+      const registry = createRegistry<IslandParams>()
+      registerDemoKinds(registry)
+      const saved = Layouts.openPanel(emptyLayout, { kind: 'thread', params: { threadId: 't1' }, title: 'Saved thread' })
+      const preset = Layouts.openPanel(emptyLayout, { kind: 'thread', params: { threadId: 't2' }, title: 'Preset thread' })
+      const { Host } = layoutHost({ registry, defaultDocument: emptyDocument })
+      const s = yield* HtmlScene.make(Host, {})
+      const menu = Locator.attr('data-wb-menu', 'g1')
+      s.resolve(LoadLayout, LayoutMessage.Restored({ document: { version: documentVersion, layout: saved, states: {} }, notice: '' }))
+        .expect(Locator.attr('data-wb-tab', 'p0'))
+        .toHaveAttribute('title', 'Saved thread')
+        .click(menu)
+        .resolve(LoadPresets, LayoutMessage.LoadedPresets({ presets: [{ name: 'Review', panels: 1 }] }))
+        .expect(Locator.attr('data-wb-preset', 'Review'))
+        .toHaveText('Review1')
+        .type(Locator.attr('data-wb-preset-name'), 'Mine')
+        .submit(Locator.tag('form'))
+        .resolve(SavePreset, LayoutMessage.PresetDone({ notice: '' }))
+        .expect(Locator.attr('data-wb-preset', 'Review'))
+        .toBeAbsent()
+        .click(menu)
+        .resolve(LoadPresets, LayoutMessage.LoadedPresets({ presets: [{ name: 'Review', panels: 1 }] }))
+        .click(Locator.attr('data-wb-preset', 'Review'))
+        .resolve(ApplyPreset, LayoutMessage.AppliedDocument({ document: { version: documentVersion, layout: preset, states: {} } }))
+        .expect(Locator.attr('data-wb-tab', 'p0'))
+        .toHaveAttribute('title', 'Preset thread')
+    }),
+  )
+})
+
+describe('two panels of one kind on the page', () => {
+  it.effect('keep their own text: typing in one leaves the other as it was', () =>
+    Effect.gen(function* () {
+      const registry = createRegistry<IslandParams>()
+      registerDemoKinds(registry)
+      const layout = Layouts.openPanel(Layouts.openPanel(emptyLayout, { kind: 'notes' }), { kind: 'notes', to: { _tag: 'Root', edge: 'right' } })
+      const element = yield* mounted({ registry, defaultDocument: () => ({ version: documentVersion, layout, states: {} }) })
+      yield* appeared(element, '[data-wb-body="p2"] [data-notes]')
+      const field = yield* appeared(element, '[data-wb-body="p0"] [data-notes]')
+      assert.instanceOf(field, HTMLTextAreaElement)
+      field.value = 'alpha'
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+      yield* appeared(element, '[data-wb-body="p0"] [data-notes-text]', 'alpha')
+      assert.strictEqual(element.querySelector('[data-wb-body="p2"] [data-notes-text]')?.textContent, '')
+    }),
+  )
+})

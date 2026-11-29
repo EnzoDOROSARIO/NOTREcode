@@ -1,0 +1,1281 @@
+import { Component, Mount, type View } from '@effect/ui'
+import type { Html } from '@effect/ui/html'
+import { css } from '@maocode/design'
+import { IslandParams } from '@maocode/web-plugin'
+import { Effect, Layer, Option, Schema } from 'effect'
+import { Layouts } from '../layout/ops.ts'
+import { type Branch, dockWidthBounds, type DropTarget, type Group, type Panel, type SplitNode } from '../layout/schema.ts'
+import { orderContributions } from '../order.ts'
+import type { Params } from '../registry.ts'
+import { type Body, type Registry, slotItemKey } from './body.ts'
+import { type GroupAction, LayoutMessage, type LayoutModel } from './model.ts'
+
+const styles = {
+  root: css.class({
+    position: 'relative',
+    display: 'flex',
+    width: '100%',
+    height: '100%',
+    minWidth: 0,
+    minHeight: 0,
+    overflow: 'hidden',
+    backgroundColor: 'bg',
+    color: 'fg',
+    '&[data-gesture="dragging"]': { cursor: 'grabbing', userSelect: 'none' },
+    '&[data-gesture="resizing"]': { userSelect: 'none' },
+  }),
+  branch: css.class({
+    display: 'flex',
+    flex: '1 1 0px',
+    minWidth: 0,
+    minHeight: 0,
+    '&[data-orientation="column"]': { flexDirection: 'column' },
+  }),
+  child: css.class({ display: 'flex', minWidth: 0, minHeight: 0 }),
+  splitterRow: css.class({
+    position: 'relative',
+    flex: '0 0 1px',
+    backgroundColor: 'border',
+    zIndex: 2,
+    cursor: 'col-resize',
+    outlineOffset: '0px',
+    '&::after': { content: '""', position: 'absolute', inset: '0 -4px', touch: { inset: '0 -12px' } },
+    _hover: { backgroundColor: 'accent' },
+    '&:focus-visible, &[data-active="true"]': { backgroundColor: 'accent' },
+  }),
+  splitterColumn: css.class({
+    position: 'relative',
+    flex: '0 0 1px',
+    backgroundColor: 'border',
+    zIndex: 2,
+    cursor: 'row-resize',
+    outlineOffset: '0px',
+    '&::after': { content: '""', position: 'absolute', inset: '-4px 0', touch: { inset: '-12px 0' } },
+    _hover: { backgroundColor: 'accent' },
+    '&:focus-visible, &[data-active="true"]': { backgroundColor: 'accent' },
+  }),
+  group: css.class({
+    position: 'relative',
+    display: 'flex',
+    flexDirection: 'column',
+    flex: '1 1 0px',
+    minWidth: 0,
+    minHeight: 0,
+    backgroundColor: 'bg',
+    '&[data-wb-floating]': {
+      position: 'absolute',
+      borderWidth: '1px',
+      borderStyle: 'solid',
+      borderColor: 'border-strong',
+      borderRadius: 'md',
+      boxShadow: 'popover',
+      zIndex: 10,
+      overflow: 'hidden',
+    },
+    '&[data-maximized]': { position: 'absolute', inset: 0, zIndex: 5 },
+  }),
+  header: css.class({
+    display: 'flex',
+    alignItems: 'stretch',
+    flex: '0 0 auto',
+    minHeight: '36px',
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'border',
+    backgroundColor: 'bg-sidebar',
+    '[data-wb-floating] > &': { cursor: 'move' },
+  }),
+  strip: css.class({
+    display: 'flex',
+    flex: '1 1 auto',
+    minWidth: 0,
+    overflowX: 'auto',
+    overflowY: 'hidden',
+    scrollbarWidth: 'none',
+    '&::-webkit-scrollbar': { display: 'none' },
+  }),
+  tab: css.class({
+    position: 'relative',
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    flex: '0 0 auto',
+    maxWidth: '240px',
+    minHeight: '36px',
+    paddingLeft: 1.5,
+    paddingRight: 0.75,
+    borderRightWidth: '1px',
+    borderRightStyle: 'solid',
+    borderRightColor: 'border',
+    color: 'fg-muted',
+    fontSize: 'sm',
+    cursor: 'pointer',
+    userSelect: 'none',
+    outlineOffset: '-2px',
+    transitionProperty: 'background-color, color',
+    transitionDuration: 'fast',
+    transitionTimingFunction: 'hover',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg', '& [data-wb-close]': { opacity: 1 } },
+    '&[aria-selected="true"]': { backgroundColor: 'bg', color: 'fg' },
+    '&[aria-selected="true"] [data-wb-close]': { opacity: 1 },
+    // The selected tab joins its panel: it covers the strip's bottom hairline.
+    '&[aria-selected="true"]::after': { content: '""', position: 'absolute', insetInline: 0, bottom: '-1px', height: '1px', backgroundColor: 'bg' },
+    '&[data-focused="true"]::before': { content: '""', position: 'absolute', insetInline: 0, top: 0, height: '2px', backgroundColor: 'accent' },
+    '&[data-insert="before"]::after': { content: '""', position: 'absolute', left: '-1px', top: 0, bottom: 0, width: '2px', backgroundColor: 'accent' },
+    '&[data-insert="after"]::after': { content: '""', position: 'absolute', right: '-1px', top: 0, bottom: 0, width: '2px', backgroundColor: 'accent' },
+    touch: { minHeight: '44px' },
+  }),
+  tabTitle: css.class({ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  icon: css.class({ display: 'inline-flex', flex: '0 0 auto', color: 'fg-subtle', fontSize: 'xs' }),
+  glyph: css.class({ flex: 'none', width: '16px', height: '16px' }),
+  glyphSmall: css.class({ flex: 'none', width: '14px', height: '14px' }),
+  // A tab's close button shows on the selected tab and on hover, like an editor's; touch always shows it.
+  close: css.class({ opacity: 0, '&:focus-visible': { opacity: 1 }, touch: { opacity: 1 } }),
+  iconButton: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flex: '0 0 auto',
+    minWidth: '24px',
+    minHeight: '24px',
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-subtle',
+    font: 'inherit',
+    fontSize: 'sm',
+    lineHeight: 'none',
+    cursor: 'pointer',
+    transitionProperty: 'background-color, color, opacity',
+    transitionDuration: 'fast',
+    transitionTimingFunction: 'hover',
+    _hover: { backgroundColor: 'bg-active', color: 'fg' },
+    '&[aria-expanded="true"]': { backgroundColor: 'bg-active', color: 'fg' },
+    '&:active': { transform: 'scale(0.96)' },
+    touch: { minWidth: '44px', minHeight: '44px' },
+    phone: { minWidth: '44px', minHeight: '44px' },
+  }),
+  actions: css.class({ position: 'relative', display: 'flex', alignItems: 'center', gap: 0.25, paddingInline: 0.5, flex: '0 0 auto' }),
+  menu: css.class({
+    position: 'absolute',
+    top: '100%',
+    right: 0,
+    zIndex: 30,
+    display: 'flex',
+    flexDirection: 'column',
+    minWidth: '200px',
+    maxHeight: '320px',
+    overflowY: 'auto',
+    padding: 0.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+    backgroundColor: 'bg-raised',
+    boxShadow: 'popover',
+    '&[data-above]': { top: 'auto', bottom: '100%', right: 0 },
+  }),
+  menuItem: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    minHeight: '32px',
+    paddingInline: 1,
+    borderWidth: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'sm',
+    textAlign: 'left',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover' },
+    '&:focus-visible': { backgroundColor: 'bg-hover' },
+    '&[aria-current="true"]': { color: 'accent-ink' },
+    touch: { minHeight: '44px' },
+  }),
+  contents: css.class({ display: 'contents' }),
+  grow: css.class({ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  count: css.class({ color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
+  menuHeading: css.class({ margin: 0, paddingInline: 1, paddingTop: 1, paddingBottom: 0.5, color: 'fg-subtle', fontSize: 'xs', fontWeight: 'medium' }),
+  presetForm: css.class({ display: 'flex', gap: 0.5, padding: 0.5 }),
+  presetInput: css.class({
+    flex: 1,
+    minWidth: 0,
+    minHeight: '32px',
+    paddingInline: 1,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border-strong',
+    borderRadius: 'sm',
+    backgroundColor: 'bg',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'sm',
+    _placeholder: { color: 'fg-subtle' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '1px' },
+    touch: { minHeight: '44px', fontSize: 'base' },
+  }),
+  menuSeparated: css.class({ marginTop: 0.5, borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border', borderRadius: 0, paddingTop: 0.5 }),
+  body: css.class({ position: 'relative', flex: '1 1 auto', minWidth: 0, minHeight: 0, overflow: 'auto' }),
+  overlay: css.class({
+    position: 'absolute',
+    zIndex: 20,
+    pointerEvents: 'none',
+    backgroundColor: 'accent-subtle',
+    borderWidth: '2px',
+    borderStyle: 'solid',
+    borderColor: 'accent',
+    borderRadius: 'sm',
+    opacity: 0.85,
+  }),
+  ghost: css.class({
+    position: 'fixed',
+    zIndex: 40,
+    pointerEvents: 'none',
+    paddingBlock: 0.5,
+    paddingInline: 1,
+    borderRadius: 'sm',
+    backgroundColor: 'bg-inverse',
+    color: 'fg-inverse',
+    fontSize: 'sm',
+    boxShadow: 'popover',
+    transform: 'translate(12px, 12px)',
+  }),
+  placeholder: css.class({ padding: 2, color: 'fg-muted', fontSize: 'sm' }),
+  empty: css.class({ display: 'flex', flex: '1 1 auto', alignItems: 'center', justifyContent: 'center', color: 'fg-subtle', fontSize: 'sm' }),
+  notice: css.class({
+    position: 'absolute',
+    left: '8px',
+    bottom: '8px',
+    zIndex: 50,
+    maxWidth: '480px',
+    paddingBlock: 0.75,
+    paddingInline: 1.25,
+    borderRadius: 'md',
+    backgroundColor: 'warning-subtle',
+    color: 'warning-ink',
+    fontSize: 'sm',
+  }),
+  phone: css.class({ display: 'flex', flexDirection: 'column', width: '100%', height: '100%', minHeight: 0 }),
+  switcher: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    flex: '0 0 auto',
+    gap: 0.5,
+    padding: 0.5,
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'border',
+    backgroundColor: 'bg-sidebar',
+  }),
+  switchList: css.class({ display: 'flex', flex: '1 1 auto', gap: 0.5, minWidth: 0, overflowX: 'auto', scrollbarWidth: 'none' }),
+  switchItem: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    flex: '0 0 auto',
+    borderRadius: 'md',
+    '&[data-selected="true"]': { backgroundColor: 'bg', boxShadow: 'raised' },
+  }),
+  switch: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 0.75,
+    flex: '0 0 auto',
+    maxWidth: '60vw',
+    minHeight: '44px',
+    paddingInline: 1.5,
+    borderWidth: 0,
+    borderRadius: 'md',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    font: 'inherit',
+    fontSize: 'sm',
+    cursor: 'pointer',
+    '&[aria-selected="true"]': { color: 'fg' },
+  }),
+  switchLead: css.class({ display: 'flex', alignItems: 'center', flex: '0 0 auto' }),
+  phoneBody: css.class({ display: 'flex', flexDirection: 'column', flex: '1 1 auto', minHeight: 0, overflow: 'auto' }),
+  zen: css.class({ display: 'flex', flexDirection: 'column', flex: '1 1 auto', minHeight: 0, overflow: 'auto' }),
+  // Its own bar, in flow: an overlay in a corner would cover the shell's own controls there (the palette button).
+  zenBar: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    flex: '0 0 auto',
+    paddingInline: 0.5,
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'border',
+    backgroundColor: 'bg-sidebar',
+  }),
+  zenExit: css.class({ minWidth: '44px', minHeight: '44px' }),
+  zenRoot: css.class({ flexDirection: 'column' }),
+  slot: css.class({ display: 'contents' }),
+  // The `⋯` of a budgeted slot (thread header, status bar): the menu's positioning box, next to the items it hides,
+  // reaching 44 px targets on a phone.
+  slotOverflow: css.class({ position: 'relative', display: 'flex', alignItems: 'center', flex: '0 0 auto', phone: { minHeight: '44px', minWidth: '44px' } }),
+  center: css.class({ position: 'relative', display: 'flex', flex: '1 1 0px', minWidth: 0, minHeight: 0 }),
+  rail: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'stretch',
+    gap: 0.25,
+    flex: '0 0 auto',
+    width: '64px',
+    paddingBlock: 1,
+    paddingInline: 0.5,
+    backgroundColor: 'bg-sidebar',
+    overflowY: 'auto',
+    scrollbarWidth: 'none',
+    '&[data-side="left"]': { borderRightWidth: '1px', borderRightStyle: 'solid', borderRightColor: 'border' },
+    '&[data-side="right"]': { borderLeftWidth: '1px', borderLeftStyle: 'solid', borderLeftColor: 'border' },
+  }),
+  railItems: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25 }),
+  railItem: css.class({
+    position: 'relative',
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 0.25,
+    minHeight: '48px',
+    paddingBlock: 0.5,
+    paddingInline: 0.25,
+    borderRadius: 'md',
+    color: 'fg-muted',
+    fontSize: '3xs',
+    lineHeight: 'snug',
+    cursor: 'pointer',
+    userSelect: 'none',
+    outlineOffset: '-2px',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    '&[aria-selected="true"]': { backgroundColor: 'bg-active', color: 'fg' },
+    '&[data-insert="before"]::after': { content: '""', position: 'absolute', insetInline: '4px', top: '-2px', height: '2px', backgroundColor: 'accent' },
+    '&[data-insert="after"]::after': { content: '""', position: 'absolute', insetInline: '4px', bottom: '-2px', height: '2px', backgroundColor: 'accent' },
+  }),
+  railIcon: css.class({ display: 'inline-flex', color: 'inherit', '& svg': { width: '18px', height: '18px' } }),
+  railLabel: css.class({ maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  railFoot: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 0.5, marginTop: 'auto', paddingTop: 1 }),
+  dockList: css.class({
+    position: 'relative',
+    display: 'flex',
+    flexDirection: 'column',
+    flex: '0 0 auto',
+    minWidth: 0,
+    minHeight: 0,
+    backgroundColor: 'bg-sidebar',
+  }),
+  dockHeader: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 0.5,
+    flex: '0 0 auto',
+    minHeight: '44px',
+    paddingLeft: 2,
+    paddingRight: 0.5,
+    color: 'fg',
+    fontSize: 'md',
+    fontWeight: 'medium',
+  }),
+  dockBody: css.class({ position: 'relative', display: 'flex', flexDirection: 'column', flex: '1 1 auto', minWidth: 0, minHeight: 0, overflow: 'auto' }),
+  dockSplitter: css.class({
+    position: 'relative',
+    flex: '0 0 1px',
+    backgroundColor: 'border',
+    zIndex: 2,
+    cursor: 'col-resize',
+    outlineOffset: '0px',
+    '&::after': { content: '""', position: 'absolute', inset: '0 -4px', touch: { inset: '0 -12px' } },
+    _hover: { backgroundColor: 'accent' },
+    '&:focus-visible, &[data-active="true"]': { backgroundColor: 'accent' },
+  }),
+  dockDrop: css.class({
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    zIndex: 25,
+    width: '16px',
+    backgroundColor: 'accent-subtle',
+    '&[data-side="left"]': { left: 0 },
+    '&[data-side="right"]': { right: 0 },
+    '&[data-target="true"]': { backgroundColor: 'accent', opacity: 0.5 },
+  }),
+}
+
+const groupActions: ReadonlyArray<{ readonly action: GroupAction; readonly title: string; readonly floating?: boolean }> = [
+  { action: 'splitRight', title: 'Split right' },
+  { action: 'splitDown', title: 'Split down' },
+  { action: 'float', title: 'Float', floating: false },
+  { action: 'dock', title: 'Dock', floating: true },
+  { action: 'maximize', title: 'Maximize', floating: false },
+  { action: 'zen', title: 'Zen mode' },
+  { action: 'close', title: 'Close group' },
+  { action: 'toLeft', title: 'Move to left sidebar' },
+  { action: 'toRight', title: 'Move to right sidebar' },
+]
+
+/** A dock's own menu: its tab goes back to the main area or to the other side. */
+const dockActions = {
+  left: [
+    { action: 'toMain', title: 'Move to main area' },
+    { action: 'toRight', title: 'Move to right sidebar' },
+  ],
+  right: [
+    { action: 'toMain', title: 'Move to main area' },
+    { action: 'toLeft', title: 'Move to left sidebar' },
+  ],
+} satisfies Readonly<Record<'left' | 'right', ReadonlyArray<{ readonly action: GroupAction; readonly title: string }>>>
+
+const pathKey = (path: ReadonlyArray<number>) => path.join('.')
+
+/** Where a dragged tab would be inserted relative to the tab at `position`: before it, after the last tab, or neither. */
+const insertionAt = (options: { readonly target: DropTarget | null; readonly group: string; readonly position: number; readonly count: number }) => {
+  const target = options.target
+  if (target?._tag !== 'Tab' || target.group !== options.group) return undefined
+  if (target.index === options.position) return 'before'
+  if (target.index === options.count && options.position === options.count - 1) return 'after'
+  return undefined
+}
+
+/** The half of a group a drop on its edge would give the new group. */
+const overlayInsets = { left: '0 50% 0 0', right: '0 0 0 50%', top: '0 0 50% 0', bottom: '50% 0 0 0' } as const
+
+/** The tab a key on a tab moves to, from the strip and the tab's index. */
+const tabNeighbour = (key: string, panels: ReadonlyArray<string>, index: number): string | undefined => {
+  if (key === 'ArrowRight') return panels[index + 1]
+  if (key === 'ArrowLeft') return panels[index - 1]
+  if (key === 'Home') return panels[0]
+  if (key === 'End') return panels.at(-1)
+  return undefined
+}
+
+const maskBase = {
+  display: 'inline-flex',
+  flex: 'none',
+  width: '16px',
+  height: '16px',
+  backgroundColor: 'currentColor',
+  maskRepeat: 'no-repeat',
+  maskPosition: 'center',
+  maskSize: 'contain',
+} as const
+
+/**
+ * The strip's own controls as CSS masks in the shell icon set's style (24-unit outlines, 1.75 stroke, `currentColor`):
+ * `@effect/ui/html` has no SVG tags. The data URIs are written out because YumCSS folds each `css.class` at build time.
+ */
+const glyphs = {
+  close: css.class(maskBase, {
+    width: '14px',
+    height: '14px',
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 7l10 10'/%3E%3Cpath d='M17 7L7 17'/%3E%3C/svg%3E")`,
+  }),
+  tabs: css.class(maskBase, {
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 10l5 5 5-5'/%3E%3C/svg%3E")`,
+  }),
+  split: css.class(maskBase, {
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z'/%3E%3Cpath d='M12 4v16'/%3E%3C/svg%3E")`,
+  }),
+  more: css.class(maskBase, {
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 12h.01'/%3E%3Cpath d='M12 12h.01'/%3E%3Cpath d='M18 12h.01'/%3E%3C/svg%3E")`,
+  }),
+  sidebar: css.class(maskBase, {
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z'/%3E%3Cpath d='M9 4v16'/%3E%3C/svg%3E")`,
+  }),
+}
+
+/** A panel's params as an island reads them (`IslandParams`): ids and names, so a stored JSON value becomes its text. */
+const paramsText = (params: Params): Readonly<Record<string, string>> =>
+  Object.fromEntries(Object.entries(params).map(([key, value]) => [key, typeof value === 'string' ? value : JSON.stringify(value)]))
+
+/** Asks for a body's code once its placeholder is on the page. */
+const ShowBody = Mount.make('LayoutShowBody', { args: { key: Schema.String } }, (_node, { key }) => Effect.succeed(LayoutMessage.ShownBody({ key })))
+
+const isJson = Schema.is(Schema.Json)
+
+/** One node the layout draws or is given: an element, a component, text, or nothing. */
+export type LayoutChild<M, R = never> = View.Content<M, R> | string | null
+
+/** What the shell gives the layout view (`ViewInputs` on Foldkit), typed for Effect UI; `wrap` lifts the layout's messages. */
+export interface LayoutViewInputs<M, RV = never> {
+  readonly wrap: (message: LayoutMessage) => M
+  /** Draws a panel whose kind has no body (the shell's own views). */
+  readonly panelView?: (panel: Panel) => LayoutChild<M, RV>
+  /** A live title for a panel (a thread's current name); `undefined` falls back to the panel's own title, then its kind's. */
+  readonly panelTitle?: (panel: Panel) => string | undefined
+  /** On a phone, a control drawn before the panel switcher for the shown panel; `null` draws nothing. */
+  readonly phoneLead?: (panel: Panel | undefined) => LayoutChild<M, RV> | null
+  /** Drawn in the main area when it holds no panel (the shell's "New thread"); default a short line. */
+  readonly emptyMain?: () => LayoutChild<M, RV>
+  /** Drawn at the foot of a dock's rail (the shell's Settings button and connection dot on the left). */
+  readonly railFoot?: (side: 'left' | 'right') => LayoutChild<M, RV> | null
+  /** Draws one slot's items instead of the layout. */
+  readonly slot?: {
+    readonly name: string
+    readonly input: Params
+    readonly key?: string
+    /** Draw only this item (a settings section shown as its own tab); default every item in order. */
+    readonly item?: string
+  }
+}
+
+/**
+ * The layout part's view (`plans/work/effect-ui-phase4.md` §6), translated from the Foldkit `view.ts`: every id, role,
+ * aria and `data-wb-*` attribute is kept. A kind's v2 body is drawn as a child component with its params as
+ * `IslandParams`, keyed by the panel, and its events come back as `BodyEmitted`.
+ */
+export const makeLayoutView = <R>(registry: Registry<R>) => {
+  /** One provided component per body and params: a new one each draw would mount the body again. */
+  const provided = new WeakMap<Body<R>, Map<string, Component.Mountable<{}, unknown, Exclude<R, IslandParams>, never>>>()
+  const componentOf = (body: Body<R>, params: Params) => {
+    const text = paramsText(params)
+    const cacheKey = JSON.stringify(text)
+    const known = provided.get(body) ?? new Map<string, Component.Mountable<{}, unknown, Exclude<R, IslandParams>, never>>()
+    provided.set(body, known)
+    const cached = known.get(cacheKey)
+    if (cached !== undefined) return cached
+    const made = body.component.pipe(Component.provide([Layer.succeed(IslandParams, IslandParams.of(text))]))
+    known.set(cacheKey, made)
+    return made
+  }
+
+  return <M, RV = never>(h: Html.H<M>, model: LayoutModel, inputs: LayoutViewInputs<M, RV>) => {
+    const wrap = inputs.wrap
+    type Out = LayoutChild<M, Exclude<R, IslandParams> | RV>
+
+    const titleOf = (panel: Panel) => inputs.panelTitle?.(panel) ?? panel.title ?? registry.kind(panel.kind)?.title ?? panel.kind
+
+    const glyph = (name: keyof typeof glyphs) => h.span.class(glyphs[name]).attr('aria-hidden', 'true')
+
+    const iconOf = (panel: Panel): Out => {
+      const icon = registry.kind(panel.kind)?.icon
+      return icon === undefined ? null : h.span.class(styles.icon).attr('aria-hidden', 'true').children(h.span.class(icon))
+    }
+
+    /** Pressing a control inside a tab or a header must not start the press of what holds it; it still focuses the group. */
+    const focusOnly = (group: string) => () => wrap(model.layout.active === group ? LayoutMessage.FocusedElement() : LayoutMessage.FocusedGroup({ group }))
+
+    /** A body's view, a "loading" line that asks for its code once drawn, or what to do when it failed. */
+    const hostedBody = (options: { readonly key: string; readonly instance: string; readonly input: Params }): Out => {
+      const body = model.loaded.includes(options.key) ? registry.loaded(options.key) : undefined
+      const failure = model.failed[options.key]
+      if (failure !== undefined)
+        return h.p
+          .class(styles.placeholder)
+          .attr('role', 'alert')
+          .children(`This view could not load (${failure}). Reload the page; if it keeps failing, disable the plugin that provides it.`)
+      if (body === undefined)
+        return h.p
+          .class(styles.placeholder)
+          .onMount(ShowBody({ key: options.key }).pipe(Mount.map(wrap)))
+          .children('Loading…')
+      const encode = Schema.encodeUnknownOption(body.events)
+      return componentOf(body, options.input)(h, {
+        key: options.instance,
+        props: {},
+        onEmit: event =>
+          wrap(
+            LayoutMessage.BodyEmitted({
+              instance: options.instance,
+              body: options.key,
+              event: Option.getOrNull(Option.filter(encode(event), isJson)),
+            }),
+          ),
+      })
+    }
+
+    const panelBody = (panel: Panel): Out => {
+      const kind = registry.kind(panel.kind)
+      if (kind === undefined)
+        return h.p
+          .class(styles.placeholder)
+          .attr('role', 'alert')
+          .children(`No plugin provides "${panel.kind}" panels any more. Close this tab, or install the plugin again to get it back.`)
+      if (kind.body !== undefined) return hostedBody({ key: kind.id, instance: panel.id, input: panel.params })
+      return inputs.panelView === undefined ? h.p.class(styles.placeholder).children(titleOf(panel)) : inputs.panelView(panel)
+    }
+
+    /**
+     * A panel's body keyed by its id: switching tabs in one group must not hand one instance's DOM (and its input
+     * handlers) to another, or typing in the second instance updates the first.
+     */
+    const keyedBody = (panel: Panel): Out => h.div.key(panel.id).class(styles.slot).children(panelBody(panel))
+
+    const tab = (group: Group, panel: Panel): Out => {
+      const title = titleOf(panel)
+      const selected = group.active === panel.id
+      const target = model.gesture.value === 'dragging' ? model.gesture.context.target : null
+      const position = group.panels.indexOf(panel.id)
+      const insert = insertionAt({ target, group: group.id, position, count: group.panels.length })
+      return h.div
+        .key(panel.id)
+        .attr('role', 'tab')
+        .attr('id', `wb-tab-${panel.id}`)
+        .attr('data-wb-tab', panel.id)
+        .class(styles.tab)
+        .attr('aria-selected', String(selected))
+        .attr('data-focused', String(selected && model.layout.active === group.id))
+        .attr('data-insert', insert)
+        .attr('aria-controls', `wb-panel-${group.id}`)
+        .attr('tabindex', selected ? '0' : '-1')
+        .attr('title', title)
+        .on('pointerdown', pointer =>
+          wrap(LayoutMessage.PressedTab({ panel: panel.id, x: pointer.x, y: pointer.y, button: pointer.pointerType === 'mouse' ? pointer.button : 0 })),
+        )
+        .on(
+          'keydown',
+          key => {
+            // A modified key is a layout command (Ctrl+Alt+Enter maximizes), answered by the document listener.
+            if (key.ctrl || key.alt || key.meta) return undefined
+            // A focused tab activates like a button: Enter or Space shows that panel, whatever tab came before it.
+            if (key.key === 'Enter' || key.key === ' ') return wrap(LayoutMessage.ActivatedTab({ panel: panel.id }))
+            const neighbour = tabNeighbour(key.key, group.panels, position)
+            if (neighbour !== undefined) return wrap(LayoutMessage.ActivatedTab({ panel: neighbour }))
+            if (key.key === 'Delete') return wrap(LayoutMessage.ClosedTab({ panel: panel.id }))
+            return undefined
+          },
+          { preventDefault: true },
+        )
+        .children(
+          iconOf(panel),
+          h.span.class(styles.tabTitle).children(title),
+          h.button
+            .attr('type', 'button')
+            .class(styles.iconButton, styles.close)
+            .attr('data-wb-close', panel.id)
+            .attr('tabindex', '-1')
+            .attr('aria-label', `Close ${title}`)
+            .on('pointerdown', focusOnly(group.id))
+            .on('click', wrap(LayoutMessage.ClosedTab({ panel: panel.id })))
+            .children(glyph('close')),
+        )
+    }
+
+    const overlayFor = (group: Group): Out => {
+      const target = model.gesture.value === 'dragging' ? model.gesture.context.target : null
+      if (target === null || (target._tag !== 'Center' && target._tag !== 'Edge') || target.group !== group.id) return null
+      return h.div
+        .class(styles.overlay)
+        .attr('data-wb-overlay', target._tag === 'Center' ? 'center' : target.edge)
+        .style({ inset: target._tag === 'Center' ? '0' : overlayInsets[target.edge] })
+    }
+
+    const menuItem = (options: { readonly label: string; readonly message: LayoutMessage; readonly data: readonly [string, string] }) =>
+      h.button
+        .attr('type', 'button')
+        .attr('role', 'menuitem')
+        .class(styles.menuItem)
+        .attr(options.data[0], options.data[1])
+        .on('click', wrap(options.message))
+        .children(options.label)
+
+    /** Saved layouts (`docklayout.presets.*`): apply one, save the current arrangement under a name, or go back to the default. */
+    const presetItems = (): ReadonlyArray<Out> => [
+      h.p.class(styles.menuHeading, styles.menuSeparated).attr('aria-hidden', 'true').children('Layouts'),
+      ...model.presets.map(preset =>
+        h.button
+          .attr('type', 'button')
+          .attr('role', 'menuitem')
+          .class(styles.menuItem)
+          .attr('data-wb-preset', preset.name)
+          .on('click', wrap(LayoutMessage.ChosePreset({ name: preset.name })))
+          .children(h.span.class(styles.grow).children(preset.name), h.span.class(styles.count).children(String(preset.panels))),
+      ),
+      h.form
+        .class(styles.presetForm)
+        .attr('aria-label', 'Save this layout')
+        .on('submit', wrap(LayoutMessage.SavedPreset()))
+        .children(
+          h.input
+            .attr('type', 'text')
+            .class(styles.presetInput)
+            .attr('placeholder', 'Save layout as…')
+            .attr('aria-label', 'Layout name')
+            .attr('data-wb-preset-name', '')
+            .value(model.presetName)
+            .on('input', ({ value }) => wrap(LayoutMessage.TypedPresetName({ value }))),
+          h.button
+            .attr('type', 'submit')
+            .class(styles.menuItem)
+            .disabled(model.presetName.trim() === '')
+            .attr('data-wb-preset-save', '')
+            .children('Save'),
+        ),
+      menuItem({ label: 'Reset layout', message: LayoutMessage.ResetLayout(), data: ['data-wb-reset', ''] }),
+    ]
+
+    const groupMenu = (group: Group, floating: boolean): ReadonlyArray<Out> => {
+      const menuKey = `menu:${group.id}`
+      const tabsKey = `tabs:${group.id}`
+      const open = model.menu
+      const kinds = registry.kinds()
+      const items: ReadonlyArray<Out> =
+        open === menuKey
+          ? [
+              ...groupActions
+                .filter(item => item.floating === undefined || item.floating === floating)
+                .map(item =>
+                  menuItem({
+                    label: item.action === 'maximize' && model.layout.maximized === group.id ? 'Restore' : item.title,
+                    message: LayoutMessage.ChoseGroupAction({ group: group.id, action: item.action }),
+                    data: ['data-wb-action', item.action],
+                  }),
+                ),
+              // Every registered kind, plugins' included: the "new tab" chooser lives in the group's menu.
+              ...kinds.map(kind =>
+                h.button
+                  .attr('type', 'button')
+                  .attr('role', 'menuitem')
+                  .class(styles.menuItem, kind === kinds[0] && styles.menuSeparated)
+                  .attr('data-wb-open-kind', kind.id)
+                  .on('click', wrap(LayoutMessage.OpenedPanel({ kind: kind.id, params: {}, to: { _tag: 'Center', group: group.id } })))
+                  .children(
+                    kind.icon === undefined ? null : h.span.class(styles.icon).attr('aria-hidden', 'true').children(h.span.class(kind.icon)),
+                    `New ${kind.title}`,
+                  ),
+              ),
+              ...presetItems(),
+            ]
+          : open === tabsKey
+            ? group.panels.flatMap(id => {
+                const panel = model.layout.panels[id]
+                return panel === undefined
+                  ? []
+                  : [
+                      h.button
+                        .attr('type', 'button')
+                        .attr('role', 'menuitem')
+                        .class(styles.menuItem)
+                        .attr('aria-current', group.active === id ? 'true' : 'false')
+                        .on('click', wrap(LayoutMessage.ActivatedTab({ panel: id })))
+                        .children(titleOf(panel)),
+                    ]
+              })
+            : []
+      return [
+        h.button
+          .attr('type', 'button')
+          .class(styles.iconButton)
+          .attr('aria-label', `All tabs (${group.panels.length})`)
+          .attr('aria-haspopup', 'menu')
+          .attr('aria-expanded', String(open === tabsKey))
+          .attr('data-wb-tabs-menu', group.id)
+          .on('click', wrap(LayoutMessage.ToggledMenu({ menu: tabsKey })))
+          .children(glyph('tabs')),
+        h.button
+          .attr('type', 'button')
+          .class(styles.iconButton)
+          .attr('aria-label', 'Split right')
+          .attr('data-wb-split', group.id)
+          .on('click', wrap(LayoutMessage.ChoseGroupAction({ group: group.id, action: 'splitRight' })))
+          .children(glyph('split')),
+        h.button
+          .attr('type', 'button')
+          .class(styles.iconButton)
+          .attr('aria-label', 'Group actions')
+          .attr('aria-haspopup', 'menu')
+          .attr('aria-expanded', String(open === menuKey))
+          .attr('data-wb-menu', group.id)
+          .on('click', wrap(LayoutMessage.ToggledMenu({ menu: menuKey })))
+          .children(glyph('more')),
+        items.length === 0
+          ? null
+          : h.div
+              .attr('role', 'menu')
+              .class(styles.menu)
+              .attr('aria-label', open === menuKey ? 'Group actions' : 'All tabs')
+              .children(items),
+      ]
+    }
+
+    const groupView = (
+      group: Group,
+      placement: {
+        readonly floating?: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
+        readonly maximized?: boolean
+      },
+    ): Out => {
+      const panel = model.layout.panels[group.active]
+      const floating = placement.floating
+      const header = h.div.class(styles.header)
+      return h.section
+        .key(group.id)
+        .class(styles.group)
+        .attr('data-wb-group', group.id)
+        .attr('data-active-group', String(model.layout.active === group.id))
+        .attr('data-wb-floating', floating === undefined ? undefined : '')
+        .style(
+          floating === undefined
+            ? {}
+            : { left: `${floating.x * 100}%`, top: `${floating.y * 100}%`, width: `${floating.width * 100}%`, height: `${floating.height * 100}%` },
+        )
+        .attr('data-maximized', placement.maximized === true ? '' : undefined)
+        .attr('aria-label', panel === undefined ? 'Empty group' : `${titleOf(panel)} group`)
+        .on('pointerdown', () => (model.layout.active === group.id ? undefined : wrap(LayoutMessage.FocusedGroup({ group: group.id }))))
+        .children(
+          (floating === undefined
+            ? header
+            : header.on('pointerdown', pointer =>
+                pointer.button === 0 ? wrap(LayoutMessage.PressedFloating({ group: group.id, x: pointer.x, y: pointer.y })) : undefined,
+              )
+          ).children(
+            h.div
+              .attr('role', 'tablist')
+              .class(styles.strip)
+              .attr('data-wb-tabs', group.id)
+              .attr('aria-label', 'Tabs')
+              .style({ position: 'relative' })
+              .children(
+                group.panels.flatMap(id => {
+                  const entry = model.layout.panels[id]
+                  return entry === undefined ? [] : [tab(group, entry)]
+                }),
+              ),
+            h.div
+              .class(styles.actions)
+              .on('pointerdown', focusOnly(group.id))
+              .children(groupMenu(group, floating !== undefined)),
+          ),
+          h.div
+            .attr('role', 'tabpanel')
+            .attr('id', `wb-panel-${group.id}`)
+            .class(styles.body)
+            .attr('aria-labelledby', `wb-tab-${group.active}`)
+            .attr('data-wb-body', group.active)
+            .children(panel === undefined ? null : keyedBody(panel), overlayFor(group)),
+        )
+    }
+
+    const splitter = (branch: Branch, path: ReadonlyArray<number>, index: number): Out => {
+      const before = branch.children[index]?.size ?? 0
+      const active = model.gesture.value === 'resizing' && pathKey(model.gesture.context.path) === pathKey(path) && model.gesture.context.index === index
+      const [less, more] = branch.orientation === 'row' ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown']
+      return h.div
+        .attr('role', 'separator')
+        .class(branch.orientation === 'row' ? styles.splitterRow : styles.splitterColumn)
+        .attr('tabindex', '0')
+        .attr('data-wb-splitter', `${pathKey(path)}:${index}`)
+        .attr('data-active', String(active))
+        .attr('aria-orientation', branch.orientation === 'row' ? 'vertical' : 'horizontal')
+        .attr('aria-valuenow', String(Math.round(before * 100)))
+        .attr('aria-valuemin', '5')
+        .attr('aria-valuemax', '95')
+        .attr('aria-label', 'Resize')
+        .on('pointerdown', pointer => (pointer.button === 0 ? wrap(LayoutMessage.PressedSplitter({ path, index, x: pointer.x, y: pointer.y })) : undefined))
+        .on(
+          'keydown',
+          key => {
+            const step = key.shift ? 0.1 : 0.02
+            if (key.key === less) return wrap(LayoutMessage.NudgedSplitter({ path, index, delta: -step }))
+            if (key.key === more) return wrap(LayoutMessage.NudgedSplitter({ path, index, delta: step }))
+            if (key.key === 'Enter') return wrap(LayoutMessage.EqualizedSplitter({ path }))
+            return undefined
+          },
+          { preventDefault: true },
+        )
+    }
+
+    const node = (current: SplitNode, path: ReadonlyArray<number>): Out => {
+      if (current._tag === 'Leaf') {
+        const group = model.layout.groups[current.group]
+        return group === undefined ? null : groupView(group, {})
+      }
+      return h.div
+        .class(styles.branch)
+        .attr('data-wb-branch', pathKey(path))
+        .attr('data-orientation', current.orientation)
+        .children(
+          current.children.flatMap((child, index) => [
+            ...(index === 0 ? [] : [splitter(current, path, index - 1)]),
+            h.div
+              .class(styles.child)
+              .style({ flex: `${child.size} 1 0px` })
+              .children(node(child.node, [...path, index])),
+          ]),
+        )
+    }
+
+    const ghost = (): Out => {
+      const context = model.gesture.context
+      const panel = context.panel === null ? undefined : model.layout.panels[context.panel]
+      if (model.gesture.value !== 'dragging' || panel === undefined) return null
+      return h.div
+        .class(styles.ghost)
+        .attr('data-wb-ghost', panel.id)
+        .style({ left: `${context.x}px`, top: `${context.y}px` })
+        .children(titleOf(panel))
+    }
+
+    const dragTarget = () => (model.gesture.value === 'dragging' ? model.gesture.context.target : null)
+
+    /** One rail item: the dock's tab, drawn as an icon over a short label; a press starts a drag, a click shows or collapses. */
+    const railItem = (side: 'left' | 'right', group: Group, panel: Panel): Out => {
+      const title = titleOf(panel)
+      const collapsed = Layouts.docksOf(model.layout)[side].collapsed
+      const selected = group.active === panel.id && !collapsed
+      const position = group.panels.indexOf(panel.id)
+      const target = dragTarget()
+      const insert =
+        target?._tag === 'Dock' && target.side === side
+          ? target.index === position
+            ? 'before'
+            : target.index === group.panels.length && position === group.panels.length - 1
+              ? 'after'
+              : undefined
+          : undefined
+      return h.div
+        .key(panel.id)
+        .attr('role', 'tab')
+        .attr('id', `wb-tab-${panel.id}`)
+        .attr('data-wb-tab', panel.id)
+        .attr('data-wb-rail-item', panel.id)
+        .class(styles.railItem)
+        .attr('aria-selected', String(selected))
+        .attr('aria-controls', `wb-panel-${group.id}`)
+        .attr('data-insert', insert)
+        .attr('tabindex', group.active === panel.id ? '0' : '-1')
+        .attr('title', title)
+        .on('pointerdown', pointer =>
+          wrap(LayoutMessage.PressedTab({ panel: panel.id, x: pointer.x, y: pointer.y, button: pointer.pointerType === 'mouse' ? pointer.button : 0 })),
+        )
+        .on('click', wrap(LayoutMessage.ClickedRail({ panel: panel.id })))
+        .on(
+          'keydown',
+          key => {
+            if (key.ctrl || key.alt || key.meta) return undefined
+            const neighbour =
+              key.key === 'ArrowDown'
+                ? group.panels[position + 1]
+                : key.key === 'ArrowUp'
+                  ? group.panels[position - 1]
+                  : tabNeighbour(key.key, group.panels, position)
+            if (neighbour !== undefined) return wrap(LayoutMessage.ActivatedTab({ panel: neighbour }))
+            if (key.key === 'Delete') return wrap(LayoutMessage.ClosedTab({ panel: panel.id }))
+            if (key.key === 'Enter' || key.key === ' ') return wrap(LayoutMessage.ClickedRail({ panel: panel.id }))
+            return undefined
+          },
+          { preventDefault: true },
+        )
+        .children(
+          h.span
+            .class(styles.railIcon)
+            .attr('aria-hidden', 'true')
+            .children(h.span.class(registry.kind(panel.kind)?.icon ?? glyphs.sidebar)),
+          h.span.class(styles.railLabel).children(title),
+        )
+    }
+
+    /** A side area: the rail (its group's tabs, vertical) and, unless collapsed, the shown panel with a resize handle. */
+    const dockView = (side: 'left' | 'right'): Out => {
+      const dock = Layouts.docksOf(model.layout)[side]
+      const group = dock.group === null ? undefined : model.layout.groups[dock.group]
+      const foot = inputs.railFoot?.(side) ?? null
+      const target = dragTarget()
+      // An empty dock with nothing at its foot draws no rail; while a tab is dragged it is a thin drop strip at the edge.
+      if (group === undefined && foot === null)
+        return model.gesture.value === 'dragging'
+          ? h.div
+              .class(styles.dockDrop)
+              .attr('data-side', side)
+              .attr('data-wb-dock-side', side)
+              .attr('data-target', String(target?._tag === 'Dock' && target.side === side))
+              .attr('aria-hidden', 'true')
+          : null
+      const rail = h.div
+        .class(styles.rail)
+        .attr('data-side', side)
+        .attr('data-wb-dock-side', side)
+        .attr('data-wb-rail', side)
+        .children(
+          h.div
+            .attr('role', 'tablist')
+            .class(styles.railItems)
+            .attr('aria-orientation', 'vertical')
+            .attr('aria-label', side === 'left' ? 'Left sidebar' : 'Right sidebar')
+            .attr('data-wb-rail-group', group?.id)
+            .children(
+              group === undefined
+                ? []
+                : group.panels.flatMap(id => {
+                    const panel = model.layout.panels[id]
+                    return panel === undefined ? [] : [railItem(side, group, panel)]
+                  }),
+            ),
+          foot === null ? null : h.div.class(styles.railFoot).children(foot),
+        )
+      const shown = group === undefined ? undefined : model.layout.panels[group.active]
+      if (group === undefined || shown === undefined || dock.collapsed) return h.div.key(`dock-${side}`).class(styles.contents).children(rail)
+      const title = titleOf(shown)
+      const menuKey = `menu:${group.id}`
+      const list = h.section
+        .class(styles.dockList)
+        .attr('data-wb-dock', side)
+        .attr('data-wb-group', group.id)
+        .attr('data-active-group', String(model.layout.active === group.id))
+        .style({ width: `${dock.width}px` })
+        .attr('aria-label', `${title} sidebar`)
+        .on('pointerdown', () => (model.layout.active === group.id ? undefined : wrap(LayoutMessage.FocusedGroup({ group: group.id }))))
+        .children(
+          h.div.class(styles.dockHeader).children(
+            h.span.class(styles.grow).children(title),
+            h.div.class(styles.actions).children(
+              h.button
+                .attr('type', 'button')
+                .class(styles.iconButton)
+                .attr('aria-label', 'Sidebar actions')
+                .attr('aria-haspopup', 'menu')
+                .attr('aria-expanded', String(model.menu === menuKey))
+                .attr('data-wb-menu', group.id)
+                .on('click', wrap(LayoutMessage.ToggledMenu({ menu: menuKey })))
+                .children(glyph('more')),
+              h.button
+                .attr('type', 'button')
+                .class(styles.iconButton)
+                .attr('aria-label', side === 'left' ? 'Hide the left sidebar' : 'Hide the right sidebar')
+                .attr('title', 'Ctrl+Alt+B')
+                .attr('data-wb-dock-toggle', side)
+                .on('click', wrap(LayoutMessage.ToggledDock({ side })))
+                .children(glyph('sidebar')),
+              model.menu === menuKey
+                ? h.div
+                    .attr('role', 'menu')
+                    .class(styles.menu)
+                    .attr('aria-label', 'Sidebar actions')
+                    .children(
+                      dockActions[side].map(item =>
+                        menuItem({
+                          label: item.title,
+                          message: LayoutMessage.ChoseGroupAction({ group: group.id, action: item.action }),
+                          data: ['data-wb-action', item.action],
+                        }),
+                      ),
+                      menuItem({ label: `Close ${title}`, message: LayoutMessage.ClosedTab({ panel: shown.id }), data: ['data-wb-action', 'closeTab'] }),
+                    )
+                : null,
+            ),
+          ),
+          h.div
+            .attr('role', 'tabpanel')
+            .attr('id', `wb-panel-${group.id}`)
+            .class(styles.dockBody)
+            .attr('aria-labelledby', `wb-tab-${group.active}`)
+            .attr('data-wb-body', group.active)
+            .children(keyedBody(shown), overlayFor(group)),
+        )
+      const resizing = model.gesture.value === 'resizing' && model.gesture.context.path[0] === (side === 'left' ? -1 : -2)
+      const splitterView = h.div
+        .attr('role', 'separator')
+        .class(styles.dockSplitter)
+        .attr('tabindex', '0')
+        .attr('data-wb-dock-splitter', side)
+        .attr('data-active', String(resizing))
+        .attr('aria-orientation', 'vertical')
+        .attr('aria-valuenow', String(dock.width))
+        .attr('aria-valuemin', String(dockWidthBounds.minimum))
+        .attr('aria-valuemax', String(dockWidthBounds.maximum))
+        .attr('aria-label', side === 'left' ? 'Resize the left sidebar' : 'Resize the right sidebar')
+        .on('pointerdown', pointer => (pointer.button === 0 ? wrap(LayoutMessage.PressedDockSplitter({ side, x: pointer.x, y: pointer.y })) : undefined))
+        .on(
+          'keydown',
+          key => {
+            const step = (key.shift ? 64 : 16) * (side === 'left' ? 1 : -1)
+            if (key.key === 'ArrowRight') return wrap(LayoutMessage.NudgedDock({ side, delta: step }))
+            if (key.key === 'ArrowLeft') return wrap(LayoutMessage.NudgedDock({ side, delta: -step }))
+            return undefined
+          },
+          { preventDefault: true },
+        )
+      return h.div
+        .key(`dock-${side}`)
+        .class(styles.contents)
+        .children(side === 'left' ? [rail, list, splitterView] : [splitterView, list, rail])
+    }
+
+    const notice = (): Out => (model.notice === '' ? null : h.p.class(styles.notice).attr('role', 'status').attr('data-wb-notice', '').children(model.notice))
+
+    const phoneView = () => {
+      const panels = Layouts.panelOrder(model.layout)
+      const current = Layouts.activePanel(model.layout) ?? panels[0]
+      const lead = inputs.phoneLead?.(current) ?? null
+      return h.section
+        .class(styles.root)
+        .attr('data-wb-root', '')
+        .attr('data-phone', '')
+        .attr('data-wb-saved', String(model.saved >= model.revision))
+        .attr('aria-label', 'Panels')
+        .children(
+          h.div.class(styles.phone).children(
+            // One panel needs no switcher (the row would only push the panel's own header down), unless the shell has
+            // a lead control for it: a panel without the shell's own chrome (Usage) still gets the way back.
+            panels.length < 2 && lead === null
+              ? null
+              : h.div
+                  .class(styles.switcher)
+                  .attr('data-wb-switcher', '')
+                  .children(
+                    lead === null ? null : h.div.class(styles.switchLead).attr('data-wb-phone-lead', '').children(lead),
+                    h.nav
+                      .attr('role', 'tablist')
+                      .class(styles.switchList)
+                      .attr('aria-label', 'Open panels')
+                      .children(
+                        panels.map(panel => {
+                          const title = titleOf(panel)
+                          return h.div
+                            .key(panel.id)
+                            .class(styles.switchItem)
+                            .attr('data-selected', String(current?.id === panel.id))
+                            .children(
+                              h.button
+                                .attr('type', 'button')
+                                .attr('role', 'tab')
+                                .class(styles.switch)
+                                .attr('data-wb-switch', panel.id)
+                                .attr('aria-selected', String(current?.id === panel.id))
+                                .on('click', wrap(LayoutMessage.ActivatedTab({ panel: panel.id })))
+                                .children(iconOf(panel), h.span.class(styles.tabTitle).children(title)),
+                              h.button
+                                .attr('type', 'button')
+                                .class(styles.iconButton)
+                                .attr('data-wb-switch-close', panel.id)
+                                .attr('aria-label', `Close ${title}`)
+                                .on('click', wrap(LayoutMessage.ClosedTab({ panel: panel.id })))
+                                .children(glyph('close')),
+                            )
+                        }),
+                      ),
+                  ),
+            current === undefined
+              ? h.div
+                  .class(styles.empty)
+                  .attr('data-wb-empty', '')
+                  .children(inputs.emptyMain?.() ?? 'No panels open.')
+              : h.div
+                  .attr('role', 'tabpanel')
+                  .class(styles.phoneBody)
+                  .attr('data-wb-body', current.id)
+                  .attr('aria-label', titleOf(current))
+                  .children(keyedBody(current)),
+          ),
+          notice(),
+        )
+    }
+
+    /** Zen mode: one panel alone, the layout untouched behind it, a bar with a 44 px way out above it. */
+    const zenView = (panel: Panel) =>
+      h.section
+        .class(styles.root, styles.zenRoot)
+        .attr('data-wb-root', '')
+        .attr('data-wb-zen', '')
+        .attr('data-wb-saved', String(model.saved >= model.revision))
+        .attr('aria-label', 'Panels')
+        .children(
+          h.div
+            .class(styles.zenBar)
+            .attr('data-wb-zen-bar', '')
+            .children(
+              h.button
+                .attr('type', 'button')
+                .class(styles.iconButton, styles.zenExit)
+                .attr('data-wb-zen-exit', '')
+                .attr('aria-label', 'Leave zen mode')
+                .attr('title', 'Leave zen mode (Ctrl+Alt+Z, Escape)')
+                .on('click', wrap(LayoutMessage.Pressed({ command: 'zen' })))
+                .children(glyph('close')),
+            ),
+          h.div.class(styles.zen).attr('role', 'tabpanel').attr('data-wb-body', panel.id).attr('aria-label', titleOf(panel)).children(keyedBody(panel)),
+          notice(),
+        )
+
+    const slotView = (slot: NonNullable<LayoutViewInputs<M, RV>['slot']>) => {
+      const ordered = orderContributions(registry.slotItems(slot.name)).ordered
+      const items = slot.item === undefined ? ordered : ordered.filter(item => item.id === slot.item)
+      const status = slot.name === 'statusbar.items'
+      // The thread header and the status bar keep three items visible and fold the rest by rank (`⋯`); contextual slots
+      // have no budget.
+      const budget = status || slot.name === 'thread.header.actions'
+      const shown = budget ? items.slice(0, 3) : items
+      const draw = (item: (typeof items)[number]) => {
+        const key = slotItemKey(item)
+        return h.div
+          .key(item.id)
+          .class(styles.slot)
+          .attr('data-wb-slot-item', item.id)
+          .children(hostedBody({ key, instance: `${key}#${slot.key ?? 'default'}`, input: slot.input }))
+      }
+      if (shown.length === items.length) return h.div.class(styles.slot).attr('data-wb-slot', slot.name).children(shown.map(draw))
+      // The menu's open state is a `slot:` key in the Model; closing it (Escape) focuses its button again.
+      const menu = `slot:${slot.name}:${slot.key ?? ''}`
+      const open = model.menu === menu
+      return h.div
+        .class(styles.slot)
+        .attr('data-wb-slot', slot.name)
+        .children(
+          shown.map(draw),
+          h.div
+            .class(styles.slotOverflow)
+            .on('keydown', key => (open && key.key === 'Escape' ? wrap(LayoutMessage.ToggledMenu({ menu: null })) : undefined), { preventDefault: true })
+            .children(
+              h.button
+                .attr('id', menu)
+                .attr('type', 'button')
+                .class(styles.iconButton)
+                .attr('data-wb-slot-overflow', '')
+                .attr('aria-label', status ? 'More status items' : 'More thread actions')
+                .attr('aria-expanded', String(open))
+                .on('click', wrap(LayoutMessage.ToggledMenu({ menu })))
+                .children(glyph('more')),
+              open
+                ? h.div
+                    .class(styles.menu)
+                    .attr('data-above', status ? '' : undefined)
+                    .children(items.slice(3).map(draw))
+                : null,
+            ),
+        )
+    }
+
+    if (inputs.slot !== undefined) return slotView(inputs.slot)
+    const zen = model.zen === null ? undefined : model.layout.panels[model.zen]
+    if (zen !== undefined) return zenView(zen)
+    if (model.phone) return phoneView()
+    const layout = model.layout
+    const maximized = layout.maximized === null ? undefined : layout.groups[layout.maximized]
+    return (
+      h.section
+        .class(styles.root)
+        .attr('data-wb-root', '')
+        .attr('data-gesture', model.gesture.value)
+        .attr('data-wb-saved', String(model.saved >= model.revision))
+        .attr('aria-label', 'Panels')
+        // A click's release can come before the gesture subscription listens: the root reports it itself.
+        .on('mouseup', wrap(LayoutMessage.PointerReleased()))
+        .children(
+          dockView('left'),
+          h.div
+            .key('center')
+            .class(styles.center)
+            .attr('data-wb-center', '')
+            .children(
+              layout.root === null
+                ? h.div
+                    .class(styles.empty)
+                    .attr('data-wb-empty', '')
+                    .children(inputs.emptyMain?.() ?? 'No panels open.')
+                : maximized !== undefined
+                  ? groupView(maximized, { maximized: true })
+                  : node(layout.root, []),
+              layout.floating.flatMap(entry => {
+                const group = layout.groups[entry.group]
+                return group === undefined ? [] : [groupView(group, { floating: entry.rect })]
+              }),
+            ),
+          dockView('right'),
+          ghost(),
+          notice(),
+        )
+    )
+  }
+}
