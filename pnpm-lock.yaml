@@ -1477,6 +1477,9 @@ importers:
       '@maocode/budgets':
         specifier: workspace:*
         version: link:../../plugins/budgets
+      '@maocode/cache':
+        specifier: workspace:*
+        version: link:../../plugins/cache
       '@maocode/carrier-iroh':
         specifier: workspace:*
         version: link:../../plugins/carrier-iroh
@@ -2532,6 +2535,36 @@ importers:
       '@maocode/triggers':
         specifier: workspace:*
         version: link:../../triggers
+
+  plugins/cache:
+    dependencies:
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@maocode/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
+
+  plugins/cache/test:
+    devDependencies:
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(vitest@5.1.1(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@maocode/cache':
+        specifier: workspace:*
+        version: link:..
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../../packages/kernel/test
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
 
   plugins/carrier-iroh:
     dependencies:

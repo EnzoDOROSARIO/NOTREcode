@@ -7,7 +7,18 @@ import { Digest, SecureRandom, Signature } from 'effect/crypto'
 import { FetchHttpClient } from 'effect/http'
 import { type CacheContext, runTask, runVitest, type TaskOutcome, taskKey, type VitestOutcome } from './cache.ts'
 import { readTree } from './inputs.ts'
-import { type Store, Stores, TrustedKeys } from './store.ts'
+import {
+  defaultSignerName,
+  enrollKey,
+  generateMachineKey,
+  readSignerFile,
+  signerFileOf,
+  signerOf,
+  trustedKeysFile,
+  trustedKeysJson,
+  writeSignerFile,
+} from './keys.ts'
+import { type Signer, type Store, Stores, TrustedKeys } from './store.ts'
 import { tasks } from './tasks.ts'
 
 const usage = `node tooling/cache/main.ts <command>
@@ -16,13 +27,19 @@ const usage = `node tooling/cache/main.ts <command>
   vitest [--project <p>]... [filter]...
                                 run the test files that have no cached pass for their current imports
   key <task>                    print a task's key and input count
-  keygen                        print a new signing seed (keep it secret) and its public key for trusted-keys.json
+  keygen [--name <machine>] [--write]
+                                make this machine an Ed25519 key; --write keeps it 0600 under the local store and prints
+                                only the public half to enrol in tooling/cache/trusted-keys.json
+  enroll [--name <machine>] [--write]
+                                add this machine's public key to trusted-keys.json (--write edits the file, then commit it)
 
   --no-read                     run everything, still storing results (the uncached baseline)
   --trust signed                count only entries a key in trusted-keys.json signed (what a gate uses)
 
 Environment: MAOCODE_CACHE_DIR (default ~/.cache/maocode/task-cache), MAOCODE_CACHE_URL + MAOCODE_CACHE_TOKEN
-(+ MAOCODE_CACHE_TEAM) for a Turborepo-API remote, MAOCODE_CACHE_SIGNER + MAOCODE_CACHE_SIGNING_KEY to sign and upload.`
+(+ MAOCODE_CACHE_TEAM) for a Turborepo-API remote, MAOCODE_CACHE_SIGNER_FILE for this machine's key,
+MAOCODE_CACHE_SIGNER + MAOCODE_CACHE_SIGNING_KEY to sign from the environment instead (CI), and
+MAOCODE_CACHE_SIGNED_ONLY=1 to refuse an unsigned local entry the way --trust signed does.`
 
 class CacheUsage extends Schema.TaggedError<CacheUsage>()('CacheUsage', { message: Schema.String, hint: Schema.String }) {}
 
@@ -34,7 +51,33 @@ const options = Config.all({
   team: Config.String('MAOCODE_CACHE_TEAM').pipe(Config.withDefault('maocode')),
   signer: Config.String('MAOCODE_CACHE_SIGNER').pipe(Config.withDefault('')),
   seed: Config.String('MAOCODE_CACHE_SIGNING_KEY').pipe(Config.withDefault('')),
+  signerFile: Config.String('MAOCODE_CACHE_SIGNER_FILE').pipe(Config.withDefault('')),
 })
+
+/** `--write`, and the machine name a flag names (`--name <machine>`), from the command line. */
+const flag = (args: ReadonlyArray<string>, name: string) => {
+  const at = args.indexOf(name)
+  return at === -1 ? undefined : args[at + 1]
+}
+
+const machineName = (args: ReadonlyArray<string>, fallback: { readonly platform: string; readonly arch: string }) =>
+  flag(args, '--name') ?? defaultSignerName(fallback)
+
+/**
+ * This machine's signing key, from the key file `keygen --write` wrote, else from the environment (CI signs with
+ * `MAOCODE_CACHE_SIGNER` + `MAOCODE_CACHE_SIGNING_KEY`, so no file is needed). Without either, nothing is signed and
+ * nothing is uploaded: an unsigned local pass still serves the inner loop under `--trust any`.
+ */
+const signerFor = (
+  config: { readonly home: string; readonly dir: string; readonly signer: string; readonly seed: string; readonly signerFile: string },
+  path: Path.Path,
+) =>
+  Effect.gen(function* () {
+    if (config.signer !== '' && config.seed !== '') return Stores.signerFromSeed({ name: config.signer, seed: config.seed }) satisfies Signer
+    const file = config.signerFile === '' ? signerFileOf({ home: config.home, dir: config.dir, path }) : config.signerFile
+    const stored = yield* readSignerFile(file).pipe(Effect.orElseSucceed(() => undefined))
+    return stored === undefined ? undefined : signerOf(stored.value)
+  })
 
 const contextOf = (args: ReadonlyArray<string>) =>
   Effect.gen(function* () {
@@ -42,16 +85,18 @@ const contextOf = (args: ReadonlyArray<string>) =>
     const path = yield* Path.Path
     const config = yield* options
     const host = yield* Host
-    const signer = config.signer !== '' && config.seed !== '' ? Stores.signerFromSeed({ name: config.signer, seed: config.seed }) : undefined
+    const signer = yield* signerFor(config, path)
     const stores: Array<Store> = [Stores.localStore(config.dir === '' ? path.join(config.home, '.cache/maocode/task-cache') : config.dir)]
     if (config.url !== '') stores.push(Stores.httpStore({ url: config.url, token: config.token, team: config.team, canWrite: signer !== undefined }))
-    const trustedText = yield* fs.readFileString(path.join(import.meta.dirname, 'trusted-keys.json'))
+    const trustedText = yield* fs.readFileString(path.join(import.meta.dirname, trustedKeysFile))
     const trusted = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(TrustedKeys))(trustedText)
     const trustFlag = args.indexOf('--trust')
+    // A gate sets this in its environment, so a command line that never ran through `tooling/land` cannot weaken it.
+    const signedOnly = (yield* host.env)['MAOCODE_CACHE_SIGNED_ONLY'] === '1'
     return {
       cwd: path.resolve(import.meta.dirname, '../..'),
       stores,
-      trust: trustFlag >= 0 && args[trustFlag + 1] === 'signed' ? 'signed' : 'any',
+      trust: signedOnly || (trustFlag >= 0 && args[trustFlag + 1] === 'signed') ? 'signed' : 'any',
       trusted,
       signer,
       environment: yield* host.env,
@@ -60,7 +105,7 @@ const contextOf = (args: ReadonlyArray<string>) =>
   })
 
 const positional = (args: ReadonlyArray<string>) =>
-  args.filter((arg, index) => !arg.startsWith('--') && args[index - 1] !== '--trust' && args[index - 1] !== '--project')
+  args.filter((arg, index) => !arg.startsWith('--') && args[index - 1] !== '--trust' && args[index - 1] !== '--project' && args[index - 1] !== '--name')
 
 const taskNamed = (name: string) =>
   Effect.fromNullishOr(tasks.find(task => task.name === name)).pipe(
@@ -72,9 +117,54 @@ type Report =
   | TaskOutcome
   | (VitestOutcome & { readonly task: 'vitest' })
   | { readonly task: string; readonly key: string; readonly inputs: number }
-  | { readonly seed: string; readonly publicKey: string }
+  | { readonly name: string; readonly publicKey: string; readonly file?: string }
+  | { readonly enrolled: string; readonly changed: boolean; readonly file?: string }
 
 const report = (line: Report) => Console.log(JSON.stringify(line))
+
+/** The trusted-keys file this checkout reviews, and the machine's key file it reads. */
+const filesOf = () =>
+  Effect.gen(function* () {
+    const path = yield* Path.Path
+    const config = yield* options
+    return {
+      trusted: path.join(import.meta.dirname, trustedKeysFile),
+      signer: config.signerFile === '' ? signerFileOf({ home: config.home, dir: config.dir, path }) : config.signerFile,
+    }
+  })
+
+/** Writes `trusted-keys.json` with one more public key: a commit is what enrols it, so this only edits the file. */
+const enroll = (args: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const host = yield* Host
+    const files = yield* filesOf()
+    const existing = yield* readSignerFile(files.signer).pipe(
+      Effect.mapError(
+        () =>
+          new CacheUsage({
+            message: `no machine key at ${files.signer}`,
+            hint: 'Make one first: `node tooling/cache/main.ts keygen --write`, then enrol it.',
+          }),
+      ),
+    )
+    const stored = yield* Effect.fromNullishOr(existing).pipe(
+      Effect.mapError(() => new CacheUsage({ message: `no machine key at ${files.signer}`, hint: 'Run `node tooling/cache/main.ts keygen --write` first.' })),
+    )
+    const name = flag(args, '--name') ?? stored.value.name
+    const trusted = yield* fs.readFileString(files.trusted).pipe(
+      Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(TrustedKeys))),
+      Effect.orElseSucceed(() => ({ keys: [] })),
+    )
+    const verdict = enrollKey({ trusted, name, publicKey: stored.value.publicKey })
+    if ('refused' in verdict) return yield* new CacheUsage({ message: verdict.refused, hint: verdict.hint })
+    if (args.includes('--write') && verdict.changed) yield* fs.writeFileString(files.trusted, trustedKeysJson(verdict.trusted))
+    yield* report(args.includes('--write') ? { enrolled: name, changed: verdict.changed, file: files.trusted } : { enrolled: name, changed: verdict.changed })
+    if (verdict.changed)
+      yield* Console.error(`Commit ${path.relative(path.resolve(import.meta.dirname, '../..'), files.trusted)} to enrol ${name}; review it like code.`)
+    yield* host.setExitCode(0)
+  })
 
 const program = Effect.gen(function* () {
   const host = yield* Host
@@ -108,8 +198,22 @@ const program = Effect.gen(function* () {
       }
       return
     }
-    case 'keygen':
-      return yield* report(yield* Stores.generateSigner())
+    case 'keygen': {
+      const name = machineName(rest, host)
+      const generated = yield* generateMachineKey({ name })
+      const files = yield* filesOf()
+      if (rest.includes('--write')) {
+        yield* writeSignerFile({ file: files.signer, signer: generated })
+        // Only the public half reaches stdout: the seed stays in the 0600 file this wrote.
+        yield* report({ name: generated.name, publicKey: generated.publicKey, file: files.signer })
+        return
+      }
+      // Without --write the seed is printed once, for a machine that stores it in its own secret manager.
+      yield* Console.log(JSON.stringify(generated))
+      return
+    }
+    case 'enroll':
+      return yield* enroll(rest)
     default:
       return yield* new CacheUsage({ message: command === undefined ? 'missing command' : `unknown command ${command}`, hint: usage })
   }
@@ -119,6 +223,12 @@ const crypto = Layer.mergeAll(Digest.layerWebCrypto, Signature.layerWebCrypto.pi
 
 program.pipe(
   Effect.catchTag('CacheUsage', error =>
+    Effect.gen(function* () {
+      yield* Console.error(`${error.message}\n${error.hint}`)
+      yield* (yield* Host).setExitCode(8)
+    }),
+  ),
+  Effect.catchTag('SignerFileInvalid', error =>
     Effect.gen(function* () {
       yield* Console.error(`${error.message}\n${error.hint}`)
       yield* (yield* Host).setExitCode(8)

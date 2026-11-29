@@ -1,0 +1,20 @@
+---
+readme: plugins/cache/README.md
+---
+
+A shared result cache on this installation: the passes `tooling/cache` earns for a check or a test file, stored once and
+read by every machine on the fleet. Off by default.
+
+## Use cases
+
+1. **A second machine gets the hits**: a pass emi earned for the exact same inputs serves m1, so a land on one host skips
+   what the other already proved.
+2. **A machine without R2 credentials still shares results**: `mao serve` serves the same `/v8/artifacts` API the R2 Worker
+   does, over the tailnet.
+3. **The truth stays the writer's**: entries are signed, and a gate accepts only the keys committed to
+   `tooling/cache/trusted-keys.json`; the store never decides a verdict.
+
+## Key settings
+
+1. `cache.maxEntries`: how many entries the installation keeps before evicting the oldest.
+2. `cache.writeToken`: the `secret:ALIAS` a `PUT` needs; unset falls back to the owner token.

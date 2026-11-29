@@ -85,8 +85,9 @@
       "entry": ["public/sw.js", "test/fixtures/*.ts", "sandbox/main.ts", "sandbox/viewer.ts"],
     },
     "deploy": {
-      // `alchemy deploy alchemy.<target>.ts`; build-worker.ts bundles src/worker.ts (which imports the relay object) by path.
-      "entry": ["alchemy.*.ts", "src/worker.ts"],
+      // `alchemy deploy alchemy.<target>.ts`; build-worker.ts bundles src/worker.ts (which imports the relay object) by
+      // path, and wrangler.cache.jsonc names src/cache-worker.ts' bundle as the cache Worker's entry.
+      "entry": ["alchemy.*.ts", "src/worker.ts", "src/cache-worker.ts"],
     },
     "docs": {
       // The Starlight site runs with `astro dev --root site`; the hello-panel guide plugin registers ui/*.js by path.
@@ -110,6 +111,9 @@
     "packages/runtime/ui/*.js": ["exports"],
     "docs/guide/*/ui/*.js": ["exports"],
     "apps/web/test/fixtures/*.ts": ["exports"],
+    // A Worker entry's declarations are its API: `wrangler.cache.jsonc` bundles `src/cache-worker.ts` by path, so nothing
+    // imports its handler or its binding types (knip's `includeEntryExports` reports every entry's own exports).
+    "deploy/src/cache-worker.ts": ["exports", "types"],
     "plugins/*/test/fixtures/*.ts": ["exports", "types"],
     "apps/web/src/web/ui/parts.ts": ["types"],
   },

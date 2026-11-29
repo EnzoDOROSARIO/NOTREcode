@@ -14,6 +14,7 @@ type PluginModules = {
   '@maocode/artifacts': typeof import('@maocode/artifacts')
   '@maocode/backlog': typeof import('@maocode/backlog')
   '@maocode/budgets': typeof import('@maocode/budgets')
+  '@maocode/cache': typeof import('@maocode/cache')
   '@maocode/carrier-iroh': typeof import('@maocode/carrier-iroh')
   '@maocode/carrier-lan': typeof import('@maocode/carrier-lan')
   '@maocode/compositions': typeof import('@maocode/compositions')
@@ -94,6 +95,7 @@ export const pluginLoaders: PluginLoaders = {
   '@maocode/artifacts': () => import('@maocode/artifacts'),
   '@maocode/backlog': () => import('@maocode/backlog'),
   '@maocode/budgets': () => import('@maocode/budgets'),
+  '@maocode/cache': () => import('@maocode/cache'),
   '@maocode/carrier-iroh': () => import('@maocode/carrier-iroh'),
   '@maocode/carrier-lan': () => import('@maocode/carrier-lan'),
   '@maocode/compositions': () => import('@maocode/compositions'),

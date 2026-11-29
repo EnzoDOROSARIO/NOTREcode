@@ -11,6 +11,8 @@ import {
 import { Effect, Exit, Layer, Option, Path, Redacted, Ref, Schema, Scope, Semaphore, Stream } from 'effect'
 import { HttpServer, HttpServerRequest, type HttpServerResponse } from 'effect/http'
 import { artifactsRoute } from './artifacts-mount.ts'
+import { cacheRoute } from './cache-mount.ts'
+import type { CacheTokens } from './cache-tokens.ts'
 import { invalidConfig, type MaocodeConfig } from './config.ts'
 import { adminOperations, exposureOf, toolsExposure } from './exposure.ts'
 import { mcpEndpoint } from './mcp-endpoint.ts'
@@ -47,14 +49,22 @@ export interface ServerSettings {
   readonly web?: WebAppMountShape | undefined
 }
 
-export const routesFor = (options: { readonly config: MaocodeConfig; readonly kernel: KernelShape; readonly federation: ReadonlyArray<MountedRoute> }) => {
+export const routesFor = (options: {
+  readonly config: MaocodeConfig
+  readonly kernel: KernelShape
+  readonly federation: ReadonlyArray<MountedRoute>
+  /** The resolved cache tokens (`cache-tokens.ts`), or `undefined` when the cache built-in is off: no route is mounted. */
+  readonly cacheTokens?: CacheTokens | undefined
+}) => {
   const prefix = TriggersRuntime.webhookPrefix(options.config)
+  const tokens = options.cacheTokens
   return {
     mounts: [
       ...options.federation,
       ...(prefix === undefined ? [] : [webhookRoute({ kernel: options.kernel, prefix })]),
       artifactsRoute({ kernel: options.kernel }),
       shareLinksRoute({ kernel: options.kernel }),
+      ...(tokens === undefined ? [] : [cacheRoute({ kernel: options.kernel, readToken: tokens.readToken, writeToken: tokens.writeToken })]),
     ],
     mcpPath: mcpEndpoint(options.config),
   }

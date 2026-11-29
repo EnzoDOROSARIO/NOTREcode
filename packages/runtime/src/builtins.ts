@@ -32,6 +32,7 @@ import { goalsBuiltin } from './goals-builtin.ts'
 import { decideBuiltin } from './decide-builtin.ts'
 import { plansBuiltin } from './plans-builtin.ts'
 import { integrationQueueBuiltin } from './integration-queue-builtin.ts'
+import { cacheBuiltin } from './cache-builtin.ts'
 import { handoffBuiltin } from './handoff-builtin.ts'
 import { advisorBuiltin } from './advisor-builtin.ts'
 import { webToolsBuiltin } from './web-tools-builtin.ts'
@@ -573,6 +574,8 @@ const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
   backlogBuiltin(),
   // Off by default: it lands workspaces itself, so it loads once the installation asks for a queue.
   integrationQueueBuiltin(),
+  // Off by default: a shared result cache serves the fleet from this installation, so a server opts in.
+  cacheBuiltin(),
   // After triggers, threads and the backlog: agent messages wake turns; tasks claim backlog items.
   ...collabBuiltins(),
   ...ContentRuntime.builtins(),

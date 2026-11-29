@@ -1,0 +1,11 @@
+{
+  "name": "maocode-cache",
+  "main": "dist/cache-worker.js",
+  "compatibility_date": "2026-11-01",
+  "no_bundle": true,
+  "r2_buckets": [{ "binding": "CACHE", "bucket_name": "maocode-cache-local" }],
+  "vars": {
+    "MAOCODE_CACHE_READ_TOKEN": "local-test-read-token",
+    "MAOCODE_CACHE_WRITE_TOKEN": "local-test-write-token",
+  },
+}
