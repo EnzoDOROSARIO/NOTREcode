@@ -1,4 +1,5 @@
 import type { DurableObjectState } from '@cloudflare/workers-types'
+import { AlarmScheduler, type Wake } from './alarm-scheduler.ts'
 import { makeWorkerApp, type WorkerAppOptions } from './worker-app.ts'
 
 interface ThreadsNamespace {
@@ -22,27 +23,62 @@ export interface WorkerEnv {
 
 type WorkerApp = ReturnType<typeof makeWorkerApp>
 
+export interface ThreadsObjectAlarmOptions {
+  /**
+   * Delivers one due wake, after the alarm claimed it. This profile exposes no triggers operation yet, so the consumer
+   * is supplied where the object is composed; without one, `alarm()` fails with a message naming the option rather than
+   * dropping the wake.
+   */
+  readonly deliver?: (wake: Wake) => Promise<void>
+}
+
 /**
  * One maocode kernel per Durable Object instance, storing threads in the object's own SQLite database. A plain class
- * (no `extends DurableObject`) is enough for `fetch`; RPC would need the Cloudflare base class.
+ * (no `extends DurableObject`) is enough for `fetch` and `alarm`; RPC would need the Cloudflare base class.
  */
 export class ThreadsObject {
   readonly #options: Pick<WorkerAppOptions, 'storage' | 'token' | 'participantId' | 'probe'>
+  readonly #deliver: ((wake: Wake) => Promise<void>) | undefined
+  /**
+   * The object's wake scheduler: scheduled wakes in its own storage, and the alarm that fires them. The Workers host for
+   * the triggers plugin's `timer` source once a profile exposes it.
+   */
+  readonly alarms: AlarmScheduler
   #app: WorkerApp | undefined
 
-  constructor(state: DurableObjectState, env: WorkerEnv) {
+  constructor(state: DurableObjectState, env: WorkerEnv, alarm: ThreadsObjectAlarmOptions = {}) {
     this.#options = {
       storage: state.storage,
       token: env.MAOCODE_TOKEN ?? '',
       participantId: env.MAOCODE_PARTICIPANT ?? 'cloudflare-worker',
       probe: env.MAOCODE_PROBE === '1',
     }
+    this.alarms = new AlarmScheduler(state.storage)
+    this.#deliver = alarm.deliver
   }
 
   /** Built on the first request, inside the Durable Object's event context, so SQLite transactions are legal. */
   fetch(request: Request): Promise<Response> {
     this.#app ??= makeWorkerApp(this.#options)
     return this.#app.handler(request)
+  }
+
+  /**
+   * The Durable Object alarm: one delivery per due wake, then the alarm is re-armed for the next one (inside `claim`),
+   * so it keeps ticking after the object is evicted and recreated. workerd may run the same alarm more than once, so a
+   * wake is claimed by id before it is delivered and is never delivered twice; a delivery that throws leaves its wake
+   * claimed and listed instead of firing it again.
+   */
+  async alarm(): Promise<void> {
+    const deliver = this.#deliver
+    if (deliver === undefined)
+      throw new Error(
+        'ThreadsObject.alarm(): this profile has no wake consumer. Pass `deliver` in the ThreadsObject options before scheduling wakes (see deploy/src/alarm-scheduler.ts).',
+      )
+    for (const wake of await this.alarms.claim(Date.now())) {
+      await deliver(wake)
+      await this.alarms.settle(wake.id)
+    }
   }
 }
 
