@@ -352,19 +352,11 @@ const InterruptTurn = Command.define('InterruptTurn', {
     ),
 })
 
-const upsert = (messages: ReadonlyArray<ThreadMessage>, next: ThreadMessage): ReadonlyArray<ThreadMessage> => {
-  const index = messages.findIndex(message => message.id === next.id)
-  if (index === -1) return [...messages, next].sort((left, right) => left.seq - right.seq)
-  return messages.map(message => (message.id === next.id ? next : message))
-}
-
 /**
  * Merges a batch by id and sorts once: a snapshot of a long thread arrives as one batch, and upserting it one message
  * at a time copied and re-sorted the whole list per message (10 000 messages froze the page for 3 s).
  */
 const upsertAll = (messages: ReadonlyArray<ThreadMessage>, arrived: ReadonlyArray<ThreadMessage>): ReadonlyArray<ThreadMessage> => {
-  const [only] = arrived
-  if (arrived.length === 1 && only !== undefined) return upsert(messages, only)
   const byId = new Map(messages.map(message => [message.id, message]))
   for (const next of arrived) byId.set(next.id, next)
   return [...byId.values()].sort((left, right) => left.seq - right.seq)
