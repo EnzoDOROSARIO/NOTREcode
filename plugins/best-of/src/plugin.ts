@@ -1,4 +1,4 @@
-import { CurrentInvocation, contribute, definePlugin, Kernel, resolveIdPrefix, whenLoaded, withInvocation } from '@maocode/kernel'
+import { CurrentInvocation, contribute, contributeEach, definePlugin, Kernel, resolveIdPrefix, whenLoaded, withInvocation } from '@maocode/kernel'
 import { runsCancel, runsGet, runsWatch } from '@maocode/runs'
 import { type Migration, migrate } from '@maocode/storage'
 import { messagesSend, threadsCreate, threadsGet } from '@maocode/threads/contracts'
@@ -26,6 +26,7 @@ import {
 } from './contracts.ts'
 import { diffstatOf } from './diffstat.ts'
 import { exposures } from './exposures.ts'
+import { bestOfPanel } from './ui-metadata.ts'
 
 /** The states in which nothing drives a run any more: a batch holding only these is settled, not open. */
 const terminalStates: ReadonlyArray<string> = ['completed', 'failed', 'cancelled']
@@ -628,6 +629,17 @@ export const bestOfPlugin = (options: BestOfOptions = {}) =>
         contribute(bestofCancel).impl({ name: 'best-of', run: cancel }),
         contribute(bestofDiscard).impl({ name: 'best-of', run: discard }),
         whenLoaded(exposures),
+        // Its panel: selected by id, not through `@maocode/docklayout/contracts`, so a kernel without the layout plugin
+        // keeps this entry and best-of never depends on the layout package.
+        contributeEach({
+          select: operation => operation.id === 'ui.contributions',
+          build: () => ({
+            phase: 'finalize',
+            name: 'ui-best-of',
+            map: (entries: ReadonlyArray<unknown>, input: { readonly slot?: string | undefined }) =>
+              Effect.succeed(input.slot === undefined ? [...entries, bestOfPanel] : entries),
+          }),
+        }),
       ]
     }),
   })
