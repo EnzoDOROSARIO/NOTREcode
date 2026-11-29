@@ -1,6 +1,6 @@
-import { contribute, CurrentInvocation, type Invocation, Kernel } from '@maocode/kernel'
+import { contribute, CurrentInvocation, type Invocation, Kernel, type WireError } from '@maocode/kernel'
 import { makeOscScanner, type TerminalNotification } from '@maocode/inbox/osc'
-import { Context, Deferred, Duration, Effect, Fiber, Layer, Option, type PlatformError, type Scope, Stream } from 'effect'
+import { Clock, Context, Deferred, Duration, Effect, Fiber, Layer, Option, type PlatformError, type Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { JobNotFound, type ShellJob, shellEnvironment, shellKill, shellOutput, shellRun, type shellStatuses, ShellFailure } from './contracts.ts'
 import type { ToolLimits } from './limits.ts'
@@ -132,6 +132,53 @@ export class ShellJobs extends Context.Service<ShellJobs, { readonly scope: Scop
   )
 }
 
+/**
+ * The ownership ledger's two write operations, called by id: a background job outlives the call that started it, so it is
+ * recorded under the thread or the person that asked for it and dropped again when it ends (`leftovers.own` and
+ * `leftovers.disown`, `@maocode/leftovers`). Called by id and never imported, because an installation without that plugin
+ * starts and stops its jobs exactly as before, and a ledger that cannot be written is a line in the debug log, never a
+ * refused command.
+ */
+const jobOwnershipId = (job: { readonly id: string; readonly startedAt: number }) => `owned:process/${job.id}@${job.startedAt}`
+
+const ledgerWrite = (effect: Effect.Effect<unknown, WireError, Kernel>) =>
+  effect.pipe(
+    // An installation without the leftovers plugin answers `UnknownOperation`; that and every other ledger failure are
+    // one debug line: the job this describes starts and stops either way.
+    Effect.catchCause(cause =>
+      Effect.logDebug('shell.run: the ownership ledger did not take this background job; the job runs and stops either way', {
+        cause: String(cause),
+      }),
+    ),
+  )
+
+/** Records one background job: the command a person would look for in a process list, where it runs, and who asked. */
+const recordJob = (job: { readonly id: string; readonly startedAt: number; readonly command: string; readonly cwd: string }) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const invocation = yield* CurrentInvocation
+    return yield* ledgerWrite(
+      kernel.invokeEncoded('leftovers.own', {
+        kind: 'process',
+        key: `${job.id}@${job.startedAt}`,
+        title: `background job ${job.id}`,
+        detail: `${job.command} in ${job.cwd}`,
+        owner: {
+          thread: invocation.scope.thread ?? null,
+          by: { id: invocation.participant.id, kind: invocation.participant.kind },
+          test: false,
+          // The job is a child of this process, so the record carries no pid of its own to prove later.
+          pid: null,
+          since: job.startedAt,
+        },
+        pid: null,
+      }),
+    )
+  })
+
+/** Drops the record of a job that exited or was killed: nothing outlives the owner that asked for it. */
+const forgetJob = (id: string) => Kernel.pipe(Effect.flatMap(kernel => ledgerWrite(kernel.invokeEncoded('leftovers.disown', { id }))))
+
 /** Names that usually hold credentials. The shell gets everything else, so tools behave as in the user's terminal. */
 const secretName = /SECRET|TOKEN|PASSW|PASSPHRASE|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY|CREDENTIAL|AUTH|COOKIE|SESSION|DSN/iu
 /** Matches the pattern but carries a socket path, not a secret: version control over SSH needs it. */
@@ -252,6 +299,10 @@ export const shellContributions = (options: { readonly resolve: Resolver; readon
             done: yield* Deferred.make<void>(),
             fiber: undefined,
           }
+          const startedAt = yield* Clock.currentTimeMillis
+          // Who asked for it: the ledger is what names this job once that thread is archived or that person's CLI is gone.
+          yield* recordJob({ id: job.id, startedAt, command: input.command, cwd })
+          const ownership = jobOwnershipId({ id: job.id, startedAt })
           const spawned = yield* Deferred.make<void>()
           let failure: ShellFailure | undefined
           job.fiber = yield* run({ command: input.command, cwd, ...tails, timeoutMs: timeoutOf(input.timeoutMs, undefined), spawned }).pipe(
@@ -273,7 +324,7 @@ export const shellContributions = (options: { readonly resolve: Resolver; readon
                 job.status = 'killed'
               }),
             ),
-            Effect.ensuring(Deferred.succeed(job.done, undefined)),
+            Effect.ensuring(Effect.all([Deferred.succeed(job.done, undefined), forgetJob(ownership)], { discard: true })),
             Effect.forkIn(registry.scope),
           )
           // Returns once the process runs, so a job id always names a live or finished process and a spawn failure reaches the caller.
