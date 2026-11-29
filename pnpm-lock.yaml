@@ -878,6 +878,9 @@ importers:
       '@maocode/triggers':
         specifier: workspace:*
         version: link:../../plugins/triggers
+      '@maocode/ui-control':
+        specifier: workspace:*
+        version: link:../../packages/ui-control
       '@maocode/web-app':
         specifier: workspace:*
         version: link:../../plugins/web-app

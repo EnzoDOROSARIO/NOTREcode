@@ -1,0 +1,133 @@
+import type { UiListItem, UiOverlay, UiSnapshot } from '@maocode/ui-control'
+
+/**
+ * The web surface as `UiSnapshot` data (golden rule 12): what a driver may address, read from the shell's model and
+ * nothing else. A WebMCP tool call, a replay, a Playwright helper and the palette all read this frame instead of the
+ * DOM, so a selector or a tool argument moves between a desktop run, a phone run and a recorded session unchanged.
+ *
+ * A snapshot never carries text: the composer is `composerLength`, and a draft, a token or a message body would fail
+ * `decodeUiSnapshot` rather than travel into a replay file. The model is typed structurally, so a test states a frame
+ * without booting the page and the shell cannot quietly hand this module a field the contract does not name.
+ */
+
+/** What the shell says about the page: the fields of `ShellModel` a snapshot reads, and no more. */
+export interface WebShellFace {
+  readonly palette: { readonly open: boolean }
+  readonly picker: { readonly open: boolean }
+  /** The Settings dialog; its section list pushes past the dialog on a phone. */
+  readonly settings: { readonly isOpen: boolean }
+  /** The `?` sheet. */
+  readonly shortcuts: { readonly open: boolean }
+  /** The thread drawer, drawn on a phone only. */
+  readonly sidebarOpen: boolean
+  readonly panels: { readonly phone: boolean }
+  /** The thread tab the chrome acts on. */
+  readonly currentPanel: string
+  readonly threads: Readonly<Record<string, WebThreadTab>>
+}
+
+/** One thread tab's state, as `ThreadPanel` holds it. */
+export interface WebThreadTab {
+  readonly threadView: {
+    readonly threadId: string
+    readonly draft: string
+    readonly busy: boolean
+    readonly pending: ReadonlyArray<unknown>
+    readonly starters: ReadonlyArray<{ readonly id: string }>
+  }
+  readonly reviewCard: { readonly review: { readonly id: string; readonly status: string } | null }
+  readonly runControl: { readonly runId: string; readonly pendingApproval: { readonly key: string } | null }
+  readonly wakeMenu: { readonly open: boolean }
+}
+
+/** Where the page is: the URL it shows and the route it derives from it. */
+export interface WebPlace {
+  readonly url: string
+  readonly route: string
+}
+
+/** The list ids a driver addresses rows by. `tabs` and `attachments` are always there; the rest appear when relevant. */
+export const WebItems = {
+  tabs: 'tabs',
+  attachments: 'attachments',
+  starters: 'starters',
+  approvals: 'approvals',
+  reviews: 'reviews',
+  runs: 'runs',
+} as const
+
+/** The overlay ids the page opens, as `UiSnapshot.overlays` names them. */
+export const WebOverlays = {
+  palette: 'palette',
+  picker: 'picker',
+  settings: 'settings',
+  shortcuts: 'shortcuts',
+  drawer: 'drawer',
+  wake: 'wake',
+} as const
+
+/** Which overlays are open now, in the order the page stacks them. A drawer is an overlay only where it is drawn. */
+const overlaysOf = (model: WebShellFace): ReadonlyArray<UiOverlay> => [
+  ...(model.palette.open ? [{ id: WebOverlays.palette, kind: 'palette' }] : []),
+  ...(model.picker.open ? [{ id: WebOverlays.picker, kind: 'picker' }] : []),
+  ...(model.settings.isOpen ? [{ id: WebOverlays.settings, kind: 'dialog' }] : []),
+  ...(model.shortcuts.open ? [{ id: WebOverlays.shortcuts, kind: 'sheet' }] : []),
+  ...(model.sidebarOpen && model.panels.phone ? [{ id: WebOverlays.drawer, kind: 'drawer' }] : []),
+  ...(Object.values(model.threads).some(tab => tab.wakeMenu.open) ? [{ id: WebOverlays.wake, kind: 'menu' }] : []),
+]
+
+/** The rows of one list: an id per row, and which one is selected. */
+const rows = (list: string, ids: ReadonlyArray<string>, selected?: string): ReadonlyArray<UiListItem> =>
+  ids.map(id => (selected === undefined ? { id, list } : { id, list, selected: id === selected }))
+
+/**
+ * What the focused thread tab shows, as rows: the attached files, the starter tasks of the new-thread page, and the gate
+ * waiting on a person. `null` when no thread tab is focused -- the new-thread page's own rows still count.
+ */
+const threadRows = (tab: WebThreadTab | undefined): ReadonlyArray<UiListItem> => {
+  if (tab === undefined) return []
+  const { threadView, reviewCard, runControl } = tab
+  const review = reviewCard.review
+  return [
+    ...rows(
+      WebItems.attachments,
+      threadView.pending.map((_, index) => String(index)),
+    ),
+    ...(threadView.threadId === '' ? rows(WebItems.starters, threadView.starters.map(task => task.id)) : []),
+    ...(runControl.pendingApproval === null ? [] : rows(WebItems.approvals, [runControl.pendingApproval.key])),
+    ...(review === null || (review.status !== 'pending' && review.status !== 'reviewing') ? [] : rows(WebItems.reviews, [review.id])),
+    ...(threadView.busy && runControl.runId !== '' ? rows(WebItems.runs, [runControl.runId]) : []),
+  ]
+}
+
+/**
+ * The page as a frame: its place, what is open, what holds the keyboard, the rows a driver addresses and how much the
+ * composer holds. `revision` comes from the controller that publishes it -- a snapshot is a frame of one controller, so
+ * this function never invents the number that identifies it.
+ */
+export const webUiSnapshot = (model: WebShellFace, place: WebPlace, revision: number): UiSnapshot => {
+  const tabIds = Object.keys(model.threads)
+  const focused = model.threads[model.currentPanel]
+  return {
+    revision,
+    surface: 'web',
+    place: { _tag: 'web', url: place.url, route: place.route },
+    overlays: overlaysOf(model),
+    focus: model.currentPanel === '' ? null : model.currentPanel,
+    items: [...rows(WebItems.tabs, tabIds, model.currentPanel), ...threadRows(focused)],
+    composerLength: focused?.threadView.draft.length ?? 0,
+    // An island's state lands with its migration to Effect UI (`plans/30-effect-ui.md`): until then the frame names no
+    // island, and a driver reads the layout from the layout's own actions.
+    islands: {},
+  }
+}
+
+/**
+ * Where the page is, from the URL it shows: the path and the parameters a link restores, never the origin. A snapshot
+ * travels into a replay file and to a paired agent, so it names the place the person can come back to and not the host
+ * that served it.
+ */
+export const webPlaceOf = (url: string): WebPlace => {
+  const route = url.replace(/^[a-z]+:\/\/[^/]+/u, '')
+  return { url: route, route: route.split('?')[0] ?? route }
+}

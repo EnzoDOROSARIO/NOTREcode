@@ -1,0 +1,111 @@
+import { assert, describe, it } from '@effect/vitest'
+import { decodeUiSnapshot, uiSnapshotFindings } from '@maocode/ui-control'
+import { Effect } from 'effect'
+import { threadsApplication } from '../src/web/main.ts'
+import { ThreadPanel } from '../src/web/thread-panel.ts'
+import { WebItems, WebOverlays, webPlaceOf, webUiSnapshot } from '../src/web/ui-control/snapshot.ts'
+import { pageUrl } from './fixtures/url.ts'
+
+/**
+ * The frame the web surface publishes (golden rule 12): the rows a driver addresses by id, the overlays it may close, and
+ * the composer's length -- never its text. The shell's real model is what the builder reads, so a field it drops and the
+ * contract wants fails here instead of in a driver.
+ */
+
+/** The shell with one thread tab focused, running `runId` with `approval` parked, its message box holding `draft`. */
+const withThread = (options: { readonly draft: string; readonly busy: boolean; readonly approval: string | null } = { draft: '', busy: false, approval: null }) => {
+  const shell = threadsApplication.init(pageUrl()).model
+  const panel = ThreadPanel.init().model
+  const tab = {
+    ...panel,
+    threadView: { ...panel.threadView, threadId: 't1', title: 'Fix the watcher', draft: options.draft, busy: options.busy },
+    runControl: {
+      ...panel.runControl,
+      runId: options.busy || options.approval !== null ? 'run-1' : '',
+      pendingApproval: options.approval === null ? null : { key: options.approval },
+    },
+  }
+  return { ...shell, currentPanel: 'p1', threads: { p1: tab } }
+}
+
+const place = webPlaceOf('http://127.0.0.1:7340/threads?thread=t1')
+
+describe('the web surface as a snapshot', () => {
+  it('publishes a frame the contract accepts, naming its place and the panel that holds the keyboard', async () => {
+    const model = withThread()
+    const frame = webUiSnapshot(model, place, 3)
+    assert.deepEqual(uiSnapshotFindings(frame), [])
+    await Effect.runPromise(decodeUiSnapshot(frame))
+    assert.deepEqual(frame.place, { _tag: 'web', url: '/threads?thread=t1', route: '/threads' })
+    assert.equal(frame.surface, 'web')
+    assert.equal(frame.revision, 3)
+    assert.equal(frame.focus, 'p1')
+    assert.deepEqual(
+      frame.items.map(item => `${item.list}:${item.id}:${String(item.selected)}`),
+      ['tabs:p1:true'],
+    )
+  })
+
+  it('reports the composer by its length and never by its text', () => {
+    const frame = webUiSnapshot(withThread({ draft: 'deploy the staging branch', busy: false, approval: null }), place, 1)
+    assert.equal(frame.composerLength, 'deploy the staging branch'.length)
+    assert.notInclude(JSON.stringify(frame), 'deploy the staging branch')
+  })
+
+  it('lists the gate a person answers, the run that holds it, and the file the composer carries', async () => {
+    const model = withThread({ draft: 'go on', busy: true, approval: 'a7' })
+    const tab = model.threads.p1
+    assert.isDefined(tab)
+    const listed = { ...model, threads: { p1: { ...tab, threadView: { ...tab.threadView, pending: [{}, {}] } } } }
+    const frame = webUiSnapshot(listed, place, 2)
+    assert.deepEqual(uiSnapshotFindings(frame), [])
+    await Effect.runPromise(decodeUiSnapshot(frame))
+    assert.deepEqual(
+      frame.items.map(item => `${item.list}:${item.id}`),
+      ['tabs:p1', `attachments:0`, `attachments:1`, 'approvals:a7', 'runs:run-1'],
+    )
+  })
+
+  it('names the overlays the page stacks, and the phone drawer only where it is drawn', () => {
+    const model = withThread()
+    const open = { ...model, palette: { ...model.palette, open: true }, settings: { ...model.settings, isOpen: true }, sidebarOpen: true }
+    assert.deepEqual(
+      webUiSnapshot(open, place, 0).overlays.map(overlay => overlay.id),
+      [WebOverlays.palette, WebOverlays.settings],
+    )
+    const phone = { ...open, panels: { ...open.panels, phone: true } }
+    assert.deepEqual(
+      webUiSnapshot(phone, place, 0).overlays.map(overlay => overlay.id),
+      [WebOverlays.palette, WebOverlays.settings, WebOverlays.drawer],
+    )
+  })
+
+  it('lists the starter tasks of the new-thread page, and no thread row, before a thread exists', () => {
+    const shell = threadsApplication.init(pageUrl()).model
+    const panel = ThreadPanel.init().model
+    const frame = webUiSnapshot(
+      {
+        ...shell,
+        currentPanel: 'p1',
+        threads: {
+          p1: { ...panel, threadView: { ...panel.threadView, starters: [{ id: 'fix-tests', title: 'Fix the tests', prompt: 'Fix the failing tests' }] } },
+        },
+      },
+      place,
+      0,
+    )
+    assert.deepEqual(
+      frame.items.map(item => `${item.list}:${item.id}`),
+      ['tabs:p1', `${WebItems.starters}:fix-tests`],
+    )
+    assert.equal(frame.composerLength, 0)
+  })
+
+  it('names no place of its own until the shell says where it is', () => {
+    const shell = threadsApplication.init(pageUrl()).model
+    const frame = webUiSnapshot({ ...shell, currentPanel: '' }, webPlaceOf('http://127.0.0.1:7340/'), 0)
+    assert.equal(frame.focus, null)
+    assert.deepEqual(frame.items, [])
+    assert.deepEqual(frame.place, { _tag: 'web', url: '/', route: '/' })
+  })
+})
