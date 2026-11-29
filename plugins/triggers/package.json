@@ -6,15 +6,36 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./contracts": "./src/contracts.ts"
+    "./contracts": "./src/contracts.ts",
+    "./tui/triggers": "./src/tui/triggers.ts"
   },
   "dependencies": {
     "@maocode/activity": "workspace:*",
+    "@maocode/cli-plugin": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/runs": "workspace:*",
     "@maocode/storage": "workspace:*",
     "@maocode/threads": "workspace:*",
     "effect": "catalog:"
+  },
+  "maocode": {
+    "id": "triggers",
+    "tui": [
+      {
+        "screen": "triggers",
+        "title": "Triggers",
+        "slash": "triggers",
+        "module": "./tui/triggers",
+        "operations": [
+          "triggers.list",
+          "triggers.history",
+          "triggers.enable",
+          "triggers.disable",
+          "triggers.fire",
+          "triggers.remove"
+        ]
+      }
+    ]
   }
 }

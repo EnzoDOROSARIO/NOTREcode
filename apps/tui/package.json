@@ -47,6 +47,7 @@
     "@maocode/team": "workspace:*",
     "@maocode/threads": "workspace:*",
     "@maocode/tools-core": "workspace:*",
+    "@maocode/triggers": "workspace:*",
     "@maocode/tui-mcp": "workspace:*",
     "@maocode/ui-control": "workspace:*",
     "effect": "catalog:"

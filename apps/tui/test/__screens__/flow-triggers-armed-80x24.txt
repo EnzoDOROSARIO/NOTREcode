@@ -1,0 +1,24 @@
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/ search              ││                                                      │
+│ no threads yet       ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│ ┌─ Triggers · enabled · 2 ─────────────────────────────────────────────────┐ │
+│ │ › ● tick     timer · every 30 minutes · 1 fire · last now                │ │
+│ │   ○ digest   timer · after 1 hour · never fired                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │ press d again to run it · any other key cancels                          │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ new thread · enter sends ───────────────────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>      any key cancels · d again to run it

@@ -748,6 +748,9 @@ importers:
       '@maocode/tools-core':
         specifier: workspace:*
         version: link:../../plugins/tools-core
+      '@maocode/triggers':
+        specifier: workspace:*
+        version: link:../../plugins/triggers
       '@maocode/tui-mcp':
         specifier: workspace:*
         version: link:../../plugins/tui-mcp
@@ -5697,6 +5700,9 @@ importers:
       '@maocode/activity':
         specifier: workspace:*
         version: link:../activity
+      '@maocode/cli-plugin':
+        specifier: workspace:*
+        version: link:../../packages/cli-plugin
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
