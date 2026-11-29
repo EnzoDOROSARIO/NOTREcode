@@ -62,6 +62,14 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   Archived: { threadId: Schema.String },
   UndoArchive: { threadId: Schema.String },
   Unarchived: { threadId: Schema.String },
+  /** Selection mode and the rows it holds: component-local presentation, never in the URL or on disk. */
+  ToggledSelecting: {},
+  ToggledSelection: { threadId: Schema.String },
+  ArchiveSelected: {},
+  ArchivedSelected: { archived: Schema.Array(Schema.String), refusedThreadId: Schema.NullOr(Schema.String), refusedReason: Schema.String },
+  UndoSelected: {},
+  UndoneSelected: { restored: Schema.Array(Schema.String), refusedThreadId: Schema.NullOr(Schema.String), refusedReason: Schema.String },
+  DismissedBatch: {},
   Refresh: {},
   Failed: { message: Schema.String },
   ToggledRowMenu: { threadId: Schema.String },
@@ -189,6 +197,78 @@ class UnarchiveThread extends Command.Service<UnarchiveThread>()('thread-list-is
   )
 }
 
+/**
+ * The most rows one batch takes: past this a selection is not a review any more, and an undo nobody reads is not an
+ * undo. The cap is presentation only, so it lives here rather than in `threads`.
+ */
+const maxSelected = 50
+
+/**
+ * Archives the rows a person picked: the existing `threads.archive`, one call per id and in the order the list drew
+ * them, and it stops at the first refusal. A batch that raced ahead would hide rows nobody watched succeed, which is
+ * the one thing an Undo for "the successful ones" cannot repair.
+ */
+export class ArchiveSelected extends Command.Service<ArchiveSelected>()('thread-list-island/ArchiveSelected', {
+  args: { threadIds: Schema.Array(Schema.String) },
+  success: ThreadListMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ threadIds }: { readonly threadIds: ReadonlyArray<string> }) =>
+        Effect.gen(function* () {
+          const archived: Array<string> = []
+          let refused: { readonly threadId: string; readonly reason: string } | null = null
+          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one archive at a time and it stops at the first refusal: the later ids must not run after that
+          for (const threadId of threadIds) {
+            const answered = yield* client.invoke(threadsArchive, { thread: threadId }).pipe(Effect.result)
+            if (answered._tag === 'Success') archived.push(answered.success.id)
+            else {
+              refused = { threadId, reason: describeError(answered.failure) }
+              break
+            }
+          }
+          return ThreadListMessage.ArchivedSelected({
+            archived,
+            refusedThreadId: refused === null ? null : refused.threadId,
+            refusedReason: refused === null ? '' : refused.reason,
+          })
+        })
+    }),
+  )
+}
+
+/** Restores exactly the rows the batch archived: no other id, and no other privilege, reaches this list. */
+export class UndoSelected extends Command.Service<UndoSelected>()('thread-list-island/UndoSelected', {
+  args: { threadIds: Schema.Array(Schema.String) },
+  success: ThreadListMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ threadIds }: { readonly threadIds: ReadonlyArray<string> }) =>
+        Effect.gen(function* () {
+          const restored: Array<string> = []
+          let refused: { readonly threadId: string; readonly reason: string } | null = null
+          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one restore at a time and it stops at the first refusal, so the notice names one row and keeps the rest
+          for (const threadId of threadIds) {
+            const answered = yield* client.invoke(threadsUnarchive, { thread: threadId }).pipe(Effect.result)
+            if (answered._tag === 'Success') restored.push(answered.success.id)
+            else {
+              refused = { threadId, reason: describeError(answered.failure) }
+              break
+            }
+          }
+          return ThreadListMessage.UndoneSelected({
+            restored,
+            refusedThreadId: refused === null ? null : refused.threadId,
+            refusedReason: refused === null ? '' : refused.reason,
+          })
+        })
+    }),
+  )
+}
+
 class RenameThread extends Command.Service<RenameThread>()('thread-list-island/RenameThread', {
   args: { threadId: Schema.String, title: Schema.String },
   success: ThreadListMessage,
@@ -255,6 +335,45 @@ const withTitle = (threads: ReadonlyArray<Thread>, threadId: string, title: stri
 const mergePage = (current: ReadonlyArray<Thread>, page: ReadonlyArray<Thread>): ReadonlyArray<Thread> => {
   const known = new Set(current.map(thread => thread.id))
   return [...current, ...page.filter(thread => !known.has(thread.id))]
+}
+
+/** What a batch picks from: the threads the filter draws, minus the project groups folded away. */
+interface RenderedList {
+  readonly threads: ReadonlyArray<Thread>
+  readonly filter: ThreadFilter
+  readonly unread: ReadonlyArray<{ readonly thread: string | null }>
+  readonly collapsed: ReadonlyArray<string>
+}
+
+/** The rows the list draws right now, in the order it draws them. A row it does not draw cannot be picked. */
+const renderedThreads = (model: RenderedList): ReadonlyArray<Thread> =>
+  ThreadRow.projectGroups(ThreadRow.drawnThreads(model.threads, model.filter, model.unread), model.collapsed)
+    .filter(group => !group.collapsed)
+    .flatMap(group => group.threads)
+
+/** An archived row is read-only, so a batch never takes one: the Archived view offers no selection at all. */
+const selectableThreads = (model: RenderedList): ReadonlyArray<Thread> => renderedThreads(model).filter(thread => thread.archivedAt === null)
+
+/** The title the notice names a row by; the row is still drawn unless it was archived, so the id is the last resort. */
+const titleOf = (threads: ReadonlyArray<Thread>, threadId: string): string => threads.find(thread => thread.id === threadId)?.title ?? threadId
+
+/**
+ * What the batch notice says: how many rows changed, and the one that did not with the plain reason its operation
+ * gave. A failed Undo keeps the ids it could not restore, so the button stays and can be pressed again.
+ */
+const batchNoticeText = (input: {
+  readonly done: number
+  readonly total: number
+  readonly verb: 'archived' | 'restored'
+  readonly refusal: { readonly title: string; readonly reason: string } | null
+}): string => {
+  const counted = `${input.verb === 'archived' ? 'Archived' : 'Restored'} ${input.done === 1 ? '1 thread' : `${input.done} threads`}`
+  if (input.refusal === null) return `${counted}.`
+  if (input.done === 0)
+    return input.verb === 'archived'
+      ? `Could not archive “${input.refusal.title}”: ${input.refusal.reason}`
+      : `Could not restore “${input.refusal.title}”: ${input.refusal.reason}`
+  return `${counted} of ${input.total}. “${input.refusal.title}” could not be ${input.verb}: ${input.refusal.reason}`
 }
 
 const selectBase = {
@@ -458,6 +577,47 @@ const styles = {
     phone: { left: '4px', right: '4px', bottom: '4px', maxWidth: 'none' },
   }),
   toastMessage: css.class({ flex: 1, minWidth: 0 }),
+  /** The batch bar sits above the rows, in the flow: a mode, not an overlay, so the rows keep their place. */
+  selectionBar: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    marginBottom: 1,
+    paddingInline: 1.25,
+    minHeight: '32px',
+    borderRadius: 'md',
+    backgroundColor: 'bg-hover',
+    color: 'fg-subtle',
+    fontSize: 'sm',
+    phone: { minHeight: '44px' },
+  }),
+  selectionCount: css.class({ flex: 1, minWidth: 0 }),
+  /** The per-row control, a real checkbox: 18 px apart from the title, 44 px high next to it on a phone. */
+  pick: css.class({
+    flex: 'none',
+    width: '18px',
+    height: '18px',
+    margin: 0,
+    accentColor: 'accent',
+    cursor: 'pointer',
+    phone: { width: '22px', height: '22px' },
+  }),
+  batchNotice: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 2,
+    marginBottom: 1,
+    paddingBlock: 1,
+    paddingInline: 1.25,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+    backgroundColor: 'bg-raised',
+    color: 'fg',
+    fontSize: 'sm',
+  }),
+  batchMessage: css.class({ flex: 1, minWidth: 0 }),
 }
 
 /** `group` is the marker the row's hover and focus conditions (`_groupHover`, `_groupFocusWithin`) look for. */
@@ -485,6 +645,19 @@ const ThreadListDef = Html.component({
     collapsed: Schema.Array(Schema.String),
     activeThreadId: Schema.String,
     openThreadIds: Schema.Array(Schema.String),
+    /** Selection mode: the toggle is on, and the rows a batch would touch, in the order they were picked. */
+    selecting: Schema.Boolean,
+    selected: Schema.Array(Schema.String),
+    /**
+     * The notice a finished batch leaves: what changed, and the rows an Undo would restore with their titles, so a
+     * failed restore still names the row it could not bring back. It stays until the person dismisses it or undoes it.
+     */
+    batch: Schema.NullOr(
+      Schema.Struct({
+        message: Schema.String,
+        undo: Schema.Array(Schema.Struct({ threadId: Schema.String, title: Schema.String })),
+      }),
+    ),
   }),
   message: ThreadListMessage,
   events: ThreadListEvents,
@@ -518,6 +691,9 @@ export const ThreadListNoDeps = ThreadListDef.make({
       collapsed: [],
       activeThreadId: shellChannel.current().activeThreadId,
       openThreadIds: shellChannel.current().openThreadIds,
+      selecting: false,
+      selected: [],
+      batch: null,
     }).run(
       LoadThreadsPage.make({ append: false }),
       ReadClock.make(),
@@ -616,32 +792,104 @@ export const ThreadListNoDeps = ThreadListDef.make({
     UndoArchive: ($, { threadId }) => $.evolve({ toast: null }).run(UnarchiveThread.make({ threadId })),
     // The restored thread comes back through `threads.watch`; reading the page again keeps the age and order honest.
     Unarchived: $ => $.evolve({ toast: null }).run(LoadThreadsPage.make({ append: false })),
+    ToggledSelecting: $ => $.evolve({ selecting: !$.model.selecting, selected: [] }),
+    ToggledSelection: ($, { threadId }) => {
+      // Only a row the list draws now, and only one that can be archived: a fold, a filter or a search takes a row
+      // out of reach as surely as it takes it off the screen.
+      if (!selectableThreads($.model).some(thread => thread.id === threadId)) return $.evolve({})
+      if ($.model.selected.includes(threadId)) return $.evolve({ selected: $.model.selected.filter(id => id !== threadId) })
+      if ($.model.selected.length >= maxSelected) return $.evolve({})
+      return $.evolve({ selected: [...$.model.selected, threadId] })
+    },
+    // Frozen at the human's submit: a page that arrives mid-batch cannot widen what the batch touches.
+    ArchiveSelected: $ => {
+      const threadIds = [...new Set($.model.selected)].slice(0, maxSelected)
+      return threadIds.length === 0 ? $.evolve({}) : $.evolve({ selected: threadIds }).run(ArchiveSelected.make({ threadIds }))
+    },
+    ArchivedSelected: ($, { archived, refusedThreadId, refusedReason }) => {
+      const done = new Set(archived)
+      const remaining = $.model.selected.filter(threadId => !done.has(threadId))
+      const batch = {
+        message: batchNoticeText({
+          done: archived.length,
+          total: $.model.selected.length,
+          verb: 'archived',
+          refusal: refusedThreadId === null ? null : { title: titleOf($.model.threads, refusedThreadId), reason: refusedReason },
+        }),
+        undo: archived.map(threadId => ({ threadId, title: titleOf($.model.threads, threadId) })),
+      }
+      const next = $.evolve({
+        // A row leaves only on its own confirmation: the refused one is still there, and still picked.
+        threads: $.model.threads.filter(thread => !done.has(thread.id)),
+        hits: $.model.hits.filter(hit => !done.has(hit.thread.id)),
+        selected: remaining,
+        selecting: remaining.length > 0,
+        batch,
+      })
+      // The shell hears one `Archived` per affected row, so it closes exactly the tabs those rows owned.
+      const withEvents = archived.length === 0 ? next : next.emit(...archived.map(threadId => ThreadListEvents.Archived({ threadId })))
+      return withEvents.run(LoadThreadsPage.make({ append: false }))
+    },
+    UndoSelected: $ =>
+      $.model.batch === null || $.model.batch.undo.length === 0
+        ? $.evolve({})
+        : $.evolve({}).run(UndoSelected.make({ threadIds: $.model.batch.undo.map(entry => entry.threadId) })),
+    UndoneSelected: ($, { restored, refusedThreadId, refusedReason }) => {
+      const batch = $.model.batch
+      if (batch === null) return $.evolve({})
+      const done = new Set(restored)
+      const remaining = batch.undo.filter(entry => !done.has(entry.threadId))
+      const message = batchNoticeText({
+        done: restored.length,
+        total: batch.undo.length,
+        verb: 'restored',
+        refusal:
+          refusedThreadId === null
+            ? null
+            : { title: batch.undo.find(entry => entry.threadId === refusedThreadId)?.title ?? refusedThreadId, reason: refusedReason },
+      })
+      // Nothing left to restore: the notice has said what it came to say and goes. A refusal keeps its ids, so the
+      // person can press Undo again instead of hunting the row down in the Archived view.
+      return $.evolve({ batch: remaining.length === 0 && refusedThreadId === null ? null : { message, undo: remaining } }).run(
+        LoadThreadsPage.make({ append: false }),
+      )
+    },
+    DismissedBatch: $ => $.evolve({ batch: null }),
     Refresh: $ => $.evolve({}).run(LoadThreadsPage.make({ append: false })),
     ReceivedPage: ($, { threads, next, append }) =>
       $.evolve({ threads: append ? mergePage($.model.threads, threads) : threads, next, loadingMore: false, error: '' }).run(ReadClock.make()),
     TypedQuery: ($, { value }) => {
       searchWriter.schedule(value)
-      return $.evolve({ query: value, hits: [], searching: value.trim() !== '', error: '' }).run(
+      return $.evolve({ query: value, hits: [], searching: value.trim() !== '', error: '', selected: [] }).run(
         value.trim() === '' ? ReadClock.make() : SearchThreads.make({ query: value }),
       )
     },
     ClearedQuery: $ => {
       searchWriter.cancel()
       PageUrl.write({ q: null })
-      return $.evolve({ query: '', hits: [], searching: false, error: '' })
+      return $.evolve({ query: '', hits: [], searching: false, error: '', selected: [] })
     },
     UrlState: ($, { q, sort, filter }) => {
       searchWriter.cancel()
-      const next = $.evolve({ query: q, sort, filter, hits: [], searching: q.trim() !== '' })
+      const next = $.evolve({
+        query: q,
+        sort,
+        filter,
+        hits: [],
+        searching: q.trim() !== '',
+        selected: [],
+        selecting: filter === 'archived' ? false : $.model.selecting,
+      })
       return q.trim() === '' ? next : next.run(SearchThreads.make({ query: q }))
     },
     ChoseSort: ($, { sort }) => {
       PageUrl.write({ sort: sort === 'recent' ? null : sort }, 'push')
-      return $.evolve({ sort })
+      return $.evolve({ sort, selected: [] })
     },
     ChoseFilter: ($, { filter }) => {
       PageUrl.write({ filter: filter === 'all' ? null : filter }, 'push')
-      return $.evolve({ filter })
+      // Another scope draws other rows, so a pick taken in the old one would name a row nobody can see.
+      return $.evolve({ filter, selected: [], selecting: filter === 'archived' ? false : $.model.selecting })
     },
     FoundHits: ($, { hits }) => $.evolve({ hits, searching: false, error: '' }),
     SearchFailed: ($, { message }) => $.evolve({ searching: false, error: message }),
@@ -681,10 +929,12 @@ export const ThreadListNoDeps = ThreadListDef.make({
     },
     ToastExpired: ($, { id }) => ($.model.toast?.id === id ? $.evolve({ toast: null }) : $.evolve({})),
     DismissedToast: $ => $.evolve({ toast: null }),
-    ToggledProject: ($, { project }) =>
-      $.evolve({
-        collapsed: $.model.collapsed.includes(project) ? $.model.collapsed.filter(key => key !== project) : [...$.model.collapsed, project],
-      }),
+    ToggledProject: ($, { project }) => {
+      const collapsed = $.model.collapsed.includes(project) ? $.model.collapsed.filter(key => key !== project) : [...$.model.collapsed, project]
+      // A folded group's rows are not drawn, so they leave the batch with the screen.
+      const shown = new Set(renderedThreads({ threads: $.model.threads, filter: $.model.filter, unread: $.model.unread, collapsed }).map(thread => thread.id))
+      return $.evolve({ collapsed, selected: $.model.selected.filter(threadId => shown.has(threadId)) })
+    },
   },
   view: (h, model) => {
     const unreadBadge = (threadId: string) => {
@@ -783,6 +1033,18 @@ export const ThreadListNoDeps = ThreadListDef.make({
         .on('keydown', ({ key }) => (key === 'Escape' && model.menu === thread.id ? ThreadListMessage.ClosedRowMenu() : undefined), { preventDefault: true })
         .children(
           h.div.class(styles.rowMain).children(
+            // The batch's own control: a real checkbox, so a keyboard and a screen reader reach it, named by the row.
+            ...(model.selecting && model.renaming?.threadId !== thread.id && thread.archivedAt === null
+              ? [
+                  h.input
+                    .attr('type', 'checkbox')
+                    .attr('id', `pick-${thread.id}`)
+                    .class(styles.pick)
+                    .attr('aria-label', `Select ${thread.title}`)
+                    .checked(model.selected.includes(thread.id))
+                    .on('click', ThreadListMessage.ToggledSelection({ threadId: thread.id })),
+                ]
+              : []),
             ...rowBody(thread),
             ...(model.renaming?.threadId === thread.id
               ? []
@@ -899,6 +1161,72 @@ export const ThreadListNoDeps = ThreadListDef.make({
         )
     }
 
+    /**
+     * Selection mode is offered only where there is something to archive: the Archived view is read-only, so it shows
+     * no toggle at all rather than a mode whose action could never run.
+     */
+    const selectionToggle = () =>
+      model.filter === 'archived' || model.threads.length === 0
+        ? []
+        : [
+            Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.ToggledSelecting() })
+              .attr('id', 'thread-select')
+              .attr('aria-pressed', model.selecting ? 'true' : 'false')
+              .class(classes(buttonClasses.ghost, styles.newThread))
+              .children(model.selecting ? 'Done selecting' : 'Select threads'),
+          ]
+
+    /** The bar the mode adds: how many rows the batch holds, and the one button that runs it. */
+    const selectionBar = () =>
+      model.selecting
+        ? [
+            h.div
+              .attr('id', 'selection-bar')
+              .class(styles.selectionBar)
+              .children(
+                h.span
+                  .attr('id', 'selection-count')
+                  .class(styles.selectionCount)
+                  .children(model.selected.length === 0 ? 'Select threads to archive' : `${model.selected.length} selected`),
+                Button(h, { props: { type: 'button', disabled: model.selected.length === 0 }, onPress: ThreadListMessage.ArchiveSelected() })
+                  .attr('id', 'archive-selected')
+                  .class(buttonClasses.primarySm)
+                  .children('Archive selected'),
+              ),
+          ]
+        : []
+
+    /**
+     * The notice a finished batch leaves: what changed, then Undo for the rows that did, and Dismiss. It has no timer
+     * of its own, because a batch is several receipts and one toast with one Undo would lose the rest.
+     */
+    const batchView = () => {
+      const batch = model.batch
+      if (batch === null) return []
+      return [
+        h.div
+          .attr('id', 'batch-notice')
+          .class(styles.batchNotice)
+          .attr('role', 'status')
+          .attr('aria-live', 'polite')
+          .children(
+            h.span.attr('id', 'batch-message').class(styles.batchMessage).children(batch.message),
+            ...(batch.undo.length === 0
+              ? []
+              : [
+                  Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.UndoSelected() })
+                    .attr('id', 'batch-undo')
+                    .class(buttonClasses.ghostSm)
+                    .children('Undo'),
+                ]),
+            Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.DismissedBatch() })
+              .attr('id', 'batch-dismiss')
+              .class(buttonClasses.ghostSm)
+              .children('Dismiss'),
+          ),
+      ]
+    }
+
     /** No toast, nothing drawn: an empty `#toast` box would still take a corner over the list. */
     const toastView = () => {
       const toast = model.toast
@@ -965,9 +1293,12 @@ export const ThreadListNoDeps = ThreadListDef.make({
           .attr('id', 'new-thread')
           .class(classes(buttonClasses.ghost, styles.newThread))
           .children(h.span.class(iconMasks.plus).attr('aria-hidden', 'true'), 'New thread'),
+        ...selectionToggle(),
         model.error === ''
           ? h.p.attr('id', 'thread-list-error').children('')
           : h.p.attr('id', 'thread-list-error').class(inlineError).attr('role', 'alert').children(model.error),
+        ...selectionBar(),
+        ...batchView(),
         listView(),
         ...toastView(),
       )
@@ -982,6 +1313,8 @@ export const ThreadList = ThreadListNoDeps.pipe(
     MarkRead.layer,
     ArchiveThread.layer,
     UnarchiveThread.layer,
+    ArchiveSelected.layer,
+    UndoSelected.layer,
     RenameThread.layer,
     ForkThread.layer,
     ExpireToast.layer,
