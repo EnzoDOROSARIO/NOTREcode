@@ -12,7 +12,8 @@
     "./profile": "./src/profile.ts",
     "./secret-backends": "./src/secret-backends.ts",
     "./secrets": "./src/secrets.ts",
-    "./settings": "./src/settings.ts"
+    "./settings": "./src/settings.ts",
+    "./usage": "./src/usage.ts"
   },
   "dependencies": {
     "@maocode/kernel": "workspace:*",

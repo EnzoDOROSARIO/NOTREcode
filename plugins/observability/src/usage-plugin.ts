@@ -1,6 +1,6 @@
 import { contribute, CurrentInvocation, definePlugin } from '@maocode/kernel'
+import { type UsageEntry, usageRecord, usageReport } from '@maocode/runtime-contracts/usage'
 import { Clock, Effect } from 'effect'
-import { type UsageEntry, usageRecord, usageReport } from './contracts.ts'
 import { UsageStore } from './usage-store.ts'
 
 /**

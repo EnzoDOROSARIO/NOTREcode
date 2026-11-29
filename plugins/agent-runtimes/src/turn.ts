@@ -1,7 +1,7 @@
 import type { AgentEvent } from '@maocode/agent-loop'
 import { type Invocation, Kernel, withInvocation } from '@maocode/kernel'
 import type { TerminalNotification } from '@maocode/inbox/osc'
-import { usageRecord } from '@maocode/observability'
+import { usageRecord } from '@maocode/runtime-contracts/usage'
 import { reportHealth } from '@maocode/observability/health'
 import { activity, RunScope } from '@maocode/runs'
 import { type MessagePart, type ModelChange, modelChangePartKind, type ModelRef, messagesSend, threadsModel } from '@maocode/threads/contracts'

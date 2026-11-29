@@ -1,5 +1,5 @@
 import { contribute, definePlugin, invoke, type InvokeError, Kernel } from '@maocode/kernel'
-import { usageRecord } from '@maocode/observability'
+import { usageRecord } from '@maocode/runtime-contracts/usage'
 import { reportHealth } from '@maocode/observability/health'
 import { Context, Duration, Effect, ExecutionPlan, Stream } from 'effect'
 import { HttpClient } from 'effect/http'
