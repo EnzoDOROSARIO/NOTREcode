@@ -1,4 +1,4 @@
 $ mao inbox
 <id>	 	*	notification	<time>	Build done	
-<id>	 	*	finished	<time>	Review: default finished (1 files)	<id>
+<id>	 	*	finished	<time>	Review: default finished (1 files)	<id>	mao review show <id>-r1
 

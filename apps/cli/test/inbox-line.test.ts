@@ -26,4 +26,18 @@ describe('mao inbox rows name the command that acts on them (dogfooding F13)', (
     assert.match(itemLine(item({ kind: 'failed', runId: 'run-3', needsYou: true })), /\tmao runs show run-3$/u)
     assert.match(itemLine(item({ kind: 'finished', runId: 'run-4' })), /\trun run-4$/u, 'nothing to do on a finished run')
   })
+
+  it('a review the notification center published still names `mao review show`', () => {
+    const notification = {
+      producer: 'reviews',
+      kind: 'reviews.requested',
+      kindVersion: 1,
+      eventId: 'e1',
+      severity: 'ready' as const,
+      subject: { kind: 'review', id: 'run-5-r1', thread: 't1' },
+      actions: [],
+      groupKey: 'review:run-5-r1',
+    }
+    assert.match(itemLine({ ...item({ kind: 'finished' }), notification }), /\tt1\tmao review show run-5-r1$/u)
+  })
 })
