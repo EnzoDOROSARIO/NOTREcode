@@ -1,0 +1,74 @@
+import type { View } from '@effect/ui'
+import type { Html } from '@effect/ui/html'
+import { css } from '../design/css.ts'
+import { overlayStyles } from '../views/overlay-styles.ts'
+import type { PaletteAction, PaletteContext, PaletteState } from '../views/palette.ts'
+import { PaletteChild } from './children.ts'
+
+/**
+ * The palette's frame (`views/palette.ts`'s `paletteView`, translated): the backdrop, the dialog, the body and the
+ * plugin slot under it. The body (`palette-component.ts`) is a child keyed by the shell's revision, so a command that
+ * reseeds an open palette (a typed query, a tool's form, a refusal to show) mounts it afresh with that seed.
+ */
+
+const styles = {
+  panel: css.class({
+    position: 'absolute',
+    top: '11dvh',
+    left: '50%',
+    display: 'flex',
+    flexDirection: 'column',
+    width: 'min(560px, calc(100vw - 32px))',
+    maxHeight: 'min(440px, calc(100dvh - 120px))',
+    overflow: 'hidden',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border-strong',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-raised',
+    boxShadow: 'palette',
+    transform: 'translateX(-50%)',
+    phone: { top: '8px', right: '8px', left: '8px', width: 'auto', maxHeight: '82dvh', transform: 'none' },
+  }),
+  /** The body's host passes the panel's column on, so the rows scroll inside the dialog. */
+  host: css.class({ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }),
+}
+
+export interface PaletteFrameInputs<M, R> {
+  readonly palette: PaletteState
+  readonly context: PaletteContext
+  readonly onClose: M
+  readonly onRan: (action: PaletteAction) => M
+  /** Plugin controls (`palette.actions`), drawn under the rows; omitted when nothing is contributed. */
+  readonly pluginActions: View.Content<M, R> | null
+}
+
+export const paletteFrame = <M, R>(h: Html.H<M>, inputs: PaletteFrameInputs<M, R>) => {
+  const key = `palette:${String(inputs.palette.open)}:${inputs.palette.revision}`
+  if (!inputs.palette.open) return h.div.key(key).attr('hidden', '')
+  return h.div
+    .key(key)
+    .attr('id', 'palette-layer')
+    .class(overlayStyles.layer)
+    .children(
+      h.div.class(overlayStyles.dimmedBackdrop).attr('aria-hidden', 'true').on('click', inputs.onClose),
+      h.div
+        .attr('id', 'palette')
+        .class(styles.panel)
+        .attr('role', 'dialog')
+        .attr('aria-label', 'Commands')
+        .children(
+          h.div
+            .attr('id', 'palette-island')
+            .class(styles.host)
+            .children(
+              PaletteChild(h, {
+                key,
+                props: { query: inputs.palette.query, tool: inputs.palette.tool, error: inputs.palette.error, context: inputs.context },
+                onEmit: event => (event._tag === 'Closed' ? inputs.onClose : inputs.onRan(event.action)),
+              }),
+            ),
+          inputs.pluginActions,
+        ),
+    )
+}

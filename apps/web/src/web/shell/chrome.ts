@@ -1,0 +1,356 @@
+import { Component } from '@effect/ui'
+import type { Html } from '@effect/ui/html'
+import type { BudgetMetric } from '@maocode/budgets/contracts'
+import { classes, srOnly } from '../design/common.ts'
+import { buttonClasses } from '../ui/button-classes.ts'
+import { css } from '../design/css.ts'
+import { scopedId } from '../id-scope.ts'
+import { iconMasks } from '../icons.ts'
+import { themeFacts } from '../views/theme-facts.ts'
+import { BacklogMessage, type BudgetsModel } from './chrome-parts.ts'
+import { ShellMessage, type ShellModel } from './shell-model.ts'
+import { painted, ThemeMessage } from './theme-part.ts'
+
+/** The shell's own controls (`main.ts`'s app controls, theme switch and drawer button) and the styles they share. */
+
+const dotBase = { flex: 'none', width: '8px', height: '8px', marginInline: 1, borderRadius: 'round' } as const
+
+/** The connection dot beside Settings: amber while connecting, green when connected, red once closed. */
+const connectionDots = {
+  connecting: css.class(dotBase, { backgroundColor: 'warning' }),
+  connected: css.class(dotBase, { backgroundColor: 'success' }),
+  closed: css.class(dotBase, { backgroundColor: 'danger' }),
+}
+
+const connectionDot = (status: string): string =>
+  status === 'connected' ? connectionDots.connected : status === 'closed' ? connectionDots.closed : connectionDots.connecting
+
+export const shellStyles = {
+  app: css.class({ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', height: '100dvh' }),
+  drawerOnly: css.class({ display: 'none', phone: { display: 'inline-flex' } }),
+  scrim: css.class({
+    display: 'none',
+    phone: { '[data-sidebar="open"] &': { position: 'fixed', inset: 0, zIndex: 10, display: 'block', backgroundColor: 'scrim' } },
+  }),
+  // The phone's app menu (Settings, Board, Install, theme, connection), a drawer from the left; the sidebars are docks.
+  sidebar: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 0.5,
+    minHeight: 0,
+    backgroundColor: 'bg-sidebar',
+    phone: {
+      position: 'fixed',
+      inset: '0 auto 0 0',
+      zIndex: 20,
+      width: 'min(300px, 85vw)',
+      visibility: 'hidden',
+      transform: 'translateX(-100%)',
+      // Enter on the drawer curve; visibility flips after the slide so the closed drawer leaves the tab order.
+      transitionProperty: 'transform, visibility',
+      transitionDuration: 'slow',
+      transitionTimingFunction: 'drawer',
+      '[data-sidebar="open"] &': { visibility: 'visible', transform: 'none', boxShadow: 'popover' },
+    },
+  }),
+  sidebarHead: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: '52px',
+    paddingBlock: 0,
+    paddingRight: 1,
+    paddingLeft: 2,
+  }),
+  brand: css.class({ fontSize: 'md', fontWeight: 'semibold', letterSpacing: 'normal' }),
+  settingsButton: css.class({ flex: 1, minWidth: 0, justifyContent: 'flex-start' }),
+  menuList: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 0.5, padding: 1 }),
+  railButton: css.class({ width: '40px', minWidth: '40px', height: '40px', minHeight: '40px', padding: 0, justifyContent: 'center' }),
+  threadsPanel: css.class({ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }),
+  settingsActions: css.class({ display: 'flex', alignItems: 'center', gap: 0.5 }),
+  settingsTab: css.class({ boxSizing: 'border-box', height: '100%', overflowY: 'auto', padding: 3, phone: { padding: 2 } }),
+  main: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    minWidth: 0,
+    minHeight: 0,
+    height: '100dvh',
+    // The layout fills the main area; the pairing strip takes its own row.
+    '& > *': { flex: 1, width: '100%', minWidth: 0, minHeight: 0 },
+    '& > [data-webmcp-pairing]': { flex: '0 0 auto' },
+  }),
+  statusRow: css.class({
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 0.5,
+    paddingInline: 1.5,
+    paddingBlock: 1,
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+    color: 'fg-muted',
+    fontSize: 'xs',
+    // A plugin's status control is a target like the shell's own: 44 px wherever the pointer is a finger.
+    '& :is(button, a, [role="button"])': { minHeight: '32px' },
+    touch: { '& :is(button, a, [role="button"])': { minWidth: '44px', minHeight: '44px' } },
+    phone: { '& :is(button, a, [role="button"])': { minWidth: '44px', minHeight: '44px' } },
+  }),
+  sidebarSlot: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, paddingInline: 1, paddingBlock: 1 }),
+  // The drawer's threads: rows like its controls, scrolling on their own so the app's controls stay reachable.
+  drawerThreads: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 0.25,
+    minHeight: 0,
+    overflowY: 'auto',
+    paddingBlock: 1,
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'border',
+  }),
+  drawerThread: css.class({
+    display: 'flex',
+    boxSizing: 'border-box',
+    width: '100%',
+    minHeight: '44px',
+    alignItems: 'center',
+    paddingBlock: 0,
+    paddingInline: 1.5,
+    borderWidth: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    font: 'inherit',
+    fontSize: 'md',
+    textAlign: 'left',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    '&[data-active="true"]': { backgroundColor: 'bg-active', color: 'fg' },
+  }),
+  drawerEmpty: css.class({ paddingInline: 1.5, paddingBlock: 1 }),
+  landing: css.class({ display: 'flex', flexDirection: 'column', minHeight: 0, marginBottom: 2 }),
+  // The agent/model choice reads as a quiet control: an icon and the model's name, a surface only on hover or open.
+  chip: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 0.75,
+    minWidth: 0,
+    maxWidth: '240px',
+    height: '28px',
+    paddingInline: 1,
+    borderWidth: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    font: 'inherit',
+    fontSize: 'sm',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg', '&[aria-expanded="true"]': { backgroundColor: 'bg-active' } },
+    '&[aria-expanded="true"]': { backgroundColor: 'bg-active', color: 'fg' },
+    phone: { height: '44px', maxWidth: '160px' },
+  }),
+  chipLabel: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  headerButton: css.class({ width: '30px', minWidth: '30px', height: '30px', minHeight: '30px', padding: 0 }),
+  // The WebMCP pairing: a strip above the layout, never an overlay, so it cannot cover the controls it protects.
+  webmcpPairing: css.class({
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 0.5,
+    paddingInline: 1.5,
+    paddingBlock: 0.5,
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'border',
+    backgroundColor: 'bg-raised',
+    color: 'fg-muted',
+    fontSize: 'xs',
+    phone: { '& :is(button, a, [role="button"])': { minWidth: '44px', minHeight: '44px' } },
+  }),
+  webmcpPairingId: css.class({ fontFamily: 'mono', overflowWrap: 'anywhere' }),
+  panelPadding: css.class({ boxSizing: 'border-box', height: '100%', overflowY: 'auto', padding: 3, phone: { padding: 2 } }),
+}
+
+type ButtonVariant = 'icon' | 'ghost' | 'secondary'
+
+/** `Button.view` on Effect UI: the glyph, then the label; an icon button keeps its label as its accessible name only. */
+const shellButton = <M>(
+  h: Html.H<M>,
+  options: {
+    readonly label: string
+    readonly icon?: keyof typeof iconMasks
+    readonly variant: ButtonVariant
+    readonly onClick: M
+    readonly id?: string
+    readonly className?: string
+  },
+) =>
+  h.button
+    .attr('type', 'button')
+    .attr('id', options.id)
+    .attr('aria-label', options.variant === 'icon' ? options.label : undefined)
+    .class(classes(buttonClasses[options.variant], options.className ?? ''))
+    .on('click', options.onClick)
+    .children(...(options.icon === undefined ? [] : [h.span.attr('aria-hidden', 'true').children(h.span.class(iconMasks[options.icon]))]), options.label)
+
+const ThemeSwitchChild = Component.lazy('ThemeSwitch', () => import('../views/theme-component.ts').then(module => module.ThemeSwitch))
+
+/** The button is the host's only child, so the rail and the menu lay it out as their own row. */
+const switchHost = css.class({ display: 'contents' })
+
+/**
+ * The theme switch (`theme-component.ts`), keyed on `compact` because its props are read at mount; the shell keeps the
+ * choice and publishes what it paints on the switch's facts channel.
+ */
+const themeSwitch = <M>(h: Html.H<M>, model: ShellModel, options: { readonly compact: boolean; readonly wrap: (message: ShellMessage) => M }) => {
+  themeFacts.publish({ mode: painted(model.theme).mode, saving: model.theme.saving, notice: model.theme.notice })
+  const key = `theme-switch-island:${String(options.compact)}`
+  return h.div
+    .key(key)
+    .class(switchHost)
+    .children(
+      ThemeSwitchChild(h, {
+        key,
+        props: { compact: options.compact },
+        onEmit: event => options.wrap(ShellMessage.GotThemeMessage({ message: ThemeMessage.Chose({ mode: event.mode }) })),
+      }),
+    )
+}
+
+/**
+ * The app's own controls: the Board (while the backlog plugin is on), Install, the theme switch, Settings and the
+ * connection dot. The left rail's foot on a wide screen (`compact`), the phone's menu otherwise.
+ */
+const appControls = <M>(h: Html.H<M>, model: ShellModel, options: { readonly compact: boolean; readonly wrap: (message: ShellMessage) => M }) => {
+  const variant = options.compact ? 'icon' : 'ghost'
+  const width = options.compact ? shellStyles.railButton : shellStyles.settingsButton
+  return [
+    // The Board only while the backlog plugin is on: turning it on is a Settings › Plugins switch.
+    model.enabledPlugins.includes('backlog')
+      ? shellButton(h, {
+          label: 'Board',
+          icon: 'panel',
+          variant,
+          onClick: options.wrap(ShellMessage.GotBacklogMessage({ message: BacklogMessage.Opened() })),
+          id: 'open-board',
+          className: width,
+        })
+          .attr('title', 'Board')
+          .attr('aria-controls', 'backlog')
+      : null,
+    model.installable
+      ? shellButton(h, {
+          label: 'Install',
+          icon: 'install',
+          variant,
+          onClick: options.wrap(ShellMessage.PressedInstall()),
+          id: 'install-app',
+          className: width,
+        }).attr('title', 'Install maocode as an app')
+      : null,
+    model.enabledPlugins.includes('inbox')
+      ? shellButton(h, {
+          label: 'Notifications',
+          icon: 'bell',
+          variant,
+          onClick: options.wrap(ShellMessage.OpenedNotificationInbox()),
+          className: width,
+        }).attr('title', 'Notifications')
+      : null,
+    model.enabledPlugins.includes('webmcp') && !model.webmcpRequested
+      ? shellButton(h, {
+          label: 'Pair WebMCP',
+          icon: 'tab',
+          variant,
+          onClick: options.wrap(ShellMessage.WebMcpPairRequested()),
+          id: 'pair-webmcp',
+          className: width,
+        }).attr('data-drawer-row', 'pair-webmcp')
+      : null,
+    themeSwitch(h, model, options),
+    shellButton(h, {
+      label: 'Settings',
+      icon: 'settings',
+      variant,
+      onClick: options.wrap(ShellMessage.OpenedSettings()),
+      id: 'open-settings',
+      className: width,
+    }).attr('title', 'Settings'),
+    h.span
+      .attr('id', 'connection')
+      .class(connectionDot(model.status))
+      .attr('data-status', model.status)
+      .attr('title', `Connection ${model.status}`)
+      .children(h.span.class(srOnly).children(model.status)),
+  ]
+}
+
+/** The phone's way to the app menu drawer; hidden on a wide screen, where the sidebar is a column. */
+const drawerButton = <M>(h: Html.H<M>, model: ShellModel, options: { readonly id: string; readonly wrap: (message: ShellMessage) => M }) =>
+  shellButton(h, {
+    label: 'Menu',
+    icon: 'panel',
+    variant: 'icon',
+    onClick: options.wrap(ShellMessage.ToggledSidebar()),
+    id: options.id,
+    className: shellStyles.drawerOnly,
+  })
+    .attr('aria-expanded', String(model.sidebarOpen))
+    .attr('aria-controls', 'sidebar')
+
+const amounts = {
+  costMicros: value => `$${(value / 1_000_000).toFixed(value < 10_000_000 ? 4 : 2)}`,
+  tokens: value => `${value} tokens`,
+  calls: value => `${value} calls`,
+  wallMillis: value => `${Math.round(value / 1000)}s`,
+  quotaPercent: value => `${value}%`,
+} satisfies Record<BudgetMetric, (value: number) => string>
+
+const amount = (metric: BudgetMetric, value: number) => amounts[metric](value)
+
+const budgetChip = css.class({
+  display: 'inline-flex',
+  flex: 'none',
+  alignItems: 'center',
+  gap: 0.5,
+  height: '30px',
+  paddingInline: 1,
+  borderRadius: 'full',
+  borderWidth: '1px',
+  borderStyle: 'solid',
+  borderColor: 'border',
+  color: 'fg-muted',
+  fontSize: 'xs',
+  fontVariantNumeric: 'tabular-nums',
+  phone: { paddingInline: 0.75 },
+  '&[data-state="alert"]': { borderColor: 'warning', color: 'fg' },
+  '&[data-state="exhausted"]': { borderColor: 'danger', color: 'danger-ink' },
+})
+
+/**
+ * The thread header's chip: the fullest budget a call on this thread counts against (the installation's, or the
+ * thread's own), as a percent. Nothing shows while no budget covers the thread.
+ */
+const budgetIndicator = <M>(h: Html.H<M>, budgets: BudgetsModel, threadId: string) => {
+  const covering = budgets.statuses.filter(status => status.scope === 'installation' || (status.scope === 'thread' && status.subject === threadId))
+  const fullest = covering.toSorted((left, right) => right.percent - left.percent)[0]
+  if (fullest === undefined || threadId === '') return h.span.attr('id', scopedId('budget-indicator')).attr('hidden', '')
+  return h.span
+    .attr('id', scopedId('budget-indicator'))
+    .class(budgetChip)
+    .attr('data-state', fullest.state)
+    .attr('title', `Budget ${fullest.id}: ${amount(fullest.metric, fullest.spent)} of ${amount(fullest.metric, fullest.limit)} this ${fullest.window}`)
+    .children(`${fullest.percent}%`)
+}
+
+/** The shell's own controls, drawn by its view, the drawer and the Settings dialog. */
+export class ShellChrome {
+  static readonly button = shellButton
+  static readonly appControls = appControls
+  static readonly drawerButton = drawerButton
+  static readonly budgetIndicator = budgetIndicator
+}

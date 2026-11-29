@@ -1,0 +1,506 @@
+import type { View } from '@effect/ui'
+import type { Html } from '@effect/ui/html'
+import type { Panel } from '@maocode/docklayout/tree'
+import { LayoutMessage } from '@maocode/docklayout/ui/model'
+import type { makeLayoutView } from '@maocode/docklayout/ui/view'
+import { ModelChanges } from '@maocode/threads/contracts'
+import { classes, phoneTargets, settingsNote, settingsPanel } from '../design/common.ts'
+import { css } from '../design/css.ts'
+import { shellChannel } from '../effect-ui/shell-channel.ts'
+import { islands } from '../effect-ui/islands.ts'
+import { EmptyActions } from '../empty-actions.ts'
+import { scopedId, withIdScope } from '../id-scope.ts'
+import { iconMasks } from '../icons.ts'
+import type { KernelClient } from '../kernel-client.ts'
+import { viewer } from '../viewer.ts'
+import { maxPending } from '../views/attachments.ts'
+import type { PaletteContext } from '../views/palette.ts'
+import { pickerChannel } from '../views/picker-facts.ts'
+import {
+  AccountsChild,
+  BacklogChild,
+  BudgetsChild,
+  ConfigChild,
+  DraftChild,
+  HarnessesChild,
+  islandChild,
+  OnboardingChild,
+  PickerChild,
+  PluginManagerChild,
+  PluginsChild,
+  ProfilesChild,
+  ShortcutsChild,
+  ThreadListChild,
+  TracesChild,
+  UsageChild,
+} from './children.ts'
+import { ShellChrome, shellStyles } from './chrome.ts'
+import {
+  AccountsMessage,
+  BacklogMessage,
+  BudgetsMessage,
+  HarnessesMessage,
+  IslandHostMessage,
+  OnboardingMessage,
+  PluginManagerMessage,
+  PluginsMessage,
+  ProfilesMessage,
+  ShortcutsMessage,
+  ThreadListMessage,
+  TracesMessage,
+  UsageMessage,
+} from './chrome-parts.ts'
+import { paletteFrame } from './palette-frame.ts'
+import { draftKind } from './plugin-contributions.ts'
+import { settingsDialog } from './settings-dialog.ts'
+import { SettingsSectionsPart } from './settings-sections-part.ts'
+import { type ShellBodyRequirements, type ShellRegistry, shellKinds, shellSlots } from './shell-layout.ts'
+import { ShellMessage, type ShellModel } from './shell-model.ts'
+import { ShellRead } from './shell-read.ts'
+import { sidebarView } from './sidebar.ts'
+import { type ThreadPanelModel, ThreadPanelPart } from './thread/thread-panel-part.ts'
+
+/**
+ * The Effect UI shell root's view (`main.ts`'s `view`): the phone's drawer, the WebMCP strip, the layout with the
+ * shell's own panel kinds, Settings, the board, the picker, the palette and the `?` sheet. Every view that was an island
+ * is a child here, with the props and events its island host passed.
+ */
+
+type H = Html.H<ShellMessage>
+type Content = View.Content<ShellMessage, KernelClient>
+
+const identity = (message: ShellMessage) => message
+const toPanels = (message: Parameters<typeof ShellMessage.GotPanelsMessage>[0]['message']) => ShellMessage.GotPanelsMessage({ message })
+
+const styles = {
+  /** The thread list fills the panel it is drawn in: its host passes the column on. */
+  threadListHost: css.class({ display: 'flex', flex: 1, flexDirection: 'column', minHeight: 0, minWidth: 0 }),
+  settingsSubhead: css.class({ margin: 0, fontSize: 'md', fontWeight: 'semibold' }),
+}
+
+export interface ShellViewOptions {
+  readonly registry: ShellRegistry
+  readonly layoutView: ReturnType<typeof makeLayoutView<ShellBodyRequirements>>
+}
+
+export const makeShellView = (options: ShellViewOptions) => {
+  const { registry, layoutView } = options
+
+  /** A slot's items, drawn by the layout (`contributeUi`); a slot nothing fills draws nothing. */
+  const filled = (name: string) => registry.slotItems(name).length > 0
+  const slot = (h: H, model: ShellModel, input: { readonly name: string; readonly input: Panel['params']; readonly key?: string; readonly item?: string }) =>
+    layoutView(h, model.panels, { wrap: toPanels, slot: input })
+
+  /** The thread list, its host publishing the shell's facts (the thread shown, the threads open in any panel). */
+  const threadList = (h: H, inputs: { readonly activeId: string; readonly openIds: ReadonlyArray<string> }) => {
+    shellChannel.publish({ activeThreadId: inputs.activeId, openThreadIds: [...inputs.openIds] })
+    return h.div
+      .attr('id', 'thread-list-island')
+      .class(styles.threadListHost)
+      .children(
+        ThreadListChild(h, {
+          key: 'thread-list',
+          onEmit: event => {
+            switch (event._tag) {
+              case 'Selected':
+                return ShellMessage.GotThreadListMessage({
+                  message: ThreadListMessage.Selected({ threadId: event.threadId, title: event.title, newTab: event.newTab }),
+                })
+              case 'Archived':
+                return ShellMessage.GotThreadListMessage({ message: ThreadListMessage.Archived({ threadId: event.threadId }) })
+              case 'StartedNew':
+                return ShellMessage.GotThreadListMessage({ message: ThreadListMessage.StartedNew() })
+            }
+          },
+        }),
+      )
+  }
+
+  /**
+   * A phone's new-thread page draws the thread list above its composer: agent workbenches on a phone open on the
+   * running and recent work beside a way to start new (plans/09-decisions.md, Phone landing).
+   */
+  const landingThreads = (h: H, model: ShellModel) =>
+    model.panels.phone && model.threadTitles.length > 0
+      ? h.div
+          .class(classes(shellStyles.landing, phoneTargets))
+          .attr('data-landing-threads', '')
+          .children(threadList(h, { activeId: '', openIds: ShellRead.openThreadIdsOf(model) }))
+      : null
+
+  /** The thread list as a panel, with the plugins' sidebar sections and status items. */
+  const threadsPanelView = (h: H, model: ShellModel) => {
+    const openThreadIds = ShellRead.openThreadIdsOf(model)
+    return h.div
+      .class(classes(shellStyles.threadsPanel, phoneTargets))
+      .attr('data-threads-panel', '')
+      .children(
+        threadList(h, { activeId: ShellRead.currentThreadId(model), openIds: openThreadIds }),
+        filled(shellSlots.sidebar)
+          ? h.div.class(shellStyles.sidebarSlot).children(slot(h, model, { name: shellSlots.sidebar, input: {}, key: 'sidebar' }))
+          : null,
+        // Plugin status items: one quiet row under the list; the slot carries the focused thread (else the first open one).
+        filled(shellSlots.statusbar)
+          ? h.div
+              .class(shellStyles.statusRow)
+              .attr('data-statusbar', '')
+              .children(
+                slot(h, model, {
+                  name: shellSlots.statusbar,
+                  input: { threadId: ShellRead.currentThreadId(model) || openThreadIds[0] || '' },
+                  key: 'statusbar',
+                }),
+              )
+          : null,
+      )
+  }
+
+  /** The first-run card: keyed by each report, so a new one mounts the card with fresh props. */
+  const onboardingCard = (h: H, model: ShellModel) => {
+    const key = `onboarding:${model.onboarding.placed}:${model.onboarding.dismissed ? 'away' : JSON.stringify(model.onboarding.report)}`
+    return h.div
+      .key(key)
+      .attr('id', 'onboarding-island')
+      .children(
+        OnboardingChild(h, {
+          key,
+          props: { report: model.onboarding.report, dismissed: model.onboarding.dismissed },
+          onEmit: () => ShellMessage.GotOnboardingMessage({ message: OnboardingMessage.Dismissed() }),
+        }),
+      )
+  }
+
+  /** What the shell draws into one thread panel: its chrome and the plugin slots; the rest is the panel's own. */
+  const threadInputs = (h: H, model: ShellModel, item: ThreadPanelModel, panel: string) => {
+    const threadView = item.threadView
+    const threadId = threadView.threadId
+    // A picked model wins; otherwise the model the thread last answered on, so the chip never hides what runs.
+    const running = ModelChanges.currentOf(threadView.messages)
+    const runningLabel = running === null ? '' : ModelChanges.label(running)
+    const shownModel = threadView.agent.model !== '' ? threadView.agent.model : runningLabel
+    const chipLabel = shownModel !== '' ? shownModel : threadView.agent.id !== '' ? threadView.agent.id : 'Choose model'
+    const isCurrent = model.currentPanel === '' || model.threads[model.currentPanel] === item
+    return {
+      panel,
+      wrap: (message: Parameters<typeof ShellMessage.GotThreadsMessage>[0]['message']) => ShellMessage.GotThreadsMessage({ key: panel, message }),
+      lead: (): Content => ShellChrome.drawerButton(h, model, { id: scopedId('open-sidebar'), wrap: identity }),
+      chip: (): Content =>
+        h.button
+          .attr('id', scopedId('model-chip'))
+          .class(shellStyles.chip)
+          .attr('title', `Agent ${threadView.agent.id === '' ? 'default' : threadView.agent.id}, model ${shownModel === '' ? 'default' : shownModel}`)
+          .attr('aria-expanded', String(model.picker.open))
+          .attr('aria-haspopup', 'dialog')
+          .attr('aria-controls', 'model-picker')
+          .on('click', ShellMessage.ToggledPicker())
+          .children(h.span.class(iconMasks.model).attr('aria-hidden', 'true'), h.span.class(shellStyles.chipLabel).children(chipLabel)),
+      budget: (): Content => ShellChrome.budgetIndicator(h, model.budgets, threadId),
+      // Plugin header actions (`thread.header.actions`), ordered by their before/after; slot keys name the panel too.
+      headerSlot: (): Content | null =>
+        threadId === '' ? null : slot(h, model, { name: shellSlots.threadHeader, input: { threadId }, key: `${panel}:${threadId}` }),
+      commands: (): Content =>
+        ShellChrome.button(h, {
+          label: 'Commands',
+          icon: 'search',
+          variant: 'icon',
+          onClick: ShellMessage.OpenedPalette(),
+          id: scopedId('open-palette'),
+          className: shellStyles.headerButton,
+        }),
+      // The first-run checklist sits on the empty page of the current New thread tab only; a served page never draws it.
+      onboarding: (): Content | null => {
+        if (!EmptyActions.showsOnboarding({ threadId, served: viewer.served })) return null
+        return isCurrent ? onboardingCard(h, model) : h.p.class(settingsNote).children('Type below to start this thread.')
+      },
+      landing: (): Content | null => (threadId === '' && isCurrent ? landingThreads(h, model) : null),
+      shareDraft: model.enabledPlugins.includes('drafts'),
+      // The first-run card is the empty page's one prompt: while it is on screen the starter tasks wait (VISION §2.13).
+      showStarters: !viewer.served && model.onboarding.placed > 0 && !model.onboarding.visible,
+      accessories: (): Content | null =>
+        filled(shellSlots.composer) ? slot(h, model, { name: shellSlots.composer, input: { threadId }, key: `${panel}:${threadId}` }) : null,
+    }
+  }
+
+  const usage = (h: H, key: string) =>
+    h.div
+      .key(key)
+      .attr('id', 'usage-island')
+      .children(UsageChild(h, { key, onEmit: () => ShellMessage.GotUsageMessage({ message: UsageMessage.StartThread() }) }))
+
+  const traces = (h: H, key: string) =>
+    h.div
+      .key(key)
+      .attr('id', 'traces-island')
+      .children(TracesChild(h, { key, onEmit: () => ShellMessage.GotTracesMessage({ message: TracesMessage.StartThread() }) }))
+
+  /** One registered island (`effect-ui/islands.ts`) with its params: its one event opens the panel it names. */
+  const island = (h: H, entry: (typeof islands)[number], params: Panel['params'], key: string) =>
+    h.div
+      .key(key)
+      .attr('id', `island-${entry.id}`)
+      .children(
+        islandChild(entry, params)(h, {
+          key,
+          onEmit: event => ShellMessage.GotIslandHostMessage({ message: IslandHostMessage.OpenPanel({ kind: event.kind, params: event.params }) }),
+        }),
+      )
+
+  /** One Settings section's panel: a built-in view, a registered island (`island:<id>`) or a plugin's section (`plugin:<id>`). */
+  const settingsSectionPanel = (h: H, model: ShellModel, value: string): Content => {
+    if (value === 'general')
+      return h.div
+        .key('config')
+        .attr('id', 'config-island')
+        .children(ConfigChild(h, { key: 'config' }))
+    // The manager first; the hot-plugin versions (history and revert) below it.
+    if (value === 'plugins')
+      return h.div.class(settingsPanel).children(
+        h.div
+          .key(`install:${model.pluginManager.installOpen}`)
+          .attr('id', 'plugin-manager-island')
+          .children(
+            PluginManagerChild(h, {
+              key: `plugin-manager:${model.pluginManager.installOpen}`,
+              props: { openInstall: model.pluginManager.installOpen },
+              onEmit: () => ShellMessage.GotPluginManagerMessage({ message: PluginManagerMessage.InstallClosed() }),
+            }),
+          ),
+        h.h3.class(styles.settingsSubhead).children('Plugin file versions'),
+        h.div
+          .attr('id', 'plugins-island')
+          .children(PluginsChild(h, { key: 'plugins', onEmit: () => ShellMessage.GotPluginsMessage({ message: PluginsMessage.Install() }) })),
+      )
+    if (value === 'usage') return usage(h, 'usage-settings')
+    if (value === 'traces') return traces(h, 'traces-settings')
+    if (value === 'budgets')
+      return h.div
+        .attr('id', 'budgets-island')
+        .children(BudgetsChild(h, { key: 'budgets', onEmit: () => ShellMessage.GotBudgetsMessage({ message: BudgetsMessage.Changed() }) }))
+    if (value === 'profile')
+      return h.div
+        .attr('id', 'profiles-island')
+        .children(
+          ProfilesChild(h, { key: 'profiles', onEmit: event => ShellMessage.GotProfilesMessage({ message: ProfilesMessage.Loaded({ look: event.look }) }) }),
+        )
+    if (value === 'accounts')
+      return h.div
+        .attr('id', 'accounts-island')
+        .children(AccountsChild(h, { key: 'accounts', props: {}, onEmit: () => ShellMessage.GotAccountsMessage({ message: AccountsMessage.Mounted() }) }))
+    if (value === 'harnesses')
+      return h.div
+        .attr('id', 'harnesses-island')
+        .children(HarnessesChild(h, { key: 'harnesses', props: {}, onEmit: () => ShellMessage.GotHarnessesMessage({ message: HarnessesMessage.Mounted() }) }))
+    const id = value.slice(7)
+    if (value.startsWith('island:')) {
+      const entry = islands.find(candidate => candidate.id === id)
+      return h.div
+        .key(value)
+        .class(settingsPanel)
+        .children(entry === undefined ? h.div.attr('id', `island-${id}`) : island(h, entry, {}, value))
+    }
+    return h.div
+      .key(value)
+      .class(settingsPanel)
+      .attr('data-settings-section', id)
+      .children(slot(h, model, { name: shellSlots.settings, input: {}, key: 'settings', item: id }))
+  }
+
+  /** Settings' sections: the same in the dialog and in the Settings panel (only one of them is ever drawn). */
+  const settingsSections = (h: H, model: ShellModel) =>
+    SettingsSectionsPart.view(h, model.settingsSections, {
+      selected: model.settingsTab,
+      phone: model.panels.phone,
+      registry,
+      draw: value => settingsSectionPanel(h, model, value),
+      wrap: message => ShellMessage.GotSettingsSectionsMessage({ message }),
+    })
+
+  /** Draws the shell's panel kinds; a plugin's kind with a body never reaches here. */
+  const panelView = (h: H, model: ShellModel, panel: Panel): Content => {
+    if (panel.kind === shellKinds.thread) {
+      const item = model.threads[panel.id]
+      // The moment between a tab opening and its live panel joining (one update): an empty panel, not a flash of another.
+      if (item === undefined) return h.div.class(shellStyles.panelPadding).attr('aria-busy', 'true')
+      const plain = model.currentPanel === '' ? panel.id : model.currentPanel
+      return withIdScope(panel.id === plain ? '' : panel.id, () => ThreadPanelPart.view(h, item, threadInputs(h, model, item, panel.id)))
+    }
+    if (panel.kind === shellKinds.usage) return h.div.class(shellStyles.panelPadding).children(usage(h, 'usage-panel'))
+    if (panel.kind === shellKinds.traces) return h.div.class(shellStyles.panelPadding).children(traces(h, 'traces-panel'))
+    if (panel.kind === shellKinds.threads) return threadsPanelView(h, model)
+    // The dialog is closed while Settings is a tab (`OpenedSettingsTab`), so its sections are drawn once.
+    if (panel.kind === shellKinds.settings)
+      return h.div.class(classes(shellStyles.settingsTab, phoneTargets)).attr('data-settings-panel', '').children(settingsSections(h, model))
+    // A shared draft: the panel's params name the draft (`''` lists them); picking or starting one retargets this tab.
+    if (panel.kind === draftKind) {
+      const draftId = typeof panel.params['draftId'] === 'string' ? panel.params['draftId'] : ''
+      const draftTitle = typeof panel.params['title'] === 'string' ? panel.params['title'] : ''
+      const key = `draft:${panel.id}:${draftId}`
+      return h.div.key(key).children(
+        DraftChild(h, {
+          key,
+          props: { draftId, title: draftTitle },
+          onEmit: event =>
+            toPanels(
+              LayoutMessage.OpenedPanel({ kind: draftKind, params: { draftId: event.draftId, title: event.title }, title: event.title, panel: panel.id }),
+            ),
+        }),
+      )
+    }
+    const entry = islands.find(candidate => candidate.id === panel.kind)
+    if (entry !== undefined) return h.div.class(shellStyles.panelPadding).children(island(h, entry, panel.params, panel.id))
+    return h.p.class(shellStyles.panelPadding).children(`No view for the ${panel.kind} panel: enable the plugin that provides it, or close this tab.`)
+  }
+
+  /** What the palette's rows read: the thread it acts on and what that thread can do now. */
+  const paletteContext = (model: ShellModel): PaletteContext => {
+    const item = ShellRead.currentThread(model)
+    const pending = item?.runControl.pendingApproval ?? null
+    const runId = item?.runControl.runId ?? ''
+    const review = item?.reviewCard.review ?? null
+    return {
+      threadId: item?.threadView.threadId ?? '',
+      runId,
+      busy: item?.threadView.busy ?? false,
+      pendingApproval: pending === null || runId === '' ? null : { runId, approval: pending.key },
+      pendingReview: review?.status === 'pending' ? { reviewId: review.id } : null,
+      heldBudgets: model.budgets.statuses.flatMap(status => (status.held.length === 0 ? [] : [{ budgetId: status.id, runs: status.held.length }])),
+      composerOpen: item !== undefined,
+      canSend: item !== undefined && (item.threadView.draft.trim() !== '' || (!item.threadView.busy && item.threadView.pending.length > 0)),
+      canAttach: item !== undefined && !item.threadView.busy && item.threadView.pending.length < maxPending,
+      pluginPanels: registry
+        .kinds()
+        .filter(kind => kind.plugin !== undefined)
+        .map(kind => kind.id),
+    }
+  }
+
+  /** The picker: the shell's picker state published for it, on the page only while it is open. */
+  const picker = (h: H, model: ShellModel) => {
+    const item = ShellRead.currentThread(model)
+    pickerChannel.publish({ picker: model.picker, selectedAgent: item?.threadView.agent.id ?? '', selectedModel: item?.threadView.agent.model ?? '' })
+    if (!model.picker.open) return h.div.key('picker:closed').attr('hidden', '')
+    return h.div
+      .key('picker:open')
+      .attr('data-picker-island', '')
+      .children(
+        PickerChild(h, {
+          key: 'picker',
+          onEmit: event => {
+            switch (event._tag) {
+              case 'Typed':
+                return ShellMessage.PickerTyped({ value: event.value })
+              case 'Moved':
+                return ShellMessage.PickerMoved({ key: event.key })
+              case 'Ran':
+                return ShellMessage.PickerRan({ key: event.key })
+              case 'Closed':
+                return ShellMessage.ClosedPicker()
+            }
+          },
+        }),
+      )
+  }
+
+  /** The board: open, its child mounts; closed, a fresh hidden host, so closing unmounts it. */
+  const backlog = (h: H, model: ShellModel) =>
+    model.backlog.open
+      ? h.div
+          .key('backlog:open')
+          .attr('id', 'backlog-island')
+          .children(BacklogChild(h, { key: 'backlog', onEmit: () => ShellMessage.GotBacklogMessage({ message: BacklogMessage.Closed() }) }))
+      : h.div.key('backlog:closed').attr('id', 'backlog-island').attr('hidden', '')
+
+  const shortcuts = (h: H, model: ShellModel) =>
+    model.shortcuts.open
+      ? h.div
+          .key('shortcuts:open')
+          .attr('id', 'shortcuts-island')
+          .children(ShortcutsChild(h, { key: 'shortcuts', onEmit: () => ShellMessage.GotShortcutsMessage({ message: ShortcutsMessage.Closed() }) }))
+      : h.div.key('shortcuts:closed').attr('id', 'shortcuts-island').attr('hidden', '')
+
+  const webmcpStrip = (h: H, model: ShellModel) =>
+    model.webmcpRequested || model.webmcpError !== ''
+      ? h.div
+          .class(shellStyles.webmcpPairing)
+          .attr('aria-live', 'polite')
+          .attr('data-webmcp-pairing', '')
+          .children(
+            model.webmcpPairing === null
+              ? h.span.children(model.webmcpError || 'Pairing this tab…')
+              : h.span.children(`WebMCP paired for ${model.webmcpPairing.participant} · ${model.webmcpPairing.origin} · expires after 5 minutes · `),
+            model.webmcpPairing === null ? null : h.code.attr('id', 'webmcp-pairing-id').class(shellStyles.webmcpPairingId).children(model.webmcpPairing.id),
+            ShellChrome.button(h, {
+              label: model.webmcpRequested ? 'Revoke WebMCP' : 'Dismiss',
+              variant: 'secondary',
+              onClick: ShellMessage.WebMcpPairEnded({ error: '' }),
+            }),
+          )
+      : null
+
+  /** The page title: the thread the chrome acts on, else the app's name. */
+  const title = (model: ShellModel) => {
+    const item = ShellRead.currentThread(model)
+    return item === undefined || item.threadView.threadId === '' ? 'maocode' : `${item.threadView.title} · maocode`
+  }
+
+  const view = (h: H, model: ShellModel) => {
+    const item = ShellRead.currentThread(model)
+    const empty = item === undefined || item.threadView.threadId === ''
+    const context = paletteContext(model)
+    return h.div
+      .class(shellStyles.app)
+      .attr('data-sidebar', model.sidebarOpen ? 'open' : 'closed')
+      .children(
+        // A phone draws no rail: its app menu is a drawer the switcher's lead button opens.
+        model.panels.phone ? sidebarView(h, model, identity) : null,
+        model.panels.phone ? h.div.class(shellStyles.scrim).attr('aria-hidden', 'true').on('click', ShellMessage.ClosedSidebar()) : null,
+        h.main
+          .attr('id', 'thread-view')
+          .class(shellStyles.main)
+          .attr('data-empty', empty ? 'true' : 'false')
+          .children(
+            webmcpStrip(h, model),
+            layoutView(h, model.panels, {
+              wrap: toPanels,
+              panelView: panel => panelView(h, model, panel),
+              panelTitle: panel => ShellRead.panelTitle(model, panel),
+              // Everything moved into the sidebars or closed: the main area offers a new thread instead of a blank.
+              emptyMain: () =>
+                ShellChrome.button(h, {
+                  label: 'New thread',
+                  icon: 'plus',
+                  variant: 'secondary',
+                  onClick: ShellMessage.PaletteRan({ action: { _tag: 'NewThread' } }),
+                  id: 'main-new-thread',
+                }),
+              // The left rail's foot: the app's own controls (Settings, theme, Install, Board, connection).
+              railFoot: side =>
+                side === 'left'
+                  ? h.div
+                      .class(shellStyles.menuList)
+                      .attr('data-rail-foot', '')
+                      .children(...ShellChrome.appControls(h, model, { compact: true, wrap: identity }))
+                  : null,
+              // A thread panel draws its own drawer button; every other panel gets it before the phone's switcher.
+              phoneLead: panel =>
+                panel?.kind === shellKinds.thread
+                  ? null
+                  : h.span.class(phoneTargets).children(ShellChrome.drawerButton(h, model, { id: 'open-sidebar', wrap: identity })),
+            }),
+          ),
+        settingsDialog(h, model, { sections: settingsSections(h, model), wrap: identity }),
+        backlog(h, model),
+        picker(h, model),
+        paletteFrame(h, {
+          palette: model.palette,
+          context,
+          onClose: ShellMessage.ClosedPalette(),
+          onRan: action => ShellMessage.PaletteRan({ action }),
+          pluginActions: filled(shellSlots.palette) ? slot(h, model, { name: shellSlots.palette, input: context, key: 'palette' }) : null,
+        }),
+        shortcuts(h, model),
+      )
+  }
+
+  return { view, title }
+}
