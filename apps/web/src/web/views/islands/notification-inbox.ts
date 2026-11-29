@@ -7,10 +7,11 @@ import { inlineError, settingsNote, settingsPanel } from '../../design/common.ts
 import { css } from '../../design/css.ts'
 import { IslandEvents } from '../../effect-ui/island.ts'
 import { describeError } from '../../errors.ts'
+import { Format } from '../../format.ts'
 import { KernelClient } from '../../kernel-client.ts'
 import { buttonClasses } from '../../ui/button-classes.ts'
 
-const Message = UiSchema.TaggedEnum({
+export const InboxMessage = UiSchema.TaggedEnum({
   Changed: {},
   Loaded: { items: Schema.Array(InboxItem) },
   LoadFailed: { message: Schema.String },
@@ -19,24 +20,24 @@ const Message = UiSchema.TaggedEnum({
   Refused: { message: Schema.String },
 })
 
-class Load extends Command.Service<Load>()('notification-inbox/Load', { args: {}, success: Message, mode: 'switch' }) {
+export class Load extends Command.Service<Load>()('notification-inbox/Load', { args: {}, success: InboxMessage, mode: 'switch' }) {
   static readonly layer = this.toLayer(
     Effect.map(
       KernelClient,
       client => () =>
         client.invoke(inboxList, { limit: 50 }).pipe(
           Effect.match({
-            onSuccess: result => Message.Loaded({ items: result.items }),
-            onFailure: error => Message.LoadFailed({ message: describeError(error) }),
+            onSuccess: result => InboxMessage.Loaded({ items: result.items }),
+            onFailure: error => InboxMessage.LoadFailed({ message: describeError(error) }),
           }),
         ),
     ),
   )
 }
 
-class Decide extends Command.Service<Decide>()('notification-inbox/Decide', {
+export class Decide extends Command.Service<Decide>()('notification-inbox/Decide', {
   args: { id: Schema.String, eventId: Schema.String, action: Schema.String, notice: Schema.String },
-  success: Message,
+  success: InboxMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.map(
@@ -44,8 +45,8 @@ class Decide extends Command.Service<Decide>()('notification-inbox/Decide', {
       client => input =>
         client.invoke(inboxAct, { id: input.id, eventId: input.eventId, action: input.action }).pipe(
           Effect.match({
-            onSuccess: () => Message.Decided({ notice: input.notice }),
-            onFailure: error => Message.Refused({ message: describeError(error) }),
+            onSuccess: () => InboxMessage.Decided({ notice: input.notice }),
+            onFailure: error => InboxMessage.Refused({ message: describeError(error) }),
           }),
         ),
     ),
@@ -63,10 +64,66 @@ const styles = {
     borderTopColor: 'border',
     overflowWrap: 'anywhere',
   }),
-  body: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm' }),
+  /** Two lines: the mark and the title, then what the row asks of a person and how old it is. */
+  head: css.class({ display: 'grid', gap: 0.25 }),
+  headLine: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }),
+  title: css.class({ fontWeight: 'medium', fontSize: 'md', overflowWrap: 'anywhere' }),
+  meta: css.class({ display: 'flex', alignItems: 'center', gap: 1, color: 'fg-muted', fontSize: '2xs' }),
+  mark: css.class({ flex: '0 0 auto', inlineSize: '6px', blockSize: '6px', borderRadius: 'round' }),
+  age: css.class({ color: 'fg-subtle', fontVariantNumeric: 'tabular-nums' }),
+  /**
+   * The evidence a row carries: it wraps inside the row, and past a few lines it scrolls in its own block, never with
+   * the page (`apps/web/DESIGN.md`, "Phone" 4).
+   */
+  evidence: css.class({
+    margin: 0,
+    color: 'fg-muted',
+    fontSize: 'sm',
+    maxHeight: '128px',
+    overflowY: 'auto',
+    overscrollBehavior: 'contain',
+    overflowWrap: 'anywhere',
+  }),
   actions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1 }),
   touch: css.class({ phone: { minHeight: '44px', minWidth: '44px' } }),
 }
+
+/**
+ * What a row asks of the person reading it: one word, taken from the kind, never from `needsYou` — a failed run needs
+ * them too, and calling it "Needs you" would lose the one thing they must know about it.
+ */
+const stateLabels = {
+  needsApproval: 'Needs you',
+  failed: 'Failed',
+  mentioned: 'Mentioned you',
+  finished: 'Finished',
+  notification: 'Notification',
+} satisfies Record<InboxItem['kind'], string>
+
+/** The mark's colour, one per state: the accent for what waits on a person, the status inks for an outcome. */
+const marks = {
+  needsApproval: css.class({ backgroundColor: 'accent' }),
+  failed: css.class({ backgroundColor: 'danger' }),
+  mentioned: css.class({ backgroundColor: 'accent' }),
+  finished: css.class({ backgroundColor: 'success' }),
+  notification: css.class({ backgroundColor: 'fg-subtle' }),
+} satisfies Record<InboxItem['kind'], string>
+
+/** The button each declared style draws with: the producer's intent, never the surface's guess. */
+const decisionButtons = {
+  primary: buttonClasses.primarySm,
+  secondary: buttonClasses.secondarySm,
+  danger: buttonClasses.danger,
+} satisfies Record<'primary' | 'secondary' | 'danger', string>
+
+/** The word's ink: the state's colour, so the two cues agree. */
+const stateTones = {
+  needsApproval: css.class({ color: 'accent-ink', fontWeight: 'medium' }),
+  failed: css.class({ color: 'danger-ink', fontWeight: 'medium' }),
+  mentioned: css.class({ color: 'accent-ink', fontWeight: 'medium' }),
+  finished: css.class({ color: 'success-ink', fontWeight: 'medium' }),
+  notification: css.class({ color: 'fg-muted', fontWeight: 'medium' }),
+} satisfies Record<InboxItem['kind'], string>
 
 /**
  * What the row says to the person holding its buttons: the body carries the terminal's fallback for the same decision,
@@ -84,16 +141,27 @@ const bodyFor = (item: InboxItem, actions: ReadonlyArray<unknown>): string =>
 
 const Definition = Html.component({
   name: 'NotificationInbox',
-  model: Schema.Struct({ items: Schema.Array(InboxItem), busy: Schema.Boolean, loaded: Schema.Boolean, notice: Schema.String, error: Schema.String }),
-  message: Message,
+  /**
+   * `error` is a read that failed and `refusal` a decision the kernel refused: only the first replaces the inbox,
+   * because a refused decision still leaves rows to decide.
+   */
+  model: Schema.Struct({
+    items: Schema.Array(InboxItem),
+    busy: Schema.Boolean,
+    loaded: Schema.Boolean,
+    notice: Schema.String,
+    refusal: Schema.String,
+    error: Schema.String,
+  }),
+  message: InboxMessage,
   events: IslandEvents,
 })
 
-export const NotificationInbox = Definition.make({
-  init: $ => $.set({ items: [], busy: false, loaded: false, notice: '', error: '' }).run(Load.make()),
+export const NotificationInboxNoDeps = Definition.make({
+  init: $ => $.set({ items: [], busy: false, loaded: false, notice: '', refusal: '', error: '' }).run(Load.make()),
   update: {
     Changed: $ => $.run(Load.make()),
-    Loaded: ($, { items }) => $.evolve({ items, loaded: true }),
+    Loaded: ($, { items }) => $.evolve({ items, loaded: true, error: '' }),
     LoadFailed: ($, { message }) => $.evolve({ loaded: true, error: message }),
     Chose: ($, { item, action }) => {
       if ($.model.busy) return $.evolve({})
@@ -101,56 +169,113 @@ export const NotificationInbox = Definition.make({
       const call = selected === undefined ? undefined : InboxActions.call(selected, action, Date.now())
       if (call === undefined) return $.run(Load.make())
       const notice = action === 'approve' ? 'Approved.' : action === 'deny' ? 'Denied.' : 'Action complete.'
-      return $.evolve({ busy: true, notice: '', error: '' }).run(Decide.make({ ...call, notice }))
+      return $.evolve({ busy: true, notice: '', refusal: '' }).run(Decide.make({ ...call, notice }))
     },
     Decided: ($, { notice }) => $.evolve({ notice, busy: false }).run(Load.make()),
-    Refused: ($, { message }) => $.evolve({ error: message, busy: false }).run(Load.make()),
+    Refused: ($, { message }) => $.evolve({ refusal: message, busy: false }).run(Load.make()),
   },
   subscriptions: () => [
     Subscription.make('notification-inbox', 'unread', () =>
       Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(inboxWatch, { status: 'unread' })))).pipe(
-        Stream.map(() => Message.Changed()),
-        Stream.catch(error => Stream.succeed(Message.LoadFailed({ message: describeError(error) }))),
+        Stream.map(() => InboxMessage.Changed()),
+        Stream.catch(error => Stream.succeed(InboxMessage.LoadFailed({ message: describeError(error) }))),
       ),
     ),
   ],
-  view: (h, model) =>
-    h.section
+  view: (h, model) => {
+    const now = Date.now()
+    /** The read that broke and the one way back: the inbox is unread, never empty. */
+    const failedRead = () =>
+      model.error === ''
+        ? undefined
+        : [
+            h.p.attr('role', 'alert').class(inlineError).children(model.error),
+            h.div.class(styles.actions).children(
+              Button(h, { props: { type: 'button' }, onPress: InboxMessage.Changed() })
+                .attr('data-part', 'retry')
+                .class(buttonClasses.secondarySm)
+                .class(styles.touch)
+                .children('Retry'),
+            ),
+          ]
+
+    /** The read still in flight: what the panel has to show is that it is waiting. */
+    const waitingForRows = () => (model.error !== '' || model.loaded ? undefined : h.p.attr('data-part', 'loading').class(settingsNote).children('Loading…'))
+
+    /** Every row read, and nothing in it. Loading, a failed read and an empty inbox are exclusive. */
+    const noRows = () =>
+      model.error !== '' || !model.loaded || model.items.length > 0
+        ? undefined
+        : h.p.attr('id', 'inbox-empty').class(settingsNote).children('No unread notifications.')
+
+    /** One row: what it asks of a person, the evidence it carries, and the decisions its producer declared. */
+    const rows = () =>
+      model.items.map(item => {
+        const actions = InboxActions.oneClick(item, now)
+        return h.li
+          .key(item.id)
+          .attr('data-inbox-item', item.id)
+          .attr('data-inbox-state', item.kind)
+          .class(styles.row)
+          .children(
+            h.div
+              .attr('data-part', 'head')
+              .class(styles.head)
+              .children(
+                h.div
+                  .class(styles.headLine)
+                  .children(
+                    h.span.attr('data-part', 'mark').attr('aria-hidden', 'true').class(styles.mark).class(marks[item.kind]),
+                    h.span.attr('data-part', 'title').class(styles.title).children(item.title),
+                  ),
+                h.div
+                  .attr('data-part', 'meta')
+                  .class(styles.meta)
+                  .children(
+                    h.span.attr('data-part', 'state').class(stateTones[item.kind]).children(stateLabels[item.kind]),
+                    h.span
+                      .attr('data-part', 'age')
+                      .class(styles.age)
+                      .children(Format.relativeTime({ now, at: item.createdAt })),
+                  ),
+              ),
+            h.p.attr('data-part', 'evidence').class(styles.evidence).children(bodyFor(item, actions)),
+            // Only the decisions the row carries as data: a surface never invents an answer for it.
+            actions.length === 0
+              ? []
+              : h.div
+                  .attr('data-part', 'actions')
+                  .class(styles.actions)
+                  .children(
+                    actions.map(action =>
+                      Button(h, {
+                        props: { type: 'button', disabled: model.busy },
+                        onPress: InboxMessage.Chose({ item: item.id, action: action.id }),
+                      })
+                        .key(action.id)
+                        .attr('data-decision', action.id)
+                        .attr('data-decision-style', action.style)
+                        .class(decisionButtons[action.style])
+                        .class(styles.touch)
+                        .children(action.label),
+                    ),
+                  ),
+          )
+      })
+    return h.section
       .attr('id', 'notification-inbox')
       .class(settingsPanel)
       .children(
         h.h2.class(settingsNote).children('Notifications'),
         model.notice === '' ? [] : h.p.attr('role', 'status').class(settingsNote).children(model.notice),
-        model.error === '' ? [] : h.p.attr('role', 'alert').class(inlineError).children(model.error),
-        !model.loaded ? h.p.class(styles.body).children('Loading…') : [],
-        model.loaded && model.items.length === 0 && model.error === '' ? h.p.class(styles.body).children('No unread notifications.') : [],
-        h.ul.class(styles.list).children(
-          model.items.map(item => {
-            const actions = InboxActions.oneClick(item, Date.now())
-            return h.li
-              .key(item.id)
-              .class(styles.row)
-              .children(
-                h.strong.children(item.title),
-                h.p.class(styles.body).children(bodyFor(item, actions)),
-                actions.length === 0
-                  ? []
-                  : h.div.class(styles.actions).children(
-                      actions.map(action =>
-                        Button(h, {
-                          props: { type: 'button', disabled: model.busy },
-                          onPress: Message.Chose({ item: item.id, action: action.id }),
-                        })
-                          .key(action.id)
-                          .class(action.style === 'danger' ? buttonClasses.danger : buttonClasses.primarySm)
-                          .class(styles.touch)
-                          .children(action.label),
-                      ),
-                    ),
-              )
-          }),
-        ),
-      ),
-}).pipe(Component.provide(Load.layer), Component.provide(Decide.layer))
+        // A decision the kernel refused leaves the rows in place: it is not a read that failed.
+        model.refusal === '' ? [] : h.p.attr('role', 'alert').class(inlineError).children(model.refusal),
+        failedRead() ?? waitingForRows() ?? noRows() ?? rows(),
+      )
+  },
+})
+
+/** Notifications on Effect UI: its two Commands read the inbox and decide one row through the page's connection. */
+export const NotificationInbox = NotificationInboxNoDeps.pipe(Component.provide([Load.layer, Decide.layer]))
 
 export const NotificationInboxEvents = IslandEvents
