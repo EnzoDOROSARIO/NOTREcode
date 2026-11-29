@@ -138,13 +138,30 @@ export interface PageCall<Message> {
   readonly dispatch: (messages: ReadonlyArray<Message>) => Effect.Effect<void>
   /** What the page shows now: `page.state`, and the answer of every page action. */
   readonly state: () => unknown
+  /**
+   * Runs a typed command through the page's controller -- decoded input, authority, the frame's precondition, one
+   * revision -- and fails with the refusal's message and hint. Absent when the page has no controller: the action's own
+   * Messages then run directly.
+   */
+  readonly command?: (options: { readonly id: string; readonly input: Schema.Json }) => Effect.Effect<void, string>
 }
 
-/** One page action as the WebMCP tool `page.<name>`; its answer is the page state after the action. */
-const pageTool = <Message>(options: { readonly action: PageAction<Message>; readonly page: PageCall<Message> }): ModelContextTool => {
+/**
+ * One page action as the WebMCP tool `page.<name>`; its answer is the page state after the action. An action that is a
+ * typed command (`command`) runs through the page's controller, so a call an agent makes is the call a person's click
+ * makes: the same input Schema, the same precondition and the same revision, and a refusal that names its recovery.
+ */
+const pageTool = <Message>(options: {
+  readonly action: PageAction<Message>
+  readonly page: PageCall<Message>
+  /** The command id the action declares, when it declares one: the call goes through `page.command`. */
+  readonly command?: string
+}): ModelContextTool => {
   const action = options.action
+  const name = `${pageToolPrefix}${action.name}`
+  const run = options.page.command
   return {
-    name: `${pageToolPrefix}${action.name}`,
+    name,
     title: action.title,
     description: action.description,
     inputSchema: Option.getOrElse(toJsonObject(Schema.toJsonSchemaDocument(action.input).schema), () => ({ type: 'object' })),
@@ -152,8 +169,17 @@ const pageTool = <Message>(options: { readonly action: PageAction<Message>; read
     execute: input =>
       Effect.runPromise(
         Effect.gen(function* () {
+          const command = options.command
+          if (command !== undefined && run !== undefined) {
+            const json = Option.getOrUndefined(toJson(input))
+            if (json === undefined) return refusal(`${name}: the input is not JSON`)
+            return yield* run({ id: command, input: json }).pipe(
+              Effect.map(() => answer(options.page.state())),
+              Effect.catch(error => Effect.succeed(refusal(`${name}: ${oneLine(error)}`))),
+            )
+          }
           const messages = action.messages(input)
-          if (typeof messages === 'string') return refusal(`${pageToolPrefix}${action.name}: ${oneLine(messages)}`)
+          if (typeof messages === 'string') return refusal(`${name}: ${oneLine(messages)}`)
           yield* options.page.dispatch(messages)
           return answer(options.page.state())
         }),

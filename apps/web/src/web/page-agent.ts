@@ -1,5 +1,5 @@
 import { toolsSurface } from '@maocode/mcp/contracts'
-import { WebMcpBridge } from '@maocode/webmcp/bridge'
+import { type PageCall, WebMcpBridge } from '@maocode/webmcp/bridge'
 import { PageReads } from '@maocode/webmcp/reads'
 import { type PageTool, polyfillKey, type TabDispatch, type TabResult, webmcpPage, webmcpTab } from '@maocode/webmcp/contracts'
 import { Clock, Deferred, Duration, Effect, Queue, Schema, Stream } from 'effect'
@@ -7,6 +7,9 @@ import { KernelClient } from './kernel-client.ts'
 import { registry } from './layout.ts'
 import type { ShellMessage, ShellMessages, ShellModel } from './main.ts'
 import { shellPageActions } from './page-actions.ts'
+import { pageActions } from './shell-actions.ts'
+import { WebCommands } from './ui-control/commands.ts'
+import { makeWebUiController } from './ui-control/controller.ts'
 
 /** What `page.state` reports: what the user sees, never drafts, tokens or message bodies. */
 const stateOf = (model: ShellModel, revision: number) => {
@@ -138,19 +141,44 @@ export const pageAgent = (options: { readonly messages: ShellMessages; readonly 
             return { waited: revision > input.after, revision }
           }),
         )
-      const page = {
-        dispatch: (messages: ReadonlyArray<ShellMessage>) =>
-          Effect.suspend(() => {
-            if (!current()) return Effect.void
-            const before = options.model()
-            return Queue.offerAll(dispatched, messages).pipe(Effect.andThen(applied({ model: options.model, before })), Effect.andThen(note))
-          }),
-        state: () => stateOf(options.model(), revision),
+      const dispatch = (messages: ReadonlyArray<ShellMessage>) =>
+        Effect.suspend(() => {
+          if (!current()) return Effect.void
+          const before = options.model()
+          return Queue.offerAll(dispatched, messages).pipe(Effect.andThen(applied({ model: options.model, before })), Effect.andThen(note))
+        })
+      /** The page as a controller: an agent's `page.<name>` call and a person's click take the same path through it. */
+      const controller = yield* makeWebUiController({
+        model: options.model,
+        url: () => globalThis.location.href,
+        commands: () => WebCommands.of(pageActions),
+        action: name => pageActions.find(candidate => candidate.name === name),
+        messages: options.messages,
+        dispatch,
+      })
+      /**
+       * What an agent reads: the page's summary, and the typed frame (`UiSnapshot`) the controller last published --
+       * place, overlays, focus, rows, `composerLength` and the revision a command moved to, never the text on screen.
+       */
+      const state = () => ({ ...stateOf(options.model(), revision), frame: Effect.runSync(controller.snapshot()) })
+      const page: PageCall<ShellMessage> = {
+        dispatch,
+        state,
+        /** A catalogue command runs through the controller, so an agent's call decodes, checks and settles as a click's. */
+        command: ({ id, input }) =>
+          controller.run(id, input, { _tag: 'agent', name: 'webmcp' }).pipe(
+            Effect.mapError(refused => `${refused.message} ${refused.hint}`),
+            Effect.asVoid,
+          ),
       }
-      const reads = { document: () => globalThis.document, state: page.state, revision: () => revision, wait }
+      const reads = { document: () => globalThis.document, state, revision: () => revision, wait }
       const actionTools = [
         WebMcpBridge.stateTool(page.state),
-        ...shellPageActions(options.messages, options.model).map(action => WebMcpBridge.pageTool({ action, page })),
+        // A shell action is a typed command and calls the controller; the layout's own actions run their Messages.
+        ...shellPageActions(options.messages, options.model).map(action => {
+          const command = action.command
+          return WebMcpBridge.pageTool(command === undefined ? { action, page } : { action, page, command })
+        }),
       ]
       const pageReads = PageReads.readTools(reads)
       /** What the tab registers now: page actions and `page.state` under the page actions policy, the reads under their own. */

@@ -116,8 +116,15 @@ Chunks 2-6 are landed, each with its test and its gates:
 | 2     | `WebCommands`' frame: `apps/web/src/web/ui-control/snapshot.ts`                                                              | `apps/web/test/ui-control-snapshot.test.ts`                              |
 | 3     | the catalogue and the binding table: `apps/web/src/web/ui-control/commands.ts`                                               | `apps/web/test/ui-control-commands.test.ts`                              |
 | 4     | the page's `UiController`: `apps/web/src/web/ui-control/controller.ts`                                                       | `apps/web/test/ui-control-controller.test.ts` (nine conformance checks)  |
-| 5     | `page.*` tools generated from the catalogue: `apps/web/src/web/page-actions.ts`                                              | the same commands test, `registers a page tool exactly…`                 |
+| 5     | `page.*` tools generated from the catalogue and run through the controller: `apps/web/src/web/page-actions.ts`, `apps/web/src/web/page-agent.ts` | the same commands test, `registers a page tool exactly…`; `apps/web/test/webmcp-commands.system.test.ts` (browser) |
 | 6     | the terminal's frame, catalogue and controller: `apps/tui/src/app/ui-control.ts`                                             | `apps/tui/test/ui-control.test.ts` (nine conformance checks, one each)   |
+
+Chunk 5's second half (2026-11-29): a `page.<name>` tool call now runs through the page's `UiController` rather than the
+action's Messages, so an agent's call decodes the command's input, passes `permits` and `allows` on the current frame, and
+bumps one revision -- and `page.state` (and every page action's answer) carries that frame as `frame`
+(`UiSnapshot`: place, overlays, focus, items, `composerLength`, revision, never the draft), so a driver reads the resulting
+UI state as data instead of a second opinion. A command the frame does not permit answers `isError` with the controller's
+message and hint, which names `commands()`. Layout actions (`page.layout.*`, `@maocode/docklayout`) keep their own path.
 
 What is left, recorded in [plans/31-deferred.md](../31-deferred.md#ui-control-adapters-chunks-2-7): the palette and the keys
 dispatching through `run` in `main.ts`, `tui.tools`/`tui.call` answered by `TuiControl.make` in `pairing.ts`, the
