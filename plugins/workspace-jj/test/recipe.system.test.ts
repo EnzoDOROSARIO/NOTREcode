@@ -18,6 +18,7 @@ interface TestRecipe {
   readonly copy?: ReadonlyArray<string>
   readonly ports?: Readonly<Record<string, number>>
   readonly env?: Readonly<Record<string, string>>
+  readonly allowSecrets?: boolean
 }
 
 const recipeRepo = (recipe: string | TestRecipe, extra: Readonly<Record<string, string>> = {}) =>
@@ -85,6 +86,7 @@ describe.concurrent('workspace recipes', () => {
           ],
           copy: ['.env'],
           ports: { app: 3000, api: 4100 },
+          allowSecrets: true,
         })
         const kernel = yield* workspaceKernel()
         const first = yield* kernel.invoke(workspacesCreate, { thread: 't1', project: root })
@@ -101,6 +103,7 @@ describe.concurrent('workspace recipes', () => {
         assert.strictEqual(recipe.source, path.join(root, recipeFile))
         assert.deepStrictEqual(recipe.ports, { app: 3000, api: 4100 })
         assert.deepStrictEqual(recipe.files, ['.env'])
+        assert.deepStrictEqual(recipe.withheld, [])
         assert.deepStrictEqual(recipe.copy, ['.env'])
         assert.strictEqual(recipe.environment.MAOCODE_PORT_APP, '3000')
         assert.strictEqual(recipe.environment.MAOCODE_PORT_API, '4100')
@@ -117,10 +120,50 @@ describe.concurrent('workspace recipes', () => {
   )
 
   it.live(
+    'a new workspace carries only the ignored files the recipe selects, and never `.env` or a key file',
+    () =>
+      Effect.gen(function* () {
+        const { root, fs, path } = yield* recipeRepo(
+          { setup: [], copy: ['.env', '.env.local', 'certs/*.pem', 'local-settings.json'] },
+          {
+            '.gitignore': '.env\n.env.local\ncerts/*.pem\nlocal-settings.json\n',
+            '.env.local': 'LOCAL=1\n',
+            'local-settings.json': '{"offline":true}\n',
+            'certs/server.pem': 'pem\n',
+          },
+        )
+        const kernel = yield* workspaceKernel()
+        const created = yield* kernel.invoke(workspacesCreate, { thread: 't7', project: root })
+        // The selected ignored file arrives; the secret-shaped matches stay behind, and the record says so.
+        assert.isTrue(yield* fs.exists(path.join(created.path, 'local-settings.json')))
+        assert.isFalse(yield* fs.exists(path.join(created.path, '.env')), 'a `.env` never rides into a workspace by default')
+        assert.isFalse(yield* fs.exists(path.join(created.path, '.env.local')))
+        assert.isFalse(yield* fs.exists(path.join(created.path, 'certs', 'server.pem')))
+        const view = yield* kernel.invoke(workspacesRecipe, { thread: 't7' })
+        assert.deepStrictEqual(view.files, ['local-settings.json'])
+        assert.deepStrictEqual(view.withheld, ['.env', '.env.local', 'certs/server.pem'])
+        assert.isFalse(view.allowSecrets)
+
+        // The explicit opt-in is the only way past the deny-list, and it changes nothing else.
+        yield* fs.writeFileString(
+          path.join(root, recipeFile),
+          JSON.stringify({ setup: [], copy: ['.env', '.env.local', 'certs/*.pem', 'local-settings.json'], allowSecrets: true }),
+        )
+        const opted = yield* kernel.invoke(workspacesCreate, { thread: 't8', project: root })
+        assert.strictEqual(yield* fs.readFileString(path.join(opted.path, '.env')), 'DATABASE_URL=postgres://local\n')
+        assert.isTrue(yield* fs.exists(path.join(opted.path, 'certs', 'server.pem')))
+        const allowed = yield* kernel.invoke(workspacesRecipe, { thread: 't8' })
+        assert.deepStrictEqual(allowed.withheld, [])
+        assert.isTrue(allowed.allowSecrets)
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
+  it.live(
     'a failing setup command discards the workspace, its folder and its record',
     () =>
       Effect.gen(function* () {
-        const { root, jj, fs, path } = yield* recipeRepo({ setup: ['echo failing >&2; exit 3'], copy: ['.env'], ports: { app: 3000 } })
+        const { root, jj, fs, path } = yield* recipeRepo({ setup: ['echo failing >&2; exit 3'], copy: ['.env'], ports: { app: 3000 }, allowSecrets: true })
         const kernel = yield* workspaceKernel()
         const failed = yield* Effect.flip(kernel.invoke(workspacesCreate, { thread: 'bad', project: root }))
         assert.strictEqual(failed._tag, 'WorkspaceSetupFailed')
@@ -141,7 +184,7 @@ describe.concurrent('workspace recipes', () => {
     () =>
       Effect.gen(function* () {
         const { root, fs, path } = yield* recipeRepo(
-          { setup: [], copy: ['.env'], ports: { app: 3000 } },
+          { setup: [], copy: ['.env'], ports: { app: 3000 }, allowSecrets: true },
           { '.gitignore': '.env\n*.pem\n', '.worktreeinclude': '# extra\n**/*.pem\n', 'certs/local.pem': 'pem\n' },
         )
         const kernel = yield* workspaceKernel()
@@ -159,7 +202,7 @@ describe.concurrent('workspace recipes', () => {
         assert.isFalse(yield* fs.exists(path.join(path.dirname(root), `${path.basename(root)}-threads`, 'thread-bad')))
         assert.deepStrictEqual(yield* kernel.invoke(workspacesList, {}), [])
 
-        yield* fs.writeFileString(path.join(root, recipeFile), JSON.stringify({ setup: [], copy: ['.env'], ports: { app: 3000 } }))
+        yield* fs.writeFileString(path.join(root, recipeFile), JSON.stringify({ setup: [], copy: ['.env'], ports: { app: 3000 }, allowSecrets: true }))
         const created = yield* kernel.invoke(workspacesCreate, { thread: 't9', project: root })
         assert.isTrue(yield* fs.exists(path.join(created.path, 'certs/local.pem')))
         assert.deepStrictEqual((yield* kernel.invoke(workspacesRecipe, { thread: 't9' })).files, ['.env', 'certs/local.pem'])

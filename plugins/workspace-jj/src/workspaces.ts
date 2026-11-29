@@ -253,6 +253,7 @@ export const workspaceContributions = ({
     /** Repository root the globs resolve against; `undefined` when the repository is not checked out yet. */
     readonly root: string | undefined
     readonly files: ReadonlyArray<string>
+    readonly withheld: ReadonlyArray<string>
   }
 
   interface RecipePlan {
@@ -262,6 +263,8 @@ export const workspaceContributions = ({
     readonly copies: ReadonlyArray<RepoCopyPlan>
     /** Display paths: a multi-repo project prefixes each copied file with its repository name. */
     readonly files: ReadonlyArray<string>
+    /** Display paths of the matches a secret deny-list kept out, same prefixing as `files`. */
+    readonly withheld: ReadonlyArray<string>
   }
 
   /**
@@ -279,20 +282,29 @@ export const workspaceContributions = ({
       // With nothing to copy there is no reason to spawn VCS commands: a plain create stays as fast as before.
       const copies: ReadonlyArray<RepoCopyPlan> =
         loaded.definition.copy.length === 0
-          ? project.repos.map(repo => ({ repo, root: undefined, files: [] }))
+          ? project.repos.map(repo => ({ repo, root: undefined, files: [], withheld: [] }))
           : yield* Effect.forEach(
               project.repos,
               repo =>
                 Effect.gen(function* () {
-                  if (!(yield* directoryExists(repo.project))) return { repo, root: undefined, files: [] } satisfies RepoCopyPlan
+                  if (!(yield* directoryExists(repo.project))) return { repo, root: undefined, files: [], withheld: [] } satisfies RepoCopyPlan
                   const { root, tracked } = yield* trackedFiles(repo)
-                  const files = yield* WorkspaceRecipes.matchCopy({ fs, path, project: root, patterns: loaded.definition.copy, tracked })
-                  return { repo, root, files } satisfies RepoCopyPlan
+                  const matched = yield* WorkspaceRecipes.matchCopy({
+                    fs,
+                    path,
+                    project: root,
+                    patterns: loaded.definition.copy,
+                    tracked,
+                    allowSecrets: loaded.definition.allowSecrets,
+                  })
+                  return { repo, root, files: matched.files, withheld: matched.withheld } satisfies RepoCopyPlan
                 }),
               { concurrency: 1 },
             )
-      const files = copies.flatMap(copy => copy.files.map(file => (multi ? `${copy.repo.name}/${file}` : file)))
-      return { definition: loaded.definition, source: loaded.source, slot, copies, files }
+      const display = (file: string, copy: RepoCopyPlan) => (multi ? `${copy.repo.name}/${file}` : file)
+      const files = copies.flatMap(copy => copy.files.map(file => display(file, copy)))
+      const withheld = copies.flatMap(copy => copy.withheld.map(file => display(file, copy)))
+      return { definition: loaded.definition, source: loaded.source, slot, copies, files, withheld }
     })
 
   /** A repository's worktree path inside the thread workspace root. */
@@ -389,6 +401,7 @@ export const workspaceContributions = ({
         slot: plan.slot,
         definition: plan.definition,
         files: plan.files,
+        withheld: plan.withheld,
         createdAt: yield* Clock.currentTimeMillis,
       })
       return { ...workspace, slot: plan.slot, definition: plan.definition, files: plan.files }
@@ -967,6 +980,8 @@ export const workspaceContributions = ({
                 thread: stored.thread,
               }),
               files: stored.files,
+              withheld: stored.withheld,
+              allowSecrets: stored.definition.allowSecrets,
               applied: true,
             }
           }
@@ -988,6 +1003,8 @@ export const workspaceContributions = ({
               thread: input.thread,
             }),
             files: plan.files,
+            withheld: plan.withheld,
+            allowSecrets: plan.definition.allowSecrets,
             applied: false,
           }
         }),

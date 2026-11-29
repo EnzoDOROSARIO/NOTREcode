@@ -107,26 +107,34 @@ A project can describe how a fresh workspace becomes usable in `.maocode/workspa
 ```json
 {
   "setup": ["corepack enable", "pnpm install --frozen-lockfile"],
-  "copy": [".env", ".env.local", "**/*.pem"],
+  "copy": [".env.example", "local-settings.json", "certs/dev.pem"],
   "ports": { "app": 3000, "api": 4100 },
-  "env": { "NODE_ENV": "development" }
+  "env": { "NODE_ENV": "development" },
+  "allowSecrets": false
 }
 ```
 
 `workspaces.create` applies it, in this order, after `jj workspace add` and before returning:
 
-1. **copy** — every glob match under the project root that the repository does not track (ignored files such as `.env`
-   or a certificate; a modified tracked file is left alone) is copied to the same relative path. `.worktreeinclude`
-   (the file Claude Code worktrees use) adds copy patterns: one glob per line, `#` comments.
+1. **copy** — every glob match under the project root that the repository does not track (ignored files such as a
+   local settings file or a certificate; a modified tracked file is left alone) is copied to the same relative path.
+   `.worktreeinclude` (the file Claude Code worktrees use) adds copy patterns: one glob per line, `#` comments. A match
+   that holds a **secret** — an `.env` with values in it (`.env`, `.env.local`, `.env.production`…), a private key or
+   keystore (`.pem`, `.key`, `.p12`, `.pfx`, `.jks`, `.keystore`, `.ppk`, `id_rsa`…), or a credential store
+   (`.npmrc`, `.netrc`, `.pgpass`, `.git-credentials`, `credentials.json`, `kubeconfig`…) — is **withheld**: written to
+   the workspace only when the recipe sets `"allowSecrets": true`, and always listed in `withheld` so the preview says
+   what stayed behind. `.env.example`, `.env.sample`, `.env.template`, `.env.dist` and `.env.defaults` hold key names,
+   not values, so a template is copied either way.
 2. **ports** — the workspace gets the lowest slot no other workspace of this project holds; each base port becomes
    `base + slot`, so `app` is `3000` in the first workspace and `3001` in the second.
 3. **setup** — the commands run in order, in the workspace, through `/bin/sh`, with the host environment plus:
    `MAOCODE_WORKSPACE_SLOT`, `MAOCODE_WORKSPACE_PATH`, `MAOCODE_WORKSPACE_THREAD`, `MAOCODE_PORT_<NAME>` per port,
    `PORT` for the first declared port, and the recipe's `env`.
 
-`workspaces.recipe` returns the same view — `slot`, resolved `ports`, `environment`, matched `files`, effective `copy`
-globs, `applied` — so a caller can pass it to `processes.start` as `env`/`ports` (that plugin exports the same
-`MAOCODE_PORT_<NAME>` names) or preview what creating a workspace for `project` would do. A record of what was actually
+`workspaces.recipe` returns the same view — `slot`, resolved `ports`, `environment`, matched `files`, the `withheld`
+secrets, `allowSecrets`, effective `copy` globs, `applied` — so a caller can pass it to `processes.start` as
+`env`/`ports` (that plugin exports the same `MAOCODE_PORT_<NAME>` names) or preview what creating a workspace for
+`project` would do. A record of what was actually
 provisioned is stored with the workspace, so a later recipe edit does not rewrite history.
 
 A failed copy or setup command **discards the workspace**: it is forgotten in JJ, its folder is deleted and its record
@@ -265,11 +273,13 @@ program.pipe(
   archives the thread, fails with the reason and a recovery hint, and records no workspace.
 - `test/recipe.test.ts` (in-process): slot allocation and reuse, resolved ports, the exported environment (`PORT`,
   `MAOCODE_PORT_*`, workspace variables), recipe parsing with `.worktreeinclude` merging, invalid JSON and unknown keys,
-  copy matching that skips tracked files and generated directories, and copying with parent creation.
-- `test/recipe.system.test.ts` (real `jj` and real shell commands): create copies `.env`, exports the slot and ports to
-  setup commands, and a second workspace gets the next slot; a failing setup command discards folder, JJ workspace and
-  record; preview before create, a broken recipe failing before JJ runs, `.worktreeinclude` patterns copied, and
-  removal freeing the slot for reuse.
+  the `allowSecrets` opt-in read from the file, copy matching that skips tracked files and generated directories and
+  withholds secrets (a `.env` template is not one), and copying with parent creation.
+- `test/recipe.system.test.ts` (real `jj` and real shell commands): create carries only the ignored files its copy rules
+  select and never `.env` or a key file, exports the slot and ports to setup commands, and a second workspace gets the
+  next slot; `allowSecrets: true` carries them and `withheld` records what stayed behind; a failing setup command
+  discards folder, JJ workspace and record; preview before create, a broken recipe failing before JJ runs,
+  `.worktreeinclude` patterns copied, and removal freeing the slot for reuse.
 - `test/workspaces.system.test.ts` (real `jj` in a temporary repository, `JJ_USER`/`JJ_EMAIL` set for the children):
   create beside the project, snapshot, status, `workspace.root`; a clean integrate that advances `main` and then
   reports "up to date"; a conflicting rebase that reports conflicts, leaves `main` alone, blocks unforced removal and
@@ -307,7 +317,9 @@ program.pipe(
    provisioning (its folder is discarded) because the slot is unique. Serialize creates per project, or retry the loser.
 10. A copy glob is matched against the project's working copy, and only untracked matches are copied: a file ignored by
     the project's `.gitignore` is copied, a tracked file's uncommitted edits are not. `.worktreeinclude` patterns are
-    added, never replacing the recipe's.
+    added, never replacing the recipe's. A match holding a secret is withheld unless the recipe sets
+    `"allowSecrets": true`: the deny-list is code, so no glob widens around it, and `workspaces.recipe` lists what was
+    withheld.
 11. Setup output is only kept in the error; a successful setup's output is discarded (a `pnpm install` log is noise).
 12. Relative `directory` and `workspacesDirectory` paths resolve against the process working directory, not the project.
 13. A recipe runs shell commands from the repository (and the same happens through `autoWorkspace`). Treat

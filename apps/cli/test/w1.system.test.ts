@@ -84,24 +84,28 @@ describe('W1 commands against real processes', () => {
       Effect.gen(function* () {
         const dirs = yield* scratch
         yield* jj(['git', 'init'], dirs.project)
-        yield* dirs.write('.gitignore', '.env\n')
+        yield* dirs.write('.gitignore', '.env\nlocal-settings.json\n')
         yield* dirs.write('.env', 'SECRET_NAME=value\n')
+        yield* dirs.write('local-settings.json', '{"offline":true}\n')
         yield* (yield* FileSystem.FileSystem).makeDirectory(`${dirs.project}/.maocode`)
-        yield* dirs.write('.maocode/workspace.json', JSON.stringify({ setup: ['true'], copy: ['.env'], ports: { app: 3000 } }))
+        yield* dirs.write('.maocode/workspace.json', JSON.stringify({ setup: ['true'], copy: ['.env', 'local-settings.json'], ports: { app: 3000 } }))
         const preview = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['workspaces', 'recipe', '--json'] })
         assert.isTrue(preview.success, preview.output)
         const view = parse<{
           slot: number
           ports: Record<string, number>
           files: ReadonlyArray<string>
+          withheld: ReadonlyArray<string>
           environment: Record<string, string>
           applied: boolean
         }>(preview.stdout)
-        assert.deepInclude(view, { slot: 0, ports: { app: 3000 }, files: ['.env'], applied: false })
+        // `.env` matches a copy rule and is still withheld: a secret never rides along without the explicit opt-in.
+        assert.deepInclude(view, { slot: 0, ports: { app: 3000 }, files: ['local-settings.json'], withheld: ['.env'], applied: false })
         assert.strictEqual(view.environment['MAOCODE_PORT_APP'], '3000')
         const human = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['workspaces', 'recipe'] })
         assert.include(human.stdout, 'setup  true')
-        assert.include(human.stdout, 'copy   .env')
+        assert.include(human.stdout, 'copy   local-settings.json')
+        assert.include(human.stdout, 'withheld .env')
       }),
     // `jj git init` plus a jj root/file list from the recipe query.
     30_000,

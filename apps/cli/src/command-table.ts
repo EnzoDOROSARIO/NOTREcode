@@ -555,7 +555,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     path: 'workspaces recipe',
     summary: "A thread workspace's recipe: slot, ports, environment and copied files; without a thread, a preview for this project.",
     target: ops('workspaces.recipe'),
-    json: 'WorkspaceRecipeView {thread, project, workspace, slot, source, setup, copy, ports, environment, files, applied}',
+    json: 'WorkspaceRecipeView {thread, project, workspace, slot, source, setup, copy, ports, environment, files, withheld, allowSecrets, applied}',
     complete: 'thread',
     remote: { via: 'remote' },
   },

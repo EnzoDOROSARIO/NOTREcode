@@ -127,7 +127,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 2. ✓ Full-text thread search, fork at any message, export and import.
 3. ○ A session tree with branch summaries.
 4. ✓ Each thread gets its own JJ workspace, so parallel agents never share a checkout. Workspaces can be snapshotted, inspected, integrated and removed.
-5. ✓ Workspace recipes: a setup script, a copied `.env`, ports per workspace.
+5. ✓ Workspace recipes: a setup script, copied ignored files, ports per workspace. A copy rule that matches a secret — a `.env` with values in it, a private key, a credential store — is withheld and listed, and only an explicit `"allowSecrets": true` in the recipe carries it; `.env.example`-style templates are not secrets.
 6. ✓ An integration queue lands thread workspaces one at a time per base: it rebases, runs the project's checks, lands only if the base did not move, and parks a conflicting merge in the thread with how to recover. It is off until the user turns it on.
 7. ✓ Git worktrees for repositories without JJ.
 8. ✓ Memory notes in personal, project and team scopes, with ranked search, a bounded digest in the prompt and secrets redacted.

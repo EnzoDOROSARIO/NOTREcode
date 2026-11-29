@@ -6,8 +6,9 @@ const Port = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65_535 }))
 
 /**
  * What `.maocode/workspace.json` holds. `setup` runs in every new workspace, in order; `copy` lists globs of the
- * project's untracked files (`.env`, certificates) that a fresh checkout would otherwise lack; `ports` are base ports
- * offset per workspace; `env` is extra environment for the setup commands and for processes started with this recipe.
+ * project's untracked files (local settings, certificates) that a fresh checkout would otherwise lack; `ports` are base
+ * ports offset per workspace; `env` is extra environment for the setup commands and for processes started with this
+ * recipe; `allowSecrets` is the explicit opt-in that lets a copy rule carry an env file or key material.
  */
 const WorkspaceRecipe = Schema.Struct({
   setup: Schema.optionalKey(Schema.Array(Schema.Trimmed.check(Schema.isNonEmpty()))).annotate({
@@ -20,6 +21,10 @@ const WorkspaceRecipe = Schema.Struct({
     description: 'Base ports; the workspace slot is added to each and exported as `MAOCODE_PORT_<NAME>`.',
   }),
   env: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)).annotate({ description: 'Extra environment for setup commands and for processes.' }),
+  allowSecrets: Schema.optionalKey(Schema.Boolean).annotate({
+    description:
+      'Also copy the `.env*` files and key material a `copy` rule matches. Off unless set to true: a carried secret is written to every new workspace.',
+  }),
 })
 type WorkspaceRecipe = typeof WorkspaceRecipe.Type
 
@@ -29,6 +34,8 @@ export interface RecipeDefinition {
   readonly copy: ReadonlyArray<string>
   readonly ports: Readonly<Record<string, number>>
   readonly env: Readonly<Record<string, string>>
+  /** `true` only when the project set it: absent means secrets a copy rule matches stay in the project. */
+  readonly allowSecrets: boolean
 }
 
 interface LoadedRecipe {
@@ -37,13 +44,13 @@ interface LoadedRecipe {
   readonly source: string | undefined
 }
 
-const emptyRecipe: RecipeDefinition = { setup: [], copy: [], ports: {}, env: {} }
+const emptyRecipe: RecipeDefinition = { setup: [], copy: [], ports: {}, env: {}, allowSecrets: false }
 
 const recipeFailure = (file: string | undefined, problem: string) =>
   new WorkspaceRecipeInvalid({
     file: file ?? null,
     problem,
-    hint: 'Fix `.maocode/workspace.json`: it is a JSON object with optional `setup` (strings), `copy` (globs), `ports` (name → port) and `env` (name → value). Remove it to use the defaults.',
+    hint: 'Fix `.maocode/workspace.json`: it is a JSON object with optional `setup` (strings), `copy` (globs), `ports` (name → port), `env` (name → value) and `allowSecrets` (boolean). Remove it to use the defaults.',
   })
 
 const readLines = (text: string): ReadonlyArray<string> =>
@@ -85,6 +92,7 @@ const loadRecipe = (options: {
         copy: [...new Set([...(recipe.copy ?? []), ...includes])],
         ports: recipe.ports ?? {},
         env: recipe.env ?? {},
+        allowSecrets: recipe.allowSecrets ?? false,
       },
     }
   })
@@ -129,12 +137,59 @@ const recipeEnvironment = (options: {
 /** Directories a copy glob never walks: they are large, generated, or the VCS metadata itself. */
 const defaultCopyExcludes: ReadonlyArray<string> = ['node_modules', '**/node_modules', '.git', '**/.git', '.jj', '**/.jj', '.hg', '**/.hg', '.svn', '**/.svn']
 
+/**
+ * The suffixes of an `.env` file that hold key names instead of values, so a template is not a secret and a project can
+ * keep shipping `copy: ['.env.example']` (or a `.worktreeinclude` naming it) unchanged.
+ */
+const envTemplates: ReadonlySet<string> = new Set(['example', 'sample', 'template', 'dist', 'defaults'])
+
+/** File names that are a credential, not a setting: a copy rule matching one needs the recipe's `allowSecrets`. */
+const secretNames: ReadonlySet<string> = new Set([
+  '.env',
+  '.git-credentials',
+  '.htpasswd',
+  '.netrc',
+  '.npmrc',
+  '.pgpass',
+  '.pypirc',
+  'application_default_credentials.json',
+  'credentials.json',
+  'id_dsa',
+  'id_ecdsa',
+  'id_ed25519',
+  'id_rsa',
+  'kubeconfig',
+])
+
+/** Extensions of private keys and keystores, matched on the file name so a glob cannot widen around them. */
+const secretExtensions: ReadonlyArray<string> = ['.jks', '.key', '.keystore', '.p12', '.pem', '.pfx', '.ppk']
+
+/**
+ * Whether a copy match holds a value a workspace should not get by default: an `.env` with values in it, a private key,
+ * a credential store. Withheld rather than refused, because refusing would break every project whose
+ * `.worktreeinclude` names `.env`; `allowSecrets: true` is the one way past it.
+ */
+const isSecretFile = (file: string): boolean => {
+  const name = file.slice(file.lastIndexOf('/') + 1)
+  if (name.startsWith('.env.') && envTemplates.has(name.slice('.env.'.length))) return false
+  if (secretNames.has(name) || name.startsWith('.env.')) return true
+  return secretExtensions.some(extension => name.toLowerCase().endsWith(extension))
+}
+
 const maxCopiedFiles = 1_000
+
+/** What a copy rule brings: the files a new workspace gets, and the matches withheld because they hold a secret. */
+interface CopyMatches {
+  readonly files: ReadonlyArray<string>
+  readonly withheld: ReadonlyArray<string>
+}
 
 /**
  * The files a recipe would copy: matches of the `copy` globs that the project's VCS does not track. Copying only
  * untracked files is what keeps a workspace isolated: a modified tracked file stays a change of the project checkout,
- * while an ignored `.env` still reaches the workspace. Sorted and capped, so one broad glob cannot copy a whole disk.
+ * while local settings still reach the workspace. A match that holds a secret is withheld unless the recipe allows it,
+ * and listed as withheld so the preview can say what stayed behind. Sorted and capped, so one broad glob cannot copy a
+ * whole disk.
  */
 const matchCopy = (options: {
   readonly fs: FileSystem.FileSystem
@@ -142,10 +197,11 @@ const matchCopy = (options: {
   readonly project: string
   readonly patterns: ReadonlyArray<string>
   readonly tracked: ReadonlySet<string>
-}): Effect.Effect<ReadonlyArray<string>, WorkspaceIoFailure> =>
+  readonly allowSecrets: boolean
+}): Effect.Effect<CopyMatches, WorkspaceIoFailure> =>
   Effect.gen(function* () {
-    const { fs, path, project, patterns, tracked } = options
-    if (patterns.length === 0) return []
+    const { fs, path, project, patterns, tracked, allowSecrets } = options
+    if (patterns.length === 0) return { files: [], withheld: [] } satisfies CopyMatches
     const matches = yield* Effect.forEach(
       patterns,
       pattern =>
@@ -162,7 +218,7 @@ const matchCopy = (options: {
       { concurrency: 'unbounded' },
     )
     const unique = [...new Set(matches.flat())].sort()
-    const files = yield* Effect.forEach(
+    const eligible = yield* Effect.forEach(
       unique,
       relative =>
         Effect.map(fs.stat(path.join(project, relative)), info => (info.type === 'File' && !tracked.has(relative) ? relative : undefined)).pipe(
@@ -170,7 +226,10 @@ const matchCopy = (options: {
         ),
       { concurrency: 8 },
     )
-    return files.filter(file => file !== undefined).slice(0, maxCopiedFiles)
+    const found = eligible.filter(file => file !== undefined)
+    if (allowSecrets) return { files: found.slice(0, maxCopiedFiles), withheld: [] } satisfies CopyMatches
+    const secrets = found.filter(isSecretFile)
+    return { files: found.filter(file => !isSecretFile(file)).slice(0, maxCopiedFiles), withheld: secrets } satisfies CopyMatches
   })
 
 /** Copies matched files into the workspace, creating parents. Returns the relative paths written. */

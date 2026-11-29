@@ -61,6 +61,14 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    // What a copy rule matched and a secret deny-list kept out: a workspace provisioned before this column existed
+    // withheld nothing, so the default is an empty list.
+    id: '004-jj-workspace-recipe-withheld',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(sql`ALTER TABLE jj_workspace_recipes ADD COLUMN withheld TEXT NOT NULL DEFAULT '[]'`),
+    ),
+  },
 ]
 
 const WorkspaceRow = Schema.Struct({
@@ -203,6 +211,7 @@ const RecipeRow = Schema.Struct({
   slot: Schema.Number,
   definition: Schema.String,
   files: Schema.String,
+  withheld: Schema.String,
   created_at: Schema.Number,
 })
 type RecipeRow = typeof RecipeRow.Type
@@ -212,6 +221,8 @@ const RecipeDefinitionJson = Schema.Struct({
   copy: Schema.Array(Schema.String),
   ports: Schema.Record(Schema.String, Schema.Number),
   env: Schema.Record(Schema.String, Schema.String),
+  // A row written before the deny-list existed recorded no opt-in, and withheld nothing.
+  allowSecrets: Schema.optional(Schema.Boolean),
 })
 
 const decodeRecipes = Schema.decodeUnknownEffect(Schema.Array(RecipeRow))
@@ -223,19 +234,23 @@ export interface StoredRecipe {
   readonly slot: number
   readonly definition: RecipeDefinition
   readonly files: ReadonlyArray<string>
+  /** Matches the deny-list kept out when this workspace was created. */
+  readonly withheld: ReadonlyArray<string>
   readonly createdAt: number
 }
 
 const toStoredRecipe = (row: RecipeRow): Effect.Effect<StoredRecipe, WorkspaceStorageFailure> =>
   Effect.gen(function* () {
-    const definition = yield* Effect.mapError(Schema.decodeUnknownEffect(Schema.fromJsonString(RecipeDefinitionJson))(row.definition), storageFailure)
+    const stored = yield* Effect.mapError(Schema.decodeUnknownEffect(Schema.fromJsonString(RecipeDefinitionJson))(row.definition), storageFailure)
     const files = yield* Effect.mapError(Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Schema.String)))(row.files), storageFailure)
+    const withheld = yield* Effect.mapError(Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Schema.String)))(row.withheld), storageFailure)
     return {
       thread: row.thread_id,
       project: row.project,
       slot: Math.trunc(row.slot),
-      definition,
+      definition: { ...stored, allowSecrets: stored.allowSecrets ?? false },
       files,
+      withheld,
       createdAt: Math.trunc(row.created_at),
     }
   })
@@ -253,19 +268,20 @@ export const makeRecipeStore = (sql: SqlClient.SqlClient) => {
 
   return {
     find: (thread: string) =>
-      Effect.map(recipes(sql`SELECT thread_id, project, slot, definition, files, created_at FROM jj_workspace_recipes WHERE thread_id = ${thread}`), rows =>
-        Option.fromIterable(rows),
+      Effect.map(
+        recipes(sql`SELECT thread_id, project, slot, definition, files, withheld, created_at FROM jj_workspace_recipes WHERE thread_id = ${thread}`),
+        rows => Option.fromIterable(rows),
       ),
     usedSlots: (project: string) =>
-      recipes(sql`SELECT thread_id, project, slot, definition, files, created_at FROM jj_workspace_recipes WHERE project = ${project}`).pipe(
+      recipes(sql`SELECT thread_id, project, slot, definition, files, withheld, created_at FROM jj_workspace_recipes WHERE project = ${project}`).pipe(
         Effect.map(rows => rows.map(recipe => recipe.slot)),
       ),
     /** Records a provisioned workspace; a slot another process took at the same time is a storage failure, not a retry. */
     insert: (record: StoredRecipe) =>
       recipes(
-        sql`INSERT INTO jj_workspace_recipes (thread_id, project, slot, definition, files, created_at)
-          VALUES (${record.thread}, ${record.project}, ${record.slot}, ${JSON.stringify(record.definition)}, ${JSON.stringify(record.files)}, ${record.createdAt})
-          RETURNING thread_id, project, slot, definition, files, created_at`,
+        sql`INSERT INTO jj_workspace_recipes (thread_id, project, slot, definition, files, withheld, created_at)
+          VALUES (${record.thread}, ${record.project}, ${record.slot}, ${JSON.stringify(record.definition)}, ${JSON.stringify(record.files)}, ${JSON.stringify(record.withheld)}, ${record.createdAt})
+          RETURNING thread_id, project, slot, definition, files, withheld, created_at`,
       ).pipe(
         Effect.flatMap(rows => {
           const [stored] = rows

@@ -29,7 +29,12 @@ const recipe = (target: RemoteTarget, thread: string | undefined) =>
           for (const command of view.setup) yield* out.line(`setup  ${command}`)
           for (const [name, port] of Object.entries(view.ports)) yield* out.line(`port   ${name}=${port}`)
           for (const file of view.files) yield* out.line(`copy   ${file}`)
+          for (const file of view.withheld) yield* out.line(`withheld ${file}`)
           for (const [name, value] of Object.entries(view.environment)) yield* out.line(`env    ${name}=${value}`)
+          if (view.withheld.length > 0)
+            yield* out.status(
+              `${view.withheld.length} copy matches hold a secret and stayed in the project; add \`"allowSecrets": true\` to ${view.source ?? '.maocode/workspace.json'} to carry them.`,
+            )
         }),
       )
     }),

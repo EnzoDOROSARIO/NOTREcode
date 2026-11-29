@@ -476,7 +476,7 @@ export const WorkspaceRecipeView = Schema.Struct({
   /** The `.maocode/workspace.json` that was read, or `null` when the defaults apply. */
   source: Schema.NullOr(Schema.String),
   setup: Schema.Array(Schema.String),
-  /** Effective copy globs: the recipe's plus `.worktreeinclude` patterns. */
+  /** Effective copy globs: the recipe's plus `.worktreeinclude` patterns. A match holding a secret is withheld. */
   copy: Schema.Array(Schema.String),
   /** Ports resolved for this slot (`base + slot`). */
   ports: Schema.Record(Schema.String, Schema.Int),
@@ -484,6 +484,13 @@ export const WorkspaceRecipeView = Schema.Struct({
   environment: Schema.Record(Schema.String, Schema.String),
   /** Project files the recipe matches and copies; only untracked ones are listed. */
   files: Schema.Array(Schema.String),
+  /**
+   * Matches a copy rule made that a secret deny-list kept out (`.env*` with values in it, private keys, credential
+   * stores), the same way `files` is shaped. Empty once the recipe sets `allowSecrets: true`.
+   */
+  withheld: Schema.Array(Schema.String),
+  /** Whether the recipe carries those secrets: `allowSecrets` in `.maocode/workspace.json`, off unless set. */
+  allowSecrets: Schema.Boolean,
   /** `true` when the workspace was created with this recipe (so `files` are what was copied). */
   applied: Schema.Boolean,
 })
@@ -503,7 +510,7 @@ export const workspacesRecipe = defineOperation({
   id: 'workspaces.recipe',
   kind: 'query',
   description:
-    "The effective workspace recipe of a thread: the project's `.maocode/workspace.json` (plus `.worktreeinclude` copy patterns), the workspace's port slot with resolved ports, the environment to export to setup commands and to `processes.start`, and the untracked files the recipe copies. Works before the workspace exists when `project` is given, so a caller can inspect what creation will do. Read-only.",
+    "The effective workspace recipe of a thread: the project's `.maocode/workspace.json` (plus `.worktreeinclude` copy patterns), the workspace's port slot with resolved ports, the environment to export to setup commands and to `processes.start`, the untracked files the recipe copies and the matches a secret deny-list withholds (``.env`` with values in it, private keys), which only `allowSecrets` in the recipe lifts. Works before the workspace exists when `project` is given, so a caller can inspect what creation will do. Read-only.",
   input: Schema.Struct({
     thread: ThreadId,
     /** Project repository, needed only when the thread has no workspace yet. */

@@ -28,7 +28,7 @@ describe('port slots', () => {
     assert.deepStrictEqual(WorkspaceRecipes.resolvedPorts({ app: 3000, api: 4100 }, 2), { app: 3002, api: 4102 })
     assert.deepStrictEqual(WorkspaceRecipes.portEnvironment({ app: 3002, apiServer: 4102 }), { MAOCODE_PORT_APP: '3002', MAOCODE_PORT_APISERVER: '4102' })
     const environment = WorkspaceRecipes.environment({
-      definition: { setup: [], copy: [], ports: { app: 3000, api: 4100 }, env: { NODE_ENV: 'development' } },
+      definition: { setup: [], copy: [], ports: { app: 3000, api: 4100 }, env: { NODE_ENV: 'development' }, allowSecrets: false },
       slot: 1,
       workspacePath: '/project-threads/thread-t1',
       thread: 't1',
@@ -46,7 +46,12 @@ describe('port slots', () => {
   })
 
   it('exports no PORT when the recipe declares no ports', () => {
-    const environment = WorkspaceRecipes.environment({ definition: { setup: [], copy: [], ports: {}, env: {} }, slot: 0, workspacePath: '/w', thread: 't1' })
+    const environment = WorkspaceRecipes.environment({
+      definition: { setup: [], copy: [], ports: {}, env: {}, allowSecrets: false },
+      slot: 0,
+      workspacePath: '/w',
+      thread: 't1',
+    })
     assert.isUndefined(environment.PORT)
     assert.strictEqual(environment.MAOCODE_WORKSPACE_SLOT, '0')
   })
@@ -58,7 +63,7 @@ describe('recipe file', () => {
       const { fs, path, root } = yield* withPath
       assert.deepStrictEqual(yield* WorkspaceRecipes.load({ fs, path, project: root }), {
         source: undefined,
-        definition: { setup: [], copy: [], ports: {}, env: {} },
+        definition: { setup: [], copy: [], ports: {}, env: {}, allowSecrets: false },
       })
     }),
   )
@@ -75,6 +80,7 @@ describe('recipe file', () => {
         copy: ['.env', '*.pem'],
         ports: { app: 3000 },
         env: { NODE_ENV: 'test' },
+        allowSecrets: false,
       })
     }),
   )
@@ -93,25 +99,61 @@ describe('recipe file', () => {
       assert.include(excess.problem.toLowerCase(), 'setup')
     }),
   )
+
+  it.live('withholds secrets unless the recipe opts in, and reads that opt-in from the file', () =>
+    Effect.gen(function* () {
+      const { fs, path, root, write } = yield* withPath
+      yield* write('.maocode/workspace.json', JSON.stringify({ copy: ['.env'] }))
+      assert.isFalse((yield* WorkspaceRecipes.load({ fs, path, project: root })).definition.allowSecrets)
+      yield* write('.maocode/workspace.json', JSON.stringify({ copy: ['.env'], allowSecrets: true }))
+      assert.isTrue((yield* WorkspaceRecipes.load({ fs, path, project: root })).definition.allowSecrets)
+      yield* write('.maocode/workspace.json', JSON.stringify({ allowSecrets: 'yes' }))
+      const wrong = yield* Effect.flip(WorkspaceRecipes.load({ fs, path, project: root }))
+      assert.strictEqual(wrong._tag, 'WorkspaceRecipeInvalid')
+      assert.include(wrong.hint, 'allowSecrets')
+    }),
+  )
 })
 
 describe('copying untracked files', () => {
-  it.live('copies only the glob matches the VCS does not track, never generated directories', () =>
+  it.live('copies only the glob matches the VCS does not track, never generated directories, and never a secret', () =>
     Effect.gen(function* () {
       const { fs, path, root, write } = yield* withPath
       yield* write('.env', 'SECRET=1\n')
       yield* write('.env.local', 'LOCAL=1\n')
+      yield* write('.env.example', 'SECRET=\n')
       yield* write('certs/dev.pem', 'pem\n')
+      yield* write('local-settings.json', '{"offline":true}\n')
       yield* write('node_modules/pkg/index.js', 'x\n')
       yield* write('tracked.txt', 't\n')
-      const files = yield* WorkspaceRecipes.matchCopy({
+      const matched = yield* WorkspaceRecipes.matchCopy({
         fs,
         path,
         project: root,
-        patterns: ['.env*', '**/*.pem', 'tracked.txt'],
+        patterns: ['.env*', '**/*.pem', 'local-settings.json', 'tracked.txt'],
         tracked: new Set(['tracked.txt']),
+        allowSecrets: false,
       })
-      assert.deepStrictEqual(files, ['.env', '.env.local', 'certs/dev.pem'])
+      // `.env.example` holds key names, not values: a template is not a secret.
+      assert.deepStrictEqual(matched, { files: ['.env.example', 'local-settings.json'], withheld: ['.env', '.env.local', 'certs/dev.pem'] })
+    }),
+  )
+
+  it.live('carries the secrets the recipe allows explicitly and still leaves a tracked file alone', () =>
+    Effect.gen(function* () {
+      const { fs, path, root, write } = yield* withPath
+      yield* write('.env', 'SECRET=1\n')
+      yield* write('certs/dev.pem', 'pem\n')
+      yield* write('local-settings.json', '{"offline":true}\n')
+      const matched = yield* WorkspaceRecipes.matchCopy({
+        fs,
+        path,
+        project: root,
+        patterns: ['.env', '**/*.pem', 'local-settings.json'],
+        tracked: new Set(),
+        allowSecrets: true,
+      })
+      assert.deepStrictEqual(matched, { files: ['.env', 'certs/dev.pem', 'local-settings.json'], withheld: [] })
     }),
   )
 
