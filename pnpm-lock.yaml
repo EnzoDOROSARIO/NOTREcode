@@ -3107,18 +3107,30 @@ importers:
       '@maocode/delegation':
         specifier: workspace:*
         version: link:..
+      '@maocode/instructions':
+        specifier: workspace:*
+        version: link:../../instructions
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
       '@maocode/kernel-test':
         specifier: workspace:*
         version: link:../../../packages/kernel/test
+      '@maocode/memory':
+        specifier: workspace:*
+        version: link:../../memory
       '@maocode/models':
         specifier: workspace:*
         version: link:../../models
       '@maocode/runtime':
         specifier: workspace:*
         version: link:../../../packages/runtime
+      '@maocode/tools-core':
+        specifier: workspace:*
+        version: link:../../tools-core
+      '@maocode/triggers':
+        specifier: workspace:*
+        version: link:../../triggers
 
   plugins/discovery:
     dependencies:
