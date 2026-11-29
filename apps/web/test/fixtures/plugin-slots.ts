@@ -6,7 +6,7 @@ import { PluginUi } from '@maocode/docklayout/sources'
 import { definePlugin, makeKernel } from '@maocode/kernel'
 import { IslandParams, type IslandModule } from '@maocode/web-plugin'
 import { Effect, Layer, Path } from 'effect'
-import type { SceneFixtureEntry } from '../../../../tooling/ui-scenes/contracts.ts'
+import type { SceneFixtureEntry, SceneReply } from '../../../../tooling/ui-scenes/contracts.ts'
 import { SceneKernel } from '../../../../tooling/ui-scenes/kernel.ts'
 import { mountIsland } from '../../src/web/effect-ui/island.ts'
 import { pluginEffectUi } from '../../src/web/effect-ui/plugin-module.ts'
@@ -32,6 +32,8 @@ export const pluginSlots = (options: {
   readonly folder: string
   readonly modules: ReadonlyArray<SlotModule>
   readonly fixtures: ReadonlyArray<SceneFixtureEntry>
+  /** Answers a call `fixtures` leaves open, so a test sees which writes a body sent and in what order. */
+  readonly call?: (operation: string) => SceneReply | undefined
 }) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
@@ -54,7 +56,7 @@ export const pluginSlots = (options: {
     })
     const kernel = yield* makeKernel([layoutPlugin({ uiRoots: { [options.plugin]: path.resolve(options.folder) } }), producer])
     const entries = yield* kernel.invoke(uiContributions, {})
-    const scene = yield* SceneKernel.make({ scene: `${options.plugin}-slots`, fixtures: options.fixtures })
+    const scene = yield* SceneKernel.make({ scene: `${options.plugin}-slots`, fixtures: options.fixtures, call: options.call })
     const islands = new Map<string, IslandModule>()
     const registry = createRegistry()
     PluginUi.registerContributions({

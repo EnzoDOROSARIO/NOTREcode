@@ -270,6 +270,9 @@ catalogs:
     foldkit-surface:
       specifier: 0.17.0
       version: 0.17.0
+    happy-dom:
+      specifier: 21.0.4
+      version: 21.0.4
     oxc-parser:
       specifier: 0.148.0
       version: 0.148.0
@@ -1009,7 +1012,7 @@ importers:
         specifier: 'catalog:'
         version: 1.65.1
       happy-dom:
-        specifier: 21.0.4
+        specifier: 'catalog:'
         version: 21.0.4
       oxc-parser:
         specifier: 'catalog:'
@@ -3851,6 +3854,9 @@ importers:
       '@maocode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
 
   plugins/instructions:
     dependencies:
