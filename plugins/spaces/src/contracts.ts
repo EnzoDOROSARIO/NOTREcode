@@ -1,4 +1,4 @@
-import { maxDraftCharacters } from '@maocode/drafts'
+import { maxDraftCharacters } from '@maocode/drafts/contracts'
 import { defineOperation } from '@maocode/kernel'
 import { Schema } from 'effect'
 
