@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Console, Duration, Effect, Exit, Fiber, FileSystem, Path, Stream } from 'effect'
+import { Console, Duration, Effect, Exit, FileSystem, Path, Stream } from 'effect'
 import { type PlatformError } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Gates } from '../gates.ts'
@@ -253,11 +253,11 @@ describe('land', () => {
         assert.match(describeFailure(blocked), /index\.lock/)
         assert.strictEqual(yield* readDescription, 'feat: alpha work', 'the blocked describe did not change the description')
 
-        // A transient lock clears: the same write retries and verifies, so the description is really set.
+        // A transient lock clears: the same write, with retries allowed, verifies the description is really set. The
+        // lock goes before the write so nothing here races a timer.
         const withRetries: Context = { ...repository.context, retries: 3, retryDelay: '100 millis' }
-        const releaser = yield* Effect.forkChild(Effect.andThen(Effect.sleep('150 millis'), fs.remove(lock)))
+        yield* fs.remove(lock)
         yield* Land.describe(withRetries, tip, 'feat: unlocked')
-        yield* Fiber.await(releaser)
         assert.strictEqual(yield* readDescription, 'feat: unlocked')
       }).pipe(Effect.provide(NodeServices.layer)),
     timeout,

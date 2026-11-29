@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Deferred, Duration, Effect, Fiber, FileSystem, Option, Path, Ref } from 'effect'
+import { Clock, Deferred, Duration, Effect, Fiber, FileSystem, Option, Path, Ref, Stream } from 'effect'
 import { withLock } from '../queue.ts'
 
 /**
@@ -30,15 +30,30 @@ const makeDirectory = Effect.gen(function* () {
 
 const blockedFor = <A, E, R>(effect: Effect.Effect<A, E, R>, millis: number) => Effect.map(effect.pipe(Effect.timeoutOption(`${millis} millis`)), Option.isNone)
 
-/** Wait (bounded) until `count` tickets sit in the queue: the signal that every waiter has started waiting. */
+/** Wait until `count` tickets sit in the queue: the signal that every waiter has started waiting. */
 const waitForQueue = (input: { readonly fs: FileSystem.FileSystem; readonly directory: string; readonly count: number }) =>
   Effect.gen(function* () {
-    for (let attempt = 0; attempt < 400; attempt++) {
-      const tickets = yield* input.fs.readDirectory(`${input.directory}/land.queue`).pipe(Effect.catchTag('PlatformError', () => Effect.succeed([])))
-      if (tickets.length >= input.count) return
-      yield* Effect.sleep('5 millis')
-    }
-    return yield* Effect.die(new Error(`the queue never reached ${input.count} waiter(s)`))
+    const queue = `${input.directory}/land.queue`
+    const arrived = Effect.map(
+      // A queue directory nobody can read yet holds no ticket.
+      input.fs.readDirectory(queue).pipe(Effect.catchTag('PlatformError', () => Effect.succeed<ReadonlyArray<string>>([]))),
+      tickets => tickets.length >= input.count,
+    )
+    // The watcher is armed before the first look, so a ticket written between the install and the look is still seen.
+    const armed = yield* Deferred.make<void>()
+    const reached = yield* Deferred.make<void>()
+    yield* Effect.forkScoped(
+      input.fs.watch(queue, { onReady: () => Deferred.doneUnsafe(armed, Effect.void) }).pipe(
+        Stream.runForEach(() => Effect.flatMap(arrived, enough => (enough ? Deferred.succeed(reached, undefined) : Effect.void))),
+        Effect.orElseSucceed(() => undefined),
+      ),
+    )
+    yield* Deferred.await(armed)
+    const settled = yield* Effect.timeoutOption(
+      Effect.flatMap(arrived, enough => (enough ? Effect.void : Deferred.await(reached))),
+      '10 seconds',
+    )
+    if (Option.isNone(settled)) return yield* Effect.die(new Error(`the queue never reached ${input.count} waiter(s)`))
   })
 
 describe('land lock', () => {
@@ -126,11 +141,9 @@ describe('land lock', () => {
         const { fs, path, directory, root } = yield* makeDirectory
         const lock = path.join(directory, 'land.lock')
         yield* fs.makeDirectory(lock, { recursive: true })
-        // A holder that died 100 s ago: its lease (10 s) is long gone.
-        yield* fs.writeFileString(
-          path.join(lock, 'owner.json'),
-          JSON.stringify({ token: 'ghost', label: 'land ghost', startedAt: 0, heartbeatAt: Date.now() - 100_000 }),
-        )
+        // A holder that died 100 s ago: its lease (10 s) is long gone, read off the clock the lock itself reads.
+        const diedAt = (yield* Clock.currentTimeMillis) - 100_000
+        yield* fs.writeFileString(path.join(lock, 'owner.json'), JSON.stringify({ token: 'ghost', label: 'land ghost', startedAt: 0, heartbeatAt: diedAt }))
         const ran = yield* Ref.make(false)
         yield* Effect.scoped(withLock(lockOptions(directory, 'next'), () => Ref.set(ran, true)))
         assert.isTrue(yield* Ref.get(ran), 'the stale lock was reclaimed and the land ran')
