@@ -1,5 +1,6 @@
 import { defineOperation } from '@maocode/kernel'
 import { ModelError, ModelId } from '@maocode/models'
+import { DecisionVerdict, decisionAskId } from '@maocode/runtime-contracts/decision-advice'
 import { Schema } from 'effect'
 
 /**
@@ -16,11 +17,6 @@ import { Schema } from 'effect'
  * ```
  */
 
-/** What a judge may answer. Anything else is a refusal (`DecideRefused`), never a silent pass. */
-const decideVerdicts = ['pass', 'fail'] as const
-const DecideVerdict = Schema.Literals(decideVerdicts)
-type DecideVerdict = typeof DecideVerdict.Type
-
 /** A sentence, not a filler: a criterion, a reason and a question each carry a few words. */
 const Statement = (maxLength: number) => Schema.Trimmed.check(Schema.isMinLength(1), Schema.isMaxLength(maxLength))
 
@@ -30,7 +26,7 @@ export class DecideNotConfigured extends Schema.TaggedError<DecideNotConfigured>
   hint: Schema.String,
 }) {}
 
-/** The judge answered in a shape the seam cannot read (no verdict, a verdict outside `decideVerdicts`, nothing at all). */
+/** The judge answered in a shape the seam cannot read (no verdict, a verdict outside the advice contract's two, nothing at all). */
 export class DecideRefused extends Schema.TaggedError<DecideRefused>()('DecideRefused', {
   /** What the judge actually answered, bounded. */
   answer: Schema.String,
@@ -43,7 +39,8 @@ const DecideError = Schema.Union([DecideNotConfigured, DecideRefused, ModelError
 type DecideError = typeof DecideError.Type
 
 export const DecideOutcome = Schema.Struct({
-  verdict: DecideVerdict,
+  /** What the judge answered: declared once in the advice contract, which every caller reads it through. */
+  verdict: DecisionVerdict,
   /** Why, in the judge's words: what it read and what decided it. */
   reason: Statement(4_000),
   /** The implementation that decided (`decide/judge-turn`, or the adapter a plugin contributed), so a verdict is traceable. */
@@ -56,7 +53,7 @@ export const DecideOutcome = Schema.Struct({
 export type DecideOutcome = typeof DecideOutcome.Type
 
 export const decideAsk = defineOperation({
-  id: 'decide.ask',
+  id: decisionAskId,
   kind: 'mutation',
   description:
     'Asks a judge whether a question holds against written criteria and the evidence passed with it, and returns `verdict` (pass or fail) plus `reason`. The default judge is a separate model turn that reads only `question`, `criteria` and `evidence` — never the working thread — so whoever did the work cannot grade it; a plugin may replace it with another adapter (`decide.ask` is a seam, its implementations are contributions). It spends model tokens on the cheapest available model unless `model` names one. Runs only when the user asked or a plan step’s `Judge` condition calls for it.',

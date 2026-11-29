@@ -1,4 +1,5 @@
 import type { KernelShape } from '@maocode/kernel'
+import { DecisionAdvice } from '@maocode/runtime-contracts/decision-advice'
 import { Effect, Option, Schema } from 'effect'
 
 /**
@@ -13,10 +14,6 @@ import { Effect, Option, Schema } from 'effect'
 
 /** What the queue records: a flake the gate accepted, or a real failure the isolated rerun hid. */
 const Verdict = Schema.Struct({ verdict: Schema.Literals(['flaky', 'real']), reason: Schema.String })
-
-/** What a read of `decide.ask`'s encoded output keeps: `pass` is the judge's "a flake", `fail` its "a real failure". */
-const Answer = Schema.Struct({ verdict: Schema.Literals(['pass', 'fail']), reason: Schema.String })
-const decodeAnswer = Schema.decodeUnknownOption(Answer)
 
 /** What the judge reads: the checks that failed once and the first line their run printed, which is all the queue knows. */
 export interface FlakeEvidence {
@@ -73,29 +70,27 @@ export class FlakeAdvice {
    * an answer no verdict can be read from returns `None`: the flake note stands exactly as the rule wrote it.
    */
   static ask(kernel: KernelShape, evidence: FlakeEvidence): Effect.Effect<Option.Option<FlakeAdviceVerdict>> {
-    return kernel
-      .invokeEncoded('decide.ask', {
-        question: FlakeAdvice.question,
-        criteria: FlakeAdvice.criteria,
-        evidence: FlakeAdvice.evidence(evidence),
-      })
-      .pipe(
-        Effect.timeoutOption('30 seconds'),
-        Effect.map(answer =>
-          Option.flatMap(answer, value =>
-            Option.map(decodeAnswer(value), (decoded): FlakeAdviceVerdict => ({
-              verdict: decoded.verdict === 'pass' ? 'flaky' : 'real',
-              reason: decoded.reason,
-            })),
-          ),
+    return DecisionAdvice.ask(kernel, {
+      question: FlakeAdvice.question,
+      criteria: FlakeAdvice.criteria,
+      evidence: FlakeAdvice.evidence(evidence),
+    }).pipe(
+      Effect.timeoutOption('30 seconds'),
+      Effect.map(answer =>
+        Option.flatMap(answer, value =>
+          Option.map(DecisionAdvice.reasoned(value), (decoded): FlakeAdviceVerdict => ({
+            verdict: decoded.verdict === 'pass' ? 'flaky' : 'real',
+            reason: decoded.reason,
+          })),
         ),
-        Effect.catchCause(cause =>
-          Effect.logDebug('integration queue: the flake advice abstained (load a `decide.ask` judge to get one)', cause).pipe(
-            Effect.as(Option.none<FlakeAdviceVerdict>()),
-          ),
+      ),
+      Effect.catchCause(cause =>
+        Effect.logDebug('integration queue: the flake advice abstained (load a `decide.ask` judge to get one)', cause).pipe(
+          Effect.as(Option.none<FlakeAdviceVerdict>()),
         ),
-        Effect.withSpan('integration queue flake advice', { attributes: { checks: evidence.checks.length } }),
-      )
+      ),
+      Effect.withSpan('integration queue flake advice', { attributes: { checks: evidence.checks.length } }),
+    )
   }
 }
 

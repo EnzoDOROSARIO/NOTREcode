@@ -1,6 +1,7 @@
 import { contribute, CurrentInvocation, definePlugin, Kernel, type KernelShape } from '@maocode/kernel'
+import { DecisionAdvice, type DecisionQuestion } from '@maocode/runtime-contracts/decision-advice'
 import { migrate } from '@maocode/storage'
-import { Clock, Effect, Option, Schema } from 'effect'
+import { Clock, Effect, Option } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { type Note, type NoteScope, memoryDigest, memoryForget, memoryList, memoryNote, memorySearch, operations } from './contracts.ts'
 import { redactText } from './redaction.ts'
@@ -41,18 +42,11 @@ const defaultDigestBytes = 1_200
 /** Candidate depth: score recency and kind boosts over more rows than the caller asked for, never fewer than 50. */
 const candidateLimit = (limit: number): number => Math.max(50, limit * 5)
 
-/** The judge seam, reached by id: this plugin depends on no decide package, only on the operation being loaded. */
-const decideAsk = 'decide.ask'
-
 /** Judge calls one search may make: the top ten hits, so a wide page never turns into a wide model bill. */
 const rerankBudget = 10
 
 /** Suggestion candidates one saved note may ask about: the three closest older notes, never a wide model bill. */
 const supersedeCandidates = 3
-
-/** Only the verdict matters here, and an answer in any other shape counts as an abstention, never a pass. */
-const JudgeAnswer = Schema.Struct({ verdict: Schema.Literals(['pass', 'fail']) })
-const decodeJudgeAnswer = Schema.decodeUnknownOption(JudgeAnswer)
 
 /** How much of a note the judge reads for a supersede question: enough to compare the two, never the whole body. */
 const supersedeEvidenceBytes = 1_000
@@ -75,10 +69,10 @@ const supersedeEvidence = (note: Note, older: Note) =>
  * One question to the judge, answered `true` only on an explicit pass. A missing judge, a refused or unreadable answer, a
  * timeout and an exhausted budget all give `undefined`, which no caller reads as a yes.
  */
-const askJudge = (kernel: KernelShape, input: { readonly question: string; readonly criteria: string; readonly evidence: string }) =>
-  kernel.invokeEncoded(decideAsk, input).pipe(
+const askJudge = (kernel: KernelShape, question: DecisionQuestion) =>
+  DecisionAdvice.ask(kernel, question).pipe(
     Effect.map(answer =>
-      Option.match(decodeJudgeAnswer(answer), {
+      Option.match(DecisionAdvice.verdictOnly(answer), {
         onNone: (): boolean | undefined => undefined,
         onSome: judgment => judgment.verdict === 'pass',
       }),
@@ -199,7 +193,7 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
               })
               if ((options.supersedeAdvice ?? 'off') === 'off') return stored
               const kernel = yield* Kernel
-              if (Option.isNone(yield* Effect.option(kernel.operation(decideAsk)))) return stored
+              if (Option.isNone(yield* Effect.option(kernel.operation(DecisionAdvice.id)))) return stored
               const replaces = yield* suggestSupersedes(kernel, stored, createdAt)
               return replaces.length === 0 ? stored : yield* store.recordSupersedes(stored.id, replaces)
             }),
@@ -217,7 +211,7 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
               const ranked = store.fullTextSearch ? yield* searchFullText(input.scope, terms, now, limit) : yield* searchLike(input.scope, terms, now, limit)
               if ((options.rerank ?? 'off') === 'off' || ranked.length < 2) return ranked
               const kernel = yield* Kernel
-              if (Option.isNone(yield* Effect.option(kernel.operation(decideAsk)))) return ranked
+              if (Option.isNone(yield* Effect.option(kernel.operation(DecisionAdvice.id)))) return ranked
               const verdicts = yield* Effect.forEach(
                 ranked.slice(0, Math.min(ranked.length, rerankBudget)),
                 hit => judgeRelevant(kernel, input.query, hit.note),

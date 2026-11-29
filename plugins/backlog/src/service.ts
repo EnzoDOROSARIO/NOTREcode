@@ -1,11 +1,12 @@
 import { agentRun } from '@maocode/agent-loop/contracts'
 import { CurrentInvocation, Kernel } from '@maocode/kernel'
 import { usageReport } from '@maocode/observability/contracts'
+import { DecisionAdvice } from '@maocode/runtime-contracts/decision-advice'
 import { runsGet } from '@maocode/runs'
 import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { type Review, reviewsAccept } from '@maocode/reviews/contracts'
 import { workspacesCreate, workspacesGet, workspacesIntegrate } from '@maocode/workspace-jj/contracts'
-import { Clock, Effect, FileSystem, Option, Path, PubSub, Random, Schema, Semaphore } from 'effect'
+import { Clock, Effect, FileSystem, Option, Path, PubSub, Random, Semaphore } from 'effect'
 import { type BoardShape, BoardRules } from './board.ts'
 
 const { byPriority, hasLink, renderTemplate, withLink, withoutLink, workflowPrompt } = BoardRules
@@ -67,10 +68,6 @@ const asStartError = (error: { readonly _tag: string }) =>
         message: `starting the item failed at ${error._tag}: ${messageOf(error)}`,
         hint: hintOf(error) ?? 'fix the cause, then run backlog.start again; the claim was released',
       })
-
-/** What a read of `decide.ask`'s encoded output keeps: the verdict and the judge's reason. */
-const ReadinessVerdict = Schema.Struct({ verdict: Schema.Literals(['pass', 'fail']), reason: Schema.String })
-const decodeReadinessVerdict = Schema.decodeUnknownOption(ReadinessVerdict)
 
 export interface BacklogOptions {
   readonly store: Store
@@ -136,20 +133,18 @@ export const makeBacklog = (options: BacklogOptions) =>
         const answered = adviceAnswered.get(key)
         if (answered !== undefined) return answered
         const kernel = yield* Kernel
-        const answer = yield* kernel
-          .invokeEncoded('decide.ask', {
-            question: 'Is this backlog item specified enough to start?',
-            criteria:
-              'A pass needs a concrete outcome and a way to tell it is done: acceptance criteria, a reproduction, or a linked spec the attempt can read. A title with no described outcome is underspecified.',
-            evidence: `Title: ${item.title}\nBody: ${item.body === '' ? '(empty)' : item.body.slice(0, 2_000)}\nTags: ${item.tags.length === 0 ? '(none)' : item.tags.join(', ')}`,
-          })
-          .pipe(
-            Effect.timeoutOption('30 seconds'),
-            Effect.catchCause(cause => Effect.logDebug(`backlog ${item.id}: the readiness advice abstained`, cause).pipe(Effect.as(Option.none<unknown>()))),
-          )
+        const answer = yield* DecisionAdvice.ask(kernel, {
+          question: 'Is this backlog item specified enough to start?',
+          criteria:
+            'A pass needs a concrete outcome and a way to tell it is done: acceptance criteria, a reproduction, or a linked spec the attempt can read. A title with no described outcome is underspecified.',
+          evidence: `Title: ${item.title}\nBody: ${item.body === '' ? '(empty)' : item.body.slice(0, 2_000)}\nTags: ${item.tags.length === 0 ? '(none)' : item.tags.join(', ')}`,
+        }).pipe(
+          Effect.timeoutOption('30 seconds'),
+          Effect.catchCause(cause => Effect.logDebug(`backlog ${item.id}: the readiness advice abstained`, cause).pipe(Effect.as(Option.none<unknown>()))),
+        )
         const unspecific = Option.isNone(answer)
           ? Option.none<string>()
-          : Option.flatMap(decodeReadinessVerdict(answer.value), verdict => (verdict.verdict === 'pass' ? Option.none() : Option.some(verdict.reason)))
+          : Option.flatMap(DecisionAdvice.reasoned(answer.value), verdict => (verdict.verdict === 'pass' ? Option.none() : Option.some(verdict.reason)))
         yield* Effect.sync(() => {
           // A board seen for a day would otherwise keep every revision it ever showed.
           if (adviceAnswered.size > 256) adviceAnswered.clear()

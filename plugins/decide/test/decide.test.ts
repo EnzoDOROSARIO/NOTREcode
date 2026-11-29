@@ -2,9 +2,10 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { contribute, type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
 import { modelsPlugin, type ScriptedTurn, scriptedModels } from '@maocode/models'
-import { Effect, FileSystem, Path, type Scope } from 'effect'
+import { DecisionAdvice } from '../../../packages/runtime-contracts/src/decision-advice.ts'
+import { Effect, FileSystem, Option, Path, Schema, type Scope } from 'effect'
 import type { Prompt } from 'effect/ai'
-import { decideAsk, decidePlugin, type DecideOptions, readVerdict } from '../src/index.ts'
+import { DecideOutcome, decideAsk, decidePlugin, type DecideOptions, readVerdict } from '../src/index.ts'
 
 const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'test' }
 
@@ -191,6 +192,54 @@ describe('decision advice', () => {
         assert.match(leaf.text, /\[\s*'pass',\s*'fail'\s*\]/u, 'the leaf declares the verdict literals')
       }),
     )
+  })
+})
+
+describe('decision advice contract', () => {
+  it('reads the projection each caller needs, and never more than the answer says', () => {
+    const answer = { verdict: 'pass', reason: 'the receipt is green', decidedBy: 'decide/judge-turn', model: null, costMicros: 3 }
+    assert.deepStrictEqual(Option.getOrThrow(DecisionAdvice.attributed(answer)), {
+      verdict: 'pass',
+      reason: 'the receipt is green',
+      decidedBy: 'decide/judge-turn',
+    })
+    assert.deepInclude(Option.getOrThrow(DecisionAdvice.reasoned(answer)), { verdict: 'pass', reason: 'the receipt is green' })
+    assert.deepStrictEqual(Option.getOrThrow(DecisionAdvice.verdictOnly({ verdict: 'fail' })), { verdict: 'fail' })
+  })
+
+  it("keeps each caller's requirement: a reason where one is shown, provenance where one is recorded", () => {
+    assert.isTrue(Option.isNone(DecisionAdvice.verdictOnly({ verdict: 'abstain' })), 'an answer outside the two is unreadable')
+    assert.isTrue(Option.isNone(DecisionAdvice.reasoned({ verdict: 'pass' })), "a reasoned caller needs the judge's words")
+    assert.isTrue(Option.isNone(DecisionAdvice.attributed({ verdict: 'pass', reason: 'green' })), 'watchtower keeps who decided')
+    assert.isTrue(Option.isNone(DecisionAdvice.verdictOnly({})), 'nothing at all is unreadable')
+  })
+
+  it('answers the verdicts the decide.ask operation declares, so no abstain is normalized into a fail', () => {
+    const decodeOutcome = Schema.decodeUnknownOption(DecideOutcome)
+    assert.isTrue(Option.isSome(decodeOutcome({ verdict: 'pass', reason: 'green', decidedBy: 'decide/judge-turn', model: null, costMicros: 0 })))
+    assert.isTrue(Option.isSome(decodeOutcome({ verdict: 'fail', reason: 'red', decidedBy: 'decide/judge-turn', model: 'm', costMicros: 2 })))
+    assert.isTrue(Option.isNone(decodeOutcome({ verdict: 'abstain', reason: 'unsure', decidedBy: 'decide/judge-turn', model: null, costMicros: 0 })))
+  })
+
+  it.effect('reaches decide.ask by the leaf id, and an installation with no judge is a fault, never a pass', () => {
+    const prompts: Array<Prompt.Prompt> = []
+    return withJudge({
+      turns: [failing('{"verdict":"pass","reason":"the receipt is green on the current revision"}')],
+      prompts,
+      use: kernel =>
+        Effect.gen(function* () {
+          const encoded = yield* DecisionAdvice.ask(kernel, {
+            question: 'is the work done?',
+            criteria: 'the touched tests pass',
+            evidence: 'checks.run receipt c0ffee: 41 tests passed',
+          })
+          assert.deepInclude(Option.getOrThrow(DecisionAdvice.attributed(encoded)), { verdict: 'pass', decidedBy: 'decide/judge-turn' })
+          assert.include(promptText(prompts[0]!), 'is the work done?')
+          const absent = yield* makeKernel([])
+          const fault = yield* Effect.flip(DecisionAdvice.ask(absent, { question: 'is it done?', criteria: 'it builds', evidence: 'nothing ran' }))
+          assert.strictEqual(fault._tag, 'ResolutionError', 'no judge loaded fails the call instead of answering one')
+        }),
+    })
   })
 })
 

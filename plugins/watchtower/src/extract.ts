@@ -1,4 +1,5 @@
 import type { KernelShape } from '@maocode/kernel'
+import { type DecisionAttributedAnswer, DecisionAdvice, type DecisionQuestion } from '@maocode/runtime-contracts/decision-advice'
 import { Effect, Option, Schema } from 'effect'
 import type { CatalogFeature } from './catalog.ts'
 import type { Commit, FeatureStatus, Signal } from './contracts.ts'
@@ -157,25 +158,17 @@ interface Advice {
   readonly decidedBy: string
 }
 
-/** What a judge is asked about one weak detection: the seam's three fields, nothing about the working thread. */
-interface JudgeQuestion {
-  readonly question: string
-  readonly criteria: string
-  readonly evidence: string
-}
-
-/** What a judge answers, once decoded: the decision seam's verdict, its reason and who decided. */
-interface JudgeAnswer {
-  readonly verdict: 'pass' | 'fail'
-  readonly reason: string
-  readonly decidedBy: string
-}
+/**
+ * What a judge answers, once decoded: the decision seam's verdict, its reason and who decided. Watchtower records the
+ * answer as evidence beside the rule's status, so provenance is required here.
+ */
+type JudgeAnswer = DecisionAttributedAnswer
 
 /**
  * A judge, injected rather than imported: `decide.ask` is reached by id (`kernelJudge`), so watchtower never depends on
  * `@maocode/decide` and an installation without a judge fails the call instead of the scan.
  */
-export type Judge = (question: JudgeQuestion) => Effect.Effect<JudgeAnswer, unknown>
+export type Judge = (question: DecisionQuestion) => Effect.Effect<JudgeAnswer, unknown>
 
 export interface Detection {
   readonly status: FeatureStatus
@@ -222,7 +215,7 @@ const advisoryCriteria = (feature: CatalogFeature): string =>
   'A heading that merely mentions the topic, a roadmap entry or a single weak signal does not pass.'
 
 /** The one question a weak detection is put to: the feature, the bar it must clear, and what the extractors matched. */
-const advisoryQuestion = (feature: CatalogFeature, detection: Detection): JudgeQuestion => ({
+const advisoryQuestion = (feature: CatalogFeature, detection: Detection): DecisionQuestion => ({
   question: `Does this evidence support ${feature.name}?`,
   criteria: advisoryCriteria(feature),
   evidence: detection.signals
@@ -269,14 +262,6 @@ const advise = (input: {
     return advised
   })
 
-/** The seam's answer, as a judge: decoding keeps an unreadable reply a refusal, never a silent pass. */
-const judgeAnswerShape = Schema.Struct({
-  verdict: Schema.Literals(['pass', 'fail']),
-  reason: Schema.String,
-  decidedBy: Schema.String,
-})
-const decodeJudgeAnswer = Schema.decodeUnknownOption(judgeAnswerShape)
-
 /**
  * The judge `advisory: 'decide'` calls: `decide.ask` by id, so watchtower never imports `@maocode/decide`. A fault
  * (no judge loaded, a refusing or unreadable answer) fails the call, which keeps the rule's status.
@@ -284,10 +269,10 @@ const decodeJudgeAnswer = Schema.decodeUnknownOption(judgeAnswerShape)
 const kernelJudge =
   (kernel: KernelShape): Judge =>
   question =>
-    kernel.invokeEncoded('decide.ask', question).pipe(
+    DecisionAdvice.ask(kernel, question).pipe(
       Effect.flatMap(encoded =>
-        Option.match(decodeJudgeAnswer(encoded), {
-          onNone: () => Effect.fail('decide.ask answered a shape watchtower cannot read'),
+        Option.match(DecisionAdvice.attributed(encoded), {
+          onNone: () => Effect.fail(`${DecisionAdvice.id} answered a shape watchtower cannot read`),
           onSome: answer => Effect.succeed(answer),
         }),
       ),

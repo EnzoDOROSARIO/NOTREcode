@@ -1,6 +1,7 @@
 import { contributeUi } from '@maocode/docklayout/contracts'
 import { contribute, CurrentInvocation, definePlugin, Kernel, minIdPrefix, type Participant, resolveIdPrefix, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
+import { DecisionAdvice } from '@maocode/runtime-contracts/decision-advice'
 import { type RunState, runsGet, runsList } from '@maocode/runs'
 import { migrate } from '@maocode/storage'
 import { messagesList, messagesSend, threadsArchiveHolds, threadsGet } from '@maocode/threads/contracts'
@@ -74,10 +75,6 @@ const decodeAgentRun = Schema.decodeUnknownEffect(AgentRunOutput)
 
 const ErrorDetail = Schema.Struct({ _tag: Schema.String, reason: Schema.optionalKey(Schema.String), message: Schema.optionalKey(Schema.String) })
 const decodeErrorDetail = Schema.decodeUnknownOption(ErrorDetail)
-
-/** What a read of `decide.ask`'s encoded output keeps: the verdict and the judge's reason. */
-const StallAdviceVerdict = Schema.Struct({ verdict: Schema.Literals(['pass', 'fail']), reason: Schema.String })
-const decodeStallAdviceVerdict = Schema.decodeUnknownOption(StallAdviceVerdict)
 
 const detailOf = (error: unknown) =>
   Option.match(decodeErrorDetail(error), {
@@ -223,19 +220,17 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
       const askStallAdvice = (stored: StoredGoal, idleRounds: number) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
-          const answer = yield* kernel
-            .invokeEncoded('decide.ask', {
-              question: 'Has meaningful progress occurred on this goal while it ran?',
-              criteria:
-                'The rounds produced new messages, tool calls, evidence or a diff that advances the objective. Repeating the same work, or reporting the same status again, is not progress.',
-              evidence: `${idleRounds} rounds in a row produced no new messages, tool calls, evidence or diff, of ${stored.goal.maxRounds} rounds this goal has. Objective: ${stored.goal.objective.slice(0, 500)}`,
-            })
-            .pipe(
-              Effect.timeoutOption('30 seconds'),
-              Effect.catchCause(cause => Effect.logDebug(`goal ${stored.goal.id}: the stall advice abstained`, cause).pipe(Effect.as(Option.none<unknown>()))),
-            )
+          const answer = yield* DecisionAdvice.ask(kernel, {
+            question: 'Has meaningful progress occurred on this goal while it ran?',
+            criteria:
+              'The rounds produced new messages, tool calls, evidence or a diff that advances the objective. Repeating the same work, or reporting the same status again, is not progress.',
+            evidence: `${idleRounds} rounds in a row produced no new messages, tool calls, evidence or diff, of ${stored.goal.maxRounds} rounds this goal has. Objective: ${stored.goal.objective.slice(0, 500)}`,
+          }).pipe(
+            Effect.timeoutOption('30 seconds'),
+            Effect.catchCause(cause => Effect.logDebug(`goal ${stored.goal.id}: the stall advice abstained`, cause).pipe(Effect.as(Option.none<unknown>()))),
+          )
           if (Option.isNone(answer)) return Option.none<string>()
-          return Option.flatMap(decodeStallAdviceVerdict(answer.value), verdict => (verdict.verdict === 'pass' ? Option.some(verdict.reason) : Option.none()))
+          return Option.flatMap(DecisionAdvice.reasoned(answer.value), verdict => (verdict.verdict === 'pass' ? Option.some(verdict.reason) : Option.none()))
         }).pipe(Effect.withSpan('goal stall advice', { attributes: { goalId: stored.goal.id } }))
 
       /** The agent and model of the thread's last turn, so every round runs with what the person chose. */

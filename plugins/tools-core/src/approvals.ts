@@ -1,4 +1,5 @@
 import { contribute, contributeEach, CurrentInvocation, definePlugin, type Invocation, Kernel, type ParticipantKind, Verdict } from '@maocode/kernel'
+import { DecisionAdvice } from '@maocode/runtime-contracts/decision-advice'
 import { Effect, Option, Schema } from 'effect'
 import {
   type ApprovalMode,
@@ -87,12 +88,6 @@ const describeCall = (operationId: string, call: CallDescription): string => {
 /** Starting or stopping a long-running process is a command like `shell.run`. */
 const processCommands = ['processes.start', 'processes.stop', 'processes.restart']
 
-/** The judge seam, reached by id: this policy depends on no decide package, only on the operation being loaded. */
-const decideAsk = 'decide.ask'
-
-/** What a read of the judge's answer keeps: the verdict and its reason. Anything else is an abstention, never a pass. */
-const RiskAnswer = Schema.Struct({ verdict: Schema.Literals(['pass', 'fail']), reason: Schema.String })
-
 /** The most of a described call a judge reads: a huge command line must not become a huge prompt. */
 const riskEvidenceChars = 2_000
 
@@ -118,15 +113,13 @@ const riskCriteria =
 const riskAdvice = (described: string) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
-    const answer = yield* kernel.invokeEncoded(decideAsk, { question: riskQuestion, criteria: riskCriteria, evidence: riskEvidence(described) }).pipe(
+    const answer = yield* DecisionAdvice.ask(kernel, { question: riskQuestion, criteria: riskCriteria, evidence: riskEvidence(described) }).pipe(
       // A judge that never answers must not hold an approval shut: the timer releases the park with no advice.
       Effect.timeoutOption('20 seconds'),
       Effect.catchCause(cause => Effect.logDebug('the approval risk advice abstained', cause).pipe(Effect.as(Option.none<unknown>()))),
     )
     return Option.flatMap(answer, encoded =>
-      Option.map(Schema.decodeUnknownOption(RiskAnswer)(encoded), verdict =>
-        verdict.verdict === 'pass' ? 'looks routine' : `risky, ${preview(verdict.reason, 200)}`,
-      ),
+      Option.map(DecisionAdvice.reasoned(encoded), verdict => (verdict.verdict === 'pass' ? 'looks routine' : `risky, ${preview(verdict.reason, 200)}`)),
     )
   }).pipe(Effect.withSpan('approval risk advice'))
 

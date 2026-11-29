@@ -8,6 +8,7 @@
     "./approvals": "./src/approvals.ts",
     "./cli-settings": "./src/cli-settings.ts",
     "./config-resolve": "./src/config-resolve.ts",
+    "./decision-advice": "./src/decision-advice.ts",
     "./notifications": "./src/notifications.ts",
     "./profile": "./src/profile.ts",
     "./secret-backends": "./src/secret-backends.ts",
