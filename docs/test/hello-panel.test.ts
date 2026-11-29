@@ -9,7 +9,7 @@ import scratchpad from '../guide/hello-panel/src/plugin.ts'
 const scratchHome = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = path.join(import.meta.dirname, '..', '.runtime', `panel-${Date.now()}-${Math.random().toString(36).slice(2)}`)
+  const root = path.join(import.meta.dirname, '..', '.runtime', `panel-${crypto.randomUUID()}`)
   yield* fs.makeDirectory(root, { recursive: true })
   yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(root, { recursive: true })))
   return root

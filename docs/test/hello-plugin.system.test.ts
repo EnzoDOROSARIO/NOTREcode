@@ -15,7 +15,7 @@ import hello from '../guide/hello-plugin/src/plugin.ts'
 const scratchHome = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = path.join(import.meta.dirname, '..', '.runtime', `${Date.now()}-${Math.random().toString(36).slice(2)}`)
+  const root = path.join(import.meta.dirname, '..', '.runtime', crypto.randomUUID())
   yield* fs.makeDirectory(root, { recursive: true })
   yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(root, { recursive: true })))
   // The guide's plugin is installed untrusted, with the empty grant its manifest asks for, and this test claims that it
