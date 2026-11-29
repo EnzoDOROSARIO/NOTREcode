@@ -3,7 +3,7 @@ import { serveUiFolder } from '@maocode/docklayout/serve-ui'
 import { contribute, CurrentInvocation, definePlugin, Kernel, Verdict, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { configResolve } from '@maocode/runtime-contracts/config-resolve'
-import { Effect, FileSystem, Option, Path, Schema, type Types } from 'effect'
+import { Effect, Clock, FileSystem, Option, Path, Schema, type Types } from 'effect'
 import { fileFor, loadCatalog, type PresetLocations } from './catalog.ts'
 import {
   AgentPreset,
@@ -28,6 +28,12 @@ import { PresetPolicy } from './policy.ts'
 
 /** The setting a thread's preset and the installation default are stored in, read through `config.resolve`. */
 export const presetSetting = 'agent-presets.preset'
+
+/**
+ * How long after a preset file's mtime its stamp may be trusted: an edit landing in the same mtime tick as the read
+ * would otherwise hide behind an unchanged timestamp, the "racy git" rule (the instruction cache uses the same window).
+ */
+const racyWindowMillis = 2_000
 
 const RuntimeWhere = Schema.Struct({
   home: Schema.String,
@@ -95,19 +101,55 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
       /** The three strings a catalog depends on: a layer set changes with the project, its trust, or the home. */
       const keyOf = (locations: PresetLocations) => `${locations.home}\u0000${locations.project}\u0000${locations.projectTrusted}`
       /**
-       * The catalog reads and decodes every preset file, and only a write through this plugin (or a generation change,
-       * which builds a new setup) can change it, so one load serves every `resolve`/`list`/`find` of the generation.
+       * What a load depends on beside its locations: every preset file under those directories with its mtime and size,
+       * and the newest of those times. Reading it costs one listing and one `stat` per preset file, never a decode.
        */
-      let cached: { readonly key: string; readonly loaded: PresetCatalog } | undefined
+      const stampOf = (directories: ReadonlyArray<string>) =>
+        Effect.gen(function* () {
+          const infos = yield* Effect.forEach(directories, directory =>
+            Effect.gen(function* () {
+              const names = yield* fs.readDirectory(directory).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+              const files = [...names]
+                .filter(name => name.endsWith('.json'))
+                .sort()
+                .map(name => path.join(directory, name))
+              return yield* Effect.forEach(files, file => Effect.map(fs.stat(file).pipe(Effect.option), info => ({ file, info })))
+            }),
+          )
+          const stamps = infos
+            .flat()
+            .flatMap(({ file, info }) =>
+              Option.isNone(info)
+                ? []
+                : [{ file, mtime: Option.match(info.value.mtime, { onNone: () => 0, onSome: date => date.getTime() }), size: Number(info.value.size) }],
+            )
+          return {
+            stamp: stamps.map(({ file, mtime, size }) => `${file}\u0000${mtime}\u0000${size}`).join('\n'),
+            newest: stamps.reduce((newest, entry) => Math.max(newest, entry.mtime), 0),
+          }
+        })
+
+      /**
+       * The catalog reads and decodes every preset file, so one load serves every `resolve`/`list`/`find` of the
+       * generation while the files still match the stamp it was read from; a write through this plugin clears it and so
+       * does any edit on disk. A load is trusted only when the read landed more than `racyWindowMillis` after the newest
+       * preset file, else an edit in the same mtime tick as the read hides behind an unchanged timestamp (the rule the
+       * instruction cache applies); an edit a person makes reaches the next call, so a long `mao serve` needs no restart.
+       */
+      let cached: { readonly key: string; readonly stamp: string; readonly readAt: number; readonly loaded: PresetCatalog } | undefined
       const invalidate = Effect.sync(() => {
         cached = undefined
       })
       const catalog: Effect.Effect<PresetCatalog, never, Kernel> = Effect.gen(function* () {
         const locations = yield* locate
         const key = keyOf(locations)
-        if (cached?.key === key) return cached.loaded
+        const readAt = yield* Clock.currentTimeMillis
+        if (cached !== undefined && cached.key === key) {
+          const stamp = yield* stampOf(cached.loaded.directories)
+          if (cached.stamp === stamp.stamp && stamp.newest + racyWindowMillis <= cached.readAt) return cached.loaded
+        }
         const loaded: PresetCatalog = { locations, ...(yield* loadCatalog({ fs, path, locations, config: settings.presets ?? [] })) }
-        cached = { key, loaded }
+        cached = { key, stamp: (yield* stampOf(loaded.directories)).stamp, readAt, loaded }
         return loaded
       }).pipe(Effect.withSpan('agent presets load'))
 

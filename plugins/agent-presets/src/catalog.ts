@@ -58,7 +58,8 @@ const readLayer = (options: { readonly fs: FileSystem.FileSystem; readonly path:
 
 /**
  * Every preset by id, the strongest layer winning whole (no field merge: a preset is one role, and half of one from
- * each layer would be a role nobody wrote). A project that is not trusted contributes nothing and says so.
+ * each layer would be a role nobody wrote). A project that is not trusted contributes nothing and says so. The
+ * directories it read come back with it, so a caller can tell whether its presets still match.
  */
 export const loadCatalog = (options: {
   readonly fs: FileSystem.FileSystem
@@ -71,14 +72,14 @@ export const loadCatalog = (options: {
     const files = yield* Effect.forEach(['home', 'project'] as const, where =>
       Effect.gen(function* () {
         const directory = directoryOf(options.path, options.locations, where)
-        if (directory === null) return { layer: undefined, skipped: [] }
+        if (directory === null) return { layer: undefined, skipped: [], directories: [] }
         if (where === 'project' && !options.locations.projectTrusted) {
           const present = yield* options.fs.exists(directory).pipe(Effect.orElseSucceed(() => false))
           const why: Skipped = { file: directory, reason: 'the project is not trusted, so its presets do not load: run mao trust grant to load them' }
-          return { layer: undefined, skipped: present ? [why] : [] }
+          return { layer: undefined, skipped: present ? [why] : [], directories: [] }
         }
         const read = yield* readLayer({ fs: options.fs, path: options.path, directory })
-        return { layer: { source: where, presets: read.presets } satisfies Layer, skipped: read.skipped }
+        return { layer: { source: where, presets: read.presets } satisfies Layer, skipped: read.skipped, directories: [directory] }
       }),
     )
     const layers: Array<Layer> = files.flatMap(entry => (entry.layer === undefined ? [] : [entry.layer]))
@@ -93,7 +94,11 @@ export const loadCatalog = (options: {
         if (existing === undefined) byId.set(preset.id, { ...preset, source: layer.source, file, shadows: [] })
         else if (!existing.shadows.includes(layer.source)) byId.set(preset.id, { ...existing, shadows: [...existing.shadows, layer.source] })
       }
-    return { presets: [...byId.values()].sort((left, right) => left.id.localeCompare(right.id)), skipped }
+    return {
+      presets: [...byId.values()].sort((left, right) => left.id.localeCompare(right.id)),
+      skipped,
+      directories: files.flatMap(entry => entry.directories),
+    }
   })
 
 /** The file a preset is written to in `where`; `null` when that place does not exist for this call. */

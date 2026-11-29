@@ -435,7 +435,7 @@ describe('agent presets', () => {
   )
 
   live(
-    'the catalog is read once per generation: a file written behind the plugin waits for the next generation, a write through it does not',
+    'a preset edited on disk is read again in the same generation, so a long mao serve needs no restart',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -446,9 +446,16 @@ describe('agent presets', () => {
             const known = Effect.map(kernel.invoke(agentPresetsList, {}), list => list.presets.map(entry => entry.id))
             assert.notInclude(yield* known, 'sneaky')
             yield* dirs.homePreset('sneaky', preset('sneaky'))
-            assert.notInclude(yield* known, 'sneaky', 'a generation that read the catalog once does not re-read every preset file per call')
+            assert.include(yield* known, 'sneaky', 'a preset file added behind the plugin is read at the next call')
+
+            const instructions = Effect.map(kernel.invoke(agentPresetsResolve, {}), resolved => resolved.preset?.instructions)
+            yield* kernel.invoke(agentPresetsSet, { preset: 'sneaky' })
+            assert.strictEqual(yield* instructions, 'Role sneaky.')
+            yield* dirs.homePreset('sneaky', preset('sneaky', { instructions: 'Role sneaky, rewritten on disk.' }))
+            assert.strictEqual(yield* instructions, 'Role sneaky, rewritten on disk.', 'the same generation rereads an edited preset file')
+
             assert.strictEqual((yield* kernel.invoke(agentPresetsCreate, { preset: preset('written') })).source, 'home')
-            assert.include(yield* known, 'written', 'a write through this plugin invalidates the catalog at once')
+            assert.include(yield* known, 'written', 'a write through this plugin is visible at once')
           }),
         )
       }),
