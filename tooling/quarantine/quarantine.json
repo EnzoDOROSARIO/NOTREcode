@@ -7,22 +7,6 @@
       "since": "2026-11-28",
       "reason": "Reported as five timeouts on main (wave-5 queue, 2026-11-28 20:10) with no assertion failing: every test boots the real CLI in-process and a loaded runner reaches the test budget before the child answers.",
       "issue": "plans/17-verification-debt.md Q1"
-    },
-    {
-      "file": "apps/tui/test/screen-portals.test.ts",
-      "name": "opens from the slash name and the palette on the selected thread only, and hands no portal action of its own",
-      "owner": "lead",
-      "since": "2026-11-28",
-      "reason": "Drives a real clock and waits for drawn frames on a real terminal: on a loaded machine a frame arrives after the budget and the wait fails without a product defect.",
-      "issue": "plans/17-verification-debt.md Q2"
-    },
-    {
-      "file": "apps/web/test/composer-cursors.system.test.ts",
-      "name": "two browser sessions in one thread share the composer: text converges, carets are labelled, Send clears both",
-      "owner": "lead",
-      "since": "2026-11-28",
-      "reason": "Test 2 of the file drives two Chromium sessions: it needs both pages booted before it reads the carets, so a loaded runner spends one page's whole budget on the other page's boot.",
-      "issue": "plans/17-verification-debt.md Q3"
     }
   ]
 }
