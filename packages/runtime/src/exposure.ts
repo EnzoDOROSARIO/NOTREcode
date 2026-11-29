@@ -397,6 +397,7 @@ export const adminOperations: ReadonlyArray<string> = [
   'web.login',
   'web.sessions',
   'web.revoke',
+  'web.extend',
   'web.servers',
   'web.open',
   // The sign-in request family: listing asks who wants in (addresses and clients), approving signs a browser in as the
@@ -564,6 +565,10 @@ export const uiOperations: ReadonlyArray<string> = [
   'push.unsubscribe',
   // A live view follows the settings this process writes (the theme and the Settings page follow their own writes).
   'config.changes',
+  // Settings › Session: this browser's own session, extended by the person sitting in front of it (`web.extend` names
+  // the id, and the page only knows its own). Past the server's ceiling the call still asks a person, and minting,
+  // listing and revoking sessions stay `@admin`.
+  'web.extend',
 ]
 
 export const uiExposure = '@ui'

@@ -244,8 +244,9 @@ export const webRedeem = defineOperation({
   output: Schema.Struct({
     token: Schema.String,
     /**
-     * The id of the session row just minted: what `web.revoke` takes. The page keeps it, so Settings › Sessions ends
-     * the browser that asks and never another one, without listing every session first.
+     * The id of the session row just minted: what `web.revoke` and `web.extend` take. The page keeps it, so Settings ›
+     * Sessions ends the browser that asks and never another one, and Settings › Session extends that same session
+     * without listing every session first.
      */
     sessionId: Schema.String,
     participant: WebParticipant,
@@ -328,6 +329,28 @@ export const webRevoke = defineOperation({
   error: WebFailure,
 })
 
+/**
+ * A session's lifetime is not fixed at minting: a long day, an overnight run, or an agent working past the expiry needs
+ * more, and a person may grant it without minting a link nobody is watching for. The ceiling is the server's, not the
+ * caller's: past `plugins.builtin.web-app.config.sessionMaxDays` from the session's creation the call needs a person.
+ */
+export const webExtend = defineOperation({
+  id: 'web.extend',
+  kind: 'mutation',
+  description:
+    'Push a browser session’s expiry out to `days` from now, never backwards: a revoked or expired session cannot be extended. Past plugins.builtin.web-app.config.sessionMaxDays (default sessionDays, 30) since the session was created, the call needs a person’s approval. Runs only when the user asked.',
+  input: Schema.Struct({
+    /** The session id `web.sessions` lists (`mao web sessions`), or the one this browser signed in with. */
+    id: Bounded(100).annotate({ description: 'The session id `mao web sessions` lists, or the one this browser signed in with.' }),
+    /** How much longer the session should live, measured from now (1–365 days). */
+    days: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 365 })).annotate({
+      description: 'How much longer the session should live, measured from now (1–365 days).',
+    }),
+  }),
+  output: WebSession,
+  error: WebFailure,
+})
+
 export const webServers = defineOperation({
   id: 'web.servers',
   kind: 'query',
@@ -352,6 +375,7 @@ export const operations = [
   webRedeem,
   webSessions,
   webRevoke,
+  webExtend,
   webServers,
   webOpen,
   webGuestLogin,

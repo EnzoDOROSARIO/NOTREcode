@@ -30,6 +30,13 @@ export const WebAppOptions = Schema.Struct({
   sessionDays: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 365 }))).annotate({
     description: 'How long a browser session lives. Default 30.',
   }),
+  /**
+   * The longest a browser session may live, and the lifetime `web.extend` may reach without a person's approval. Default
+   * `sessionDays` (30), so a ceiling that was never configured changes nothing.
+   */
+  sessionMaxDays: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 365 }))).annotate({
+    description: 'The longest a browser session may live, and the lifetime `web.extend` may reach without a person’s approval. Default: `sessionDays` (30).',
+  }),
   /** How long an owner-approved sign-in request stays open. Default 300 (five minutes). */
   requestTtlSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3_600 }))).annotate({
     description: 'How long a sign-in request the served page creates stays open before it expires. Default 300 (five minutes).',
@@ -68,6 +75,7 @@ export interface ResolvedWebAppOptions {
   readonly servers: ReadonlyArray<WebServer>
   readonly loginTtlSeconds: number
   readonly sessionDays: number
+  readonly sessionMaxDays: number
   readonly requestTtlSeconds: number
   readonly requestLimitPerAddress: number
   readonly requestLimit: number
@@ -79,6 +87,8 @@ export const resolveWebAppOptions = (options: WebAppOptions): ResolvedWebAppOpti
   servers: options.servers ?? [],
   loginTtlSeconds: options.loginTtlSeconds ?? webAppDefaults.loginTtlSeconds,
   sessionDays: options.sessionDays ?? webAppDefaults.sessionDays,
+  // A ceiling nobody configured is today's lifetime: an extension may reach the same 30 days a fresh login link gets.
+  sessionMaxDays: options.sessionMaxDays ?? options.sessionDays ?? webAppDefaults.sessionDays,
   requestTtlSeconds: options.requestTtlSeconds ?? webAppDefaults.requestTtlSeconds,
   requestLimitPerAddress: options.requestLimitPerAddress ?? webAppDefaults.requestLimitPerAddress,
   requestLimit: options.requestLimit ?? webAppDefaults.requestLimit,

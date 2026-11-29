@@ -27,6 +27,7 @@ const settingsFilterThreshold = 8
  */
 const fixedGroups = new Map<string, SettingsGroup>([
   ['general', 'General'],
+  ['island:session', 'General'],
   ['plugins', 'Plugins'],
   ['profile', 'Agents & models'],
   ['accounts', 'Agents & models'],

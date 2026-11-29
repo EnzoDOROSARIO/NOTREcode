@@ -15,6 +15,13 @@ ever holding a `server.tokens` value.
   when a non-owner session is the one missing `@ui`.
 - `web.sessions` lists sessions (never a token), `web.revoke { id, confirm: true }` ends one. The runtime re-reads the
   row on every call of the connection the session opened, so a revoke refuses its very next call.
+- `web.extend { id, days }` pushes a session's expiry out from now (never backwards, 1–365 days), so a long day, an
+  overnight run or an agent working past the deadline keeps its browser signed in instead of needing a new link nobody is
+  watching for. Past `sessionMaxDays` from the session's creation the call stops for a person's approval — an agent can
+  ask for a longer session but never grant itself one — and a revoked or expired session matches no row, so nothing
+  brings it back. Settings › Session is the page's own way in: it shows when this browser signs out and extends it by a
+  day or a week; the command line (`mao web extend <id> --days 7`), the agent tool and the MCP tool are the same
+  operation.
 - **Ask the owner** (the sign-in page's Request access button, with an optional name): `web.requestAccess` creates a
   pending request that expires in five minutes and shows a two-word match code while the page polls
   `web.requestStatus`. The owner gets a `web.access-request` notification (neutral contract, kind owned by this plugin, audience the configured owner) with Approve and Deny actions that run `web.approveAccess` / `web.denyAccess` with the request id as the clicker, re-checked when they run; deciding the request anywhere closes it. The owner also sees the request in `mao web requests` (or the Access
@@ -37,16 +44,17 @@ redeems a minute per address.
 
 `plugins.builtin.web-app.config`:
 
-| Field                    | Default | Meaning                                                                                                  |
-| ------------------------ | ------- | -------------------------------------------------------------------------------------------------------- |
-| `publicUrl`              | —       | The origin a browser reaches, when the bound address is not it (a VPS, a reverse proxy, a tailnet name). |
-| `servers`                | `[]`    | `{ name, url, token: "secret:ALIAS" }`, up to 32: the servers Settings › Servers and `mao web open` use. |
-| `loginTtlSeconds`        | `600`   | How long a login link stays redeemable (30–3600).                                                        |
-| `sessionDays`            | `30`    | How long a browser session lives (1–365).                                                                |
-| `requestTtlSeconds`      | `300`   | How long an owner-approved sign-in request waits (1–3600).                                               |
-| `requestLimitPerAddress` | `5`     | Pending sign-in requests one address may hold; more are refused with HTTP 429.                           |
-| `requestLimit`           | `20`    | Pending sign-in requests the installation may hold; more are refused with HTTP 429.                      |
-| `allowInsecureOrigins`   | `[]`    | Hosts (`host` or `host:port`) whose plain-HTTP origin mints links anyway.                                |
+| Field                    | Default       | Meaning                                                                                                  |
+| ------------------------ | ------------- | -------------------------------------------------------------------------------------------------------- |
+| `publicUrl`              | —             | The origin a browser reaches, when the bound address is not it (a VPS, a reverse proxy, a tailnet name). |
+| `servers`                | `[]`          | `{ name, url, token: "secret:ALIAS" }`, up to 32: the servers Settings › Servers and `mao web open` use. |
+| `loginTtlSeconds`        | `600`         | How long a login link stays redeemable (30–3600).                                                        |
+| `sessionDays`            | `30`          | How long a browser session lives (1–365).                                                                |
+| `sessionMaxDays`         | `sessionDays` | The longest a session may live, and what `web.extend` may reach without a person's approval (1–365).     |
+| `requestTtlSeconds`      | `300`         | How long an owner-approved sign-in request waits (1–3600).                                               |
+| `requestLimitPerAddress` | `5`           | Pending sign-in requests one address may hold; more are refused with HTTP 429.                           |
+| `requestLimit`           | `20`          | Pending sign-in requests the installation may hold; more are refused with HTTP 429.                      |
+| `allowInsecureOrigins`   | `[]`          | Hosts (`host` or `host:port`) whose plain-HTTP origin mints links anyway.                                |
 
 Plain HTTP is accepted for loopback (`localhost`, `127.0.0.0/8`, `::1`) and tailnet origins (`100.64.0.0/10`,
 `fd7a:115c:a1e0::/48`, `*.ts.net`). Any other origin needs https, unless `allowInsecureOrigins` names it: then the link
@@ -69,6 +77,7 @@ mao approve <match code>             # or mao deny <match code>; the waiting pag
 | `web.redeem`         | mutation | none (Internal) | Exchange a code for a session token; the `/web/login` route calls it.               |
 | `web.sessions`       | query    | `@admin`        | List browser sessions; never a token.                                               |
 | `web.revoke`         | mutation | `@admin`        | End a session; `confirm: true` required.                                            |
+| `web.extend`         | mutation | `@admin`, `@ui` | Push a session's expiry out; past `sessionMaxDays` a person approves it.            |
 | `web.servers`        | query    | `@admin`        | The configured servers, names and URLs only.                                        |
 | `web.open`           | mutation | `@admin`        | A fresh login link from a configured server.                                        |
 | `web.requestAccess`  | mutation | none (Internal) | A browser asks the owner to sign it in; the `/web/request` route calls it.          |

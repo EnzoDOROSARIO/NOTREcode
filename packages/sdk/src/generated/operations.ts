@@ -305,6 +305,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "web.accessRequests",
   "web.approveAccess",
   "web.denyAccess",
+  "web.extend",
   "web.fetch",
   "web.login",
   "web.open",
@@ -533,7 +534,7 @@ export type Module = { readonly _tag: "Module"; readonly path: string }
 export type Island = { readonly _tag: "Island"; readonly module: string }
 export type Frame = { readonly _tag: "Frame"; readonly path: string }
 export type RequestsItem = { readonly id: string; readonly name: string | null; readonly userAgent: string | null; readonly address: string | null; readonly host: string; readonly matchCode: string; readonly createdAt: number; readonly expiresAt: number }
-export type WebRevokeOutput = { readonly id: string; readonly participant: Participant2; readonly createdAt: number; readonly lastSeenAt: number | null; readonly expiresAt: number; readonly revokedAt: number | null; readonly userAgent: string | null; readonly address: string | null }
+export type WebExtendOutput = { readonly id: string; readonly participant: Participant2; readonly createdAt: number; readonly lastSeenAt: number | null; readonly expiresAt: number; readonly revokedAt: number | null; readonly userAgent: string | null; readonly address: string | null }
 
 export interface ExposedOperations {
   readonly "activity.list": { readonly kind: "query"; readonly input: { readonly since?: string; readonly kinds?: ReadonlyArray<string>; readonly thread?: string; readonly project?: string; readonly level?: "warn" | "error"; readonly limit?: number }; readonly output: { readonly entries: ReadonlyArray<{ readonly id: string; readonly kind: string; readonly at: number; readonly level: "info" | "warn" | "error"; readonly title: string; readonly detail: string | null; readonly thread: string | null; readonly project: string | null; readonly inspect: string | null }>; readonly kinds: ReadonlyArray<{ readonly kind: string; readonly state: "ok" | "unavailable" | "failed" | "withheld"; readonly count: number; readonly message: string | null }> } }
@@ -840,13 +841,14 @@ export interface ExposedOperations {
   readonly "web.accessRequests": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly requests: ReadonlyArray<RequestsItem>; readonly lastExpired: RequestsItem | null } }
   readonly "web.approveAccess": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly as?: "owner" | "viewer" }; readonly output: { readonly request: RequestsItem; readonly participant: Participant2 } }
   readonly "web.denyAccess": { readonly kind: "mutation"; readonly input: { readonly id: string }; readonly output: { readonly request: RequestsItem } }
+  readonly "web.extend": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly days: number }; readonly output: WebExtendOutput }
   readonly "web.fetch": { readonly kind: "query"; readonly input: { readonly url: string; readonly format?: "markdown" | "text" | "raw"; readonly maxChars?: number; readonly fresh?: boolean }; readonly output: { readonly url: string; readonly finalUrl: string; readonly status: number; readonly contentType: string; readonly title: string | null; readonly format: "markdown" | "text" | "raw"; readonly content: string; readonly bytes: number; readonly truncated: boolean; readonly redirects: ReadonlyArray<string>; readonly cache: "miss" | "hit" | "revalidated"; readonly untrusted: true } }
   readonly "web.login": { readonly kind: "mutation"; readonly input: { readonly ttlSeconds?: number; readonly sessionDays?: number; readonly origin?: string }; readonly output: { readonly link: string; readonly qr: string; readonly expiresAt: number; readonly warnings: ReadonlyArray<string> } }
   readonly "web.open": { readonly kind: "mutation"; readonly input: { readonly server: string }; readonly output: { readonly link: string; readonly expiresAt: number } }
   readonly "web.providers": { readonly kind: "query"; readonly input: unknown; readonly output: ReadonlyArray<{ readonly id: string; readonly name: string; readonly operation: string; readonly configured: boolean; readonly setup: string }> }
-  readonly "web.revoke": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly confirm: true }; readonly output: WebRevokeOutput }
+  readonly "web.revoke": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly confirm: true }; readonly output: WebExtendOutput }
   readonly "web.search": { readonly kind: "query"; readonly input: { readonly query: string; readonly limit?: number; readonly provider?: string }; readonly output: { readonly query: string; readonly provider: string; readonly results: ReadonlyArray<{ readonly title: string; readonly url: string; readonly snippet: string; readonly publishedAt: string | null }>; readonly skipped: ReadonlyArray<{ readonly provider: string; readonly error: string }>; readonly untrusted: true } }
   readonly "web.servers": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly servers: ReadonlyArray<{ readonly name: string; readonly url: string }> } }
-  readonly "web.sessions": { readonly kind: "query"; readonly input: { readonly includeRevoked?: boolean }; readonly output: { readonly sessions: ReadonlyArray<WebRevokeOutput> } }
+  readonly "web.sessions": { readonly kind: "query"; readonly input: { readonly includeRevoked?: boolean }; readonly output: { readonly sessions: ReadonlyArray<WebExtendOutput> } }
   readonly "webmcp.page": { readonly kind: "query"; readonly input: { readonly origin: string }; readonly output: { readonly allowed: boolean; readonly reason: string; readonly operations: boolean; readonly pageActions: boolean; readonly reads: boolean; readonly surface: Surface; readonly origins: ReadonlyArray<string> } }
 }

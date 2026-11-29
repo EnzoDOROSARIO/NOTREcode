@@ -13,7 +13,7 @@ type IslandLoad = () => Promise<IslandModule<IslandEvents, KernelClient | Island
 
 /** Every registered island's specifier, by the entry's `id`. Vite turns each `import()` into that island's own chunk. */
 const loaders = {
-  workspaces: () => import('../views/islands/workspaces-component.ts').then(module => ({ component: module.Workspaces, events: module.WorkspacesEvents })),
+  workspaces: () => import('../views/islands/workspaces-component.ts'),
   'side-chat': () => import('../views/islands/side-chat-component.ts').then(module => ({ component: module.SideChat, events: module.SideChatEvents })),
   health: () => import('../views/islands/health-component.ts').then(module => ({ component: module.Health, events: module.HealthEvents })),
   backup: () => import('../views/islands/backup-component.ts').then(module => ({ component: module.Backup, events: module.BackupEvents })),
@@ -36,7 +36,8 @@ const loaders = {
   'past-sessions': () =>
     import('../views/islands/past-sessions-component.ts').then(module => ({ component: module.PastSessions, events: module.PastSessionsEvents })),
   triggers: () => import('../views/islands/triggers-component.ts').then(module => ({ component: module.Triggers, events: module.TriggersEvents })),
-  discover: () => import('../views/discover-component.ts').then(module => ({ component: module.Discover, events: module.DiscoverEvents })),
+  discover: () => import('../views/discover-component.ts'),
+  session: () => import('../views/islands/session.ts'),
 } as const satisfies Readonly<Record<string, IslandLoad>>
 
 /** The island ids this table can load: the registry's `id` values (`effect-ui/islands.ts`). */

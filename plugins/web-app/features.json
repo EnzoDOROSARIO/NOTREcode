@@ -221,6 +221,41 @@
           "phone": "apps/web/artifacts/served-phone-02-list.png"
         }
       ]
+    },
+    {
+      "id": "session-extend",
+      "title": "Extend a browser session's lifetime",
+      "summary": "A browser session's lifetime is visible and extendable: Settings \u203a Session says when this browser signs out and pushes it out by a day or a week, `mao web extend <id> --days N` does the same for any session, and an agent may ask for a longer one, but past the server's sessionMaxDays a person approves it and a session that already ended cannot be extended.",
+      "surfaces": ["web", "cli", "agent", "mcp"],
+      "operations": ["web.extend"],
+      "settings": ["plugins.builtin.web-app.config.sessionMaxDays"],
+      "vision": ["10.44"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/web-app/test/sessions.test.ts",
+          "test": "an extension moves the expiry, and past sessionMaxDays it asks a person first"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/web-app/test/sessions.test.ts",
+          "test": "a configured sessionMaxDays is the ceiling an extension may reach without an approval"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/web-app/test/sessions.test.ts",
+          "test": "an expired session cannot extend itself"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/session.effect.test.ts",
+          "test": "scene: the section says when this browser signs out, and a button extends it by a day"
+        },
+        {
+          "kind": "debt",
+          "id": "W14"
+        }
+      ]
     }
   ]
 }

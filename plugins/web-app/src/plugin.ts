@@ -1,4 +1,4 @@
-import { CallerGrant, contribute, CurrentInvocation, definePlugin, type Participant, whenLoaded, withInvocation } from '@maocode/kernel'
+import { CallerGrant, contribute, CurrentInvocation, definePlugin, type Participant, Verdict, whenLoaded, withInvocation } from '@maocode/kernel'
 import { NotificationKinds } from '@maocode/runtime-contracts/notifications'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { migrate } from '@maocode/storage'
@@ -14,6 +14,7 @@ import {
   webAccessRequests,
   webApproveAccess,
   webDenyAccess,
+  webExtend,
   webGuestLogin,
   webGuestRevoke,
   webGuestSessions,
@@ -212,6 +213,12 @@ const exposures = exposeTools({
     { _tag: 'Tool', operation: webRevoke.id, destructive: true, cli: { positional: ['id'], capabilities: [] } },
     {
       _tag: 'Tool',
+      operation: webExtend.id,
+      cli: { path: ['web', 'extend'], positional: ['id'], flags: { days: 'days' }, capabilities: [] },
+      render: { _tag: 'Text', lines: ['{id}: expires {expiresAt|time}.'] },
+    },
+    {
+      _tag: 'Tool',
       operation: webServers.id,
       cli: { capabilities: [] },
       render: {
@@ -300,6 +307,7 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
       webRedeem,
       webSessions,
       webRevoke,
+      webExtend,
       webServers,
       webOpen,
       webGuestLogin,
@@ -416,7 +424,8 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
             address: input.address ?? null,
             ceiling: consumed.value.ceiling,
           })
-          // The page keeps its own session id: that is what a sign-out from the web UI passes to `web.revoke`.
+          // The page keeps its own session id: that is what a sign-out from the web UI passes to `web.revoke`, and what
+          // an extension from Settings › Session passes to `web.extend`.
           return { token, sessionId, participant: consumed.value.participant, expiresAt }
         }).pipe(Effect.withSpan('web redeem'))
 
@@ -431,6 +440,29 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
           const at = yield* now
           return yield* store.revoke({ id: input.id, at })
         }).pipe(Effect.withSpan('web session revoke'))
+
+      /**
+       * The extension: never measured from the old expiry but from now, so a session past its ceiling by a minute is not
+       * silently short-changed, and never backwards, so extending a long-lived session by a day cannot shorten it. An
+       * expired or revoked session matches no row in the update, which is the refusal.
+       */
+      const extendSession = (input: { readonly id: string; readonly days: number }) =>
+        Effect.gen(function* () {
+          const at = yield* now
+          const found = yield* store.findSession(input.id)
+          if (found === null)
+            return yield* failure(
+              `no browser session ${input.id}`,
+              'List them with `mao web sessions --all` and extend one of those ids; a session that ended cannot be brought back, so sign in again with `mao web login`.',
+            )
+          const extended = yield* store.extendSession({ id: found.id, expiresAt: Math.max(found.expiresAt, at + input.days * dayMillis), at })
+          if (Option.isNone(extended))
+            return yield* failure(
+              `the browser session ${found.id} has ended, so nothing extends it`,
+              'Sign in again from the page, or mint a link with `mao web login`: a revoked or expired session is final.',
+            )
+          return extended.value
+        }).pipe(Effect.withSpan('web session extend'))
 
       /**
        * One invitation's link: the shares are already in place, so every use becomes the next numbered guest, and the
@@ -775,6 +807,26 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
         contribute(webRedeem).impl({ name: 'web', strength: 'default', run: redeemCode }),
         contribute(webSessions).impl({ name: 'sqlite', strength: 'default', run: listSessions }),
         contribute(webRevoke).impl({ name: 'sqlite', strength: 'default', run: revokeSession }),
+        contribute(webExtend).impl({ name: 'sqlite', strength: 'default', run: extendSession }),
+        // A session living longer than the ceiling is a longer door into this server, so past `sessionMaxDays` from its
+        // creation a person decides: an agent can ask for the extension but never grant itself one.
+        contribute(webExtend).admit({
+          name: 'ceiling-approval',
+          guard: input =>
+            Effect.gen(function* () {
+              const at = yield* now
+              const found = yield* store.findSession(input.id)
+              // An ended session is the implementation's refusal to name, not an approval question.
+              if (found === null) return Verdict.allow
+              const proposed = Math.max(found.expiresAt, at + input.days * dayMillis)
+              const ceiling = found.createdAt + settings.sessionMaxDays * dayMillis
+              return proposed > ceiling
+                ? Verdict.ask(
+                    `extending a browser session to ${String(input.days)} days from now is past plugins.builtin.web-app.config.sessionMaxDays (${String(settings.sessionMaxDays)} days); a person must approve`,
+                  )
+                : Verdict.allow
+            }).pipe(Effect.catchTag('WebFailure', () => Effect.succeed(Verdict.allow))),
+        }),
         contribute(webGuestLogin).impl({ name: 'web', strength: 'default', run: mintGuestLink }),
         contribute(webGuestSessions).impl({ name: 'sqlite', strength: 'default', run: listGuestSessions }),
         contribute(webGuestRevoke).impl({ name: 'sqlite', strength: 'default', run: revokeGuests }),

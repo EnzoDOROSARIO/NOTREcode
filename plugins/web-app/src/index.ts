@@ -19,6 +19,7 @@ export {
   webAccessRequests,
   webApproveAccess,
   webDenyAccess,
+  webExtend,
   webGuestLogin,
   webGuestRevoke,
   webGuestSessions,

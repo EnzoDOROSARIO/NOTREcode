@@ -6,13 +6,23 @@ import { node } from '@maocode/storage-sqlite/node'
 import { Effect, FileSystem, Option, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
-import { type WebAppPluginOptions, webAppPlugin, WebSessions, webLogin, webRedeem, webRevoke, webSessions } from '../src/index.ts'
+import { type WebAppPluginOptions, webAppPlugin, WebSessions, webExtend, webLogin, webRedeem, webRevoke, webSessions } from '../src/index.ts'
 
 /** Alice is the person who mints a login link; the browser redeems it, so its session answers as her. */
 const alice = human('alice')
 const start = 1_000_000
 const invalidHintMarker = 'mao web login'
 const localOrigin = 'http://localhost:3000'
+const day = 24 * 60 * 60 * 1000
+
+/** The one session this installation holds, by the id `web.sessions` lists: an extension names it. */
+const soleSessionId = (kernel: KernelShape) =>
+  kernel.invoke(webSessions, {}).pipe(
+    withInvocation(alice),
+    Effect.map(listed => listed.sessions[0]?.id ?? ''),
+  )
+
+const extend = (kernel: KernelShape, id: string, days: number) => kernel.invoke(webExtend, { id, days }).pipe(withInvocation(alice))
 
 const databaseFile = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
@@ -113,6 +123,9 @@ describe('web app sessions', () => {
       const refused = yield* Effect.flip(recheck)
       assert.strictEqual(refused._tag, 'Unauthenticated', 'a live connection rechecks and is refused on its next call')
 
+      const ended = yield* Effect.flip(extend(kernel, listed.sessions[0]?.id ?? '', 7))
+      assert.strictEqual(ended._tag, 'WebFailure', 'a revoked session cannot be extended back to life')
+
       const after = yield* kernel.invoke(webSessions, {}).pipe(withInvocation(alice))
       assert.deepStrictEqual(after.sessions, [], 'a revoked session is no longer listed by default')
       const all = yield* kernel.invoke(webSessions, { includeRevoked: true }).pipe(withInvocation(alice))
@@ -145,6 +158,56 @@ describe('web app sessions', () => {
       assert.isTrue(Option.isSome(yield* credentials(redeemed.token)))
       yield* TestClock.adjust('2 days')
       assert.isTrue(Option.isNone(yield* credentials(redeemed.token)), 'a session past its expiry resolves to nothing')
+    }),
+  )
+
+  scenario('an extension moves the expiry, and past sessionMaxDays it asks a person first', ({ kernel, credentials }) =>
+    Effect.gen(function* () {
+      const redeemed = yield* redeem(kernel, codeOf((yield* login(kernel, { sessionDays: 1 })).link))
+      const id = yield* soleSessionId(kernel)
+
+      const extended = yield* extend(kernel, id, 7)
+      assert.strictEqual(extended.expiresAt, start + 7 * day, 'the expiry moved to a week from now')
+      assert.isTrue(Option.isSome(yield* credentials(redeemed.token)), 'the same browser token still resolves, longer')
+      assert.strictEqual((yield* kernel.invoke(webSessions, {}).pipe(withInvocation(alice))).sessions[0]?.expiresAt, start + 7 * day)
+
+      yield* TestClock.adjust('3 days')
+      const later = yield* extend(kernel, id, 1)
+      assert.strictEqual(later.expiresAt, start + 7 * day, 'an extension never moves an expiry backwards')
+
+      // The default ceiling is `sessionDays` (30 days) from creation: a longer life is the owner's decision, not an agent's.
+      const asked = yield* Effect.flip(extend(kernel, id, 30))
+      assert.strictEqual(asked._tag, 'ApprovalRequired', `got ${asked._tag}`)
+      assert.include(asked._tag === 'ApprovalRequired' ? asked.reason : '', 'sessionMaxDays')
+    }),
+  )
+
+  scenario(
+    'a configured sessionMaxDays is the ceiling an extension may reach without an approval',
+    ({ kernel }) =>
+      Effect.gen(function* () {
+        const redeemed = yield* redeem(kernel, codeOf((yield* login(kernel, { sessionDays: 1 })).link))
+        const id = yield* soleSessionId(kernel)
+        const extended = yield* extend(kernel, id, 90)
+        assert.strictEqual(extended.expiresAt, start + 90 * day, 'a ceiling of 120 days allows 90 without asking')
+        assert.strictEqual(redeemed.expiresAt, start + day)
+      }),
+    { sessionMaxDays: 120 },
+  )
+
+  scenario('an expired session cannot extend itself', ({ kernel, credentials, sql }) =>
+    Effect.gen(function* () {
+      const redeemed = yield* redeem(kernel, codeOf((yield* login(kernel, { sessionDays: 1 })).link))
+      const id = yield* soleSessionId(kernel)
+      yield* TestClock.adjust('2 days')
+      assert.isTrue(Option.isNone(yield* credentials(redeemed.token)), 'the session is past its expiry')
+
+      const refused = yield* Effect.flip(extend(kernel, id, 7))
+      assert.strictEqual(refused._tag, 'WebFailure')
+      if (refused._tag !== 'WebFailure') return
+      assert.include(refused.hint, invalidHintMarker, 'the recovery path is a fresh sign-in link')
+      const rows = yield* sql<{ readonly expires_at: number }>`SELECT expires_at FROM web_sessions WHERE id = ${id}`
+      assert.strictEqual(rows[0]?.expires_at, start + day, 'nothing moved an ended session’s expiry')
     }),
   )
 

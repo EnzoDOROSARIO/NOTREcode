@@ -8,21 +8,38 @@ import { Effect, Option, Schema } from 'effect'
  * session token, and the token is kept per origin in `localStorage` so a reload stays signed in. It is a credential, not
  * page state: nothing else writes it, and the service worker never caches it.
  *
- * The route's answer is the boundary: its JSON is decoded once here (`{ token, participant, expiresAt }`, the
- * `web.redeem` contract), so a page from an older build never trusts a shape it cannot read.
+ * The session's own id and expiry ride along (`{ token, sessionId, participant, expiresAt }`, the `web.redeem`
+ * contract), so Settings › Session can say when this browser signs out and let the person extend it: past the server's
+ * ceiling that extension asks a person first. Both are optional, because a session stored by an older build has them
+ * neither, and the page then names the sign-in it needs instead of guessing.
+ *
+ * The route's answer is the boundary: its JSON is decoded once here, so a page from an older build never trusts a shape
+ * it cannot read.
  */
 const storageKey = 'maocode.session'
 
 const LoginParticipant = Schema.Struct({ id: Schema.String, kind: Schema.String })
 
-const Redeemed = Schema.Struct({ token: Schema.String, sessionId: Schema.optionalKey(Schema.String), participant: LoginParticipant })
+const Redeemed = Schema.Struct({
+  token: Schema.String,
+  sessionId: Schema.optionalKey(Schema.String),
+  participant: LoginParticipant,
+  expiresAt: Schema.Int,
+})
 
 /**
- * What this origin keeps: the token, who it acts as, and the id of the session row it minted, which Settings › Sessions
- * hands to `web.revoke` so a device ends itself and nothing else. The id is optional because a page signed in by an
- * older server (or by a build before this field) still holds a working token, and the section says it holds no id.
+ * What this origin keeps: the token, who it acts as, the id of the session row it minted (which Settings › Sessions hands
+ * to `web.revoke` so a device ends itself and nothing else) and when that session ends, which Settings › Session extends
+ * through `web.extend`. Both are optional because a page signed in by an older server, or by a build before these fields,
+ * still holds a working token, and the sections say what they do not know instead of guessing.
  */
-const StoredSession = Schema.Struct({ token: Schema.String, sessionId: Schema.optionalKey(Schema.String), participant: LoginParticipant })
+const StoredSession = Schema.Struct({
+  token: Schema.String,
+  sessionId: Schema.optionalKey(Schema.String),
+  participant: LoginParticipant,
+  /** When this session ends, in milliseconds. Absent on a session an older build stored. */
+  expiresAt: Schema.optionalKey(Schema.Int),
+})
 type StoredSession = typeof StoredSession.Type
 
 /** Why a sign-in failed. The server's own words and recovery path, or the one an unreachable server earns. */
@@ -174,12 +191,23 @@ const adopt = (session: {
   readonly token: string
   readonly sessionId?: string | undefined
   readonly participant: { readonly id: string; readonly kind: string }
+  readonly expiresAt: number
 }): void =>
   save(
     session.sessionId === undefined
-      ? { token: session.token, participant: session.participant }
-      : { token: session.token, sessionId: session.sessionId, participant: session.participant },
+      ? { token: session.token, participant: session.participant, expiresAt: session.expiresAt }
+      : { token: session.token, sessionId: session.sessionId, participant: session.participant, expiresAt: session.expiresAt },
   )
+
+/**
+ * Records the expiry an extension answered with, so Settings › Session draws the new date at once. A stored session that
+ * is gone (another tab signed out meanwhile) changes nothing.
+ */
+const touch = (expiresAt: number): void => {
+  const kept = stored()
+  if (Option.isNone(kept)) return
+  save({ ...kept.value, expiresAt })
+}
 
 const freshLinkHint = 'Run `mao web login` for a fresh link: a link works once, for ten minutes.'
 
@@ -212,8 +240,8 @@ const signIn = (code: string): Effect.Effect<StoredSession, LoginFailed> =>
       return yield* Effect.fail(new LoginFailed({ message: 'the server answered a session this page cannot read', hint: freshLinkHint }))
     const session: StoredSession =
       decoded.value.sessionId === undefined
-        ? { token: decoded.value.token, participant: decoded.value.participant }
-        : { token: decoded.value.token, sessionId: decoded.value.sessionId, participant: decoded.value.participant }
+        ? { token: decoded.value.token, participant: decoded.value.participant, expiresAt: decoded.value.expiresAt }
+        : { token: decoded.value.token, sessionId: decoded.value.sessionId, participant: decoded.value.participant, expiresAt: decoded.value.expiresAt }
     yield* Effect.sync(() => save(session))
     return session
   })
@@ -272,4 +300,5 @@ export class LoginSession {
   static readonly rememberRequest = rememberRequest
   static readonly forgetRequest = forgetRequest
   static readonly adopt = adopt
+  static readonly touch = touch
 }

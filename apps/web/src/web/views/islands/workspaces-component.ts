@@ -356,7 +356,9 @@ export const WorkspacesNoDeps = WorkspacesDef.make({
 })
 
 /** What the panel tells the shell: the one upward event an island has (`effect-ui/island.ts`). */
-export const WorkspacesEvents = IslandEvents
+/** What the section tells the shell: the one upward event an island has (`effect-ui/island.ts`). */
+export const events = IslandEvents
 
 /** Workspaces on Effect UI: its Commands read and write through the page's connection, provided by the island. */
-export const Workspaces = WorkspacesNoDeps.pipe(Component.provide([LoadWorkspaces.layer, LoadDiff.layer, Integrate.layer, Remove.layer]))
+/** The workspace list on Effect UI: its Commands read, integrate and remove through the page's connection. */
+export const component = WorkspacesNoDeps.pipe(Component.provide([LoadWorkspaces.layer, LoadDiff.layer, Integrate.layer, Remove.layer]))

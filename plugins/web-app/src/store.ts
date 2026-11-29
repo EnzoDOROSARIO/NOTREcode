@@ -290,6 +290,32 @@ export const makeWebStore = (sql: SqlClient.SqlClient) => {
     sql`UPDATE web_sessions SET last_seen_at = ${input.at}
       WHERE id = ${input.id} AND (last_seen_at IS NULL OR last_seen_at <= ${input.staleBefore})`.pipe(Effect.asVoid, Effect.mapError(storageFailure))
 
+  /** One session by id, revoked or expired included: the extension reads its creation and expiry before deciding. */
+  const findSession = (id: string): Effect.Effect<LiveSession | null, WebFailure> =>
+    sql`SELECT ${sessionColumns} FROM web_sessions WHERE id = ${id}`.pipe(
+      Effect.flatMap(getSessions),
+      Effect.flatMap(rows => (rows[0] === undefined ? Effect.succeed(null) : liveSessionOf(rows[0]))),
+      Effect.mapError(storageFailure),
+    )
+
+  /**
+   * The extension itself, as one conditional `UPDATE`: a revoked or expired session matches no row, so nothing moves
+   * its expiry back to life. `None` is that refusal, and the plugin names the recovery.
+   */
+  const extendSession = (input: {
+    readonly id: string
+    readonly expiresAt: number
+    readonly at: number
+  }): Effect.Effect<Option.Option<WebSession>, WebFailure> =>
+    Effect.gen(function* () {
+      const rows = yield* sql`UPDATE web_sessions SET expires_at = ${input.expiresAt}
+        WHERE id = ${input.id} AND revoked_at IS NULL AND expires_at > ${input.at}
+        RETURNING ${sessionColumns}`.pipe(Effect.mapError(storageFailure))
+      const decoded = yield* getSessions(rows).pipe(Effect.mapError(storageFailure))
+      const row = decoded[0]
+      return row === undefined ? Option.none<WebSession>() : Option.some(yield* publicSession(row))
+    })
+
   /**
    * The sessions one invitation minted, matched on the participant id's `guest:<prefix>:` boundary. Never a `LIKE`:
    * `_` is a wildcard there, and `guest:inv_a` must not answer for `guest:inv_ab`.
@@ -522,6 +548,8 @@ export const makeWebStore = (sql: SqlClient.SqlClient) => {
     list,
     revoke,
     touchSession,
+    findSession,
+    extendSession,
     guestSessions,
     revokeGuests,
     insertAccessRequest,

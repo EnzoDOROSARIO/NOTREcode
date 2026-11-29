@@ -169,6 +169,14 @@ export const islands: ReadonlyArray<IslandEntry> = [
     load: islandLoader('memory'),
   },
   {
+    id: 'session',
+    label: 'Session',
+    icon: sm('clock'),
+    // When this browser signs out and the two ways to push it out (`web.extend`): configured on the server, so Settings.
+    place: 'settings',
+    load: islandLoader('session'),
+  },
+  {
     id: 'instructions',
     label: 'Instructions',
     icon: sm('plan'),

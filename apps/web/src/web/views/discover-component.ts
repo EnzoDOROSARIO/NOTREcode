@@ -34,7 +34,8 @@ import { render } from './discover-render.ts'
  */
 
 /** What the panel tells the shell: nothing. It changes the installation through operations, never through the page. */
-export const DiscoverEvents = IslandEvents
+/** What the section tells the shell: the one upward event an island has (`effect-ui/island.ts`). */
+export const events = IslandEvents
 
 export const DiscoverMessage = UiSchema.TaggedEnum({
   LoadedPlugins: { plugins: Schema.Array(PluginSummary) },
@@ -251,7 +252,7 @@ const detailView = (h: Html.H<DiscoverMessage>, row: DiscoverRow, steps: Readonl
         : h.div.attr('id', 'discover-steps').children(render(h, CatalogView.guidedSteps(DiscoverRows.guidedSteps(steps)))),
     )
 
-const DiscoverDef = Html.component({ name: 'Discover', model: DiscoverModel, message: DiscoverMessage, events: DiscoverEvents })
+const DiscoverDef = Html.component({ name: 'Discover', model: DiscoverModel, message: DiscoverMessage, events })
 
 export const DiscoverNoDeps = DiscoverDef.make({
   init: $ =>
@@ -317,4 +318,5 @@ export const DiscoverNoDeps = DiscoverDef.make({
 })
 
 /** Discover: its Commands read and write through the page's connection, provided by the island. */
-export const Discover = DiscoverNoDeps.pipe(Component.provide([LoadPlugins.layer, LoadSteps.layer, LoadCatalog.layer, Toggle.layer]))
+/** The catalog on Effect UI: its Commands read and toggle through the page's connection. */
+export const component = DiscoverNoDeps.pipe(Component.provide([LoadPlugins.layer, LoadSteps.layer, LoadCatalog.layer, Toggle.layer]))

@@ -123,18 +123,27 @@ class RequestAccessCommand extends Command.Service<RequestAccessCommand>()('logi
 class AdoptSession extends Command.Service<AdoptSession>()('login/AdoptSession', {
   args: {
     token: Schema.String,
+    /** Optional: an approved request from a server that answers no session id still signs the page in. */
+    sessionId: Schema.optionalKey(Schema.String),
     participant: Schema.Struct({ id: Schema.String, kind: Schema.String }),
+    expiresAt: Schema.Int,
   },
   success: Message,
 }) {
   static readonly layer = this.toLayer(
-    Effect.succeed(({ token, participant }: { readonly token: string; readonly participant: { readonly id: string; readonly kind: string } }) =>
-      Effect.sync(() => {
-        LoginSession.forgetRequest()
-        LoginSession.adopt({ token, participant })
-        globalThis.location.reload()
-        return Message.SignedIn()
-      }),
+    Effect.succeed(
+      (session: {
+        readonly token: string
+        readonly sessionId?: string | undefined
+        readonly participant: { readonly id: string; readonly kind: string }
+        readonly expiresAt: number
+      }) =>
+        Effect.sync(() => {
+          LoginSession.forgetRequest()
+          LoginSession.adopt(session)
+          globalThis.location.reload()
+          return Message.SignedIn()
+        }),
     ),
   )
 }
@@ -330,7 +339,13 @@ const Login = LoginDef.make({
             otherHome: status.otherHome,
           })
         if (status._tag === 'Approved')
-          return $.evolve({ outcome: 'waiting' as const }).run(AdoptSession.make({ token: status.token, participant: status.participant }))
+          return $.evolve({ outcome: 'waiting' as const }).run(
+            AdoptSession.make(
+              status.sessionId === undefined
+                ? { token: status.token, participant: status.participant, expiresAt: status.expiresAt }
+                : { token: status.token, sessionId: status.sessionId, participant: status.participant, expiresAt: status.expiresAt },
+            ),
+          )
         LoginSession.forgetRequest()
         if (status._tag === 'Denied')
           return $.evolve({
