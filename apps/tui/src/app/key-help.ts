@@ -43,6 +43,7 @@ const keys = {
   sidebar: 'ctrl+b',
   inbox: 'ctrl+t',
   help: 'f1',
+  starter: 'ctrl+1-3',
   newline: 'ctrl+j',
   quit: 'ctrl+q',
   interrupt: 'ctrl+c',
@@ -146,6 +147,8 @@ const composerHints = (model: Model): ReadonlyArray<KeyHint> => {
     hint(keys.tab, 'focus'),
     // With no text to type into, `?` asks for the keys; a draft keeps it as a character.
     ...(model.composer.text === '' ? [hint('?', 'keys')] : []),
+    // No group for the starter rows: each row they draw names its own key, and a group here would sit behind `? keys` in
+    // a footer that drops whole groups from the end, so it could never be read.
   ]
 }
 
@@ -274,6 +277,7 @@ const globalHelp: ReadonlyArray<HelpRow> = [
   { keys: keys.paletteAlt, what: 'the palette too, except in the composer (there it deletes to the line end)' },
   { keys: keys.picker, what: 'choose agent or model' },
   { keys: keys.newThread, what: 'new thread' },
+  { keys: keys.starter, what: 'a starter task, on an empty draft' },
   { keys: keys.search, what: 'search threads' },
   { keys: keys.sidebar, what: 'toggle sidebar' },
   { keys: keys.inbox, what: 'inbox: click the ✉ badge on the status line, or ctrl+t' },

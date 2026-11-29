@@ -32,7 +32,7 @@
         {
           "kind": "unit",
           "file": "apps/tui/test/starters.test.ts",
-          "test": "draws three numbered one-line rows above the composer, which stays inside the 80×24 frame"
+          "test": "draws three named one-line rows above the composer, which stays inside the 80×24 frame"
         },
         {
           "kind": "unit",

@@ -51,14 +51,14 @@ const loadStarters = (connection: Connection): ReadonlyArray<Msg> => {
 }
 
 describe('starter tasks on the empty thread', () => {
-  it('draws three numbered one-line rows above the composer, which stays inside the 80×24 frame', async () => {
+  it('draws three named one-line rows above the composer, which stays inside the 80×24 frame', async () => {
     const model = draft(80, 24)
     const rows = screen(model)
     const layout = Layout.of(model)
     const header = rows.findIndex(row => row.includes('starter tasks'))
     assert.isAtLeast(header, 0, 'the rows have a header line')
     assert.isBelow(header, layout.composer.y, 'the block sits above the composer')
-    tasks.forEach((task, index) => assert.include(rows[header + 1 + index], `${index + 1} ${task.title}`))
+    tasks.forEach((task, index) => assert.include(rows[header + 1 + index], `ctrl+${index + 1} ${task.title}`, 'a row names the key that presses it'))
     // 2.13: the composer's box is drawn whole, both border rows inside the frame, and the timeline keeps its own area.
     assert.isAtLeast(layout.composer.y, 0)
     assert.isAtMost(layout.composer.y + layout.composer.height, model.height)
@@ -87,7 +87,7 @@ describe('starter tasks on the empty thread', () => {
 
   it('a click on row 3 does the same, and a digit key never eats typed text', () => {
     const tui = makeRawDriver(draft(80, 24))
-    const cell = tui.find('3 Pick the next TODO')
+    const cell = tui.find('ctrl+3 Pick the next TODO')
     tui.bytes(`\u001b[<0;${String(cell.x + 4)};${String(cell.y + 1)}M`)
     assert.strictEqual(tui.model.composer.text, tasks[2]?.prompt)
     assert.strictEqual(tui.model.composer.caret, (tasks[2]?.prompt ?? '').length)
@@ -96,6 +96,18 @@ describe('starter tasks on the empty thread', () => {
     const typed = makeRawDriver(draft(80, 24, { composer: { text: 'my own first line', caret: 17 } }))
     typed.send({ _tag: 'Input', event: { _tag: 'Key', key: { id: 'ctrl+1', text: '' } } })
     assert.strictEqual(typed.model.composer.text, 'my own first line')
+  })
+
+  it('a plain digit still types on the empty draft the rows name ctrl+1 for', () => {
+    // The rows name `ctrl+1`, not `1`: plain digits reach the composer, and only the chord picks a row.
+    const typed = makeRawDriver(draft(80, 24))
+    typed.send({ _tag: 'Input', event: { _tag: 'Key', key: { id: 'char', text: '1' } } })
+    assert.strictEqual(typed.model.composer.text, '1', 'a digit is a character in the draft')
+    assert.deepStrictEqual(typed.commands, [])
+
+    const picked = makeRawDriver(draft(80, 24))
+    picked.send({ _tag: 'Input', event: { _tag: 'Key', key: { id: 'ctrl+1', text: '' } } })
+    assert.strictEqual(picked.model.composer.text, tasks[0]?.prompt, 'the chord picks the row instead')
   })
 
   it('an open thread shows no rows: they are the draft’s suggestions', () => {

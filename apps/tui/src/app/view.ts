@@ -135,14 +135,15 @@ const drawSidebar = (screen: Screen, rect: Rect, model: Model, theme: Theme, hit
 }
 
 /**
- * The draft's starter tasks (`starters.list`), one numbered row each, drawn right above the composer. A row is a press
- * target: picking it writes the prompt into the composer without sending. Open threads never draw the block.
+ * The draft's starter tasks (`starters.list`), one row each, drawn right above the composer, each naming the key that
+ * presses it. A row is a press target: picking it writes the prompt into the composer without sending. Open threads
+ * never draw the block.
  */
 const drawStarters = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits: Array<Hit>) => {
   Canvas.box(screen, rect, theme.border, 'starter tasks')
   Layout.starterTasks(model).forEach((task, index) => {
     const y = rect.y + 1 + index
-    Canvas.put(screen, rect.x + 2, y, Text.truncate(`${index + 1} ${task.title}`, Math.max(1, rect.width - 4)), theme.muted, rect.x + rect.width - 2)
+    Canvas.put(screen, rect.x + 2, y, Text.truncate(`ctrl+${index + 1} ${task.title}`, Math.max(1, rect.width - 4)), theme.muted, rect.x + rect.width - 2)
     hits.push({ rect: { x: rect.x + 1, y, width: rect.width - 2, height: 1 }, target: { _tag: 'Starter', index } })
   })
 }

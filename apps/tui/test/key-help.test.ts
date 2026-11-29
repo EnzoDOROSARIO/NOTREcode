@@ -66,6 +66,15 @@ const base = (change: Partial<Model> = {}): Model => ({
   ...change,
 })
 
+const starterTasks = [
+  { id: 'readme', title: 'Read the README', prompt: 'Read README.md and name the three entry points.' },
+  { id: 'scripts', title: 'Run the test suite', prompt: 'Run the suite and report the failures.' },
+  { id: 'todos', title: 'Pick the next TODO', prompt: 'List the TODOs and pick the smallest fix.' },
+]
+
+/** The new-thread draft: no thread open, nothing said, and the project's starter rows drawn above the composer. */
+const fresh = (change: Partial<Model> = {}): Model => base({ selected: null, messages: [], starters: starterTasks, ...change })
+
 const screen = (change: Partial<Extract<Overlay, { _tag: 'Screen' }>> = {}): Model =>
   base({
     overlay: {
@@ -143,6 +152,14 @@ describe('the footer hints of the context the user is in', () => {
 
     // Another focus never types, so `?` asks there too.
     assert.strictEqual(type(base({ focus: 'sidebar' }), '?').overlay._tag, 'Help')
+  })
+
+  it('the starter rows are not repeated as a footer group, which the footer could not reach', () => {
+    const drawn = fresh()
+    // The footer drops whole groups from the end. A starter group costs 34 columns in the second slot, which at 100
+    // columns evicts `? keys` and at 80 `ctrl+j newline`: the rows above the composer name the keys instead.
+    for (const room of [39, 59, 140]) assert.notInclude(texts(KeyHelp.footer(drawn, room)), 'ctrl+1-3 starter task', `room ${String(room)}`)
+    assert.include(texts(KeyHelp.footer(drawn, 59)), '? keys', 'the key to every other one keeps its place')
   })
 
   it('a running turn offers steer at the next step and steer now, never a plain send', () => {
@@ -231,6 +248,7 @@ describe('the footer hints of the context the user is in', () => {
 describe('a hint only names a key its context takes', () => {
   const contexts: ReadonlyArray<readonly [KeyContext, Model]> = [
     ['composer', base()],
+    ['composer', fresh()],
     ['composer', base({ run: { runId: 'r1', state: 'running', step: 2 } })],
     ['composer', base({ composer: { text: '/', caret: 1 } })],
     ['timeline', base({ focus: 'timeline' })],
@@ -390,6 +408,14 @@ describe('the help overlay pages', () => {
       const next = Update.apply(model, { _tag: 'Input', event: { _tag: 'Key', key: key(id) } })
       assert.isTrue(next.model !== model || next.commands.length > 0, `${id} is taken`)
     }
+  })
+
+  it('the all page names the starter keys and the empty draft they need', () => {
+    const all = KeyHelp.page(fresh(), 'all', 40, 0).rows
+    const row = all.find(entry => entry.keys.includes('ctrl+1'))
+    assert.isDefined(row, `the all page names the starter keys: ${all.map(entry => entry.keys).join(', ')}`)
+    assert.strictEqual(row?.keys, 'ctrl+1-3')
+    assert.strictEqual(row?.what, 'a starter task, on an empty draft')
   })
 
   it('a page says when `?` applies, so it never reads as a key that would be typed', () => {

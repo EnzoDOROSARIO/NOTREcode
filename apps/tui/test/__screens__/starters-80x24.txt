@@ -14,9 +14,9 @@
 │                      ││                                                      │
 │                      │└──────────────────────────────────────────────────────┘
 │                      │┌─ starter tasks ──────────────────────────────────────┐
-│                      ││ 1 Read the README                                    │
-│                      ││ 2 Run the test suite                                 │
-│                      ││ 3 Pick the next TODO                                 │
+│                      ││ ctrl+1 Read the README                               │
+│                      ││ ctrl+2 Run the test suite                            │
+│                      ││ ctrl+3 Pick the next TODO                            │
 │                      │└──────────────────────────────────────────────────────┘
 │                      │┌─ new thread · enter sends ───────────────────────────┐
 │                      ││                                                      │
