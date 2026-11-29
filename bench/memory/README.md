@@ -61,6 +61,15 @@ the table and the hint to record a deliberate change with its reason. A row that
 the check fails: the footprint swings with GC between boots, and the runner bounds a check to 300 s, which is why one pass
 (not the five runs a recorded entry keeps) is what the periodic run does.
 
+**Last run:** 2026-11-29 on `MacBookPro18,1-16gb-darwin-arm64` (Apple M1 Pro, 16 GB, Node 24.21.0, load 7.8–27.1 with
+other work on the machine), and **`memory/ledger` skipped in both of its two passes**: the ledger still holds only the
+`Mac16,1-24gb-darwin-arm64` entries recorded 2026-11-26, and a machine with no entry is a skip, not a pass. So a passing
+run of this check is recorded on no machine yet; a Mac joins it with one `node bench/memory/run.ts --runs 5 --record` from
+a jj workspace (the bench reads its `commit` from `jj log`, which a plain git worktree leaves empty), after which the
+periodic run can pass or fail there. The two passes' footprints, the run-to-run deltas (one pass moved `repl.turn`
++13.4 MB / +10.4 % on unchanged code, over both bounds of the rule) and the load beside each run are in
+[verification/artifacts/memory-ledger/](../../verification/artifacts/memory-ledger/README.md).
+
 ## Growth over repeated use
 
 `run.ts` measures one scenario per boot, and `memory/ledger` compares each against the previous commit; neither can see a
