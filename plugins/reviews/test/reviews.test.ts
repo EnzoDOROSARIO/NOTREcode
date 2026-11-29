@@ -4,10 +4,11 @@ import { agentRun } from '@maocode/agent-loop'
 import { Kernel, withInvocation } from '@maocode/kernel'
 import { agent } from '@maocode/kernel-test/invocation'
 import { toolsList } from '@maocode/mcp/contracts'
+import type { ScriptedStep } from '@maocode/models'
 import type { ModelRequest } from '@maocode/models/contracts'
-import { runsGet, runsSignal } from '@maocode/runs'
+import { runsGet, runsSignal, runsWatch } from '@maocode/runs'
 import { messagesList, messagesSend } from '@maocode/threads/contracts'
-import { Effect, type Scope } from 'effect'
+import { Effect, Stream, type Scope } from 'effect'
 import {
   reviewCommentsPartKind,
   reviewPartKind,
@@ -32,6 +33,64 @@ const pendingReview = (threadId: string) =>
     if (summary === undefined) return yield* Effect.die('no pending review')
     return yield* kernel.invoke(reviewsGet, { reviewId: summary.id })
   })
+
+/** Only the reviewer agent's prompt names the submit tool; the work agent never sees it. */
+const reviewerMarker = 'call reviews_submit once'
+
+/**
+ * The two scripted agents around one gate, answering what they were asked rather than a call order, so a reviewer's
+ * turns cannot be mistaken for the work agent's when both run at once. The work agent writes `file`, says so, and
+ * answers a request for changes; the reviewer agent submits `decide(round)` and then stops.
+ */
+const gateTurns = (options: {
+  readonly file: string
+  readonly decide: (round: number) => { readonly decision: 'accept' | 'request-changes'; readonly summary: string }
+}): ReadonlyArray<ScriptedStep> => {
+  const step = (request: ModelRequest) => {
+    const prompt = lastUserText(request)
+    if (prompt.includes(reviewerMarker)) {
+      const reviewId = /reviewId "([^"]+)"/.exec(prompt)?.[1] ?? 'missing'
+      const round = Number(/round (\d+)\)/.exec(prompt)?.[1] ?? '1')
+      const submitted = request.messages.some(message => message.role === 'tool' && message.content.some(result => result.name.startsWith('reviews')))
+      if (submitted) return { text: ['submitted'] }
+      return { toolCalls: [{ name: 'reviews_submit', params: { reviewId, ...options.decide(round) } }] }
+    }
+    const writes = request.messages.flatMap(message => (message.role === 'tool' ? message.content : [])).filter(result => result.name === 'fs_write')
+    if (writes.length === 0) return { toolCalls: [{ name: 'fs_write', params: { path: options.file, content: 'one\ntwo\n' } }] }
+    if (prompt.includes('requests changes')) return { text: ['split it into two files'] }
+    return { text: [`wrote ${options.file}`] }
+  }
+  return Array.from({ length: 16 }, () => step)
+}
+
+/** Resolves once a run other than `runId` completes: the reviewer agent's own run, whose verdict is then recorded. */
+const untilReviewerRunEnds = (runId: string) =>
+  Effect.flatMap(Effect.service(Kernel), kernel =>
+    kernel.stream(runsWatch, {}).pipe(
+      Stream.filter(entry => entry.runId !== runId && entry.event._tag === 'Lifecycle' && entry.event.state === 'completed'),
+      Stream.runHead,
+    ),
+  )
+
+/** Resolves at the run's first lifecycle event after the park it is in: the decision that woke it. */
+const untilResumes = (runId: string) =>
+  Effect.flatMap(Effect.service(Kernel), kernel =>
+    kernel.stream(runsWatch, { runId }).pipe(
+      Stream.dropWhile(entry => !(entry.event._tag === 'Lifecycle' && entry.event.state === 'waiting')),
+      Stream.drop(1),
+      Stream.runHead,
+    ),
+  )
+
+/** Resolves at the run's second park: it woke from the first review, ran on, and a new review holds it again. */
+const untilSecondPark = (runId: string) =>
+  Effect.flatMap(Effect.service(Kernel), kernel =>
+    kernel.stream(runsWatch, { runId }).pipe(
+      Stream.filter(entry => entry.event._tag === 'Lifecycle' && entry.event.state === 'waiting'),
+      Stream.drop(1),
+      Stream.runHead,
+    ),
+  )
 
 describe('review gates', () => {
   live('a gated turn is held in review, not completed; a forged wake or an agent cannot release it; accept completes it', () =>
@@ -273,6 +332,103 @@ describe('review gates', () => {
           assert.lengthOf(refused, 1)
           assert.include(refused[0] ?? '', 'QuoteNotFound')
           assert.include(refused[0] ?? '', 'gamma')
+        }),
+      )
+    }),
+  )
+
+  live("agent-then-human: the reviewer agent's accept parks the turn for a person, and an agent's decision is refused", () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          reviews: { mode: 'agent-then-human' },
+          agentLoop: { agents: [{ id: 'reviewer', model: 'scripted/default', tools: ['reviews.submit', 'fs.read'], systemPrompt: 'Review.' }] },
+          turns: gateTurns({ file: 'd.txt', decide: () => ({ decision: 'accept', summary: 'looks good' }) }),
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* startThread('write d.txt')
+          const held = yield* kernel.invoke(agentRun, { threadId, wait: true })
+          assert.strictEqual(held.state, 'waiting', 'the reviewer decides nothing on its own: the turn parks')
+          yield* untilState(held.runId, 'waiting')
+          // The reviewer submits and stops on its own: its verdict is on the review, nobody decided it.
+          yield* untilReviewerRunEnds(held.runId)
+
+          const [summary] = yield* kernel.invoke(reviewsList, { threadId })
+          const review = yield* kernel.invoke(reviewsGet, { reviewId: summary?.id ?? '' })
+          assert.strictEqual(review.mode, 'agent-then-human')
+          assert.strictEqual(review.status, 'pending', "the reviewer's accept waits for a person")
+          assert.strictEqual(review.agentVerdict?.decision, 'accept')
+          assert.strictEqual(review.agentVerdict?.by, 'agent:reviewer')
+          assert.isNull(review.decidedBy, 'nobody decided it yet')
+          assert.strictEqual((yield* kernel.invoke(runsGet, { runId: held.runId })).state, 'waiting', 'and the turn is still held')
+
+          // Every way to close a review is a person's: an agent asking for any of them is refused.
+          for (const decision of [
+            kernel.invoke(reviewsAccept, { reviewId: review.id }),
+            kernel.invoke(reviewsReject, { reviewId: review.id }),
+            kernel.invoke(reviewsRequestChanges, { reviewId: review.id, text: 'looks fine' }),
+          ]) {
+            const denied = yield* Effect.flip(decision.pipe(asAgent(threadId)))
+            assert.strictEqual(denied._tag, 'OperationDenied')
+          }
+          assert.strictEqual((yield* kernel.invoke(reviewsGet, { reviewId: review.id })).status, 'pending', 'a refused call changed nothing')
+
+          const accepted = yield* kernel.invoke(reviewsAccept, { reviewId: review.id })
+          assert.strictEqual(accepted.status, 'accepted')
+          assert.strictEqual(accepted.decidedBy, 'local')
+          assert.strictEqual(accepted.agentVerdict?.by, 'agent:reviewer', "the reviewer's verdict stays on the record")
+          // A person's decision is what wakes the held turn; the notice about the reviewer's own thread then reopens it.
+          yield* untilResumes(held.runId)
+          assert.notStrictEqual((yield* kernel.invoke(runsGet, { runId: held.runId })).pendingWait?.event, `review:${review.id}`)
+        }),
+      )
+    }),
+  )
+
+  live("agent-then-human: the reviewer agent's request for changes goes straight back to the agent", () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          reviews: { mode: 'agent-then-human' },
+          agentLoop: { agents: [{ id: 'reviewer', model: 'scripted/default', tools: ['reviews.submit', 'fs.read'], systemPrompt: 'Review.' }] },
+          turns: gateTurns({
+            file: 'e.txt',
+            decide: round => (round === 1 ? { decision: 'request-changes', summary: 'split the file' } : { decision: 'accept', summary: 'good now' }),
+          }),
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* startThread('write e.txt')
+          const held = yield* kernel.invoke(agentRun, { threadId, wait: true })
+          assert.strictEqual(held.state, 'waiting')
+          yield* untilState(held.runId, 'waiting')
+          // The changes request releases the turn at once: the agent answers it and a second round holds it again.
+          yield* untilSecondPark(held.runId)
+
+          const reviews = yield* kernel.invoke(reviewsList, { runId: held.runId })
+          assert.deepStrictEqual(
+            reviews.map(review => review.round),
+            [2, 1],
+          )
+          const first = yield* kernel.invoke(reviewsGet, { reviewId: reviews.find(review => review.round === 1)?.id ?? '' })
+          assert.strictEqual(first.mode, 'agent-then-human')
+          assert.strictEqual(first.status, 'changes-requested', 'a request for changes decides without a person')
+          assert.strictEqual(first.decidedBy, 'agent:reviewer')
+          assert.strictEqual(first.note, 'split the file')
+          assert.strictEqual((yield* kernel.invoke(runsGet, { runId: held.runId })).state, 'waiting', 'the second round holds the turn')
+
+          const texts = (yield* messagesOf(threadId)).flatMap(message => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])))
+          assert.isTrue(
+            texts.some(text => text.includes('requests changes: split the file')),
+            'the request reached the agent as a message',
+          )
         }),
       )
     }),
