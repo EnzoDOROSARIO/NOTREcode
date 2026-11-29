@@ -127,6 +127,8 @@ export const ExternalTurnInput = Schema.Struct({
   agent: Schema.String,
   /** The participant the CLI acts for. */
   user: ParticipantSchema,
+  /** The thread's project, so the usage this turn records is grouped under it. */
+  project: Schema.optionalKey(Schema.String),
   /** Highest thread seq the previous turn answered; only messages after it are the new prompt. */
   after: Count,
   /** Highest thread seq this turn reads. Messages posted while it runs are the next turn's input. */

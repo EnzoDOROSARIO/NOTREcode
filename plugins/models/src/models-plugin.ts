@@ -27,11 +27,18 @@ const InsideFallback = Context.Reference<boolean>('maocode/models/InsideFallback
 
 const isRetryable = (error: unknown): boolean => error instanceof ModelError && error.retryable
 
+/** The account that paid, when one did: a provider billed directly records no account, never an empty one. */
+const accountOf = (account: string | null) => (account === null ? EMPTY_ATTRIBUTION : { account })
+
+/** Shared so a provider with no account spreads a constant, not a fresh empty object per call. */
+const EMPTY_ATTRIBUTION: Readonly<Record<string, never>> = {}
+
 const record = (part: ModelPart) =>
   part._tag === 'Finish'
     ? invoke(usageRecord, {
         provider: part.provider,
         model: part.model,
+        ...accountOf(part.account),
         inputTokens: part.usage.inputTokens,
         outputTokens: part.usage.outputTokens,
         cachedTokens: part.usage.cachedTokens,

@@ -414,7 +414,26 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   },
   { _tag: 'Tool', operation: 'plugins.outcomes' },
   { _tag: 'Tool', operation: 'plugins.revert' },
-  { _tag: 'Tool', operation: 'usage.report' },
+  // What the agents cost, on every channel: the table the palette and the terminal draw, one row per group.
+  {
+    _tag: 'Tool',
+    operation: 'usage.report',
+    render: {
+      _tag: 'Table',
+      rows: 'groups',
+      columns: [
+        { label: 'GROUP', value: '{key|default:(none)}' },
+        { label: 'CALLS', value: '{calls}' },
+        { label: 'IN', value: '{inputTokens}' },
+        { label: 'OUT', value: '{outputTokens}' },
+        { label: 'CACHED', value: '{cachedTokens}' },
+        { label: 'COST', value: '{costMicros|dollars}' },
+        { label: 'EST', value: '{estimatedCalls|unless:0}' },
+      ],
+      empty: 'no usage recorded yet; a model call records it (for example `mao chat new "hi"`).',
+      after: [{ status: '[[{@count|unless:0} group(s)]]' }],
+    },
+  },
   {
     _tag: 'Tool',
     operation: 'decisions.recent',

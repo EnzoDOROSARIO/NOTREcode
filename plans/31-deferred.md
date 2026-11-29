@@ -255,6 +255,10 @@ Items the night put off, recorded here so they outlive the thread folder (`wave5
 
 | A portal attach and a resume two processes can drive | OPEN | `mao join` pairs a fresh device key and stores no credentials, so no CLI pairs this installation's own key as a peer or reuses the token a resume needs. Both paths are proven in-process only; the system proof covers LAN join between two `mao serve` processes. | [LAN carrier](work/lan-carrier.v2026-11-27.md#1a-progress) | 2026-11-28 |
 
+| Usage chart hourly/daily buckets | DEFERRED | Needs a bucket key in both stores and a `bucket` field on the report; the four owner-asked breakdowns do not need it, and a chart that lies about its window is worse than none. | [usage charts](work/usage-charts.md#5-deferred-with-the-reason) | 2026-11-29 |
+| Usage chart machine dimension | DEFERRED | tokitoki has `machine`; a maocode usage row carries no host, so this is a new recorder field (a remote-origin column), not a chart change. | [usage charts](work/usage-charts.md#5-deferred-with-the-reason) | 2026-11-29 |
+| Each account's live quota on the usage chart | DEFERRED | `accounts.list` reads quota through each provider CLI (seconds per read, `unknown` for Vibe); the chart stays on recorded calls, and a quota gauge belongs with the account, not the spend. | [usage charts](work/usage-charts.md#5-deferred-with-the-reason) | 2026-11-29 |
+
 ## Already recorded in a topic plan
 
 | Topic                          | Where the rows are                                                                   | Rows |

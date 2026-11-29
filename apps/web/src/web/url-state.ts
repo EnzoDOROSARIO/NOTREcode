@@ -26,6 +26,14 @@ export type ThreadFilter = typeof ThreadFilter.Type
 export const BoardFilter = Schema.Literals(['all', 'attention'])
 export type BoardFilter = typeof BoardFilter.Type
 
+/** What Settings › Usage breaks its chart down by: the four the owner asked for, then the two that already existed. */
+export const UsageChartBy = Schema.Literals(['provider', 'account', 'model', 'project', 'thread', 'participant'])
+export type UsageChartBy = typeof UsageChartBy.Type
+
+/** The window a usage chart covers: today, the last 7 days (the default), the last 30, or everything recorded. */
+export const UsageRange = Schema.Literals(['24h', '7d', '30d', 'all'])
+export type UsageRange = typeof UsageRange.Type
+
 /** A Settings section: a registry tab (`general`, `usage`, …) or an island's own tab (`island:health`). */
 const SettingsSection = Schema.String.check(
   Schema.isPattern(/^(?:[a-z][a-z0-9-]{0,31}|island:[a-z0-9-]{1,32})$/u, {
@@ -46,10 +54,23 @@ export interface PageUrlState {
   readonly filter: ThreadFilter
   readonly board: boolean
   readonly boardFilter: BoardFilter
+  readonly usageBy: UsageChartBy
+  readonly usageRange: UsageRange
 }
 
 /** The state of a page whose URL names nothing: the new-thread page with the default list and a closed board. */
-const initial: PageUrlState = { thread: '', panel: '', settings: '', q: '', sort: 'recent', filter: 'all', board: false, boardFilter: 'all' }
+const initial: PageUrlState = {
+  thread: '',
+  panel: '',
+  settings: '',
+  q: '',
+  sort: 'recent',
+  filter: 'all',
+  board: false,
+  boardFilter: 'all',
+  usageBy: 'provider',
+  usageRange: '7d',
+}
 
 /** A parameter's raw value, `''` when the URL does not carry it. */
 const raw = (search: URLSearchParams, name: string): string => search.get(name) ?? ''
@@ -80,6 +101,8 @@ export class PageUrl {
       filter: decoded(ThreadFilter, raw(params, 'filter'), initial.filter),
       board: decoded(Flag, raw(params, 'board'), '') === '1',
       boardFilter: decoded(BoardFilter, raw(params, 'boardFilter'), initial.boardFilter),
+      usageBy: decoded(UsageChartBy, raw(params, 'usageBy'), initial.usageBy),
+      usageRange: decoded(UsageRange, raw(params, 'usageRange'), initial.usageRange),
     }
   }
 

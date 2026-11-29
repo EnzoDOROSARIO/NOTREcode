@@ -212,7 +212,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 5. ✓ Each turn picks an account by strategy, skips signed-out or exhausted ones, and falls back when a quota refuses.
 6. ◐ Accounts on remote machines: status and login work across machines, and a turn can run on the worker that holds the account (opt-in). The edits it makes stay on the worker, and a remote account's quota is not read yet.
 7. ✓ Usage and cost per thread, model and participant.
-8. ✓ Budgets refuse before spending: an alert at 80 %, a pause at 100 %, one-off overrides.
+9. ✓ Budgets refuse before spending: an alert at 80 %, a pause at 100 %, one-off overrides.
 9. ○ CPU, disk and concurrency budgets.
 10. ✗ Using a subscription by extracting its token (rejected).
 11. ✗ Toggling a provider's extra usage from maocode (rejected for now).
@@ -220,6 +220,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 13. ◐ Each account's sign-in state and quota are read through the provider's own CLI where it has one: Copilot reports the outcome of its last turn, OpenCode lists its sign-ins and reads its Go usage. missing: Mistral Vibe has no non-interactive status, and Copilot and Vibe promise one account each until a second real login is proven.
 
 14. ◐ Mistral Vibe runs use the CLI's browser sign-in and never spend API credit: every turn and every sign-in helper run under the CLI's own stored sign-in (`VIBE_CLI_OIDC_ENABLED=1`, with no API-key fallback), the CLI's home is pinned for adopted default profiles too, and an API key is read only for an account explicitly set to kind api. Mistral account cards read both buckets and name the one they cannot read. missing: measure the billing bucket of a consented live subscription turn.
+15. ✓ Usage charts break the same records down by provider, account, model and project, over a window (last 24 h, 7 days, 30 days or all time), in Settings › Usage: one bar per group with its cost, and the first step when nothing was recorded. Accounts and projects are attributed by the recorder, so a chart never guesses one. missing: hourly buckets, the machine dimension and each account's live quota on the chart are deferred.
 
 ## 10. Interfaces
 

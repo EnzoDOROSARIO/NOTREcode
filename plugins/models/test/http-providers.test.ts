@@ -2,6 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
 import { ConfigProvider, Effect, Layer } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
+import { usageReport } from '@maocode/observability'
 import { deepseekProvider } from '../src/deepseek.ts'
 import { ask, collect, modelsKernel, textOf } from './harness.ts'
 
@@ -72,6 +73,18 @@ describe('OpenAI-compatible provider over HTTP', () => {
       assert.include(JSON.stringify(request?.body), '"name":"read"')
       assert.include(JSON.stringify(request?.body), '"required":["path"]')
       assert.include(JSON.stringify(request?.body), 'be terse')
+
+      // The account that paid reaches the usage row, so `usage.report --by account` can name it.
+      const byAccount = yield* kernel.invoke(usageReport, { groupBy: 'account' })
+      assert.deepStrictEqual(
+        byAccount.groups.map(group => [group.key, group.calls, group.costMicros]),
+        [['work', 1, 284]],
+      )
+      const byProvider = yield* kernel.invoke(usageReport, { groupBy: 'provider' })
+      assert.deepStrictEqual(
+        byProvider.groups.map(group => [group.key, group.calls]),
+        [['deepseek', 1]],
+      )
     }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ DEEPSEEK_TEST_KEY: 'sk-deepseek-test' })))),
   )
 })

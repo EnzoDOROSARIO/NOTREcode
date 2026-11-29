@@ -2,6 +2,7 @@ import { SqliteClient } from '@effect/sql-sqlite-node'
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernel, withInvocation } from '@maocode/kernel'
 import { Effect, Layer } from 'effect'
+import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
 import { memoryUsageStore, sqlUsageStore, UsageStore, usagePlugin, type UsageRecordInput, usageRecord, usageReport } from '../src/index.ts'
 import { agent } from '@maocode/kernel-test/invocation'
@@ -32,8 +33,74 @@ describe.each(stores)('usage on the %s store', (_, store) => {
         .invoke(usageRecord, call({ costMicros: 7 }))
         .pipe(withInvocation(agent('agent:a', { scope: { thread: 'th-1' }, correlationId: 'c' })))
       assert.deepStrictEqual({ participant: entry.participant, thread: entry.thread, at: entry.at }, { participant: 'agent:a', thread: 'th-1', at: 5_000 })
+      assert.deepInclude(entry, { account: null, project: null })
       const explicit = yield* kernel.invoke(usageRecord, call({ costMicros: 1, participant: 'human:me' }))
       assert.deepStrictEqual({ participant: explicit.participant, hasThread: 'thread' in explicit }, { participant: 'human:me', hasThread: false })
+    }).pipe(Effect.provide(store())),
+  )
+
+  it.effect('record takes the account and project it is given, and the caller’s project scope when it names none', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([usagePlugin])
+      const named = yield* kernel.invoke(usageRecord, call({ account: 'claude-work', project: '/src/maocode' }))
+      assert.deepInclude(named, { account: 'claude-work', project: '/src/maocode' })
+      const scoped = yield* kernel
+        .invoke(usageRecord, call({}))
+        .pipe(withInvocation(agent('agent:a', { scope: { project: '/src/other', thread: 'th-1' }, correlationId: 'c' })))
+      assert.deepInclude(scoped, { account: null, project: '/src/other', thread: 'th-1' })
+    }).pipe(Effect.provide(store())),
+  )
+
+  it.effect('report groups by provider, account and project, and filters on them', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([usagePlugin])
+      yield* kernel.invoke(usageRecord, call({ provider: 'anthropic', model: 'anthropic/opus', account: 'claude-work', project: '/src/a', costMicros: 10 }))
+      yield* kernel.invoke(
+        usageRecord,
+        call({ provider: 'anthropic', model: 'anthropic/haiku', account: 'claude-work', project: '/src/b', costMicros: 100, measured: false }),
+      )
+      yield* kernel.invoke(usageRecord, call({ provider: 'openai', model: 'openai/gpt', account: 'openai-api', project: '/src/a', costMicros: 1 }))
+      // A thread with no project and a provider billed directly: both group under `null`, never under a made-up name.
+      yield* kernel.invoke(usageRecord, call({ provider: 'scripted', model: 'scripted/default', costMicros: 7 }))
+
+      const byProvider = yield* kernel.invoke(usageReport, { groupBy: 'provider' })
+      assert.deepStrictEqual(
+        byProvider.groups.map(group => [group.key, group.calls, group.costMicros]),
+        [
+          ['anthropic', 2, 110],
+          ['openai', 1, 1],
+          ['scripted', 1, 7],
+        ],
+      )
+      const byAccount = yield* kernel.invoke(usageReport, { groupBy: 'account' })
+      assert.deepStrictEqual(
+        byAccount.groups.map(group => [group.key, group.calls, group.estimatedCalls]),
+        [
+          [null, 1, 0],
+          ['claude-work', 2, 1],
+          ['openai-api', 1, 0],
+        ],
+      )
+      const byProject = yield* kernel.invoke(usageReport, { groupBy: 'project' })
+      assert.deepStrictEqual(
+        byProject.groups.map(group => [group.key, group.costMicros]),
+        [
+          [null, 7],
+          ['/src/a', 11],
+          ['/src/b', 100],
+        ],
+      )
+      // The filters narrow across every dimension, not just the grouped one.
+      const workOnA = yield* kernel.invoke(usageReport, { groupBy: 'model', account: 'claude-work', project: '/src/a' })
+      assert.deepStrictEqual(
+        workOnA.groups.map(group => [group.key, group.costMicros]),
+        [['anthropic/opus', 10]],
+      )
+      const anthropicOnly = yield* kernel.invoke(usageReport, { groupBy: 'account', provider: 'anthropic' })
+      assert.deepStrictEqual(
+        anthropicOnly.groups.map(group => [group.key, group.calls]),
+        [['claude-work', 2]],
+      )
     }).pipe(Effect.provide(store())),
   )
 
@@ -106,5 +173,58 @@ describe('sqlUsageStore', () => {
         [3],
       )
     }).pipe(Effect.provide(SqliteClient.layer({ filename: ':memory:' }))),
+  )
+
+  it.effect('a row written before the account and project columns existed groups under null, never a guess', () =>
+    Effect.gen(function* () {
+      // The database as migration 002 left it: the old recorder's row, and the migration ledger that says 001 and 002 ran.
+      // It runs on the same in-memory connection the store then builds over, so the store's 003 is what the read sees.
+      const legacy = Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient
+        yield* sql`CREATE TABLE _migrations (plugin TEXT NOT NULL, id TEXT NOT NULL, applied_at INTEGER NOT NULL, PRIMARY KEY (plugin, id))`
+        yield* sql`CREATE TABLE usage_entries (
+          id INTEGER PRIMARY KEY,
+          provider TEXT NOT NULL,
+          model TEXT NOT NULL,
+          participant TEXT NOT NULL,
+          thread TEXT,
+          input_tokens INTEGER NOT NULL,
+          output_tokens INTEGER NOT NULL,
+          cached_tokens INTEGER NOT NULL,
+          cost_micros INTEGER NOT NULL,
+          measured INTEGER NOT NULL,
+          at INTEGER NOT NULL,
+          cache_write_tokens INTEGER NOT NULL DEFAULT 0
+        )`
+        yield* sql`CREATE INDEX usage_entries_at ON usage_entries (at)`
+        yield* sql`INSERT INTO _migrations (plugin, id, applied_at) VALUES ('observability', '001_usage_entries', 1), ('observability', '002_usage_cache_writes', 2)`
+        yield* sql`INSERT INTO usage_entries (provider, model, participant, thread, input_tokens, output_tokens, cached_tokens, cost_micros, measured, at)
+          VALUES ('anthropic', 'anthropic/opus', 'agent:a', 'th-old', 100, 10, 0, 42, 1, 1000)`
+
+        // The store migrates when it builds: 003 adds the columns, and the old row keeps null for both.
+        const kernel = yield* makeKernel([usagePlugin]).pipe(Effect.provide(sqlUsageStore))
+        const byAccount = yield* kernel.invoke(usageReport, { groupBy: 'account' })
+        assert.deepStrictEqual(
+          byAccount.groups.map(group => [group.key, group.calls, group.costMicros]),
+          [[null, 1, 42]],
+        )
+        const byProject = yield* kernel.invoke(usageReport, { groupBy: 'project' })
+        assert.deepStrictEqual(
+          byProject.groups.map(group => [group.key, group.calls]),
+          [[null, 1]],
+        )
+        // And a fresh row under the same store carries both.
+        yield* kernel.invoke(usageRecord, call({ account: 'claude-work', project: '/src/a', costMicros: 8 }))
+        const after = yield* kernel.invoke(usageReport, { groupBy: 'project' })
+        assert.deepStrictEqual(
+          after.groups.map(group => [group.key, group.costMicros]),
+          [
+            [null, 42],
+            ['/src/a', 8],
+          ],
+        )
+      })
+      yield* legacy.pipe(Effect.provide(SqliteClient.layer({ filename: ':memory:' })))
+    }),
   )
 })

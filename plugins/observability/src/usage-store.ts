@@ -14,12 +14,26 @@ const matches = (entry: UsageEntry, query: UsageQuery) =>
   (query.to === undefined || entry.at < query.to) &&
   (query.participant === undefined || entry.participant === query.participant) &&
   (query.thread === undefined || entry.thread === query.thread) &&
-  (query.model === undefined || entry.model === query.model)
+  (query.model === undefined || entry.model === query.model) &&
+  (query.provider === undefined || entry.provider === query.provider) &&
+  (query.account === undefined || entry.account === query.account) &&
+  (query.project === undefined || entry.project === query.project)
 
 const keyOf = (entry: UsageEntry, groupBy: UsageQuery['groupBy']): string | null => {
-  if (groupBy === 'participant') return entry.participant
-  if (groupBy === 'model') return entry.model
-  return entry.thread ?? null
+  switch (groupBy) {
+    case 'participant':
+      return entry.participant
+    case 'model':
+      return entry.model
+    case 'provider':
+      return entry.provider
+    case 'account':
+      return entry.account
+    case 'project':
+      return entry.project
+    case 'thread':
+      return entry.thread ?? null
+  }
 }
 
 /** Same order as SQLite's `ORDER BY` on a text column: nulls first, then binary comparison. */

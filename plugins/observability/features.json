@@ -118,8 +118,8 @@
     {
       "id": "usage",
       "title": "What the agents cost, and who spent it",
-      "summary": "usage.record stores every model call's tokens, cache reads and micro-dollars against the participant and thread from the caller's scope, with measured false when a provider only estimated; usage.report groups by participant, thread or model, over a time range (from inclusive, to exclusive), counts the estimated calls and refuses negative or fractional counts at the boundary. Budgets read the same records.",
-      "surfaces": ["web", "agent", "mcp"],
+      "summary": "usage.record stores every model call's tokens, cache reads and micro-dollars against the participant, thread, account and project from the caller's scope (the thread's own project when the caller names none), with measured false when a provider only estimated; usage.report groups by participant, thread, model, provider, account or project, over a time range (from inclusive, to exclusive), filters on any of those, counts the estimated calls and refuses negative or fractional counts at the boundary. Settings \u203a Usage and `mao usage` draw the same records as charts across all four owner-asked breakdowns. Budgets read the same records.",
+      "surfaces": ["web", "cli", "agent", "mcp"],
       "operations": ["usage.record", "usage.report"],
       "settings": ["usage.config"],
       "proof": [
@@ -152,6 +152,41 @@
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/usage-island-desktop-02-settings-rows.png",
           "phone": "apps/web/artifacts/usage-island-phone-02-settings-rows.png"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/observability/test/usage.test.ts",
+          "test": "record takes the account and project it is given, and the caller\u2019s project scope when it names none"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/observability/test/usage.test.ts",
+          "test": "report groups by provider, account and project, and filters on them"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/observability/test/usage.test.ts",
+          "test": "a row written before the account and project columns existed groups under null, never a guess"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/usage.effect.test.ts",
+          "test": "draws the provider breakdown the store answered, largest first"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/usage.effect.test.ts",
+          "test": "breaks the same rows down by account and names the account that paid"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/usage.effect.test.ts",
+          "test": "breaks the same rows down by project, and a row with no project says so instead of inventing one"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/cli/test/usage.test.ts",
+          "test": "reads the four breakdowns the owner asked for, and the project its thread belongs to"
         }
       ]
     },

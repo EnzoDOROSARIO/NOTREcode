@@ -1,10 +1,10 @@
 import { Caller, defineCliCommand, failure, Output, render } from '@maocode/cli-plugin'
 import { Clock, Effect, Schema } from 'effect'
-import { usageReport } from '../contracts.ts'
+import { UsageQuery, usageReport } from '../contracts.ts'
 import { emptyUsageLine, usageLine } from '../usage-lines.ts'
 
 /** The groups `mao usage --by` takes, in the order the contract lists them. */
-const groupBys = ['participant', 'thread', 'model'] as const
+const groupBys = ['participant', 'thread', 'model', 'provider', 'account', 'project'] as const
 
 const durationPattern = /^(?<amount>\d+)(?<unit>[smhdw])$/u
 
@@ -48,16 +48,34 @@ const sinceFrom = (value: string) =>
     return at
   })
 
+/**
+ * The report query from the flags, decoded through the operation's own Schema: an omitted filter is left out (it must
+ * match every row), and the CLI boundary is where the value is validated instead of cast.
+ */
+const queryOf = (fields: Readonly<Record<string, string | number | undefined>>) =>
+  Schema.decodeUnknownSync(UsageQuery)(Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)))
+
 /** `mao usage` and `mao usage report`: the same report, grouped by participant unless `--by` names another. */
-const report = (options: { readonly by?: (typeof groupBys)[number] | undefined; readonly since?: string | undefined }) =>
+const report = (options: {
+  readonly by?: (typeof groupBys)[number] | undefined
+  readonly since?: string | undefined
+  readonly account?: string | undefined
+  readonly project?: string | undefined
+  readonly provider?: string | undefined
+  readonly model?: string | undefined
+}) =>
   Effect.gen(function* () {
     const caller = yield* Caller
     const out = yield* Output
     const from = options.since === undefined ? undefined : yield* sinceFrom(options.since)
-    const asked = yield* caller.invoke(usageReport, { groupBy: options.by ?? 'participant', ...(from === undefined ? {} : { from }) })
+    const groupBy = options.by ?? 'participant'
+    const asked = yield* caller.invoke(
+      usageReport,
+      queryOf({ groupBy, from, account: options.account, project: options.project, provider: options.provider, model: options.model }),
+    )
     yield* render(
       asked,
-      asked.groups.length === 0 ? out.line(emptyUsageLine) : Effect.forEach(asked.groups, group => out.line(usageLine(group)), { discard: true }),
+      asked.groups.length === 0 ? out.line(emptyUsageLine) : Effect.forEach(asked.groups, group => out.line(usageLine(group, groupBy)), { discard: true }),
     )
   })
 
@@ -65,10 +83,15 @@ const report = (options: { readonly by?: (typeof groupBys)[number] | undefined; 
 export const usageCommand = defineCliCommand({
   args: Schema.Struct({}),
   flags: Schema.Struct({
-    by: Schema.optionalKey(Schema.Literals(groupBys).annotate({ description: 'Group by participant (default), thread or model.' })),
+    by: Schema.optionalKey(Schema.Literals(groupBys).annotate({ description: 'Group by participant (default), thread, model, provider, account or project.' })),
     since: Schema.optionalKey(
       Schema.String.annotate({ description: 'Only calls since this moment: a duration (7d, 24h, 90m, 2w) or an ISO date such as 2026-11-01.' }),
     ),
+    account: Schema.optionalKey(Schema.String.annotate({ description: 'Only calls the given account paid for.' })),
+    project: Schema.optionalKey(Schema.String.annotate({ description: 'Only calls from the given project.' })),
+    provider: Schema.optionalKey(Schema.String.annotate({ description: 'Only calls served by the given provider.' })),
+    model: Schema.optionalKey(Schema.String.annotate({ description: 'Only calls to the given model (provider/model).' })),
   }),
-  run: ({ flags }) => report({ by: flags.by, since: flags.since }),
+  run: ({ flags }) =>
+    report({ by: flags.by, since: flags.since, account: flags.account, project: flags.project, provider: flags.provider, model: flags.model }),
 })

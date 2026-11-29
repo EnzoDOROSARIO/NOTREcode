@@ -16,6 +16,8 @@ const patchOf = (state: typeof PageUrl.initial) => ({
   filter: state.filter === PageUrl.initial.filter ? null : state.filter,
   board: state.board ? '1' : null,
   boardFilter: state.boardFilter === PageUrl.initial.boardFilter ? null : state.boardFilter,
+  usageBy: state.usageBy === PageUrl.initial.usageBy ? null : state.usageBy,
+  usageRange: state.usageRange === PageUrl.initial.usageRange ? null : state.usageRange,
 })
 
 /** A clock a test advances by hand: the debounce's timer is the only thing that waits. */
@@ -50,7 +52,9 @@ describe('the typed URL state', () => {
   it('decodes every parameter it owns, and the new-thread page from an empty search', () => {
     assert.deepStrictEqual(PageUrl.decode(''), PageUrl.initial)
     assert.deepStrictEqual(
-      PageUrl.decode('?thread=t1&panel=p2&settings=island:health&q=release+notes&sort=oldest&filter=archived&board=1&boardFilter=attention'),
+      PageUrl.decode(
+        '?thread=t1&panel=p2&settings=island:health&q=release+notes&sort=oldest&filter=archived&board=1&boardFilter=attention&usageBy=account&usageRange=30d',
+      ),
       {
         thread: 't1',
         panel: 'p2',
@@ -60,12 +64,14 @@ describe('the typed URL state', () => {
         filter: 'archived',
         board: true,
         boardFilter: 'attention',
+        usageBy: 'account',
+        usageRange: '30d',
       },
     )
   })
 
   it('falls back to the default for a value it cannot decode, instead of refusing the link', () => {
-    assert.deepStrictEqual(PageUrl.decode('?sort=bogus&filter=&settings=NOT%20A%20SECTION&board=yes'), PageUrl.initial)
+    assert.deepStrictEqual(PageUrl.decode('?sort=bogus&filter=&settings=NOT%20A%20SECTION&board=yes&usageBy=nope&usageRange=1y'), PageUrl.initial)
   })
 
   it('writes what differs from the default, over a search it does not own', () => {
@@ -75,7 +81,17 @@ describe('the typed URL state', () => {
   })
 
   it('round-trips, so a reload or a shared link lands on the same place', () => {
-    const state = stateOf({ thread: 't7', panel: 'p4', settings: 'usage', q: 'x', sort: 'title', filter: 'unread', boardFilter: 'attention' })
+    const state = stateOf({
+      thread: 't7',
+      panel: 'p4',
+      settings: 'usage',
+      q: 'x',
+      sort: 'title',
+      filter: 'unread',
+      boardFilter: 'attention',
+      usageBy: 'project',
+      usageRange: 'all',
+    })
     assert.deepStrictEqual(PageUrl.decode(PageUrl.patch('', patchOf(state))), state)
   })
 

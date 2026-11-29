@@ -184,7 +184,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             }),
           )
           if (claimed._tag === 'Joined') return { runId: claimed.run.runId, started: false, state: claimed.run.state }
-          const turn: typeof ExternalTurnInput.Type = {
+          const plainTurn: typeof ExternalTurnInput.Type = {
             threadId: thread.id,
             agent: definition.id,
             user: caller.participant,
@@ -193,6 +193,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             sessionId: claimed.session?.sessionId ?? null,
             sessionAccount: claimed.session?.account ?? null,
           }
+          // The thread's project rides along so the usage it records is grouped under it.
+          const turn: typeof ExternalTurnInput.Type = thread.project === null ? plainTurn : { ...plainTurn, project: thread.project }
           const startRun = kernel
             .invoke(runsStart, { kind, input: turn, threadId: thread.id, runId: claimed.runId })
             .pipe(Effect.catchTag(runErrorTags, error => Effect.fail(runsFailure(error))))

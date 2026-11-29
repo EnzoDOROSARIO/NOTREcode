@@ -34,9 +34,29 @@ const migrations: ReadonlyArray<Migration> = [
       yield* sql`ALTER TABLE usage_entries ADD COLUMN cache_write_tokens INTEGER NOT NULL DEFAULT 0`
     }),
   },
+  {
+    id: '003_usage_account_project',
+    run: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      // Existing rows keep null: no recorder reported who paid or which project before these columns existed, and a
+      // guessed value would put someone's cost on the wrong account.
+      yield* sql`ALTER TABLE usage_entries ADD COLUMN account TEXT`
+      yield* sql`ALTER TABLE usage_entries ADD COLUMN project TEXT`
+      yield* sql`CREATE INDEX usage_entries_provider ON usage_entries (provider)`
+      yield* sql`CREATE INDEX usage_entries_account ON usage_entries (account)`
+      yield* sql`CREATE INDEX usage_entries_project ON usage_entries (project)`
+    }),
+  },
 ]
 
-const groupColumns = { participant: 'participant', thread: 'thread', model: 'model' } as const
+const groupColumns = {
+  participant: 'participant',
+  thread: 'thread',
+  model: 'model',
+  provider: 'provider',
+  account: 'account',
+  project: 'project',
+} as const
 
 const toStoreError = (error: { readonly message: string }) =>
   new UsageStoreError({ reason: `usage store query failed: ${error.message}. Check the SQL connection, or provide memoryUsageStore instead.` })
@@ -66,14 +86,17 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
             AND (${query.participant ?? null} IS NULL OR participant = ${query.participant ?? null})
             AND (${query.thread ?? null} IS NULL OR thread = ${query.thread ?? null})
             AND (${query.model ?? null} IS NULL OR model = ${query.model ?? null})
+            AND (${query.provider ?? null} IS NULL OR provider = ${query.provider ?? null})
+            AND (${query.account ?? null} IS NULL OR account = ${query.account ?? null})
+            AND (${query.project ?? null} IS NULL OR project = ${query.project ?? null})
           GROUP BY ${column}
           ORDER BY ${column}`
       },
     })
     return {
       append: entry =>
-        sql`INSERT INTO usage_entries (provider, model, participant, thread, input_tokens, output_tokens, cached_tokens, cache_write_tokens, cost_micros, measured, at)
-          VALUES (${entry.provider}, ${entry.model}, ${entry.participant}, ${entry.thread ?? null}, ${entry.inputTokens}, ${entry.outputTokens},
+        sql`INSERT INTO usage_entries (provider, model, participant, thread, account, project, input_tokens, output_tokens, cached_tokens, cache_write_tokens, cost_micros, measured, at)
+          VALUES (${entry.provider}, ${entry.model}, ${entry.participant}, ${entry.thread ?? null}, ${entry.account}, ${entry.project}, ${entry.inputTokens}, ${entry.outputTokens},
             ${entry.cachedTokens}, ${entry.cacheWriteTokens}, ${entry.costMicros}, ${entry.measured ? 1 : 0}, ${entry.at})`.pipe(
           Effect.asVoid,
           Effect.mapError(toStoreError),

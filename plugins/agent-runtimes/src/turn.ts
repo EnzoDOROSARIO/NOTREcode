@@ -30,6 +30,9 @@ import { runRemoteExternalProcess } from './remote-process.ts'
 
 const participantIdOf = (agent: string) => `agent:${agent}`
 
+/** The account a usage row was paid by, left out when no account did: it then groups under "no account". */
+const accountOf = (account: string | null) => (account === null ? {} : { account })
+
 /** A CLI's report file, decoded once at the boundary: JSON first, then the protocol's own shape. */
 const decodeReport = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
 
@@ -130,6 +133,12 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       return Effect.asVoid(kernel.invoke(messagesSend, { thread: input.threadId, parts: nonEmpty }).pipe(withInvocation(as)))
     }
 
+    /**
+     * Who paid and which project the call belongs to, for the usage row: the lease this attempt ran under, and the
+     * thread's project. Either is left out when unknown, so the row groups under "no account" / "no project".
+     */
+    const attribution = (account: string | null) => (input.project === undefined ? accountOf(account) : { ...accountOf(account), project: input.project })
+
     const onEvents = (events: ReadonlyArray<ExternalEvent>) =>
       Effect.gen(function* () {
         const parts: Array<MessagePart> = []
@@ -170,11 +179,13 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           }
           if (event._tag === 'Usage') {
             if (event.inputTokens === 0 && event.outputTokens === 0) continue
+            const account = yield* Ref.get(currentAccount)
             yield* kernel
               .invoke(usageRecord, {
                 provider: event.provider,
                 model: event.model ?? (yield* Ref.get(model)) ?? deps.model ?? deps.protocol.defaultModel,
                 thread: input.threadId,
+                ...attribution(account),
                 inputTokens: event.inputTokens,
                 outputTokens: event.outputTokens,
                 cachedTokens: event.cachedTokens,

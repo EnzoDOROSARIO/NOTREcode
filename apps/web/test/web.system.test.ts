@@ -141,8 +141,15 @@ describe('maocode web app', () => {
             // A phone pushes the picked section's panel over the list: Back returns to the list before the next section.
             if (phone(viewport)) yield* Effect.promise(() => page.locator('#settings-section-back').click())
             yield* click(page, 'tab', 'Usage')
-            yield* seeText(page, '#usage-by-thread', 'Say hi')
-            yield* seeText(page, '#usage-by-model', 'scripted/alt')
+            // The chart opens on the provider breakdown and draws the real rows the turns recorded.
+            yield* seeAttached(page, '#usage-chart')
+            yield* seeText(page, '#usage-by-provider', 'Provider')
+            yield* seeText(page, '#usage-chart', 'scripted')
+            // A link's breakdown is a click away, and the chart follows it: model, then project.
+            yield* Effect.promise(() => page.getByRole('dialog').locator('#usage-by-model').click())
+            yield* seeText(page, '#usage-chart', 'scripted/alt')
+            yield* Effect.promise(() => page.getByRole('dialog').locator('#usage-by-project').click())
+            yield* seeText(page, '#usage-chart', 'No project')
             yield* shoot('06-settings')
             yield* press(page, '#usage', 'Escape')
             yield* Effect.promise(() => page.close())

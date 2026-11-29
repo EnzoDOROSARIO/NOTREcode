@@ -1,4 +1,4 @@
-import type { UsageGroup } from './contracts.ts'
+import type { UsageGroup, UsageGroupBy } from './contracts.ts'
 
 const dollars = (micros: number) => `$${(micros / 1_000_000).toFixed(4)}`
 
@@ -13,8 +13,21 @@ const hitPercent = (group: { readonly inputTokens: number; readonly cachedTokens
   return prompt === 0 ? 0 : Math.min(100, Math.round((group.cachedTokens / prompt) * 100))
 }
 
+/**
+ * How a `null` key reads, per breakdown: a row whose account or project was never recorded says which one is missing
+ * instead of borrowing another dimension's words.
+ */
+const noneOf = {
+  participant: '(no participant)',
+  thread: '(no thread)',
+  model: '(no model)',
+  provider: '(no provider)',
+  account: '(no account)',
+  project: '(no project)',
+} as const satisfies Readonly<Record<UsageGroupBy, string>>
+
 /** One usage row: the group, its calls, tokens, cache hit share and cost. */
-export const usageLine = (group: UsageGroup) =>
-  `${group.key ?? '(no thread)'}\t${group.calls} calls\t${group.inputTokens} in\t${group.outputTokens} out\t${group.cachedTokens} cached (${hitPercent(group)}% hit)\t${dollars(group.costMicros)}${group.estimatedCalls > 0 ? `\t${group.estimatedCalls} estimated` : ''}`
+export const usageLine = (group: UsageGroup, groupBy: UsageGroupBy = 'thread') =>
+  `${group.key ?? noneOf[groupBy]}\t${group.calls} calls\t${group.inputTokens} in\t${group.outputTokens} out\t${group.cachedTokens} cached (${hitPercent(group)}% hit)\t${dollars(group.costMicros)}${group.estimatedCalls > 0 ? `\t${group.estimatedCalls} estimated` : ''}`
 
 export const emptyUsageLine = 'no usage recorded yet; a model call records it (for example `mao chat new "hi"`).'

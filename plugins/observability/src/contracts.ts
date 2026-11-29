@@ -10,6 +10,16 @@ export const UsageRecordInput = Schema.Struct({
   participant: Schema.optionalKey(Schema.String),
   /** Defaults to the caller's thread scope, when it has one. */
   thread: Schema.optionalKey(Schema.String),
+  /**
+   * The configured account that paid, as `models.account` answered it; omitted groups under `null` (a provider billed
+   * directly, or a recorder that never knew).
+   */
+  account: Schema.optionalKey(Schema.String),
+  /**
+   * The project the work belongs to; omitted reads the caller's project scope, then the thread's own project. A thread
+   * started without one groups under `null`.
+   */
+  project: Schema.optionalKey(Schema.String),
   /** The whole prompt, cache reads and cache writes included: a hit rate is `cachedTokens` over this. */
   inputTokens: Count,
   outputTokens: Count,
@@ -32,6 +42,10 @@ export const UsageEntry = Schema.Struct({
   model: Schema.String,
   participant: Schema.String,
   thread: Schema.optionalKey(Schema.String),
+  /** The configured account that paid, or `null` when the provider billed directly. */
+  account: Schema.NullOr(Schema.String),
+  /** The project the call belongs to, or `null` for a thread started without one. */
+  project: Schema.NullOr(Schema.String),
   inputTokens: Count,
   outputTokens: Count,
   cachedTokens: Count,
@@ -43,7 +57,7 @@ export const UsageEntry = Schema.Struct({
 })
 export type UsageEntry = typeof UsageEntry.Type
 
-export const UsageGroupBy = Schema.Literals(['participant', 'thread', 'model'])
+export const UsageGroupBy = Schema.Literals(['participant', 'thread', 'model', 'provider', 'account', 'project'])
 export type UsageGroupBy = typeof UsageGroupBy.Type
 
 export const UsageQuery = Schema.Struct({
@@ -55,11 +69,14 @@ export const UsageQuery = Schema.Struct({
   participant: Schema.optionalKey(Schema.String),
   thread: Schema.optionalKey(Schema.String),
   model: Schema.optionalKey(Schema.String),
+  provider: Schema.optionalKey(Schema.String),
+  account: Schema.optionalKey(Schema.String),
+  project: Schema.optionalKey(Schema.String),
 })
 export type UsageQuery = typeof UsageQuery.Type
 
 export const UsageGroup = Schema.Struct({
-  /** The participant, thread or model; `null` groups entries recorded without a thread. */
+  /** The participant, thread, model, provider, account or project; `null` groups entries recorded without one. */
   key: Schema.NullOr(Schema.String),
   calls: Count,
   inputTokens: Count,
@@ -97,7 +114,8 @@ export const usageRecord = defineOperation({
 export const usageReport = defineOperation({
   id: 'usage.report',
   kind: 'query',
-  description: 'Tokens and cost consumed, grouped by participant, thread or model, over an optional time range.',
+  description:
+    'Tokens and cost consumed, grouped by participant, thread, model, provider, account or project, over an optional time range and with optional filters.',
   input: UsageQuery,
   output: UsageReport,
   error: UsageStoreError,

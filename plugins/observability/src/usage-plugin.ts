@@ -24,6 +24,8 @@ export const usagePlugin = definePlugin({
               provider: input.provider,
               model: input.model,
               participant: input.participant ?? invocation.participant.id,
+              account: input.account ?? null,
+              project: input.project ?? invocation.scope.project ?? null,
               inputTokens: input.inputTokens,
               outputTokens: input.outputTokens,
               cachedTokens: input.cachedTokens,
