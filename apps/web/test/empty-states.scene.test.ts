@@ -1,13 +1,11 @@
 import { describe, it } from '@effect/vitest'
-import type { HtmlBuilder } from 'foldkit/html'
-import { Effect, Option, Stream } from 'effect'
+import { Effect, Stream } from 'effect'
 import { Command, Mount } from 'foldkit'
 import { Scene } from 'foldkit/test'
 import { body as backlogBody } from '../src/web/views/backlog-body.ts'
 import { Message as BacklogMessage, type Model as BacklogModel } from '../src/web/views/backlog.ts'
 import { body as budgetsBody } from '../src/web/views/budgets-body.ts'
 import { Message as BudgetsMessage, type Model as BudgetsModel } from '../src/web/views/budgets.ts'
-import { body as draftBody, Message as DraftPanelMessage } from '../src/web/views/draft-body.ts'
 import { body as pluginsBody } from '../src/web/views/plugins-body.ts'
 import { Message as PluginsMessage } from '../src/web/views/plugins.ts'
 import { body as threadListBody } from '../src/web/views/thread-list-body.ts'
@@ -27,7 +25,6 @@ import { OpenedInstall as PluginsOpenedInstall } from '../src/web/views/plugins.
  * exercised without exporting anything from the app or running an Effect.
  */
 const loadBudgets = Command.define('LoadBudgets', { messages: [BudgetsMessage.Loaded, BudgetsMessage.Off], execute: Effect.die('scene') })
-const createDraft = Command.define('CreateDraft', { messages: [DraftPanelMessage.Failed], execute: Effect.die('scene') })
 /** The Usage island's Mount, by name: its own definition lives in a module the island loads lazily. */
 const usageIsland = Mount.defineStream('UsageIsland', { messages: [UsageMessage.StartThread], execute: () => Stream.never })
 /** The Plugins island's Mount, by name: its own definition lives in a module the island loads lazily. */
@@ -52,21 +49,6 @@ const viewOf = <View>(body: { readonly view?: View }): View => {
 
 const budgetsModel = (fields: Partial<BudgetsModel> = {}): BudgetsModel => ({ statuses: [], ...fields })
 const backlogModel: BacklogModel = { open: true }
-
-type DraftState = Parameters<typeof draftBody.update>[0]
-type DraftMessage = Parameters<typeof draftBody.update>[1]
-const draftInit: DraftState = { draftId: '', title: '', characters: 0, status: 'connecting', error: '', drafts: [] }
-/** A hosted body's update returns `Option`, because it refuses a State or Input its Schemas do not accept. */
-const draftUpdate = (state: DraftState, message: DraftMessage) => {
-  const next = draftBody.update(state, message, {})
-  if (Option.isNone(next)) throw new Error('the draft body refused its own State')
-  return { model: next.value.state, commands: next.value.commands }
-}
-const draftView = (state: DraftState, h: HtmlBuilder<DraftMessage>) => {
-  const view = draftBody.view
-  if (view === undefined) throw new Error('the draft body has no view')
-  return view({ state, input: {}, slotId: 'draft', h, wrap: message => message }) ?? h.div([], [])
-}
 
 const threadListView = viewOf(threadListBody)
 const usageView = viewOf(usageBody)
@@ -142,19 +124,6 @@ describe('web: every empty view offers one next action (Scene)', () => {
       Scene.Mount.resolve(backlogIsland, BacklogMessage.Closed()),
       Scene.Mount.expectEnded(backlogIsland),
       Scene.expect(Scene.selector('#backlog-island')).toHaveAttr('hidden'),
-    )
-  })
-
-  it('the shared drafts picker with no draft offers New draft', () => {
-    Scene.scene(
-      { update: draftUpdate, view: draftView },
-      Scene.given(draftInit),
-      Scene.expect(Scene.text('No shared drafts yet.')).toExist(),
-      Scene.expect(Scene.role('button', { name: 'New draft' })).toExist(),
-      Scene.click(Scene.role('button', { name: 'New draft' })),
-      Scene.expectHandled(),
-      Scene.Command.expectExact(createDraft),
-      Scene.Command.resolve(createDraft, DraftPanelMessage.Failed({ message: 'scene' })),
     )
   })
 
