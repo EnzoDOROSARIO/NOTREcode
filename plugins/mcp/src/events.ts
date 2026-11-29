@@ -28,30 +28,45 @@ const matches = (filter: EventFilter, event: HarnessEvent) =>
  */
 export const makeEventHub = (options: { readonly retain: number }): EventHub => {
   const ring: Array<HarnessEvent> = []
-  // A lagging watcher loses at most what the ring also forgets, and resumes by `seq` from the ring.
-  const live = Effect.runSync(PubSub.sliding<HarnessEvent>(Math.max(1, options.retain)))
+  const capacity = Math.max(1, options.retain)
+  let bus: PubSub.PubSub<HarnessEvent> | undefined
+  /**
+   * The live fan-out, created once on the first publish or watch, inside the caller's Effect: this module runs no Effect
+   * of its own. `PubSub.sliding` is a synchronous effect, so the check and the assignment below never interleave.
+   */
+  const live = Effect.suspend(() => {
+    if (bus !== undefined) return Effect.succeed(bus)
+    return Effect.map(PubSub.sliding<HarnessEvent>(capacity), created => {
+      bus = created
+      return created
+    })
+  })
   let seq = 0
   return {
     publish: input =>
-      Effect.flatMap(Clock.currentTimeMillis, at => {
-        seq++
-        const event: HarnessEvent = { seq, at, source: input.source, type: input.type, subject: input.subject ?? null, data: input.data ?? null }
-        ring.push(event)
-        if (ring.length > options.retain) ring.splice(0, ring.length - options.retain)
-        return Effect.as(PubSub.publish(live, event), event)
-      }),
+      Effect.flatMap(live, pubsub =>
+        Effect.flatMap(Clock.currentTimeMillis, at => {
+          seq++
+          const event: HarnessEvent = { seq, at, source: input.source, type: input.type, subject: input.subject ?? null, data: input.data ?? null }
+          ring.push(event)
+          if (ring.length > options.retain) ring.splice(0, ring.length - options.retain)
+          return Effect.as(PubSub.publish(pubsub, event), event)
+        }),
+      ),
     recent: filter => Effect.sync(() => ring.filter(event => matches(filter, event)).slice(-(filter.limit ?? 50))),
     // Subscribe before replaying, then drop live events the replay already delivered.
     watch: filter =>
       Stream.unwrap(
-        Effect.map(PubSub.subscribe(live), subscription => {
-          const replayed = filter.after === undefined ? [] : ring.filter(event => matches(filter, event))
-          const last = replayed.at(-1)?.seq ?? filter.after ?? 0
-          return Stream.concat(
-            Stream.fromIterable(replayed),
-            Stream.fromSubscription(subscription).pipe(Stream.filter(event => event.seq > last && matches(filter, event))),
-          )
-        }),
+        Effect.flatMap(live, pubsub =>
+          Effect.map(PubSub.subscribe(pubsub), subscription => {
+            const replayed = filter.after === undefined ? [] : ring.filter(event => matches(filter, event))
+            const last = replayed.at(-1)?.seq ?? filter.after ?? 0
+            return Stream.concat(
+              Stream.fromIterable(replayed),
+              Stream.fromSubscription(subscription).pipe(Stream.filter(event => event.seq > last && matches(filter, event))),
+            )
+          }),
+        ),
       ),
   }
 }
