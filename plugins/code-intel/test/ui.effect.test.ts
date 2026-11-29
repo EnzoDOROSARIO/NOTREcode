@@ -172,6 +172,21 @@ describe('Problems panel', () => {
     }),
   )
 
+  it.effect('scene: a read in flight claims nothing: no empty state and no count while it runs', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ProblemsNoDeps, {})
+      // The first read answered the files and is waiting on `code.diagnostics`: nothing is clean or broken yet.
+      s.resolve(ListFiles, listedBoth())
+        .expect(Locator.attr('id', 'problems-empty'))
+        .toBeAbsent()
+        .expect(Locator.attr('id', 'problems-scope'))
+        .toHaveText('Checking 2 file(s)…')
+        .resolve(CheckFiles, checked([]))
+        .expect(Locator.attr('id', 'problems-empty'))
+        .toExist()
+    }),
+  )
+
   it.effect('scene: an empty answer names the files it checked, so a clean change set is not a blank panel', () =>
     Effect.gen(function* () {
       const s = yield* opened(checked([], { checked: ['src/a.ts', 'src/b.ts'] }))

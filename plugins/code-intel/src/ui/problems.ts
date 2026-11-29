@@ -303,8 +303,9 @@ const groupView = ProblemsDef.fragment((h, _model: ProblemsModel, group: { reado
 
 /** What an empty answer says: which files were checked, which ones no server answered for, and what to do next. */
 const emptyView = ProblemsDef.fragment((h, model: ProblemsModel) => {
-  // Only a read that found nothing says so: a failed read and a read with nothing to check have their own line.
-  if (model.error !== '' || model.note !== '' || model.files.length === 0 || model.diagnostics.length > 0) return []
+  // Only a read that found nothing says so: a read still in flight, a failed read and a read with nothing to check have
+  // their own line.
+  if (model.busy || model.error !== '' || model.note !== '' || model.files.length === 0 || model.diagnostics.length > 0) return []
   const where = model.root === '' ? 'this workspace' : model.root
   return h.p
     .attr('id', 'problems-empty')
@@ -355,11 +356,17 @@ export const ProblemsNoDeps = ProblemsDef.make({
           h.p
             .attr('id', 'problems-scope')
             .attr('data-problems-scope', '')
+            .attr('role', 'status')
             .class(settingsNote)
             .children(
-              model.files.length === 0
-                ? 'No file to check yet.'
-                : `${String(model.diagnostics.length)} problem(s) in ${String(model.checked.length)} of ${String(model.files.length)} file(s)${model.root === '' ? '' : ` · ${model.root}`}`,
+              // A read in flight claims nothing: the count it would draw is the previous read's, or none at all.
+              model.busy
+                ? model.files.length === 0
+                  ? 'Reading the files this thread changed…'
+                  : `Checking ${String(model.files.length)} file(s)…`
+                : model.files.length === 0
+                  ? 'No file to check yet.'
+                  : `${String(model.diagnostics.length)} problem(s) in ${String(model.checked.length)} of ${String(model.files.length)} file(s)${model.root === '' ? '' : ` · ${model.root}`}`,
             ),
           Button(h, { props: { type: 'button', disabled: model.busy }, onPress: ProblemsMessage.ClickedRefresh() })
             .attr('data-problems-action', 'refresh')
