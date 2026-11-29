@@ -17,7 +17,6 @@
 │ │   Open Federation                /federation · shares.list               │ │
 │ │   Port the inbox to the TUI      thread                                  │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
-│                      ││ [a] approve  [r] reject  [esc] later                 │
 │                      │└──────────────────────────────────────────────────────┘
 │                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
 │                      ││                                                      │
