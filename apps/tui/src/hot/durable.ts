@@ -40,7 +40,7 @@ const durableSlice = (model: Model): DurableSlice =>
 /** The initial model a swapped module set starts from, with the durable slice of `model` carried into it. */
 export const carriedModel = (model: Model): Model => {
   const slice = durableSlice(model)
-  const initial = TuiModel.initial({ width: model.width, height: model.height, channel: model.channel })
+  const initial = TuiModel.initial({ width: model.width, height: model.height, channel: model.channel, place: model.place })
   return {
     ...initial,
     composer: { ...initial.composer, text: slice.composer.text, caret: slice.composer.caret },

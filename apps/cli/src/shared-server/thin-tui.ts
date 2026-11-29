@@ -133,7 +133,9 @@ export const runThinTui = (options: ThinTuiOptions): Effect.Effect<boolean, CliF
           yield* out.status(`hint: read the slot log, or set cli.sharedServer off.`)
           return false
         }
-        yield* runTui({ connection: client.effect, color, mouse, input: processInput }).pipe(Effect.provide(terminalLayer))
+        // This installation's own daemon is still local to the person at the terminal; only an explicit --url is remote.
+        const place = options.url === undefined ? 'local' : 'remote'
+        yield* runTui({ connection: client.effect, place, color, mouse, input: processInput }).pipe(Effect.provide(terminalLayer))
         return true
       }),
     )

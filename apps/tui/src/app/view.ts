@@ -237,7 +237,7 @@ const drawStatus = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits
   const choice = `${model.choice.agent ?? 'default'}${model.choice.model === null ? '' : ` · ${model.choice.model}`}`
   // What the user can act on, and the mode they are in: drawn before any chip that only reports a number.
   const standing: ReadonlyArray<StatusChip> = [
-    { text: ` ${model.channel} `, style: clickable(theme.statusKey), action: 'connection' },
+    { text: ` ${model.place} `, style: clickable(theme.statusKey), action: 'connection' },
     { text: ` ${label.text} `, style: clickable(bar(theme[label.style])), action: 'connection' },
     { text: ` ${choice} `, style: clickable(theme.statusBar), action: 'picker' },
     ...(model.context?.mode === 'plan' ? [{ text: ' plan ', style: clickable(bar(theme.warn)), action: 'mode' as const }] : []),

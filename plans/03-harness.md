@@ -96,6 +96,14 @@ full design stays in that file). Per-project run recovery is no longer open: the
 | Windows                                                                               | OPEN   | no Windows slot, lock or attach path is built              | 2026-11-26 |
 | Triggers and relay supervision inside the daemon                                      | OPEN   | they are server-profile features; the daemon boots `local` | 2026-11-26 |
 
+**Daemon label (`DECIDED` 2026-11-29, owner delegated the word; dogfood-a2 TUI #6).** The TUI status line says `local`
+when it runs in process or attached to this installation's own daemon, and `remote` only for a server the user chose
+with `--url`. The label is the model's `place`, separate from `channel` (the transport, which still gates screens on
+what a remote connection exposes), so the daemon keeps asking the server what it serves. Rejected: `local · daemon`
+(the daemon is an implementation detail the chip need not name; `mao server status` names it) and keeping `remote`
+(true to the transport, wrong to the person). Proof: `apps/tui/test/status-affordances.test.ts`; replay captures keep
+`remote`, since a replay's place defaults to its channel.
+
 **Lazy boot: a one-shot query boots only its plan's built-ins** (recorded 2026-11-26 from the scratch plan
 `.tmp/plans/lazy-boot.md`, chunk F and lead decisions 2–3; code in
 [`apps/cli/src/exposed/narrow.ts`](../apps/cli/src/exposed/narrow.ts), numbers in

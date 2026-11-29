@@ -140,7 +140,13 @@ export interface Model {
   readonly width: number
   readonly height: number
   readonly connection: 'connecting' | 'ready' | 'failed'
+  /** The transport: `local` is an in-process kernel that offers every screen, `remote` asks the server what it exposes. */
   readonly channel: 'local' | 'remote'
+  /**
+   * What the status line calls the server: `local` for this installation's own (in process or its own daemon), `remote`
+   * only for a server the user chose (`--url`). A daemon is a `remote` channel and still a `local` place.
+   */
+  readonly place: 'local' | 'remote'
   /** The banner: what went wrong and how to recover. Empty when nothing did. */
   readonly error: string
   /** A short transient line in the status bar ("approved", "steer queued"). */
@@ -220,11 +226,18 @@ export interface Model {
   readonly quit: boolean
 }
 
-const initialModel = (options: { readonly width: number; readonly height: number; readonly channel: 'local' | 'remote' }): Model => ({
+const initialModel = (options: {
+  readonly width: number
+  readonly height: number
+  readonly channel: 'local' | 'remote'
+  /** Defaults to the channel: only an attach to this installation's own daemon tells them apart. */
+  readonly place?: 'local' | 'remote' | undefined
+}): Model => ({
   width: options.width,
   height: options.height,
   connection: 'connecting',
   channel: options.channel,
+  place: options.place ?? options.channel,
   error: '',
   notice: '',
   pairing: null,

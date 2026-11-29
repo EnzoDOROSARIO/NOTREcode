@@ -278,6 +278,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 43. ✓ The terminal pauses and resumes the open thread's goal: `/goal pause` and `/goal resume`, and the palette rows `goal.pause` / `goal.resume`, call `goals.pause` / `goals.resume` for the open thread and the status line's chip draws the phase the operation answered with. missing: `/goal complete` from the terminal, and a declared `tui` evidence pair for the goals feature.
 
 43. ✓ A signed-in browser shows the session it signed in with in Settings › Sessions, marked "This device" beside the other live sessions, and ends it from there behind a confirmation: the login link and an approved request both answer the id of the session they minted, so the sign-out ends the page that asked and never another browser, and the app then shows the sign-in state. missing: the same panel for a paired phone's relay device, and no real phone or screenshot has run it.
+44. ◐ The terminal UI says `local` when it runs on this installation, also through its own background daemon, and `remote` only for a server the user chose. missing: no test drives a real daemon attach yet; the label is proven on the model and the status line.
 
 ## 11. Distribution: federation, fleet, relay and pools
 

@@ -23,6 +23,11 @@ import type { ColorDepth } from './render/style.ts'
 export interface TuiOptions {
   /** Where every call goes: `connectLocal(...).effect`, `connect(url, { token })` then `.effect`, or `kernelConnection`. */
   readonly connection: Connection
+  /**
+   * What the status line calls the server; defaults to the connection's channel. `mao tui` attached to this
+   * installation's own daemon passes `local`: the transport is remote, the server is not.
+   */
+  readonly place?: 'local' | 'remote'
   /** Color depth of the terminal. `none` also switches to the monochrome theme. */
   readonly color: ColorDepth
   /**
@@ -113,7 +118,12 @@ export const runTui = (options: TuiOptions): Effect.Effect<void, never, Terminal
 
       const columns = yield* terminal.columns
       const rows = yield* terminal.rows
-      let model = TuiModel.initial({ width: columns > 0 ? columns : 80, height: rows > 0 ? rows : 24, channel: connection.channel })
+      let model = TuiModel.initial({
+        width: columns > 0 ? columns : 80,
+        height: rows > 0 ? rows : 24,
+        channel: connection.channel,
+        place: options.place,
+      })
 
       yield* Effect.acquireRelease(terminal.display(Paint.enter({ mouse })).pipe(Effect.ignore), () =>
         terminal.display(Paint.exit({ mouse })).pipe(Effect.ignore),

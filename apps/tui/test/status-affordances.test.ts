@@ -129,9 +129,19 @@ describe('the status line and the panel headers open what they name', () => {
   })
 
   it('a click on the remote marker opens the connection details', () => {
-    const tui = makeRawDriver(base({ channel: 'remote', tools: [tool('runtime.info', 'Runtime, generation and plugins.')] }))
+    const tui = makeRawDriver(base({ channel: 'remote', place: 'remote', tools: [tool('runtime.info', 'Runtime, generation and plugins.')] }))
     click(tui, ' remote ')
     assert.deepStrictEqual(operations(tui), ['runtime.info'], 'the remote chip ran the connection details')
+  })
+
+  it("this installation's own daemon says local, though the transport is remote; only an explicit server says remote", () => {
+    const daemon = makeRawDriver(base({ channel: 'remote', place: 'local', tools: [tool('runtime.info', 'Runtime, generation and plugins.')] }))
+    assert.include(statusLine(daemon.model), ' local ')
+    assert.notInclude(statusLine(daemon.model), ' remote ')
+    clickStatus(daemon, ' local ')
+    assert.deepStrictEqual(operations(daemon), ['runtime.info'], 'the chip still opens the connection details')
+    assert.include(statusLine(base({ channel: 'remote', place: 'remote' })), ' remote ', 'a --url server keeps the remote word')
+    assert.strictEqual(TuiModel.initial({ width: 80, height: 24, channel: 'remote' }).place, 'remote', 'the place defaults to the channel')
   })
 
   it('a click on the thread title takes the thread list, with the sidebar shown where it was hidden', () => {
