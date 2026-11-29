@@ -4,16 +4,16 @@ const pathMatches = (filename, pattern) => {
   const normalizedFilename = normalizePath(filename);
   const normalizedPattern = normalizePath(pattern);
   if (normalizedFilename.includes(normalizedPattern)) return true;
-  // Only a glob spreads its segments over the path: read as letters, `/db/` matched every file of a checkout whose
-  // directory name spells them (`…-sandbox`), so one workspace failed lint on code that passes everywhere else.
-  if (!normalizedPattern.includes("*")) return false;
-
+  // A path option names directory segments, so each one has to be a whole segment of the file: `plugins/*/src/` read
+  // as letters matched every file of a checkout whose directory name spells `plugins` (`…-tui-plugins-configure`),
+  // which failed lint on code that passes everywhere else.
   const segments = normalizedPattern.split(/[*\\/]+/u).filter(Boolean);
+  const parts = normalizedFilename.split("/").filter(Boolean);
   let offset = 0;
   for (const segment of segments) {
-    const next = normalizedFilename.indexOf(segment, offset);
+    const next = parts.indexOf(segment, offset);
     if (next === -1) return false;
-    offset = next + segment.length;
+    offset = next + 1;
   }
   return true;
 };
