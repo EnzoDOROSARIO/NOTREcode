@@ -62,7 +62,10 @@ export const mergeThreadPages = <T extends ThreadRow>(options: {
   }
 }
 
-/** A thread the peer holds through a capability, matched and merged on this side: pure, no Effect. */
+/**
+ * What one thread the peer holds through a capability looks like: matching it against a search, merging it into a
+ * snapshot, and reading what a re-read changed. Pure, no Effect: `plugin.ts` fetches and caches the rows.
+ */
 export class SharedThread {
   /**
    * One line around the first match, with ellipses where it was cut: the same shape the local index's snippet has, so a
@@ -92,6 +95,26 @@ export class SharedThread {
       // The message first: a hit is usually about what was said, and the title is already in the row.
       snippet: SharedThread.snippet({ text: matched[0] ?? options.title, needle }),
       matches: matched.length + (inTitle ? 1 : 0),
+    }
+  }
+
+  /** The snapshot a watch starts on: the local rows plus the held remote ones, newest first, archived hidden unless asked. */
+  static snapshot<T extends ThreadRow>(options: {
+    readonly local: ReadonlyArray<T>
+    readonly remote: ReadonlyArray<T>
+    readonly includeArchived: boolean
+  }): ReadonlyArray<T> {
+    return [...options.local, ...options.remote.filter(row => options.includeArchived || row.archivedAt === null)].sort(newestFirst)
+  }
+
+  /**
+   * What one re-read of the shared threads changed for a watcher: the rows whose `updatedAt` is new since the last event
+   * it published, and the ids that are gone (the capability was revoked, or the owner archived the thread).
+   */
+  static diff<T extends ThreadRow>(previous: ReadonlyMap<string, number>, next: ReadonlyArray<T>) {
+    return {
+      upserted: next.filter(row => previous.get(row.id) !== row.updatedAt),
+      removed: [...previous.keys()].filter(id => !next.some(row => row.id === id)),
     }
   }
 }

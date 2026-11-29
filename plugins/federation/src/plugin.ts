@@ -17,6 +17,7 @@ import {
   ThreadNotFound,
   type ThreadSearchHit,
   ThreadsStorageFailure,
+  type ThreadsEvent,
   messagesList,
   messagesSend,
   messagesWatch,
@@ -25,9 +26,10 @@ import {
   threadsGet,
   threadsList,
   threadsSearch,
+  threadsWatch,
 } from '@maocode/threads/contracts'
 import { migrate } from '@maocode/storage'
-import { Clock, Effect, FileSystem, Option, Path, PubSub, Schema, Stream } from 'effect'
+import { Cause, Clock, Deferred, Effect, FileSystem, Option, Path, PubSub, Queue, Ref, Result, Schedule, Schema, Stream } from 'effect'
 import { SecureRandom } from 'effect/crypto'
 import { HttpClient, HttpClientRequest, type HttpClientResponse } from 'effect/http'
 import { SqlClient } from 'effect/sql'
@@ -114,6 +116,12 @@ const defaultSearchLimit = 20
 
 /** How many of a shared thread's newest messages one remote search reads: a bound per thread, never on a local one. */
 const remoteSearchMessageLimit = 200
+
+/**
+ * Floor of the cadence a `threads.watch` re-reads the shared threads at. The cadence is the remote cache's own TTL, so a
+ * watcher never asks the owner more often than a list would; the floor keeps a zero TTL from spinning.
+ */
+const remoteWatchFloorMs = 250
 
 /** `plugins.builtin.federation` / `federation.*` in the installation file: what leaves this installation, and how. */
 export interface FederationOptions {
@@ -498,6 +506,66 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
           )
           return hits.filter((hit): hit is ThreadSearchHit => hit !== undefined)
         })
+
+      /**
+       * A `threads.watch` over the local threads plus the shared ones: the first `Snapshot` carries the remote rows, and
+       * every later re-read of the owners publishes the `Upserted` and `Removed` an owner write (or a revocation) means.
+       * The re-read runs at the remote cache's cadence, so a watcher never asks an owner more often than a list would; a
+       * peer that cannot answer keeps what the watcher already has.
+       */
+      const watchSharedThreads = (
+        local: Stream.Stream<ThreadsEvent, ThreadsStorageFailure | InvokeError, Kernel>,
+        participant: Participant,
+        includeArchived: boolean,
+      ): Stream.Stream<ThreadsEvent, ThreadsStorageFailure | InvokeError, Kernel> =>
+        Stream.unwrap(
+          Effect.gen(function* () {
+            const pollMs = Math.max(options.remoteThreads?.ttlMs ?? 30_000, remoteWatchFloorMs)
+            const out = yield* Queue.unbounded<ThreadsEvent, ThreadsStorageFailure | InvokeError | Cause.Done>()
+            const started = yield* Deferred.make<void>()
+            const emitted = yield* Ref.make<ReadonlyMap<string, number>>(new Map())
+            const held = Effect.map(remoteThreadsFor(participant), threads => threads.filter(thread => includeArchived || thread.archivedAt === null))
+            const remember = (threads: ReadonlyArray<Thread>) => Ref.set(emitted, new Map(threads.map(thread => [thread.id, thread.updatedAt])))
+            const snapshot = (event: Extract<ThreadsEvent, { readonly _tag: 'Snapshot' }>) =>
+              Effect.gen(function* () {
+                const remote = yield* held
+                yield* remember(remote)
+                // Offer before signalling: a poll can never publish an event ahead of the snapshot it refines.
+                yield* Queue.offer(out, { _tag: 'Snapshot' as const, threads: SharedThread.snapshot({ local: event.threads, remote, includeArchived }) })
+                yield* Deferred.succeed(started, void 0)
+              })
+            const reread = Effect.gen(function* () {
+              yield* Deferred.await(started)
+              const remote = yield* held
+              const previous = yield* Ref.get(emitted)
+              const changes = SharedThread.diff(previous, remote)
+              yield* remember(remote)
+              yield* Effect.forEach(changes.upserted, thread => Queue.offer(out, { _tag: 'Upserted' as const, thread }), { discard: true })
+              yield* Effect.forEach(changes.removed, id => Queue.offer(out, { _tag: 'Removed' as const, thread: id }), { discard: true })
+            })
+            yield* Effect.gen(function* () {
+              yield* Stream.fromSchedule(Schedule.spaced(pollMs)).pipe(
+                Stream.runForEach(() =>
+                  reread.pipe(Effect.catchCause(cause => Effect.as(Effect.logDebug('federation remote-threads watch re-read failed', { cause }), undefined))),
+                ),
+                Effect.forkScoped,
+              )
+              yield* local.pipe(
+                Stream.runForEach(event => (event._tag === 'Snapshot' ? snapshot(event) : Queue.offer(out, event))),
+                // A typed failure reaches the watcher; a defect or an interrupt ends the watch instead of hanging it.
+                Effect.catchCause(cause =>
+                  Result.match(Cause.findFail(cause), {
+                    onFailure: () => Queue.end(out),
+                    onSuccess: failure => Queue.fail(out, failure.error),
+                  }),
+                ),
+                // The local side ending ends the watch: the poll fiber goes with the queue.
+                Effect.ensuring(Queue.end(out)),
+              )
+            }).pipe(Effect.forkScoped)
+            return Stream.fromQueue(out)
+          }),
+        )
 
       return [
         contribute(identitiesEnsure).impl({
@@ -904,6 +972,20 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
               const hits = [...output.hits, ...remote.filter(hit => !known.has(hit.thread.id))]
               return { hits: hits.slice(0, input.limit ?? defaultSearchLimit) }
             }).pipe(Effect.catchCause(cause => Effect.as(Effect.logWarning('remote threads left out of threads.search', { cause }), output))),
+        }),
+
+        contribute(threadsWatch).around({
+          name: 'remote-threads',
+          band: 'outermost',
+          wrap: next => input =>
+            Stream.unwrap(
+              Effect.gen(function* () {
+                if (options.remoteThreads?.enabled === false || input.project !== undefined) return next(input)
+                if (Option.isSome(yield* Effect.serviceOption(FederatedRequest))) return next(input)
+                const invocation = yield* CurrentInvocation
+                return watchSharedThreads(next(input), invocation.participant, input.includeArchived === true)
+              }),
+            ),
         }),
 
         contribute(messagesSend).admit({ name: 'capability', guard: capabilityGuard('messages.send') }),
