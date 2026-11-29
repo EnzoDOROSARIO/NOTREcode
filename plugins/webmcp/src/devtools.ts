@@ -167,7 +167,10 @@ const withPage = <A>(
           `Open the maocode web UI in the Chrome you started with --remote-debugging-port (${endpoint}), or pass --page <url substring>.`,
         )
       const session = yield* makeSession(Option.match(listed, { onNone: () => endpoint, onSome: target => target.webSocketDebuggerUrl }))
+      // `evaluate` mirrors Playwright's `page.evaluate`, the shape the driver takes from either a real browser or this
+      // DevTools session, so it answers a Promise.
       const evaluate = <R, Input>(pageFunction: (argument: Input) => R | Promise<R>, argument: Input): Promise<R> =>
+        // oxlint-disable-next-line effect-antislop/no-domain-effect-run -- the Promise-shaped adapter above: the session's request is run once here, at the Playwright boundary, and the driver takes the same shape from a real browser
         Effect.runPromise(
           session.request('Runtime.evaluate', {
             expression: `(${pageFunction.toString()})(${JSON.stringify(argument)})`,

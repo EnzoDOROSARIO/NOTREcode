@@ -125,9 +125,6 @@ const untrustedLine = (project: { readonly directory: string }) =>
 export const triggersPlugin = (options: TriggersOptions = {}) => {
   // One supervisor per process across generations: a second `triggers.run` subscriber follows the first one's fires.
   const supervisorLock = Semaphore.makeUnsafe(1)
-  const fires = Effect.runSync(PubSub.sliding<Fire>(1_024))
-  const changes = Effect.runSync(PubSub.sliding<void>(1))
-  const operationEvents = Effect.runSync(PubSub.sliding<OperationEvent>(1_024))
   // Operations some trigger observes; the tap is contributed only for them, so an unwatched operation stays on its fast path.
   const watchedOperations = new Set<string>()
   const maxDepth = options.maxDepth ?? defaultMaxDepth
@@ -138,6 +135,10 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
     operations,
     setup: Effect.gen(function* () {
       yield* migrate({ plugin: 'triggers', migrations })
+      // The fire, change and operation-event channels are built in the generation's scope, so they die with it.
+      const fires = yield* PubSub.sliding<Fire>(1_024)
+      const changes = yield* PubSub.sliding<void>(1)
+      const operationEvents = yield* PubSub.sliding<OperationEvent>(1_024)
       const store = yield* makeStore
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
       const fs = yield* FileSystem.FileSystem

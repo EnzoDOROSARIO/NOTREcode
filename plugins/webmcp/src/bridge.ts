@@ -123,6 +123,7 @@ const operationTool = (options: { readonly tool: ToolDescriptor; readonly kernel
     annotations: { readOnlyHint: tool.readOnly, untrustedContentHint: true, consequentialHint: !tool.readOnly || destructive },
     ...optional,
     execute: input =>
+      // oxlint-disable-next-line effect-antislop/no-domain-effect-run -- `execute` is the WebMCP draft's own callback: the page must answer a Promise, so this is the browser boundary and the last place that can run the program
       Effect.runPromise(
         Option.match(toJson(input), {
           onNone: () => Effect.succeed(refusal('the input is not JSON')),
@@ -174,6 +175,7 @@ const pageTool = <Message>(options: {
     inputSchema: Option.getOrElse(toJsonObject(Schema.toJsonSchemaDocument(action.input).schema), () => ({ type: 'object' })),
     annotations: { readOnlyHint: action.readOnly ?? false, consequentialHint: action.destructive ?? false },
     execute: input =>
+      // oxlint-disable-next-line effect-antislop/no-domain-effect-run -- `execute` is the WebMCP draft's own callback: the page must answer a Promise, so this is the browser boundary and the last place that can run the program
       Effect.runPromise(
         Effect.gen(function* () {
           const command = options.command
