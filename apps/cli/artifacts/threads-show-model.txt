@@ -1,0 +1,8 @@
+$ mao threads show <thread>
+<id>	first
+created <time> · updated <time> · project <project>
+model scripted/fast · 1 change(s): mao threads model <id>
+1	human:local	first
+2	agent:default	[Model scripted/default] One.
+3	human:local	second
+4	agent:default	[Model scripted/default → scripted/fast (selected)] Two.

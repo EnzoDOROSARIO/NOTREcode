@@ -1,6 +1,10 @@
 import { defineOperation, type ParticipantKind } from '@maocode/kernel'
 import { Schema } from 'effect'
 
+import { ModelChange, ModelRef } from './model-changes.ts'
+
+export { ModelChange, ModelChanges, modelChangePartKind, ModelRef } from './model-changes.ts'
+
 export const participantKinds = ['human', 'agent', 'bot', 'service', 'webhook', 'mcp', 'automation', 'worker'] as const satisfies ReadonlyArray<ParticipantKind>
 
 export const ParticipantRef = Schema.Struct({
@@ -323,6 +327,32 @@ export const threadsTree = defineOperation({
   error: ReadError,
 })
 
+/** One model change as `threads.model` lists it: the change and the message it rode on. */
+const ThreadModelChange = Schema.Struct({ ...ModelChange.fields, seq: Seq, at: Millis })
+
+export const ThreadModel = Schema.Struct({
+  thread: Schema.String,
+  /** The model the thread runs on now; null before its first answer. */
+  current: Schema.NullOr(ModelRef),
+  /** Every change, oldest first: the first answer, picks, effort changes, failovers. */
+  changes: Schema.Array(ThreadModelChange),
+  /** The thread it was made from (a delegated child, a handoff, a fork) and the model that thread ran on when this one started. */
+  parent: Schema.NullOr(Schema.Struct({ threadId: Schema.String, kind: LinkKind, model: Schema.NullOr(ModelRef) })),
+  /** `inherited`: started on its parent's model. `overridden`: started on another one. `own`: no parent, or no answer yet. */
+  origin: Schema.Literals(['own', 'inherited', 'overridden']),
+})
+export type ThreadModel = typeof ThreadModel.Type
+
+export const threadsModel = defineOperation({
+  id: 'threads.model',
+  kind: 'query',
+  description:
+    "The model a thread runs on (model, provider, reasoning effort) and its history: every change with old → new, why (initial, selected, effort, failover, restored), who chose it and when. Works for every thread kind: a delegated subagent, a side chat, a best-of attempt, a handoff, and a shared thread on another installation (by its resource id). For a child thread, also the parent's model and whether the child inherited or overrode it. Read-only.",
+  input: Schema.Struct({ thread: Schema.String.annotate({ description: 'Thread id, as `mao threads list` prints it, or a shared thread’s resource id.' }) }),
+  output: ThreadModel,
+  error: ReadError,
+})
+
 export const ThreadRelation = Schema.Literals(['same', 'ancestor', 'descendant', 'related', 'unrelated'])
 export type ThreadRelation = typeof ThreadRelation.Type
 
@@ -570,6 +600,7 @@ export const operations = [
   threadsFork,
   threadsLink,
   threadsTree,
+  threadsModel,
   threadsDiff,
   threadsRename,
   threadsArchive,

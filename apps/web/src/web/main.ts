@@ -1,6 +1,6 @@
 import { AgentInfo, agentsList } from '@maocode/agent-loop/contracts'
 import { ModelInfo, modelsList } from '@maocode/models/contracts'
-import { threadsList, threadsWatch } from '@maocode/threads/contracts'
+import { ModelChanges, threadsList, threadsWatch } from '@maocode/threads/contracts'
 import * as UiDialog from '@foldkit/ui/dialog'
 import { Effect, Match, Option, Schema, Stream } from 'effect'
 import { Command, Mount, Subscription } from 'foldkit'
@@ -1298,7 +1298,11 @@ const threadInputs = (model: Model, h: HtmlBuilder<Message>, item: ThreadPanelMo
   const threadId = threadView.threadId
   // Slot ids name the panel too: two tabs on one thread draw its header, cards and footers once each.
   const at = (slot: string, key: string) => slotIn(`${slot}:${panel}:${key}`)
-  const chipLabel = threadView.agent.model !== '' ? threadView.agent.model : threadView.agent.id !== '' ? threadView.agent.id : 'Choose model'
+  // A picked model wins; otherwise the model the thread last answered on, so the chip never hides what runs.
+  const running = ModelChanges.currentOf(threadView.messages)
+  const runningLabel = running === null ? '' : ModelChanges.label(running)
+  const shownModel = threadView.agent.model !== '' ? threadView.agent.model : runningLabel
+  const chipLabel = shownModel !== '' ? shownModel : threadView.agent.id !== '' ? threadView.agent.id : 'Choose model'
   return {
     panel,
     lead: () => drawerButton(model, h, scopedId('open-sidebar')),
@@ -1307,9 +1311,7 @@ const threadInputs = (model: Model, h: HtmlBuilder<Message>, item: ThreadPanelMo
         [
           h.Id(scopedId('model-chip')),
           h.Class(styles.chip),
-          h.Title(
-            `Agent ${threadView.agent.id === '' ? 'default' : threadView.agent.id}, model ${threadView.agent.model === '' ? 'default' : threadView.agent.model}`,
-          ),
+          h.Title(`Agent ${threadView.agent.id === '' ? 'default' : threadView.agent.id}, model ${shownModel === '' ? 'default' : shownModel}`),
           h.AriaExpanded(model.picker.open),
           h.AriaHasPopup('dialog'),
           h.AriaControls('model-picker'),

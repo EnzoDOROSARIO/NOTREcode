@@ -1,4 +1,5 @@
 import { InboxActions } from '@maocode/inbox/contracts'
+import { ModelChanges } from '@maocode/threads/contracts'
 import { type Cursor } from '../render/paint.ts'
 import { Canvas, type Rect, type Screen } from '../render/screen.ts'
 import type { Style } from '../render/style.ts'
@@ -282,7 +283,10 @@ const drawStatus = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits
     column = end
   }
   const label = runLabel(model)
-  const choice = `${model.choice.agent ?? 'default'}${model.choice.model === null ? '' : ` · ${model.choice.model}`}`
+  // A picked model wins; otherwise the model the thread last answered on, so the chip never hides what runs.
+  const running = ModelChanges.currentOf(model.messages)
+  const shownModel = model.choice.model ?? (running === null ? null : ModelChanges.label(running))
+  const choice = `${model.choice.agent ?? 'default'}${shownModel === null ? '' : ` · ${shownModel}`}`
   // What the user can act on, and the mode they are in: drawn before any chip that only reports a number.
   const standing: ReadonlyArray<StatusChip> = [
     { text: ` ${model.place} `, style: clickable(theme.statusKey), action: 'connection' },

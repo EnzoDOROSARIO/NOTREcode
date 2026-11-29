@@ -4,6 +4,7 @@ import { type AiError, LanguageModel, type Prompt, type Response, Tool, type Too
 import { type Account } from './contracts.ts'
 import { currentSettings } from './config.ts'
 import {
+  type Finish,
   type FinishReason,
   type ModelMessage,
   ModelError,
@@ -351,7 +352,7 @@ export const defineProvider = <R = never>(spec: ProviderSpec<R>) =>
                   )
                 case 'finish': {
                   const counted = usageOf(part.usage, { input: estimate.input, output: estimateTokens(estimate.outputCharacters) })
-                  const finish: ModelPart = {
+                  const measuredFinish: Finish = {
                     _tag: 'Finish',
                     reason: finishReason(part.reason),
                     model: request.model,
@@ -361,6 +362,8 @@ export const defineProvider = <R = never>(spec: ProviderSpec<R>) =>
                     costMicros: costMicros(counted.usage, priceOf(request.model)),
                     measured: counted.measured,
                   }
+                  const finish: Finish =
+                    request.reasoningEffort === undefined ? measuredFinish : { ...measuredFinish, reasoningEffort: request.reasoningEffort }
                   return Effect.as(
                     Effect.annotateCurrentSpan({
                       'usage.input_tokens': counted.usage.inputTokens,

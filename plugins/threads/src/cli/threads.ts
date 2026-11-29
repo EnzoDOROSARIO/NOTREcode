@@ -1,6 +1,6 @@
 import { Caller, type CallerShape, defineCliCommand, failure, isoTime, Output, projectPath, readInput, render } from '@maocode/cli-plugin'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { messagesList, ThreadExport, threadsCreate, threadsGet, threadsImport } from '../contracts.ts'
+import { messagesList, ModelChanges, ThreadExport, threadsCreate, threadsGet, threadsImport, threadsModel } from '../contracts.ts'
 import { messageText } from './message-text.ts'
 
 /**
@@ -71,11 +71,19 @@ const show = (thread: string) =>
     const out = yield* Output
     const found = yield* caller.invoke(threadsGet, { thread })
     const page = yield* caller.invoke(messagesList, { thread: found.id, limit: 50 })
+    // A server older than `threads.model` still shows the thread, without the model line.
+    const model = yield* caller.invoke(threadsModel, { thread: found.id }).pipe(Effect.orElseSucceed(() => null))
     yield* render(
-      { thread: found, messages: page.messages, next: page.next },
+      { thread: found, messages: page.messages, next: page.next, model },
       Effect.gen(function* () {
         yield* out.line(`${found.id}\t${found.title}`)
         yield* out.line(`created ${isoTime(found.createdAt)} · updated ${isoTime(found.updatedAt)} · project ${found.project ?? '(none)'}`)
+        const current = model?.current ?? null
+        if (model !== null && current !== null) {
+          const origin = model.parent === null ? '' : ` · ${model.origin} from ${model.parent.threadId}`
+          const changed = model.changes.length > 1 ? ` · ${model.changes.length - 1} change(s): mao threads model ${found.id}` : ''
+          yield* out.line(`model ${ModelChanges.label(current)}${origin}${changed}`)
+        }
         if (page.messages.length === 0) return yield* out.line('no messages yet.')
         const names = yield* messageText.authorNames(caller, page.messages)
         for (const message of page.messages) yield* out.line(messageText.line(message, names))

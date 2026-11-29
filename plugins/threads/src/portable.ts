@@ -22,6 +22,7 @@ import {
   threadsDiff,
   threadsLink,
   threadsTree,
+  threadsModel,
   type ThreadsEvent,
   threadsExport,
   threadsFork,
@@ -38,6 +39,7 @@ import {
   type ThreadsStorageFailure,
 } from './contracts.ts'
 import { ThreadLineage } from './lineage.ts'
+import { ThreadModels } from './thread-model.ts'
 import { Housekeeping, type ThreadsHousekeepingOptions } from './housekeeping.ts'
 import { makePresence } from './presence.ts'
 import { ThreadSearch, ThreadSearchIndex } from './search.ts'
@@ -336,6 +338,7 @@ export const makePortableThreadsPlugin = (
             }),
         }),
         contribute(threadsTree).impl({ name: 'sqlite', strength: 'default', run: input => ThreadLineage.tree(store, input) }),
+        contribute(threadsModel).impl({ name: 'messages', strength: 'default', run: ThreadModels.report }),
         contribute(threadsDiff).impl({ name: 'sqlite', strength: 'default', run: input => ThreadLineage.diff(store, input) }),
         contribute(threadsRename).impl({
           name: 'sqlite',

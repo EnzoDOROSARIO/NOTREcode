@@ -1,5 +1,5 @@
 // Ported from apps/web/src/web/timeline.ts (this repository, MIT): the TUI and the web build the same rows from a thread.
-import type { Message as ThreadMessage } from '@maocode/threads/contracts'
+import { type Message as ThreadMessage, ModelChanges, modelChangePartKind } from '@maocode/threads/contracts'
 import { Option, Schema } from 'effect'
 import type { Style } from '../render/style.ts'
 import { Text } from '../render/text.ts'
@@ -124,6 +124,10 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
           status: statusOf(part.callId),
         })
       if (part._tag === 'Extension' && part.kind === compactionKind) items.push({ _tag: 'Notice', key, text: 'Context compacted' })
+      if (part._tag === 'Extension' && part.kind === modelChangePartKind) {
+        const change = ModelChanges.decode(part.data)
+        if (change !== undefined) items.push({ _tag: 'Notice', key, text: ModelChanges.describe(change) })
+      }
     })
   }
 

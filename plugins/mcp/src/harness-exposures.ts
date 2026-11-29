@@ -150,6 +150,23 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   },
   {
     _tag: 'Tool',
+    operation: 'threads.model',
+    cli: { capabilities: [], positional: [threadArgument('thread')] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{thread}\t{current.model|default:no answer yet}[[ · {current.effort}]][[ · {current.provider}]]',
+        '[[parent {parent.threadId} ({parent.kind}) on {parent.model.model} · {origin}]]',
+        {
+          each: 'changes',
+          lines: ['{at|time}\t#{seq}\t{reason}\t[[{from.model} → ]]{to.model}[[ · {to.effort}]][[\tby {by}]][[\t{detail}]]'],
+          empty: 'no model has answered on this thread yet.',
+        },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
     operation: 'threads.diff',
     cli: { capabilities: [], flags: { threadId: 'thread', otherThreadId: 'other' }, positional: [threadArgument('threadId'), 'otherThreadId'] },
     render: {

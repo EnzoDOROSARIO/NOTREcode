@@ -1,4 +1,4 @@
-┌─ Say hello ─────────────────────────────────── ↑ 9 ──────┐
+┌─ Say hello ─────────────────────────────────── ↑ 10 ─────┐
 │ default                                                  │
 │  Touching it.                                            │
 │  ▸ demo.touch name=notes.txt                           ✓ │
@@ -17,4 +17,4 @@
 ┌─ message · enter sends · ctrl+j newline ─────────────────┐
 │                                                          │
 └──────────────────────────────────────────────────────────┘
- local  ✓ done  default  pair <lease>           enter send
+ local  ✓ done  default · scripted/default  pair <lease>

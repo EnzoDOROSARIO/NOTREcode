@@ -40,3 +40,28 @@ describe('tui timeline display names', () => {
     assert.strictEqual(authorOf(timelineItems(items(new Map([['agent:librarian', 'librarian']])))[0]), 'librarian')
   })
 })
+
+describe('tui timeline model changes', () => {
+  it('draws a model change as a notice row, old → new with the reason', () => {
+    const changed: Message = {
+      ...message(librarian, 'Done.'),
+      parts: [
+        {
+          _tag: 'Extension',
+          kind: 'agent.model',
+          data: {
+            from: { model: 'scripted/default', provider: 'scripted', effort: null },
+            to: { model: 'scripted/fast', provider: 'scripted', effort: null },
+            reason: 'selected',
+            by: 'local',
+            detail: null,
+            runId: 'r1',
+          },
+        },
+        { _tag: 'Text', text: 'Done.' },
+      ],
+    }
+    const rows = timelineItems({ ...items(), messages: [changed] })
+    assert.deepStrictEqual(rows[0], { _tag: 'Notice', key: `${changed.id}:0`, text: 'Model scripted/default → scripted/fast (selected)' })
+  })
+})

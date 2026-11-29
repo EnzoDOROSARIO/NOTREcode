@@ -1,4 +1,4 @@
-import type { Message, MessagePart } from '@maocode/threads/contracts'
+import { type Message, type MessagePart, ModelChanges, modelChangePartKind } from '@maocode/threads/contracts'
 import { type CallerShape, type CliFailure, failure, isoTime } from '@maocode/cli-plugin'
 import { Effect, Result, Schema } from 'effect'
 
@@ -19,8 +19,11 @@ const partText = (part: MessagePart): string => {
       return `[${part.isError ? 'tool error' : 'tool result'} ${part.callId}]`
     case 'AttachmentRef':
       return `[attachment ${part.name ?? part.uri}]`
-    case 'Extension':
-      return stampKinds.has(part.kind) ? '' : `[${part.kind}]`
+    case 'Extension': {
+      if (stampKinds.has(part.kind)) return ''
+      const change = part.kind === modelChangePartKind ? ModelChanges.decode(part.data) : undefined
+      return change === undefined ? `[${part.kind}]` : `[${ModelChanges.describe(change)}]`
+    }
   }
 }
 

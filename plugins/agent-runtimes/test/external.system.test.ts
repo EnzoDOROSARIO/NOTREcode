@@ -4,7 +4,7 @@ import { Kernel } from '@maocode/kernel'
 import { inboxList } from '@maocode/inbox/contracts'
 import { usageReport } from '@maocode/observability'
 import { runsGet, runsWatch } from '@maocode/runs'
-import { messagesSend, messagesWatch, type Message } from '@maocode/threads/contracts'
+import { messagesSend, messagesWatch, type Message, threadsModel } from '@maocode/threads/contracts'
 import { Deferred, Effect, Fiber, FileSystem, Stream } from 'effect'
 import { agentOscKind } from '../src/notification.ts'
 import { findPart, live, messagesOf, sessionMarkers, spawns, textOf, threadWith, withSession } from './harness.ts'
@@ -102,6 +102,27 @@ describe.concurrent('external agent runtimes', () => {
         }),
       ),
     spawns(1),
+  )
+
+  live(
+    'the thread shows the model the CLI reported, once: a second turn on the same model records no change',
+    () =>
+      withSession('claude', () =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* threadWith('first')
+          yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })
+          yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: 'second' }] })
+          yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })
+          const report = yield* kernel.invoke(threadsModel, { thread: threadId })
+          assert.deepStrictEqual(report.current, { model: 'claude-sonnet-4-5', provider: 'claude-code', effort: null })
+          assert.deepStrictEqual(
+            report.changes.map(change => [change.reason, change.to.model, change.detail]),
+            [['initial', 'claude-sonnet-4-5', null]],
+          )
+        }),
+      ),
+    spawns(2),
   )
 
   live(

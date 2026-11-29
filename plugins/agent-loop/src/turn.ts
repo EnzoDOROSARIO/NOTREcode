@@ -13,7 +13,8 @@ import {
 import { invoke } from '@maocode/kernel'
 import { activity, awaitApproval, awaitEvent, RunScope, StepRecords } from '@maocode/runs/authoring'
 import { modelsLimits } from '@maocode/models'
-import { type MessagePart, messagesList } from '@maocode/threads/contracts'
+import type { Finish } from '@maocode/models/contracts'
+import { type MessagePart, type ModelChange, modelChangePartKind, messagesList } from '@maocode/threads/contracts'
 import { Deferred, Effect, Ref, Schema } from 'effect'
 import { toolsSearch } from '@maocode/mcp/contracts'
 import { assemblePrompt } from './context.ts'
@@ -21,6 +22,7 @@ import { StoredContextInjection } from './context-injection.ts'
 import { type AgentEvent, AgentLoopFailure, type AgentMode, contextCompact } from './contracts.ts'
 import { DeferredTools } from './deferred.ts'
 import { callModel, postOnce } from './engine.ts'
+import { ModelRecord } from './model-record.ts'
 import { Conversation, partKinds, type StepMeta } from './history.ts'
 import { memoryForPrompt } from './memory.ts'
 import type { FrozenPrefixes } from './prompt-prefix.ts'
@@ -295,6 +297,16 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
     // Set once a compaction this turn could not bring the prompt under the threshold: a retry each step would only burn
     // a summary per step for the same result, so the turn stops asking.
     const stalledCompaction = yield* Ref.make<string | undefined>(undefined)
+    // The thread's last recorded model, read once per turn on the first answer: undefined until then.
+    const lastModel = yield* Ref.make<ModelChange | null | undefined>(undefined)
+    const modelChangeFor = (finish: Finish) =>
+      Effect.gen(function* () {
+        const known = yield* Ref.get(lastModel)
+        const last = known === undefined ? yield* ModelRecord.latest(input.threadId) : known
+        const change = ModelRecord.next({ last, finish, requested: input.model, by: input.user.id, runId })
+        yield* Ref.set(lastModel, change ?? last)
+        return change
+      })
     const params = { cache: cache.enabled ? { key: input.threadId, ttl: cache.ttl ?? null } : null, maxSteps: agent.maxSteps, approvalMode: agent.approvalMode }
 
     const modelStep = (step: number, key: string) =>
@@ -385,6 +397,8 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         if (answer.reasoning.length > 0) content.push({ _tag: 'Extension', kind: partKinds.reasoning, data: { text: answer.reasoning } })
         if (answer.text.length > 0) content.push({ _tag: 'Text', text: answer.text })
         for (const call of toolCalls) content.push({ _tag: 'ToolCall', callId: call.callId, tool: call.operationId ?? call.toolName, input: call.input })
+        const change = answer.finish === undefined ? undefined : yield* modelChangeFor(answer.finish)
+        if (change !== undefined) content.unshift({ _tag: 'Extension', kind: modelChangePartKind, data: change })
         const posted =
           content.length === 0
             ? null

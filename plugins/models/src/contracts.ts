@@ -131,6 +131,10 @@ export const Finish = Schema.TaggedStruct('Finish', {
   costMicros: Count,
   /** False when the provider reported no usage and the numbers are estimates. */
   measured: Schema.Boolean,
+  /** The reasoning effort the provider was asked for, after `models.reasoningEfforts` filled a default; absent when none was sent. */
+  reasoningEffort: Schema.optionalKey(ReasoningEffort),
+  /** Set when a `models.fallbacks` chain moved on: the model that failed last and why. */
+  fallbackFrom: Schema.optionalKey(Schema.Struct({ model: Schema.String, reason: Schema.String })),
 })
 export type Finish = typeof Finish.Type
 

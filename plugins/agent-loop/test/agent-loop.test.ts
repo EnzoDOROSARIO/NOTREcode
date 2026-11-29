@@ -161,7 +161,7 @@ describe('agent loop', () => {
             const messages = yield* messagesOf(threadId)
             assert.deepStrictEqual(kinds(messages), [
               'local:Text',
-              'agent:default:agent.step+agent.reasoning+Text+ToolCall',
+              'agent:default:agent.step+agent.model+agent.reasoning+Text+ToolCall',
               'agent:default:agent.step+ToolResult',
               'agent:default:agent.step+ToolCall',
               'agent:default:agent.step+ToolResult',
@@ -665,7 +665,7 @@ describe('agent loop', () => {
           const messages = yield* messagesOf(threadId)
           assert.deepStrictEqual(kinds(messages), [
             'local:Text',
-            'agent:default:agent.step+ToolCall+ToolCall',
+            'agent:default:agent.step+agent.model+ToolCall+ToolCall',
             'agent:default:agent.step+ToolResult+ToolResult',
             'agent:default:agent.step+Text',
           ])

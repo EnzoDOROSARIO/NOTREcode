@@ -1,4 +1,4 @@
-import type { Message as ThreadMessage } from '@maocode/threads/contracts'
+import { type Message as ThreadMessage, ModelChanges, modelChangePartKind } from '@maocode/threads/contracts'
 import { Option, Schema } from 'effect'
 import type { Json } from 'effect/Schema'
 import type { AuthorName } from './participant-chip.ts'
@@ -177,6 +177,10 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
         })
       }
       if (part._tag === 'Extension' && part.kind === compactionKind) items.push({ _tag: 'Notice', key, text: 'Context compacted' })
+      if (part._tag === 'Extension' && part.kind === modelChangePartKind) {
+        const change = ModelChanges.decode(part.data)
+        if (change !== undefined) items.push({ _tag: 'Notice', key, text: ModelChanges.describe(change) })
+      }
     })
   }
 

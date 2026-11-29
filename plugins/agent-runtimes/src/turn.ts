@@ -4,7 +4,7 @@ import type { TerminalNotification } from '@maocode/inbox/osc'
 import { usageRecord } from '@maocode/observability'
 import { reportHealth } from '@maocode/observability/health'
 import { activity, RunScope } from '@maocode/runs'
-import { type MessagePart, messagesSend } from '@maocode/threads/contracts'
+import { type MessagePart, type ModelChange, modelChangePartKind, type ModelRef, messagesSend, threadsModel } from '@maocode/threads/contracts'
 import { approvalsGetMode, isFullAccess, workspaceRoot } from '@maocode/tools-core/contracts'
 import type { ChildProcessSpawner } from 'effect/process'
 import { Effect, FileSystem, Option, Path, Ref, Schema } from 'effect'
@@ -130,6 +130,37 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           )
         : Effect.succeed(noAccount)
 
+    /** The model the thread last recorded; undefined until the first answer of this turn reads it. */
+    const recorded = yield* Ref.make<ModelRef | null | undefined>(undefined)
+    /**
+     * The change the CLI's model makes against the thread's, carried by the first message that answers on it: the model
+     * the CLI reported, else the one this runtime was configured with, else its default (said so in `detail`).
+     */
+    const modelChange = Effect.gen(function* () {
+      const reported = (yield* Ref.get(model)) ?? deps.model ?? null
+      const to: ModelRef = { model: reported ?? deps.protocol.defaultModel, provider: input.agent, effort: null }
+      const known = yield* Ref.get(recorded)
+      const from =
+        known !== undefined
+          ? known
+          : yield* kernel.invoke(threadsModel, { thread: input.threadId }).pipe(
+              withInvocation(as),
+              Effect.map(report => report.current),
+              Effect.orElseSucceed(() => null),
+            )
+      yield* Ref.set(recorded, to)
+      if (from !== null && from.model === to.model && from.provider === to.provider) return undefined
+      const change: ModelChange = {
+        from,
+        to,
+        reason: from === null ? 'initial' : 'selected',
+        by: input.user.id,
+        detail: reported === null ? `${deps.binary} did not report its model` : null,
+        runId,
+      }
+      return change
+    })
+
     const post = (parts: ReadonlyArray<MessagePart>) => {
       const [first, ...rest] = parts
       if (first === undefined) return Effect.void
@@ -228,7 +259,11 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           if (part !== undefined) parts.push(part)
           if (event._tag === 'ToolCall') yield* Ref.update(toolCalls, count => count + 1)
         }
-        if (parts.length > 0) yield* Ref.update(produced, count => count + 1)
+        if (parts.length > 0) {
+          yield* Ref.update(produced, count => count + 1)
+          const change = yield* modelChange
+          if (change !== undefined) parts.unshift({ _tag: 'Extension', kind: modelChangePartKind, data: change })
+        }
         yield* post(parts)
       })
 

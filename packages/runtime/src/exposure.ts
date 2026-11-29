@@ -36,6 +36,8 @@ export const clientOperations: ReadonlyArray<string> = [
   'messages.send',
   'messages.list',
   'messages.watch',
+  // The model a thread runs on and its changes: a read of the messages above, for the header, the status line and the CLI.
+  'threads.model',
   'presence.list',
   'presence.watch',
   'presence.leave',

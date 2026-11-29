@@ -1,6 +1,7 @@
 ┌─ threads 1 ──────────┐┌─ Ask me one thing ───────────────────────────────────┐
 │/ search              ││ you                                                  │
 │● Ask me one thing    ││  Ask me one thing                                    │
+│                      ││  ── Model scripted/default ──                        │
 │                      ││  ▸ questions.ask question=Which database … … running │
 │                      ││                                                      │
 │                      ││ ❓ Agent asks                                         │
@@ -16,9 +17,8 @@
 │                      ││                                                      │
 │                      ││                                                      │
 │                      ││                                                      │
-│                      ││                                                      │
 │                      │└──────────────────────────────────────────────────────┘
 │                      │┌─ steer · enter next step · meta+enter now ───────────┐
 │                      ││                                                      │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- local  ▶ step 1  default  pair <lease>       1-9 pick · enter send · tab type
+ local  ▶ step 1  default · scripted/default  pair <lease>  ctx 0.2%  1-9 pick

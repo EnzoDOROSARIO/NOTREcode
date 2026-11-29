@@ -4,7 +4,7 @@ import { CurrentInvocation, OperationDenied } from '@maocode/kernel'
 import { membersPlugin, orgsCreate } from '@maocode/members'
 import { builtin } from '@maocode/runtime'
 import { type RunSummary, runsApprove, runsGet, runsList, runsWatch } from '@maocode/runs'
-import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
+import { messagesList, messagesSend, threadsCreate, threadsModel } from '@maocode/threads/contracts'
 import { Effect, Option, Schema, Stream } from 'effect'
 import { Invitation, capabilitiesAccept, capabilitiesGrant, peersCall } from '../src/contracts.ts'
 import { nodeFederationLayer } from '../src/platform.ts'
@@ -124,13 +124,14 @@ const TurnInput = Schema.Struct({ threadId: Schema.String })
  * A on its own runtime (agent loop, runs, approvals asking) with a thread shared to bob on B, and one turn parked on the
  * host's approval guard. Both sides run the full runtime: the caller needs runs.* and agent.* registered to route them.
  */
-const startShared = (options: { readonly operations?: ReadonlyArray<string>; readonly withMembers?: boolean } = {}) =>
+const startShared = (options: { readonly operations?: ReadonlyArray<string>; readonly withMembers?: boolean; readonly hostModel?: string } = {}) =>
   Effect.gen(function* () {
-    const hostBase: AgentInstallationOptions = {
+    const hostDefaults: AgentInstallationOptions = {
       name: 'a',
       approvals: { defaultMode: 'ask' },
       turns: [{ toolCalls: [{ name: 'fs_write', params: { path: 'from-peer.txt', content: 'written on A' } }] }, { text: ['wrote it'] }],
     }
+    const hostBase = options.hostModel === undefined ? hostDefaults : { ...hostDefaults, defaultModel: options.hostModel }
     const a = yield* startAgentInstallation(options.withMembers === true ? { ...hostBase, builtins: [membersBuiltin] } : hostBase)
     const b = yield* startAgentInstallation({ name: 'b', turns: [{ text: ['b answered'] }] })
     const alice = yield* a.participant('alice')
@@ -177,6 +178,23 @@ describe('federation: runs, approvals, steering and agent events routed to the t
         assert.strictEqual((yield* shared.a.kernel.invoke(runsGet, { runId: shared.runId })).threadId, shared.localThread)
       }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
     // Two full installations (agent loop, runs, loopback federation server) and one parked turn.
+    15_000,
+  )
+
+  it.live(
+    'threads.model of a shared thread answers the model it runs on at the host, not the caller’s',
+    () =>
+      Effect.gen(function* () {
+        const shared = yield* startShared({ hostModel: 'scripted/host-only' })
+        const remote = yield* shared.b.kernel.invoke(threadsModel, { thread: shared.resource }).pipe(as(shared.bob))
+        assert.deepStrictEqual(remote.current, { model: 'scripted/host-only', provider: 'scripted', effort: null })
+        assert.deepStrictEqual(
+          remote.changes.map(change => [change.reason, change.to.model]),
+          [['initial', 'scripted/host-only']],
+        )
+        assert.isNull(remote.parent, 'the caller records no lineage for a thread it does not host')
+      }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
+    // Two full installations and one parked turn on the host.
     15_000,
   )
 

@@ -1,0 +1,106 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { configSet } from '@maocode/config/contracts'
+import { Kernel } from '@maocode/kernel'
+import { scriptedModels } from '@maocode/models'
+import { messagesSend, threadsCreate, threadsModel } from '@maocode/threads/contracts'
+import { Effect } from 'effect'
+import { agentRun } from '../src/index.ts'
+import { scratch, session } from './harness.ts'
+
+const ask = (thread: string, model?: string) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    yield* kernel.invoke(messagesSend, { thread, parts: [{ _tag: 'Text', text: 'say one word' }] })
+    const run = yield* kernel.invoke(agentRun, model === undefined ? { threadId: thread, wait: true } : { threadId: thread, wait: true, model })
+    assert.deepInclude(run, { started: true, state: 'completed' })
+    return run.runId
+  })
+
+describe('the model a thread runs on', () => {
+  it.live(
+    'records the first model, a pick and an effort change as old → new with who chose it, and threads.model lists them',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session(
+          {
+            home: dirs.home,
+            workspace: dirs.workspace,
+            config: true,
+            agentLoop: { defaultModel: 'scripted/default' },
+            turns: [{ text: ['one'] }, { text: ['two'] }, { text: ['three'] }, { text: ['four'] }],
+          },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = (yield* kernel.invoke(threadsCreate, { title: 'models' })).id
+            const first = yield* ask(thread)
+            yield* ask(thread)
+            const picked = yield* ask(thread, 'scripted/fast')
+            yield* kernel.invoke(configSet, { key: 'agent-loop.reasoningEffort', value: 'high', scope: 'thread', thread })
+            yield* ask(thread, 'scripted/fast')
+
+            const report = yield* kernel.invoke(threadsModel, { thread })
+            assert.deepStrictEqual(report.current, { model: 'scripted/fast', provider: 'scripted', effort: 'high' })
+            assert.deepStrictEqual(
+              report.changes.map(change => [change.reason, change.from?.model ?? null, change.from?.effort ?? null, change.to.model, change.to.effort]),
+              [
+                ['initial', null, null, 'scripted/default', null],
+                ['selected', 'scripted/default', null, 'scripted/fast', null],
+                ['effort', 'scripted/fast', null, 'scripted/fast', 'high'],
+              ],
+              'a turn on the same model and effort records nothing',
+            )
+            assert.strictEqual(report.changes[0]?.runId, first)
+            assert.strictEqual(report.changes[1]?.runId, picked)
+            assert.isNotNull(report.changes[1]?.by, 'a pick names who made it')
+            assert.isTrue((report.changes[1]?.seq ?? 0) > (report.changes[0]?.seq ?? 0))
+            assert.strictEqual(report.origin, 'own')
+            assert.isNull(report.parent)
+          }),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots the local runtime profile and runs four scripted turns.
+    15_000,
+  )
+
+  it.live(
+    'a fallback chain answering on another model records a failover with the reason, and the way back once the model answers again',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session(
+          {
+            home: dirs.home,
+            workspace: dirs.workspace,
+            agentLoop: { defaultModel: 'primary/m' },
+            turns: [],
+            models: {
+              providers: [
+                scriptedModels({ provider: 'primary', models: ['m'], turns: [{ fail: 'rate-limited' }, { text: ['primary is back'] }] }),
+                scriptedModels({ provider: 'backup', models: ['m'], turns: [{ text: ['from backup'] }] }),
+              ],
+              settings: { fallbacks: [['primary/m', 'backup/m']], retry: { retries: 0 } },
+            },
+          },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = (yield* kernel.invoke(threadsCreate, { title: 'failover' })).id
+            yield* ask(thread)
+            yield* ask(thread)
+            const report = yield* kernel.invoke(threadsModel, { thread })
+            assert.deepStrictEqual(
+              report.changes.map(change => [change.reason, change.from?.model ?? null, change.to.model, change.to.provider, change.detail, change.by]),
+              [
+                ['failover', 'primary/m', 'backup/m', 'backup', 'primary/m failed: rate-limited', null],
+                ['restored', 'backup/m', 'primary/m', 'primary', null, null],
+              ],
+            )
+            assert.strictEqual(report.current?.model, 'primary/m')
+          }),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots the local runtime profile and runs two scripted turns, one of them through the fallback chain.
+    15_000,
+  )
+})

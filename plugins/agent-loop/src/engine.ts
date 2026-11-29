@@ -1,5 +1,5 @@
 import { type Invocation, Kernel, type ResolutionError, withInvocation } from '@maocode/kernel'
-import { ModelError, type ModelRequest, modelsInvoke } from '@maocode/models/contracts'
+import { type Finish, ModelError, type ModelRequest, modelsInvoke } from '@maocode/models/contracts'
 import { type MessagePart, messagesList, messagesSend } from '@maocode/threads/contracts'
 import { Deferred, Effect, type Schema, Stream } from 'effect'
 
@@ -30,6 +30,8 @@ export interface ModelAnswer {
   readonly interrupted: boolean
   /** True when `cut` (a `now` steer) ended the stream before the model finished; the turn goes on with a new step. */
   readonly steered: boolean
+  /** The provider's Finish: which model answered, with which effort, and the failover it took; absent when the stream was cut. */
+  readonly finish: Finish | undefined
 }
 
 /** Streams one model call, reporting deltas as they arrive. `abort` cuts the call at once. */
@@ -47,6 +49,7 @@ export const callModel = (input: {
     let text = ''
     let reasoning = ''
     let finishReason: string | undefined
+    let finish: Finish | undefined
     const toolCalls: Array<ModelAnswer['toolCalls'][number]> = []
     const parts = kernel.stream(modelsInvoke, input.request)
     const abort = input.abort
@@ -66,6 +69,7 @@ export const callModel = (input: {
             return Effect.void
           case 'Finish':
             finishReason = part.reason
+            finish = part
             return Effect.void
         }
       }),
@@ -85,6 +89,6 @@ export const callModel = (input: {
     )
     const interrupted = finishReason === undefined && abort !== undefined && (yield* Deferred.isDone(abort))
     const steered = finishReason === undefined && !interrupted && cut !== undefined && (yield* Deferred.isDone(cut))
-    const answer: ModelAnswer = { text, reasoning, toolCalls, finishReason, interrupted, steered }
+    const answer: ModelAnswer = { text, reasoning, toolCalls, finishReason, interrupted, steered, finish }
     return answer
   })

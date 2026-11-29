@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { Message as ThreadMessage, MessagePart, ParticipantRef } from '@maocode/threads/contracts'
+import type { Message as ThreadMessage, MessagePart, ModelChange, ParticipantRef } from '@maocode/threads/contracts'
 import { Scene } from 'foldkit/test'
 import { Format } from '../src/web/format.ts'
 import { parseBlocks } from '@maocode/docklayout/markdown'
@@ -294,5 +294,35 @@ describe('format', () => {
     assert.strictEqual(Format.summarizeInput({ text: 'hello' }), 'hello')
     assert.strictEqual(Format.summarizeInput({ path: 'a.ts', line: 3 }), 'path a.ts · line 3')
     assert.strictEqual(Format.titleFrom('\n  Fix the login page\nmore'), 'Fix the login page')
+  })
+})
+
+describe('timeline model changes', () => {
+  const change = (data: ModelChange): MessagePart => ({ _tag: 'Extension', kind: 'agent.model', data })
+  const ref = (model: string, effort: string | null = null) => ({ model, provider: model.split('/')[0] ?? model, effort })
+
+  it('draws the first model and each change as a notice inside the run, old → new with the reason', () => {
+    const messages = [
+      message(1, me, [{ _tag: 'Text', text: 'Hi' }]),
+      message(2, agent, [
+        { _tag: 'Extension', kind: 'agent.step', data: { runId: 'r1', step: 1, promptThrough: 1 } },
+        change({ from: null, to: ref('scripted/default'), reason: 'initial', by: 'web-dev', detail: null, runId: 'r1' }),
+        { _tag: 'Text', text: 'Hello' },
+      ]),
+      message(3, agent, [
+        { _tag: 'Extension', kind: 'agent.step', data: { runId: 'r1', step: 2, promptThrough: 2 } },
+        change({ from: ref('primary/m'), to: ref('backup/m', 'high'), reason: 'failover', by: null, detail: 'primary/m failed: rate-limited', runId: 'r1' }),
+        { _tag: 'Text', text: 'Again' },
+      ]),
+    ]
+    const rows = timelineItems(input({ messages })).map(item => (item._tag === 'Notice' ? `notice:${item.text}` : item._tag))
+    assert.deepStrictEqual(rows, [
+      'User',
+      'notice:Model scripted/default',
+      'Prose',
+      'notice:Model primary/m → backup/m · high (failover: primary/m failed: rate-limited)',
+      'Prose',
+      'TurnEnd',
+    ])
   })
 })

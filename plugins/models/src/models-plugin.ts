@@ -155,6 +155,12 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
                 Stream.tap(part =>
                   part._tag === 'Finish' ? Effect.annotateCurrentSpan({ 'model.provider': part.provider, 'model.id': part.model }) : Effect.void,
                 ),
+                // The caller records a model change from this: which model failed and why the chain moved on.
+                Stream.map(part =>
+                  part._tag === 'Finish' && failure !== undefined && part.model !== request.model
+                    ? { ...part, fallbackFrom: { model: failure.model, reason: failure.reason } }
+                    : part,
+                ),
               )
             }),
           ).pipe(Stream.withSpan('models fallback', { attributes: { 'model.requested': request.model, 'fallback.chain': chain.join(',') } }))

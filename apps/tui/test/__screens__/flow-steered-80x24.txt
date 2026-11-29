@@ -1,4 +1,4 @@
-┌─ threads 1 ──────────┐┌─ Say hello ─────────────────────────────── ↑ 5 ──────┐
+┌─ threads 1 ──────────┐┌─ Say hello ─────────────────────────────── ↑ 6 ──────┐
 │/ search              ││                                                      │
 │● Say hello           ││ you                                                  │
 │                      ││  Touch notes.txt                                     │
@@ -21,4 +21,4 @@
 │                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
 │                      ││                                                      │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- local  ✓ done  default  pair <lease>  enter send · ctrl+j newline · tab focus
+ local  ✓ done  default · scripted/default  pair <lease>            enter send

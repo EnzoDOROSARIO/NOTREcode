@@ -6,7 +6,7 @@ import { agent, human } from '@maocode/kernel-test/invocation'
 import { modelsPlugin, scriptedModels, type ScriptedStep } from '@maocode/models'
 import type { ModelRequest } from '@maocode/models/contracts'
 import { builtin, builtinPlugins, local } from '@maocode/runtime'
-import { messagesList, messagesSend, type Message, messagesWatch, threadsCreate, threadsTree } from '@maocode/threads/contracts'
+import { messagesList, messagesSend, type Message, messagesWatch, ModelChanges, threadsCreate, threadsModel, threadsTree } from '@maocode/threads/contracts'
 import { type Fire, triggersHistory, triggersList, triggersPlugin, triggersRun } from '@maocode/triggers'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Queue, Ref, Schema, type Scope, Stream } from 'effect'
 import { agentChildren, agentDelegate, delegationPlugin } from '../src/index.ts'
@@ -185,6 +185,54 @@ describe('coordinator and subagents', () => {
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime (SQLite, every built-in) and runs four scripted agent turns.
+    15_000,
+  )
+
+  it.live(
+    'a delegated child shows its own model: one overrides the coordinator’s, the other inherits it',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-delegation-' })
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'models' })
+            yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'warm up' }] })
+            yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'worker', wait: true })
+            const delegated = yield* kernel
+              .invoke(agentDelegate, {
+                threadId: thread.id,
+                tasks: [
+                  { task: 'Task: count apples', agent: 'worker', title: 'apples', model: 'scripted/fast' },
+                  { task: 'Task: count pears', agent: 'worker', title: 'pears' },
+                ],
+              })
+              .pipe(Effect.provideService(CurrentInvocation, agent('agent:worker', { scope: { thread: thread.id }, correlationId: 'none' })))
+            // Each child's first answer carries its model change.
+            const answered = (child: string) =>
+              kernel.stream(messagesWatch, { thread: child }).pipe(
+                Stream.flatMap(event => Stream.fromIterable(event._tag === 'Snapshot' ? event.messages : [event.message])),
+                Stream.filter(message => ModelChanges.changeOf(message) !== undefined),
+                Stream.runHead,
+              )
+            const [apples, pears] = delegated.children.map(child => child.threadId)
+            if (apples === undefined || pears === undefined) return yield* Effect.die('two children')
+            yield* answered(apples)
+            yield* answered(pears)
+            const overridden = yield* kernel.invoke(threadsModel, { thread: apples })
+            assert.strictEqual(overridden.current?.model, 'scripted/fast')
+            assert.deepInclude(overridden.parent, { threadId: thread.id, kind: 'delegation' })
+            assert.strictEqual(overridden.parent?.model?.model, 'scripted/default')
+            assert.strictEqual(overridden.origin, 'overridden')
+            const inherited = yield* kernel.invoke(threadsModel, { thread: pears })
+            assert.strictEqual(inherited.current?.model, 'scripted/default')
+            assert.strictEqual(inherited.origin, 'inherited')
+          }).pipe(Effect.provideService(CurrentInvocation, alice)),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots the local runtime (SQLite, every built-in) and runs three scripted agent turns.
     15_000,
   )
 

@@ -284,6 +284,50 @@
           "test": "explain shows the projection applied for an agent and skipped for a human"
         }
       ]
+    },
+    {
+      "id": "model",
+      "title": "The model a thread runs on and its changes",
+      "summary": "Each answer that runs on a new model or effort carries a typed agent.model change (initial, selected, effort, failover with its reason, restored); threads.model lists the current model, every change and, for a child, its parent's model and whether it inherited or overrode it, also for a shared thread on another installation. The web and TUI timelines draw each change as a notice row, the header chip names the running model and mao threads show prints it.",
+      "surfaces": ["web", "tui", "cli", "agent"],
+      "operations": ["threads.model"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/model-visibility.test.ts",
+          "test": "records the first model, a pick and an effort change as old → new with who chose it, and threads.model lists them"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/model-visibility.test.ts",
+          "test": "a fallback chain answering on another model records a failover with the reason, and the way back once the model answers again"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/delegation/test/delegation.test.ts",
+          "test": "a delegated child shows its own model: one overrides the coordinator’s, the other inherits it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/federation/test/remote-ops.test.ts",
+          "test": "threads.model of a shared thread answers the model it runs on at the host, not the caller’s"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/timeline.test.ts",
+          "test": "draws the first model and each change as a notice inside the run, old → new with the reason"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/tui/test/timeline.test.ts",
+          "test": "draws a model change as a notice row, old → new with the reason"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/threads-model.txt"
+        },
+        { "kind": "debt", "id": "MV1" }
+      ]
     }
   ]
 }

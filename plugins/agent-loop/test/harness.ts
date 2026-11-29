@@ -3,7 +3,7 @@ import { contribute, CurrentInvocation, defineOperation, definePlugin, Kernel, t
 import { instructionsPlugin } from '@maocode/instructions'
 import { memoryPlugin, type MemoryOptions } from '@maocode/memory'
 import { modelsInvoke } from '@maocode/models/contracts'
-import { modelsPlugin, offlineModels, scriptedModels, type ScriptedStep } from '@maocode/models'
+import { modelsConfig, modelsPlugin, type ModelsSettings, offlineModels, scriptedModels, type ScriptedStep } from '@maocode/models'
 import { withConfigBuiltin } from '@maocode/config/builtin'
 import { builtin, builtinPlugins, local, type Runtime, type RuntimeServices } from '@maocode/runtime'
 import { type RunEventBody, runsWatch, type RunState } from '@maocode/runs'
@@ -59,6 +59,8 @@ export interface SessionOptions {
   readonly without?: ReadonlyArray<string>
   /** Loads the agent loop in the composition of a web shell, which serves its timeline views; default: headless. */
   readonly webUi?: boolean
+  /** Model providers loaded instead of the scripted one, with `models.*` settings (a fallback chain). */
+  readonly models?: { readonly providers: ReadonlyArray<Plugin<RuntimeServices>>; readonly settings: ModelsSettings }
 }
 
 /**
@@ -73,7 +75,10 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
       description: 'Models with the scripted provider.',
       enabledByDefault: true,
       config: NoConfig,
-      plugins: () => [modelsPlugin(), options.offlineOnly === true ? offlineModels() : scriptedModels({ turns: options.turns })],
+      plugins: () =>
+        options.models === undefined
+          ? [modelsPlugin(), options.offlineOnly === true ? offlineModels() : scriptedModels({ turns: options.turns })]
+          : [withSetupServices(modelsPlugin(), Layer.orDie(modelsConfig(options.models.settings))), ...options.models.providers],
     }),
     builtin({
       id: 'tools',
