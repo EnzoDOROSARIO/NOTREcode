@@ -164,8 +164,8 @@ program.pipe(Effect.provide(layer([runsPlugin(), deployPlugin]).pipe(Layer.provi
     decides the saga of a settled run that has a committed compensable step and no compensation state, and consumes the
     signals of a run that already settled. Two windows closed in the write order itself: a wait's outcome settles its
     `run_waits` row in the same transaction, and a parked run's timeout records its cancel before it clears the
-    deadline. Proven by `test/faults/` (a crash armed at every journal write of five scenarios, one regression per
-    window).
+    deadline. Proven by `test/faults/` (a crash armed before each journal write of the five scenarios
+    [Testing faults](#testing-faults) enumerates, one regression per window).
 18. **Redrives are capped.** A run that crashes, is redriven at boot and crashes at the same point again would repeat
     that loop on every restart. Each recovery drive counts in the run's own row (`runs.redrives`, migration
     `008-redrive-cap`), so the count survives the restart that resets everything else; past `maxRedrives` (default 3,
@@ -322,21 +322,38 @@ Recorded CLI output: `mao runs storage` before and after `mao runs prune --older
 ## Testing faults
 
 `test/faults/` drives one real durable run through simulated process lifetimes on one scratch SQLite file: a crash armed
-before any journal write (the test's own `Statement.CurrentTransformer` counts the writes and interrupts the process
+before a journal write (the test's own `Statement.CurrentTransformer` counts the writes and interrupts the process
 there), recovery at each boot, a lapsed lease, and a ledger of the side effects the run really made. No production path
 knows about it: `sql-faults.ts` is the injection, `harness.ts` is the driver with invariants I1–I6, and the tests read
 the run back through the journal and `runs.timeline`.
+
+The claim is the enumerated one, not "a crash anywhere":
+
+- **The writes:** a crash armed before each write of the crashed lifetime of five named scenarios — `cancel-parked`,
+  `timer-wakes`, `run-timeout`, `duplicate-signals`, `cancel-after-restart` — from the scenario's first write (1, or 2
+  for `cancel-after-restart`, whose write 1 loses the caller's request by design and is pinned by its own test) up to the
+  first write past which the lifetime has no more writes. Each scenario must reach at least 15 crash points, and the
+  `KNOWN` list must still name exactly the windows that break an invariant (empty since B1–B4): a window that appears or
+  heals fails the sweep until the list is updated.
+- **The seed:** 240 schedules drawn from `FAULTS_SEED` (`maocode-faults-1`), not every schedule there is. A different
+  seed is a different run; a falsification prints its seed and `Replay:` token.
+- **The harness:** the process is interrupted through its SQL statements, not SIGKILL'd (`test/crash.system.test.ts`
+  kills a real child at two points), and other processes' timers are out of scope (the harness parks
+  `timerPollInterval` at one day and jumps the clock).
+
+A passing run is kept in
+[verification/artifacts/runs-fault-sweep/](../../verification/artifacts/runs-fault-sweep/README.md).
 
 1. **In `pnpm test`:** `recovery.test.ts` keeps one regression per crash window (B1–B4, plan §1) and
    `crash-schedule.system.test.ts` runs a small fixed-seed property run. `injection.test.ts` covers the faults that are
    not a crash: a SQLite busy error on a journal write, an activity that fails N times, and a lease stolen mid-activity.
 2. **The exhaustive sweep and the wide property run need a variable,** because they take minutes: `FAULTS_SWEEP=1` runs
-   `crash-sweep.system.test.ts`'s five scenarios (a crash before every journal write of each, ~40 s), and `FAULTS_RUNS`
+   `crash-sweep.system.test.ts`'s five scenarios (a crash before each journal write of each, ~40 s), and `FAULTS_RUNS`
    sets how many generated schedules the property test checks (default 8; a schedule is ~0.3 s). `FAULTS_SEED` (default
    `maocode-faults-1`) is the generator's seed, and `FAULTS_RUNS=300` is the plan's high-seed run on an idle machine.
 3. **`pnpm run verify:periodic --only runs/fault-sweep`** runs both as one slow periodic check (~2 min, inside the
-   runner's 5 min cap): the exhaustive sweep with `FAULTS_SWEEP=1`, then 240 seeded schedules. `--skip-slow` leaves it
-   out of `--all`; the check is `verification/src/checks/runs.ts`.
+   runner's 5 min cap): the exhaustive sweep with `FAULTS_SWEEP=1`, then 240 schedules from that one seed. `--skip-slow`
+   leaves it out of `--all`; the check is `verification/src/checks/runs.ts`.
 4. **A falsification prints** the seed, the shrunk schedule, the writes before each crash, the broken invariant and
    Effect's own `Replay:` token: pass the token back as `Arbitrary.checkEffect(…, { replay })` to reproduce the shrink
    path exactly. Shrinking is Effect's `Arbitrary` (a port of fast-check's shrinkers), not a second test engine.
