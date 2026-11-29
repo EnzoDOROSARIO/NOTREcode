@@ -1,0 +1,24 @@
+┌─ threads 1 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/┌─ tasks.receipts ─────────────────────────────────────────────────────────┐ │
+│ │ ✓ contribution · local · <time> · parser written               │ │
+│ │ ✓ verification · local · <time> · passed: The parser and its   │ │
+│ │ tests are both there. VERDICT: PASS                                      │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │ ↑↓ scroll · c copy · [esc] close                                         │─┘
+│ └──────────────────────────────────────────────────────────────────────────┘─┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>    esc back · ↑↓ scroll · pgup pgdn page

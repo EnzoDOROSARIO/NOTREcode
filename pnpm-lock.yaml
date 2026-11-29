@@ -727,6 +727,9 @@ importers:
       '@maocode/skills':
         specifier: workspace:*
         version: link:../../plugins/skills
+      '@maocode/task-collab':
+        specifier: workspace:*
+        version: link:../../plugins/task-collab
       '@maocode/team':
         specifier: workspace:*
         version: link:../../plugins/team
@@ -5372,6 +5375,9 @@ importers:
       '@maocode/backlog':
         specifier: workspace:*
         version: link:../backlog
+      '@maocode/cli-plugin':
+        specifier: workspace:*
+        version: link:../../packages/cli-plugin
       '@maocode/docklayout':
         specifier: workspace:*
         version: link:../../packages/docklayout

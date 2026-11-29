@@ -1,0 +1,24 @@
+┌─ threads 1 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/┌─ tasks.verify ───────────────────────────────────────────────────────────┐ │
+│ │ verification 1 of b:<id>: passed                                         │ │
+│ │ The parser and its tests are both there. VERDICT: PASS                   │ │
+│ │ receipt signed and verified                                              │ │
+│ │ the item moved to review: a person still accepts it as done              │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │ ↑↓ scroll · c copy · [esc] close                                         │─┘
+│ └──────────────────────────────────────────────────────────────────────────┘─┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>    esc back · ↑↓ scroll · pgup pgdn page

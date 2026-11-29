@@ -6,11 +6,13 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./contracts": "./src/contracts.ts"
+    "./contracts": "./src/contracts.ts",
+    "./tui/tasks": "./src/tui/tasks.ts"
   },
   "dependencies": {
     "@maocode/agent-loop": "workspace:*",
     "@maocode/backlog": "workspace:*",
+    "@maocode/cli-plugin": "workspace:*",
     "@maocode/docklayout": "workspace:*",
     "@maocode/federation": "workspace:*",
     "@maocode/kernel": "workspace:*",
@@ -18,5 +20,23 @@
     "@maocode/storage": "workspace:*",
     "@maocode/threads": "workspace:*",
     "effect": "catalog:"
+  },
+  "maocode": {
+    "id": "task-collab",
+    "tui": [
+      {
+        "screen": "tasks",
+        "title": "Tasks",
+        "slash": "tasks",
+        "module": "./tui/tasks",
+        "operations": [
+          "tasks.list",
+          "tasks.claim",
+          "tasks.verify",
+          "tasks.receipts",
+          "tasks.get"
+        ]
+      }
+    ]
   }
 }
