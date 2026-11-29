@@ -1,3 +1,4 @@
+import { contributeUi } from '@maocode/docklayout/contracts'
 import { contribute, contributeEach, CurrentInvocation, definePlugin, Verdict, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { migrate } from '@maocode/storage'
@@ -16,6 +17,7 @@ import {
 } from './contracts.ts'
 import { PolicyMatch } from './rules.ts'
 import { makeRuleStore, migrations } from './store.ts'
+import { policiesPanel } from './ui-metadata.ts'
 
 const ownReads = new Set<string>([policiesList.id, policiesCheck.id])
 
@@ -57,6 +59,13 @@ const exposures = exposeTools({
     },
   ],
 })
+
+/**
+ * The plugin's UI (`plans/work/plugin-ui.md` §7, row `policies`): one panel kind, drawn by its own Effect UI island,
+ * which the shell loads when the panel is first opened. `contributeUi` is already `whenLoaded`, so a kernel without the
+ * layout plugin still loads this one.
+ */
+const policiesUi = contributeUi({ plugin: 'policies', entries: [policiesPanel] })
 
 /**
  * Deny policies as an `admit` guard on every operation, so the refusal holds for agent tools, MCP callers, generated
@@ -171,6 +180,7 @@ export const policiesPlugin = (options: PoliciesOptions = {}) =>
             }),
         }),
         whenLoaded(exposures),
+        policiesUi,
       ]
     }),
   })

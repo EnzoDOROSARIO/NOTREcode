@@ -14,6 +14,7 @@ export const pluginIslands = {
   '@maocode/keep-awake/ui/chip': () => import('@maocode/keep-awake/ui/chip'),
   '@maocode/plugin-manager/ui/packs': () => import('@maocode/plugin-manager/ui/packs'),
   '@maocode/plugin-manager/ui/whats-new': () => import('@maocode/plugin-manager/ui/whats-new'),
+  '@maocode/policies/ui/policies': () => import('@maocode/policies/ui/policies'),
   '@maocode/pools/ui/pools': () => import('@maocode/pools/ui/pools'),
   '@maocode/processes/ui/processes': () => import('@maocode/processes/ui/processes'),
   '@maocode/project-checks/ui/results-card': () => import('@maocode/project-checks/ui/results-card'),

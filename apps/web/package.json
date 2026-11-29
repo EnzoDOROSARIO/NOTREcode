@@ -50,6 +50,7 @@
     "@maocode/observability": "workspace:*",
     "@maocode/plugin-host": "workspace:*",
     "@maocode/plugin-manager": "workspace:*",
+    "@maocode/policies": "workspace:*",
     "@maocode/pools": "workspace:*",
     "@maocode/portals": "workspace:*",
     "@maocode/processes": "workspace:*",

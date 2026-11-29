@@ -7,14 +7,21 @@
   "exports": {
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
-    "./tui/policies": "./src/tui/policies.ts"
+    "./tui/policies": "./src/tui/policies.ts",
+    "./ui-metadata": "./src/ui-metadata.ts",
+    "./ui/policies": "./src/ui/policies.ts"
   },
   "dependencies": {
+    "@effect/ui": "catalog:",
+    "@effect/ui-kit": "catalog:",
     "@maocode/cli-plugin": "workspace:*",
+    "@maocode/design": "workspace:*",
+    "@maocode/docklayout": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/storage": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
+    "@maocode/web-plugin": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
