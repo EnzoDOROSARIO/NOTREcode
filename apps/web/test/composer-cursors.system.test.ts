@@ -1,8 +1,8 @@
-import { assert, describe, it } from '@effect/vitest'
-import { pageTools } from '@maocode/webmcp/driver'
+import { assert, describe, it, type TestContext } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, Path, Schema } from 'effect'
 import { fill, openSession, platform, press, seeAttached, seeText, webmcpBrowser, type Viewport } from './dev-session.ts'
+import { pairedTools } from './paired-page.ts'
 
 /**
  * The caret overlay on a real engine (plan invite-collab C7): mounted standalone over a textarea, it draws one labelled
@@ -12,16 +12,25 @@ import { fill, openSession, platform, press, seeAttached, seeText, webmcpBrowser
 
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
 
+const openComposerSession = (context: TestContext, ...args: Parameters<typeof openSession>) =>
+  openSession(...args).pipe(
+    Effect.catchDefect(error =>
+      error instanceof Error && error.message.startsWith("browserType.launch: Executable doesn't exist at ")
+        ? Effect.sync(() => context.skip('environment: Playwright Chromium is not installed; run `pnpm exec playwright install chromium`'))
+        : Effect.die(error),
+    ),
+  )
+
 describe('composer cursors in a real browser', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
       'the overlay draws named carets at the field’s own geometry',
-      () =>
+      context =>
         Effect.gen(function* () {
           const path = yield* Path.Path
           // `/@fs/` serves the probe by absolute path from Vite, as the browser-only modules the page cannot import.
           const probe = `/@fs${path.join(import.meta.dirname, 'fixtures', 'composer-cursors-probe.ts')}`
-          const { openAt } = yield* openSession('[]')
+          const { openAt } = yield* openComposerSession(context, '[]')
           const page = yield* openAt(desktop, '/')
           yield* seeAttached(page, 'body')
           // An expression string, not a function: vitest's transform rewrites `import()` in the test's own module.
@@ -64,9 +73,9 @@ describe('composer sharing through the thread view', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
       'two browser sessions in one thread share the composer: text converges, carets are labelled, Send clears both',
-      () =>
+      context =>
         Effect.gen(function* () {
-          const { open, pageErrors } = yield* openSession(pairScript, {
+          const { open, pageErrors } = yield* openComposerSession(context, pairScript, {
             browserArgs: webmcpBrowser,
             devArgs: ['--token', 'web-test-alpha'],
             env: {
@@ -76,25 +85,22 @@ describe('composer sharing through the thread view', () => {
               MAOCODE_WEB_PRESENCE_HEARTBEAT: '1000',
             },
           })
-          const threadTools = (page: Page) =>
+          const openThread = (tools: Effect.Success<ReturnType<typeof pairedTools>>, threadId: string) =>
             Effect.gen(function* () {
-              const tools = pageTools(page)
-              yield* Effect.promise(() => tools.ready(['threads.create', 'page.thread.open']))
-              return tools
-            })
-          const openThread = (tools: ReturnType<typeof threadTools> extends Effect.Effect<infer A, never, never> ? A : never, threadId: string) =>
-            Effect.gen(function* () {
-              const shown = Schema.decodeUnknownSync(ShownThread)((yield* Effect.promise(() => tools.call('page.thread.open', { threadId }))).structuredContent)
-              yield* Effect.promise(() => tools.call('page.layout.activate', { panel: shown.thread.panel }))
+              const opened = yield* tools.call('page.thread.open', { threadId })
+              assert.isFalse(opened.isError, opened.content[0]?.text)
+              const shown = Schema.decodeUnknownSync(ShownThread)(opened.structuredContent)
+              const activated = yield* tools.call('page.layout.activate', { panel: shown.thread.panel })
+              assert.isFalse(activated.isError, activated.content[0]?.text)
             })
           const alpha = yield* open(desktop)
-          const alphaTools = yield* threadTools(alpha)
-          const threadId = Schema.decodeUnknownSync(CreatedThread)(
-            (yield* Effect.promise(() => alphaTools.call('threads.create', { title: 'Pairing' }))).structuredContent,
-          ).id
+          const alphaTools = yield* pairedTools(alpha, desktop)
+          const created = yield* alphaTools.call('threads.create', { title: 'Pairing' })
+          assert.isFalse(created.isError, created.content[0]?.text)
+          const threadId = Schema.decodeUnknownSync(CreatedThread)(created.structuredContent).id
           yield* openThread(alphaTools, threadId)
           const bea = yield* open(beaViewport, { as: 'bea' })
-          yield* openThread(yield* threadTools(bea), threadId)
+          yield* openThread(yield* pairedTools(bea, beaViewport), threadId)
 
           // A failure names the page: both browsers are this test's, and a page error is a failure of the sharing itself.
           alpha.on('pageerror', error => console.log(`ALPHA PAGEERROR ${error.message}`))

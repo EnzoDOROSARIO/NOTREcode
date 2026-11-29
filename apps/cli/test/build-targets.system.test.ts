@@ -10,6 +10,8 @@ const root = new URL('../../../', import.meta.url)
 const hostTarget = `${globalThis.process.platform === 'linux' ? 'linux' : globalThis.process.platform}-${globalThis.process.arch === 'x64' ? 'x64' : globalThis.process.arch}`
 const releaseTargets = ['darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-arm64']
 const hostIsReleaseTarget = releaseTargets.includes(hostTarget)
+const bunRuntimeNetworkFailure =
+  /^Failed to download '(bun-[\w.-]+)': (ConnectionRefused|ConnectionReset|ConnectionTimedOut|HostUnreachable|NetworkUnreachable|DNS\w+|Timeout)\s*$/mu
 
 /** Every emitted file, joined: the iroh import lands in whichever chunk the bundler gives it. */
 const readBundle = (fs: FileSystem.FileSystem, path: Path.Path, directory: string): Effect.Effect<string, PlatformError.PlatformError> =>
@@ -127,7 +129,7 @@ const serveFromSource = (options: { readonly project: string; readonly home: str
 describe.skipIf(!hostIsReleaseTarget)('apps/cli/build.ts --targets: the release assets', () => {
   it.live(
     'builds the host target as `mao-<os>-<arch>`, writes SHA256SUMS that verifies, and the binary runs `--version`',
-    () =>
+    context =>
       Effect.scoped(
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
@@ -140,6 +142,8 @@ describe.skipIf(!hostIsReleaseTarget)('apps/cli/build.ts --targets: the release 
           const built = yield* run('node', [path.join(project, 'apps/cli/build.ts'), '--out-dir', dist, '--targets', hostTarget], {
             cwd: project,
           })
+          const unavailable = built.exitCode === 0 ? null : bunRuntimeNetworkFailure.exec(built.stderr)
+          if (unavailable !== null) return context.skip(`environment: Bun cannot download ${unavailable[1]} (${unavailable[2]})`)
           assert.strictEqual(built.exitCode, 0, built.stderr)
 
           // One asset per requested target, a real executable: the Bun runtime alone is ~60 MiB.

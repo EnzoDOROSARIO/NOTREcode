@@ -159,6 +159,9 @@ const buildCli = Effect.fn('cli build')(function* () {
   } else yield* Console.log('dist/.source-commit\tskipped (no Git commit here: a launcher will run the sources)')
   if (!binaries) return
 
+  // Bun rebundles the Rolldown output. Keep the dev-only Vite loader external there too, including for an out-of-tree dist.
+  const bunExternals = ['--external', 'vite']
+
   // `--compile-executable-path` is not used: Bun downloads the target's own runtime (one ~80 MiB fetch per new target), so
   // a release build needs the network; it does not need the target's OS, which is what lets one host build every asset.
   const crossCompile = (target: ReleaseTarget) => {
@@ -169,6 +172,7 @@ const buildCli = Effect.fn('cli build')(function* () {
       '--minify',
       '--bytecode',
       '--format=esm',
+      ...bunExternals,
       `--target=bun-${target}`,
       '--outfile',
       path.join(dist, name),
@@ -220,7 +224,7 @@ const buildCli = Effect.fn('cli build')(function* () {
   const bun = (name: string, args: ReadonlyArray<string>) =>
     spawner
       .exitCode(
-        ChildProcess.make('bun', ['build', '--compile', '--minify', ...args, '--outfile', path.join(dist, name), path.join(dist, 'mao.mjs')], {
+        ChildProcess.make('bun', ['build', '--compile', '--minify', ...bunExternals, ...args, '--outfile', path.join(dist, name), path.join(dist, 'mao.mjs')], {
           cwd: root,
           stdout: 'inherit',
           stderr: 'inherit',

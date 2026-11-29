@@ -25,7 +25,10 @@ export const contributedEntries: ReadonlyArray<CommandEntry> = contributedIndex.
   const declared: CommandEntry = {
     path: entry.path.join(' '),
     summary: entry.summary,
-    target: { kind: 'operations', operations: entry.operations },
+    target:
+      entry.operations.length === 0 && entry.remote !== undefined && 'localOnly' in entry.remote
+        ? { kind: 'local', action: entry.remote.localOnly }
+        : { kind: 'operations', operations: entry.operations },
     json: entry.json,
     plugin: entry.plugin,
     remote: remoteOf(entry.remote),
