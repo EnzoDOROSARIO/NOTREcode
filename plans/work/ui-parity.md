@@ -42,7 +42,7 @@ Value: H/M/L (frequency × importance). Effort: S (≤1 file+test) / M (2–3 fi
 | -- | --------------------------------------------------------------------------- | --- | --- | --- | --- | --------------------------------- |
 | 1  | Turn: send, steer, interrupt, approve/reject (`chat`, `threads send/steer`) | V   | V   | H   | —   | covered                           |
 | 2  | Threads list/search/new/open/tail                                           | V   | V   | H   | —   | covered                           |
-| 3  | Thread archive/unarchive/rename/purge (`threads.*`, sessions archive)       | ◐   | ◐   | H   | S   | web: archive + undo toast; TUI: `r`/`a`/`u` on the cursor row, `v` lists the archived ones; purge stays a palette row |
+| 3  | Thread archive/unarchive/rename/purge (`threads.*`, sessions archive)       | V   | ◐   | H   | S   | web: row menu rename/Archive/Restore, an Archived filter and the undo toast; TUI: `r`/`a`/`u` on the cursor row, `v` lists the archived ones; purge stays a palette row |
 | 4  | Branches: tree/fork/diff/handoff                                            | V   | P   | M   | M   | TUI `/tree` → raw result          |
 | 5  | Context, compact, plan mode (`agent.context/mode`, `context.compact`)       | V   | ◐   | M   | S   | TUI status line only              |
 | 6  | Review gate (`review list/comment`, `reviews.*`)                            | V   | V   | H   | —   | covered                           |
@@ -277,5 +277,12 @@ The TUI renames, archives and restores the sidebar row under the cursor, and the
    were re-recorded after reading both diffs (the panel counts the rows it lists, and the sidebar footer now leads with
    `esc composer` and names the row keys).
 
-Still open: the web half (the thread list's own rename/archive/restore and an archived filter) lands elsewhere; purge
-stays a palette row on both UIs.
+The web half is no longer open: the thread list's row menu renames, archives and, on an archived row, restores
+(`ef81e8fe`), the sidebar's Archived filter asks `threads.list { includeArchived: true }` instead of drawing nothing, and
+`b3dbe279` proved it in a browser. `apps/web/test/thread-list.effect.test.ts` and
+`apps/web/test/thread-list-archived.system.test.ts` cover the filter, the row menu, the keyboard, a reload that comes
+back to the view the URL names, and Restore at 390 px. A restore dismisses the archive toast only when that toast is the
+restored thread's own Undo (`Unarchived` in `thread-list-component.ts`), so a toast about another thread, or a plugin's
+`api.toast`, keeps its place and its five seconds.
+
+Still open: purge, which stays a palette row on both UIs.
