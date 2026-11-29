@@ -73,11 +73,22 @@ export const defaultExposures: ReadonlyArray<Exposure> = [
 
 const toJson = Schema.decodeUnknownOption(Schema.Json)
 
+/**
+ * A codec's schema document never changes, and a generation resolves one per exposed operation on every `tools.list`,
+ * `tools.surface`, `tools.describe` and `tools.call`: 533 descriptors cost 25.5 ms to rebuild that way. Held per codec
+ * identity, which a reload replaces along with the operations it describes.
+ */
+const schemaByCodec = new WeakMap<Schema.Top, Schema.Json>()
+
 /** A JSON Schema 2020-12 document for one codec, shaped exactly like `mao ops describe` prints it. */
 export const jsonSchemaOf = (codec: Schema.Top): Schema.Json => {
+  const cached = schemaByCodec.get(codec)
+  if (cached !== undefined) return cached
   const document = Schema.toJsonSchemaDocument(codec)
   const definitions = Object.keys(document.definitions).length === 0 ? {} : { $defs: document.definitions }
-  return Option.getOrElse(toJson({ $schema: 'https://json-schema.org/draft/2020-12/schema', ...document.schema, ...definitions }), () => ({}))
+  const schema = Option.getOrElse(toJson({ $schema: 'https://json-schema.org/draft/2020-12/schema', ...document.schema, ...definitions }), () => ({}))
+  schemaByCodec.set(codec, schema)
+  return schema
 }
 
 const matches = (pattern: string, id: string) => (pattern.endsWith('.*') ? id.startsWith(pattern.slice(0, -1)) : pattern === id)
