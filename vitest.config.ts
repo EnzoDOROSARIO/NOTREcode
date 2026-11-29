@@ -28,6 +28,9 @@ const shared = {
   slowTestThreshold: 300,
   // Test files share one module graph per worker: Effect and the kernel load once instead of once per file.
   isolate: false,
+  // The address bar is page-global state a view writes (`url-state.ts`): a test that leaves its search behind would make
+  // the next test boot on it, so every test starts on the bare page (`tooling/vitest/reset-url.ts`).
+  setupFiles: ['./tooling/vitest/reset-url.ts'],
   pool: 'threads' as const,
   // Six workers keeps the process-spawning files from thrashing each other on a loaded machine; the default sequencer
   // still runs the longer files first, from the durations the previous run cached.
