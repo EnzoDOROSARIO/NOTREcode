@@ -1,6 +1,15 @@
 import { ApprovalModes, approvalModes, type ApprovalMode } from '@maocode/runtime-contracts/approvals'
 import { Effect, Option, Schema } from 'effect'
-import type { ActiveProfile, InstallationConfigFile, ProfileAccount, ProfileConfig, ProfileSelectedBy, ProjectConfigFile, UserProfileFile } from './config.ts'
+import type {
+  ActiveProfile,
+  InstallationConfigFile,
+  ProfileAccount,
+  ProfileConfig,
+  ProfilePart,
+  ProfileSelectedBy,
+  ProjectConfigFile,
+  UserProfileFile,
+} from './config.ts'
 
 /**
  * Named user profiles (`mao --profile alex`): a shareable set of config values and plugin switches layered between the
@@ -18,6 +27,47 @@ export class UserProfileProblem extends Schema.TaggedError<UserProfileProblem>()
   message: Schema.String,
   hint: Schema.String,
 }) {}
+
+/** A `use` composition that loops, or nests deeper than `maxDepth`; `path` is the walk that closed it. */
+export class ProfileCycle extends Schema.TaggedError<ProfileCycle>()('ProfileCycle', {
+  profile: Schema.String,
+  path: Schema.Array(Schema.String),
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/** A `use` entry naming a profile this home, project and build do not offer. */
+export class ProfileMissing extends Schema.TaggedError<ProfileMissing>()('ProfileMissing', {
+  profile: Schema.String,
+  missing: Schema.String,
+  available: Schema.Array(Schema.String),
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/** A profile document whose `format` or `version` this build cannot read. */
+export class ProfileVersionUnsupported extends Schema.TaggedError<ProfileVersionUnsupported>()('ProfileVersionUnsupported', {
+  file: Schema.NullOr(Schema.String),
+  version: Schema.String,
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/**
+ * A `use` a reader cannot honour without guessing: an unknown part, a part the entry never sets, or both `extends` and
+ * `use` on one document. Named apart from a decode error so the hint says what to write instead.
+ */
+export class ProfileOverlayIncomplete extends Schema.TaggedError<ProfileOverlayIncomplete>()('ProfileOverlayIncomplete', {
+  profile: Schema.String,
+  entry: Schema.String,
+  parts: Schema.Array(Schema.String),
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/** Every way a profile composition can be refused, so an entry point decides which tag it surfaces. */
+export const UserProfileFailure = Schema.Union([UserProfileProblem, ProfileCycle, ProfileMissing, ProfileVersionUnsupported, ProfileOverlayIncomplete])
+export type UserProfileFailure = typeof UserProfileFailure.Type
 
 /** Built-in profiles every installation has; their names are reserved. */
 const minimal: UserProfileFile = {
@@ -60,6 +110,22 @@ interface ProfileLayerRef {
   readonly file: string | null
 }
 
+/**
+ * One profile document that contributed settings, in the order it applied: what a `use` composition adds over a single
+ * `extends`. `parts` is what the document contributed (`plugins`, `approvals`, `accounts`); `via` names the entry that
+ * asked for it (`mine` for the profile itself, `full[plugins]` for a narrowed parent), so `profiles.get` can show which
+ * layer gave what.
+ */
+export interface ProfileContribution {
+  readonly profile: string
+  readonly source: 'builtin' | 'home' | 'project'
+  readonly file: string | null
+  readonly parts: ReadonlyArray<'plugins' | 'approvals' | 'accounts'>
+  readonly via: string
+  /** 1-based position in the composition, so a reader can see what applied over what. */
+  readonly order: number
+}
+
 /** The default profile a build ships (`distribution.json`), and where it lives: the base of every layering. */
 export interface DistributionProfile {
   readonly document: UserProfileFile
@@ -80,7 +146,114 @@ export interface ResolvedProfile {
    * CLI login, or creating the account's own profile directory), never reading a token.
    */
   readonly accounts: ReadonlyArray<ProfileAccount>
+  /**
+   * Every profile document that contributed, in the order it applied (`extends`/`use` parents first, the profile last),
+   * with the parts each one gave. `layers` names the files; this says what each one changed, which is how `profiles.get`
+   * shows a composition.
+   */
+  readonly contributions: ReadonlyArray<ProfileContribution>
 }
+
+/** Which settings one `use` entry asked for: all three parts, or the ones in brackets. */
+const allParts: ReadonlyArray<ProfilePart> = ['plugins', 'approvals', 'accounts']
+
+/** One `use` entry, split: the profile it names, and the parts in brackets (`null` means all of them). */
+export interface ProfileExtendsRef {
+  readonly name: string
+  readonly parts: ReadonlyArray<string> | null
+}
+
+/** `"full"` or `"full[plugins,approvals]"`: the name, and the parts it narrows to. */
+export const parseExtendsEntry = (entry: string): ProfileExtendsRef => {
+  const open = entry.indexOf('[')
+  if (open < 0) return { name: entry.trim(), parts: null }
+  const name = entry.slice(0, open).trim()
+  const inside = entry.slice(open + 1, entry.endsWith(']') ? -1 : undefined)
+  return {
+    name,
+    parts: inside
+      .split(',')
+      .map(part => part.trim())
+      .filter(part => part !== ''),
+  }
+}
+
+/** How a composition reads in one line: `full + web[plugins]`, what `profiles.list` shows. */
+export const describeComposition = (document: UserProfileFile): string | null => {
+  const entries = document.use ?? (document.extends === undefined ? [] : [document.extends])
+  return entries.length === 0 ? null : entries.join(' + ')
+}
+
+/** Whether a string names a part of a profile: the one narrowing every part filter goes through. */
+const isPart = (value: string): value is ProfilePart => value === 'plugins' || value === 'approvals' || value === 'accounts'
+
+/** Whether one document actually sets that part, which a bracketed entry requires. */
+const setsPart = (options: { readonly document: UserProfileFile; readonly part: ProfilePart }) => {
+  if (options.part === 'plugins') return options.document.config?.plugins !== undefined
+  if (options.part === 'approvals') return options.document.config?.approvals !== undefined
+  return (options.document.accounts?.length ?? 0) > 0
+}
+
+/**
+ * The parts one entry keeps, refusing an unknown part or one the document never sets (a partial overlay nobody can
+ * honour). Pure and exported: `profiles.import` previews a `use` with the same rules boot applies.
+ */
+const partsOf = (options: {
+  readonly profile: string
+  readonly entry: string
+  readonly document: UserProfileFile
+  readonly parts: ReadonlyArray<string> | null
+}): Effect.Effect<ReadonlyArray<ProfilePart>, ProfileOverlayIncomplete> =>
+  Effect.gen(function* () {
+    if (options.parts === null) return allParts
+    const unknown = options.parts.filter(part => !isPart(part))
+    if (unknown.length > 0)
+      return yield* new ProfileOverlayIncomplete({
+        profile: options.profile,
+        entry: options.entry,
+        parts: [...options.parts],
+        message: `${options.entry}: ${unknown.join(', ')} is not a part of a profile`,
+        hint: `A profile contributes ${allParts.join(', ')}: write \`${parseExtendsEntry(options.entry).name}[${allParts.join(',')}]\`, or drop the brackets to take all of it.`,
+      })
+    const named = options.parts.filter(isPart)
+    const unset = named.filter(part => !setsPart({ document: options.document, part }))
+    if (unset.length > 0) {
+      // What it does define decides the fix: naming a part it never sets is one bracket away from the entry that works.
+      const defined = allParts.filter(part => setsPart({ document: options.document, part }))
+      return yield* new ProfileOverlayIncomplete({
+        profile: options.profile,
+        entry: options.entry,
+        parts: [...named],
+        message: `${parseExtendsEntry(options.entry).name} sets no ${unset.join(', ')}, so ${options.entry} has nothing to take`,
+        hint:
+          defined.length === 0
+            ? `${parseExtendsEntry(options.entry).name} sets nothing a profile contributes (${allParts.join(', ')}): drop the entry.`
+            : `Keep only what it defines (${defined.join(', ')}), or drop the brackets to take all of it.`,
+      })
+    }
+    return named
+  })
+
+/** One entry's parts, parsed and validated against the document it names. */
+const partsFor = (options: { readonly profile: string; readonly entry: string; readonly document: UserProfileFile }) =>
+  partsOf({ profile: options.profile, entry: options.entry, document: options.document, parts: parseExtendsEntry(options.entry).parts })
+
+/** A profile config being built: the contract's fields, writable while one document's parts are collected. */
+type BuiltProfileConfig = { -readonly [K in keyof ProfileConfig]: ProfileConfig[K] }
+
+/** One document's contribution, narrowed to `parts`. */
+const contribute = (options: { readonly document: UserProfileFile; readonly parts: ReadonlyArray<ProfilePart> }): ProfileConfig => {
+  const config = options.document.config
+  const contribution: BuiltProfileConfig = {}
+  if (options.parts.includes('plugins') && config?.plugins !== undefined) contribution.plugins = config.plugins
+  const mode = options.parts.includes('approvals') ? config?.approvals?.mode : undefined
+  if (mode !== undefined) contribution.approvals = { mode }
+  return contribution
+}
+
+/** The accounts one document declares, when its entry took `accounts` at all. */
+const accountsOf = (options: { readonly document: UserProfileFile; readonly parts: ReadonlyArray<ProfilePart> }): ReadonlyArray<ProfileAccount> =>
+  options.parts.includes('accounts') ? (options.document.accounts ?? []) : []
 
 /**
  * Which profile applies, strongest first: `--profile` (or `MAOCODE_PROFILE`), the installation's choice for this
@@ -164,30 +337,84 @@ const resolve = <E, R>(options: {
         const builtin = builtinProfiles.find(profile => profile.name === name)
         return builtin === undefined ? Option.none<ProfileDocument>() : Option.some<ProfileDocument>({ document: builtin, source: 'builtin', file: null })
       })
-    /** The document and its `extends` parents, nearest first; `forbidden` names close an implicit same-name loop. */
-    const parentsOf = (top: ProfileDocument, forbidden: ReadonlySet<string>) =>
+    /**
+     * The composition of one profile: every document that applies, base first, each with the parts its entry asked for.
+     * `forbidden` names close an implicit same-name loop (the stacked project copy under its home profile).
+     */
+    const compositionOf = (top: ProfileDocument, forbidden: ReadonlySet<string>) =>
       Effect.gen(function* () {
-        const chain: Array<ProfileDocument> = [top]
-        let parentName = top.document.extends
-        while (parentName !== undefined) {
-          const seen = chain.map(each => each.document.name)
-          if (seen.includes(parentName) || forbidden.has(parentName) || chain.length >= maxDepth)
-            return yield* new UserProfileProblem({
-              profile: options.name,
-              message: `profile ${options.name} extends a cycle or a chain deeper than ${maxDepth}: ${[...seen, parentName].join(' → ')}`,
-              hint: `Remove the \`extends\` that closes the loop in ${chain.at(-1)?.file ?? parentName}.`,
-            })
-          const parent = yield* find(parentName)
-          if (Option.isNone(parent))
-            return yield* new UserProfileProblem({
-              profile: options.name,
-              message: `profile ${chain.at(-1)?.document.name ?? options.name} extends ${parentName}, which does not exist`,
-              hint: `Create ${parentName}, or extend one of ${(yield* options.available).join(', ')}.`,
-            })
-          chain.push(parent.value)
-          parentName = parent.value.document.extends
-        }
-        return chain
+        /**
+         * Depth-first, entries left to right, so a parent applies before the entry that asked for it (and later entries
+         * win). A name already applied is not applied twice; the parts of its second mention would be a surprise, so a
+         * repeat keeps the first. Returns the documents in application order.
+         */
+        const walk = (input: {
+          readonly document: ProfileDocument
+          readonly parts: ReadonlyArray<ProfilePart>
+          readonly via: string
+          readonly path: ReadonlyArray<string>
+          readonly applied: ReadonlyArray<ProfileDocument>
+        }): Effect.Effect<
+          ReadonlyArray<{ readonly document: ProfileDocument; readonly parts: ReadonlyArray<ProfilePart>; readonly via: string }>,
+          UserProfileFailure | E,
+          R
+        > =>
+          Effect.gen(function* () {
+            const self = input.document.document
+            if (self.extends !== undefined && self.use !== undefined)
+              return yield* new ProfileOverlayIncomplete({
+                profile: options.name,
+                entry: self.name,
+                parts: [],
+                message: `${self.name} sets both \`extends\` and \`use\``,
+                hint: `Keep \`extends\` for one parent, or \`use\` for several: \`"use": ["${self.extends}"]\` reads the same.`,
+              })
+            const entries = self.use ?? (self.extends === undefined ? [] : [self.extends])
+            const gathered: Array<{ readonly document: ProfileDocument; readonly parts: ReadonlyArray<ProfilePart>; readonly via: string }> = []
+            // Sequential on purpose: `use` is ordered, and an entry's parents must apply before the entry itself.
+            // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
+            for (const entry of entries) {
+              const parsed = parseExtendsEntry(entry)
+              const path = [...input.path, parsed.name]
+              if (input.path.includes(parsed.name) || forbidden.has(parsed.name) || path.length > maxDepth)
+                return yield* new ProfileCycle({
+                  profile: options.name,
+                  path,
+                  message: `${options.name} composes a cycle or a chain deeper than ${maxDepth}: ${[...input.path, parsed.name].join(' → ')}`,
+                  hint: `Remove the \`use\` entry that closes the loop in ${input.document.file ?? parsed.name}: ${parsed.name} is already being composed.`,
+                })
+              const parent = yield* find(parsed.name)
+              if (Option.isNone(parent)) {
+                const names = yield* options.available
+                return yield* new ProfileMissing({
+                  profile: options.name,
+                  missing: parsed.name,
+                  available: [...names],
+                  message: `${input.document.document.name} composes ${parsed.name}, which does not exist`,
+                  hint: `Create it (\`mao profiles create ${parsed.name}\`), or use one of ${names.join(', ')} (\`mao profiles list\`).`,
+                })
+              }
+              // A narrowed entry narrows what it composes too: taking `plugins` from a profile takes only `plugins`
+              // from everything below it, so no further approval mode sneaks back in. A document below that sets none
+              // of the narrowed parts contributes nothing (its own parents may still set one); only the document named
+              // by the entry itself must set every part the entry asks for.
+              const wanted: ReadonlyArray<ProfilePart> =
+                input.parts.length === allParts.length && parsed.parts !== null
+                  ? parsed.parts.filter(isPart)
+                  : input.parts.filter(part => parsed.parts === null || parsed.parts.includes(part))
+              const document = parent.value
+              if (gathered.some(each => each.document.document.name === parsed.name) || input.applied.some(each => each.document.name === parsed.name)) continue
+              const direct = input.path.length === 1
+              const parts = direct
+                ? yield* partsFor({ profile: options.name, entry, document: document.document })
+                : wanted.filter(part => setsPart({ document: document.document, part }))
+              const nested = yield* walk({ document, parts, via: entry, path, applied: [...input.applied, document] })
+              gathered.push(...nested, ...(parts.length === 0 ? [] : [{ document, parts, via: entry }]))
+            }
+            return gathered
+          })
+        const contributions = yield* walk({ document: top, parts: allParts, via: top.document.name, path: [top.document.name], applied: [top] })
+        return contributions
       })
     const home = yield* options.read('home', options.name)
     const project = yield* options.read('project', options.name)
@@ -215,22 +442,40 @@ const resolve = <E, R>(options: {
         // No profile was layered; the distribution's defaults still are, which is what a boot with a stale default runs.
         layers: [{ source: 'distribution', file: options.distributionFile }],
         accounts: [],
+        contributions: [],
       }
       return missing
     }
-    const topDocs = yield* parentsOf(top.value, new Set())
+    const topDocs = yield* compositionOf(top.value, new Set())
     const base: Option.Option<ProfileDocument> =
       Option.isSome(home) && Option.isSome(project) ? Option.some<ProfileDocument>({ ...project.value, source: 'project' }) : Option.none()
-    // The committed copy is the base the personal one extends, so its settings apply first and stay where home is silent.
-    const baseDocs = Option.isNone(base) ? [] : yield* parentsOf(base.value, new Set([options.name]))
-    const documents = [...baseDocs.toReversed(), ...topDocs.toReversed()].filter(
-      (document, index, all) => all.findIndex(other => other.source === document.source && other.document.name === document.document.name) === index,
+    // The committed copy is the base the personal one composes from, so its settings apply first and stay where home is silent.
+    // Each document applies once, deepest first: the base's composition, the base, the composition, then the profile itself.
+    const baseDocs = Option.isNone(base) ? [] : yield* compositionOf(base.value, new Set([options.name]))
+    const applied: ReadonlyArray<{ readonly document: ProfileDocument; readonly parts: ReadonlyArray<ProfilePart>; readonly via: string }> = [
+      ...baseDocs,
+      ...Option.match(base, { onNone: () => [], onSome: each => [{ document: each, parts: allParts, via: each.document.name }] }),
+      ...topDocs,
+      { document: top.value, parts: allParts, via: top.value.document.name },
+    ].filter(
+      (each, index, all) =>
+        all.findIndex(other => other.document.source === each.document.source && other.document.document.name === each.document.document.name) === index,
     )
-    const config = documents.reduce<ProfileConfig>((acc, each) => layer(acc, each.document.config ?? {}), {})
-    const chain = [
-      ...(Option.isNone(base) ? [] : [base.value.document.name, ...baseDocs.slice(1).map(each => each.document.name)]),
-      ...topDocs.slice(1).map(each => each.document.name),
-    ].filter((name, index, all) => all.indexOf(name) === index)
+    const config = applied.reduce<ProfileConfig>((acc, each) => layer(acc, contribute({ document: each.document.document, parts: each.parts })), {})
+    const contributions: ReadonlyArray<ProfileContribution> = applied.map((each, index) => ({
+      profile: each.document.document.name,
+      source: each.document.source,
+      file: each.document.file,
+      parts: each.parts,
+      via: each.via,
+      order: index + 1,
+    }))
+    // Nearest first, as every profile reader has always printed it: the last entry of a `use` list wins, so it is nearest.
+    const chain = contributions
+      .map(each => each.profile)
+      .filter(name => name !== options.name)
+      .toReversed()
+      .filter((name, index, all) => all.indexOf(name) === index)
     const resolved: ResolvedProfile = {
       active: {
         name: options.name,
@@ -242,16 +487,22 @@ const resolve = <E, R>(options: {
       },
       config,
       document: top.value.document,
-      layers: [{ source: 'distribution', file: options.distributionFile }, ...documents.map(each => ({ source: each.source, file: each.file }))],
-      accounts: declaredIn(documents),
+      layers: [
+        { source: 'distribution' as const, file: options.distributionFile },
+        ...applied.map(each => ({ source: each.document.source, file: each.document.file })),
+      ].filter((layer, index, all) => all.findIndex(other => other.source === layer.source && other.file === layer.file) === index),
+      contributions,
+      accounts: declaredIn(applied.map(each => ({ document: each.document.document, parts: each.parts }))),
     }
     return resolved
   })
 
-/** Declared accounts over the chain: a later document (the person's home profile) replaces one it names again. */
-const declaredIn = (documents: ReadonlyArray<ProfileDocument>): ReadonlyArray<ProfileAccount> => {
+/** Declared accounts over the applied documents: a later one (the person's home profile) replaces a name it sets again. */
+const declaredIn = (
+  documents: ReadonlyArray<{ readonly document: UserProfileFile; readonly parts: ReadonlyArray<ProfilePart> }>,
+): ReadonlyArray<ProfileAccount> => {
   const byName = new Map<string, ProfileAccount>()
-  for (const document of documents) for (const account of document.document.accounts ?? []) byName.set(account.name, account)
+  for (const each of documents) for (const account of accountsOf(each)) byName.set(account.name, account)
   return [...byName.values()]
 }
 
@@ -291,7 +542,7 @@ const overlay = (options: {
   }
 }
 
-/** Selection, lookup with `extends`, and the overlay on the installation document; plus the built-in profiles. */
+/** Selection, composition (`use`/`extends`), and the overlay on the installation document; plus the built-in profiles. */
 export class UserProfiles {
   static readonly builtin = builtinProfiles
   static readonly reserved: ReadonlyArray<string> = builtinProfiles.map(profile => profile.name)
@@ -299,4 +550,10 @@ export class UserProfiles {
   static readonly resolve = resolve
   static readonly overlay = overlay
   static readonly layer = layer
+  static readonly parseExtendsEntry = parseExtendsEntry
+  static readonly describeComposition = describeComposition
+  /** One document's contribution, narrowed to parts: what a `use` entry takes from it. */
+  static readonly contribute = contribute
+  /** The parts one `use` entry takes, validated: the same rules boot applies, for `profiles.import` previews. */
+  static readonly partsFor = partsFor
 }

@@ -12,7 +12,7 @@ import { CliFileSettings } from '@maocode/runtime-contracts/cli-settings'
 import { Config, Context, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import distributionFile from '../distribution.json' with { type: 'json' }
 import { type ConfigStoreShape, ConfigStores, type ConfigTarget, type JsonObject } from './config-store.ts'
-import { type DistributionProfile, type ResolvedProfile, UserProfiles } from './user-profiles.ts'
+import { type DistributionProfile, type ResolvedProfile, ProfileVersionUnsupported, UserProfiles } from './user-profiles.ts'
 
 export { ApprovalMode, ApprovalModes } from '@maocode/runtime-contracts/approvals'
 
@@ -130,6 +130,17 @@ export const ProfileName = Schema.String.check(
   Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,39}$/, { message: 'expected a profile name: lower-case letters, digits and dashes, at most 40, such as "alex"' }),
 )
 
+/**
+ * What one profile contributes, and what a `use` entry can narrow (`"full[plugins]"`): its plugin switches and configs,
+ * its approval mode, its declared accounts. Appearance (`layout`, `theme`) and `packs` describe a profile, never its
+ * parents, so they are not parts.
+ */
+export const ProfileParts = Schema.Literals(['plugins', 'approvals', 'accounts'])
+export type ProfilePart = typeof ProfileParts.Type
+
+/** One `use` entry: a profile name, and the parts in brackets when only those should apply. */
+export const ProfileExtendsEntry = Schema.NonEmptyString
+
 /** The settings a profile carries: the same plugin switches, plugin configs and approval mode a project may set. */
 export const ProfileConfig = Schema.Struct({
   plugins: Schema.optionalKey(ProjectPlugins),
@@ -168,8 +179,17 @@ export const UserProfileFile = Schema.Struct({
   version: Schema.Literal(1),
   name: ProfileName,
   description: Schema.optionalKey(Schema.String),
-  /** Another profile this one starts from (`full`, a teammate's); its own values win. */
+  /**
+   * One profile this one starts from (`full`, a teammate's), whole; its own values win. Kept as-is: a document that
+   * names one parent reads exactly as it always did, and composes as `use: ["full"]`.
+   */
   extends: Schema.optionalKey(ProfileName),
+  /**
+   * The profiles this one is composed from, applied in order: `"full"`, `"web"`, or `"strict[plugins]"` for that
+   * profile's plugin switches only. Later entries win, and this document's own values win over all of them. Setting both
+   * `extends` and `use` is refused (one parent, or a composition, never both).
+   */
+  use: Schema.optionalKey(Schema.Array(ProfileExtendsEntry)),
   config: Schema.optionalKey(ProfileConfig),
   /** The plugin-manager packs it was built from (their plugins are already in `config`). */
   packs: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
@@ -180,6 +200,16 @@ export const UserProfileFile = Schema.Struct({
   notes: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 export type UserProfileFile = typeof UserProfileFile.Type
+
+/**
+ * The format envelope every `maocode.profile` document carries. Decoded before the document, so a version this build
+ * cannot read fails with a named error and a recovery hint instead of a raw Schema message about unknown keys.
+ */
+export const ProfileEnvelope = Schema.Struct({
+  format: Schema.Literal('maocode.profile'),
+  version: Schema.Int,
+})
+export type ProfileEnvelope = typeof ProfileEnvelope.Type
 
 /**
  * The default profile this build ships, from `distribution.json`: a `maocode.profile` document like any other, decoded
@@ -586,21 +616,38 @@ const readProfile = (options: {
     if (options.where === 'project' && options.project === null) return Option.none<{ readonly document: UserProfileFile; readonly file: string }>()
     const target: ConfigTarget = { scope: 'profile', name: options.name, project: options.where === 'home' ? null : options.project }
     const file = options.store.location(target)
-    const read = yield* readDocument({ store: options.store, target, schema: UserProfileFile, forbidden: [], hint: '' })
-    if (Option.isNone(read)) return Option.none<{ readonly document: UserProfileFile; readonly file: string }>()
-    if (read.value.value.name !== options.name)
+    const raw = yield* options.store.read(target).pipe(Effect.mapError(error => invalidConfig({ file, problem: error.message, hint: error.hint })))
+    if (Option.isNone(raw)) return Option.none<{ readonly document: UserProfileFile; readonly file: string }>()
+    // The envelope first: a version this build cannot read is a named problem with a next step, not an unknown-key error.
+    const envelope = Option.getOrUndefined(Schema.decodeUnknownOption(ProfileEnvelope)(raw.value))
+    if (envelope !== undefined && envelope.version !== 1)
+      return yield* new ProfileVersionUnsupported({
+        file,
+        version: String(envelope.version),
+        message: `${file} is a version ${envelope.version} maocode.profile; this maocode reads version 1`,
+        hint: 'Update maocode (`mao upgrade`), or ask whoever shared it for a version 1 `mao profiles export`.',
+      })
+    if (envelope === undefined && 'format' in raw.value && raw.value['format'] !== 'maocode.profile')
+      return yield* new ProfileVersionUnsupported({
+        file,
+        version: JSON.stringify(raw.value['format']),
+        message: `${file} is not a maocode.profile document`,
+        hint: 'Write `"format": "maocode.profile"` and `"version": 1`, or import the file with `mao profiles import`.',
+      })
+    const decoded = yield* decodeDocument({ file, raw: raw.value, schema: UserProfileFile, forbidden: [], hint: '' })
+    if (decoded.name !== options.name)
       return yield* invalidConfig({
         file,
-        problem: `it is stored as ${options.name} but names itself ${read.value.value.name}`,
+        problem: `it is stored as ${options.name} but names itself ${decoded.name}`,
         hint: `Rename the file or set "name": "${options.name}".`,
       })
-    if (options.where === 'project' && (read.value.value.accounts?.length ?? 0) > 0)
+    if (options.where === 'project' && (decoded.accounts?.length ?? 0) > 0)
       return yield* invalidConfig({
         file,
         problem: 'a profile committed in a project carries accounts',
         hint: `A shared profile never carries accounts: move them to <home>/profiles/${options.name}.json, which layers over this one, and keep the committed file to settings and plugin switches.`,
       })
-    return Option.some({ document: read.value.value, file })
+    return Option.some({ document: decoded, file })
   })
 
 /**
@@ -638,18 +685,25 @@ const loadProfile = Effect.fn('runtime profile load')(function* (options: {
     distributionFile: distributionProfile.file,
     ...(options.strict === undefined ? {} : { strict: options.strict }),
   }).pipe(
-    Effect.catchTag('UserProfileProblem', problem =>
-      Effect.fail(
-        invalidConfig({
-          file: null,
-          problem: problem.message,
-          hint:
-            options.untrustedProject === undefined || options.untrustedProject === null
-              ? problem.hint
-              : `${options.untrustedProject} is not trusted, so its .maocode/profiles are not read: \`mao trust\` loads them. ${problem.hint}`,
-        }),
-      ),
-    ),
+    Effect.catchTags({
+      UserProfileProblem: problem =>
+        Effect.fail(
+          invalidConfig({
+            file: null,
+            problem: problem.message,
+            hint:
+              options.untrustedProject === undefined || options.untrustedProject === null
+                ? problem.hint
+                : `${options.untrustedProject} is not trusted, so its .maocode/profiles are not read: \`mao trust\` loads them. ${problem.hint}`,
+          }),
+        ),
+      // A composition problem already reads in a person's words: the boot keeps its message and hint, so a broken
+      // `use` reaches `mao doctor` and the CLI as one `config_invalid` failure with the same next step.
+      ProfileCycle: problem => Effect.fail(invalidConfig({ file: null, problem: problem.message, hint: problem.hint })),
+      ProfileMissing: problem => Effect.fail(invalidConfig({ file: null, problem: problem.message, hint: problem.hint })),
+      ProfileOverlayIncomplete: problem => Effect.fail(invalidConfig({ file: null, problem: problem.message, hint: problem.hint })),
+      ProfileVersionUnsupported: problem => Effect.fail(invalidConfig({ file: problem.file, problem: problem.message, hint: problem.hint })),
+    }),
   )
 })
 

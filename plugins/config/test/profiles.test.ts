@@ -104,6 +104,7 @@ describe('user profiles: layering', () => {
         { source: 'home', file: '/p/alex.json' },
       ],
       accounts: [],
+      contributions: [],
     }
     const overlaid = UserProfiles.overlay({ installation, distribution, profile: selected })
     assert.deepStrictEqual(overlaid.plugins?.builtin, {

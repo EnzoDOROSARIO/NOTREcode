@@ -27,7 +27,7 @@ export const profileExposures: ReadonlyArray<Exposure> = [
         {
           each: 'profiles',
           lines: [
-            '{active|map:true=*,*= } {name}\t{source}[[\t+{enables|join:,}]][[\t-{disables|join:,}]][[\tapprovals {approvals}]][[\t{shadowed|yes:(base under the home profile)}]]\t{description|head:80}',
+            '{active|map:true=*,*= } {name}\t{source}[[\t+{enables|join:,}]][[\t-{disables|join:,}]][[\tapprovals {approvals}]][[\tfrom {composition}]][[\t{shadowed|yes:(base under the home profile)}]]\t{description|head:80}',
           ],
         },
       ],
@@ -39,7 +39,17 @@ export const profileExposures: ReadonlyArray<Exposure> = [
     cli: { ...cli, path: ['profiles', 'show'], aliases: [['profiles', 'get']], positional: ['name'] },
     render: {
       _tag: 'Text',
-      lines: ['{name} · {source}[[ · {file}]][[ · extends {chain|join: → }]]', '[[{document.description}]]', 'differs from the defaults:', diffLines],
+      lines: [
+        '{name} · {source}[[ · {file}]][[ · extends {chain|join: → }]]',
+        '[[{document.description}]]',
+        {
+          each: 'contributions',
+          sort: 'order',
+          lines: ['  {order}. {profile}\t{source}[[\t{file}]][[\t{parts|join:,}]][[\tvia {via}]]'],
+        },
+        'differs from the defaults:',
+        diffLines,
+      ],
     },
   },
   {

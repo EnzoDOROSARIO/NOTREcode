@@ -93,6 +93,27 @@ describe('mao profiles', () => {
         const asAlex = yield* mao(['--profile', 'alex', 'config', 'get', 'backlog.enabled'])
         assert.include(asAlex.stdout, 'source   profile')
 
+        // A composed profile from both: `--use` names each entry, a bracketed one takes only that part.
+        const composed = yield* mao(['profiles', 'create', 'composed', '--use', 'full', '--use', 'alex[plugins]', '--place', 'home'])
+        assert.isTrue(composed.success, composed.output)
+        const composition = yield* mao(['profiles', 'show', 'composed'])
+        assert.isTrue(composition.success, composition.output)
+        // One row per document that applied, with the parts it gave: `alex` only contributed its plugin switches.
+        assert.include(composition.stdout, 'via alex[plugins]')
+        assert.include(composition.stdout, 'plugins,approvals,accounts')
+        const composedList = yield* mao(['profiles', 'list'])
+        assert.include(composedList.stdout, 'full + alex[plugins]')
+        // An unknown part or a missing document is refused before anything is written, with the fix in the hint.
+        const unknownPart = yield* mao(['profiles', 'create', 'bad-part', '--use', 'full[nope]'])
+        assert.isFalse(unknownPart.success)
+        assert.include(unknownPart.failure?.hint, 'plugins, approvals, accounts')
+        const missing = yield* mao(['profiles', 'create', 'no-parent', '--use', 'ghost'])
+        assert.isFalse(missing.success)
+        assert.include(missing.failure?.message, 'ghost')
+        // A refused create writes nothing: the next one with the same name is not told it already exists.
+        const retried = yield* mao(['profiles', 'create', 'bad-part', '--use', 'full'])
+        assert.isTrue(retried.success, retried.output)
+
         const used = yield* mao(['profiles', 'use', 'alex'])
         assert.include(used.stdout, 'profile.default = alex')
         const afterUse = yield* mao(['profiles', 'list'])

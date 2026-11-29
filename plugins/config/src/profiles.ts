@@ -26,6 +26,7 @@ import {
 } from './profile-contracts.ts'
 import type { SettingsRegistry } from './registry.ts'
 import { ConfigDocument, type FileLayer, type Layers, type ProfileLayer, resolveSetting, validateDocument } from './resolve.ts'
+
 import { ConfigAccess, type ConfigService } from './service.ts'
 
 export interface ProfileServiceOptions {
@@ -79,9 +80,19 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
       available: available(project).pipe(Effect.mapError(storeFailure)),
       distributionFile: distributionProfile.file,
     }).pipe(
-      Effect.catchTag('UserProfileProblem', problem =>
-        Effect.flatMap(available(project), names => Effect.fail(new ProfileUnknown({ name, available: names, message: problem.message, hint: problem.hint }))),
-      ),
+      // A composition problem reaches this channel whole: the hint names the file to change and what to write, and the
+      // family stays small, so `mao profiles show` never answers with a raw Schema message.
+      Effect.catchTags({
+        UserProfileProblem: problem =>
+          Effect.flatMap(available(project), names =>
+            Effect.fail(new ProfileUnknown({ name, available: names, message: problem.message, hint: problem.hint })),
+          ),
+        ProfileMissing: problem => Effect.fail(new ProfileUnknown({ name, available: [...problem.available], message: problem.message, hint: problem.hint })),
+        ProfileCycle: problem =>
+          Effect.fail(new ProfileUnknown({ name, available: [...problem.path].filter(each => each !== name), message: problem.message, hint: problem.hint })),
+        ProfileOverlayIncomplete: problem => Effect.fail(new ProfileRefused({ name, message: problem.message, hint: problem.hint })),
+        ProfileVersionUnsupported: problem => Effect.fail(new ConfigValueInvalid({ key: `profile.${name}`, message: problem.message, hint: problem.hint })),
+      }),
     )
 
   /** Rows for every setting `profile` changes against the defaults, or against `base`. */
@@ -147,6 +158,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
             source: homeNames.has(name) ? 'home' : 'project',
             file: null,
             extends: null,
+            composition: null,
             enables: [],
             disables: [],
             approvals: null,
@@ -164,6 +176,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
           source: sourceOf(each),
           file: each.active.file,
           extends: each.document.extends ?? null,
+          composition: UserProfiles.describeComposition(each.document),
           ...switches(each.config),
           approvals: each.config.approvals?.mode ?? null,
           active: current.active?.name === name,
@@ -184,6 +197,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
                 source: 'project' as const,
                 file: baseDocument.file,
                 extends: baseDocument.document.extends ?? null,
+                composition: UserProfiles.describeComposition(baseDocument.document),
                 ...switches(baseDocument.document.config ?? {}),
                 approvals: baseDocument.document.config?.approvals?.mode ?? null,
                 active: current.active?.name === name,
@@ -217,6 +231,14 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
       file: resolved.active.file,
       layers: resolved.layers,
       chain: resolved.active.chain,
+      contributions: resolved.contributions.map(each => ({
+        profile: each.profile,
+        source: each.source,
+        file: each.file,
+        parts: [...each.parts],
+        via: each.via,
+        order: each.order,
+      })),
       document: resolved.document,
       effective: resolved.config,
       diff: yield* diffRows(resolved.config, null),
@@ -313,6 +335,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
     readonly description?: string | undefined
     readonly place?: ProfilePlace | undefined
     readonly extends?: string | undefined
+    readonly use?: ReadonlyArray<string> | undefined
     readonly fromCurrent?: boolean | undefined
     readonly enable?: ReadonlyArray<string> | undefined
     readonly disable?: ReadonlyArray<string> | undefined
@@ -324,6 +347,12 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
     readonly project?: string | null | undefined
   }) {
     yield* refuseReserved(input.name)
+    if (input.extends !== undefined && input.use !== undefined)
+      return yield* new ProfileRefused({
+        name: input.name,
+        message: 'pass --extends for one parent, or --use for a composition, not both',
+        hint: `Use \`--use ${input.extends}\` for the same result: --extends is the one-profile spelling of --use.`,
+      })
     const project = yield* loadedProject(projectOf(input))
     const place = yield* placeOf(input.place, project)
     const target = targetOf(input.name, place, project)
@@ -335,6 +364,12 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
         hint: 'Pass --overwrite to replace it, or pick another name.',
       })
     if (input.extends !== undefined) yield* resolveNamed(input.extends, project)
+    // Every entry, and every part it names, is checked before the document is written: a typo, a loop or a part the
+    // parent never sets fails here, so a refused `create` leaves no half-made profile behind.
+    for (const entry of input.use ?? []) {
+      const parent = yield* resolveNamed(UserProfiles.parseExtendsEntry(entry).name, project)
+      yield* UserProfiles.partsFor({ profile: input.name, entry, document: parent.document })
+    }
     if (input.approvals !== undefined) yield* ConfigAccess.ensureHuman('approvals.mode', 'profile')
     const builtin: Record<string, { enabled?: boolean; config?: Schema.Json }> = {}
     let mode = input.approvals
@@ -363,7 +398,10 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
       ...(mode === undefined ? {} : { approvals: { mode } }),
     }
     yield* validateConfig(config)
-    const document: UserProfileFile = {
+    // The composition is a field like any other: added only when one was asked for, since `use: []` would read as a
+    // composition of nothing at all.
+    const use = input.use === undefined || input.use.length === 0 ? undefined : [...input.use]
+    const withoutUse: UserProfileFile = {
       format: 'maocode.profile',
       version: 1,
       name: input.name,
@@ -375,6 +413,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
       ...(input.theme === undefined ? {} : { theme: input.theme }),
       ...(packed.outside.length === 0 ? {} : { notes: [`Not built in, install with \`mao packs install\`: ${packed.outside.join(', ')}`] }),
     }
+    const document: UserProfileFile = use === undefined ? withoutUse : { ...withoutUse, use }
     yield* store.write(target, yield* toJson(document))
     const resolved = yield* resolveNamed(input.name, project)
     const result: ProfileWritten = {
@@ -525,9 +564,24 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
     const target = targetOf(name, place, project)
     const replaces = Option.isSome(yield* store.read(target))
     const document: UserProfileFile = { ...decoded, name }
+    if (document.extends !== undefined && document.use !== undefined)
+      return yield* new ProfileRefused({
+        name,
+        message: `${name} sets both extends and use`,
+        hint: `Keep \`extends\` for one parent, or \`use\` for several: \`"use": ["${document.extends}"]\` reads the same.`,
+      })
     if (document.extends !== undefined) yield* resolveNamed(document.extends, project)
-    const parent = document.extends === undefined ? {} : (yield* resolveNamed(document.extends, project)).config
-    const rows = yield* diffRows(UserProfiles.layer(parent, checked), null)
+    for (const entry of document.use ?? []) yield* resolveNamed(UserProfiles.parseExtendsEntry(entry).name, project)
+    // A composed document previews what its own settings change over the composition, so a `use` preview shows its real
+    // effect instead of pretending the document sets only what is written in it.
+    const contributions = document.use ?? (document.extends === undefined ? [] : [document.extends])
+    let inherited: ProfileConfig = {}
+    for (const entry of contributions) {
+      const parent = yield* resolveNamed(UserProfiles.parseExtendsEntry(entry).name, project)
+      const parts = yield* UserProfiles.partsFor({ profile: name, entry, document: parent.document })
+      inherited = UserProfiles.layer(inherited, UserProfiles.contribute({ document: parent.document, parts }))
+    }
+    const rows = yield* diffRows(UserProfiles.layer(inherited, checked), null)
     if (input.apply === true) {
       if (decoded.config?.approvals?.mode !== undefined) yield* ConfigAccess.ensureHuman('approvals.mode', 'profile', true)
       yield* store.write(target, yield* toJson(document))

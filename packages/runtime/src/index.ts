@@ -45,7 +45,11 @@ export {
   ActiveProfile,
   ProfileAccount,
   ProfileConfig,
+  ProfileEnvelope,
+  ProfileExtendsEntry,
   ProfileName,
+  ProfileParts,
+  type ProfilePart,
   ProfileSelectedBy,
   ProjectConfigFile,
   UserProfileFile,
@@ -56,6 +60,16 @@ export {
   TrustSettings,
 } from './config.ts'
 export { type ProfileDocument, type ResolvedProfile, UserProfileProblem, UserProfiles } from './user-profiles.ts'
+export {
+  describeComposition,
+  parseExtendsEntry,
+  type ProfileContribution,
+  ProfileCycle,
+  ProfileMissing,
+  ProfileOverlayIncomplete,
+  type UserProfileFailure,
+  ProfileVersionUnsupported,
+} from './user-profiles.ts'
 export { type DeclaredAccount, RuntimeProfile } from '@maocode/runtime-contracts/profile'
 export {
   adminExposure,

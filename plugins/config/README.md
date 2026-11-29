@@ -117,6 +117,7 @@ them too (`listProfiles`, `remove`). The document (`UserProfileFile` in `@maocod
   "name": "alex",
   "description": "…",
   "extends": "full",
+  "use": ["team", "strict[plugins]"],
   "config": { "plugins": { "builtin": { "backlog": { "enabled": true } } }, "approvals": { "mode": "full-access" } },
   "packs": ["coding-default"],
   "layout": "focus",
@@ -125,6 +126,41 @@ them too (`listProfiles`, `remove`). The document (`UserProfileFile` in `@maocod
   "notes": ["…"]
 }
 ```
+
+### Composition
+
+A profile can start from more than one: `use` names the profiles it is composed from, in the order they apply, and its own
+values still win over all of them. `extends` keeps its one-parent meaning and reads as `use: ["full"]`; a document that
+sets both is refused rather than guessed at.
+
+| Shape                             | What it applies                                                                    |
+| --------------------------------- | ---------------------------------------------------------------------------------- |
+| `"extends": "full"`               | all of `full` (unchanged, the one-parent spelling)                                 |
+| `"use": ["full", "web"]`          | all of `full`, then all of `web`: a later entry wins where both set the same key   |
+| `"use": ["full[plugins]"]`        | only `full`'s plugin switches and configs: its approval mode and accounts stay out |
+| `"use": ["full[plugins]", "web"]` | `full`'s switches, then all of `web`: `web`'s approval mode applies, not `full`'s  |
+
+A part is one of `plugins`, `approvals` or `accounts`, and a bracketed entry narrows everything it reaches: taking
+`plugins` from a profile takes only `plugins` from what that profile composes too, so no further approval mode comes back
+in. A profile named twice applies once, where it first appears. What each document gave is readable: `profiles.get`
+returns `contributions` (one row per document: `profile`, `source`, `file`, `parts`, `via`, `order`), and `profiles.list`
+shows the composition in one line (`full + web[plugins]`). `profiles.create --use <entry>` (repeatable) writes one, and
+`profiles.diff`/`profiles.get` show what the composition changes against the defaults.
+
+Anything a reader cannot honour fails with its own error and a next step, never a raw Schema message:
+
+| Refused                                     | Error tag                   | The hint says                                               |
+| ------------------------------------------- | --------------------------- | ----------------------------------------------------------- |
+| a loop, or a chain deeper than 8            | `ProfileCycle`              | which entry closes the loop, in the file that closes it     |
+| a profile that does not exist               | `ProfileMissing`            | create it, or pick one from `mao profiles list`             |
+| a `format`/`version` this build cannot read | `ProfileVersionUnsupported` | `mao upgrade`, or ask for a version 1 `mao profiles export` |
+| an unknown part (`full[nope]`)              | `ProfileOverlayIncomplete`  | the parts a profile has: `plugins, approvals, accounts`     |
+| a part the named profile never sets         | `ProfileOverlayIncomplete`  | keep only what it defines, or drop the brackets             |
+| `extends` and `use` on one document         | `ProfileOverlayIncomplete`  | `extends` for one parent, `use` for several                 |
+
+At boot these fold into one `InvalidConfig` (`config_invalid`) with the same message and hint, so `mao doctor` and a failed
+`mao` command name the same fix; `profiles.*` reports them in its own error family. The plan and its resolved order are in
+[plans/work/config-compose.md](../../plans/work/config-compose.md).
 
 `config` takes what a project may set (plugin switches, plugin configs, plugin directories, `load`, the approval mode);
 installation-only keys (server, secrets, trust, fleet…) are refused. Accounts are references only (an account id and the
@@ -144,16 +180,16 @@ tools, agent-loop…): forcing those on would slow every one-shot command.
 
 ### Operations
 
-| Operation                                                                                                                        | Kind     | What                                                                                                                                                                                                                              |
-| -------------------------------------------------------------------------------------------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `profiles.list` `{ project? }`                                                                                                   | query    | Every profile (built-in, home, project; a hidden project copy marked `shadowed`), what each turns on and off, the active one and how it was chosen, and `chosen` (the setup check).                                               |
-| `profiles.get` `{ name }` (`mao profiles show`)                                                                                  | query    | The document, where it lives, its `extends` chain, the effective settings and every setting it changes against the defaults.                                                                                                      |
-| `profiles.diff` `{ name, against? }`                                                                                             | query    | Setting by setting against the defaults or another profile.                                                                                                                                                                       |
-| `profiles.create` `{ name, place?, extends?, fromCurrent?, enable?, disable?, packs?, approvals?, layout?, theme?, overwrite? }` | mutation | Writes a profile (default: the project when there is one). `fromCurrent` snapshots the plugin switches and approval mode the files set now; `packs` turns on the built-in plugins of `packs.list` packs. Validated as boot would. |
-| `profiles.use` `{ name? \| clear, thisProject? }`                                                                                | mutation | Sets `profile.default` (or this project's entry) in the installation file and applies it live. A profile carrying an approval mode is switched only by a person.                                                                  |
-| `profiles.export` `{ name, resolved? }`                                                                                          | query    | The document and a `maoprofile1.` share string; `resolved` flattens `extends`.                                                                                                                                                    |
-| `profiles.import` `{ document \| share, name?, place?, apply?, confirm? }`                                                       | mutation | Preview (diff, built-ins this side lacks, whether it replaces one), then `apply` + `confirm` writes it.                                                                                                                           |
-| `profiles.remove` `{ name, place?, confirm: true }`                                                                              | mutation | Deletes a stored profile and clears the installation's choice of it.                                                                                                                                                              |
+| Operation                                                                                                                              | Kind     | What                                                                                                                                                                                                                                                                                                                     |
+| -------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `profiles.list` `{ project? }`                                                                                                         | query    | Every profile (built-in, home, project; a hidden project copy marked `shadowed`), what each turns on and off, the active one and how it was chosen, and `chosen` (the setup check).                                                                                                                                      |
+| `profiles.get` `{ name }` (`mao profiles show`)                                                                                        | query    | The document, where it lives, what it is composed from, what each composed document contributed (`contributions`), the effective settings and every setting it changes against the defaults.                                                                                                                             |
+| `profiles.diff` `{ name, against? }`                                                                                                   | query    | Setting by setting against the defaults or another profile.                                                                                                                                                                                                                                                              |
+| `profiles.create` `{ name, place?, extends?, use?, fromCurrent?, enable?, disable?, packs?, approvals?, layout?, theme?, overwrite? }` | mutation | Writes a profile (default: the project when there is one). `extends` starts from one profile, `use` from several (`"full"`, `"strict[plugins]"`); `fromCurrent` snapshots the plugin switches and approval mode the files set now; `packs` turns on the built-in plugins of `packs.list` packs. Validated as boot would. |
+| `profiles.use` `{ name? \| clear, thisProject? }`                                                                                      | mutation | Sets `profile.default` (or this project's entry) in the installation file and applies it live. A profile carrying an approval mode is switched only by a person.                                                                                                                                                         |
+| `profiles.export` `{ name, resolved? }`                                                                                                | query    | The document and a `maoprofile1.` share string; `resolved` flattens `extends`.                                                                                                                                                                                                                                           |
+| `profiles.import` `{ document \| share, name?, place?, apply?, confirm? }`                                                             | mutation | Preview (diff, built-ins this side lacks, whether it replaces one), then `apply` + `confirm` writes it.                                                                                                                                                                                                                  |
+| `profiles.remove` `{ name, place?, confirm: true }`                                                                                    | mutation | Deletes a stored profile and clears the installation's choice of it.                                                                                                                                                                                                                                                     |
 
 All eight are exposed (`profileExposures`): agent tools, MCP tools, `mao profiles …` and palette actions. `mao profile
 use <name>` and `mao profile list` are aliases of those two, unlisted in help so one spelling is documented. `mao setup`

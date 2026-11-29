@@ -1,5 +1,5 @@
 import { defineOperation } from '@maocode/kernel'
-import { ActiveProfile, ProfileConfig, ProfileName, UserProfileFile } from '@maocode/runtime'
+import { ActiveProfile, ProfileConfig, ProfileName, ProfileOverlayIncomplete, UserProfileFile } from '@maocode/runtime'
 import { Schema } from 'effect'
 import {
   Applied,
@@ -19,6 +19,21 @@ import {
 export const ProfileSource = Schema.Literals(['builtin', 'home', 'project', 'distribution'])
 export type ProfileSource = typeof ProfileSource.Type
 
+/** One part of a profile a `use` entry can take (`"full[plugins]"`); the grader of `contributions[].parts`. */
+const ProfilePart = Schema.Literals(['plugins', 'approvals', 'accounts'])
+
+/** One profile document that applied, in order, and what it contributed: what a composition adds over a single `extends`. */
+const ProfileContribution = Schema.Struct({
+  profile: Schema.String,
+  source: ProfileSource,
+  file: Schema.NullOr(Schema.String),
+  parts: Schema.Array(ProfilePart),
+  /** The `use` entry that asked for it; the profile's own name for its own document. */
+  via: Schema.String,
+  order: Schema.Int,
+})
+type ProfileContribution = typeof ProfileContribution.Type
+
 /** Where a new or imported profile is stored: the project (committed, shared with collaborators) or the home (personal). */
 export const ProfilePlace = Schema.Literals(['project', 'home'])
 export type ProfilePlace = typeof ProfilePlace.Type
@@ -36,7 +51,7 @@ export class ProfileRefused extends Schema.TaggedError<ProfileRefused>()('Profil
   hint: Schema.String,
 }) {}
 
-const Errors = Schema.Union([ProfileUnknown, ProfileRefused, ConfigValueInvalid, ConfigStoreFailure])
+const Errors = Schema.Union([ProfileUnknown, ProfileRefused, ConfigValueInvalid, ConfigStoreFailure, ConfigScopeRefused])
 
 export const ProfileRow = Schema.Struct({
   /** The name; `id` too, so a setup prompt can offer the rows as choices. */
@@ -46,6 +61,8 @@ export const ProfileRow = Schema.Struct({
   source: ProfileSource,
   file: Schema.NullOr(Schema.String),
   extends: Schema.NullOr(Schema.String),
+  /** The composition in one line (`full + web[plugins]`); `null` for a profile that starts from nothing. */
+  composition: Schema.NullOr(Schema.String),
   /** The built-ins it switches on, after `extends`. */
   enables: Schema.Array(Schema.String),
   disables: Schema.Array(Schema.String),
@@ -99,10 +116,12 @@ export const ProfileDetail = Schema.Struct({
   file: Schema.NullOr(Schema.String),
   /** Every document whose settings apply, base first: a same-named home profile sits over the project's copy. */
   layers: Schema.Array(Schema.Struct({ source: ProfileSource, file: Schema.NullOr(Schema.String) })),
-  /** The profiles it extends, nearest first (a stacked project copy comes first). */
+  /** The profiles it is composed from, in application order (`extends` reads as its one entry). */
   chain: Schema.Array(Schema.String),
+  /** Every document that contributed, in order, with the parts each one gave. */
+  contributions: Schema.Array(ProfileContribution),
   document: UserProfileFile,
-  /** Its settings with `extends` applied: what the boot lays over the installation. */
+  /** Its settings with the composition applied: what the boot lays over the installation. */
   effective: ProfileConfig,
   /** Every setting it changes against the defaults. */
   diff: Schema.Array(ProfileDiffRow),
@@ -114,7 +133,8 @@ const NameInput = { name: ProfileName, project: Schema.optionalKey(Schema.NullOr
 export const profilesGet = defineOperation({
   id: 'profiles.get',
   kind: 'query',
-  description: 'One user profile: its document, where it is stored, what it extends, its effective settings and every setting it changes against the defaults.',
+  description:
+    'One user profile: its document, where it is stored, what it is composed from (`extends`/`use`), what each composed document contributed, its effective settings and every setting it changes against the defaults.',
   input: Schema.Struct(NameInput),
   output: ProfileDetail,
   error: Errors,
@@ -145,13 +165,14 @@ export const profilesCreate = defineOperation({
   id: 'profiles.create',
   kind: 'mutation',
   description:
-    'Create a user profile in the project (`.maocode/profiles/<name>.json`, the shared base committed for every collaborator; accounts stay in a same-named home profile) or the home: empty, from the current installation and project settings (`fromCurrent`), extending another profile, with built-ins to enable or disable and packs whose plugins it turns on. Refuses an existing name unless `overwrite`. Runs only when the user asked.',
+    'Create a user profile in the project (`.maocode/profiles/<name>.json`, the shared base committed for every collaborator; accounts stay in a same-named home profile) or the home: empty, from the current installation and project settings (`fromCurrent`), from another profile (`extends`), or composed from several (`use`: `"full"`, `"web"`, or `"strict[plugins]"` for parts of one), with built-ins to enable or disable and packs whose plugins it turns on. Refuses an existing name unless `overwrite`. Runs only when the user asked.',
   input: Schema.Struct({
     name: ProfileName,
     description: Schema.optionalKey(Schema.String),
     /** Default `project` inside a project, else `home`. */
     place: Schema.optionalKey(ProfilePlace),
     extends: Schema.optionalKey(ProfileName),
+    use: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
     /** Start from the plugin switches and approval mode the installation and project files set now. */
     fromCurrent: Schema.optionalKey(Schema.Boolean),
     enable: Schema.optionalKey(Schema.Array(Schema.String)),
@@ -165,7 +186,7 @@ export const profilesCreate = defineOperation({
     project: Schema.optionalKey(Schema.NullOr(Schema.String)),
   }),
   output: ProfileWritten,
-  error: Schema.Union([ProfileUnknown, ProfileRefused, ConfigValueInvalid, ConfigStoreFailure, ConfigScopeRefused]),
+  error: Schema.Union([ProfileUnknown, ProfileRefused, ProfileOverlayIncomplete, ConfigValueInvalid, ConfigStoreFailure, ConfigScopeRefused]),
 })
 
 export const profilesUse = defineOperation({
@@ -239,6 +260,7 @@ export const profilesImport = defineOperation({
   error: Schema.Union([
     ProfileRefused,
     ProfileUnknown,
+    ProfileOverlayIncomplete,
     ConfigImportInvalid,
     ConfigConfirmationRequired,
     ConfigValueInvalid,
