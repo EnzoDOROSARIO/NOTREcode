@@ -29,11 +29,15 @@ export const keepAwakeExposureEntries = [
       _tag: 'Text',
       lines: [
         { status: '[[the sleep inhibitor is unavailable: {unavailable}]]' },
+        // Each holder is a sentence, not a tab row: the label says what the work is, the operation and subject name it, and
+        // the holder's own kind of work reads before a machine id. Nothing holding it is one line plus the command that
+        // makes the machine stay awake when there is something to hold.
         {
           each: 'holders',
-          lines: ['{label}\t{operation}\t{subject|default:-}'],
-          empty: 'Nothing holds it: no run, fleet command or test run is in flight here.',
+          lines: ['{label}: {operation}[[ {subject}]]', { status: '  holding since {since|time}' }],
+          empty: 'nothing holds it: no run, fleet command or test run is in flight here',
         },
+        { when: '{holders|count|map:0=1,*=}', lines: ['next: mao chat holds it for the length of a turn; mao keep-awake --json has the machine’s own state'] },
       ],
     },
   },

@@ -28,11 +28,16 @@ export const startersExposureEntries = [
     render: {
       _tag: 'Text',
       lines: [
+        // Which project the tasks are about comes first: the same installation prints other tasks in another project, and a
+        // reader with no project needs to see that the list is empty for that reason.
+        { when: '{project}', lines: ['project {project}'] },
         {
           each: 'tasks',
-          lines: ['{title}', '  {prompt}'],
-          empty: 'No starter tasks: this installation runs without a project. Start maocode in one with --project <dir>.',
+          lines: ['{title}', { status: '  {prompt}' }],
+          empty: 'no starter tasks: this installation runs without a project',
         },
+        { when: '{tasks|count|map:0=1,*=}', lines: ['next: run mao chat from a project directory; the project is the directory mao runs in'] },
+        { when: '{unreadable|map:0=,*=short}', lines: ['{unreadable} file(s) of this project could not be read, so the list may be short'] },
       ],
     },
   },

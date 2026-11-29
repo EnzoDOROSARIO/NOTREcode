@@ -190,14 +190,20 @@ const exposures = exposeTools({
         _tag: 'Table',
         rows: 'artifacts',
         columns: [
+          // A 19-character prefix is what `artifacts.get` and `--attach` accept back (`ArtifactAddress`), so the id stays
+          // copyable while the type, size and age columns fit beside it.
           { label: 'ID', value: '{id|head:19}' },
           { label: 'TYPE', value: '{mediaType}' },
           { label: 'SIZE', value: '{size}' },
           { label: 'NAME', value: '{name|default:-}' },
-          { label: 'KEPT', value: '{pinned|yes:pinned}[[{expiresAt|time}]]' },
+          // `expires` labels the stamp: a bare ISO stamp in the last column reads as a name, not as a deadline. `map` rather
+          // than `yes`/`no` because formats chain: `yes:pinned|no:expires` would feed the word back through `no`.
+          { label: 'KEPT', value: '{pinned|map:true=pinned,false=expires}[[ {expiresAt|time}]]' },
         ],
-        empty: 'no stored files; attach one with mao chat --attach <file> or mao artifacts put --path <file>',
-        after: [{ status: '{@count} file(s), {totalBytes} bytes in total[[; more with --cursor {next}]]' }],
+        empty: 'no stored files yet; next: mao artifacts put --path <file>',
+        // A count of nothing is not a line: the empty state above already said it. `map:0=,*=x|guard` prints nothing but
+        // only counts as present for the `[[…]]` around it when there are rows, so the count is dropped for an empty page.
+        after: [{ status: '[[{@count|map:0=,*=x|guard}{@count} file(s), {totalBytes} bytes in total]][[; more with --cursor {next}]]' }],
       },
     },
     {

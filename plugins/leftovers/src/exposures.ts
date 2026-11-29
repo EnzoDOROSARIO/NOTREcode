@@ -30,13 +30,20 @@ export const leftoversExposureEntries = [
     render: {
       _tag: 'Text',
       lines: [
+        // One block per leftover, its id on a line of its own: an id is a path or a run (79 cells for a workspace), and a
+        // tab column either cuts it or runs past the terminal. Only what exists is listed — an `ok` kind with nothing to
+        // remove is not a row — and a clean installation says so in one line instead of six zeros.
         {
           each: 'items',
-          lines: ['{id}\t{title}', { status: '[[  {detail}]]' }, { status: '[[  blocked: {blocker}]]' }],
-          empty: 'No leftovers.',
+          lines: ['{id}', { status: '  {title}' }, { status: '  {detail}' }, { status: '[[  blocked: {blocker}]]' }],
+          empty: '✓ nothing left over',
         },
-        // The message is null for an `ok` kind: `[[…]]` drops the whole line instead of printing its two spaces.
-        { each: 'kinds', lines: ['{kind|pad:16}{state|pad:12}{count}', { status: '[[  {message}]]' }] },
+        // `map:0=,*=1` inverts the count: a line of a `when` block prints when its template renders something, and an
+        // empty list must not offer the command that removes what is not there.
+        { when: '{items|count|map:0=,*=1}', lines: ['next: mao leftovers remove <id> --yes'] },
+        // A kind that could not be read is the one thing worth a row when nothing was found: it hides leftovers.
+        { each: 'kinds', where: { field: 'state', equals: 'unavailable' }, lines: ['{kind}: no plugin lists it — {message}'] },
+        { each: 'kinds', where: { field: 'state', equals: 'failed' }, lines: ['{kind}: could not be read — {message}'] },
       ],
     },
   },
@@ -48,7 +55,7 @@ export const leftoversExposureEntries = [
     cli: { path: ['leftovers', 'remove'], positional: ['ids'] },
     render: {
       _tag: 'Text',
-      lines: [{ each: 'outcomes', lines: ['{id}\t{removed|yes:removed}{removed|no:kept}\t{message}'], empty: 'Nothing to remove.' }],
+      lines: [{ each: 'outcomes', lines: ['{id}', { status: '  {removed|yes:removed}{removed|no:kept}: {message}' }], empty: 'nothing to remove' }],
     },
   },
   { _tag: 'Internal', operation: 'leftovers.scan', reason: 'plugin seam: each owner lists the leftovers of its own kind' },

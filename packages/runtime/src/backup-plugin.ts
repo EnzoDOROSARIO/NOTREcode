@@ -20,9 +20,16 @@ const exposures = exposeTools({
       render: {
         _tag: 'Text',
         lines: [
-          'wrote {archive}\t{bytes} bytes\tsha256 {sha256}',
-          'database {database.bytes} bytes ({database.migrations} migrations) · {files} files{artifacts|yes: · with artifacts}',
-          { each: 'excluded', lines: ['not included: {.}'] },
+          // One labelled row per fact about the archive, keyed to what it answers: what was written, how big, what the
+          // database cost, the digest that proves it, and what was deliberately left out. The digest is printed whole —
+          // it is the archive's identity, and a piped `sha256sum` line has to match it — and the omissions each get a row,
+          // `left out` once per row so a wrapped line still says which column it belongs to.
+          '✓ backed up to {archive}',
+          '  size      {bytes} bytes',
+          '  database  {database.bytes} bytes, {database.migrations} migrations[[, {files} file(s)]]',
+          '  sha256    {sha256}',
+          { each: 'excluded', lines: ['  left out  {.}'] },
+          { each: 'skipped', lines: ['  skipped   {path}: {reason}'] },
         ],
       },
     },
