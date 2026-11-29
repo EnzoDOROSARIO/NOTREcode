@@ -647,7 +647,7 @@ describe('Settings › WebMCP', () => {
       const kernel = yield* makeKernel([makeWebMcpPlugin(), contributionsFixture])
       const sections = yield* kernel.invoke(uiContributions, { slot: 'settings.sections' })
       assert.deepStrictEqual(sections, [settingsSection])
-      assert.deepStrictEqual(settingsSection.source, { _tag: 'Module', path: 'ui/settings.js' }, 'a Frame has no page localStorage')
+      assert.deepStrictEqual(settingsSection.source, { _tag: 'Module', path: 'ui/settings.js', version: 2 }, 'a Frame has no page localStorage')
       const without = yield* makeKernel([contributionsFixture])
       assert.deepStrictEqual(yield* without.invoke(uiContributions, { slot: 'settings.sections' }), [])
     }).pipe(Effect.scoped),

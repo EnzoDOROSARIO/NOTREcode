@@ -66,7 +66,7 @@ export const settingsSection = {
   slot: 'settings.sections',
   id: 'webmcp.settings',
   title: 'WebMCP',
-  source: { _tag: 'Module', path: 'ui/settings.js' },
+  source: { _tag: 'Module', path: 'ui/settings.js', version: 2 },
 } as const
 
 /**
