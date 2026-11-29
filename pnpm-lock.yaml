@@ -1492,6 +1492,9 @@ importers:
       '@maocode/advisor':
         specifier: workspace:*
         version: link:../../plugins/advisor
+      '@maocode/agent-browser':
+        specifier: workspace:*
+        version: link:../../plugins/agent-browser
       '@maocode/agent-loop':
         specifier: workspace:*
         version: link:../../plugins/agent-loop

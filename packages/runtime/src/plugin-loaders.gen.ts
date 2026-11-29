@@ -8,6 +8,7 @@
 type PluginModules = {
   '@maocode/activity': typeof import('@maocode/activity')
   '@maocode/advisor': typeof import('@maocode/advisor')
+  '@maocode/agent-browser': typeof import('@maocode/agent-browser')
   '@maocode/agent-mail': typeof import('@maocode/agent-mail')
   '@maocode/agent-plan': typeof import('@maocode/agent-plan')
   '@maocode/agent-presets': typeof import('@maocode/agent-presets')
@@ -90,6 +91,7 @@ type PluginLoaders = { [Name in PluginPackageName]: () => Promise<PluginModules[
 export const pluginLoaders: PluginLoaders = {
   '@maocode/activity': () => import('@maocode/activity'),
   '@maocode/advisor': () => import('@maocode/advisor'),
+  '@maocode/agent-browser': () => import('@maocode/agent-browser'),
   '@maocode/agent-mail': () => import('@maocode/agent-mail'),
   '@maocode/agent-plan': () => import('@maocode/agent-plan'),
   '@maocode/agent-presets': () => import('@maocode/agent-presets'),

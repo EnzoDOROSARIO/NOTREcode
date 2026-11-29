@@ -22,6 +22,12 @@ import { makeSidecarDriver } from './driver.ts'
  * Off by default, because it spends a browser process and machine time, and because no test yet proves the isolation the
  * plan owes (OS sandbox, egress and portal grants). Turned on, it never falls back to the user's signed-in browser:
  * a browser it cannot start is a refusal that names the fix.
+ *
+ * The installation reaches it through the `agent-browser` runtime built-in
+ * (`packages/runtime/src/agent-browser-builtin.ts`), which owns the switch a person flips (`mao plugins enable
+ * agent-browser`), exposes these eight operations on every channel from one declaration and closes a thread's browser
+ * when that thread is archived or purged. This module keeps its own `enabled` option for an embedder that loads it
+ * directly.
  */
 export const BrowserOptions = Schema.Struct({
   enabled: Schema.optionalKey(Schema.Boolean),
@@ -34,7 +40,7 @@ const off = () =>
   Effect.fail(
     new BrowserRefused({
       message: 'the thread browser is off',
-      hint: 'Turn it on where a browser may run: `mao config set agent-browser.enabled true`. It starts its own Chromium in a fresh profile and never opens the browser you are signed into.',
+      hint: 'Turn it on where a browser may run: `mao plugins enable agent-browser` (an embedder passing `agent-browser.enabled` does the same). It starts its own Chromium in a fresh profile and never opens the browser you are signed into.',
     }),
   )
 
