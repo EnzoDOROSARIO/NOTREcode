@@ -64,6 +64,18 @@ const regeneratedFrom = ['packages', 'apps', 'plugins', 'docs', 'verification', 
 /** The projects a verification map row and a `features.json` entry can name. */
 const registryTrees = ['apps', 'packages', 'plugins', 'verification'] as const
 
+/**
+ * The one file both registry gates read for the operations a row may name. Declared by name, never as the `.agents` tree:
+ * a skill edit the gates do not read must leave their result valid.
+ */
+const featureMapFile = ['.agents/skills/verify-maocode/references/feature-map.md'] as const
+
+/** What `map --check` reads: the registry trees, plus the feature map its rows cite. */
+const mapInputs = [...registryTrees, ...featureMapFile] as const
+
+/** `features:check` reads the registries, the feature map, VISION.md and the catalog front matter under `docs/catalog`. */
+const featuresInputs = [...registryTrees, ...featureMapFile, 'VISION.md', 'docs/catalog'] as const
+
 /** What `obvious:check` reads: the CLI, plugin and package surfaces, never the registry itself. */
 const obviousTrees = ['apps', 'packages', 'plugins'] as const
 
@@ -134,14 +146,14 @@ const gateList = (input: Pick<GatesInput, 'regen' | 'budgetRange'>): ReadonlyArr
     command: ['node', 'verification/src/scratch/main.ts', 'map', '--check'],
     timeout: '600 seconds',
     hint: 'Run `node --run map --fix` for registry columns, then fill the cli and evidence cells by hand.',
-    paths: registryTrees,
+    paths: mapInputs,
   },
   {
     name: 'features',
     command: ['node', '--run', 'features:check'],
     timeout: '600 seconds',
     hint: 'A features.json names a file it cannot find: update it.',
-    paths: registryTrees,
+    paths: featuresInputs,
   },
   {
     name: 'obvious',

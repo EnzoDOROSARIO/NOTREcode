@@ -51,6 +51,30 @@ describe('gates', () => {
         docs.kept.map(outcome => outcome.name),
         ['budget-ratchet', 'typecheck', 'lint', 'fmt', 'map', 'features', 'obvious'],
       )
+      // The feature map is an input of both registry gates, so a move that only touches it earns both again.
+      const featureMap = Gates.reusable({
+        previous,
+        movedPaths: ['.agents/skills/verify-maocode/references/feature-map.md'],
+        declared,
+      })
+      assert.deepStrictEqual(featureMap.rerun, ['map', 'features'])
+      assert.deepStrictEqual(
+        featureMap.kept.map(outcome => outcome.name),
+        ['budget-ratchet', 'typecheck', 'lint', 'fmt', 'regen', 'obvious'],
+      )
+      // `features:check` also reads VISION.md and the catalog front matter; no other gate reads either.
+      const vision = Gates.reusable({ previous, movedPaths: ['VISION.md'], declared })
+      assert.deepStrictEqual(vision.rerun, ['features'])
+      const catalog = Gates.reusable({ previous, movedPaths: ['docs/catalog/agent-loop.md'], declared })
+      assert.deepStrictEqual(catalog.rerun, ['regen', 'features'])
+      // The map's neighbours are not its inputs: another reference file invalidates nothing, so the fix is the one file
+      // the gates read, never the whole `.agents` tree.
+      const neighbour = Gates.reusable({
+        previous,
+        movedPaths: ['.agents/skills/verify-maocode/references/workflow.md'],
+        declared,
+      })
+      assert.deepStrictEqual(neighbour.rerun, [])
       // A move through a code tree invalidates every gate that reads it; the ratchet's six budget files are untouched.
       const code = Gates.reusable({ previous, movedPaths: ['packages/transport/src/no-node.ts'], declared })
       assert.deepStrictEqual(code.rerun, ['typecheck', 'lint', 'fmt', 'regen', 'map', 'features', 'obvious'])
