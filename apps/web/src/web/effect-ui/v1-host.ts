@@ -2,6 +2,7 @@ import { Component, Mount, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { type Body, hosted } from '@maocode/docklayout'
 import type { PluginUiApi } from '@maocode/docklayout/sources'
+import { IslandParams } from '@maocode/web-plugin'
 import { Effect, Option, Schema } from 'effect'
 import { Command, Mount as FoldkitMount, Runtime } from 'foldkit'
 import { defineMessageUnion } from 'foldkit/message'
@@ -61,31 +62,35 @@ const V1Events = UiSchema.TaggedEnum({ Never: { never: Schema.Never } })
 const isBody = (value: unknown): value is Body<never> => typeof value === 'object' && value !== null && 'init' in value && 'update' in value && 'view' in value
 const BodyArg = Schema.declare(isBody)
 
-/** The body's program, for as long as its element is on the page: closing the mount's scope stops it. */
-const RunBody = Mount.make('V1Body', { args: { body: BodyArg, input: Schema.Unknown, slotId: Schema.String } }, (node: HTMLElement, args) =>
-  runBody({ body: args.body, input: args.input, slotId: args.slotId, element: node }).pipe(Effect.as(Component.noop)),
+let mounted = 0
+
+/**
+ * The body's program, for as long as its element is on the page: closing the mount's scope stops it. Its input is the
+ * panel's params or the slot item's input (`IslandParams`), what the body's `Input` Schema decodes.
+ */
+const RunBody = Mount.make('V1Body', { args: { body: BodyArg } }, (node: HTMLElement, args) =>
+  Effect.gen(function* () {
+    const input = yield* IslandParams
+    mounted++
+    yield* runBody({ body: args.body, input, slotId: `v1-${mounted}`, element: node })
+    return Component.noop
+  }),
 )
 
 /**
- * A v1 body as an Effect UI component (`{ component, events }`, the shape a v2 module answers with): an element whose
- * mount runs the body's Foldkit program. The component holds no state of its own.
+ * A v1 body as a v2 body (`{ component, events }`, what the Effect UI layout draws as a child): an element whose mount
+ * runs the body's Foldkit program. The component holds no state of its own.
  */
 export const hostV1 = (body: Body<never>) => ({
   component: Html.component({
     name: 'V1Body',
-    props: Schema.Struct({
-      /** The panel's params, or the slot item's input: what the body's `Input` Schema decodes. */
-      input: Schema.Unknown,
-      slotId: Schema.String,
-    }),
     model: Schema.Struct({}),
     message: UiSchema.TaggedEnum({ Ran: {} }),
     events: V1Events,
   }).make({
     init: () => ({}),
     update: { Ran: $ => $ },
-    view: h =>
-      h.div.attr('data-v1-body', h.props.slotId).onMount(RunBody({ body, input: h.props.input, slotId: h.props.slotId }).pipe(Mount.map(() => Component.noop))),
+    view: h => h.div.attr('data-v1-body', '').onMount(RunBody({ body }).pipe(Mount.map(() => Component.noop))),
   }),
   events: V1Events,
 })
