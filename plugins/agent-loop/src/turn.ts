@@ -274,6 +274,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
     const as = agentInvocation({ agent, user, threadId: input.threadId, project, correlationId: runId })
     const compaction = ThreadSettings.compactionFor(deps.settings, overrides)
     const mode = ThreadSettings.modeFor(deps.settings, overrides)
+    const reasoningEffort = yield* ThreadSettings.reasoningEffortFor(input.threadId)
     const cache = deps.settings.promptCache
     const promptOptions = {
       threadId: input.threadId,
@@ -352,14 +353,16 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         const { prompt, toolset } = assembled
         yield* deps.steering.delivered({ ...base, step, through: prompt.through })
         const cut = yield* deps.steering.arm({ threadId: input.threadId, step, through: prompt.through })
+        const stepRequest = {
+          model: input.model,
+          system: prompt.system,
+          messages: prompt.messages,
+          tools: prompt.tools,
+          ...(cache.enabled ? { cache: cache.ttl === undefined ? { key: input.threadId } : { key: input.threadId, ttl: cache.ttl } } : {}),
+        }
         const answer = yield* callModel({
-          request: {
-            model: input.model,
-            system: prompt.system,
-            messages: prompt.messages,
-            tools: prompt.tools,
-            ...(cache.enabled ? { cache: cache.ttl === undefined ? { key: input.threadId } : { key: input.threadId, ttl: cache.ttl } } : {}),
-          },
+          // An effort nothing set sends no field at all, so the provider keeps its own default.
+          request: reasoningEffort === undefined ? stepRequest : { ...stepRequest, reasoningEffort },
           as,
           onText: delta => deps.publish({ _tag: 'TextDelta', ...base, step, delta }),
           onReasoning: delta => deps.publish({ _tag: 'ReasoningDelta', ...base, step, delta }),

@@ -1,4 +1,4 @@
-import { ModelId } from '@maocode/models/contracts'
+import { ModelId, ReasoningEffort } from '@maocode/models/contracts'
 import { Schema } from 'effect'
 import { QuestionsOptions } from './question-contracts.ts'
 import { TurnSummaryOptions } from './turn-summary-contracts.ts'
@@ -120,6 +120,14 @@ export const AgentLoopSettings = Schema.Struct({
   }),
   /** Model for agents that name none. */
   defaultModel: Schema.optionalKey(ModelId).annotate({ description: 'Model for agents that name none.' }),
+  /**
+   * How much the model may think before it answers. `low` is the cheapest and fastest, `medium` balances, `high` spends
+   * the most output tokens and time on reasoning. Unset sends no effort, so the provider's own default applies.
+   */
+  reasoningEffort: Schema.optionalKey(ReasoningEffort).annotate({
+    description:
+      'How much the model may think before it answers: low is cheapest and fastest, medium balances, high spends the most output tokens and time. Unset sends no effort and the provider decides.',
+  }),
   /** Model calls per run before the loop stops; agents may set their own. */
   maxSteps: Schema.optionalKey(PositiveCount).annotate({ description: 'Model calls per run before the loop stops; agents may set their own.' }),
   /** How the tool catalog reaches the model for agents that set no `deferred` of their own. Default `auto`. */

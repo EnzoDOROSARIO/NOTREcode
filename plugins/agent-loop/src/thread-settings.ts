@@ -1,3 +1,4 @@
+import { ReasoningEffort } from '@maocode/models/contracts'
 import { resolveSetting } from '@maocode/runtime-contracts/config-resolve'
 import { Effect, Option, Schema } from 'effect'
 import { AgentMode } from './contracts.ts'
@@ -9,7 +10,7 @@ import type { ResolvedAgent, ResolvedCompaction, Settings } from './settings.ts'
  * turn through `config.resolve`. Only the thread's own value counts: the plugin's generation already holds the project
  * and installation values, and a kernel without `config.resolve` keeps them.
  */
-const fields = ['defaultAgent', 'defaultModel', 'deferred', 'compaction', 'mode'] as const
+const fields = ['defaultAgent', 'defaultModel', 'reasoningEffort', 'deferred', 'compaction', 'mode'] as const
 
 export interface ThreadOverrides {
   readonly agent: Option.Option<string>
@@ -39,11 +40,20 @@ const agentFor = (agent: ResolvedAgent, overrides: ThreadOverrides): ResolvedAge
 const compactionFor = (settings: Settings, overrides: ThreadOverrides): ResolvedCompaction =>
   Option.match(overrides.compaction, { onNone: () => settings.compaction, onSome: settings.compactionOf })
 
+/**
+ * The reasoning effort a turn asks the provider for: the thread's own `agent-loop.reasoningEffort`, else the project's
+ * or the installation's. Unlike the fields above there is no value in the plugin's generation to fall back on (the loop
+ * has no default effort) and an unset effort must send none at all, so one read resolves every layer.
+ */
+const reasoningEffortFor = (threadId: string) =>
+  Effect.map(resolveSetting({ key: 'agent-loop.reasoningEffort', threadId, schema: ReasoningEffort }), Option.getOrUndefined)
+
 /** The thread's mode: its own `agent-loop.mode`, else the plugin's. */
 const modeFor = (settings: Settings, overrides: ThreadOverrides): AgentMode => Option.getOrElse(overrides.mode, () => settings.mode)
 
 export class ThreadSettings {
   static readonly modeFor = modeFor
+  static readonly reasoningEffortFor = reasoningEffortFor
   /** Top-level agent-loop fields a thread may set: the built-in entry's `threadSettings`. */
   static readonly fields = fields
   static readonly overrides = overridesOf
