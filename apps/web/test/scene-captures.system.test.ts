@@ -21,7 +21,7 @@ const appRoot = (path: Effect.Success<typeof Path.Path>) => path.join(import.met
 
 describe('the scene captures', () => {
   it.layer(NodeServices.layer)(it => {
-    it('names one PNG per scene by its stable id, at its declared viewport and the canonical scheme', () =>
+    it.effect('names one PNG per scene by its stable id, at its declared viewport and the canonical scheme', () =>
       Effect.gen(function* () {
         const path = yield* Path.Path
         const index = yield* SceneIndex.discover(path.resolve(import.meta.dirname, '../../..'))
@@ -31,6 +31,11 @@ describe('the scene captures', () => {
         )
         const names = files.map(file => path.basename(file))
         assert.deepStrictEqual(names, [
+          'scene-activity-empty-1280-dark.png',
+          'scene-activity-loading-1280-dark.png',
+          'scene-activity-error-1280-dark.png',
+          'scene-activity-populated-1280-dark.png',
+          'scene-activity-phone-390-dark.png',
           'scene-backlog-empty-1280-dark.png',
           'scene-backlog-loading-1280-dark.png',
           'scene-backlog-error-1280-dark.png',
@@ -41,6 +46,11 @@ describe('the scene captures', () => {
           'scene-budgets-error-1280-dark.png',
           'scene-budgets-populated-1280-dark.png',
           'scene-budgets-phone-390-dark.png',
+          'scene-checkpoints-empty-1280-dark.png',
+          'scene-checkpoints-loading-1280-dark.png',
+          'scene-checkpoints-error-1280-dark.png',
+          'scene-checkpoints-populated-1280-dark.png',
+          'scene-checkpoints-phone-390-dark.png',
           'scene-health-empty-1280-dark.png',
           'scene-health-loading-1280-dark.png',
           'scene-health-error-1280-dark.png',
@@ -56,18 +66,30 @@ describe('the scene captures', () => {
           'scene-portals-error-1280-dark.png',
           'scene-portals-populated-1280-dark.png',
           'scene-portals-phone-390-dark.png',
+          'scene-reviews-thread-diff-empty-1280-dark.png',
+          'scene-reviews-thread-diff-loading-1280-dark.png',
+          'scene-reviews-thread-diff-error-1280-dark.png',
+          'scene-reviews-thread-diff-1280-dark.png',
+          'scene-reviews-thread-diff-phone-390-dark.png',
+          'scene-skills-empty-1280-dark.png',
+          'scene-skills-loading-1280-dark.png',
+          'scene-skills-error-1280-dark.png',
+          'scene-skills-populated-1280-dark.png',
+          'scene-skills-phone-390-dark.png',
         ])
         assert.strictEqual(new Set(names).size, names.length, 'two scenes never share a capture')
         for (const file of files) assert.strictEqual(path.dirname(file), path.join(appRoot(path), 'artifacts'))
-      }))
+      }),
+    )
 
-    it('builds each link from the scene id and its declared viewport: a capture and a person load one page', () =>
+    it.effect('builds each link from the scene id and its declared viewport: a capture and a person load one page', () =>
       Effect.sync(() => {
         assert.strictEqual(captureLink('health-loading', '1280'), '/?scene=health-loading&viewport=1280&scheme=dark')
         assert.strictEqual(captureLink('health-phone', '390'), '/?scene=health-phone&viewport=390&scheme=dark')
         assert.deepStrictEqual(captureViewport('390'), { width: 390, height: 844 })
         assert.deepStrictEqual(captureViewport('1280'), { width: 1280, height: 800 })
-      }))
+      }),
+    )
   })
 
   it.layer(NodeServices.layer, { excludeTestServices: true })(it => {

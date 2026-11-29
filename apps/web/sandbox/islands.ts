@@ -34,8 +34,11 @@ const kernelLayer = (client: Context.Service.Shape<typeof KernelClient>) => Laye
 const loading = <Module>(load: () => Promise<Module>): Effect.Effect<Module, Error> =>
   Effect.tryPromise({ try: load, catch: error => new Error(`the island did not load: ${String(error)}`) })
 
-/** The thread the Portals panel reads: a panel is one thread's portals, and a scene declares them for one thread. */
+/** The thread the Portals and Checkpoints panels read: a panel is one thread's rows, and a scene declares them for one thread. */
 const sceneThread = 't1'
+
+/** The thread the Review panel reads: its scenes declare one thread's diff (`plugins/reviews/ui/scenes.ts`). */
+const reviewThread = 'thread-review-scene'
 
 /** The islands the viewer draws, by plugin: a plugin it does not draw yet has no entry, and its scenes say so. */
 const drawn = {
@@ -85,6 +88,50 @@ const drawn = {
           element,
           // The panel reads its thread from `IslandParams`, so a scene provides the one thread it declares portals for.
           layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, { threadId: sceneThread })),
+          onEvent: () => {},
+        })
+      }),
+  },
+  activity: {
+    draw: ({ element, client }: SceneDraw) =>
+      Effect.gen(function* () {
+        const module = yield* loading(() => import('../src/web/views/islands/activity-component.ts'))
+        yield* mountIsland({ component: module.Activity, events: module.ActivityEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
+      }),
+  },
+  checkpoints: {
+    draw: ({ element, client }: SceneDraw) =>
+      Effect.gen(function* () {
+        const module = yield* loading(() => import('../src/web/views/islands/checkpoints-component.ts'))
+        yield* mountIsland({
+          component: module.Checkpoints,
+          events: module.CheckpointsEvents,
+          props: {},
+          element,
+          // The panel reads its thread from `IslandParams`, so a scene provides the one thread it declares checkpoints for.
+          layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, { threadId: sceneThread })),
+          onEvent: () => {},
+        })
+      }),
+  },
+  skills: {
+    draw: ({ element, client }: SceneDraw) =>
+      Effect.gen(function* () {
+        const module = yield* loading(() => import('../src/web/views/islands/skills-component.ts'))
+        yield* mountIsland({ component: module.Skills, events: module.SkillsEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
+      }),
+  },
+  reviews: {
+    draw: ({ element, client }: SceneDraw) =>
+      Effect.gen(function* () {
+        const module = yield* loading(() => import('../src/web/views/islands/review-component.ts'))
+        yield* mountIsland({
+          component: module.component,
+          events: module.events,
+          props: {},
+          element,
+          // The panel reads its thread from `IslandParams`, so a scene provides the one thread it declares a diff for.
+          layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, { threadId: reviewThread })),
           onEvent: () => {},
         })
       }),

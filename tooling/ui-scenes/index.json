@@ -1,5 +1,1367 @@
 [
   {
+    "plugin": "activity",
+    "file": "plugins/activity/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "activity-empty",
+        "label": "Nothing happened in this window",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "activity.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "entries": [],
+                "kinds": [
+                  {
+                    "kind": "run",
+                    "state": "ok",
+                    "count": 0,
+                    "message": null
+                  },
+                  {
+                    "kind": "decision",
+                    "state": "ok",
+                    "count": 0,
+                    "message": null
+                  },
+                  {
+                    "kind": "trace",
+                    "state": "ok",
+                    "count": 0,
+                    "message": null
+                  },
+                  {
+                    "kind": "health",
+                    "state": "ok",
+                    "count": 0,
+                    "message": null
+                  },
+                  {
+                    "kind": "trigger",
+                    "state": "ok",
+                    "count": 0,
+                    "message": null
+                  },
+                  {
+                    "kind": "plugin",
+                    "state": "ok",
+                    "count": 0,
+                    "message": null
+                  },
+                  {
+                    "kind": "session",
+                    "state": "ok",
+                    "count": 0,
+                    "message": null
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "activity-loading",
+        "label": "Reading the timeline",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "activity-error",
+        "label": "The read failed",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "activity.list",
+            "reply": {
+              "ok": false,
+              "error": "ActivityStoreError: database is locked — check the SQLite file"
+            }
+          }
+        ]
+      },
+      {
+        "id": "activity-populated",
+        "label": "One row per kind, with the kind this reader may not see reported beside them",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "activity.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "entries": [
+                  {
+                    "id": "run:run_7f3a",
+                    "kind": "run",
+                    "at": 1765999900000,
+                    "level": "error",
+                    "title": "turn failed: the model call timed out",
+                    "detail": "The provider answered after the run gave up waiting; the turn can be resumed.",
+                    "thread": "t1",
+                    "project": "maocode",
+                    "inspect": "mao runs show run_7f3a"
+                  },
+                  {
+                    "id": "decision:dec_5c1d",
+                    "kind": "decision",
+                    "at": 1765999800000,
+                    "level": "warn",
+                    "title": "agent asked before writing src/app.ts",
+                    "detail": "The policy defers a write outside the thread workspace to the person at the keyboard.",
+                    "thread": "t1",
+                    "project": "maocode",
+                    "inspect": "mao traces list"
+                  },
+                  {
+                    "id": "health:usage.record|the usage write failed",
+                    "kind": "health",
+                    "at": 1765999700000,
+                    "level": "warn",
+                    "title": "the usage write failed",
+                    "detail": "Recorded as a background failure; usage.report may be short one call.",
+                    "thread": "t1",
+                    "project": "maocode",
+                    "inspect": "health.list"
+                  },
+                  {
+                    "id": "trigger:trg_nightly",
+                    "kind": "trigger",
+                    "at": 1765999600000,
+                    "level": "info",
+                    "title": "nightly-review fired",
+                    "detail": null,
+                    "thread": "t1",
+                    "project": "maocode",
+                    "inspect": "mao triggers history trg_nightly"
+                  },
+                  {
+                    "id": "plugin:@maocode/skills@3",
+                    "kind": "plugin",
+                    "at": 1765999500000,
+                    "level": "info",
+                    "title": "skills generation 3 loaded",
+                    "detail": "Loaded from content hash 9c1f; the previous generation drained.",
+                    "thread": "t1",
+                    "project": "maocode",
+                    "inspect": "mao plugins history"
+                  },
+                  {
+                    "id": "session:srv_42",
+                    "kind": "session",
+                    "at": 1765999400000,
+                    "level": "info",
+                    "title": "server session srv_42 opened",
+                    "detail": null,
+                    "thread": "t1",
+                    "project": "maocode",
+                    "inspect": "mao server history"
+                  }
+                ],
+                "kinds": [
+                  {
+                    "kind": "run",
+                    "state": "ok",
+                    "count": 1,
+                    "message": null
+                  },
+                  {
+                    "kind": "decision",
+                    "state": "withheld",
+                    "count": 0,
+                    "message": "You are not the installation owner: a decision names what another participant did."
+                  },
+                  {
+                    "kind": "trace",
+                    "state": "ok",
+                    "count": 0,
+                    "message": null
+                  },
+                  {
+                    "kind": "health",
+                    "state": "ok",
+                    "count": 1,
+                    "message": null
+                  },
+                  {
+                    "kind": "trigger",
+                    "state": "ok",
+                    "count": 1,
+                    "message": null
+                  },
+                  {
+                    "kind": "plugin",
+                    "state": "ok",
+                    "count": 1,
+                    "message": null
+                  },
+                  {
+                    "kind": "session",
+                    "state": "ok",
+                    "count": 1,
+                    "message": null
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "activity-phone",
+        "label": "The timeline on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "activity.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "entries": [
+                  {
+                    "id": "run:run_7f3a",
+                    "kind": "run",
+                    "at": 1765999900000,
+                    "level": "error",
+                    "title": "turn failed: the model call timed out",
+                    "detail": "The provider answered after the run gave up waiting; the turn can be resumed.",
+                    "thread": "t1",
+                    "project": "maocode",
+                    "inspect": "mao runs show run_7f3a"
+                  },
+                  {
+                    "id": "decision:dec_5c1d",
+                    "kind": "decision",
+                    "at": 1765999800000,
+                    "level": "warn",
+                    "title": "agent asked before writing src/app.ts",
+                    "detail": "The policy defers a write outside the thread workspace to the person at the keyboard.",
+                    "thread": "t1",
+                    "project": "maocode",
+                    "inspect": "mao traces list"
+                  },
+                  {
+                    "id": "health:usage.record|the usage write failed",
+                    "kind": "health",
+                    "at": 1765999700000,
+                    "level": "warn",
+                    "title": "the usage write failed",
+                    "detail": "Recorded as a background failure; usage.report may be short one call.",
+                    "thread": "t1",
+                    "project": "maocode",
+                    "inspect": "health.list"
+                  },
+                  {
+                    "id": "trigger:trg_nightly",
+                    "kind": "trigger",
+                    "at": 1765999600000,
+                    "level": "info",
+                    "title": "nightly-review fired",
+                    "detail": null,
+                    "thread": "t1",
+                    "project": "maocode",
+                    "inspect": "mao triggers history trg_nightly"
+                  },
+                  {
+                    "id": "plugin:@maocode/skills@3",
+                    "kind": "plugin",
+                    "at": 1765999500000,
+                    "level": "info",
+                    "title": "skills generation 3 loaded",
+                    "detail": "Loaded from content hash 9c1f; the previous generation drained.",
+                    "thread": "t1",
+                    "project": "maocode",
+                    "inspect": "mao plugins history"
+                  },
+                  {
+                    "id": "session:srv_42",
+                    "kind": "session",
+                    "at": 1765999400000,
+                    "level": "info",
+                    "title": "server session srv_42 opened",
+                    "detail": null,
+                    "thread": "t1",
+                    "project": "maocode",
+                    "inspect": "mao server history"
+                  }
+                ],
+                "kinds": [
+                  {
+                    "kind": "run",
+                    "state": "ok",
+                    "count": 1,
+                    "message": null
+                  },
+                  {
+                    "kind": "decision",
+                    "state": "withheld",
+                    "count": 0,
+                    "message": "You are not the installation owner: a decision names what another participant did."
+                  },
+                  {
+                    "kind": "trace",
+                    "state": "ok",
+                    "count": 0,
+                    "message": null
+                  },
+                  {
+                    "kind": "health",
+                    "state": "ok",
+                    "count": 1,
+                    "message": null
+                  },
+                  {
+                    "kind": "trigger",
+                    "state": "ok",
+                    "count": 1,
+                    "message": null
+                  },
+                  {
+                    "kind": "plugin",
+                    "state": "ok",
+                    "count": 1,
+                    "message": null
+                  },
+                  {
+                    "kind": "session",
+                    "state": "ok",
+                    "count": 1,
+                    "message": null
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "plugin": "backlog",
+    "file": "plugins/backlog/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "backlog-empty",
+        "label": "A board with no item on it",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "backlog.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "columns": [
+                  {
+                    "id": "backlog",
+                    "name": "Backlog",
+                    "category": "backlog"
+                  },
+                  {
+                    "id": "todo",
+                    "name": "Todo",
+                    "category": "todo"
+                  },
+                  {
+                    "id": "doing",
+                    "name": "In progress",
+                    "category": "doing"
+                  },
+                  {
+                    "id": "review",
+                    "name": "Review",
+                    "category": "review"
+                  },
+                  {
+                    "id": "done",
+                    "name": "Done",
+                    "category": "done"
+                  }
+                ],
+                "items": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "backlog-loading",
+        "label": "Reading the board",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "backlog-error",
+        "label": "The read failed, so the board draws its off state",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "backlog.list",
+            "reply": {
+              "ok": false,
+              "error": "BacklogStoreError: database is locked — check the SQLite file"
+            }
+          }
+        ]
+      },
+      {
+        "id": "backlog-populated",
+        "label": "One item per state: claimed, blocked, in review, mirrored and done",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "backlog.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "columns": [
+                  {
+                    "id": "backlog",
+                    "name": "Backlog",
+                    "category": "backlog"
+                  },
+                  {
+                    "id": "todo",
+                    "name": "Todo",
+                    "category": "todo"
+                  },
+                  {
+                    "id": "doing",
+                    "name": "In progress",
+                    "category": "doing"
+                  },
+                  {
+                    "id": "review",
+                    "name": "Review",
+                    "category": "review"
+                  },
+                  {
+                    "id": "done",
+                    "name": "Done",
+                    "category": "done"
+                  }
+                ],
+                "items": [
+                  {
+                    "id": "k3f9",
+                    "title": "Open a scene by its URL in the viewer",
+                    "body": "A deep link names one scene, so a capture, a docs page and a person load the same page.",
+                    "status": "doing",
+                    "priority": "high",
+                    "tags": ["sandbox"],
+                    "assignee": {
+                      "id": "explorer",
+                      "kind": "agent"
+                    },
+                    "parent": null,
+                    "attention": "none",
+                    "attentionNote": null,
+                    "links": [
+                      {
+                        "type": "thread",
+                        "target": "t1",
+                        "relation": "attempt",
+                        "at": 1765992800000
+                      }
+                    ],
+                    "claim": {
+                      "holder": {
+                        "id": "explorer",
+                        "kind": "agent"
+                      },
+                      "at": 1765992800000,
+                      "until": 1766003600000
+                    },
+                    "external": null,
+                    "budgetMicros": null,
+                    "revision": 3,
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "createdAt": 1765978400000,
+                    "updatedAt": 1765996400000
+                  },
+                  {
+                    "id": "m7p2",
+                    "title": "Price the fixture before the capture runs",
+                    "body": "",
+                    "status": "todo",
+                    "priority": "urgent",
+                    "tags": [],
+                    "assignee": null,
+                    "parent": null,
+                    "attention": "blocked",
+                    "attentionNote": "the run failed: the fixture does not match its output",
+                    "links": [
+                      {
+                        "type": "run",
+                        "target": "run-scene-1",
+                        "relation": "attempt",
+                        "at": 1765996400000
+                      }
+                    ],
+                    "claim": null,
+                    "external": null,
+                    "budgetMicros": null,
+                    "revision": 1,
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "createdAt": 1765978400000,
+                    "updatedAt": 1765996400000
+                  },
+                  {
+                    "id": "r5c8",
+                    "title": "Group the viewer list by plugin",
+                    "body": "",
+                    "status": "review",
+                    "priority": "medium",
+                    "tags": [],
+                    "assignee": null,
+                    "parent": null,
+                    "attention": "review",
+                    "attentionNote": null,
+                    "links": [],
+                    "claim": null,
+                    "external": null,
+                    "budgetMicros": null,
+                    "revision": 1,
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "createdAt": 1765978400000,
+                    "updatedAt": 1765996400000
+                  },
+                  {
+                    "id": "z2q6",
+                    "title": "Mirror the tracker issue that closed",
+                    "body": "",
+                    "status": "backlog",
+                    "priority": "low",
+                    "tags": ["sync"],
+                    "assignee": null,
+                    "parent": null,
+                    "attention": "tracker",
+                    "attentionNote": "linear closed MAO-142",
+                    "links": [],
+                    "claim": null,
+                    "external": {
+                      "source": "linear",
+                      "key": "MAO-142",
+                      "url": "https://linear.app/maocode/issue/MAO-142",
+                      "state": "closed",
+                      "version": "7",
+                      "syncedAt": 1765996400000
+                    },
+                    "budgetMicros": null,
+                    "revision": 1,
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "createdAt": 1765978400000,
+                    "updatedAt": 1765996400000
+                  },
+                  {
+                    "id": "d4v7",
+                    "title": "Ship the phone layout",
+                    "body": "",
+                    "status": "done",
+                    "priority": "none",
+                    "tags": [],
+                    "assignee": null,
+                    "parent": null,
+                    "attention": "none",
+                    "attentionNote": null,
+                    "links": [],
+                    "claim": null,
+                    "external": null,
+                    "budgetMicros": null,
+                    "revision": 2,
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "createdAt": 1765978400000,
+                    "updatedAt": 1765996400000
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "backlog-phone",
+        "label": "The board on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "backlog.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "columns": [
+                  {
+                    "id": "backlog",
+                    "name": "Backlog",
+                    "category": "backlog"
+                  },
+                  {
+                    "id": "todo",
+                    "name": "Todo",
+                    "category": "todo"
+                  },
+                  {
+                    "id": "doing",
+                    "name": "In progress",
+                    "category": "doing"
+                  },
+                  {
+                    "id": "review",
+                    "name": "Review",
+                    "category": "review"
+                  },
+                  {
+                    "id": "done",
+                    "name": "Done",
+                    "category": "done"
+                  }
+                ],
+                "items": [
+                  {
+                    "id": "k3f9",
+                    "title": "Open a scene by its URL in the viewer",
+                    "body": "A deep link names one scene, so a capture, a docs page and a person load the same page.",
+                    "status": "doing",
+                    "priority": "high",
+                    "tags": ["sandbox"],
+                    "assignee": {
+                      "id": "explorer",
+                      "kind": "agent"
+                    },
+                    "parent": null,
+                    "attention": "none",
+                    "attentionNote": null,
+                    "links": [
+                      {
+                        "type": "thread",
+                        "target": "t1",
+                        "relation": "attempt",
+                        "at": 1765992800000
+                      }
+                    ],
+                    "claim": {
+                      "holder": {
+                        "id": "explorer",
+                        "kind": "agent"
+                      },
+                      "at": 1765992800000,
+                      "until": 1766003600000
+                    },
+                    "external": null,
+                    "budgetMicros": null,
+                    "revision": 3,
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "createdAt": 1765978400000,
+                    "updatedAt": 1765996400000
+                  },
+                  {
+                    "id": "m7p2",
+                    "title": "Price the fixture before the capture runs",
+                    "body": "",
+                    "status": "todo",
+                    "priority": "urgent",
+                    "tags": [],
+                    "assignee": null,
+                    "parent": null,
+                    "attention": "blocked",
+                    "attentionNote": "the run failed: the fixture does not match its output",
+                    "links": [
+                      {
+                        "type": "run",
+                        "target": "run-scene-1",
+                        "relation": "attempt",
+                        "at": 1765996400000
+                      }
+                    ],
+                    "claim": null,
+                    "external": null,
+                    "budgetMicros": null,
+                    "revision": 1,
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "createdAt": 1765978400000,
+                    "updatedAt": 1765996400000
+                  },
+                  {
+                    "id": "r5c8",
+                    "title": "Group the viewer list by plugin",
+                    "body": "",
+                    "status": "review",
+                    "priority": "medium",
+                    "tags": [],
+                    "assignee": null,
+                    "parent": null,
+                    "attention": "review",
+                    "attentionNote": null,
+                    "links": [],
+                    "claim": null,
+                    "external": null,
+                    "budgetMicros": null,
+                    "revision": 1,
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "createdAt": 1765978400000,
+                    "updatedAt": 1765996400000
+                  },
+                  {
+                    "id": "z2q6",
+                    "title": "Mirror the tracker issue that closed",
+                    "body": "",
+                    "status": "backlog",
+                    "priority": "low",
+                    "tags": ["sync"],
+                    "assignee": null,
+                    "parent": null,
+                    "attention": "tracker",
+                    "attentionNote": "linear closed MAO-142",
+                    "links": [],
+                    "claim": null,
+                    "external": {
+                      "source": "linear",
+                      "key": "MAO-142",
+                      "url": "https://linear.app/maocode/issue/MAO-142",
+                      "state": "closed",
+                      "version": "7",
+                      "syncedAt": 1765996400000
+                    },
+                    "budgetMicros": null,
+                    "revision": 1,
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "createdAt": 1765978400000,
+                    "updatedAt": 1765996400000
+                  },
+                  {
+                    "id": "d4v7",
+                    "title": "Ship the phone layout",
+                    "body": "",
+                    "status": "done",
+                    "priority": "none",
+                    "tags": [],
+                    "assignee": null,
+                    "parent": null,
+                    "attention": "none",
+                    "attentionNote": null,
+                    "links": [],
+                    "claim": null,
+                    "external": null,
+                    "budgetMicros": null,
+                    "revision": 2,
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "createdAt": 1765978400000,
+                    "updatedAt": 1765996400000
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "plugin": "budgets",
+    "file": "plugins/budgets/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "budgets-empty",
+        "label": "No budget defined yet",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "budgets.list",
+            "reply": {
+              "ok": true,
+              "output": []
+            }
+          },
+          {
+            "operation": "budgets.status",
+            "reply": {
+              "ok": true,
+              "output": []
+            }
+          }
+        ]
+      },
+      {
+        "id": "budgets-loading",
+        "label": "Reading the budgets",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "budgets-error",
+        "label": "The read failed, so the panel draws its off state",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "budgets.list",
+            "reply": {
+              "ok": false,
+              "error": "BudgetsStoreError: database is locked — check the SQLite file"
+            }
+          }
+        ]
+      },
+      {
+        "id": "budgets-populated",
+        "label": "Three budgets: plenty left, near the limit, and exhausted with a held run",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "budgets.list",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "budget": {
+                    "id": "daily-tokens",
+                    "scope": "installation",
+                    "metric": "tokens",
+                    "window": "day",
+                    "limit": 200000
+                  },
+                  "source": "config"
+                },
+                {
+                  "budget": {
+                    "id": "agent-calls",
+                    "scope": "agent",
+                    "subject": "explorer",
+                    "metric": "calls",
+                    "window": "total",
+                    "limit": 40
+                  },
+                  "source": "stored"
+                },
+                {
+                  "budget": {
+                    "id": "monthly-spend",
+                    "scope": "installation",
+                    "metric": "costMicros",
+                    "window": "month",
+                    "limit": 5000000
+                  },
+                  "source": "config"
+                }
+              ]
+            }
+          },
+          {
+            "operation": "budgets.status",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "id": "daily-tokens",
+                  "scope": "installation",
+                  "subject": null,
+                  "metric": "tokens",
+                  "window": "day",
+                  "spent": 42000,
+                  "limit": 200000,
+                  "remaining": 158000,
+                  "percent": 21,
+                  "state": "ok",
+                  "windowStart": 1765913600000,
+                  "windowEnd": 1766086400000,
+                  "forecast": 51000,
+                  "overrides": 0,
+                  "held": []
+                },
+                {
+                  "id": "agent-calls",
+                  "scope": "installation",
+                  "subject": null,
+                  "metric": "calls",
+                  "window": "total",
+                  "spent": 34,
+                  "limit": 40,
+                  "remaining": 6,
+                  "percent": 85,
+                  "state": "alert",
+                  "windowStart": 1765913600000,
+                  "windowEnd": null,
+                  "forecast": null,
+                  "overrides": 0,
+                  "held": []
+                },
+                {
+                  "id": "monthly-spend",
+                  "scope": "installation",
+                  "subject": null,
+                  "metric": "costMicros",
+                  "window": "month",
+                  "spent": 5200000,
+                  "limit": 5000000,
+                  "remaining": 0,
+                  "percent": 104,
+                  "state": "exhausted",
+                  "windowStart": 1765913600000,
+                  "windowEnd": 1766086400000,
+                  "forecast": null,
+                  "overrides": 0,
+                  "held": [
+                    {
+                      "runId": "run-exhausted",
+                      "mode": "paused",
+                      "reason": "the budget is exhausted",
+                      "at": 1765999880000
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "budgets-phone",
+        "label": "Three budgets on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "budgets.list",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "budget": {
+                    "id": "daily-tokens",
+                    "scope": "installation",
+                    "metric": "tokens",
+                    "window": "day",
+                    "limit": 200000
+                  },
+                  "source": "config"
+                },
+                {
+                  "budget": {
+                    "id": "agent-calls",
+                    "scope": "agent",
+                    "subject": "explorer",
+                    "metric": "calls",
+                    "window": "total",
+                    "limit": 40
+                  },
+                  "source": "stored"
+                },
+                {
+                  "budget": {
+                    "id": "monthly-spend",
+                    "scope": "installation",
+                    "metric": "costMicros",
+                    "window": "month",
+                    "limit": 5000000
+                  },
+                  "source": "config"
+                }
+              ]
+            }
+          },
+          {
+            "operation": "budgets.status",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "id": "daily-tokens",
+                  "scope": "installation",
+                  "subject": null,
+                  "metric": "tokens",
+                  "window": "day",
+                  "spent": 42000,
+                  "limit": 200000,
+                  "remaining": 158000,
+                  "percent": 21,
+                  "state": "ok",
+                  "windowStart": 1765913600000,
+                  "windowEnd": 1766086400000,
+                  "forecast": 51000,
+                  "overrides": 0,
+                  "held": []
+                },
+                {
+                  "id": "agent-calls",
+                  "scope": "installation",
+                  "subject": null,
+                  "metric": "calls",
+                  "window": "total",
+                  "spent": 34,
+                  "limit": 40,
+                  "remaining": 6,
+                  "percent": 85,
+                  "state": "alert",
+                  "windowStart": 1765913600000,
+                  "windowEnd": null,
+                  "forecast": null,
+                  "overrides": 0,
+                  "held": []
+                },
+                {
+                  "id": "monthly-spend",
+                  "scope": "installation",
+                  "subject": null,
+                  "metric": "costMicros",
+                  "window": "month",
+                  "spent": 5200000,
+                  "limit": 5000000,
+                  "remaining": 0,
+                  "percent": 104,
+                  "state": "exhausted",
+                  "windowStart": 1765913600000,
+                  "windowEnd": 1766086400000,
+                  "forecast": null,
+                  "overrides": 0,
+                  "held": [
+                    {
+                      "runId": "run-exhausted",
+                      "mode": "paused",
+                      "reason": "the budget is exhausted",
+                      "at": 1765999880000
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "plugin": "checkpoints",
+    "file": "plugins/checkpoints/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "checkpoints-empty",
+        "label": "No rewind point on this thread yet",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "checkpoints.list",
+            "reply": {
+              "ok": true,
+              "output": []
+            }
+          }
+        ]
+      },
+      {
+        "id": "checkpoints-loading",
+        "label": "Reading the thread's checkpoints",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "checkpoints-error",
+        "label": "The read failed",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "checkpoints.list",
+            "reply": {
+              "ok": false,
+              "error": "CheckpointStorageFailure: database is locked — check the SQLite file"
+            }
+          }
+        ]
+      },
+      {
+        "id": "checkpoints-populated",
+        "label": "Three rewind points — JJ metadata, member repositories, stored files — and the diff since the oldest",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "checkpoints.list",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "id": "ck_0003",
+                  "threadId": "t1",
+                  "messageSeq": 21,
+                  "runId": "run_ck_0003",
+                  "kind": "jj",
+                  "project": "maocode",
+                  "workspacePath": "/home/emi/dev/maocode",
+                  "jjOperationId": "op_9f2c1a",
+                  "jjChangeId": "kqzvwxyz1234567890abcdef",
+                  "jjCommitId": "3c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d",
+                  "repos": [],
+                  "fileCount": 0,
+                  "byteCount": 0,
+                  "truncated": false,
+                  "label": null,
+                  "createdAt": 1765996400000
+                },
+                {
+                  "id": "ck_0002",
+                  "threadId": "t1",
+                  "messageSeq": 14,
+                  "runId": "run_ck_0002",
+                  "kind": "repos",
+                  "project": "maocode",
+                  "workspacePath": "/home/emi/dev/maocode",
+                  "jjOperationId": null,
+                  "jjChangeId": null,
+                  "jjCommitId": null,
+                  "repos": [
+                    {
+                      "name": "web",
+                      "project": "maocode",
+                      "workspacePath": "/home/emi/dev/maocode/apps/web",
+                      "vcs": "jj",
+                      "operationId": "op_1f4d2b",
+                      "changeId": "qwerty1234567890",
+                      "commitId": "1a2b3c4d5e6f7a8b9c0d"
+                    },
+                    {
+                      "name": "kernel",
+                      "project": "maocode",
+                      "workspacePath": "/home/emi/dev/maocode/packages/kernel",
+                      "vcs": "git",
+                      "operationId": null,
+                      "changeId": "zxcvbn0987654321",
+                      "commitId": "9f8e7d6c5b4a3f2e1d0c"
+                    }
+                  ],
+                  "fileCount": 0,
+                  "byteCount": 0,
+                  "truncated": false,
+                  "label": "before the rename",
+                  "createdAt": 1765992800000
+                },
+                {
+                  "id": "ck_0001",
+                  "threadId": "t1",
+                  "messageSeq": 7,
+                  "runId": "run_ck_0001",
+                  "kind": "blobs",
+                  "project": null,
+                  "workspacePath": null,
+                  "jjOperationId": null,
+                  "jjChangeId": null,
+                  "jjCommitId": null,
+                  "repos": [],
+                  "fileCount": 4,
+                  "byteCount": 8192,
+                  "truncated": true,
+                  "label": "files only",
+                  "createdAt": 1765989200000
+                }
+              ]
+            }
+          },
+          {
+            "operation": "checkpoints.diff",
+            "reply": {
+              "ok": true,
+              "output": {
+                "checkpointId": "ck_0001",
+                "threadId": "t1",
+                "messageSeq": 7,
+                "files": [
+                  {
+                    "path": "src/app.ts",
+                    "change": "modified",
+                    "additions": 3,
+                    "deletions": 1
+                  },
+                  {
+                    "path": "src/lib/read.ts",
+                    "change": "added",
+                    "additions": 8,
+                    "deletions": 0
+                  }
+                ],
+                "truncated": false,
+                "patch": "diff --git a/src/app.ts b/src/app.ts\n--- a/src/app.ts\n+++ b/src/app.ts\n@@ -1,3 +1,5 @@\n const app = () => {\n-  return 'old'\n+  return 'new'\n+const read = (path: string) => path\n }",
+                "patchTruncated": false,
+                "conversation": {
+                  "newMessages": 2,
+                  "latestSeq": 23,
+                  "truncated": false
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "checkpoints-phone",
+        "label": "The thread's checkpoints on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "checkpoints.list",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "id": "ck_0003",
+                  "threadId": "t1",
+                  "messageSeq": 21,
+                  "runId": "run_ck_0003",
+                  "kind": "jj",
+                  "project": "maocode",
+                  "workspacePath": "/home/emi/dev/maocode",
+                  "jjOperationId": "op_9f2c1a",
+                  "jjChangeId": "kqzvwxyz1234567890abcdef",
+                  "jjCommitId": "3c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d",
+                  "repos": [],
+                  "fileCount": 0,
+                  "byteCount": 0,
+                  "truncated": false,
+                  "label": null,
+                  "createdAt": 1765996400000
+                },
+                {
+                  "id": "ck_0002",
+                  "threadId": "t1",
+                  "messageSeq": 14,
+                  "runId": "run_ck_0002",
+                  "kind": "repos",
+                  "project": "maocode",
+                  "workspacePath": "/home/emi/dev/maocode",
+                  "jjOperationId": null,
+                  "jjChangeId": null,
+                  "jjCommitId": null,
+                  "repos": [
+                    {
+                      "name": "web",
+                      "project": "maocode",
+                      "workspacePath": "/home/emi/dev/maocode/apps/web",
+                      "vcs": "jj",
+                      "operationId": "op_1f4d2b",
+                      "changeId": "qwerty1234567890",
+                      "commitId": "1a2b3c4d5e6f7a8b9c0d"
+                    },
+                    {
+                      "name": "kernel",
+                      "project": "maocode",
+                      "workspacePath": "/home/emi/dev/maocode/packages/kernel",
+                      "vcs": "git",
+                      "operationId": null,
+                      "changeId": "zxcvbn0987654321",
+                      "commitId": "9f8e7d6c5b4a3f2e1d0c"
+                    }
+                  ],
+                  "fileCount": 0,
+                  "byteCount": 0,
+                  "truncated": false,
+                  "label": "before the rename",
+                  "createdAt": 1765992800000
+                },
+                {
+                  "id": "ck_0001",
+                  "threadId": "t1",
+                  "messageSeq": 7,
+                  "runId": "run_ck_0001",
+                  "kind": "blobs",
+                  "project": null,
+                  "workspacePath": null,
+                  "jjOperationId": null,
+                  "jjChangeId": null,
+                  "jjCommitId": null,
+                  "repos": [],
+                  "fileCount": 4,
+                  "byteCount": 8192,
+                  "truncated": true,
+                  "label": "files only",
+                  "createdAt": 1765989200000
+                }
+              ]
+            }
+          },
+          {
+            "operation": "checkpoints.diff",
+            "reply": {
+              "ok": true,
+              "output": {
+                "checkpointId": "ck_0001",
+                "threadId": "t1",
+                "messageSeq": 7,
+                "files": [
+                  {
+                    "path": "src/app.ts",
+                    "change": "modified",
+                    "additions": 3,
+                    "deletions": 1
+                  },
+                  {
+                    "path": "src/lib/read.ts",
+                    "change": "added",
+                    "additions": 8,
+                    "deletions": 0
+                  }
+                ],
+                "truncated": false,
+                "patch": "diff --git a/src/app.ts b/src/app.ts\n--- a/src/app.ts\n+++ b/src/app.ts\n@@ -1,3 +1,5 @@\n const app = () => {\n-  return 'old'\n+  return 'new'\n+const read = (path: string) => path\n }",
+                "patchTruncated": false,
+                "conversation": {
+                  "newMessages": 2,
+                  "latestSeq": 23,
+                  "truncated": false
+                }
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
     "plugin": "health",
     "file": "plugins/observability/ui/scenes.ts",
     "scenes": [
@@ -17,6 +1379,18 @@
                 "entries": []
               }
             }
+          },
+          {
+            "operation": "tui.pair",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Opened",
+                "pairing": "11111111-2222-3333-4444-555555555555",
+                "expiresAt": 1766000300000,
+                "participant": "owner"
+              }
+            }
           }
         ]
       },
@@ -25,7 +1399,20 @@
         "label": "Reading the background failures",
         "state": "loading",
         "viewport": "desktop",
-        "fixtures": []
+        "fixtures": [
+          {
+            "operation": "tui.pair",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Opened",
+                "pairing": "11111111-2222-3333-4444-555555555555",
+                "expiresAt": 1766000300000,
+                "participant": "owner"
+              }
+            }
+          }
+        ]
       },
       {
         "id": "health-error",
@@ -38,6 +1425,18 @@
             "reply": {
               "ok": false,
               "error": "HealthStoreError: database is locked — check the SQLite file"
+            }
+          },
+          {
+            "operation": "tui.pair",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Opened",
+                "pairing": "11111111-2222-3333-4444-555555555555",
+                "expiresAt": 1766000300000,
+                "participant": "owner"
+              }
             }
           }
         ]
@@ -110,6 +1509,18 @@
                 ]
               }
             }
+          },
+          {
+            "operation": "tui.pair",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Opened",
+                "pairing": "11111111-2222-3333-4444-555555555555",
+                "expiresAt": 1766000300000,
+                "participant": "owner"
+              }
+            }
           }
         ]
       },
@@ -151,6 +1562,567 @@
                   }
                 ]
               }
+            }
+          },
+          {
+            "operation": "tui.pair",
+            "reply": {
+              "ok": true,
+              "output": {
+                "_tag": "Opened",
+                "pairing": "11111111-2222-3333-4444-555555555555",
+                "expiresAt": 1766000300000,
+                "participant": "owner"
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "plugin": "inbox",
+    "file": "plugins/inbox/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "inbox-empty",
+        "label": "No unread row",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "inbox.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "items": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "inbox-loading",
+        "label": "Reading the inbox",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "inbox-error",
+        "label": "The read failed",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "inbox.list",
+            "reply": {
+              "ok": false,
+              "error": "InboxStorageFailure: database is locked — check the SQLite file"
+            }
+          }
+        ]
+      },
+      {
+        "id": "inbox-populated",
+        "label": "A sign-in request with Approve and Deny, a failed run, a mention and two notices",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "inbox.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "items": [
+                  {
+                    "id": "inbox-web-access",
+                    "participant": {
+                      "id": "local",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "thread": null,
+                    "runId": null,
+                    "kind": "needsApproval",
+                    "needsYou": true,
+                    "title": "Someone asks to sign in to 127.0.0.1:3000 · maple-otter",
+                    "body": "A visitor asks to sign in. Match code maple-otter. Approve: `mao approve maple-otter` · deny: `mao deny maple-otter`. The request expires in five minutes.",
+                    "url": "/u/web-app",
+                    "source": {
+                      "kind": "web-app",
+                      "id": "access_7c1n"
+                    },
+                    "status": "unread",
+                    "createdAt": 1765999940000,
+                    "updatedAt": 1765999940000,
+                    "notification": {
+                      "producer": "web-app",
+                      "kind": "web.access-request",
+                      "kindVersion": 1,
+                      "eventId": "web.access-request:access_7c1n",
+                      "severity": "blocking",
+                      "subject": {
+                        "kind": "web.access-request",
+                        "id": "access_7c1n",
+                        "label": "maple-otter"
+                      },
+                      "actions": [
+                        {
+                          "id": "approve",
+                          "label": "Approve",
+                          "operation": "web.approveAccess",
+                          "fields": [],
+                          "style": "primary"
+                        },
+                        {
+                          "id": "deny",
+                          "label": "Deny",
+                          "operation": "web.denyAccess",
+                          "fields": [],
+                          "style": "danger"
+                        }
+                      ],
+                      "groupKey": "web.access-request:access_7c1n"
+                    },
+                    "seenAt": null,
+                    "archivedAt": null,
+                    "snooze": null,
+                    "expiresAt": null,
+                    "resolvedAt": null,
+                    "resolution": null
+                  },
+                  {
+                    "id": "inbox-run-failed",
+                    "participant": {
+                      "id": "local",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "thread": "t1",
+                    "runId": "run-scene-1",
+                    "kind": "failed",
+                    "needsYou": true,
+                    "title": "The run failed: Open a scene by its URL",
+                    "body": "The run stopped after 2 steps: the fixture does not match its output. Retry it with `mao runs retry run-scene-1`.",
+                    "url": null,
+                    "source": null,
+                    "status": "unread",
+                    "createdAt": 1765998800000,
+                    "updatedAt": 1765998800000,
+                    "notification": null,
+                    "seenAt": null,
+                    "archivedAt": null,
+                    "snooze": null,
+                    "expiresAt": null,
+                    "resolvedAt": null,
+                    "resolution": null
+                  },
+                  {
+                    "id": "inbox-mention",
+                    "participant": {
+                      "id": "local",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "thread": "t1",
+                    "runId": null,
+                    "kind": "mentioned",
+                    "needsYou": true,
+                    "title": "Pat mentioned you in t1",
+                    "body": "Can you look at the fixture the capture runner picked?",
+                    "url": null,
+                    "source": null,
+                    "status": "unread",
+                    "createdAt": 1765997600000,
+                    "updatedAt": 1765997600000,
+                    "notification": null,
+                    "seenAt": null,
+                    "archivedAt": null,
+                    "snooze": null,
+                    "expiresAt": null,
+                    "resolvedAt": null,
+                    "resolution": null
+                  },
+                  {
+                    "id": "inbox-run-finished",
+                    "participant": {
+                      "id": "local",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "thread": "t1",
+                    "runId": "run-scene-2",
+                    "kind": "finished",
+                    "needsYou": false,
+                    "title": "The run finished: Group the viewer list by plugin",
+                    "body": "Every scene of every plugin, listed under the plugin that owns it.",
+                    "url": null,
+                    "source": null,
+                    "status": "unread",
+                    "createdAt": 1765994600000,
+                    "updatedAt": 1765994600000,
+                    "notification": null,
+                    "seenAt": null,
+                    "archivedAt": null,
+                    "snooze": null,
+                    "expiresAt": null,
+                    "resolvedAt": null,
+                    "resolution": null
+                  },
+                  {
+                    "id": "inbox-process",
+                    "participant": {
+                      "id": "local",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "thread": null,
+                    "runId": null,
+                    "kind": "notification",
+                    "needsYou": false,
+                    "title": "The dev server is listening on 5173",
+                    "body": "The process dev-server answered on its first port.",
+                    "url": null,
+                    "source": {
+                      "kind": "process",
+                      "id": "dev-server"
+                    },
+                    "status": "unread",
+                    "createdAt": 1765992800000,
+                    "updatedAt": 1765992800000,
+                    "notification": null,
+                    "seenAt": null,
+                    "archivedAt": null,
+                    "snooze": null,
+                    "expiresAt": null,
+                    "resolvedAt": null,
+                    "resolution": null
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "inbox-phone",
+        "label": "The inbox on a phone, its actions a 44 px target",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "inbox.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "items": [
+                  {
+                    "id": "inbox-web-access",
+                    "participant": {
+                      "id": "local",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "thread": null,
+                    "runId": null,
+                    "kind": "needsApproval",
+                    "needsYou": true,
+                    "title": "Someone asks to sign in to 127.0.0.1:3000 · maple-otter",
+                    "body": "A visitor asks to sign in. Match code maple-otter. Approve: `mao approve maple-otter` · deny: `mao deny maple-otter`. The request expires in five minutes.",
+                    "url": "/u/web-app",
+                    "source": {
+                      "kind": "web-app",
+                      "id": "access_7c1n"
+                    },
+                    "status": "unread",
+                    "createdAt": 1765999940000,
+                    "updatedAt": 1765999940000,
+                    "notification": {
+                      "producer": "web-app",
+                      "kind": "web.access-request",
+                      "kindVersion": 1,
+                      "eventId": "web.access-request:access_7c1n",
+                      "severity": "blocking",
+                      "subject": {
+                        "kind": "web.access-request",
+                        "id": "access_7c1n",
+                        "label": "maple-otter"
+                      },
+                      "actions": [
+                        {
+                          "id": "approve",
+                          "label": "Approve",
+                          "operation": "web.approveAccess",
+                          "fields": [],
+                          "style": "primary"
+                        },
+                        {
+                          "id": "deny",
+                          "label": "Deny",
+                          "operation": "web.denyAccess",
+                          "fields": [],
+                          "style": "danger"
+                        }
+                      ],
+                      "groupKey": "web.access-request:access_7c1n"
+                    },
+                    "seenAt": null,
+                    "archivedAt": null,
+                    "snooze": null,
+                    "expiresAt": null,
+                    "resolvedAt": null,
+                    "resolution": null
+                  },
+                  {
+                    "id": "inbox-run-failed",
+                    "participant": {
+                      "id": "local",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "thread": "t1",
+                    "runId": "run-scene-1",
+                    "kind": "failed",
+                    "needsYou": true,
+                    "title": "The run failed: Open a scene by its URL",
+                    "body": "The run stopped after 2 steps: the fixture does not match its output. Retry it with `mao runs retry run-scene-1`.",
+                    "url": null,
+                    "source": null,
+                    "status": "unread",
+                    "createdAt": 1765998800000,
+                    "updatedAt": 1765998800000,
+                    "notification": null,
+                    "seenAt": null,
+                    "archivedAt": null,
+                    "snooze": null,
+                    "expiresAt": null,
+                    "resolvedAt": null,
+                    "resolution": null
+                  },
+                  {
+                    "id": "inbox-mention",
+                    "participant": {
+                      "id": "local",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "thread": "t1",
+                    "runId": null,
+                    "kind": "mentioned",
+                    "needsYou": true,
+                    "title": "Pat mentioned you in t1",
+                    "body": "Can you look at the fixture the capture runner picked?",
+                    "url": null,
+                    "source": null,
+                    "status": "unread",
+                    "createdAt": 1765997600000,
+                    "updatedAt": 1765997600000,
+                    "notification": null,
+                    "seenAt": null,
+                    "archivedAt": null,
+                    "snooze": null,
+                    "expiresAt": null,
+                    "resolvedAt": null,
+                    "resolution": null
+                  },
+                  {
+                    "id": "inbox-run-finished",
+                    "participant": {
+                      "id": "local",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "thread": "t1",
+                    "runId": "run-scene-2",
+                    "kind": "finished",
+                    "needsYou": false,
+                    "title": "The run finished: Group the viewer list by plugin",
+                    "body": "Every scene of every plugin, listed under the plugin that owns it.",
+                    "url": null,
+                    "source": null,
+                    "status": "unread",
+                    "createdAt": 1765994600000,
+                    "updatedAt": 1765994600000,
+                    "notification": null,
+                    "seenAt": null,
+                    "archivedAt": null,
+                    "snooze": null,
+                    "expiresAt": null,
+                    "resolvedAt": null,
+                    "resolution": null
+                  },
+                  {
+                    "id": "inbox-process",
+                    "participant": {
+                      "id": "local",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "thread": null,
+                    "runId": null,
+                    "kind": "notification",
+                    "needsYou": false,
+                    "title": "The dev server is listening on 5173",
+                    "body": "The process dev-server answered on its first port.",
+                    "url": null,
+                    "source": {
+                      "kind": "process",
+                      "id": "dev-server"
+                    },
+                    "status": "unread",
+                    "createdAt": 1765992800000,
+                    "updatedAt": 1765992800000,
+                    "notification": null,
+                    "seenAt": null,
+                    "archivedAt": null,
+                    "snooze": null,
+                    "expiresAt": null,
+                    "resolvedAt": null,
+                    "resolution": null
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "plugin": "portals",
+    "file": "plugins/portals/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "portals-empty",
+        "label": "No portal on this thread yet",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "portals.list",
+            "reply": {
+              "ok": true,
+              "output": []
+            }
+          },
+          {
+            "operation": "processes.list",
+            "reply": {
+              "ok": true,
+              "output": []
+            }
+          }
+        ]
+      },
+      {
+        "id": "portals-loading",
+        "label": "Reading the thread's portals",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "portals-error",
+        "label": "The read failed",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "portals.list",
+            "reply": {
+              "ok": false,
+              "error": "PortalsError: database is locked — check the SQLite file"
+            }
+          }
+        ]
+      },
+      {
+        "id": "portals-populated",
+        "label": "One closed portal and one that ran out",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "portals.list",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "id": "ptl_a1b2c3d4e5f6",
+                  "thread": "t1",
+                  "owner": "local",
+                  "port": 5173,
+                  "process": "dev-server",
+                  "title": "Preview the sandbox viewer",
+                  "createdAt": 1765989200000,
+                  "expiresAt": 1765996400000,
+                  "closedAt": 1765992800000,
+                  "status": "closed"
+                },
+                {
+                  "id": "ptl_z9y8x7w6v5u4",
+                  "thread": "t1",
+                  "owner": "pat",
+                  "title": "The staging build",
+                  "createdAt": 1765906400000,
+                  "expiresAt": 1765992800000,
+                  "closedAt": null,
+                  "status": "expired"
+                }
+              ]
+            }
+          },
+          {
+            "operation": "processes.list",
+            "reply": {
+              "ok": true,
+              "output": []
+            }
+          }
+        ]
+      },
+      {
+        "id": "portals-phone",
+        "label": "The thread's portals on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "portals.list",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "id": "ptl_a1b2c3d4e5f6",
+                  "thread": "t1",
+                  "owner": "local",
+                  "port": 5173,
+                  "process": "dev-server",
+                  "title": "Preview the sandbox viewer",
+                  "createdAt": 1765989200000,
+                  "expiresAt": 1765996400000,
+                  "closedAt": 1765992800000,
+                  "status": "closed"
+                },
+                {
+                  "id": "ptl_z9y8x7w6v5u4",
+                  "thread": "t1",
+                  "owner": "pat",
+                  "title": "The staging build",
+                  "createdAt": 1765906400000,
+                  "expiresAt": 1765992800000,
+                  "closedAt": null,
+                  "status": "expired"
+                }
+              ]
+            }
+          },
+          {
+            "operation": "processes.list",
+            "reply": {
+              "ok": true,
+              "output": []
             }
           }
         ]
@@ -506,6 +2478,161 @@
                 ],
                 "truncated": false,
                 "note": null
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "plugin": "skills",
+    "file": "plugins/skills/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "skills-empty",
+        "label": "No skill installed and none in the project",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "skills.list",
+            "reply": {
+              "ok": true,
+              "output": []
+            }
+          }
+        ]
+      },
+      {
+        "id": "skills-loading",
+        "label": "Reading the skills",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "skills-error",
+        "label": "The read failed",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "skills.list",
+            "reply": {
+              "ok": false,
+              "error": "SkillsStorageFailure: database is locked — check the SQLite file"
+            }
+          }
+        ]
+      },
+      {
+        "id": "skills-populated",
+        "label": "An installed skill, a project skill with no Remove, and one from a pack",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "skills.list",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "name": "conventional-commits",
+                  "description": "Write a commit title and body the changelog can read.",
+                  "origin": "installed",
+                  "path": "~/.maocode/skills/conventional-commits",
+                  "files": ["SKILL.md", "references/examples.md"],
+                  "pack": null
+                },
+                {
+                  "name": "release-notes",
+                  "description": "Turn a range of commits into the release notes this project ships.",
+                  "origin": "project",
+                  "path": "/home/emi/dev/maocode/skills/release-notes",
+                  "files": ["SKILL.md"],
+                  "pack": null
+                },
+                {
+                  "name": "unslop",
+                  "description": "Turn an AI-looking interface into a designed one.",
+                  "origin": "installed",
+                  "path": "~/.maocode/skills/unslop",
+                  "files": ["SKILL.md", "references/checklist.md", "references/type.md"],
+                  "pack": "ui-pack"
+                }
+              ]
+            }
+          },
+          {
+            "operation": "skills.get",
+            "reply": {
+              "ok": true,
+              "output": {
+                "name": "conventional-commits",
+                "description": "Write a commit title and body the changelog can read.",
+                "origin": "installed",
+                "path": "~/.maocode/skills/conventional-commits",
+                "files": ["SKILL.md", "references/examples.md"],
+                "pack": null,
+                "instructions": "Conventional Commit titles: `<type>(<scope>): <summary>` in the imperative, under 72 characters.\n\nThe body says why, then the red/green evidence: the test that failed before the change and the run that passed after it.",
+                "contents": null
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "skills-phone",
+        "label": "The skills on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "skills.list",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "name": "conventional-commits",
+                  "description": "Write a commit title and body the changelog can read.",
+                  "origin": "installed",
+                  "path": "~/.maocode/skills/conventional-commits",
+                  "files": ["SKILL.md", "references/examples.md"],
+                  "pack": null
+                },
+                {
+                  "name": "release-notes",
+                  "description": "Turn a range of commits into the release notes this project ships.",
+                  "origin": "project",
+                  "path": "/home/emi/dev/maocode/skills/release-notes",
+                  "files": ["SKILL.md"],
+                  "pack": null
+                },
+                {
+                  "name": "unslop",
+                  "description": "Turn an AI-looking interface into a designed one.",
+                  "origin": "installed",
+                  "path": "~/.maocode/skills/unslop",
+                  "files": ["SKILL.md", "references/checklist.md", "references/type.md"],
+                  "pack": "ui-pack"
+                }
+              ]
+            }
+          },
+          {
+            "operation": "skills.get",
+            "reply": {
+              "ok": true,
+              "output": {
+                "name": "conventional-commits",
+                "description": "Write a commit title and body the changelog can read.",
+                "origin": "installed",
+                "path": "~/.maocode/skills/conventional-commits",
+                "files": ["SKILL.md", "references/examples.md"],
+                "pack": null,
+                "instructions": "Conventional Commit titles: `<type>(<scope>): <summary>` in the imperative, under 72 characters.\n\nThe body says why, then the red/green evidence: the test that failed before the change and the run that passed after it.",
+                "contents": null
               }
             }
           }

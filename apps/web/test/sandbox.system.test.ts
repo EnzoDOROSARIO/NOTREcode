@@ -66,9 +66,10 @@ describe('the scene viewer in the browser', () => {
           )
           assert.deepStrictEqual(listed.filter(id => id.startsWith('health-')).toSorted(), healthScenes.toSorted())
 
-          // The default link opens the first listed scene, marked in the list.
-          assert.strictEqual(yield* drawnScene(page), 'health-empty')
-          assert.deepStrictEqual(yield* marked(page), ['health-empty'])
+          // The default link opens the first listed scene, marked in the list: whichever plugin's scene sorts first.
+          const first = index[0]?.scenes.scenes[0]?.id ?? ''
+          assert.strictEqual(yield* drawnScene(page), first)
+          assert.deepStrictEqual(yield* marked(page), [first])
 
           // A deep link opens the scene it names, at the viewport and scheme it carries.
           yield* Effect.promise(() => page.goto(`${pages.url}${Link.deepLink({ scene: 'health-loading', viewport: '390', scheme: 'dark' })}`))
