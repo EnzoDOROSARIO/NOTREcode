@@ -715,6 +715,9 @@ importers:
       '@maocode/side-chat':
         specifier: workspace:*
         version: link:../../plugins/side-chat
+      '@maocode/skills':
+        specifier: workspace:*
+        version: link:../../plugins/skills
       '@maocode/team':
         specifier: workspace:*
         version: link:../../plugins/team

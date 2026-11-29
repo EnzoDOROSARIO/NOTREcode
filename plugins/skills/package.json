@@ -8,7 +8,8 @@
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
     "./cli/skills": "./src/cli/skills.ts",
-    "./frontmatter": "./src/frontmatter.ts"
+    "./frontmatter": "./src/frontmatter.ts",
+    "./tui/skills": "./src/tui/skills.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
@@ -34,6 +35,21 @@
         "json": "SkillDetail {name, description, origin, path, files, pack, instructions, contents}",
         "replaces": [
           "skills.get"
+        ]
+      }
+    ],
+    "tui": [
+      {
+        "screen": "skills",
+        "title": "Skills",
+        "slash": "skills",
+        "module": "./tui/skills",
+        "operations": [
+          "skills.list",
+          "skills.get",
+          "skills.importable",
+          "skills.import",
+          "skills.remove"
         ]
       }
     ]

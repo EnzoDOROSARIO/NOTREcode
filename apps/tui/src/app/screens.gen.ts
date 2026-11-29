@@ -10,4 +10,5 @@ export const contributedScreens: ReadonlyArray<ContributedScreen> = [
   { screen: "memory", title: "Memory", slash: "memory", operations: ["memory.list","memory.search","memory.note","memory.forget"], load: () => import('@maocode/memory/tui/memory').then(module => module.default) },
   { screen: "review", title: "Review", slash: "review", operations: ["reviews.threadDiff","reviews.threadComment"], load: () => import('@maocode/reviews/tui/review').then(module => module.default) },
   { screen: "side-chat", title: "Side chat", slash: "side", operations: ["threads.side.open","threads.side.ask","threads.side.promote"], load: () => import('@maocode/side-chat/tui/side-chat').then(module => module.default) },
+  { screen: "skills", title: "Skills", slash: "skills", operations: ["skills.list","skills.get","skills.importable","skills.import","skills.remove"], load: () => import('@maocode/skills/tui/skills').then(module => module.default) },
 ]

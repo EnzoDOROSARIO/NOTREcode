@@ -36,6 +36,7 @@
     "@maocode/runs": "workspace:*",
     "@maocode/sdk": "workspace:*",
     "@maocode/side-chat": "workspace:*",
+    "@maocode/skills": "workspace:*",
     "@maocode/team": "workspace:*",
     "@maocode/threads": "workspace:*",
     "@maocode/tools-core": "workspace:*",
