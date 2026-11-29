@@ -109,7 +109,7 @@ export const questionsAnswer = defineOperation({
   id: 'questions.answer',
   kind: 'mutation',
   description:
-    'Answer a pending question: `selected` option labels and/or a `custom` text; neither skips it. The waiting agent continues with the answer. Only a person answers. Runs only when the user answers.',
+    'Answer a pending question: `selected` option labels and/or a `custom` text; neither skips it. The waiting agent continues with the answer. An expired question can still be answered: the asking thread gets the answer as a message and its agent is woken. Only a person answers. Runs only when the user answers.',
   input: Schema.Struct({
     id: Schema.NonEmptyString.annotate({
       description: 'The full question id, or any unique prefix of at least 8 characters that `mao questions list` prints.',
@@ -162,5 +162,7 @@ export const QuestionsOptions = Schema.Struct({
   pollMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 60_000 }))),
   /** Relay a subagent's question to the top thread of its delegation chain. Default on. */
   relayToParent: Schema.optionalKey(Schema.Boolean),
+  /** Let the person still answer a question that expired: the asking thread gets the answer as a message and its agent a turn. Default on. */
+  lateAnswers: Schema.optionalKey(Schema.Boolean),
 })
 export type QuestionsOptions = typeof QuestionsOptions.Type

@@ -1,8 +1,9 @@
 import { contribute, CurrentInvocation, Kernel, minIdPrefix, type Participant, resolveIdPrefix, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { type Migration, migrate } from '@maocode/storage'
-import { type MessagePart, messagesList, messagesSend, threadsTree } from '@maocode/threads/contracts'
+import { type MessagePart, messagesList, messagesSend, threadsArchiveHolds, threadsTree } from '@maocode/threads/contracts'
 import { Clock, Deferred, Duration, Effect, Option, Schema } from 'effect'
+import { agentRun } from './contracts.ts'
 import { publishQuestionAsked } from './notification.ts'
 import { SqlClient } from 'effect/sql'
 import {
@@ -163,13 +164,13 @@ export const questionContributions = (options: QuestionsOptions = {}) =>
           sql`INSERT INTO inbox_questions (id, call_key, recipient, thread_id, relay_thread_id, status, created_at, question)
               VALUES (${question.id}, ${key}, ${question.recipient}, ${question.threadId}, ${question.relayThreadId ?? null}, ${question.status}, ${question.createdAt}, ${json})`,
       ).pipe(Effect.asVoid, Effect.mapError(storageFailure))
-    /** Moves a pending question on; false when another answer (or the expiry) got there first. */
-    const settle = (question: Question) =>
+    /** Moves a question on from `from` (pending, or expired for a late answer); false when another answer (or the expiry) got there first. */
+    const settle = (question: Question, from: 'pending' | 'expired' = 'pending') =>
       Effect.flatMap(
         encodeQuestion(question),
         json =>
           sql<{ readonly id: string }>`UPDATE inbox_questions SET status = ${question.status}, question = ${json}
-            WHERE id = ${question.id} AND status = 'pending' RETURNING id`,
+            WHERE id = ${question.id} AND status = ${from} RETURNING id`,
       ).pipe(
         Effect.map(updated => updated.length > 0),
         Effect.mapError(storageFailure),
@@ -339,6 +340,59 @@ export const questionContributions = (options: QuestionsOptions = {}) =>
         return outcome
       }).pipe(Effect.withSpan('question ask', { attributes: { options: input.options?.length ?? 0 } }))
 
+    /**
+     * The asking call already returned `expired`, so a late answer reaches the agent as a message in the asking thread,
+     * then a turn to read it. A thread that is gone or archived keeps the answer on the question row only.
+     */
+    const deliverLate = (question: Question) =>
+      Effect.gen(function* () {
+        if (question.threadId === null) return
+        const kernel = yield* Kernel
+        const selected = question.answer?.selected ?? []
+        const custom = question.answer?.custom ?? null
+        const said = [...selected, ...(custom === null ? [] : [`“${custom}”`])].join(', ') || 'skipped it'
+        yield* kernel.invoke(messagesSend, {
+          thread: question.threadId,
+          parts: [
+            {
+              _tag: 'Text',
+              text: `[late answer] Question ${question.id} (“${question.question.split('\n')[0] ?? ''}”) expired before the user answered: ${said}.`,
+            },
+          ],
+        })
+        yield* kernel
+          .invoke(agentRun, { threadId: question.threadId })
+          .pipe(Effect.catchCause(cause => Effect.logDebug(`question ${question.id}: the late answer is posted; no agent turn started`, cause)))
+      }).pipe(Effect.catchCause(cause => Effect.logWarning(`question ${question.id}: the late answer is stored, but the asking thread was not told`, cause)))
+
+    /** A question still waiting on its person is unfinished work: auto-archive would hide it. */
+    const pendingHold = contribute(threadsArchiveHolds).finalize({
+      name: 'questions-pending',
+      map: (output, input) =>
+        rows(
+          sql<{ readonly question: string }>`SELECT question FROM inbox_questions WHERE status = 'pending'
+            AND (thread_id = ${input.thread} OR relay_thread_id = ${input.thread}) ORDER BY created_at DESC LIMIT 1`,
+        ).pipe(
+          Effect.map(found => {
+            const question = found[0]
+            if (question === undefined) return output
+            return {
+              holds: [
+                ...output.holds,
+                {
+                  by: 'questions',
+                  reason: `question ${question.id.slice(0, 8)} waits for an answer: ${question.question.slice(0, 300)}`,
+                  hint: `Answer or skip it: mao questions answer ${question.id.slice(0, 8)}.`,
+                },
+              ],
+            }
+          }),
+          Effect.catchTag('QuestionStorageFailure', error =>
+            Effect.succeed({ holds: [...output.holds, { by: 'questions', reason: error.message.slice(0, 500), hint: error.hint }] }),
+          ),
+        ),
+    })
+
     const answer = (input: typeof questionsAnswer.input.Type) =>
       Effect.gen(function* () {
         const invocation = yield* CurrentInvocation
@@ -347,7 +401,8 @@ export const questionContributions = (options: QuestionsOptions = {}) =>
         const found = yield* byId(yield* resolveId(input.id))
         if (Option.isNone(found)) return yield* notFound(input.id)
         const question = found.value
-        if (question.status !== 'pending')
+        const late = question.status === 'expired' && settings.lateAnswers !== false
+        if (question.status !== 'pending' && !late)
           return yield* new QuestionRefused({
             message: `question ${question.id} is already ${question.status}`,
             hint: 'Nothing to answer; ask the agent again in the thread if needed.',
@@ -369,8 +424,12 @@ export const questionContributions = (options: QuestionsOptions = {}) =>
           status: selected.length === 0 && custom === null ? 'skipped' : 'answered',
           answer: { selected, custom, by: invocation.participant.id, at: yield* Clock.currentTimeMillis },
         }
-        if (!(yield* settle(answered)))
+        if (!(yield* settle(answered, late ? 'expired' : 'pending')))
           return yield* new QuestionRefused({ message: `question ${question.id} was answered or expired meanwhile`, hint: 'Read it with `mao questions get`.' })
+        if (late) {
+          yield* deliverLate(answered)
+          return answered
+        }
         const waiter = pending.get(question.id)
         if (waiter !== undefined) yield* Deferred.succeed(waiter, undefined)
         return answered
@@ -432,6 +491,7 @@ export const questionContributions = (options: QuestionsOptions = {}) =>
       contribute(questionsAnswer).impl({ name: 'sqlite', strength: 'default', run: answer }),
       contribute(questionsGet).impl({ name: 'sqlite', strength: 'default', run: get }),
       contribute(questionsList).impl({ name: 'sqlite', strength: 'default', run: list }),
+      whenLoaded(pendingHold),
       whenLoaded(exposures),
     ]
   })

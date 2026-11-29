@@ -327,6 +327,13 @@ Items the night put off, recorded here so they outlive the thread folder (`wave5
 | Use land's recorder binary itself on Linux CI                | OPEN     | No license file, so all rights reserved; it works (measured on `emi-wsl`) and would save writing the `strace` adapter. Needs the owner to ask Ataraxy Labs for permission, or the hosted product. | [test-select §6](work/test-select.md#6-ataraxy-combo)             | 2026-11-29 |
 | Run the units that reach the riskiest change first           | DEFERRED | `inspect`'s blast radius, rebuilt from our graph; ordering only helps once a selection still takes minutes.                                                                                       | [15-inspiration TS5](15-inspiration.md#test-selection-2026-11-29) | 2026-11-29 |
 
+## Child threads and auto-archive
+
+| Item                                                     | Status   | Why                                                                                                                                                                            | Source                               | Date       |
+| -------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------ | ---------- |
+| A web and TUI view of a thread's archive holds           | DEFERRED | `threads.archiveHolds` and `threads.housekeeping` reach the CLI, MCP and agents; a panel row is a separate UI chunk with its own screenshots.                                  | 09-decisions.md (auto-archive holds) | 2026-11-29 |
+| A lead agent answering a child's question for its person | OPEN     | `questions.answer` refuses every agent so a person's decision is never taken by a model; a delegated authority (the person lets their lead answer) needs a grant design first. | 09-decisions.md (expired question)   | 2026-11-29 |
+
 ## Already recorded in a topic plan
 
 | Topic                          | Where the rows are                                                                   | Rows |

@@ -9,7 +9,7 @@ import { agent, human } from '@maocode/kernel-test/invocation'
 import { toolsExposed } from '@maocode/mcp/contracts'
 import { runsPlugin } from '@maocode/runs'
 import { threadsPlugin } from '@maocode/threads'
-import { messagesList, messagesSend, threadsLink } from '@maocode/threads/contracts'
+import { messagesList, messagesSend, threadsArchiveHolds, threadsLink } from '@maocode/threads/contracts'
 import { Deferred, Effect, Fiber, Option, Schema, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { makeInboxPlugin } from '@maocode/inbox'
@@ -153,8 +153,58 @@ describe('questions (ask the user)', () => {
         const expired = yield* kernel.invoke(questionsAsk, { question: 'Anyone there?', timeoutSeconds: 1 }).pipe(withInvocation(agentIn('t1', 'run-2')))
         assert.strictEqual(expired.status, 'expired')
         assert.include(expired.note, 'continue with what the answer does not block')
+      }),
+    ),
+  )
+
+  it.live('an expired question stays answerable by its person, and the asking thread reads the late answer', () =>
+    withQuestions({ pollMillis: 10 }, kernel =>
+      Effect.gen(function* () {
+        const thread = yield* createThread(kernel)
+        const expired = yield* kernel
+          .invoke(questionsAsk, { question: 'Ship on Friday?', options: [{ label: 'yes' }, { label: 'no' }], timeoutSeconds: 1 })
+          .pipe(withInvocation(agentIn(thread.id, 'run-late')))
+        assert.strictEqual(expired.status, 'expired')
+        const byAgent = yield* Effect.flip(kernel.invoke(questionsAnswer, { id: expired.questionId, selected: ['yes'] }).pipe(withInvocation(claude)))
+        assert.strictEqual(byAgent._tag, 'QuestionRefused')
+
+        const late = yield* kernel.invoke(questionsAnswer, { id: expired.questionId, selected: ['yes'] }).pipe(withInvocation(alice))
+        assert.deepStrictEqual([late.status, late.answer?.selected], ['answered', ['yes']])
+        const posted = (yield* kernel.invoke(messagesList, { thread: thread.id, limit: 50 }).pipe(withInvocation(alice))).messages
+        const text = posted.flatMap(message => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : []))).join('\n')
+        assert.include(text, 'Ship on Friday?')
+        assert.include(text, 'yes')
+        const again = yield* Effect.flip(kernel.invoke(questionsAnswer, { id: expired.questionId, selected: ['no'] }).pipe(withInvocation(alice)))
+        assert.include(again.message, 'already answered')
+      }),
+    ),
+  )
+
+  it.live('lateAnswers: false keeps an expired question closed', () =>
+    withQuestions({ pollMillis: 10, lateAnswers: false }, kernel =>
+      Effect.gen(function* () {
+        const expired = yield* kernel.invoke(questionsAsk, { question: 'Anyone there?', timeoutSeconds: 1 }).pipe(withInvocation(agentIn('t1', 'run-2')))
         const late = yield* Effect.flip(kernel.invoke(questionsAnswer, { id: expired.questionId, custom: 'yes' }).pipe(withInvocation(alice)))
         assert.include(late.message, 'already expired')
+      }),
+    ),
+  )
+
+  it.live('a pending question holds its thread out of auto-archive until it is answered', () =>
+    withQuestions({ pollMillis: 10 }, kernel =>
+      Effect.gen(function* () {
+        const thread = yield* createThread(kernel)
+        const asking = yield* kernel.invoke(questionsAsk, { question: 'Keep the old API?' }).pipe(withInvocation(agentIn(thread.id)), Effect.forkScoped)
+        const pending = yield* pendingOf(kernel)
+        const held = (yield* kernel.invoke(threadsArchiveHolds, { thread: thread.id })).holds
+        assert.deepStrictEqual(
+          held.map(hold => hold.by),
+          ['questions'],
+        )
+        assert.include(held[0]?.reason ?? '', 'Keep the old API?')
+        yield* kernel.invoke(questionsAnswer, { id: pending.id, custom: 'no' }).pipe(withInvocation(alice))
+        yield* Fiber.join(asking)
+        assert.deepStrictEqual((yield* kernel.invoke(threadsArchiveHolds, { thread: thread.id })).holds, [])
       }),
     ),
   )

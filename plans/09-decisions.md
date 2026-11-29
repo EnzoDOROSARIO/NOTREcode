@@ -195,6 +195,8 @@
 
 | Auto-archive skips a thread with unfinished work | `DECIDED` | `threads.archiveHolds` (query) is the seam: the threads plugin answers with no hold and each plugin that owns unfinished work appends one (`by`, `reason`, `hint`) with a `finalize`: goals for a goal that is not complete, the agent loop for a failed last turn and a pending question, workspace-jj for unlanded revisions (a read failure holds too, so a broken read never archives). The sweep skips a held thread, logs one line with the reason and each hold, and `threads.housekeeping` reports `kept: held` with the holds. `threads.respectHolds: false` turns it off; a person can always archive by hand. Mechanism in threads, policy in the plugin that knows the work. | agent-notify-settle 2026-11-29 |
 
+| An expired question stays answerable | `DECIDED` | `questions.answer` accepts an `expired` question from a person (`questions.lateAnswers`, default on): the asking call already returned `expired`, so the answer is posted as a message in the asking thread and its agent gets a turn. An agent still cannot answer a question meant for a person, so a lead relays it rather than answering it. | agent-notify-settle 2026-11-29 |
+
 ## Open questions
 
 1. Smallest viable kernel; what is truly bootstrap-critical.
