@@ -91,6 +91,14 @@ on 2026-11-26 15:55 and are in the plan's chunks.
 | Secret storage (obvious chunk F)                                  | DEFERRED | replaced by secrets-store.md, queued as its own task                  | obvious.md     | 2026-11-26 |
 | Plugin option descriptions derived from the option Schema's JSDoc | OPEN     | settings registry shows `relay <key>.`; queued finding, not built yet | wave5-queue.md | 2026-11-26 |
 
+## Event bus storage
+
+| Item                                                                          | Status     | Why                                                                                                                                                                                                                   | Source                           | Date       |
+| ----------------------------------------------------------------------------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- | ---------- |
+| Bus records carry references instead of the encoded value                     | `REJECTED` | one copy of the text instead of three, but a subscriber in another process would have to read `messages` to decode an event, which changes what `subscribe` hands out; the three copies are not the same bytes anyway | plugins/events-bus/README.md     | 2026-11-29 |
+| A message send stops publishing its thread row when the thread did not change | `OPEN`     | 136 B and one row a send for a record whose text it does not carry; `plugins/threads` owns whether a watcher may miss an `updatedAt` bump, not the bus                                                                | plugins/events-bus/bench/cost.ts | 2026-11-29 |
+| A socket transport delivers `wait` as a server push instead of a probe        | `OPEN`     | the probe is a local file lookup; a remote installation's bus has to be woken by the server it shares                                                                                                                 | plugins/events-bus/README.md     | 2026-11-29 |
+
 ## Lazy boot and memory
 
 | Item                                                                   | Status    | Why                                                                                         | Source          | Date       |

@@ -59,6 +59,17 @@ The thread-switch clock stops at the first painted frame after the last message 
 | `mao threads list` peak, phys_footprint                | Node < 65 MB, Bun binary < 90 MB  | 57–58 MB, 80–81 MB                                                               |
 | Mandatory local services                               | 0                                 | 0                                                                                |
 
+**Event bus wait: one index lookup, not a read (2026-11-29, perf G11).** The `sqlite` backend's follower noticed
+another process's rows by reading `bus_events` every 100 ms: 10 reads and 5 457–5 809 µs of CPU per second for an idle
+home, and up to 100 ms late. `wait` now returns once `MAX(offset)` (one index lookup on an `INTEGER PRIMARY KEY`: no
+row, no payload, no decode) is past the offset it last served, backing off from 25 ms to 500 ms over a quiet spell and
+resetting on a change: 0 reads and 805–858 µs/s on the same 10 000-row table, and 25 ms p95 instead of 96 ms
+(`node plugins/events-bus/bench/cost.ts`, AMD Ryzen 7 3800X, Linux, Node 24.22.3, three runs). `events.notification: poll` plus `pollIntervalMs`
+keeps the old path switchable, `batchSize` bounds a read, and delivery is unchanged: offset order, at least once, a
+publish visible to local subscribers before it returns. The same message text stays in three columns
+(`messages.parts`, `thread_search_entries.text`, `bus_events.payload`); they are not the same bytes, so no content id
+collapses them (see the plugin README).
+
 **Warm start is stale (2026-11-26).** The row above predates the argv fast path that landed the same night: `--version` is answered before any chunk loads ([`apps/cli/src/main.ts`](../apps/cli/src/main.ts)), hand-written commands no longer read the per-project manifest, and a generated command plans only its own subtree ([`apps/cli/src/exposed/load.ts`](../apps/cli/src/exposed/load.ts)). Re-measure with the per-project manifest present (one `--help` wrote it) on an idle machine before quoting the Node number; plans/17 T2 carries the exact command.
 
 **Memory options not taken** (from the 2026-11-26 comparison, [`bench/memory`](../bench/memory/README.md)):
