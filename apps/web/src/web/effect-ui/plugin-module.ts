@@ -10,6 +10,11 @@ import type { PluginEffectUi } from '@maocode/docklayout/sources'
  * panel instance, its events reaching the layout as `OpenPanel`.
  */
 export const pluginEffectUi: PluginEffectUi = {
-  load: () => Promise.all([import('@effect/ui'), import('@effect/ui/html')]).then(([ui, html]) => ({ ui, html })),
+  load: () =>
+    Promise.all([import('@effect/ui'), import('@effect/ui/html'), import('@maocode/web-plugin')]).then(([ui, html, plugin]) => ({
+      ui,
+      html,
+      params: plugin.IslandParams,
+    })),
   host: options => import('../views/island-host-body.ts').then(host => host.hostedIsland({ id: options.id, panel: options.panel, island: options.island })),
 }

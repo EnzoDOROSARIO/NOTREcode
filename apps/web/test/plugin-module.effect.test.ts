@@ -8,6 +8,11 @@ import { PluginUi } from '@maocode/docklayout/sources'
 import { definePlugin, makeKernel } from '@maocode/kernel'
 import { temporaryDatabase } from '@maocode/kernel-test/database'
 import { Effect, FileSystem, Layer, Option, Path } from 'effect'
+import { IslandParams } from '@maocode/web-plugin'
+import { mountIsland } from '../src/web/effect-ui/island.ts'
+import { KernelClient } from '../src/web/kernel-client.ts'
+import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
+import { appeared } from './fixtures/appeared.ts'
 import { pluginEffectUi } from '../src/web/effect-ui/plugin-module.ts'
 
 /**
@@ -90,6 +95,80 @@ describe('plugin UI API v2', () => {
       const future = yield* Effect.promise(() => registry.load('graph.future'))
       assert.deepStrictEqual(Option.getOrThrow(future?.init({}) ?? Option.none()).state, { label: 'v1' }, 'a newer version degrades to v1')
     }).pipe(Effect.provide(services)),
+  )
+
+  it.effect('hands a v2 slot module its input through api.params, as text', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* fs.makeTempDirectoryScoped()
+      yield* fs.makeDirectory(path.join(root, 'ui'), { recursive: true })
+      // A slot body that draws the thread its slot names: the input is read in a Command, through the page's own tag.
+      yield* fs.writeFileString(
+        path.join(root, 'ui', 'slot.js'),
+        `export default api => {
+  const Message = api.ui.UiSchema.TaggedEnum({ Read: { threadId: api.Schema.String } })
+  const Events = api.ui.UiSchema.TaggedEnum({})
+  class ReadInput extends api.ui.Command.Service()('slot/ReadInput', { args: {}, success: Message }) {}
+  const Slot = api.html.Html.component({ name: 'Slot', model: api.Schema.String, message: Message, events: Events }).make({
+    init: $ => $.set('').run(ReadInput.make()),
+    update: { Read: ($, { threadId }) => $.set(threadId) },
+    view: (h, threadId) => h.p.attr('data-slot-thread', threadId).children(threadId),
+  })
+  const layer = ReadInput.toLayer(api.Effect.succeed(() => api.params.useSync(params => Message.Read({ threadId: params.threadId ?? '' }))))
+  return { component: Slot.pipe(api.ui.Component.provide([layer])), events: Events }
+}
+`,
+      )
+      const graph = definePlugin({
+        id: 'graph',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contributeUi({
+            plugin: 'graph',
+            entries: [
+              {
+                _tag: 'SlotItem',
+                plugin: 'graph',
+                slot: 'timeline.turn.footer',
+                id: 'graph.footer',
+                title: 'Footer',
+                source: { _tag: 'Module', path: 'ui/slot.js', version: 2 },
+              },
+            ],
+          }),
+        ]),
+      })
+      const kernel = yield* makeKernel([layoutPlugin({ uiRoots: { graph: root } }), graph])
+      const entries = yield* kernel.invoke(uiContributions, {})
+      const registry = createRegistry()
+      const hosted: Array<Parameters<typeof pluginEffectUi.host>[0]['island']> = []
+      PluginUi.registerContributions({
+        registry,
+        entries,
+        builtins: {},
+        invoke: kernel.invoke,
+        effectUi: { load: pluginEffectUi.load, host: options => (hosted.push(options.island), pluginEffectUi.host(options)) },
+      })
+      yield* Effect.promise(() => registry.load('slot:timeline.turn.footer/graph.footer'))
+      const island = hosted[0]
+      assert.isDefined(island, 'the v2 slot module answered with an island')
+      if (island === undefined) return
+      const element = document.createElement('div')
+      document.body.append(element)
+      // The module calls nothing over the connection: an empty scene answers no operation, so a stray call would fail.
+      const scene = yield* SceneKernel.make({ scene: 'plugin-module-params', fixtures: [] })
+      yield* mountIsland({
+        component: island.component,
+        events: island.events,
+        props: {},
+        element,
+        layer: Layer.mergeAll(Layer.succeed(IslandParams, IslandParams.of({ threadId: 't-42' })), Layer.succeed(KernelClient, KernelClient.of(scene.client))),
+        onEvent: () => undefined,
+      })
+      assert.strictEqual((yield* appeared(element, '[data-slot-thread="t-42"]')).textContent, 't-42')
+      element.remove()
+    }).pipe(Effect.scoped, Effect.provide(services)),
   )
 
   it("loads Effect UI's namespaces lazily, and hosts the island it is handed", async () => {

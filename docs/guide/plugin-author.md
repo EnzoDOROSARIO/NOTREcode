@@ -150,8 +150,10 @@ export default definePlugin({
    **A body can draw with Effect UI instead** (the plugin UI API v2). Declare the version on the entry —
    `source: { _tag: 'Module', path: 'ui/note.js', version: 2 }` — and the default export receives `api.version === 2`
    plus the namespaces it draws with, `api.ui` (`@effect/ui`: `Component`, `Command`, `UiSchema`) and `api.html`
-   (`@effect/ui/html`: `Html`). Return `{ component, events }` — an Effect UI component and its events schema — and the
-   page mounts it as an island, one per panel instance; an event of `{ _tag: 'OpenPanel', kind, params }` opens a panel,
+   (`@effect/ui/html`: `Html`), and `api.params`, the tag of the slot item's input or the panel's params as text
+   (`{ threadId, callId }`), which a Command reads with `api.params.useSync(params => …)`. Return
+   `{ component, events }` — an Effect UI component and its events schema — and the page mounts it as an island, one per
+   panel instance or slot item; an event of `{ _tag: 'OpenPanel', kind, params }` opens a panel,
    which is how the page's own islands move the user between panels. A page without Effect UI has no `api.version`, so a
    module that supports both hosts asks first and returns `api.hosted({...})` there:
 
