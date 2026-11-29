@@ -62,6 +62,10 @@ Read [PRINCIPLES.md](PRINCIPLES.md): the five axioms, their corollaries and the 
 11. **Obvious or guided.** Every surface (CLI, MCP, web, TUI, setup) does what a first-time user or agent expects. Where it cannot, it names the one next step, a command to copy or a setup step: never a dead end and never "edit this JSON". A bare command group prints its help, an unknown command, flag or operation gets a did-you-mean, and normal output carries no logs. `node --run obvious:check` proves it.
 12. **Every UI action is a command.** Each user-visible action in the web UI and the TUI is a typed, Schema-described command that runs deterministically, and the resulting UI state is readable as data. Keys, clicks and palette rows are bindings to those commands; WebMCP, the TUI MCP, replay, tests and other plugins drive the UI through the same commands, never through simulated input. Decisions that belong to a person (approve, deny, send) stay human-only.
 
+## Pre-release: break freely, delete dead code
+
+maocode has no users yet. Until the first public release, a change does not keep backward compatibility: rename, reshape or remove an API, an operation, a setting, a stored format or a plugin contract in place, migrate every caller in the same change, and delete the old path. No compatibility shims, deprecation windows, aliases for old names or "v1" fallbacks. Dead code (unused exports, unreachable branches, superseded modules, stale flags) is deleted when found, not marked. The owner decides when this rule ends.
+
 ## Writing plugins
 
 1. Make every significant or opinionated feature configurable or independently switchable, with sensible defaults. A feature that spends tokens, money or machine time on its own ships off by default until a measurement shows it pays for itself.
