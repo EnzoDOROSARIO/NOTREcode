@@ -149,6 +149,24 @@ const activeFirst = (threads: ReadonlyArray<Thread>, activity: ReadonlyArray<Thr
   return [...threads].sort((left, right) => rank(left) - rank(right))
 }
 
+/** One `threads.list` input as this list builds it: a page size, and only the fields that apply. */
+interface ListInput {
+  readonly limit: number
+  cursor?: string
+  includeArchived?: boolean
+}
+
+/**
+ * One `threads.list` input: the page size, the cursor when there is one, and `includeArchived` only for the Archived
+ * view. Built field by field so an absent field stays absent instead of arriving as an explicit `undefined`.
+ */
+const listInput = (options: { readonly cursor?: string | undefined; readonly includeArchived?: boolean | undefined }): ListInput => {
+  const input: ListInput = { limit: pageSize }
+  if (options.cursor !== undefined) input.cursor = options.cursor
+  if (options.includeArchived === true) input.includeArchived = true
+  return input
+}
+
 export class LoadThreadsPage extends Command.Service<LoadThreadsPage>()('thread-list-island/LoadThreadsPage', {
   args: {
     cursor: Schema.optionalKey(Schema.String),
@@ -162,16 +180,10 @@ export class LoadThreadsPage extends Command.Service<LoadThreadsPage>()('thread-
     Effect.gen(function* () {
       const client = yield* KernelClient
       return ({ cursor, append, includeArchived }: { readonly cursor?: string; readonly append: boolean; readonly includeArchived?: boolean }) =>
-        client
-          .invoke(threadsList, {
-            limit: pageSize,
-            ...(cursor === undefined ? {} : { cursor }),
-            ...(includeArchived === true ? { includeArchived: true } : {}),
-          })
-          .pipe(
-            Effect.map(page => ThreadListMessage.ReceivedPage({ threads: page.threads, next: page.next, append })),
-            Effect.catch(error => Effect.succeed(ThreadListMessage.Failed({ message: describeError(error) }))),
-          )
+        client.invoke(threadsList, listInput({ cursor, includeArchived })).pipe(
+          Effect.map(page => ThreadListMessage.ReceivedPage({ threads: page.threads, next: page.next, append })),
+          Effect.catch(error => Effect.succeed(ThreadListMessage.Failed({ message: describeError(error) }))),
+        )
     }),
   )
 }
@@ -181,6 +193,10 @@ export class LoadThreadsPage extends Command.Service<LoadThreadsPage>()('thread-
  * the plain page. Returning the same args an unfiltered reload always sent keeps the rest of the list unchanged.
  */
 const pageRequest = (filter: ThreadFilter) => (filter === 'archived' ? { append: false, includeArchived: true } : { append: false })
+
+/** The next page's request: the cursor, and the archived threads only in the view that draws them. */
+const moreRequest = (filter: ThreadFilter, cursor: string) =>
+  filter === 'archived' ? { cursor, append: true, includeArchived: true } : { cursor, append: true }
 
 /** Whether two filters draw from different pages: only the Archived view asks `threads.list` for archived threads. */
 const crossesArchive = (from: ThreadFilter, to: ThreadFilter): boolean => (from === 'archived') !== (to === 'archived')
@@ -707,7 +723,7 @@ const styles = {
  * The row's `⋯` control. A menu that closes hands focus back to it (`returnFocus`), so a keyboard user who closed the
  * menu with Escape keeps their place in the list instead of starting again at the top of the page.
  */
-export const rowActionsRef = (threadId: string) => Html.ref(`thread-row-actions-${threadId}`, 'button')
+const rowActionsRef = (threadId: string) => Html.ref(`thread-row-actions-${threadId}`, 'button')
 
 /** Puts the caret back on the row's own control; a row that left the list answers `found: false` and nothing moves. */
 const returnFocus = (threadId: string) => HtmlCommand.Focus.make({ ref: rowActionsRef(threadId) }).pipe(Command.asNoop)
@@ -1005,13 +1021,7 @@ export const ThreadListNoDeps = ThreadListDef.make({
     ReachedEnd: $ =>
       $.model.next === null || $.model.loadingMore || $.model.query.trim() !== ''
         ? $.evolve({})
-        : $.evolve({ loadingMore: true }).run(
-            LoadThreadsPage.make({
-              cursor: $.model.next,
-              append: true,
-              ...($.model.filter === 'archived' ? { includeArchived: true } : {}),
-            }),
-          ),
+        : $.evolve({ loadingMore: true }).run(LoadThreadsPage.make(moreRequest($.model.filter, $.model.next))),
     Ticked: ($, { now }) => $.evolve({ now }),
     TurnProgress: ($, { event }) => {
       const next = $.evolve({ activity: withRunState($.model.activity, event.threadId, runStateOf(event)) })
