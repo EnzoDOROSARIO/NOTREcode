@@ -13,7 +13,9 @@ import {
   uiSnapshotFindings,
 } from '@maocode/ui-control'
 import { Deferred, Effect, Schema } from 'effect'
+import type { KeyPress } from '../input/keys.ts'
 import { type TuiAction, TuiActions } from './actions.ts'
+import { KeyHelp, type KeyBinding } from './key-help.ts'
 import { Lists } from './lists.ts'
 import type { Model, Msg } from './model.ts'
 
@@ -193,6 +195,77 @@ const commandsOf = (): ReadonlyArray<TuiCommandBinding> => [
 /** The rows of the open palette: what `tui.palette.run` may name, as a driver reads them. */
 const paletteRowsOf = (model: Model): ReadonlyArray<string> => Lists.palette(model, '').map(row => row.key)
 
+/** The input a key that is a command of its own sends: the press, so a log of presses replays as a log of calls. */
+const pressInput = Schema.Struct({ key: Schema.String.check(Schema.isNonEmpty()), text: Schema.String })
+
+/** The press inside that input, or nothing when the input is not one. */
+const pressOf = (input: Schema.Json): KeyPress | undefined => {
+  const key = typeof input === 'object' && input !== null && 'key' in input ? input.key : undefined
+  const text = typeof input === 'object' && input !== null && 'text' in input ? input.text : undefined
+  return typeof key === 'string' && key !== '' && typeof text === 'string' ? { id: key, text } : undefined
+}
+
+/** Whether a binding answers a press: its id, or the text of a printable press (`?`). */
+const answers = (binding: KeyBinding, key: KeyPress) =>
+  binding.keys.includes(key.id) || binding.keys.some(spelling => spelling.length === 1 && key.id === 'char' && key.text === spelling)
+
+/** The input a press sends: the action's own, or the press itself when the key is a command of its own. */
+const inputOf = (binding: KeyBinding, key: KeyPress, model: Model): Schema.Json =>
+  binding._tag === 'action' ? binding.input(model) : { key: key.id, text: key.text }
+
+/** One key and the command its press runs: what a key press resolves through, and what the keys page draws. */
+interface TuiKeyBinding {
+  readonly binding: KeyBinding
+  readonly command: TuiCommandBinding
+}
+
+/** A press resolved to a command: the id a log records, the input the press sends and the Messages that lands. */
+export interface TuiKeyPress {
+  readonly id: string
+  readonly input: Schema.Json
+  readonly messages: ReadonlyArray<Msg>
+}
+
+/**
+ * One command per key that is one of its own: it takes the press as its input and sends the same Message a key press
+ * does, so the two channels cannot drift. `authority` is `human` because a press is a person at their keyboard: a paired
+ * agent is refused with `authority` instead of being handed the keys of the terminal it was paired with.
+ */
+const keyCommandOf = (binding: KeyBinding & { readonly _tag: 'command' }): TuiCommandBinding => ({
+  command: defineUiCommand({
+    id: binding.id,
+    label: binding.label,
+    input: commandInput(pressInput),
+    authority: 'human',
+    affects: binding.affects,
+  }),
+  messages: input => {
+    const key = pressOf(input)
+    return key === undefined ? 'this command is a key: send the press it answers, as `{ key, text }`' : [{ _tag: 'Input', event: { _tag: 'Key', key } }]
+  },
+})
+
+/**
+ * The keys the terminal binds, each with the command its press runs, in the order the keys page lists them. A key that
+ * runs an action (`tui.panes.set`, `tui.thread.select`) resolves to that action's command, so the press and the call are
+ * one declaration; a key nothing represents (`tui.key.palette`, `tui.key.quit`) is a command of its own here.
+ */
+const keyBindingsOf = (): ReadonlyArray<TuiKeyBinding> => {
+  const declared = new Map(commandsOf().map(binding => [binding.command.id, binding]))
+  return KeyHelp.bindings.map(binding => {
+    if (binding._tag === 'command') return { binding, command: keyCommandOf(binding) }
+    const command = declared.get(binding.id)
+    if (command === undefined)
+      throw new TuiUiControlError(
+        `the key \`${binding.help[0]?.spelling ?? binding.id}\` runs \`${binding.id}\`, which is no command on this terminal. Add the action to apps/tui/src/app/actions.ts, or declare the key as a command of its own in apps/tui/src/app/key-help.ts.`,
+      )
+    return { binding, command }
+  })
+}
+
+/** Built once: a key's command is a declaration, so none of it can depend on the frame. A bad row fails here, at load. */
+const keyBindings = keyBindingsOf()
+
 interface TuiUiControllerOptions {
   /** The terminal as it stands, read after every call. */
   readonly model: () => Model
@@ -206,9 +279,14 @@ interface TuiUiControllerOptions {
 const makeController = (options: TuiUiControllerOptions): Effect.Effect<UiController> =>
   Effect.gen(function* () {
     const bindings = options.commands()
-    const byId = new Map(bindings.map(binding => [binding.command.id, binding]))
-    if (byId.size !== bindings.length)
-      return yield* Effect.die(new TuiUiControlError('two commands share one id; the terminal looks a command up by id alone.'))
+    // Every key a person presses is a command too, unless the action it runs already declared that id: `ctrl+b` is
+    // `tui.panes.set`, and the press and the call share one declaration.
+    const every = [
+      ...bindings,
+      ...keyBindings.map(entry => entry.command).filter(command => !bindings.some(published => published.command.id === command.command.id)),
+    ]
+    const byId = new Map(every.map(binding => [binding.command.id, binding]))
+    if (byId.size !== every.length) return yield* Effect.die(new TuiUiControlError('two commands share one id; the terminal looks a command up by id alone.'))
     let frame = snapshotOf(options.model(), 0)
     const log: Array<UiCommandRecord> = []
     let pending = 0
@@ -294,6 +372,23 @@ export class TuiControl {
 
   /** The commands the terminal declares, each with the Msgs a key press sends. */
   static readonly commands = commandsOf
+
+  /** The keys the terminal binds, each with the command its press runs: the keys page reads this list. */
+  static readonly keys = keyBindings
+
+  /**
+   * The command a press runs, with the Messages that lands: a key and the call that names it end in the same update, so a
+   * logged press replays as a logged call. Nothing when no key binds the press, or when the frame the press lands on
+   * refuses the action's own precondition -- then the update's key layer answers it, exactly as before.
+   */
+  static readonly keyPress = (model: Model, key: KeyPress): TuiKeyPress | undefined => {
+    const found = keyBindings.find(entry => answers(entry.binding, key))
+    if (found === undefined) return undefined
+    if (found.binding._tag === 'action' && !found.command.command.allows(snapshotOf(model, 0))) return undefined
+    const input = inputOf(found.binding, key, model)
+    const messages = found.command.messages(input, model)
+    return typeof messages === 'string' ? undefined : { id: found.command.command.id, input, messages }
+  }
 
   /** The rows of the open palette, by key: what `tui.palette.run` may name. */
   static readonly paletteRows = paletteRowsOf

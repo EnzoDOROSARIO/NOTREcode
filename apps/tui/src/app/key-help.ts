@@ -1,3 +1,4 @@
+import type { Schema } from 'effect'
 import type { KeyPress } from '../input/keys.ts'
 import type { Model } from './model.ts'
 import { ScreenRegistry } from './screens/index.ts'
@@ -287,20 +288,138 @@ interface HelpRow {
 
 const toRow = (entry: KeyHint): HelpRow => ({ keys: `[${entry.keys}]`, what: entry.verb })
 
-/** The command keys `update` takes from any panel (`globalKey`, once nothing on top holds the keys). */
-const globalHelp: ReadonlyArray<HelpRow> = [
-  { keys: keys.palette, what: 'palette: actions and every exposed operation' },
-  { keys: keys.paletteAlt, what: 'the palette too, except in the composer (there it deletes to the line end)' },
-  { keys: keys.picker, what: 'choose agent or model' },
-  { keys: keys.newThread, what: 'new thread' },
-  { keys: keys.starter, what: 'a starter task, on an empty draft' },
-  { keys: keys.search, what: 'search threads' },
-  { keys: keys.sidebar, what: 'toggle sidebar' },
-  { keys: keys.inbox, what: 'inbox: click the ✉ badge on the status line, or ctrl+t' },
-  { keys: keys.help, what: 'these keys' },
-  { keys: keys.quit, what: 'quit' },
-  { keys: keys.interrupt, what: 'interrupt the run, else clear the composer, else quit' },
+/** One row of the keys page: how the press is spelled there, and what it does. */
+interface KeyRow {
+  readonly spelling: string
+  readonly what: string
+}
+
+/**
+ * A key that runs an action the terminal already declares (`actions.ts`): the press sends that action's own input, so the
+ * key and the call cannot drift. `ctrl+b` toggles the panes through `tui.panes.set`, and `ctrl+n` opens a new thread
+ * through `tui.thread.select`, the same two commands a paired agent calls.
+ */
+interface KeyActionSpec {
+  readonly _tag: 'action'
+  /** The command id the press runs. */
+  readonly id: string
+  /** The input the press sends with it, read from the frame the press lands on. */
+  readonly input: (model: Model) => Schema.Json
+  /** The presses it answers: a `KeyPress` id, or the text of a printable press. */
+  readonly keys: ReadonlyArray<string>
+  readonly help: ReadonlyArray<KeyRow>
+}
+
+/**
+ * A key that is a command of its own: a press no operation represents (opening the palette, the keys page, quitting), so
+ * the controller declares one id for it and the press travels as its input. An agent is refused those by authority.
+ */
+interface KeyCommandSpec {
+  readonly _tag: 'command'
+  readonly id: string
+  /** What the palette row and the tool description show. */
+  readonly label: string
+  /** The state paths the press changes. */
+  readonly affects: ReadonlyArray<string>
+  readonly keys: ReadonlyArray<string>
+  readonly help: ReadonlyArray<KeyRow>
+}
+
+/** One binding of the keys the terminal answers, in the order the keys page lists them. */
+export type KeyBinding = KeyActionSpec | KeyCommandSpec
+
+/**
+ * The terminal's key bindings, declared once as data next to the command each one runs: the keys page is generated from
+ * this table, and a press resolves through it to a command id (apps/tui/src/app/ui-control.ts) instead of reaching the update
+ * on its own. A key with no command here is a key nobody can replay, so `test/keys-through-controller.test.ts` fails on
+ * one and names it.
+ */
+const keyBindings: ReadonlyArray<KeyBinding> = [
+  {
+    _tag: 'command',
+    id: 'tui.key.palette',
+    label: 'Open the command palette',
+    affects: ['place', 'overlays'],
+    keys: [keys.palette, keys.paletteAlt],
+    help: [
+      { spelling: keys.palette, what: 'palette: actions and every exposed operation' },
+      { spelling: keys.paletteAlt, what: 'the palette too, except in the composer (there it deletes to the line end)' },
+    ],
+  },
+  {
+    _tag: 'command',
+    id: 'tui.key.picker',
+    label: 'Choose an agent or a model',
+    affects: ['place', 'overlays'],
+    keys: [keys.picker],
+    help: [{ spelling: keys.picker, what: 'choose agent or model' }],
+  },
+  {
+    _tag: 'action',
+    id: 'tui.thread.select',
+    input: () => ({ thread: null }),
+    keys: [keys.newThread],
+    help: [{ spelling: keys.newThread, what: 'new thread' }],
+  },
+  {
+    _tag: 'command',
+    id: 'tui.key.starter',
+    label: 'Pick a starter task',
+    affects: ['composer.length'],
+    keys: ['ctrl+1', 'ctrl+2', 'ctrl+3'],
+    help: [{ spelling: keys.starter, what: 'a starter task, on an empty draft' }],
+  },
+  {
+    _tag: 'command',
+    id: 'tui.key.search',
+    label: 'Search the threads',
+    affects: ['focus'],
+    keys: [keys.search],
+    help: [{ spelling: keys.search, what: 'search threads' }],
+  },
+  {
+    _tag: 'action',
+    id: 'tui.panes.set',
+    input: () => ({ mode: 'toggle' }),
+    keys: [keys.sidebar],
+    help: [{ spelling: keys.sidebar, what: 'toggle sidebar' }],
+  },
+  {
+    _tag: 'command',
+    id: 'tui.key.inbox',
+    label: 'Open the inbox',
+    affects: ['place', 'overlays'],
+    keys: [keys.inbox],
+    help: [{ spelling: keys.inbox, what: 'inbox: click the ✉ badge on the status line, or ctrl+t' }],
+  },
+  {
+    _tag: 'command',
+    id: 'tui.key.help',
+    label: 'Show the keys',
+    affects: ['place', 'overlays'],
+    keys: [keys.help, '?'],
+    help: [{ spelling: keys.help, what: 'these keys' }],
+  },
+  {
+    _tag: 'command',
+    id: 'tui.key.quit',
+    label: 'Quit the terminal',
+    affects: ['place'],
+    keys: [keys.quit],
+    help: [{ spelling: keys.quit, what: 'quit' }],
+  },
+  {
+    _tag: 'command',
+    id: 'tui.key.interrupt',
+    label: 'Interrupt the run',
+    affects: ['items.runs'],
+    keys: [keys.interrupt],
+    help: [{ spelling: keys.interrupt, what: 'interrupt the run, else clear the composer, else quit' }],
+  },
 ]
+
+/** The command keys `update` takes from any panel (`globalKey`, once nothing on top holds the keys). */
+const globalHelp: ReadonlyArray<HelpRow> = keyBindings.flatMap(binding => binding.help.map(row => ({ keys: row.spelling, what: row.what })))
 
 /** The composer's editing keys, from `updateComposer` and the field editor. */
 const editorHelp: ReadonlyArray<HelpRow> = [
@@ -377,6 +496,8 @@ const nextPage = (page: HelpPage, delta: number): HelpPage => {
 
 export class KeyHelp {
   static readonly keys = keys
+  /** The keys the terminal binds, each with the command it runs: what a press resolves through. */
+  static readonly bindings = keyBindings
   static readonly keysWidth = keysWidth
   static readonly context = contextOf
   static readonly title = contextTitle
