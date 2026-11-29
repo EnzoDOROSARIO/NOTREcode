@@ -59,8 +59,9 @@ interface ApprovalPolicy {
 }
 
 /**
- * The one-shot approval policy: `--yes` approves, a terminal asks `y/n`, anything else fails with both non-interactive
- * ways out instead of hanging. The run stays parked, so `mao runs approve` can still answer it.
+ * The one-shot approval policy: `--yes` approves, a terminal asks `y/n`, anything else fails fast with the explicit
+ * opt-ins instead of hanging. The default mode stays `ask`: a headless run is never loosened on its own. The run stays
+ * parked, so `mao runs approve` can still answer it.
  */
 const oneShotDecide =
   (policy: ApprovalPolicy): Decide<Output | Command.Environment> =>
@@ -72,7 +73,7 @@ const oneShotDecide =
       if (!terminal)
         return yield* cliErrors.failure(
           `the run needs approval for a tool call (${pending.reason}), but stdin is not a terminal`,
-          `Re-run with --yes to approve tool calls automatically, or approve it in another shell with \`mao runs approve ${run.runId}\`.`,
+          `Opt in explicitly: re-run with --permission-mode auto-edit (file edits run, shell still asks) or --yes (approves every call of this run); keep it for this thread's later turns with \`mao config set approvals.mode auto-edit --thread ${run.threadId}\`; approve this parked call with \`mao runs approve ${run.runId}\`.`,
         )
       const out = yield* Output
       yield* out.status(`approval needed: ${pending.reason}`)

@@ -212,6 +212,9 @@ describe.concurrent('mao -p', () => {
           env: yield* withScript(dirs, editScript, 'edit.json'),
         })
         assert.strictEqual(result.exitCode, 1)
+        // The default stays `ask`; the hint names the explicit opt-ins, per run and per project, instead of loosening it.
+        assert.include(result.failure?.hint ?? '', '--permission-mode auto-edit')
+        assert.include(result.failure?.hint ?? '', 'mao config set approvals.mode auto-edit --thread ')
         assert.include(result.failure?.hint ?? '', '--yes')
         assert.include(result.failure?.hint ?? '', 'mao runs approve')
         assert.strictEqual(yield* dirs.read('notes.txt'), 'hello world\n')
@@ -260,6 +263,40 @@ describe.concurrent('mao -p', () => {
         })
         assert.isTrue(auto.success, auto.output)
         assert.notInclude(auto.stdout, '"type":"approval"')
+        assert.strictEqual(yield* dirs.read('notes.txt'), 'goodbye world\n')
+      }),
+    15_000,
+  )
+
+  live(
+    'the thread opt-in the parked hint names lets a headless edit on that thread run without asking',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* dirs.write('notes.txt', 'hello world\n')
+        const parked = yield* runCliIn({
+          home: dirs.home,
+          project: dirs.project,
+          args: ['-p', 'change hello', '--output-format', 'json'],
+          env: yield* withScript(dirs, editScript, 'edit-parked.json'),
+        })
+        assert.strictEqual(parked.exitCode, 1)
+        const hinted = /mao config set approvals\.mode auto-edit --thread (\S+)`/u.exec(parked.failure?.hint ?? '')?.[1]
+        assert.strictEqual(hinted, decodeResult(parked.stdout).threadId, 'the hint names the parked thread, ready to copy')
+        // The parked call still waits for its own answer, so the opt-in is shown on a thread with nothing parked.
+        const created = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'new', 'opted in'] })
+        const thread = /[0-9a-f-]{36}/u.exec(created.stdout)?.[0] ?? ''
+        assert.notStrictEqual(thread, '', created.output)
+        const set = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['config', 'set', 'approvals.mode', 'auto-edit', '--thread', thread] })
+        assert.isTrue(set.success, set.output)
+        const opted = yield* runCliIn({
+          home: dirs.home,
+          project: dirs.project,
+          args: ['-p', '--resume', thread, 'change hello', '--output-format', 'stream-json'],
+          env: yield* withScript(dirs, editScript, 'edit-thread.json'),
+        })
+        assert.isTrue(opted.success, opted.output)
+        assert.notInclude(opted.stdout, '"type":"approval"')
         assert.strictEqual(yield* dirs.read('notes.txt'), 'goodbye world\n')
       }),
     15_000,

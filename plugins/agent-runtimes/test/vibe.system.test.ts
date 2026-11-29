@@ -98,6 +98,7 @@ describe.concurrent('vibe -p --output streaming', () => {
             const restrictedWarnings = warnings.filter(message => message.includes('External CLI runs in'))
             assert.lengthOf(restrictedWarnings, 1)
             assert.include(restrictedWarnings[0], '--permission-mode full-access')
+            assert.include(restrictedWarnings[0], `mao config set approvals.mode full-access --thread ${threadId}`)
             assert.strictEqual((yield* detailOf(started.runId)).kind, 'agent.external.vibe')
 
             const messages = yield* messagesOf(threadId)

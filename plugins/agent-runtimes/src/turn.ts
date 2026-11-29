@@ -106,7 +106,10 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const approvalsLoaded = Option.isSome(yield* Effect.option(kernel.operation(approvalsGetMode.id)))
     const mode = approvalsLoaded ? (yield* kernel.invoke(approvalsGetMode, { thread: input.threadId }).pipe(withInvocation(as))).mode : 'restricted'
     const fullAccess = mode !== 'restricted' && isFullAccess(mode)
-    if (!fullAccess) yield* Effect.logWarning(`External CLI runs in ${mode} mode; if you intend unrestricted access, use --permission-mode full-access.`)
+    if (!fullAccess)
+      yield* Effect.logWarning(
+        `External CLI runs in ${mode} mode and refuses every tool it would ask about; if you intend unrestricted access, opt in explicitly: use --permission-mode full-access for this run, or keep it for this thread with mao config set approvals.mode full-access --thread ${input.threadId}.`,
+      )
     const sessionId = yield* Ref.make<string | null>(input.sessionId)
     const model = yield* Ref.make<string | null>(null)
     const failure = yield* Ref.make<string | null>(null)

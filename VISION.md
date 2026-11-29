@@ -350,6 +350,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 12. ○ A view to browse and manage secret references, values never shown.
 13. ◐ Paste a provider key once and refer to it as `secret:ALIAS` on every channel. New keys can go to the local file store, macOS Keychain or Linux Secret Service; opt-in vault plugins read `secret`, `op`, `bw`, `pass` and Doppler without writing to them. missing: Windows Credential Manager and repeatable proof against live keychains and vaults.
 14. ✓ Every credential has a ceiling: a call outside the grant a token or session was issued for is refused at the door, and an invited guest is handed one named group and nothing else.
+15. ◐ A headless run never loosens approvals on its own: it keeps `ask`, and a turn that needs an approval with nobody at a terminal stops at once and names the explicit opt-in for this run or this thread. missing: a persistent per-project opt-in that loosens the mode (deferred).
 
 ## 14. Observability and self-improvement
 
