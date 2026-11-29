@@ -14,6 +14,7 @@ import { LoadPluginDetail, LoadPlugins, PluginManagerMessage, PluginManagerNoDep
 import { ConfigMessage, ConfigNoDeps, LoadConfig } from '../src/web/views/config-component.ts'
 import { LoadTraces, OpenTrace, TracesMessage, TracesNoDeps } from '../src/web/views/traces-component.ts'
 import { LoadTeam, TeamMessage, TeamNoDeps } from '../src/web/views/islands/team-component.ts'
+import { LoadNotes, MemoryMessage, MemoryNoDeps, Search as SearchNotes } from '../src/web/views/islands/memory-component.ts'
 
 /**
  * Every view that owns a shareable choice writes it to the address bar, through `PageUrl`: this drives each view's own
@@ -208,6 +209,31 @@ describe('a view writes the choice it owns to the URL', () => {
       const reloaded = yield* Story.make(TeamNoDeps, {})
       reloaded.resolve(LoadTeam, TeamMessage.Loaded({ teams: [], rows: [], problems: [] }))
       assert.strictEqual(reloaded.model.filter, 'agent:reviewer')
+    }),
+  )
+
+  it.effect('the memory search, and Back clearing its hits', () =>
+    Effect.gen(function* () {
+      const memory = yield* Story.make(MemoryNoDeps, {})
+      memory.resolve(LoadNotes, MemoryMessage.Loaded({ notes: [] }))
+      memory.send(MemoryMessage.TypedQuery({ value: 'release notes' }))
+      assert.include(search(), 'memoryQ=release+notes')
+
+      // Back: the address bar names no search, and the list is shown again.
+      globalThis.history.replaceState(null, '', '/')
+      memory.send(MemoryMessage.SearchedByUrl({ value: '' }))
+      assert.strictEqual(memory.model.query, '')
+      assert.isNull(memory.model.hits)
+
+      // A reload boots on the search the URL names: its answers load with the notes.
+      globalThis.history.replaceState(null, '', '/?memoryQ=release+notes')
+      const reloaded = yield* Story.make(MemoryNoDeps, {})
+      reloaded
+        .resolve(LoadNotes, MemoryMessage.Loaded({ notes: [] }))
+        .expectExact(SearchNotes.make({ query: 'release notes' }))
+        .resolve(SearchNotes, MemoryMessage.Searched({ hits: [] }))
+      assert.strictEqual(reloaded.model.query, 'release notes')
+      assert.isFalse(reloaded.model.busy)
     }),
   )
 

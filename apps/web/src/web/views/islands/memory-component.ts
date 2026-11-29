@@ -1,13 +1,14 @@
-import { Command, Component, UiSchema } from '@effect/ui'
+import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { memoryForget, memoryList, memoryNote, memorySearch, Note, NoteKind, noteKinds, NoteScope, noteScopes, SearchHit } from '@maocode/memory/contracts'
-import { Effect, Schema } from 'effect'
+import { Effect, Schema, Stream } from 'effect'
 import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '../../design/common.ts'
 import { css } from '../../design/css.ts'
 import { IslandEvents } from '../../effect-ui/island.ts'
 import { describeError } from '../../errors.ts'
 import { KernelClient } from '../../kernel-client.ts'
+import { PageUrl } from '../../url-state.ts'
 import { buttonClasses } from '../../ui/button-classes.ts'
 
 /**
@@ -25,6 +26,8 @@ export const MemoryMessage = UiSchema.TaggedEnum({
   Saved: { note: Note },
   Forgotten: { id: Schema.String, forgotten: Schema.Boolean },
   TypedQuery: { value: Schema.String },
+  /** The address bar moved (Back or Forward): this search is the one it names now. */
+  SearchedByUrl: { value: Schema.String },
   TypedText: { value: Schema.String },
   ChoseScope: { scope: NoteScope },
   ChoseKind: { kind: NoteKind },
@@ -283,17 +286,28 @@ const confirmView = MemoryDef.fragment((h, id: string) =>
 )
 
 export const MemoryNoDeps = MemoryDef.make({
-  init: $ =>
-    $.set({ notes: [], hits: null, query: '', text: '', scope: 'project', kind: 'project', pending: null, notice: '', error: '', busy: false }).run(
+  init: $ => {
+    // A link may carry the search whose hits it shows: the answers load with the notes.
+    const query = PageUrl.read().memoryQ
+    return $.set({ notes: [], hits: null, query, text: '', scope: 'project', kind: 'project', pending: null, notice: '', error: '', busy: query !== '' }).run(
       LoadNotes.make(),
-    ),
+      ...(query.trim() === '' ? [] : [Search.make({ query: query.trim() })]),
+    )
+  },
   update: {
     Loaded: ($, { notes }) => $.evolve({ notes, hits: null, busy: false, error: '' }),
     Searched: ($, { hits }) => $.evolve({ hits, busy: false, error: '' }),
     Saved: $ => $.evolve({ text: '', hits: null, busy: false, notice: 'Saved the note.', error: '' }).run(LoadNotes.make()),
     Forgotten: ($, { forgotten }) =>
       $.evolve({ busy: false, pending: null, notice: forgotten ? 'Forgot the note.' : 'The note was not there anymore.', error: '' }).run(LoadNotes.make()),
-    TypedQuery: ($, { value }) => $.evolve({ query: value }),
+    TypedQuery: ($, { value }) => {
+      PageUrl.write({ memoryQ: value.trim() === '' ? null : value })
+      return $.evolve({ query: value })
+    },
+    SearchedByUrl: ($, { value }) => {
+      const next = $.evolve({ query: value, busy: value.trim() !== '' })
+      return value.trim() === '' ? next.evolve({ hits: null }) : next.run(Search.make({ query: value.trim() }))
+    },
     TypedText: ($, { value }) => $.evolve({ text: value }),
     ChoseScope: ($, { scope }) => $.evolve({ scope }),
     ChoseKind: ($, { kind }) => $.evolve({ kind }),
@@ -309,6 +323,15 @@ export const MemoryNoDeps = MemoryDef.make({
     },
     Failed: ($, { message }) => $.evolve({ busy: false, pending: null, error: message }),
   },
+  subscriptions: () => [
+    // The search is what a link carries, so Back and Forward are that search again.
+    Subscription.make(
+      'memoryUrl',
+      typeof window === 'undefined'
+        ? Stream.empty
+        : Stream.fromEventListener<PopStateEvent>(window, 'popstate').pipe(Stream.map(() => MemoryMessage.SearchedByUrl({ value: PageUrl.read().memoryQ }))),
+    ),
+  ],
   view: (h, model) => {
     const searching = model.hits !== null
     /** A scope or kind picked by its own button: one pressed of the set, no native select to keep in sync. */
