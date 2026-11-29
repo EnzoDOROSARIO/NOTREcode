@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Ref, type Scope } from 'effect'
-import { managedUnit, receiptLines, restartCommand, restartManagedService } from '../src/commands/serve-restart.ts'
+import { serveRestart } from '../src/commands/serve-restart.ts'
+
+const { managedUnit, receiptLines, restartCommand, restartManagedService } = serveRestart
 
 /**
  * An update must not leave the build it installed unserved: a machine that runs `mao serve` under a launchd agent or a
@@ -118,7 +120,7 @@ describe('serve restart after an update', () => {
       assert.strictEqual(receipt._tag, 'NotRestarted')
       if (receipt._tag !== 'NotRestarted') return
       assert.strictEqual(receipt.unit?.label, 'com.maocode.serve')
-      assert.include(receipt.problem, 'launchctl kickstart -k gui/501/com.maocode.serve answered 3')
+      assert.include(receipt.problem, '`launchctl kickstart -k gui/501/com.maocode.serve` answered 3')
       assert.include(receipt.problem, 'Bootstrap failed')
       assert.include(receipt.hint, 'launchctl print gui/$(id -u)/com.maocode.serve')
       assert.include(receiptLines(receipt)[0], 'not restarted')
