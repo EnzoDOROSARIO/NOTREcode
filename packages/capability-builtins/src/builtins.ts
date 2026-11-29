@@ -168,6 +168,19 @@ const WorkspaceConfig = Schema.Struct({
   autoWorkspace: Schema.optionalKey(Schema.Boolean).annotate({
     description: 'Give every new thread its own JJ workspace when it is created; per thread, before its first message. Default off.',
   }),
+  /**
+   * thread.pullRequest.open and thread.pullRequest.list. Unset keeps them off: publishing a pull request spends the user's
+   * token and is visible to everyone with repository access. secret is a secret:ALIAS reference the server resolves; the
+   * token itself never appears in configuration.
+   */
+  pullRequests: Schema.optionalKey(
+    Schema.Struct({
+      secret: Schema.Trimmed.check(Schema.isNonEmpty()).annotate({
+        description: 'A secret:ALIAS reference the server resolves (for example secret:GITHUB). Required to publish.',
+      }),
+      apiBase: Schema.optionalKey(Schema.String).annotate({ description: 'GitHub API origin. Defaults to https://api.github.com.' }),
+    }),
+  ).annotate({ description: 'Publish a thread workspace branch as a pull request. Off unless a token reference is set.' }),
 })
 
 const workspaceEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
@@ -185,6 +198,7 @@ const workspaceEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
       return [
         withSetupServices<SqlClient.SqlClient, PlatformServices>(
           workspaceJjPlugin({
+            pullRequests: config.pullRequests,
             autoWorkspace: {
               projectRoot: project,
               // `--workspace` forces it for this command; otherwise the config decides, per thread when it has its own value.

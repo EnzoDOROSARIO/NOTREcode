@@ -2,6 +2,7 @@ import { contribute, CurrentInvocation, type Contribution, type InvokeError, Ker
 import { messagesSend, threadsArchive, threadsCreate, ThreadsStorageFailure } from '@maocode/threads/contracts'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
 import { Clock, Effect, type FileSystem, Option, type Path } from 'effect'
+import type { HttpClient } from 'effect/http'
 import type { ChildProcessSpawner } from 'effect/process'
 import {
   GitCommandFailed,
@@ -23,6 +24,7 @@ import {
   workspacesCreate,
   workspacesDiff,
   workspacesGet,
+  workspacesForgeInspection,
   workspacesIntegrate,
   workspacesList,
   WorkspaceRecipeInvalid,
@@ -41,6 +43,7 @@ import type { Jj } from './jj.ts'
 import { projectValue, resolveProject, type ResolvedProject, type ResolvedRepo } from './project.ts'
 import { WorkspaceRecipes, type RecipeDefinition } from './recipe.ts'
 import { runSetupCommands } from './provision.ts'
+import { makeForgeInspection, pullRequestContributions } from './pull-requests.ts'
 import type { RecipeStore, WorkspaceStore } from './store.ts'
 import { withTrailers } from './trailers.ts'
 
@@ -74,6 +77,14 @@ export interface WorkspaceDependencies {
   readonly autoWorkspace: AutoWorkspace | undefined
   /** A setup command still running after this long is killed. Default 10 min. */
   readonly setupTimeoutMs: number
+  /** `thread.pullRequest.*`: absent keeps publishing off; a `secret:ALIAS` and the transport publish through. */
+  readonly pullRequests?:
+    | {
+        readonly secret: string | undefined
+        readonly http: HttpClient.HttpClient
+        readonly apiBase: string | undefined
+      }
+    | undefined
 }
 
 const sanitize = (thread: string): string => {
@@ -127,6 +138,7 @@ export const workspaceContributions = ({
   workspacesDirectory,
   autoWorkspace,
   setupTimeoutMs,
+  pullRequests,
 }: WorkspaceDependencies): ReadonlyArray<Contribution> => {
   const directoryOf = (project: string, name: string, explicit: string | undefined): string => {
     if (explicit !== undefined) return path.resolve(explicit)
@@ -149,6 +161,9 @@ export const workspaceContributions = ({
       if (workspace.vcs !== 'multi') return workspace
       return { ...workspace, repos: yield* store.repos(thread) }
     })
+
+  /** The forge read of one workspace: its GitHub origin, current bookmark and empty working copy. */
+  const inspectForge = makeForgeInspection({ load, requireDirectory, jj, git })
 
   /** The workspace's own revisions above its base in log order (newest first), for one repository. */
   const revisionsOf = (repo: WorkspaceRepo): Effect.Effect<ReadonlyArray<Revision>, JjCommandFailed | GitCommandFailed> =>
@@ -555,6 +570,7 @@ export const workspaceContributions = ({
 
     contribute(workspacesList).impl({ name: 'sqlite', strength: 'default', run: input => store.list(input.project) }),
 
+    contribute(workspacesForgeInspection).impl({ name: 'workspace', strength: 'default', run: input => inspectForge(input.thread) }),
     contribute(workspacesStatus).impl({
       name: 'workspace',
       strength: 'default',
@@ -984,5 +1000,8 @@ export const workspaceContributions = ({
           return yield* previous.value(input)
         }),
     }),
+    // Always registered, so an installation that never configured a token still gets a refusal naming the command that
+    // turns publishing on instead of a missing implementation.
+    ...pullRequestContributions({ load, requireDirectory, jj, git, secret: pullRequests?.secret, http: pullRequests?.http, apiBase: pullRequests?.apiBase }),
   ]
 }

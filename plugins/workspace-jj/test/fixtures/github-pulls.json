@@ -1,0 +1,48 @@
+{
+  "provenance": "Sanitized GitHub REST payloads for /repos/{owner}/{repo}/pulls: the fields GitHub returns, with a placeholder owner and repository and no token. Replayed through an in-process HTTP transport so no test reaches the network.",
+  "listEmpty": {
+    "status": 200,
+    "headers": { "content-type": "application/json" },
+    "body": []
+  },
+  "list": {
+    "status": 200,
+    "headers": { "content-type": "application/json" },
+    "body": [
+      {
+        "number": 7,
+        "title": "Publish the thread change",
+        "html_url": "https://github.com/example/project/pull/7",
+        "state": "open",
+        "head": { "ref": "topic" },
+        "base": { "ref": "main" },
+        "user": { "login": "someone" },
+        "body": "Recorded pull request body that the operation must not return."
+      }
+    ]
+  },
+  "create": {
+    "status": 201,
+    "headers": { "content-type": "application/json" },
+    "body": {
+      "number": 7,
+      "title": "Publish the thread change",
+      "html_url": "https://github.com/example/project/pull/7",
+      "state": "open",
+      "head": { "ref": "topic" },
+      "base": { "ref": "main" },
+      "user": { "login": "someone" },
+      "body": "Recorded pull request body that the operation must not return."
+    }
+  },
+  "rateLimited": {
+    "status": 429,
+    "headers": { "content-type": "application/json", "x-ratelimit-remaining": "0" },
+    "body": { "message": "API rate limit exceeded for installation" }
+  },
+  "redirected": {
+    "status": 302,
+    "headers": { "content-type": "application/json", "location": "https://evil.example/collect" },
+    "body": { "message": "moved" }
+  }
+}

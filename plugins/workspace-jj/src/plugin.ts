@@ -1,6 +1,7 @@
 import { definePlugin } from '@maocode/kernel'
 import { migrate } from '@maocode/storage'
-import { Effect, FileSystem, Path } from 'effect'
+import { Context, Effect, FileSystem, Layer, Path } from 'effect'
+import { FetchHttpClient, HttpClient } from 'effect/http'
 import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import { workspaceOperations } from './contracts.ts'
@@ -41,6 +42,19 @@ export interface WorkspaceJjOptions {
    * dependencies in a fresh workspace is the slow case, and a shorter default would abandon a working setup.
    */
   readonly setupTimeoutMs?: number
+  /**
+   * `thread.pullRequest.open` and `thread.pullRequest.list`. Absent keeps publishing off: the operations refuse with the
+   * one config command that turns them on. `secret` is a `secret:ALIAS` reference resolved server-side, never a token.
+   */
+  readonly pullRequests?:
+    | {
+        readonly secret: string
+        /** Default `https://api.github.com`; tests replay a recorded fixture through their own transport. */
+        readonly apiBase?: string | undefined
+        /** The transport; the fetch client by default. */
+        readonly http?: HttpClient.HttpClient | undefined
+      }
+    | undefined
 }
 
 /**
@@ -74,6 +88,14 @@ export const workspaceJjPlugin = (options: WorkspaceJjOptions = {}) =>
         environment: Object.assign({}, options.environment, options.git?.environment),
         timeoutMs: options.git?.timeoutMs ?? options.timeoutMs ?? 60_000,
       })
+      const pullRequests =
+        options.pullRequests === undefined
+          ? undefined
+          : {
+              secret: options.pullRequests.secret,
+              apiBase: options.pullRequests.apiBase,
+              http: options.pullRequests.http ?? Context.get(yield* Layer.build(FetchHttpClient.layer), HttpClient.HttpClient),
+            }
       return [
         ...workspaceContributions({
           store: makeStore(sql),
@@ -87,6 +109,7 @@ export const workspaceJjPlugin = (options: WorkspaceJjOptions = {}) =>
           workspacesDirectory: options.workspacesDirectory,
           autoWorkspace: options.autoWorkspace,
           setupTimeoutMs: options.setupTimeoutMs ?? 10 * 60_000,
+          pullRequests,
         }),
         // Its leftover kinds: contributed only when the leftovers plugin is in the generation too.
         ...workspaceLeftovers,

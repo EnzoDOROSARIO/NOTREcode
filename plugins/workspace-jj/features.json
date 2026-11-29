@@ -31,9 +31,12 @@
         {
           "kind": "unit",
           "file": "apps/tui/test/screen-workspaces.test.ts",
-          "test": "lists every workspace by project, shows one’s status and patch, and integrates or removes one after a second press"
+          "test": "lists every workspace by project, shows one\u2019s status and patch, and integrates or removes one after a second press"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/workspaces-multirepo.txt" },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/workspaces-multirepo.txt"
+        },
         {
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/workspaces-02-rows-desktop.png",
@@ -92,7 +95,10 @@
           "file": "apps/web/test/workspaces.effect.test.ts",
           "test": "scene: Integrate asks first, then rebases and reads the list again"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/workspaces-multirepo.txt" },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/workspaces-multirepo.txt"
+        },
         {
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/workspaces-04-confirm-desktop.png",
@@ -189,6 +195,36 @@
           "kind": "unit",
           "file": "plugins/workspace-jj/test/multirepo.system.test.ts",
           "test": "a conflicting rebase in one repository stops its base and is reported per repository"
+        }
+      ]
+    },
+    {
+      "id": "pull-requests",
+      "title": "Publish a thread workspace branch as a pull request, opt-in",
+      "summary": "thread.pullRequest.open publishes the workspace branch on GitHub after confirm: true, thread.pullRequest.list shows the repository pull requests, and workspaces.forgeInspection reports the origin, the branch and whether the working copy is clean. Off until the installation sets workspace.pullRequests.secret to a secret:ALIAS: without it both operations refuse with that config command. The token is resolved server-side, never returned, and no test reaches the network.",
+      "surfaces": ["agent"],
+      "operations": ["thread.pullRequest.open", "thread.pullRequest.list", "workspaces.forgeInspection"],
+      "settings": ["workspace.pullRequests.secret", "workspace.pullRequests.apiBase"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/workspace-jj/test/github-forge.test.ts",
+          "test": "lists and creates pull requests against the recorded fixture, never the network"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace-jj/test/pull-request-contracts.test.ts",
+          "test": "requires the explicit opt-in field, with no default"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace-jj/test/pull-requests.system.test.ts",
+          "test": "opens then lists a pull request for the thread workspace against the recorded fixture"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace-jj/test/pull-requests.system.test.ts",
+          "test": "refuses a missing token before any request and names the secrets command"
         }
       ]
     }

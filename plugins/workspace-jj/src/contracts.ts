@@ -1,5 +1,6 @@
 import { defineOperation } from '@maocode/kernel'
 import { Schema } from 'effect'
+import { threadPullRequestList, threadPullRequestOpen } from './pull-request-contracts.ts'
 import { Trailer } from './trailers.ts'
 
 const mutates = 'Mutates the project repository: runs only when the user asked for this change.'
@@ -304,6 +305,23 @@ const Status = Schema.Struct({
   repos: Schema.Array(WorkspaceRepoStatus),
 })
 
+export const workspacesForgeInspection = defineOperation({
+  id: 'workspaces.forgeInspection',
+  kind: 'query',
+  description:
+    'What a forge would publish from a thread workspace: its GitHub origin split into owner and repository, its single current bookmark, whether the working copy is empty, and the base it branched from. Read-only, and it never returns a remote URL or a credential, so the result is safe to show or log. A multi-repository workspace reports supported: false.',
+  input: Schema.Struct({ thread: ThreadId }),
+  output: Schema.Struct({
+    supported: Schema.Boolean,
+    clean: Schema.Boolean,
+    owner: Schema.NullOr(Schema.String),
+    repo: Schema.NullOr(Schema.String),
+    branch: Schema.NullOr(Schema.String),
+    base: Schema.String,
+  }),
+  error: CommandError,
+})
+
 export const workspacesStatus = defineOperation({
   id: 'workspaces.status',
   kind: 'query',
@@ -497,10 +515,13 @@ export const workspacesRecipe = defineOperation({
 
 export const workspaceOperations = [
   workspacesProject,
+  threadPullRequestOpen,
+  threadPullRequestList,
   workspacesCreate,
   workspacesGet,
   workspacesList,
   workspacesStatus,
+  workspacesForgeInspection,
   workspacesRevision,
   workspacesDiff,
   workspacesSnapshot,

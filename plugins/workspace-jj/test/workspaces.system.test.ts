@@ -5,6 +5,7 @@ import { Effect, FileSystem, Path } from 'effect'
 import {
   workspacesCreate,
   workspacesGet,
+  workspacesForgeInspection,
   workspacesIntegrate,
   workspacesList,
   workspacesRemove,
@@ -14,6 +15,26 @@ import {
 import { asThread, initRepo, installationRoot, services, workspaceKernel } from './harness.ts'
 
 describe.concurrent('jj thread workspaces', () => {
+  it.live(
+    'inspects JJ origin and working copy without publishing',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        const kernel = yield* workspaceKernel()
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        yield* jj.text(['git', 'remote', 'add', 'origin', 'git@github.com:example/project.git'], { cwd: root })
+        const workspace = yield* kernel.invoke(workspacesCreate, { thread: 'forge', project: root })
+        const clean = yield* kernel.invoke(workspacesForgeInspection, { thread: 'forge' })
+        assert.isTrue(clean.supported)
+        assert.isTrue(clean.clean)
+        assert.strictEqual(clean.owner, 'example')
+        assert.strictEqual(clean.repo, 'project')
+        yield* fs.writeFileString(path.join(workspace.path, 'dirty.txt'), 'dirty')
+        assert.isFalse((yield* kernel.invoke(workspacesForgeInspection, { thread: 'forge' })).clean)
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
   it.live(
     'a thread workspace lives beside the project; snapshot and status report its revision, and workspace.root points at it',
     () =>

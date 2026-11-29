@@ -190,6 +190,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 9. ◐ Compound conditions (any of, not) and multi-step workflows as an automation's action. A retried automation runs its earlier steps again: the steps are not durable yet.
 10. ✓ "Wake me when…" scheduled prompts.
 11. ✓ PR steward: an agent watches a PR and fixes failing checks and review comments until it is green, and the plugin's user guide explains how.
+11a. ◐ Open and list a thread's pull requests through an opt-in forge plugin with server-side secret references (GitHub, single-repository workspaces); missing: the GitLab adapter and publishing from a multi-repository workspace.
 12. ◐ Workflow definitions that work on any durability backend, plus a visual workflow editor and inspector. Missing: the editor. Goals stay their own plugin ([plans/32](plans/32-plans-as-steps.md) decision 2), so folding them into a one-step plan is not missing: it is rejected.
 13. ◐ Replay a run from its record without repeating side effects, and fork a live "what if" from any point (done). Deterministic simulation of workflows is not built.
 14. ○ Other durability backends (Effect Workflow and Durable Objects are candidates).

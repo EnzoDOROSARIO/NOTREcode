@@ -5,6 +5,7 @@ import { threadsPlugin } from '@maocode/threads'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
 import { human } from '@maocode/kernel-test/invocation'
 import { Effect, FileSystem, Layer, Path } from 'effect'
+import type { HttpClient } from 'effect/http'
 import { workspaceJjPlugin } from '../src/index.ts'
 import { makeGit } from '../src/git.ts'
 import { makeJj } from '../src/jj.ts'
@@ -48,7 +49,13 @@ const executable = (name: string) =>
   }).pipe(Effect.provide(NodeServices.layer))
 
 /** The workspace plugin plus the tools-core default `workspace.root` implementation it falls back to. */
-export const workspaceKernel = (options: { readonly environment?: Readonly<Record<string, string | undefined>> } = {}) =>
+export const workspaceKernel = (
+  options: {
+    readonly environment?: Readonly<Record<string, string | undefined>>
+    /** thread.pullRequest.*: absent keeps publishing off, as an installation without the config has it. */
+    readonly pullRequests?: { readonly secret: string; readonly apiBase?: string | undefined; readonly http?: HttpClient.HttpClient | undefined } | undefined
+  } = {},
+) =>
   Effect.gen(function* () {
     const jj = yield* executable('jj')
     const git = yield* executable('git')
@@ -57,6 +64,7 @@ export const workspaceKernel = (options: { readonly environment?: Readonly<Recor
         command: jj,
         git: { command: git },
         environment: options.environment ?? gitEnvironment,
+        pullRequests: options.pullRequests,
       }),
       toolsCorePlugin(),
     ])
