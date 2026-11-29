@@ -5,7 +5,7 @@ import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
-import { inlineError, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
+import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
 import { describeError } from '@maocode/web-plugin/errors'
 import { Effect, Schema } from 'effect'
 import { RunSummary, runsList } from '../contracts.ts'
@@ -223,54 +223,59 @@ export const RunsNoDeps = RunsDef.make({
   view: (h, model) => {
     const rows = visible(model)
     const filtered = model.query.trim() !== ''
-    return h.section
-      .attr('id', 'runs-panel')
-      .attr('aria-busy', String(model.busy))
-      .class(settingsPanel)
-      .children(
-        model.error === ''
-          ? h.p.attr('id', 'runs-error').attr('data-runs-error', '')
-          : h.p
-              .attr('id', 'runs-error')
-              .attr('data-runs-error', '')
-              .attr('role', 'alert')
-              .class(inlineError)
-              .children(model.step === '' ? model.error : `${model.error} — ${model.step}`),
-        model.notice === '' ? [] : h.p.attr('id', 'runs-notice').attr('data-runs-notice', '').attr('role', 'status').class(settingsNote).children(model.notice),
-        h.label.class(styles.filter).children(
-          'Filter runs',
-          h.input
-            .attr('id', 'runs-filter')
-            .attr('data-runs-filter', '')
-            .attr('type', 'search')
-            .attr('aria-label', 'Filter runs')
-            .attr('placeholder', 'run id, kind, state or thread')
-            .value(model.query)
-            .on('input', ({ value }) => RunsMessage.TypedQuery({ value })),
-        ),
-        filtered ? h.p.class(settingsNote).children(`${rows.length} of ${model.rows.length} runs match “${model.query.trim()}”.`) : [],
-        rows.length === 0
-          ? model.error === ''
-            ? // An empty list and an empty filter read differently: the recovery is clearing it, not starting a run.
-              filtered
-              ? h.p.attr('data-runs-empty', '').class(settingsNote).children(`No run matches “${model.query.trim()}”: clear the filter to see them all.`)
-              : h.p
-                  .attr('data-runs-empty', '')
-                  .class(settingsNote)
-                  .children('No run recorded yet: a turn in a thread, `mao runs list`, or any durable kind starts one, and it appears here.')
-            : []
-          : h.ul
-              .attr('id', 'runs-list')
-              .attr('data-runs-list', '')
-              .class(styles.list)
-              .children(...rows.map(row => rowView(h, model, row))),
-        h.div.class(styles.actions).children(
-          Button(h, { props: { type: 'button', disabled: model.busy }, onPress: RunsMessage.Refreshed() })
-            .attr('data-runs-refresh', '')
-            .class(buttonClasses.secondarySm)
-            .children('Refresh'),
-        ),
-      )
+    return (
+      h.section
+        .attr('id', 'runs-panel')
+        .attr('aria-busy', String(model.busy))
+        // The filter field is a bare `<input>` a browser draws 32 px tall: the phone rule lifts it to the 44 px target.
+        .class(classes(settingsPanel, phoneTargets))
+        .children(
+          model.error === ''
+            ? h.p.attr('id', 'runs-error').attr('data-runs-error', '')
+            : h.p
+                .attr('id', 'runs-error')
+                .attr('data-runs-error', '')
+                .attr('role', 'alert')
+                .class(inlineError)
+                .children(model.step === '' ? model.error : `${model.error} — ${model.step}`),
+          model.notice === ''
+            ? []
+            : h.p.attr('id', 'runs-notice').attr('data-runs-notice', '').attr('role', 'status').class(settingsNote).children(model.notice),
+          h.label.class(styles.filter).children(
+            'Filter runs',
+            h.input
+              .attr('id', 'runs-filter')
+              .attr('data-runs-filter', '')
+              .attr('type', 'search')
+              .attr('aria-label', 'Filter runs')
+              .attr('placeholder', 'run id, kind, state or thread')
+              .value(model.query)
+              .on('input', ({ value }) => RunsMessage.TypedQuery({ value })),
+          ),
+          filtered ? h.p.class(settingsNote).children(`${rows.length} of ${model.rows.length} runs match “${model.query.trim()}”.`) : [],
+          rows.length === 0
+            ? model.error === ''
+              ? // An empty list and an empty filter read differently: the recovery is clearing it, not starting a run.
+                filtered
+                ? h.p.attr('data-runs-empty', '').class(settingsNote).children(`No run matches “${model.query.trim()}”: clear the filter to see them all.`)
+                : h.p
+                    .attr('data-runs-empty', '')
+                    .class(settingsNote)
+                    .children('No run recorded yet: a turn in a thread, `mao runs list`, or any durable kind starts one, and it appears here.')
+              : []
+            : h.ul
+                .attr('id', 'runs-list')
+                .attr('data-runs-list', '')
+                .class(styles.list)
+                .children(...rows.map(row => rowView(h, model, row))),
+          h.div.class(styles.actions).children(
+            Button(h, { props: { type: 'button', disabled: model.busy }, onPress: RunsMessage.Refreshed() })
+              .attr('data-runs-refresh', '')
+              .class(buttonClasses.secondarySm)
+              .children('Refresh'),
+          ),
+        )
+    )
   },
 })
 

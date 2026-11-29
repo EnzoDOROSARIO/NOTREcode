@@ -5,7 +5,7 @@ import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
-import { inlineError, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
+import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
 import { describeError } from '@maocode/web-plugin/errors'
 import { Effect, Schema, Stream } from 'effect'
 import { Process, processesList, processesLogs, processesRestart, processesStart, processesStop } from '../contracts.ts'
@@ -465,7 +465,8 @@ export const ProcessesNoDeps = ProcessesDef.make({
     h.section
       .attr('id', 'processes-panel')
       .attr('aria-busy', String(model.busy || !model.loaded))
-      .class(settingsPanel)
+      // The Start form's two fields are bare `<input>`s a browser draws 32 px tall: the phone rule lifts them to 44.
+      .class(classes(settingsPanel, phoneTargets))
       .children(
         model.error === ''
           ? h.p.attr('id', 'processes-error')
