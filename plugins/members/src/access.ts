@@ -135,6 +135,12 @@ const SpacesList = Schema.Struct({ spaces: Schema.Array(SpacesListRow) })
 const decodeSpacesList = Schema.decodeUnknownOption(SpacesList)
 type SpacesListRow = typeof SpacesListRow.Type
 
+/** `spaces.search` hits, kept whole: the filter reads only the space each hit's page lives in. */
+const SpacesSearchHits = Schema.Struct({ hits: Schema.Array(Schema.Unknown) })
+const decodeSpacesSearchHits = Schema.decodeUnknownOption(SpacesSearchHits)
+const SearchHitSpace = Schema.Struct({ page: Schema.Struct({ spaceId: Schema.String }) })
+const decodeSearchHitSpace = Schema.decodeUnknownOption(SearchHitSpace)
+
 /** A draft's own not-found, as it crosses the encoded boundary: an `OperationFailed` envelope around the tagged error. */
 const DraftNotFoundOnTheWire = Schema.Struct({ _tag: Schema.Literal('DraftNotFound') })
 const decodeDraftNotFound = Schema.decodeUnknownOption(DraftNotFoundOnTheWire)
@@ -440,6 +446,24 @@ export const makeAccess = (options: AccessOptions) => {
       }).allowed
     }).pipe(Effect.orElseSucceed(() => false))
 
+  /** Whether the caller may read the space with this id, decided on the scope `spaces.scopeOf` resolves for it. */
+  const readableSpaceId = (options_: { readonly spaceId: string; readonly snapshot: Snapshot; readonly invocation: Invocation }) =>
+    Effect.gen(function* () {
+      if (exempt(options_.snapshot, options_.invocation)) return true
+      const scope = yield* scopeOfSpace({ spaceId: options_.spaceId })
+      if (scope === undefined) return false
+      const facts = scope.thread === null ? undefined : yield* factsOf(scope.thread)
+      if (scope.thread !== null && facts === undefined) return false
+      return decide({
+        snapshot: options_.snapshot,
+        invocation: options_.invocation,
+        operation: 'spaces.get',
+        right: 'read',
+        thread: facts,
+        project: facts === undefined ? scope.project : facts.project,
+      }).allowed
+    }).pipe(Effect.orElseSucceed(() => false))
+
   /**
    * A live subscription to one thread: it ends with `OperationDenied` as soon as a membership or sharing change takes
    * the caller's right away. The change feed is opened before the inner stream, so no change between the admit check
@@ -560,6 +584,27 @@ export const makeAccess = (options: AccessOptions) => {
             const readable = yield* Effect.filter(decoded.spaces, row => readableSpace({ row, snapshot, invocation }))
             return { spaces: readable }
           }).pipe(Effect.orElseSucceed(() => ({ spaces: [] }))),
+      }),
+    }),
+    // A search without `space` spans every space: each hit carries a snippet of its page, so it is filtered like a row.
+    contributeEach({
+      select: operation => operation.id === 'spaces.search',
+      build: operation => ({
+        phase: 'finalize',
+        name: `filter-${operation.id}`,
+        band: 'policy',
+        map: output =>
+          Effect.gen(function* () {
+            const invocation = yield* CurrentInvocation
+            const snapshot = yield* current
+            const decoded = Option.getOrUndefined(decodeSpacesSearchHits(output))
+            if (decoded === undefined) return { hits: [] }
+            const readable = yield* Effect.filter(decoded.hits, hit => {
+              const spaceId = Option.getOrUndefined(decodeSearchHitSpace(hit))?.page.spaceId
+              return spaceId === undefined ? Effect.succeed(false) : readableSpaceId({ spaceId, snapshot, invocation })
+            })
+            return { hits: readable }
+          }).pipe(Effect.orElseSucceed(() => ({ hits: [] }))),
       }),
     }),
     whenLoaded(

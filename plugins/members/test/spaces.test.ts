@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { draftsUpdate } from '../../drafts/src/contracts.ts'
 import { makeDraftsPlugin } from '../../drafts/src/plugin.ts'
 import { makeSpacesPlugin } from '../../spaces/src/plugin.ts'
-import { spacesCreate, spacesGet, spacesList, spacesPageAppend, spacesPageCreate, spacesPageRead } from '../../spaces/src/contracts.ts'
+import { spacesCreate, spacesGet, spacesList, spacesPageAppend, spacesPageCreate, spacesPageRead, spacesSearch } from '../../spaces/src/contracts.ts'
 import { type Invocation, makeKernel, withInvocation } from '@maocode/kernel'
 import { threadsPlugin } from '@maocode/threads'
 import { threadsCreate } from '@maocode/threads/contracts'
@@ -112,6 +112,24 @@ describe('members decide the spaces family on the space scope (spaces plan §3)'
       assert.deepStrictEqual(yield* listed(viewer), ['project-docs'], 'a project viewer reads the project space, never the private one')
       assert.deepStrictEqual(yield* listed(outsider), [], 'a non-member lists nothing')
       assert.deepStrictEqual((yield* listed(root)).sort(), ['project-docs', 'secret-space'], 'the owner lists both')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('spaces.search across every space leaves out hits from spaces the caller cannot read', () =>
+    Effect.gen(function* () {
+      const kernel = yield* spacesKernel()
+      yield* kernel.invoke(orgsCreate, { id: 'acme' }).pipe(withInvocation(root))
+      yield* kernel.invoke(orgsProjectsAdd, { org: 'acme', project: 'proj-1' }).pipe(withInvocation(root))
+      yield* kernel.invoke(orgsProjectsAdd, { org: 'acme', project: 'proj-2' }).pipe(withInvocation(root))
+      yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'viewer', role: 'viewer' }).pipe(withInvocation(root))
+      const secret = yield* kernel.invoke(threadsCreate, { title: 'Secret', project: 'proj-2' }).pipe(withInvocation(root))
+      yield* kernel.invoke(threadsUnshare, { thread: secret.id }).pipe(withInvocation(root))
+      const space = yield* kernel.invoke(spacesCreate, { title: 'Secret space', scope: { kind: 'thread', ref: secret.id } }).pipe(withInvocation(root))
+      yield* kernel.invoke(spacesPageCreate, { space: space.space.slug, title: 'Keys', text: 'the zanzibar passphrase\n' }).pipe(withInvocation(root))
+
+      const search = (who: Invocation) => kernel.invoke(spacesSearch, { query: 'zanzibar' }).pipe(withInvocation({ ...who, scope: { project: 'proj-1' } }))
+      assert.deepStrictEqual((yield* search(viewer)).hits, [], 'a proj-1 viewer finds nothing in a private proj-2 thread space')
+      assert.lengthOf((yield* search(root)).hits, 1, 'the owner still finds it')
     }).pipe(Effect.provide(database)),
   )
 
