@@ -367,6 +367,13 @@ export const defaultSources: ReadonlyArray<Source> = [
   },
 ]
 
+/**
+ * `off`: the deterministic extractors answer alone. `decide`: a weak detection (a `partial`, or a `yes` no command,
+ * package or operation backs) is also put to `decide.ask`, and the verdict is recorded beside the rule's status.
+ */
+const advisoryModes = ['off', 'decide'] as const
+export type AdvisoryMode = (typeof advisoryModes)[number]
+
 /** A hand-checked status that replaces the built-in curated one (or fills a gap) for one feature × project. */
 export const CuratedOverride = Schema.Struct({
   feature: Schema.String,
@@ -405,6 +412,15 @@ export const WatchtowerOptions = Schema.Struct({
   /** Hand-checked statuses that replace a built-in curated one (or fill a gap) for one feature × project. */
   curated: Schema.optionalKey(Schema.Array(CuratedOverride)).annotate({
     description: 'Hand-checked statuses that replace a built-in curated one (or fill a gap) for one feature × project.',
+  }),
+  /**
+   * A second opinion on a weak detection, from the decision seam: `off` (the default) lets the extractors answer
+   * alone, `decide` asks `decide.ask` about each `partial` or weakly-backed `yes` and records the verdict beside the
+   * rule's status. Off because a judged detection spends a model turn per weak feature.
+   */
+  advisory: Schema.optionalKey(Schema.Literals(advisoryModes)).annotate({
+    description:
+      "A second opinion on a weak detection, from `decide.ask`: `off` (default) or `decide`, which records the verdict beside each `partial` or weakly-backed `yes` instead of replacing the rule's status.",
   }),
   /** The model summary of what changed: off until it is enabled, because it spends money. */
   summarize: Schema.optionalKey(
