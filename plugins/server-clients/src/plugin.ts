@@ -266,7 +266,7 @@ export const makeServerClientsPlugin = (options: ServerClientsOptions = {}) =>
                   title: 'Clients',
                   icon: 'users',
                   multiple: true,
-                  source: { _tag: 'Module', path: 'ui/clients-panel.js' },
+                  source: { _tag: 'Module', path: 'ui/clients-panel.js', version: 2 },
                 },
               ],
             }),
