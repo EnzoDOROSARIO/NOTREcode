@@ -8,15 +8,15 @@
 │                      ││                                                      │
 │                      ││                                                      │
 │                      ││                                                      │
-│                      │┌─ commands 37 ────────────────────────────────────────┐
-│                      ││› /new                        New thread: the next me…│
-│                      ││  /threads                    Threads of this project…│
-│                      ││  /search                     Search threads by title…│
-│                      ││  /model                      Use a model for the nex…│
-│                      ││  /agent                      Use an agent for the ne…│
-│                      ││  /goal pause|resume|complete Pause, resume or comple…│
-│                      ││  /inbox                      What needs you          │
-│                      ││  /palette                    Every action and expose…│
+│                      │┌─ commands 39 ────────────────────────────────────────┐
+│                      ││› /new           New thread: the next message creates…│
+│                      ││  /threads       Threads of this project in the sideb…│
+│                      ││  /search        Search threads by title and full text│
+│                      ││  /model         Use a model for the next turns, or p…│
+│                      ││  /agent         Use an agent for the next turns, or …│
+│                      ││  /goal <verb>   Pause, resume or complete the goal o…│
+│                      ││  /inbox         What needs you                       │
+│                      ││  /palette       Every action and exposed operation   │
 │                      │└──────────────────────────────────────────────────────┘
 │                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
 │                      ││ /                                                    │

@@ -14,9 +14,9 @@
 │                      ││                                                      │
 │                      │└──────────────────────────────────────────────────────┘
 │                      │┌─ starter tasks ──────────────────────────────────────┐
-│                      ││ 1 Map the project                                    │
-│                      ││ 2 Fix one real bug                                   │
-│                      ││ 3 Write how to verify a change                       │
+│                      ││ ctrl+1 Map the project                               │
+│                      ││ ctrl+2 Fix one real bug                              │
+│                      ││ ctrl+3 Write how to verify a change                  │
 │                      │└──────────────────────────────────────────────────────┘
 │                      │┌─ new thread · enter sends ───────────────────────────┐
 │                      ││                                                      │
