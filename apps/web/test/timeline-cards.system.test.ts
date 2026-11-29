@@ -5,14 +5,14 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { click, fill, openSession, platform, press, seeAttached, seeText, seeVisible, text, type Viewport } from './dev-session.ts'
 
 /**
- * The ask-the-user card the agent loop serves from its own `ui/` folder, drawn in a real browser at both sizes and
- * answered as a person answers it: the choices toggle, the typed answer goes with them, and the HTML preview is a
- * sandboxed frame that takes focus. The question is the scripted model's real `questions.ask` tool call, so the card is
- * the one the product draws.
+ * The two timeline cards the agent loop serves from its own `ui/` folder, drawn in a real browser at both sizes: the
+ * ask-the-user card (toggles, a typed answer, the sandboxed preview) and the turn footer with the tool timing beside
+ * each row. Both come from the scripted model issuing real tool calls, so the cards are the ones the product draws, not
+ * fixtures.
  *
- * The dev app's one agent is offered the demo tool and the goal tools; the ask tool is not among them, so the scripted
- * turn gains it through `agent-loop.agents` — the product's own setting, which the running app re-reads as its next
- * generation. No dev-only switch is involved.
+ * The dev app's one agent is offered the demo tool and the goal tools; neither card's tool is among them, so a scripted
+ * turn gains the tool it needs through `agent-loop.agents` — the product's own setting, which the running app re-reads
+ * as its next generation. No dev-only switch is involved.
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -209,6 +209,62 @@ describe('web: the ask-the-user card in the timeline', () => {
       // Justified: one dev process (Vite and the runtime), Chromium, one CLI boot on the same home, and two viewports of
       // turns and answers.
       120_000,
+    )
+  })
+})
+
+const footerScript = JSON.stringify([
+  {
+    toolCalls: [
+      { name: 'memory_search', params: { query: 'alpha' } },
+      { name: 'memory_search', params: { query: 'beta' } },
+    ],
+  },
+  { text: ['Searched twice.'] },
+])
+
+describe('web: the turn footer and the tool timing in the timeline', () => {
+  it.layer(platform, { excludeTestServices: true })(it => {
+    it.effect(
+      'a two-tool turn draws one footer with the folded counts and a finished timing beside each row',
+      () =>
+        Effect.gen(function* () {
+          const { open, pageErrors, home } = yield* openSession(footerScript)
+          yield* grant(home, ['memory.search'])
+          const viewport = viewports[0] ?? { name: 'desktop', width: 1280, height: 900 }
+          const page = yield* open(viewport)
+
+          yield* fill(page, '#message-draft', 'Search the notes twice')
+          yield* press(page, '#message-draft', 'Enter')
+          yield* seeAttached(page, '#run-state[data-state="completed"]')
+          yield* seeText(page, '#messages', 'Searched twice.')
+
+          // Two real calls, both done: the rows the footer and the timing add to.
+          const rows = page.locator('[data-part="tool"]')
+          assert.strictEqual(yield* Effect.promise(() => rows.count()), 2, 'one row per call')
+          for (const status of yield* Effect.promise(() => rows.evaluateAll(elements => elements.map(element => element.getAttribute('data-status')))))
+            assert.strictEqual(status, 'done', 'each row finished')
+
+          // The deterministic fold counts both as other tool calls; a summary model is off, so `counts` is the source.
+          yield* seeVisible(page, '[data-part="turn-footer"]', 30_000)
+          yield* seeText(page, '[data-part="turn-footer"]', '2 other tool calls')
+          assert.strictEqual(yield* attribute(page, '[data-part="turn-footer"] [data-turn-summary]', 'data-turn-summary'), 'counts')
+          assert.strictEqual(yield* Effect.promise(() => page.locator('[data-part="turn-footer"]').count()), 1, 'one footer per turn')
+
+          // One timing per row, finished, reading `HH:MM:SS · <duration>`.
+          const timings = page.locator('[data-part="tool"] [data-tool-timing]')
+          yield* Effect.promise(() => timings.first().waitFor({ state: 'visible', timeout: 30_000 }))
+          assert.strictEqual(yield* Effect.promise(() => timings.count()), 2, 'a timing beside each row')
+          for (const state of yield* Effect.promise(() => timings.evaluateAll(elements => elements.map(element => element.getAttribute('data-tool-timing')))))
+            assert.strictEqual(state, 'done', 'the call ended, so the timing is not `running`')
+          for (const text of yield* Effect.promise(() => timings.evaluateAll(elements => elements.map(element => element.textContent ?? ''))))
+            assert.match(text, /^\d{1,2}:\d{2}:\d{2}(?:\u202f|\s)?(?:AM|PM)? · \d+(?:\.\d+)?(?:ms|s)$/u, `the timing reads the clock and the duration: ${text}`)
+
+          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+          yield* Effect.promise(() => page.close())
+        }).pipe(Effect.scoped),
+      // Justified: one dev process (Vite, the runtime) and Chromium, plus one CLI boot on the same home.
+      90_000,
     )
   })
 })
