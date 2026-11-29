@@ -1,0 +1,310 @@
+{
+  "plugins": [
+    {
+      "plugin": "plugins/ai-accounts",
+      "verdict": "split",
+      "concerns": ["harness account provisioning", "subscription billing", "machine provisioning", "release trust"],
+      "reason": "Four concerns stand on one plugin: provider/harness detection and launch, subscription routes and billing, provisioning a remote machine's accounts, and the release/version inventory. Each has an independent lifecycle: a release trust check never runs in the launch path, and provisioning runs on another host."
+    },
+    {
+      "plugin": "plugins/plugin-manager",
+      "verdict": "split",
+      "concerns": ["plugin sources", "packs", "presets", "onboarding"],
+      "reason": "Installing a plugin (fetch, verify, write, activate) and composing packs/presets (documents that name plugins and settings) are two lifecycles with different failure modes and different tests. The installer half is the one a distribution or a remote host replaces; the document half is the one the setup UI drives."
+    },
+    {
+      "plugin": "plugins/federation",
+      "verdict": "split",
+      "concerns": ["carrier transport", "peer identity", "sharing", "remote threads"],
+      "reason": "The package holds the transport, the identity that rides it, the sharing policy and the mirrored thread records. Carriers already exist as separate plugins, so the transport half can leave without any other change; identity and sharing are what the rest of the plugin means."
+    },
+    {
+      "plugin": "plugins/runs",
+      "verdict": "split",
+      "concerns": ["run machine", "journal", "replay", "approvals"],
+      "reason": "The XState run machine and its journal are the durable half; replay, timeline and approvals are read-side projections over the same rows. A run store adapter (another database, a remote host) should not have to carry replay, and replay should be testable without a run machine."
+    },
+    {
+      "plugin": "plugins/agent-loop",
+      "verdict": "split",
+      "concerns": ["turn engine", "tool scheduler", "context and compaction", "questions"],
+      "reason": "The loop, the scheduler that decides what runs in parallel, context assembly/compaction and the question/steering path are four concerns that fail and get tested separately. The seams that already exist (`seams.ts`, `default-tools.ts`, the tool registry) are the script for cutting them."
+    },
+    {
+      "plugin": "plugins/relay",
+      "verdict": "split",
+      "concerns": ["carrier", "pairing", "hub and door", "device exposure"],
+      "reason": "The hub, the device-side door, the pairing methods, the carrier and the QR/link join path are one package because they shipped together, not because they share a lifecycle: a device that pairs by QR never runs the hub, and a carrier swap touches one file of the five."
+    },
+    {
+      "plugin": "plugins/mcp",
+      "verdict": "split",
+      "concerns": ["exposed server surface", "upstream client", "transport"],
+      "reason": "Serving maocode's operations to an MCP client and consuming upstream MCP servers are opposite directions that share only the wire Schema. The client's two transports are already chosen by config, so the transport file is the cut line."
+    },
+    {
+      "plugin": "plugins/workspace-jj",
+      "verdict": "split",
+      "concerns": ["vcs backend", "forge api", "pull request workflow"],
+      "reason": "A repository managed by git alone still wants workspace records and pull requests; the jj adapter is one backend of three concerns. The two backends already exist side by side, which is the definition of a seam waiting for an interface."
+    },
+    {
+      "plugin": "plugins/backlog",
+      "verdict": "split",
+      "concerns": ["tracker sync", "board", "references"],
+      "reason": "One tracker interface with two implementations, a local board over the same records, and the `#123` reference grammar. Adding a third tracker should be a plugin, not a file next to `linear.ts` in a 3,600-line package."
+    },
+    {
+      "plugin": "plugins/inbox",
+      "verdict": "split",
+      "concerns": ["center store", "delivery channels", "web push"],
+      "reason": "Three notification transports and the store that decides what to deliver. `web-push` is already shaped like its own package (contracts, crypto, endpoints, store); the terminal channel is the one a headless host drops."
+    },
+    {
+      "plugin": "plugins/watchtower",
+      "verdict": "keep",
+      "concerns": ["source catalog", "extract and report"],
+      "reason": "One curated catalog of other projects and one reader that extracts their features from a checkout; the report is a projection of both. No second catalog or reader is plausible, so the size is data plus one pass over it."
+    },
+    {
+      "plugin": "plugins/config",
+      "verdict": "keep",
+      "concerns": ["settings registry", "profiles", "portable documents"],
+      "reason": "A registry of every plugin's settings Schema, the profile that composes them, and the import/export of that profile. They share one document format and one decode path; splitting would put the Schema registry behind an interface nothing else implements."
+    },
+    {
+      "plugin": "plugins/code-intel",
+      "verdict": "keep",
+      "concerns": ["language server resolution", "diagnostics", "refactor and workspace edits"],
+      "reason": "Per-language servers are resolved from settings (`lsp/servers.ts`), so a new language is configuration, not a second adapter. Diagnostics and refactors are LSP requests over the same client."
+    },
+    {
+      "plugin": "plugins/fleet",
+      "verdict": "keep",
+      "concerns": ["coordinator", "worker", "planner"],
+      "reason": "One protocol (`protocol.ts`) with the coordinator and the worker on its two ends; the worker is spawned by this package and speaks to nothing else. A different scheduler is a product decision no plugin asks for yet."
+    },
+    {
+      "plugin": "plugins/spaces",
+      "verdict": "keep",
+      "concerns": ["space store", "search", "text operations"],
+      "reason": "Memory spaces are one store with a full-text index and the edits that write it; checkpoints already live in `@maocode/checkpoints`."
+    },
+    {
+      "plugin": "plugins/triggers",
+      "verdict": "keep",
+      "concerns": ["sources", "webhooks", "pipeline"],
+      "reason": "`sources/` already is the interface, with kernel, time and command implementations. The package is that registry plus one pipeline."
+    },
+    {
+      "plugin": "plugins/threads",
+      "verdict": "keep",
+      "concerns": ["thread store", "search", "lineage"],
+      "reason": "One thread record with its index, migration set and lineage queries; search reads the same store."
+    },
+    {
+      "plugin": "plugins/portals",
+      "verdict": "keep",
+      "concerns": ["mux", "gateway carrier", "attach carrier"],
+      "reason": "`PortalBrowser` and `PortalClient` are the interface already: the `mao serve` gateway and `mao portals attach` are its two carriers, and both live here on purpose so a browser sees one behavior."
+    },
+    {
+      "plugin": "plugins/drop",
+      "verdict": "keep",
+      "concerns": ["drop store", "target resolution", "sealing"],
+      "reason": "A file drop has one authorization path (the existing policies in `targets.ts`) and one sealed store; the target kinds are policies of `@maocode/members`, not adapters of this plugin."
+    },
+    {
+      "plugin": "plugins/members",
+      "verdict": "keep",
+      "concerns": ["roster", "policy", "access"],
+      "reason": "Who is a member, what a member may do, and the audience a notification reaches: one record, one policy set, one resolver."
+    },
+    {
+      "plugin": "plugins/sessions",
+      "verdict": "keep",
+      "concerns": ["file sources", "formats", "lanes"],
+      "reason": "`SessionFormats` and `FileSource` are the interface, with a reader per harness tool (Claude Code, Codex, opencode, pi) already behind it; the lanes and planning are read over the union."
+    },
+    {
+      "plugin": "plugins/web-app",
+      "verdict": "keep",
+      "concerns": ["route", "asset sources", "notifications"],
+      "reason": "`assets-source.ts` already reads two sources in order (the embedded map a binary carries, then `apps/web/dist`); route resolution and match-words are one matcher."
+    },
+    {
+      "plugin": "plugins/reviews",
+      "verdict": "keep",
+      "concerns": ["diff and changes", "guards", "scope"],
+      "reason": "A review is the diff of a thread plus the guards that read it; changes and scope are views over the same diff."
+    },
+    {
+      "plugin": "plugins/team",
+      "verdict": "keep",
+      "concerns": ["roster", "repository key", "comments and feed"],
+      "reason": "A team is its roster, the repository it maps to, and the feed its members read; visibility decides which of the three a caller sees."
+    },
+    {
+      "plugin": "plugins/models",
+      "verdict": "keep",
+      "concerns": ["provider registry", "catalog"],
+      "reason": "Each provider is its own operation (`models.provider.<id>`) registered like a third-party one, and an unknown provider already runs through `openai-compatible.ts`: the interface exists and six adapters implement it."
+    },
+    {
+      "plugin": "plugins/processes",
+      "verdict": "keep",
+      "concerns": ["supervisor", "protocol", "logs"],
+      "reason": "One supervisor with one protocol and the log files it writes; the attention queue is a projection of the same events."
+    },
+    {
+      "plugin": "plugins/tools-core",
+      "verdict": "keep",
+      "concerns": ["filesystem tools", "shell", "patch", "sandbox"],
+      "reason": "The tool registry is the interface and every tool here is one entry in it; a different filesystem or shell is a contribution, which plugins already make."
+    },
+    {
+      "plugin": "plugins/observability",
+      "verdict": "keep",
+      "concerns": ["tracing", "usage store", "decisions"],
+      "reason": "`UsageStore` is the interface with a memory and a SQLite implementation (`usage-store-sql.ts`), and the tracer already exports through OTLP or the inspector: the seams are cut inside the plugin, so there is nothing left to move out."
+    },
+    {
+      "plugin": "plugins/artifacts",
+      "verdict": "keep",
+      "concerns": ["blob store", "catalog", "sources"],
+      "reason": "`blob-store.ts` is the interface with a local source and an R2 store (`r2-store.ts`) implementing it; the catalog and attachments are handles over the same store."
+    },
+    {
+      "plugin": "plugins/agent-runtimes",
+      "verdict": "keep",
+      "concerns": ["protocols", "process", "turn"],
+      "reason": "`protocols.ts` is the registry, with a Copilot, an opencode and a vibe implementation already behind it; the process and turn files are the one host all three share."
+    },
+    {
+      "plugin": "plugins/budgets",
+      "verdict": "keep",
+      "concerns": ["spend store", "engine"],
+      "reason": "A spend row per scope, the windows that read it and the engine that refuses past a cap: one number, one place."
+    },
+    {
+      "plugin": "plugins/compute-microvm",
+      "verdict": "keep",
+      "concerns": ["image build", "relay and scripts"],
+      "reason": "A micro-VM compute adapter: the image build and the relay process it boots by path are its two halves and neither is swappable without the other."
+    },
+    {
+      "plugin": "plugins/goals",
+      "verdict": "keep",
+      "concerns": ["rules", "source", "store"],
+      "reason": "A goal is a rule over a source, kept in one store; the run-kind and exposures are its registration."
+    },
+    {
+      "plugin": "plugins/assist",
+      "verdict": "keep",
+      "concerns": ["assist session", "scopes", "mcp surface"],
+      "reason": "A remote-assist session with the scopes it grants and the MCP surface it serves; the invite path writes the same session."
+    },
+    {
+      "plugin": "plugins/pools",
+      "verdict": "keep",
+      "concerns": ["lease policy", "store"],
+      "reason": "A lease over a pool with the policy that grants it and the store that holds it; the peer file reads the same lease."
+    },
+    {
+      "plugin": "plugins/checkpoints",
+      "verdict": "keep",
+      "concerns": ["capture", "blobs", "vcs backends"],
+      "reason": "`git.ts` and `jj.ts` are two backends of one operation surface (`contracts.ts` shapes both), so the interface is already the plugin's boundary; capture, blobs and rewind are the one checkpoint."
+    },
+    {
+      "plugin": "plugins/dsh-compat",
+      "verdict": "keep",
+      "concerns": ["profile", "package resolution", "runner"],
+      "reason": "Compatibility with a DSH profile: read the profile, resolve its packages, run them through one runner. Splitting would leave a runner with nothing to run."
+    },
+    {
+      "plugin": "plugins/webmcp",
+      "verdict": "keep",
+      "concerns": ["bridge", "driver", "polyfill"],
+      "reason": "One WebMCP bridge whose driver is the browser's own API or the polyfill: two implementations of one interface inside the plugin, already chosen at runtime."
+    },
+    {
+      "plugin": "plugins/integration-queue",
+      "verdict": "keep",
+      "concerns": ["queue store", "notification"],
+      "reason": "A queue of integration events and the notification that says one arrived; the exposures are its registration."
+    },
+    {
+      "plugin": "plugins/compute",
+      "verdict": "keep",
+      "concerns": ["machine", "compute adapters", "shell"],
+      "reason": "`adapter.ts` is the interface and the adapters are already separate plugins (`compute-local`, `compute-ssh`, `compute-docker`, `compute-hetzner`, `compute-microvm`, `compute-boatdev`); what stays here is the machine record and the shell."
+    },
+    {
+      "plugin": "plugins/self-improve",
+      "verdict": "keep",
+      "concerns": ["signals", "patterns"],
+      "reason": "Friction signals recorded from operation traces and the patterns found across them: one store, one pass, one report."
+    },
+    {
+      "plugin": "plugins/web-tools",
+      "verdict": "keep",
+      "concerns": ["search providers", "fetch", "html to markdown"],
+      "reason": "`defineSearchProvider`/`registerSearchProvider` are the interface with five built-in providers registered through them exactly as a third-party provider would; `web.search` knows none of them by name."
+    },
+    {
+      "plugin": "plugins/drafts",
+      "verdict": "keep",
+      "concerns": ["document", "text diff"],
+      "reason": "A draft is its document and the diff that edits it; the store keeps the revisions."
+    },
+    {
+      "plugin": "plugins/agent-mail",
+      "verdict": "keep",
+      "concerns": ["mail store", "notification"],
+      "reason": "A mailbox per agent with the notification a message arrives: one record, one audience."
+    },
+    {
+      "plugin": "plugins/compositions",
+      "verdict": "keep",
+      "concerns": ["blocks", "resolve", "format"],
+      "reason": "A composition is blocks resolved against settings and formatted for a target; one document, one resolver."
+    },
+    {
+      "plugin": "plugins/task-collab",
+      "verdict": "keep",
+      "concerns": ["task collaboration"],
+      "reason": "One concern: the task lifecycle shared by the peers of a thread, in one store. It is past the operation threshold, not past a seam."
+    },
+    {
+      "plugin": "plugins/plans",
+      "verdict": "keep",
+      "concerns": ["plan store", "rules"],
+      "reason": "A plan record, the rules that guard it and the run-kind that names it: one document type."
+    },
+    {
+      "plugin": "plugins/participants",
+      "verdict": "keep",
+      "concerns": ["peer", "defaults", "store"],
+      "reason": "Who takes part in a thread, the defaults a new thread gets, and the store that holds both."
+    },
+    {
+      "plugin": "plugins/agent-browser",
+      "verdict": "keep",
+      "concerns": ["driver", "sidecar supervisor"],
+      "reason": "One browser driver with the sidecar process that hosts it; the protocol file is the wire between the two halves of one concern."
+    },
+    {
+      "plugin": "plugins/best-of",
+      "verdict": "keep",
+      "concerns": ["batch of attempts", "evidence ranking"],
+      "reason": "Starting N attempts of one task and ranking them by the evidence each left: the ranking is a pure function over the batch's own runs and patches (`compare.ts`, `diffstat.ts`), with nothing to substitute behind it today. A second ordering would be a policy on the same evidence, not an adapter, so the seam arrives with the first policy, not before."
+    },
+    {
+      "plugin": "plugins/project-checks",
+      "verdict": "keep",
+      "concerns": ["declared checks and their run", "test-report reading"],
+      "reason": "Declared checks run in the workspace and their receipt is what a reviewer requires; the report reader that turns a check's output into failures, excerpts and diffs is the receipt's own format. Past the line threshold, not past a seam: a second reporter (Jest, `go test`) would make `report.ts` the interface, and today Vitest is the only one."
+    }
+  ]
+}
