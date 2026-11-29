@@ -1,6 +1,6 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Console, Effect } from 'effect'
+import { Console, Effect, FileSystem, Path } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { makeNodeHttpServer } from '@maocode/transport'
 import { sandboxIndex, buildSandbox } from './serve.ts'
@@ -11,8 +11,16 @@ import { sandboxIndex, buildSandbox } from './serve.ts'
  * (`apps/web/src/build.ts`) does not read this directory, and `apps/web/test/scenes-production.test.ts` proves no chunk
  * holds it. Nothing connects to a kernel: a scene answers from its fixtures through the fake kernel.
  *
- * One `HttpServer` from the transport's Node factory, no WebSocket: a loopback file server has nothing to upgrade.
+ * One `HttpServer` from the transport's Node factory, no WebSocket: a loopback file server has nothing to upgrade. The one
+ * route that is not a built file is a plugin's `features.json`, which a per-plugin page (`?plugin=<id>`) fetches: it is
+ * read from the checkout on each request, so a feature list is edited as JSON and never bundled into a page.
  */
+
+/** The repository root, as the served files and the feature lists are read from it. */
+const root = new URL('../../../', import.meta.url).pathname.replace(/(?<=.)\/$/u, '')
+
+/** The one runtime route: a plugin's own feature list, by id. */
+const featuresRoute = /^\/plugins\/([a-z][a-z\d]*(?:-[a-z\d]+)*)\/features\.json$/u
 
 /** The built file a URL asks for: `/` is the page, and a URL the page routes itself answers with the page. */
 const fileFor = (files: ReadonlyArray<{ readonly fileName: string; readonly text: string }>, requestUrl: string) => {
@@ -29,11 +37,27 @@ const contentType = (fileName: string): string => {
 }
 
 const program = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
   const index = yield* sandboxIndex()
   const files = yield* buildSandbox(index)
   const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1' })
   yield* server.serve(
     Effect.flatMap(HttpServerRequest.HttpServerRequest, request => {
+      const named = featuresRoute.exec(new URL(request.url, 'http://sandbox.invalid').pathname)
+      const plugin = named?.[1]
+      if (plugin !== undefined) {
+        const file = path.join(root, 'plugins', plugin, 'features.json')
+        return Effect.matchEffect(fs.readFileString(file), {
+          onFailure: () =>
+            Effect.succeed(
+              HttpServerResponse.text(`the viewer has no ${file}: write the plugin's features.json, or open a scene without ?plugin= in the link.`, {
+                status: 404,
+              }),
+            ),
+          onSuccess: body => Effect.succeed(HttpServerResponse.text(body, { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })),
+        })
+      }
       const found = fileFor(files, request.url)
       if (found === undefined) return Effect.succeed(HttpServerResponse.text('the viewer built no index.html', { status: 500 }))
       return Effect.succeed(HttpServerResponse.text(found.text, { headers: { 'content-type': contentType(found.fileName), 'cache-control': 'no-store' } }))
@@ -42,6 +66,7 @@ const program = Effect.gen(function* () {
   const url = HttpServer.formatAddress(server.address)
   yield* Console.log(`ui scenes viewer: ${url}`)
   yield* Console.log(`${files.length} file(s): ${files.map(file => file.fileName).join(', ')}`)
+  yield* Console.log(`${index.length} plugin page(s): ${index.map(entry => `${url}/?plugin=${entry.scenes.plugin}`).join(', ')}`)
   yield* Effect.never
 })
 

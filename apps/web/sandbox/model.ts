@@ -1,3 +1,4 @@
+import { Option, Schema } from 'effect'
 import type { PluginScenes } from '../../../tooling/ui-scenes/contracts.ts'
 import type { SceneIndexEntry } from '../../../tooling/ui-scenes/discovery.ts'
 
@@ -26,14 +27,24 @@ export interface ListedPlugin {
   readonly scenes: ReadonlyArray<ListedScene>
 }
 
+/** The plugin a link names (`?plugin=<id>`), or nothing: the viewer then lists every plugin. */
+export class Plugins {
+  static named(query: string): string | undefined {
+    const wanted = new URL(query === '' ? '/' : query, 'http://page.invalid').searchParams.get('plugin')
+    return wanted !== null && /^[a-z][a-z\d]*(?:-[a-z\d]+)*$/u.test(wanted) ? wanted : undefined
+  }
+}
+
 /** The viewer's reads over a discovered index: what a page draws, and what a link names. */
 export class Scenes {
   /** The scene a link names: `?scene=` is the whole deep link, read with `URL`. An empty query opens the first listed
    * scene, so the viewer is never a blank page with nothing selected; an id no declaration owns is `undefined`, so the page
-   * says which id it does not know and lists what exists. */
+   * says which id it does not know and lists what exists. A `?plugin=` narrows both to that plugin's scenes, so a
+   * per-plugin page never draws a scene its list does not hold. */
   static forQuery(index: ReadonlyArray<SceneIndexEntry>, query: string): { readonly plugin: ListedPlugin; readonly scene: ListedScene } | undefined {
     const wanted = new URL(query === '' ? '/' : query, 'http://page.invalid').searchParams.get('scene') ?? ''
-    const plugins = Scenes.groups(index)
+    const named = Plugins.named(query)
+    const plugins = Scenes.groups(index).filter(plugin => named === undefined || plugin.plugin === named)
     if (wanted === '') {
       const first = plugins[0]
       const scene = first?.scenes[0]
@@ -102,13 +113,95 @@ export class Link {
 
   /**
    * The copyable deep link for a scene at a viewport and scheme: the page a person reopens and the capture runner loads.
-   * A real URL — `?scene=health-loading&viewport=390` — so its `search` reads back what it wrote, `/` included.
+   * A real URL — `?scene=health-loading&viewport=390` — so its `search` reads back what it wrote, `/` included. A plugin
+   * page carries `?plugin=` too, so a row's click stays on the plugin the page is about.
    */
-  static deepLink(options: { readonly scene: string; readonly viewport: Viewport; readonly scheme: Scheme }): string {
+  static deepLink(options: { readonly scene: string; readonly viewport: Viewport; readonly scheme: Scheme; readonly plugin?: string | undefined }): string {
     const url = new URL('/?', 'http://page.invalid')
     url.searchParams.set('scene', options.scene)
     url.searchParams.set('viewport', options.viewport)
     url.searchParams.set('scheme', options.scheme)
+    if (options.plugin !== undefined) url.searchParams.set('plugin', options.plugin)
     return `${url.pathname}${url.search}`
+  }
+}
+
+/** One proof as the page lists it: its kind, and the file, test, recording or debt it points at. */
+interface ListedProof {
+  readonly kind: string
+  readonly text: string
+}
+
+/** One feature as `plugins/<id>/features.json` declares it, and the page lists it. */
+export interface ListedFeature {
+  readonly id: string
+  readonly title: string
+  readonly summary: string
+  readonly surfaces: ReadonlyArray<string>
+  readonly proofs: ReadonlyArray<ListedProof>
+  /** The screenshots the feature's proofs name: the desktop capture, then the phone one when it has a pair. */
+  readonly screenshots: ReadonlyArray<string>
+}
+
+/**
+ * A plugin's `features.json` as its own page lists it (`verification/src/features/schema.ts` declares the file). The
+ * schema here decodes only what the page draws — the id, the user-facing line, and each proof's pointer — and is applied
+ * once at the page's boundary: the file arrives over HTTP, so a viewer shows what it can check and says so when it cannot.
+ */
+const DeclaredProof = Schema.Struct({
+  kind: Schema.String,
+  file: Schema.optionalKey(Schema.String),
+  test: Schema.optionalKey(Schema.String),
+  desktop: Schema.optionalKey(Schema.String),
+  phone: Schema.optionalKey(Schema.String),
+  recording: Schema.optionalKey(Schema.String),
+  id: Schema.optionalKey(Schema.String),
+  check: Schema.optionalKey(Schema.String),
+})
+
+const DeclaredFeature = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  summary: Schema.String,
+  surfaces: Schema.Array(Schema.String),
+  proof: Schema.Array(DeclaredProof),
+})
+
+type DeclaredProof = typeof DeclaredProof.Type
+
+const DeclaredFeatures = Schema.Struct({ plugin: Schema.String, features: Schema.Array(DeclaredFeature) })
+
+/** What a proof points at, in the declaration's own words: a file and its test, a capture pair, a recording, a debt. */
+const proofText = (proof: DeclaredProof): string => {
+  const pair = [proof.desktop, proof.phone].filter((path): path is string => path !== undefined)
+  const pointer =
+    pair.length > 0
+      ? pair.join(', ')
+      : proof.file !== undefined
+        ? `${proof.file}${proof.test === undefined ? '' : `: ${proof.test}`}`
+        : (proof.recording ?? proof.id ?? proof.check ?? '')
+  return pointer
+}
+
+/** Every plugin's feature page: the URL a page fetches, and the list it draws from the file it gets. */
+export class Features {
+  /** Where the standalone viewer serves a plugin's list: one route per plugin, read from its `features.json`. */
+  static route(plugin: string): string {
+    return `/plugins/${plugin}/features.json`
+  }
+
+  /** The features a served `features.json` declares, or `undefined` when what arrived is not one: a page says which
+   * file it could not read instead of drawing an empty list that looks like "this plugin has no features". */
+  static of(json: string): ReadonlyArray<ListedFeature> | undefined {
+    const decoded = Schema.decodeUnknownOption(Schema.fromJsonString(DeclaredFeatures))(json)
+    if (Option.isNone(decoded)) return undefined
+    return decoded.value.features.map(feature => ({
+      id: feature.id,
+      title: feature.title,
+      summary: feature.summary,
+      surfaces: feature.surfaces,
+      proofs: feature.proof.map(proof => ({ kind: proof.kind, text: proofText(proof) })),
+      screenshots: feature.proof.flatMap(proof => [proof.desktop, proof.phone]).filter((path): path is string => path !== undefined),
+    }))
   }
 }

@@ -3,7 +3,7 @@ import 'yumcss:css'
 import index from 'maocode:scene-index'
 import { SceneIndex, type SceneIndexEntry } from '../../../tooling/ui-scenes/discovery.ts'
 import { schemaFit } from './fixtures.ts'
-import { Link, Scenes, type ListedPlugin, type ListedScene, type Scheme, type Viewport } from './model.ts'
+import { Features, Link, Plugins, Scenes, type ListedFeature, type ListedPlugin, type ListedScene, type Scheme, type Viewport } from './model.ts'
 import { mountScene, type MountedScene } from './mount.ts'
 import { styles } from './styles.ts'
 
@@ -24,6 +24,20 @@ import { styles } from './styles.ts'
 const layout = `<style>
   #viewer { display: grid; grid-template-columns: 280px minmax(0, 1fr); min-height: 100dvh; background: var(--mao-color-bg, #fafafa); color: var(--mao-color-fg, #171717); }
   @media (max-width: 767px) { #viewer { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); } }
+  /* A plugin page's features: one row per declared feature, its proofs under it (plans/sandbox.md §5B). */
+  #scene-features { display: flex; flex-direction: column; gap: 0.75rem; margin-block-start: 1rem; padding-block-start: 1rem; border-block-start: 1px solid rgba(128, 128, 128, 0.3); }
+  #scene-features-title { margin: 0; font-size: 0.6875rem; text-transform: uppercase; letter-spacing: 0.06em; opacity: 0.7; }
+  #scene-features [data-feature] { display: flex; flex-direction: column; gap: 0.25rem; }
+  #scene-features [data-feature] h3 { margin: 0; font-size: 0.8125rem; }
+  #scene-features [data-feature] p { margin: 0; font-size: 0.75rem; opacity: 0.75; }
+  #scene-features ul { margin: 0; padding-inline-start: 1rem; font-size: 0.6875rem; font-family: ui-monospace, monospace; opacity: 0.8; }
+  /* A phone capture page is the island: the list, the header and the toolbar would sit above it in a capture, so a
+     plugin's page at 390 px draws the island alone, in the frame that is exactly the island's box. */
+  #viewer[data-mode="plugin"][data-viewport="390"] { display: block; block-size: 100dvh; overflow: hidden; }
+  #viewer[data-mode="plugin"][data-viewport="390"] > #viewer-list { display: none; }
+  #viewer[data-mode="plugin"][data-viewport="390"] #scene-panel { padding: 0; }
+  #viewer[data-mode="plugin"][data-viewport="390"] #scene-header, #viewer[data-mode="plugin"][data-viewport="390"] #viewer-toolbar { display: none; }
+  #viewer[data-mode="plugin"][data-viewport="390"] #scene-frame { position: fixed; inset-block-start: 0; inset-inline-start: 0; box-sizing: border-box; inline-size: 100vw; block-size: 100dvh; max-inline-size: none; padding: 0; border-width: 0; border-radius: 0; background: none; box-shadow: none; }
 </style>`
 
 interface State {
@@ -83,7 +97,7 @@ const navigate = (options: { readonly scene?: string; readonly viewport?: Viewpo
   const viewport = options.viewport ?? Link.viewport(query, found === undefined ? '1280' : Scenes.viewportOf(found.scene))
   const scheme = options.scheme ?? Link.scheme(query, 'light')
   current = {
-    query: scene === undefined ? query : Link.deepLink({ scene, viewport, scheme }),
+    query: scene === undefined ? query : Link.deepLink({ scene, viewport, scheme, plugin: Plugins.named(query) }),
     search: options.search ?? current.search,
   }
   if (scene !== undefined) history.replaceState(null, '', bare(current.query))
@@ -141,11 +155,87 @@ const group = (plugin: ListedPlugin, query: string) => {
   return element('section', { class: styles.group, 'data-plugin': plugin.plugin }, [heading, element('ul', { class: styles.entries }, rows)])
 }
 
+/** How a plugin's feature list has read so far: the page says which of the three it is, never an empty list for both. */
+type FeatureReading =
+  | { readonly _tag: 'reading' }
+  | { readonly _tag: 'listed'; readonly features: ReadonlyArray<ListedFeature> }
+  | { readonly _tag: 'missing'; readonly reason: string }
+
+const featureReadings = new Map<string, FeatureReading>()
+
+/** One feature: its line in the user's terms, the surfaces it covers, and every proof and capture it names. */
+const featureRow = (feature: ListedFeature) => {
+  const proofs = feature.proofs.map(proof => element('li', { 'data-proof': proof.kind }, [`${proof.kind}: ${proof.text}`]))
+  // A capture is a file in the checkout, like a proof's test: the page names it, and never links to a route it does not serve.
+  const screenshots = feature.screenshots.map(path => element('li', { 'data-screenshot': path }, [path]))
+  const rows = [...proofs, ...screenshots]
+  return element('div', { 'data-feature': feature.id, 'data-feature-title': feature.title }, [
+    element('h3', {}, [feature.title]),
+    element('p', {}, [feature.summary]),
+    element('p', {}, [`${feature.id} · ${feature.surfaces.join(', ')}`]),
+    ...(rows.length === 0 ? [] : [element('ul', {}, rows)]),
+  ])
+}
+
+/** The features half of a plugin page: its declared features, or what the page could not read and what to run. */
+const featuresPanel = (plugin: string) => {
+  const reading = featureReadings.get(plugin)
+  const panel = element('section', { id: 'scene-features', 'data-plugin': plugin })
+  panel.append(element('h2', { id: 'scene-features-title' }, ['Features']), element('p', { id: 'scene-features-summary', class: styles.count }, [plugin]))
+  if (reading?._tag === 'listed') {
+    if (reading.features.length === 0) panel.append(element('p', { class: styles.empty }, [`${plugin} declares no features.`]))
+    else panel.append(...reading.features.map(featureRow))
+  } else if (reading?._tag === 'missing')
+    panel.append(
+      element('p', { id: 'scene-features-missing', class: styles.cardBody }, [
+        `${Features.route(plugin)} did not read: ${reading.reason}. The standalone viewer serves it; run \`node --run sandbox\` and press Replay.`,
+      ]),
+    )
+  else panel.append(element('p', { id: 'scene-features-loading', class: styles.cardBody }, [`Reading ${Features.route(plugin)}…`]))
+  return panel
+}
+
+/** Redraws a plugin's panel where it sits, so the list and the scene keep their scroll: only the features arrive late. */
+const rerenderFeatures = (plugin: string) => {
+  const panel = viewer.querySelector('#scene-features')
+  if (panel === null || panel.getAttribute('data-plugin') !== plugin) return
+  panel.replaceWith(featuresPanel(plugin))
+}
+
+/** Reads a plugin's `features.json` once, then says which of the three readings the page shows. */
+const readFeatures = (plugin: string) => {
+  featureReadings.set(plugin, { _tag: 'reading' })
+  void Effect.runPromise(
+    Effect.flatMap(
+      Effect.tryPromise({
+        try: () => fetch(Features.route(plugin)),
+        catch: () => new Error('the page could not ask for the feature list'),
+      }),
+      response =>
+        response.ok
+          ? Effect.tryPromise({ try: () => response.text(), catch: () => new Error('the page could not read the answer') })
+          : Effect.fail(new Error(`the viewer answered ${String(response.status)}`)),
+    ).pipe(
+      Effect.flatMap(text => {
+        const features = Features.of(text)
+        return features === undefined ? Effect.fail(new Error('what arrived is not a feature list')) : Effect.succeed(features)
+      }),
+      Effect.match({
+        onFailure: error => featureReadings.set(plugin, { _tag: 'missing', reason: error.message }),
+        onSuccess: features => featureReadings.set(plugin, { _tag: 'listed', features }),
+      }),
+      Effect.map(() => rerenderFeatures(plugin)),
+    ),
+  )
+}
+
 /**
- * The list on the left: a filter over ids, labels and plugin names, then one group per plugin. A filter nothing matches
- * empties the list and says how to get back, so a search never strands the page.
+ * The list on the left: a filter over ids, labels and plugin names, then one group per plugin. A `?plugin=` link narrows
+ * the list to that plugin and adds its features under its scenes, so one page is one plugin's whole sandbox. A filter
+ * nothing matches empties the list and says how to get back, so a search never strands the page.
  */
 const sidebar = (query: string) => {
+  const named = Plugins.named(query)
   const search = element('input', {
     id: 'scene-search',
     class: styles.search,
@@ -158,14 +248,25 @@ const sidebar = (query: string) => {
     current = { ...current, search: search.value }
     draw()
   })
-  const aside = element('aside', { id: 'viewer-list', class: styles.sidebar }, [element('h1', { class: styles.title }, ['Scenes']), search])
-  const results = Scenes.search(grouped(index), current.search)
+  const aside = element(
+    'aside',
+    { id: 'viewer-list', class: styles.sidebar },
+    named === undefined
+      ? [element('h1', { class: styles.title }, ['Scenes']), search]
+      : [element('h1', { id: 'scene-plugin-title', class: styles.title }, [named]), search],
+  )
+  const listed = grouped(index).filter(plugin => named === undefined || plugin.plugin === named)
+  const results = Scenes.search(listed, current.search)
   const groups = results.map(plugin => group(plugin, query))
   if (groups.length === 0)
     aside.append(
       element('p', { id: 'scene-search-empty', class: styles.empty }, [`No scene matches “${current.search}”. Clear the filter to see all of them.`]),
     )
   else aside.append(...groups)
+  if (named !== undefined) {
+    if (featureReadings.get(named) === undefined) readFeatures(named)
+    aside.append(featuresPanel(named))
+  }
   return aside
 }
 
@@ -187,7 +288,7 @@ const toolbar = (query: string, scene: ListedScene | undefined) => {
     class: styles.link,
     readonly: '',
     'aria-label': 'Deep link to this scene',
-    value: scene === undefined ? '' : Link.deepLink({ scene: scene.id, viewport, scheme }),
+    value: scene === undefined ? '' : Link.deepLink({ scene: scene.id, viewport, scheme, plugin: Plugins.named(query) }),
   })
   const copy = element('button', { id: 'scene-copy', type: 'button', class: styles.toggle }, ['Copy link'])
   onPress(copy, () => {
@@ -202,7 +303,7 @@ const toolbar = (query: string, scene: ListedScene | undefined) => {
   })
   const replay = element('button', { id: 'scene-replay', type: 'button', class: styles.toggle }, ['Replay'])
   onPress(replay, () => navigate({}))
-  return element('div', { class: styles.bar }, [
+  return element('div', { id: 'viewer-toolbar', class: styles.bar }, [
     element('div', { class: styles.barGroup }, [
       element('span', { class: styles.barLabel }, ['Viewport']),
       toggle({ id: 'viewport-1280', label: '1280', on: viewport === '1280', action: () => navigate({ viewport: '1280' }) }),
@@ -267,26 +368,33 @@ const after = (before: MountedScene | undefined, next: () => void) =>
  */
 const draw = () => {
   const query = current.query
+  const named = Plugins.named(query)
   const found = Scenes.forQuery(index, query)
   // The mount this draw closes: a required snapshot, because the redraw below clears `mountedScene` before closing it.
   // oxlint-disable-next-line antislop/no-passthrough-variable
   const previous = mountedScene
   const viewport = Link.viewport(query, found === undefined ? '1280' : Scenes.viewportOf(found.scene))
   document.documentElement.dataset['scheme'] = Link.scheme(query, 'light')
+  // What the page is (`all` or one plugin's) and the frame it draws: the phone rule that crops to the island reads both.
+  viewer.setAttribute('data-mode', named === undefined ? 'all' : 'plugin')
+  viewer.setAttribute('data-viewport', viewport)
   mountedScene = undefined
   const before = linkScene(current.query)
   const list = viewer.querySelector('#viewer-list')
   viewer.replaceChildren()
   if (found === undefined) {
     after(previous, () => {})
-    const wanted = new URLSearchParams(query).get('scene') ?? 'an earlier one'
+    const missing = new URLSearchParams(query)
+    const wanted = missing.get('scene') ?? named ?? 'an earlier one'
     const counted = SceneIndex.ids(index).length
     const plugins = new Set(index.map((entry: SceneIndexEntry) => entry.scenes.plugin)).size
     viewer.append(
       sidebar(query),
       element('main', { class: styles.main }, [
         element('div', { id: 'scene-missing', class: styles.card }, [
-          element('p', { class: styles.cardTitle }, [`No scene named ${wanted}.`]),
+          element('p', { class: styles.cardTitle }, [
+            missing.get('scene') === null && named !== undefined ? `No plugin named ${named}.` : `No scene named ${wanted}.`,
+          ]),
           element('p', { class: styles.cardBody }, [
             `The viewer knows ${plugins} plugin(s) and ${counted} scene(s): pick one on the left, or fix the scene id in the link.`,
           ]),
@@ -302,7 +410,7 @@ const draw = () => {
     'data-viewport': viewport,
   })
   const stage = element('section', { id: 'scene-panel', class: styles.stage }, [
-    element('div', { class: styles.sceneHeader }, [
+    element('div', { id: 'scene-header', class: styles.sceneHeader }, [
       element('h2', { id: 'scene-title', class: styles.sceneTitle }, [found.scene.label]),
       element('p', { id: 'scene-meta', class: styles.sceneMeta }, [`${found.plugin.plugin} · ${found.scene.id} · ${found.scene.state}`]),
     ]),
@@ -311,7 +419,7 @@ const draw = () => {
   const scene = found.scene
   // A viewport or scheme toggle keeps the list (its filter included); a scene change redraws it, so the new row is current.
   viewer.append(list !== null && before === scene.id ? list : sidebar(query), element('main', { class: styles.main }, [toolbar(query, scene), stage]))
-  document.title = `${found.scene.id} · scene viewer`
+  document.title = named === undefined ? `${found.scene.id} · scene viewer` : `${named} · plugin scenes`
   after(previous, () => show(found.plugin, found.scene, viewport, frame))
 }
 
