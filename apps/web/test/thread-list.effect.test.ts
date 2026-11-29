@@ -24,14 +24,14 @@ import {
  * row actions. These replace the Foldkit body's cases now that the rows are an island (`plans/30-effect-ui.md`, phase 3).
  */
 
-const thread = (id: string, updatedAt: number): Thread => ({
+const thread = (id: string, updatedAt: number, archivedAt: number | null = null): Thread => ({
   id,
   title: id,
   project: null,
   createdBy: { id: 'web-dev', kind: 'human', installation: null },
   createdAt: 1,
   updatedAt,
-  archivedAt: null,
+  archivedAt,
   forkedFrom: null,
   importedFrom: null,
 })
@@ -395,6 +395,49 @@ describe('the thread list archives a selection', () => {
         .toBeAbsent()
         .expect(row('a'))
         .toExist()
+    }),
+  )
+})
+
+/**
+ * A row a run is working on sorts first and says which state it is in: the two facts a person scanning the sidebar
+ * needs, drawn from the events the list already reads (`agent.events`) instead of a second poll.
+ */
+describe('the thread list puts the rows a run is working on first', () => {
+  const chip = (id: string) => Locator.inside(Locator.attr('data-thread', id), Locator.attr('data-part', 'run-state'))
+  const drawn = (s: HtmlScene.Steps<typeof ThreadListNoDeps>) => s.all(Locator.attr('data-thread')).map(node => node.attrs?.['data-thread'])
+
+  it.effect('scene: a running row sorts above a newer idle one and wears its state in words', () =>
+    Effect.gen(function* () {
+      // `busy` is the older thread, so the sort alone would draw it second.
+      const s = yield* loadedScene([thread('busy', 1), thread('idle', 2)])
+      assert.deepStrictEqual(drawn(s), ['idle', 'busy'])
+      // A step of its turn reaches the list on the stream it already reads, and the row moves above the idle one.
+      s.subscription('turns', ThreadListMessage.TurnProgress({ event: { _tag: 'TextDelta', runId: 'run-1', threadId: 'busy', step: 2, delta: 'Wr' } }))
+      assert.deepStrictEqual(drawn(s), ['busy', 'idle'])
+      // The word carries the state: a colour alone would not reach a screen reader or a monochrome screen.
+      s.expect(chip('busy')).toHaveText('running')
+      s.expect(chip('busy')).toHaveAttribute('aria-label', 'A turn is running')
+      s.expect(chip('idle')).toBeAbsent()
+      // A turn parked on an approval waits for the person, and keeps its place above the idle row.
+      s.subscription(
+        'turns',
+        ThreadListMessage.TurnProgress({ event: { _tag: 'ApprovalNeeded', runId: 'run-1', threadId: 'busy', step: 2, callId: 'c1', reason: 'Write a file' } }),
+      )
+      s.expect(chip('busy')).toHaveText('waiting')
+      s.expect(chip('busy')).toHaveAttribute('aria-label', 'Waiting for you')
+      assert.deepStrictEqual(drawn(s), ['busy', 'idle'])
+      // The turn ended: the row goes back where its age puts it, the chip goes with it, and the page is read again.
+      s.subscription(
+        'turns',
+        ThreadListMessage.TurnProgress({ event: { _tag: 'TurnFinished', runId: 'run-1', threadId: 'busy', step: 2, stopReason: 'stop' } }),
+      )
+        .expectExact(LoadThreadsPage.make({ append: false }))
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('busy', 1), thread('idle', 2)], next: null, append: false }))
+        .expectExact(ReadClock.make())
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      assert.deepStrictEqual(drawn(s), ['idle', 'busy'])
+      s.expect(chip('busy')).toBeAbsent()
     }),
   )
 })

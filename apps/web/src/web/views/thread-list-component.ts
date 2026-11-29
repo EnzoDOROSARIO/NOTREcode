@@ -1,7 +1,7 @@
 import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
-import { Html } from '@effect/ui/html'
+import { Html, HtmlCommand } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
-import { agentEvents, isAgentProgress } from '@maocode/agent-loop/contracts'
+import { AgentEvent, agentEvents, isAgentProgress } from '@maocode/agent-loop/contracts'
 import { InboxEvent, inboxMarkRead, inboxWatch } from '@maocode/inbox/contracts'
 import {
   Thread,
@@ -31,13 +31,22 @@ import { ThreadRow, type ThreadProjectGroup } from './thread-list-helpers.ts'
 
 /**
  * The sidebar's thread list as an Effect UI component (`plans/30-effect-ui.md`, phase 3): one `threads.list` page, more
- * on the bottom sentinel, a debounced search, project groups with row actions and the archive toast. The shell reads the
+ * on the bottom sentinel, a debounced search, project groups with row actions and the archive toast. A row a run is
+ * working on sorts first inside its project and wears its state (`running`, `waiting`) beside the title. The shell reads the
  * thread it shows and the threads other panels hold open from its channel (`effect-ui/shell-channel.ts`), because a
  * root's props are fixed at mount; everything else the list reads through kernel operations itself.
  */
 
 /** One page of the sidebar: small enough to page, large enough that most lists never ask for a second. */
 const pageSize = 30
+
+/** What a row can be doing right now: a turn works on it, or a turn parked on an approval waits for the person. */
+const ThreadRunState = Schema.Literals(['running', 'waiting'])
+type ThreadRunState = typeof ThreadRunState.Type
+
+/** One thread a run is working on, as the rows read it: the chip beside the title and the place in the list. */
+const ThreadActivity = Schema.Struct({ threadId: Schema.String, state: ThreadRunState })
+type ThreadActivity = typeof ThreadActivity.Type
 
 const searchWriter = UrlSearch.debouncedSearch()
 
@@ -56,6 +65,8 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   SearchFailed: { message: Schema.String },
   ReachedEnd: {},
   Ticked: { now: Schema.Number },
+  /** One step of a turn, from `agent.events`: it moves that row's chip and place, and the page when it ended. */
+  TurnProgress: { event: AgentEvent },
   ReceivedInbox: { event: InboxEvent },
   MarkedRead: {},
   ArchiveThread: { threadId: Schema.String },
@@ -108,6 +119,32 @@ const applyInbox = (
   const id = event._tag === 'Removed' ? event.id : event.item.id
   const rest = unread.filter(row => row.id !== id)
   return event._tag === 'Removed' ? rest : [...rest, ...threadRows([event.item])]
+}
+
+/**
+ * What one `agent.events` delivery says a row is doing: a turn that ended is idle again, one parked on an approval waits
+ * for the person, and every other step means work is in progress. The list already reads that stream for its refresh, so
+ * the chip and the order cost no second poll.
+ */
+const runStateOf = (event: AgentEvent): ThreadRunState | null =>
+  event._tag === 'TurnFinished' ? null : event._tag === 'ApprovalNeeded' ? 'waiting' : 'running'
+
+/** The activity list with one thread's state set, or dropped when the turn ended. */
+const withRunState = (activity: ReadonlyArray<ThreadActivity>, threadId: string, state: ThreadRunState | null): ReadonlyArray<ThreadActivity> => {
+  const rest = activity.filter(entry => entry.threadId !== threadId)
+  return state === null ? rest : [...rest, { threadId, state }]
+}
+
+/**
+ * Where a row goes in its project: the rows a run works on first, running before waiting, then the order the sort asked
+ * for. `Array.prototype.sort` is stable, so the sort's own order survives inside each group of three.
+ */
+const activeFirst = (threads: ReadonlyArray<Thread>, activity: ReadonlyArray<ThreadActivity>): ReadonlyArray<Thread> => {
+  const rank = (thread: Thread): number => {
+    const state = activity.find(entry => entry.threadId === thread.id)?.state
+    return state === 'running' ? 0 : state === 'waiting' ? 1 : 2
+  }
+  return [...threads].sort((left, right) => rank(left) - rank(right))
 }
 
 export class LoadThreadsPage extends Command.Service<LoadThreadsPage>()('thread-list-island/LoadThreadsPage', {
@@ -499,6 +536,18 @@ const styles = {
     fontSize: 'xs',
     lineHeight: 'tight',
   }),
+  /** The chip a row wears while a run works on it: a word, not a colour, so the row reads without colour too. */
+  runState: css.class({
+    flex: 'none',
+    paddingInline: 0.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'full',
+    color: 'fg-subtle',
+    fontSize: 'xs',
+    lineHeight: 'tight',
+  }),
   hitTitleRow: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, width: '100%', minWidth: 0 }),
   rowActions: css.class({
     flex: 'none',
@@ -652,6 +701,11 @@ const ThreadListDef = Html.component({
     now: Schema.Number,
     error: Schema.String,
     unread: Schema.Array(Schema.Struct({ id: Schema.String, thread: Schema.String })),
+    /**
+     * The rows a run is working on right now, from `agent.events`: a live fact, so a thread whose turn began before this
+     * page loaded wears no chip until its next event reaches the list.
+     */
+    activity: Schema.Array(ThreadActivity),
     opened: Schema.String,
     menu: Schema.String,
     renaming: Schema.NullOr(Schema.Struct({ threadId: Schema.String, title: Schema.String })),
@@ -698,6 +752,7 @@ export const ThreadListNoDeps = ThreadListDef.make({
       now: 0,
       error: '',
       unread: [],
+      activity: [],
       opened: '',
       menu: '',
       renaming: null,
@@ -730,12 +785,12 @@ export const ThreadListNoDeps = ThreadListDef.make({
         Stream.catch(error => Stream.make(ThreadListMessage.Failed({ message: describeError(error) }))),
       ),
     ),
-    // Typing restarts the entry, so the delay debounces: only the query that rests for 150 ms reaches the kernel.
+    // Every step of a turn moves its row's chip and place; the two that change the page itself also read it again.
     Subscription.make(
       'turns',
       Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(agentEvents, {})))).pipe(
-        Stream.filter(delivery => isAgentProgress(delivery) && ThreadRow.refreshesOn(delivery.event)),
-        Stream.map(() => ThreadListMessage.Refresh()),
+        Stream.filter(isAgentProgress),
+        Stream.map(delivery => ThreadListMessage.TurnProgress({ event: delivery.event })),
         Stream.catch(error => Stream.make(ThreadListMessage.Failed({ message: describeError(error) }))),
       ),
     ),
@@ -800,6 +855,8 @@ export const ThreadListNoDeps = ThreadListDef.make({
         ...toasted,
         threads: $.model.threads.filter(thread => thread.id !== threadId),
         hits: $.model.hits.filter(hit => hit.thread.id !== threadId),
+        // The row left the list, and with it the chip and the place its run gave it.
+        activity: withRunState($.model.activity, threadId, null),
       })
         .emit(ThreadListEvents.Archived({ threadId }))
         .run(ExpireToast.make({ id: toasted.toast.id }))
@@ -837,6 +894,7 @@ export const ThreadListNoDeps = ThreadListDef.make({
         // A row leaves only on its own confirmation: the refused one is still there, and still picked.
         threads: $.model.threads.filter(thread => !done.has(thread.id)),
         hits: $.model.hits.filter(hit => !done.has(hit.thread.id)),
+        activity: $.model.activity.filter(entry => !done.has(entry.threadId)),
         selected: remaining,
         selecting: remaining.length > 0,
         batch,
@@ -913,6 +971,10 @@ export const ThreadListNoDeps = ThreadListDef.make({
         ? $.evolve({})
         : $.evolve({ loadingMore: true }).run(LoadThreadsPage.make({ cursor: $.model.next, append: true })),
     Ticked: ($, { now }) => $.evolve({ now }),
+    TurnProgress: ($, { event }) => {
+      const next = $.evolve({ activity: withRunState($.model.activity, event.threadId, runStateOf(event)) })
+      return ThreadRow.refreshesOn(event) ? next.run(LoadThreadsPage.make({ append: false })) : next
+    },
     Failed: ($, { message }) => $.evolve({ searching: false, loadingMore: false, menu: '', renaming: null, error: message }),
     ToggledRowMenu: ($, { threadId }) => $.evolve({ menu: $.model.menu === threadId ? '' : threadId, renaming: null }),
     ClosedRowMenu: $ => $.evolve({ menu: '' }),
@@ -952,6 +1014,24 @@ export const ThreadListNoDeps = ThreadListDef.make({
     },
   },
   view: (h, model) => {
+    /** What the run on `threadId` is doing right now, if one is: the chip beside the title and the row's place. */
+    const runState = (threadId: string): ThreadRunState | undefined => model.activity.find(entry => entry.threadId === threadId)?.state
+
+    const stateChip = (threadId: string) => {
+      const state = runState(threadId)
+      return state === undefined
+        ? []
+        : [
+            h.span
+              .attr('data-part', 'run-state')
+              .attr('data-state', state)
+              .attr('aria-label', state === 'running' ? 'A turn is running' : 'Waiting for you')
+              .attr('title', state === 'running' ? 'A turn is running' : 'Waiting for you')
+              .class(styles.runState)
+              .children(state),
+          ]
+    }
+
     const unreadBadge = (threadId: string) => {
       const count = ThreadRow.unreadCount(model.unread, threadId, model.openThreadIds)
       return count === 0
@@ -1043,6 +1123,7 @@ export const ThreadListNoDeps = ThreadListDef.make({
                     .children('Remote'),
                 ]
               : []),
+            ...stateChip(thread.id),
             ...unreadBadge(thread.id),
             h.span.class(styles.age).children(Format.relativeTime({ now: model.now, at: thread.updatedAt })),
           ),
@@ -1137,7 +1218,7 @@ export const ThreadListNoDeps = ThreadListDef.make({
                 h.ul
                   .attr('id', `project-rows-${key}`)
                   .class(styles.threads)
-                  .children(...group.threads.map(row)),
+                  .children(...activeFirst(group.threads, model.activity).map(row)),
               ]),
         )
     }
