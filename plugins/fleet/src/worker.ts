@@ -4,8 +4,9 @@ import { Digest } from 'effect/crypto'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Socket } from 'effect/socket'
 import type { CommandResult } from './contracts.ts'
-import { type CoordinatorMessage, CoordinatorMessageJson, type FileEntry, type WorkerMessage, WorkerMessageJson } from './protocol.ts'
+import { type ChangedFile, type CoordinatorMessage, CoordinatorMessageJson, type FileEntry, type WorkerMessage, WorkerMessageJson } from './protocol.ts'
 import { commandOutputLimit, runProcess, runTestFile } from './run-process.ts'
+import { deniedDirectory, deniedFile } from './snapshot.ts'
 import { defaultWorkerCacheLimits, pruneWorkerCache } from './worker-cache.ts'
 
 export class WorkerError extends Schema.TaggedError<WorkerError>()('WorkerError', {
@@ -121,7 +122,9 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
         const target = resolveInside(root, entry.path)
         if (target === undefined) return Effect.fail(new WorkerError({ message: `manifest path ${entry.path} escapes the run directory` }))
         return fs.makeDirectory(path.dirname(target), { recursive: true }).pipe(
-          Effect.andThen(fs.link(path.join(blobDirectory, entry.hash), target)),
+          // Copied, not linked: a program that writes a file in place would otherwise rewrite the content-addressed blob
+          // it was materialized from, and every later run of that hash would start from a workspace that was edited here.
+          Effect.andThen(fs.copyFile(path.join(blobDirectory, entry.hash), target)),
           Effect.catchIf(
             error => error.reason._tag === 'AlreadyExists',
             () => Effect.void,
@@ -134,6 +137,66 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
   })
 
   const commandDirectory = (snapshotId: string, cwd: string) => resolveInside(path.join(runDirectory, snapshotId), cwd)
+
+  /** Caps on the patch a run sends back: past them the list is cut and says so, so an apply is never silently partial. */
+  const changedLimits = { files: 200, bytes: 2 * 1024 * 1024 }
+
+  /** Every file in a materialized snapshot, `/`-separated, skipping the names a snapshot never carries either. */
+  const listRunFiles = Effect.fn('worker list-run-files')(function* (directory: string) {
+    const walk = (relative: string): Effect.Effect<ReadonlyArray<string>, WorkerError> =>
+      fs.readDirectoryEntries(relative === '' ? directory : path.join(directory, relative)).pipe(
+        Effect.mapError(toWorkerError),
+        Effect.flatMap(entries =>
+          Effect.forEach(
+            entries,
+            entry => {
+              const child = relative === '' ? entry.name : `${relative}/${entry.name}`
+              if (entry.type === 'Directory') return deniedDirectory(entry.name) ? Effect.succeed<ReadonlyArray<string>>([]) : walk(child)
+              return Effect.succeed(entry.type === 'File' && !deniedFile(entry.name) ? [child] : [])
+            },
+            { concurrency: 16 },
+          ),
+        ),
+        Effect.map(nested => nested.flat()),
+      )
+    return yield* walk('')
+  })
+
+  /**
+   * What the program changed in its snapshot, compared with the manifest it was materialized from: new content for a
+   * path that is new or whose hash moved, `null` for a path it deleted. Unchanged files are not read into the frame.
+   */
+  const reportChanges = Effect.fn('worker report-changes')(function* (snapshotId: string, requestId: string, directory: string) {
+    const manifest = manifests.get(snapshotId)
+    if (manifest === undefined) return
+    const known = new Map(manifest.map(entry => [entry.path, entry.hash]))
+    const paths = yield* listRunFiles(directory)
+    const present = new Set(paths)
+    const current = yield* Effect.forEach(
+      paths,
+      relative =>
+        Effect.flatMap(fs.readFile(path.join(directory, relative)).pipe(Effect.mapError(toWorkerError)), content =>
+          Effect.map(digest.digestHex(Digest.sha256, content), hash => ({ path: relative, hash, content })),
+        ),
+      { concurrency: 16 },
+    )
+    const files: Array<ChangedFile> = current.filter(file => known.get(file.path) !== file.hash).map(file => ({ path: file.path, content: file.content }))
+    // A path the run no longer has was deleted by the program: the caller's copy goes too, unless this side changed it.
+    for (const [relative] of known) if (!present.has(relative)) files.push({ path: relative, content: null })
+    if (files.length === 0) return
+    files.sort((left, right) => left.path.localeCompare(right.path))
+    let bytes = 0
+    let counted = 0
+    for (const file of files) {
+      if (counted >= changedLimits.files) break
+      bytes += file.content?.byteLength ?? 0
+      if (bytes > changedLimits.bytes && counted > 0) break
+      counted += 1
+    }
+    const sent = files.slice(0, counted)
+    yield* send({ _tag: 'Changed', requestId, files: sent, truncated: sent.length < files.length })
+    yield* Effect.annotateCurrentSpan({ files: sent.length, bytes })
+  })
 
   /**
    * A run's materialized snapshot is a copy of the coordinator's workspace: it must not stay once the run ends. Commands
@@ -240,10 +303,14 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
       )
       const completed =
         message.timeoutMs === undefined ? Option.some(yield* finished) : yield* Effect.timeoutOption(finished, Duration.millis(message.timeoutMs))
-      return Option.match(completed, {
+      const outcome = Option.match(completed, {
         onNone: () => ({ exitCode: null, timedOut: true }),
         onSome: ([exited]) => ({ exitCode: exited._tag === 'Success' ? Number(exited.success) : null, timedOut: false }),
       })
+      // The program's edits go back before its exit, while the run directory still exists here. A program the timeout
+      // killed may still be writing, so only a run that ended on its own reports what it changed.
+      if (!outcome.timedOut) yield* reportChanges(message.snapshotId, requestId, path.join(runDirectory, message.snapshotId))
+      return outcome
     })
 
   const handleFrame = (message: CoordinatorMessage): Effect.Effect<void, WorkerError, ChildProcessSpawner.ChildProcessSpawner> => {

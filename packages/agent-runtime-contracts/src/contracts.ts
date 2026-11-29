@@ -118,6 +118,18 @@ export const ExternalProcessResult = Schema.Struct({
   failedAccounts: Schema.optionalKey(Schema.Array(Schema.String)),
   /** `local`, or the worker the CLI ran on when the lease named one (`ExternalAccountLease.host`). */
   ranOn: Schema.optionalKey(Schema.String),
+  /**
+   * What a remote turn changed here: the files it wrote back into the workspace, and the paths it left untouched because
+   * this side changed them while it ran. Absent for a local turn, an older worker, or a turn that changed nothing.
+   */
+  edits: Schema.optionalKey(
+    Schema.Struct({
+      changed: Count,
+      conflicts: Schema.Array(Schema.String),
+      /** The patch was cut at its cap, so the files after it were not applied. */
+      truncated: Schema.Boolean,
+    }),
+  ),
 })
 export type ExternalProcessResult = typeof ExternalProcessResult.Type
 

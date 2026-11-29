@@ -33,6 +33,7 @@ import {
 } from './contracts.ts'
 import { defaultCostModel } from './contracts.ts'
 import { type Coordinator, hasLabels, type LeaseExpired, makeCoordinator, streamsUnsupported, type WorkerInfo, type WorkerUnavailable } from './coordinator.ts'
+import { type AppliedEdits, applyEdits } from './apply-edits.ts'
 import { PlacementPlanner } from './planner.ts'
 import { commandOutputLimit, runProcess, runTestFile } from './run-process.ts'
 import { runSharded, type ShardStep } from './run-sharded.ts'
@@ -458,6 +459,17 @@ export const fleetPlugin = (options: FleetOptions) =>
                         message: `${input.workerId}: ${frame.message}`,
                         hint: 'Fix what the program needs on the worker (its cwd, binary, arguments); `fleet.workers` shows who is connected.',
                       }),
+                    )
+                  if (frame._tag === 'Changed')
+                    return Effect.map(
+                      // The patch goes into the workspace it was snapshotted from, never into a caller-chosen directory:
+                      // an empty snapshot has no root here, so there is nothing to apply it to.
+                      input.returnEdits === false || snapshot.root === ''
+                        ? Effect.succeed<AppliedEdits>({ changed: 0, conflicts: [], truncated: frame.truncated })
+                        : applyEdits({ root: snapshot.root, manifest: snapshot.manifest, files: frame.files, truncated: frame.truncated }).pipe(
+                            Effect.provide(services),
+                          ),
+                      (applied): FleetExecEvent => ({ _tag: 'Applied', ...applied }),
                     )
                   return Effect.succeed<FleetExecEvent>({
                     _tag: 'Exited',

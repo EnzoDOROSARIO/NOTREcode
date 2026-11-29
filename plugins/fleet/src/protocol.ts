@@ -21,6 +21,10 @@ export type WorkerCapabilities = typeof WorkerCapabilities.Type
 
 const Blob = Schema.Struct({ hash: Schema.String, content: Schema.Uint8ArrayFromBase64 })
 
+/** One file a program changed: the content it left, or null when it deleted the path. */
+export const ChangedFile = Schema.Struct({ path: Schema.String, content: Schema.NullOr(Schema.Uint8ArrayFromBase64) })
+export type ChangedFile = typeof ChangedFile.Type
+
 /** Frames a worker sends. One JSON string per WebSocket frame; blobs travel base64-inline. */
 export const WorkerMessage = Schema.Union([
   Schema.TaggedStruct('Hello', {
@@ -44,6 +48,11 @@ export const WorkerMessage = Schema.Union([
     timedOut: Schema.Boolean,
   }),
   Schema.TaggedStruct('Failed', { requestId: Schema.String, message: Schema.String }),
+  /**
+   * The files a `RunStream` program changed in its snapshot, sent once after it exits and before its `StreamDone`: what
+   * `fleet.exec` applies to the caller's workspace. `content` is null for a path the program deleted.
+   */
+  Schema.TaggedStruct('Changed', { requestId: Schema.String, files: Schema.Array(ChangedFile), truncated: Schema.Boolean }),
 ])
 export type WorkerMessage = typeof WorkerMessage.Type
 

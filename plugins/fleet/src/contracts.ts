@@ -275,10 +275,20 @@ export const fleetRun = defineOperation({
   error: FleetError,
 })
 
-/** One frame of `fleet.exec`: the program's live output, then exactly one `Exited` with the worker it ran on. */
+/** One frame of `fleet.exec`: the program's live output, the files it changed here, then exactly one `Exited` with the worker it ran on. */
 export const FleetExecEvent = Schema.Union([
   Schema.TaggedStruct('Stdout', { text: Schema.String }),
   Schema.TaggedStruct('Stderr', { text: Schema.String }),
+  /**
+   * The files the program changed, applied into the workspace it was snapshotted from before this event: `changed` counts
+   * the paths written or deleted, and `conflicts` names the paths left exactly as they were because the workspace changed
+   * them meanwhile. `truncated` says the patch was cut at its size cap, so the apply is partial.
+   */
+  Schema.TaggedStruct('Applied', {
+    changed: Schema.Number,
+    conflicts: Schema.Array(Schema.String),
+    truncated: Schema.Boolean,
+  }),
   Schema.TaggedStruct('Exited', {
     /** Null when a signal killed the program (an interrupt or the timeout killing its process group). */
     exitCode: Schema.NullOr(Schema.Number),
@@ -307,6 +317,12 @@ export const FleetExecInput = Schema.Struct({
         'Kill the process group after this long; the stream then ends with `Exited { timedOut: true }`. Default: the plugin option `commandTimeoutMs`.',
     }),
   ),
+  returnEdits: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description:
+        'Apply the files the program changed back into the workspace, as one `Applied` event before the exit. Default true: an edit that never comes back is the bug this fixes. False returns the transcript only.',
+    }),
+  ),
 })
 export type FleetExecInput = typeof FleetExecInput.Type
 
@@ -314,7 +330,7 @@ export const fleetExec = defineOperation({
   id: 'fleet.exec',
   kind: 'subscription',
   description:
-    'Streams one program (no shell) on a named worker inside the synced workspace snapshot, with extra environment and stdin: stdout and stderr as they are produced, then the exit. Interrupting the stream sends a cancel that kills its process group. Runs only when the user asked or an agent runtime runs a turn on that worker.',
+    'Streams one program (no shell) on a named worker inside the synced workspace snapshot, with extra environment and stdin: stdout and stderr as they are produced, then the files it changed applied back here, then the exit. Interrupting the stream sends a cancel that kills its process group. Runs only when the user asked or an agent runtime runs a turn on that worker.',
   input: FleetExecInput,
   output: FleetExecEvent,
   error: FleetError,

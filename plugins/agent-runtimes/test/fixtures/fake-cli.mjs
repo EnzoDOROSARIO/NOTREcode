@@ -33,6 +33,12 @@ const claude = prompt => {
     return
   }
   write({ type: 'system', subtype: 'init', session_id: session, model: 'claude-sonnet-4-5' })
+  // A prompt asking for it edits the workspace it runs in, as a coding CLI does: one new file and one append.
+  if (prompt.includes('edit-me')) {
+    const fs = process.getBuiltinModule('fs')
+    fs.writeFileSync('NOTES.md', '# notes\n\nedited on the worker\n')
+    fs.appendFileSync('README.md', 'appended on the worker\n')
+  }
   // A prompt asking for it prints a terminal notification escape split over two writes, as a CLI hook would.
   if (prompt.includes('notify-me')) {
     process.stdout.write('\u001b]777;notify;Claude Code;waiting for you')

@@ -128,10 +128,13 @@ independent of fleet, and `fleet.exec` is absent the run fails with a hint to lo
 `agent.interrupt` interrupts the stream, which sends `fleet.exec`'s cancel and kills the CLI's process group on the
 worker. The turn's output records where it ran (`ranOn`: `local`, or the worker id), and so does its `ExternalProcessResult`.
 
-What does not come back: **edits the CLI makes stay on the worker and are deleted with the run's snapshot**. The
-worker materializes a content-addressed copy of the workspace, and `fleet` deletes it when the run ends (a worker started
-with `--keep-run-directories` keeps it for debugging); nothing copies changes home. A turn whose value is the files it
-wrote needs those files fetched from the worker (see the Open item below).
+**The edits come back.** When the CLI exits, the worker compares its snapshot with the manifest it was materialized from
+and sends the paths it changed (new content, or a deletion), and `fleet.exec` applies them into the workspace the run was
+snapshotted from as a three-way decision: a path this side did not touch takes the turn's content, a path that already
+holds it is left as it is, and a path changed here while the turn ran is reported as a conflict and kept byte for byte,
+never overwritten. The apply runs before the exit reaches this package, so a completed turn's files are already in the
+workspace; the conflict list, with the count applied, is in the run's `ExternalProcessResult.edits`. A cancelled turn
+returns nothing: its snapshot is deleted with the run.
 
 ## Design decisions
 
@@ -205,11 +208,12 @@ state and the thread's text.
    before a crash is lost (streamed stdout lines could be forwarded to a live feed).
 4. **Resume failure is manual.** If the stored CLI session was deleted/expired, the turn fails with the CLI's stderr;
    there is no automatic fresh-session retry (which could duplicate work). Reload the runtime with `{ resume: false }`.
-5. **Remote edits stay on the worker.** A turn leased to a worker runs in that worker's snapshot, and the snapshot is not
-   carried back: the thread gets the transcript, not the files. Closing the loop needs a snapshot diff (or a per-run
-   artifact upload) and a conflict story for two turns editing the same path;
-   [plans/17-verification-debt.md](../../plans/17-verification-debt.md) tracks it. Use a remote turn for what its transcript
-   proves (reads, queries, a deploy that runs where it runs), not for editing this checkout.
+5. **Remote edits come back as a patch, not a merge.** The worker reports the files it changed (compared with the
+   snapshot's manifest), and `fleet.exec` applies them three-way, with the manifest hash as the base: untouched paths are
+   written, paths that changed here meanwhile are reported as conflicts and left alone. A merge is deliberately not
+   attempted — a conflict names the path and a person decides; [plans/work/remote-edits.md](../../plans/work/remote-edits.md)
+   holds the contract. The test that proves it is the second case in
+   `test/remote.system.test.ts`, and `plugins/fleet/test/apply-edits.test.ts` covers the conflict and the escape.
 6. **A remote turn's quota reads are still local.** `accounts.quota` reads through the CLI with its stdin open, which
    `fleet.run` cannot do; a remote account keeps reporting `unknown` until the quota exchange itself runs through
    `fleet.exec`.

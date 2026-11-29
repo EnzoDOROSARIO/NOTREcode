@@ -213,7 +213,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 3. ◐ A model catalog with context windows, and backoff on rate limits.
 4. ✓ Several subscription accounts per provider (Claude, Codex, OpenCode Go, Copilot), used only through each provider's official CLI, plus API keys stored as secret references.
 5. ✓ Each turn picks an account by strategy, skips signed-out or exhausted ones, and falls back when a quota refuses.
-6. ◐ Accounts on remote machines: status and login work across machines, and a turn can run on the worker that holds the account (opt-in). The edits it makes stay on the worker, and a remote account's quota is not read yet.
+6. ◐ Accounts on remote machines: status and login work across machines, and a turn can run on the worker that holds the account (opt-in), with the files it edits applied back into the thread's workspace. A file this machine changed while the turn ran is reported rather than overwritten, and a remote account's quota is not read yet.
 7. ✓ Usage and cost per thread, model and participant.
 9. ✓ Budgets refuse before spending: an alert at 80 %, a pause at 100 %, one-off overrides.
 9. ○ CPU, disk and concurrency budgets.

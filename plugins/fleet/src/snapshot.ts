@@ -56,10 +56,11 @@ const envFile = /^\.env/i
  * Names no snapshot carries: SQLite databases (the installation's identity keys live in one), `.env*`, private keys and
  * credential files, and VCS internals. A project that needs one of these on the worker must ship it as an explicit input.
  */
-const deniedFile = (name: string) =>
+export const deniedFile = (name: string) =>
   vcsNames.has(name) || credentialNames.has(name) || credentialExtensions.test(name) || sqliteDatabase.test(name) || envFile.test(name)
 
-const deniedDirectory = (name: string) => ignoredDirectories.has(name) || vcsNames.has(name) || credentialDirectories.has(name)
+/** A directory a snapshot never descends into; the same names a run's changes are read back without. */
+export const deniedDirectory = (name: string) => ignoredDirectories.has(name) || vcsNames.has(name) || credentialDirectories.has(name)
 
 const textEncoder = new TextEncoder()
 

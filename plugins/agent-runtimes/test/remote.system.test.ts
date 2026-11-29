@@ -129,6 +129,33 @@ describe.concurrent('turns on the worker that holds the account', () => {
   )
 
   live(
+    'a remote turn edits files in the worker snapshot and the edits are visible in the local workspace',
+    () =>
+      withWorker('claude', dirs =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const fs = yield* FileSystem.FileSystem
+          const worker = yield* joinWorker(dirs.home)
+          yield* fs.writeFileString(`${dirs.workspace}/README.md`, '# fixture\n')
+          yield* Effect.gen(function* () {
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'remote edit' })
+            yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'edit-me' }] })
+            const started = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', wait: true })
+            const detail = yield* kernel.invoke(runsGet, { runId: started.runId })
+            assert.strictEqual(started.state, 'completed', detail.reason ?? '')
+            // The CLI ran in the worker's snapshot and wrote there: the file it created has to arrive here…
+            const notes = yield* fs.readFileString(`${dirs.workspace}/NOTES.md`).pipe(Effect.orElseSucceed(() => '<the turn did not write NOTES.md back>'))
+            assert.include(notes, 'edited on the worker')
+            // …and its edit to a file this workspace already had has to arrive too, not just the new one.
+            const readme = yield* fs.readFileString(`${dirs.workspace}/README.md`)
+            assert.include(readme, 'appended on the worker')
+          }).pipe(Effect.ensuring(Fiber.interrupt(worker.fiber)))
+        }),
+      ),
+    deadline,
+  )
+
+  live(
     'agent.interrupt on a remote turn records the cancel and kills the worker process group',
     () =>
       withWorker('hang', dirs =>

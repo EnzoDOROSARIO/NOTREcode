@@ -49,8 +49,8 @@ interface Connection {
   readonly close: (code: number, reason: string) => Effect.Effect<void>
 }
 
-/** Frames a streamed request produces: live output, then its end, or a failure. A worker sends nothing else for its id. */
-export type StreamFrame = Extract<WorkerMessage, { _tag: 'Output' | 'StreamDone' | 'Failed' }>
+/** Frames a streamed request produces: live output, the program's changes, then its end, or a failure. A worker sends nothing else for its id. */
+export type StreamFrame = Extract<WorkerMessage, { _tag: 'Output' | 'Changed' | 'StreamDone' | 'Failed' }>
 
 interface WorkerSession {
   readonly id: string
@@ -215,9 +215,9 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
       session.lastHeardAt = Date.now()
       if (message._tag === 'Heartbeat' || message._tag === 'Hello') return Effect.succeed(session)
       const stream = session.streams.get(message.requestId)
-      if (stream !== undefined && (message._tag === 'Output' || message._tag === 'StreamDone' || message._tag === 'Failed')) {
+      if (stream !== undefined && (message._tag === 'Output' || message._tag === 'Changed' || message._tag === 'StreamDone' || message._tag === 'Failed')) {
         Queue.offerUnsafe(stream, message)
-        if (message._tag !== 'Output') {
+        if (message._tag !== 'Output' && message._tag !== 'Changed') {
           Queue.endUnsafe(stream)
           session.streams.delete(message.requestId)
           publish({ _tag: 'RequestSettled', workerId: session.id, requestId: message.requestId })

@@ -1,7 +1,7 @@
 import { Kernel, type WireError } from '@maocode/kernel'
 import { makeOscScanner } from '@maocode/inbox/osc'
 import { Cause, Effect, Exit, Fiber, Ref, Schema, Stream } from 'effect'
-import { ExternalAgentFailure } from '@maocode/agent-runtime-contracts'
+import { type ExternalProcessResult, ExternalAgentFailure } from '@maocode/agent-runtime-contracts'
 import type { ProcessRequest } from './process.ts'
 
 /** stderr kept for the run's reason line: enough for the CLI's own error, never the whole transcript. */
@@ -14,6 +14,11 @@ const stderrLines = 20
 const FleetExecEvent = Schema.Union([
   Schema.TaggedStruct('Stdout', { text: Schema.String }),
   Schema.TaggedStruct('Stderr', { text: Schema.String }),
+  /**
+   * The files the turn changed, applied into this workspace by `fleet.exec` before the exit. `conflicts` names the paths
+   * left as they were because this side had changed them during the turn.
+   */
+  Schema.TaggedStruct('Applied', { changed: Schema.Number, conflicts: Schema.Array(Schema.String), truncated: Schema.Boolean }),
   Schema.TaggedStruct('Exited', {
     exitCode: Schema.NullOr(Schema.Number),
     signal: Schema.NullOr(Schema.String),
@@ -72,7 +77,7 @@ const decodeEvent = Schema.decodeUnknownEffect(Schema.toCodecJson(FleetExecEvent
  * stderr here, so event parsing, messages, usage and the OSC escapes are the same code as a local turn. Interrupting the
  * fiber sends the op's cancel, which kills the CLI's process group on the worker.
  */
-export const runRemoteExternalProcess = <E>(request: RemoteProcessRequest<E>) =>
+export const runRemoteExternalProcess = <E>(request: RemoteProcessRequest<E>): Effect.Effect<ExternalProcessResult, E | ExternalAgentFailure, Kernel> =>
   Effect.scoped(
     Effect.gen(function* () {
       const kernel = yield* Kernel
@@ -100,6 +105,7 @@ export const runRemoteExternalProcess = <E>(request: RemoteProcessRequest<E>) =>
       const unhandled = yield* Ref.make(0)
       const seen = yield* Ref.make(0)
       const stopped = yield* Ref.make<{ readonly exitCode: number | null; readonly signal: string | null } | null>(null)
+      const applied = yield* Ref.make<{ readonly changed: number; readonly conflicts: ReadonlyArray<string>; readonly truncated: boolean } | null>(null)
       const remainder = yield* Ref.make('')
 
       /** Text without notification escapes; a sequence split across chunks is held until it completes. */
@@ -141,6 +147,17 @@ export const runRemoteExternalProcess = <E>(request: RemoteProcessRequest<E>) =>
             yield* Ref.set(stopped, { exitCode: frame.exitCode, signal: frame.signal })
             return
           }
+          if (frame._tag === 'Applied') {
+            // The turn's edits are already in the workspace here; a conflict is one this side changed meanwhile.
+            yield* Ref.set(applied, { changed: frame.changed, conflicts: [...frame.conflicts], truncated: frame.truncated })
+            if (frame.conflicts.length > 0)
+              yield* Effect.logWarning('this turn edited files that changed here while it ran; their content here was kept', {
+                worker: request.workerId,
+                conflicts: frame.conflicts.join(', '),
+                hint: 'Open those paths in the workspace and merge what the turn did on the worker by hand, or re-run the turn in full-access mode on a clean copy.',
+              })
+            return
+          }
           const text = yield* scan(frame.text)
           if (frame._tag === 'Stderr') {
             const combined = (yield* Ref.get(stderrPending)) + text
@@ -175,6 +192,7 @@ export const runRemoteExternalProcess = <E>(request: RemoteProcessRequest<E>) =>
       const exit = yield* Effect.exit(Fiber.join(fiber))
       const outcome = yield* Ref.get(stopped)
       const pendingStderr = yield* Ref.get(stderrPending)
+      const edits = yield* Ref.get(applied)
       const collected = {
         // A last stderr line without its newline is still the CLI's error.
         stderr: tail([...(yield* Ref.get(stderr)), ...(pendingStderr === '' ? [] : [pendingStderr])]),
@@ -182,12 +200,14 @@ export const runRemoteExternalProcess = <E>(request: RemoteProcessRequest<E>) =>
         events: yield* Ref.get(seen),
         ranOn: request.workerId,
       }
+      // Absent when the worker sent no patch: an older worker, or a turn that changed nothing.
+      const withEdits = edits === null ? collected : { ...collected, edits }
       if (!Exit.isSuccess(exit)) {
         // The interrupt path: interrupting the fiber closed the stream, which sent `fleet.exec`'s cancel and killed the
         // worker's process group. That is an outcome, not a crash: the run decides what it means.
-        if (Cause.hasInterrupts(exit.cause)) return { exitCode: null, signal: 'interrupted', ...collected }
+        if (Cause.hasInterrupts(exit.cause)) return { exitCode: null, signal: 'interrupted', ...withEdits }
         return yield* Effect.failCause(exit.cause)
       }
-      return { exitCode: outcome?.exitCode ?? null, signal: outcome?.signal ?? null, ...collected }
+      return { exitCode: outcome?.exitCode ?? null, signal: outcome?.signal ?? null, ...withEdits }
     }),
   ).pipe(Effect.withSpan('agent remote turn', { attributes: { binary: request.binary, worker: request.workerId } }))
