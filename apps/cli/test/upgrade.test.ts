@@ -1,8 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
-import { Effect, FileSystem, Path } from 'effect'
+import { Effect, FileSystem, Path, Schema } from 'effect'
 import { compareVersions, detectInstallation, type Installation } from '../src/lkg/install-kind.ts'
 import { runUpdate } from '../src/lkg/run-update.ts'
+import { scratch, runCliIn } from './harness.ts'
 
 const checkout = '/work/maocode'
 
@@ -125,5 +126,85 @@ describe('mao upgrade --run', () => {
       const failing = yield* runUpdate({ installation: { ...installation, run: ['/bin/sh', '-c', 'echo nope >&2; exit 3'] }, yes: true, cwd: dir })
       assert.deepInclude(failing, { ran: true, exitCode: 3, output: 'nope\n' })
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+})
+
+/** `mao upgrade --run`'s report: what the kind's update command is, and whether it ran. */
+const RunReport = Schema.fromJsonString(Schema.Struct({ command: Schema.NullOr(Schema.String), ran: Schema.Boolean, exitCode: Schema.NullOr(Schema.Number) }))
+
+const CheckReport = Schema.fromJsonString(
+  Schema.Struct({
+    candidate: Schema.Struct({ version: Schema.String, pending: Schema.Array(Schema.Unknown) }),
+    downgrade: Schema.Boolean,
+    applied: Schema.Boolean,
+  }),
+)
+
+/**
+ * A `dist` a preview can read without a build: it answers `--version` and `plugins list --json` (an empty plugin list,
+ * so no migration is pending) and nothing else. `node:*` is never imported: it only prints.
+ */
+const fixtureDist = (options: { readonly into: string; readonly version: string }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    yield* fs.makeDirectory(options.into, { recursive: true })
+    yield* fs.writeFileString(
+      path.join(options.into, 'mao.mjs'),
+      ['const args = process.argv.slice(2)', `console.log(args.includes('--version') ? 'mao ${options.version}' : '[]')`, ''].join('\n'),
+    )
+  })
+
+/**
+ * The three outcomes a person must be able to tell apart without reading the code: a preview that changed nothing, a
+ * promotion the CLI refuses before it touches the store, and an update command that is printed but never run.
+ */
+describe('mao upgrade: plan, preview and refusal', () => {
+  it.effect('--check previews without promoting, --from refuses a downgrade before the gate, and --run prints a command it did not run', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const dist = path.join(dirs.root, 'dist')
+        // Older than any released version, so the preview has a downgrade to report (and the promotion to refuse).
+        yield* fixtureDist({ into: dist, version: '0.0.1' })
+        const run = (...args: ReadonlyArray<string>) =>
+          runCliIn({ home: dirs.home, project: dirs.project, args, env: { MAOCODE_LKG_ROOT: '', MAOCODE_LKG_ID: '' } })
+        const promoted = () => fs.exists(path.join(dirs.home, 'lkg', 'current'))
+
+        // 1. A preview: the candidate and its migrations, then plainly that nothing changed.
+        const check = yield* run('upgrade', '--check', '--from', dist)
+        assert.isTrue(check.success, `${check.output}${check.failure?.message ?? ''}`)
+        assert.include(check.stdout, 'candidate  mao 0.0.1')
+        assert.include(check.stdout, 'changed    nothing · --check stops after the preview')
+        assert.include(check.stdout, 'next       `mao upgrade` would refuse it', 'the preview names what promoting would do')
+        assert.isFalse(yield* promoted(), 'a check promotes nothing')
+        const previewed = yield* Schema.decodeUnknownEffect(CheckReport)((yield* run('upgrade', '--check', '--from', dist, '--json')).stdout)
+        assert.deepInclude(previewed, { downgrade: true, applied: false })
+        assert.strictEqual(previewed.candidate.version, '0.0.1')
+
+        // 2. The promotion refuses the same build, before the gate: not_applied, and the store did not move.
+        const refused = yield* run('upgrade', '--from', dist)
+        assert.isFalse(refused.success)
+        assert.strictEqual(refused.failure?.code, 'not_applied')
+        assert.match(refused.failure?.message ?? '', /^refusing a downgrade to mao 0\.0\.1 \(running 0\.0\.\d+\)$/u)
+        assert.include(refused.failure?.hint ?? '', 'mao lkg rollback')
+        assert.notInclude(refused.stderr, 'gating', 'the gate never sees a build the CLI already refuses')
+        assert.isFalse(yield* promoted(), 'a refusal promotes nothing')
+
+        // 3. `--run` without `--yes` stays print-only: the command is named, and the report says it did not run.
+        const sealed = yield* run('upgrade', '--run', '--json')
+        assert.isTrue(sealed.success, sealed.output)
+        const report = yield* Schema.decodeUnknownEffect(RunReport)(sealed.stdout)
+        assert.isFalse(report.ran, 'nothing runs before the confirm')
+        assert.isNull(report.exitCode)
+        const printed = yield* run('upgrade', '--run')
+        assert.isTrue(printed.success, printed.output)
+        assert.include(printed.stdout, 'changed    nothing · the update command above ran nowhere')
+        assert.notInclude(printed.stdout, 'ran        ', 'no receipt for a command that ran nowhere')
+        assert.isFalse(yield* promoted())
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
   )
 })

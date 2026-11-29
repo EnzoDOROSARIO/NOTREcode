@@ -60,6 +60,29 @@ describe('mao lkg (in-process)', () => {
     ).pipe(Effect.provide(NodeServices.layer)),
   )
 
+  it.effect('status names how old the current build is and the one command that goes back to the previous one', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const paths = yield* LkgStore.paths().pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { MAOCODE_HOME: dirs.home } }))))
+        yield* Effect.forEach(
+          [
+            ['older', '2026-01-01T00:00:00.000Z'],
+            ['newer', '2026-01-02T00:00:00.000Z'],
+          ] as const,
+          ([id, promotedAt]) => LkgStore.writeManifest({ directory: `${paths.versions}/${id}`, manifest: manifest(id, promotedAt) }),
+        )
+        yield* LkgStore.setCurrent({ paths, id: 'newer' })
+        const status = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['lkg', 'status'] })
+        assert.strictEqual(status.exitCode, 0, status.stderr)
+        // The age sits beside the absolute timestamp the JSON keeps, so a stale fallback is visible at a glance.
+        assert.match(status.stdout, /current    newer · mao 0\.0\.1 · promoted 2026-01-02T00:00:00\.000Z \((now|\d+[smhd] ago)\)/u)
+        // One command with its target: the previous build, not "work out which id to pass".
+        assert.include(status.stdout, 'rollback   mao lkg rollback older')
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
+  )
+
   it.effect('prune keeps the newest versions and always the current one', () =>
     Effect.scoped(
       Effect.gen(function* () {

@@ -7,7 +7,7 @@ import { computeRender } from '../exposures.ts'
 const disabled = () =>
   failure(
     'compute is not enabled in this installation',
-    'Run `mao config set fleet.enabled true`, turn on the on-demand workers with `mao config edit` (fleet.compute.enabled; adapters: compute.local/ssh/docker), then restart `mao serve` and retry.',
+    'Run `mao config set fleet.enabled true` and `mao config set fleet.compute.enabled true`, then turn on one adapter (`mao config set fleet.compute.local.enabled true`, or .ssh / .docker), restart `mao serve` and retry.',
   )
 
 /**

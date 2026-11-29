@@ -67,11 +67,18 @@ const workers = (options: { readonly target: ServerTarget }) =>
           `${worker.cachedBlobs} cached blobs`,
         ].join('\t'),
       )
+    // Totals summed from the rows above, never a guess: a coordinator with no worker reports none, not zero capacity.
+    const total = (pick: (worker: (typeof connected)[number]) => number) => connected.reduce((sum, worker) => sum + pick(worker), 0)
     yield* render(
       connected,
       connected.length === 0
         ? out.line('no workers connected; run the join command `mao fleet enroll` printed on the other machine.')
-        : Effect.forEach(connected, line, { discard: true }),
+        : Effect.gen(function* () {
+            yield* Effect.forEach(connected, line, { discard: true })
+            yield* out.status(
+              `${connected.length} worker${connected.length === 1 ? '' : 's'} · ${total(worker => worker.slots)} slots · ${total(worker => worker.cpus)} cpus · ${total(worker => worker.cachedBlobs)} cached blobs · \`mao tests run\` plans against these`,
+            )
+          }),
     )
   })
 

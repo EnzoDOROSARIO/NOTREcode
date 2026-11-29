@@ -21,6 +21,19 @@ const sourceLine = (manifest: LkgManifest) =>
 const checksLine = (checks: LkgManifest['checks']) =>
   checks.map(check => `${check.name}${check.runtime === 'bun' ? '(bun)' : ''} ${check.ok ? '✓' : '✗'}`).join('  ')
 
+/**
+ * How long ago a build was promoted, compact enough for the status line (`3d ago`): a fallback nobody has refreshed in
+ * months is worth noticing. The JSON keeps the absolute timestamp; this is display only.
+ */
+const ageOf = (promotedAt: string, now: number) => {
+  const millis = now - Date.parse(promotedAt)
+  if (!Number.isFinite(millis) || millis < 60_000) return 'now'
+  const minutes = Math.floor(millis / 60_000)
+  if (minutes < 60) return `${minutes}m ago`
+  const hours = Math.floor(minutes / 60)
+  return hours < 24 ? `${hours}h ago` : `${Math.floor(hours / 24)}d ago`
+}
+
 /** The Node running this command, recorded so the launcher needs nothing from PATH; a Bun-compiled `mao` has none. */
 const nodePath = Effect.map(Effect.service(Host), host => ('Bun' in globalThis ? 'node' : host.execPath))
 
@@ -59,13 +72,19 @@ const status = () =>
     yield* render(
       report,
       Effect.gen(function* () {
+        const now = yield* Clock.currentTimeMillis
         if (Option.isNone(manifest)) {
           yield* out.line('current    none · pin the working build with `mao lkg promote`')
         } else {
           const value = manifest.value
-          yield* out.line(`current    ${value.id} · mao ${value.version} · promoted ${value.promotedAt}`)
+          const age = ageOf(value.promotedAt, now)
+          yield* out.line(`current    ${value.id} · mao ${value.version} · promoted ${value.promotedAt} (${age})`)
           yield* out.line(`source     ${sourceLine(value)}`)
           yield* out.line(`checks     ${checksLine(value.checks)}`)
+          // One command, with its target: the newest other stored build, not "work out which id to pass".
+          const other = versions.find(version => version.id !== value.id)
+          if (other !== undefined)
+            yield* out.line(`rollback   mao lkg rollback ${other.id}   # mao ${other.version}, promoted ${other.promotedAt} (${ageOf(other.promotedAt, now)})`)
         }
         if (Option.isSome(data)) {
           const newer = data.value.newer

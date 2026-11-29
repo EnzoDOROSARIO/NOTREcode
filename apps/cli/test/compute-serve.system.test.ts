@@ -65,19 +65,49 @@ describe('mao compute over mao serve', () => {
         const url = yield* Deferred.await(bound)
         const at = (args: ReadonlyArray<string>) => mao([...args, '--url', url])
 
+        const providers = yield* at(['compute', 'providers'])
+        const provisioned = yield* at([
+          'compute',
+          'provision',
+          '--provider',
+          'local',
+          '--id',
+          'gpu-1',
+          '--labels',
+          'gpu',
+          '--cpu',
+          '2',
+          '--idle-ttl-ms',
+          '600000',
+        ])
+        const listed = yield* at(['compute', 'list'])
+        // While gpu-1's worker is up: the coordinator's own rows, and the totals summed from them on stderr.
+        const workers = yield* at(['fleet', 'workers'])
+        const shown = yield* at(['compute', 'show', 'gpu-1'])
+        const releasedLine = yield* at(['compute', 'release', 'gpu-1', '--confirm'])
+
         const printed: ReadonlyArray<readonly [string, string]> = [
-          ['mao compute providers', yield* at(['compute', 'providers'])],
-          [
-            'mao compute provision --provider local --id gpu-1 --labels gpu --cpu 2 --idle-ttl-ms 600000',
-            yield* at(['compute', 'provision', '--provider', 'local', '--id', 'gpu-1', '--labels', 'gpu', '--cpu', '2', '--idle-ttl-ms', '600000']),
-          ],
-          ['mao compute list', yield* at(['compute', 'list'])],
-          ['mao compute show gpu-1', yield* at(['compute', 'show', 'gpu-1'])],
-          ['mao compute release gpu-1 --confirm', yield* at(['compute', 'release', 'gpu-1', '--confirm'])],
+          ['mao compute providers', providers],
+          ['mao compute provision --provider local --id gpu-1 --labels gpu --cpu 2 --idle-ttl-ms 600000', provisioned],
+          ['mao compute list', listed],
+          ['mao compute show gpu-1', shown],
+          ['mao compute release gpu-1 --confirm', releasedLine],
         ]
+
+        assert.include(workers, 'gpu-1')
+        assert.match(workers, /^! 1 worker · 2 slots · \d+ cpus · \d+ cached blobs · `mao tests run` plans against these$/mu)
 
         const recorded = yield* fs.readFileString(yield* path.fromFileUrl(artifact))
         assert.strictEqual(`${printed.map(([command, output]) => block(command, output)).join('\n\n')}\n`, recorded)
+
+        // A stopped worker stays in the record and says so: `--state released` names it, `--state ready` names none. The
+        // session above is the receipt; this is the failed/stopped distinction, kept out of the recorded blocks.
+        const released = yield* at(['compute', 'list', '--state', 'released'])
+        assert.include(released, 'gpu-1')
+        assert.include(released, 'released')
+        const ready = yield* at(['compute', 'list', '--state', 'ready'])
+        assert.include(ready, 'no machines; `mao compute provision --provider local` starts one')
+        assert.notInclude(ready, 'gpu-1')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // 120 s: one `mao serve` boots the server profile (fleet, compute, runs, sqlite, one worker per machine) and five `mao`
     // processes start, one per command.

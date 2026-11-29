@@ -60,6 +60,7 @@ const runInstallUpdate = (options: { readonly version: string; readonly yes: boo
         Effect.gen(function* () {
           yield* out.line(header)
           for (const line of install.update) yield* out.line(`update     ${line}`)
+          yield* out.line('changed    nothing · this install kind has no update command to run')
           yield* out.line(
             install.kind === 'bun-binary'
               ? 'next       `mao upgrade --run --source <checkout>` rebuilds this binary from a maocode checkout'
@@ -75,6 +76,7 @@ const runInstallUpdate = (options: { readonly version: string; readonly yes: boo
         Effect.gen(function* () {
           yield* out.line(header)
           yield* out.line(`would run  ${result.command}`)
+          yield* out.line('changed    nothing · the update command above ran nowhere')
           yield* out.line('next       `mao upgrade --run --yes` runs it')
         }),
       )
@@ -88,6 +90,7 @@ const runInstallUpdate = (options: { readonly version: string; readonly yes: boo
       Effect.gen(function* () {
         yield* out.line(header)
         yield* out.line(`ran        ${result.command}`)
+        yield* out.line('changed    the installed code is the new version; this process still runs the old one')
         yield* out.line('next       `mao --version` shows the new version')
       }),
     )
@@ -217,7 +220,11 @@ const upgrade = (options: {
     if (Option.isNone(options.from) && Option.isNone(checkout))
       return yield* render(
         { installation: install, current: version, candidate: null, applied: false },
-        print([...header, 'next       run the update command above; `mao upgrade --from <dist>` previews and promotes a build you already have']),
+        print([
+          ...header,
+          'changed    nothing · this installation holds no build to preview',
+          'next       run the update command above; `mao upgrade --from <dist>` previews and promotes a build you already have',
+        ]),
       )
 
     yield* fs.makeDirectory(paths.staging, { recursive: true })
@@ -259,7 +266,11 @@ const upgrade = (options: {
     if (options.mode === 'check')
       return yield* render(
         report,
-        print([...previewLines, downgrade ? 'next       `mao upgrade` would refuse it' : 'next       `mao upgrade` gates and promotes it']),
+        print([
+          ...previewLines,
+          'changed    nothing · --check stops after the preview',
+          downgrade ? 'next       `mao upgrade` would refuse it' : 'next       `mao upgrade` gates and promotes it',
+        ]),
       )
     // The preview goes to stderr: stdout is the promotion's result (JSON with --json).
     yield* print(previewLines, out.status)
