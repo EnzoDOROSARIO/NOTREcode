@@ -4,6 +4,7 @@ import { Effect, FileSystem, Path, Schema } from 'effect'
 import { builtinPlugins } from '../../../packages/runtime/src/builtins.ts'
 import { pluginLoaders } from '../../../packages/runtime/src/plugin-loaders.gen.ts'
 import { UserProfileFile } from '../../../packages/runtime/src/config.ts'
+import { classifyDependencies } from '../dependencies.ts'
 import { CompositionImports, type ImportKind, type PluginPackage } from '../imports.ts'
 import { CompositionWorkspace } from '../workspace.ts'
 
@@ -14,6 +15,15 @@ const DistributionFile = Schema.Struct({
   packages: Schema.Array(Schema.String),
   profile: Schema.Json,
 })
+
+/** A package manifest as the dependency classification reads it: the two sections a direct dependency can sit in. */
+const DirectDependencies = Schema.Struct({
+  dependencies: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  devDependencies: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+})
+
+/** The two manifests a thin CLI is argued on: the client, and the core that assembles the built-ins. */
+const manifests = ['apps/cli', 'packages/runtime']
 
 const plugin = (directory: string, name: string): PluginPackage => ({ directory, name })
 
@@ -218,6 +228,46 @@ describe('composition boundary', () => {
           [],
           'a package the distribution does not ship cannot be in the loader table',
         )
+      }).pipe(Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
+  // reason: parses both packages' sources (228 files) once, to judge every direct dependency of their manifests
+  it.effect(
+    'a direct dependency is what the package’s own imports say it is, never what its manifest section claims',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const root = path.resolve(yield* path.fromFileUrl(new URL('../../../', import.meta.url)))
+        for (const directory of manifests) {
+          const manifest = yield* fs
+            .readFileString(path.join(root, directory, 'package.json'))
+            .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(DirectDependencies))))
+          const sources = yield* CompositionWorkspace.packageSources(root, directory)
+          // A scan that read nothing would pass whichever way the manifest is written: say what it covered.
+          assert.isAbove(sources.src.length, 90, `${directory} reads its whole \`src/\``)
+          const classes = classifyDependencies({ manifest, src: sources.src, other: sources.other })
+          assert.isAbove(classes.filter(entry => entry.verdict === 'runtime').length, 40, `${directory} imports the packages it declares at runtime`)
+          // A package nothing names is what the loader table and the distribution own, not a direct declaration: it
+          // would ship, install and be reported as a dependency while no line of the package reaches it.
+          assert.deepStrictEqual(
+            classes
+              .filter(entry => entry.verdict === 'unused')
+              .map(entry => `${directory}/package.json declares ${entry.name} in ${entry.section}, and no import names it`),
+            [],
+            'drop the declaration, or import the package where it belongs (a command surface loads through the generated table)',
+          )
+          // The section is the other half: `src/` loading a package needs it at runtime, so a dev dependency there is a
+          // release that fails to resolve, and a type-only or test-only package in `dependencies` is one an install pays for.
+          assert.deepStrictEqual(
+            classes
+              .filter(entry => (entry.verdict === 'runtime' || entry.verdict === 'built-in registry') !== (entry.section === 'dependencies'))
+              .map(entry => `${directory}/package.json puts ${entry.name} in ${entry.section}, but it is ${entry.verdict}`),
+            [],
+            'a package `src/` loads belongs in `dependencies`; one `src/` only erases, or only the tests name, belongs in `devDependencies`',
+          )
+        }
       }).pipe(Effect.provide(NodeServices.layer)),
     30_000,
   )
