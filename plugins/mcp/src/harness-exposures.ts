@@ -430,7 +430,21 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     },
   },
   { _tag: 'Tool', operation: 'plugins.outcomes' },
-  { _tag: 'Tool', operation: 'plugins.revert' },
+  {
+    _tag: 'Tool',
+    operation: 'plugins.revert',
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          when: '{_tag|map:Reverted=yes,*=}',
+          lines: ['reverted [[to version {target} ]](now version {entry}, generation {generation}): {plugins|join:, |default:nothing}'],
+        },
+        // A `Kept` outcome says why in its own words ("version 4 did not load: …", "version 3 is already serving").
+        { when: '{_tag|map:Kept=yes,*=}', lines: [{ status: '{reason|brief:160}' }] },
+      ],
+    },
+  },
   // What the agents cost, on every channel: the table the palette and the terminal draw, one row per group.
   {
     _tag: 'Tool',

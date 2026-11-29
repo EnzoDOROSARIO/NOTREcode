@@ -223,6 +223,21 @@ describe('render specs', () => {
     assert.deepStrictEqual(text(spec, [{ id: 3, at: 0, status: 'active' }]), ['#3\t1970-01-01T00:00:00.000Z\tactive'])
   })
 
+  it('plugins revert names the version that serves now, and says what kept serving when the version did not load', () => {
+    const entry = harnessExposures.find(each => each._tag === 'Tool' && each.operation === 'plugins.revert')
+    const spec = entry?._tag === 'Tool' ? entry.render : undefined
+    if (spec === undefined) return assert.fail('plugins.revert declares a render spec')
+    assert.deepStrictEqual(
+      text(spec, { _tag: 'Reverted', from: 5, target: 4, entry: 6, generation: 3, reason: 'reverted to version 4 on request', plugins: ['hello'] }),
+      ['reverted to version 4 (now version 6, generation 3): hello'],
+    )
+    assert.deepStrictEqual(
+      text(spec, { _tag: 'Reverted', entry: 7, generation: 3, reason: 'a version threw during probation', plugins: ['hello', 'greeter'] }),
+      ['reverted (now version 7, generation 3): hello, greeter'],
+    )
+    assert.deepStrictEqual(text(spec, { _tag: 'Kept', entry: 5, generation: 3, reason: 'version 3 is already serving' }), ['! version 3 is already serving'])
+  })
+
   it('decisions print the verdict label with its reason, and say so when nothing was recorded', () => {
     const entry = harnessExposures.find(each => each._tag === 'Tool' && each.operation === 'decisions.recent')
     const spec = entry?._tag === 'Tool' ? entry.render : undefined
