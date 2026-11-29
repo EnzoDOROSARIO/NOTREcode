@@ -217,6 +217,7 @@ describe('live configuration', () => {
       'plugins.load',
       'plugins.probation',
       'sqlite',
+      'storage',
     ])
     for (const [key, setting] of restart) assert.isDefined(setting.restart, `${key} needs a reason and a hint`)
   })
