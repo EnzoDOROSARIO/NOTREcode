@@ -557,11 +557,14 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
     /** Pressing a control inside a tab or a header must not start the press of what holds it; it still focuses the group. */
     const focusOnly = (group: string) => () => wrap(model.layout.active === group ? LayoutMessage.FocusedElement() : LayoutMessage.FocusedGroup({ group }))
 
-    /** A body's view, a "loading" line that asks for its code once drawn, or what to do when it failed. */
+    /**
+     * A body's view, a "loading" line that asks for its code once drawn, or what to do when it failed. A body whose
+     * next version is loading, or failed to, stays drawn (make-before-break); the failure is said under it.
+     */
     const hostedBody = (options: { readonly key: string; readonly instance: string; readonly input: Params }): Out => {
       const body = model.loaded.includes(options.key) ? registry.loaded(options.key) : undefined
       const failure = model.failed[options.key]
-      if (failure !== undefined)
+      if (body === undefined && failure !== undefined)
         return h.p
           .class(styles.placeholder)
           .attr('role', 'alert')
@@ -572,18 +575,27 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           .onMount(ShowBody({ key: options.key }).pipe(Mount.map(wrap)))
           .children('Loading…')
       const encode = Schema.encodeUnknownOption(body.events)
-      return componentOf(body, options.input)(h, {
-        key: options.instance,
-        props: {},
-        onEmit: event =>
-          wrap(
-            LayoutMessage.BodyEmitted({
-              instance: options.instance,
-              body: options.key,
-              event: Option.getOrNull(Option.filter(encode(event), isJson)),
-            }),
-          ),
-      })
+      return h.div.class(styles.contents).children(
+        componentOf(body, options.input)(h, {
+          key: options.instance,
+          props: {},
+          onEmit: event =>
+            wrap(
+              LayoutMessage.BodyEmitted({
+                instance: options.instance,
+                body: options.key,
+                event: Option.getOrNull(Option.filter(encode(event), isJson)),
+              }),
+            ),
+        }),
+        failure === undefined
+          ? null
+          : h.p
+              .class(styles.placeholder)
+              .attr('role', 'status')
+              .attr('data-wb-reload-failed', options.key)
+              .children(`The updated view could not load (${failure}); the previous version stays. Reload the page to try again.`),
+      )
     }
 
     const panelBody = (panel: Panel): Out => {

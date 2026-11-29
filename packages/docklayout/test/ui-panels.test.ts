@@ -360,19 +360,22 @@ describe('docks', () => {
     expect(current().layout.panels.p4?.params).toEqual({ threadId: 't3' })
   })
 
-  it('reloads a body a plugin reload cleared, instead of leaving its panel on Loading…', async () => {
+  it('keeps a re-registered body drawn while asking for the next one, and forgets an unregistered one', async () => {
     const { send, registry, current, commands } = await setup()
     const key = slotItemKey({ slot: 'statusbar.items', id: 'panels' })
+    await registry.load(key)
     send(LayoutMessage.ShownBody({ key }))
-    send(LayoutMessage.LoadedBody({ key }))
     expect(current().loaded).toContain(key)
-    // A generation reload re-registers the slot item, which drops its code from the registry.
-    registry.registerSlotItem({ slot: 'statusbar.items', id: 'panels', body: () => Promise.resolve(labelBody('status')) })
-    expect(registry.loaded(key)).toBeUndefined()
+    // A generation reload registers the slot item again: its previous body stays until the next one loaded.
+    const unregister = registry.registerSlotItem({ slot: 'statusbar.items', id: 'panels', body: () => Promise.resolve(labelBody('next')) })
+    expect(registry.loaded(key), 'the previous body is kept').toBeDefined()
+    expect(registry.stale(key)).toBe(true)
     send(LayoutMessage.ChangedKinds({ version: registry.version() }))
-    expect(current().loaded, 'the dropped code is forgotten').not.toContain(key)
-    send(LayoutMessage.ShownBody({ key }))
-    expect(commands(), 'the placeholder asks for the code again').toContain('LoadBody')
+    expect(current().loaded, 'the drawn body stays drawn').toContain(key)
+    expect(commands(), 'the next body is asked for at once').toContain('LoadBody')
+    unregister()
+    send(LayoutMessage.ChangedKinds({ version: registry.version() }))
+    expect(current().loaded, 'the unregistered code is forgotten').not.toContain(key)
   })
 
   it('resizes a dock by pointer from the press width, restores it on cancel, and nudges it by keyboard', async () => {

@@ -72,7 +72,10 @@ export interface Registry<R = never> {
   readonly slotItems: (slot: string) => ReadonlyArray<SlotItem<R>>
   /** Loads a kind's or a slot item's body once; concurrent calls share one load, a failed load is retried next time. */
   readonly load: (key: string) => Promise<Body<R> | undefined>
+  /** The last body that loaded for the key: after a registration change, the previous one until its replacement loaded. */
   readonly loaded: (key: string) => Body<R> | undefined
+  /** Whether the key was registered again since its body loaded, so `load` has a next body to make. */
+  readonly stale: (key: string) => boolean
   /** Increments on every registration change; `subscribe` calls back after each. */
   readonly version: () => number
   readonly subscribe: (listener: () => void) => () => void
@@ -82,7 +85,8 @@ export const createRegistry = <R = never>(): Registry<R> => {
   const kinds = new Map<string, PanelKind<R>>()
   const items = new Map<string, SlotItem<R>>()
   const bodies = new Map<string, Body<R>>()
-  const pending = new Map<string, Promise<Body<R> | undefined>>()
+  const stale = new Set<string>()
+  const pending = new Map<string, { readonly loader: () => Promise<Body<R>>; readonly loading: Promise<Body<R> | undefined> }>()
   const listeners = new Set<() => void>()
   let version = 0
   const changed = () => {
@@ -90,27 +94,35 @@ export const createRegistry = <R = never>(): Registry<R> => {
     for (const listener of listeners) listener()
   }
   const loaderOf = (key: string) => (key.startsWith('slot:') ? items.get(key)?.body : kinds.get(key)?.body)
+  /** A registration replaced: the body drawn now stays until the next one loaded (make-before-break). */
+  const replaced = (key: string) => {
+    if (bodies.has(key)) stale.add(key)
+  }
+  const removed = (key: string) => {
+    bodies.delete(key)
+    stale.delete(key)
+  }
   return {
     registerKind: kind => {
       kinds.set(kind.id, kind)
-      bodies.delete(kind.id)
+      replaced(kind.id)
       changed()
       return () => {
         if (kinds.get(kind.id) !== kind) return
         kinds.delete(kind.id)
-        bodies.delete(kind.id)
+        removed(kind.id)
         changed()
       }
     },
     registerSlotItem: item => {
       const key = slotItemKey(item)
       items.set(key, item)
-      bodies.delete(key)
+      replaced(key)
       changed()
       return () => {
         if (items.get(key) !== item) return
         items.delete(key)
-        bodies.delete(key)
+        removed(key)
         changed()
       }
     },
@@ -119,26 +131,32 @@ export const createRegistry = <R = never>(): Registry<R> => {
     slotItems: slot => [...items.values()].filter(item => item.slot === slot),
     load: key => {
       const ready = bodies.get(key)
-      if (ready !== undefined) return Promise.resolve(ready)
-      const running = pending.get(key)
-      if (running !== undefined) return running
+      if (ready !== undefined && !stale.has(key)) return Promise.resolve(ready)
       const loader = loaderOf(key)
       if (loader === undefined) return Promise.resolve(undefined)
+      const running = pending.get(key)
+      if (running?.loader === loader) return running.loading
+      const settle = () => {
+        if (pending.get(key)?.loader === loader) pending.delete(key)
+      }
       const loading = loader().then(
         body => {
-          pending.delete(key)
-          if (loaderOf(key) === loader) bodies.set(key, body)
+          settle()
+          if (loaderOf(key) !== loader) return body
+          bodies.set(key, body)
+          stale.delete(key)
           return body
         },
         (error: unknown) => {
-          pending.delete(key)
+          settle()
           throw error
         },
       )
-      pending.set(key, loading)
+      pending.set(key, { loader, loading })
       return loading
     },
     loaded: key => bodies.get(key),
+    stale: key => stale.has(key),
     version: () => version,
     subscribe: listener => {
       listeners.add(listener)

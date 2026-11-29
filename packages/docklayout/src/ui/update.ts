@@ -641,10 +641,15 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
         return commit(model, Layouts.moveFloating(model.layout, { group: message.group, rect: message.rect }))
       case 'ChangedViewport':
         return step(model.phone === message.phone ? model : { ...model, phone: message.phone, menu: null, gesture: idleGesture })
-      // A plugin reload unregisters and re-registers bodies, which drops their code from the registry. Forget the
-      // keys it dropped: otherwise the placeholder sees `loaded`, asks for nothing, and the panel stays on Loading….
-      case 'ChangedKinds':
-        return step({ ...model, kinds: message.version, loaded: model.loaded.filter(key => registry.loaded(key) !== undefined) })
+      // A plugin reload registers its bodies again: a drawn one stays drawn while its next body loads
+      // (make-before-break); an unregistered one is forgotten, so its placeholder asks for the code again.
+      case 'ChangedKinds': {
+        const loaded = model.loaded.filter(key => registry.loaded(key) !== undefined)
+        return step(
+          { ...model, kinds: message.version, loaded },
+          loaded.filter(key => registry.stale(key)).map(key => LoadBody.make({ key })),
+        )
+      }
       case 'ShownBody':
         return model.loaded.includes(message.key) || registry.loaded(message.key) !== undefined
           ? step(model.loaded.includes(message.key) ? model : { ...model, loaded: [...model.loaded, message.key] })
