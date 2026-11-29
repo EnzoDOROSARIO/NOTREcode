@@ -1,3 +1,4 @@
+import { ContentHash } from '@maocode/kernel/hash'
 import type { AvatarColor, AvatarMediaType, ProfileKind } from './contracts.ts'
 
 /**
@@ -62,15 +63,8 @@ export class ProfileDefaults {
 
   private static readonly palette: ReadonlyArray<AvatarColor> = ['cobalt', 'green', 'ink']
 
-  /** FNV-1a 32-bit: the same id always gets the same color, with no stored row and no random seed. */
-  static readonly colorOf = (id: string): AvatarColor => {
-    let hash = 2_166_136_261
-    for (const character of id) {
-      hash ^= character.codePointAt(0) ?? 0
-      hash = Math.imul(hash, 16_777_619) >>> 0
-    }
-    return ProfileDefaults.palette[hash % ProfileDefaults.palette.length] ?? 'cobalt'
-  }
+  /** The shared 32-bit content address: the same id always gets the same color, with no stored row and no random seed. */
+  static readonly colorOf = (id: string): AvatarColor => ProfileDefaults.palette[ContentHash.of(id) % ProfileDefaults.palette.length] ?? 'cobalt'
 
   /**
    * The image type the bytes actually are, or `undefined` for anything else (an SVG included: it carries script). The

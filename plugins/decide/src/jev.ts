@@ -1,5 +1,6 @@
 import { Clock, Effect, Redacted, Schema } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from 'effect/http'
+import { ContentHash } from '@maocode/kernel/hash'
 import { jevDefaults, type JevConfig } from './config.ts'
 import { judgePrompt } from './rules.ts'
 
@@ -95,19 +96,9 @@ interface Unavailable {
 
 const unavailable = (reason: 'timeout' | 'transport'): Unavailable => ({ _tag: 'JevUnavailable', reason })
 
-const hex = (hash: number) => (hash >>> 0).toString(16).padStart(8, '0')
-
 /** A 64-bit content address of the call's inputs: a cache key, not a security hash (the shape `plugins/runs` uses). */
 const addressOf = (parts: ReadonlyArray<string>) => {
-  const text = JSON.stringify(parts)
-  let first = 0x811c9dc5
-  let second = 0x050c5d1f
-  for (let index = 0; index < text.length; index++) {
-    const code = text.charCodeAt(index)
-    first = Math.imul(first ^ code, 0x01000193)
-    second = Math.imul(second ^ code, 0x01000193)
-  }
-  return `${hex(first)}${hex(second)}`
+  return ContentHash.long(JSON.stringify(parts))
 }
 
 const rejectedHint = (status: number) => {

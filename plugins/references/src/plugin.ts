@@ -1,5 +1,6 @@
 import { instructionsResolve } from '@maocode/instructions/contracts'
 import { contribute, CurrentInvocation, definePlugin, whenLoaded } from '@maocode/kernel'
+import { ContentHash } from '@maocode/kernel/hash'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { migrate } from '@maocode/storage'
 import { Config, Duration, Effect, FileSystem, Option, Path, Schema } from 'effect'
@@ -62,13 +63,6 @@ const exposures = exposeTools({
   ],
 })
 
-/** A content hash for change detection, not a security digest (FNV-1a, 32 bits). */
-const hashOf = (text: string) => {
-  let hash = 0x811c9dc5
-  for (let index = 0; index < text.length; index += 1) hash = Math.imul(hash ^ text.charCodeAt(index), 0x01000193)
-  return (hash >>> 0).toString(16).padStart(8, '0')
-}
-
 /**
  * Saved references and their attachments over SQLite; attached ones join the thread's instructions as one
  * read-only document. Setup needs the entry point's `SqlClient`; saving needs `FileSystem`, `Path` and a
@@ -124,7 +118,7 @@ export const referencesPlugin = (options: ReferencesOptions = {}) =>
                   scope: 'project' as const,
                   content: text,
                   reason: { _tag: 'GlobalRoot' as const, root: 'references' },
-                  hash: hashOf(text),
+                  hash: ContentHash.short(text),
                 },
               ],
             }

@@ -1,3 +1,4 @@
+import { ContentHash } from '@maocode/kernel/hash'
 import { kebab } from '@maocode/runtime-contracts/kebab'
 import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { projectPath } from '../project.ts'
@@ -24,12 +25,11 @@ export const locate = Effect.gen(function* () {
         '.maocode',
       )
   const project = yield* projectPath
-  // FNV-1a: a short stable file name per project path.
-  const hash = [...project].reduce((acc, char) => Math.imul(acc ^ (char.codePointAt(0) ?? 0), 0x01000193) >>> 0, 0x811c9dc5)
   return {
     home,
     project,
-    file: path.join(home, 'cache', 'cli-commands', `${hash.toString(16).padStart(8, '0')}.json`),
+    // A short stable file name per project path.
+    file: path.join(home, 'cache', 'cli-commands', `${ContentHash.short(project)}.json`),
   }
 })
 

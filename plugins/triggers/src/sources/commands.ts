@@ -1,4 +1,5 @@
 import { Kernel } from '@maocode/kernel'
+import { ContentHash } from '@maocode/kernel/hash'
 import { Duration, Effect, Option, Schema, Stream } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import { SourceFailed, type SourceEvent } from '../contracts.ts'
@@ -8,16 +9,6 @@ import { type Json, Template } from '../template.ts'
 
 const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
 const toJson = Schema.decodeUnknownEffect(Schema.Json)
-
-/** FNV-1a: a short, stable fingerprint of an observed value, so the cursor never stores large output. */
-const fingerprint = (text: string) => {
-  let hash = 0x811c9dc5
-  for (let index = 0; index < text.length; index++) {
-    hash ^= text.charCodeAt(index)
-    hash = Math.imul(hash, 0x01000193) >>> 0
-  }
-  return hash.toString(16).padStart(8, '0')
-}
 
 const outputLimit = 256_000
 
@@ -220,7 +211,7 @@ export const commandSources = (spawner: ChildProcessSpawner.ChildProcessSpawner[
         label: `poll ${config.command ?? config.operation}`,
         toEvents: (current, before) => [
           {
-            key: `poll:${fingerprint(JSON.stringify(current))}`,
+            key: `poll:${ContentHash.short(JSON.stringify(current))}`,
             subject: null,
             summary: `${config.command ?? config.operation} changed${typeof current === 'string' ? `: ${current.slice(0, 120)}` : ''}`,
             data: { value: Template.bounded(current), previous: Template.bounded(before ?? null) },

@@ -1,3 +1,4 @@
+import { ContentHash } from '@maocode/kernel/hash'
 /**
  * What one chat binding may spend, and the kill switch in front of it. `budgets` owns the counter, the windows and the
  * UTC reset ([plugins/budgets/src/contracts.ts](../../budgets/src/contracts.ts)); this file only turns a
@@ -58,20 +59,11 @@ const canonicalBinding = /^[a-z0-9][a-z0-9._-]{0,49}$/
 /** Characters of the slug a hashed id keeps: 34 + `-` + 16 leaves the speaker budget exactly 64. */
 const slugLimit = 34
 
-/** FNV-1a, 32 bits, over the raw id's UTF-16 code units: a fingerprint with no dependency and no clock. */
-const fingerprintOf = (input: string, basis: number): string => {
-  let hash = basis
-  for (let index = 0; index < input.length; index++) {
-    hash = Math.imul(hash ^ input.charCodeAt(index), 0x01000193)
-  }
-  return (hash >>> 0).toString(16).padStart(8, '0')
-}
-
 /**
  * The raw id's fingerprint, 16 hex characters: two passes with different seeds, so two bindings that slug alike still
  * name different budgets.
  */
-const digestOf = (binding: string): string => fingerprintOf(binding, 0x811c9dc5) + fingerprintOf(binding, 0x01000193)
+const digestOf = (binding: string): string => ContentHash.short(binding) + (ContentHash.of(binding, ContentHash.prime) >>> 0).toString(16).padStart(8, '0')
 
 const messages = {
   paused: (binding: string) => `Chat is paused for ${binding}, so nothing was run. An owner resumes it with \`mao chat resume\`, then mention me again.`,

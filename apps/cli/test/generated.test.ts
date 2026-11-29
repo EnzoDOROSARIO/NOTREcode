@@ -7,6 +7,7 @@ import { cliTree } from '../src/cli.ts'
 import { builtinOperations } from '../src/exposed/builtin-operations.gen.ts'
 import { generatedFor, needsCurrent } from '../src/exposed/load.ts'
 import type { ExposedOperation } from '../src/exposed/manifest.ts'
+import { ContentHash } from '@maocode/kernel/hash'
 import { exposedPlan } from '../src/exposed/plan.ts'
 import { bufferedOutput } from '../src/output.ts'
 import { generatedInput } from '../src/exposed/call.ts'
@@ -333,12 +334,12 @@ describe('planning commands from exposure', () => {
         (yield* bufferedOutput).layer,
       )
       // The file `exposedManifest` locates for this project (FNV-1a of the project path).
-      const hash = [...project].reduce((acc, char) => Math.imul(acc ^ (char.codePointAt(0) ?? 0), 0x01000193) >>> 0, 0x811c9dc5)
+      const hash = ContentHash.short(project)
       const directory = path.join(home, 'cache', 'cli-commands')
       yield* fs.makeDirectory(directory, { recursive: true })
       // The format a build writes today: any other one reads as stale, and a stale manifest is refreshed or skipped.
       const manifest = { format: 7, key: 'x', generation: 'g', operations: [exposed('notes.add', { type: 'object', properties: {} })] }
-      yield* fs.writeFileString(path.join(directory, `${hash.toString(16).padStart(8, '0')}.json`), JSON.stringify(manifest))
+      yield* fs.writeFileString(path.join(directory, `${hash}.json`), JSON.stringify(manifest))
       const handWritten = yield* generatedFor.args(['threads', 'show', 'x']).pipe(Effect.provide(env))
       assert.strictEqual(handWritten.commands.length, 0)
       // Completing an argument still reads the cached list as is (`idLists`); a generated path would boot to refresh it.

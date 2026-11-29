@@ -22,7 +22,8 @@ import {
 } from './kernel-service.ts'
 import { CurrentPin } from './pin.ts'
 import { BootTrace } from './boot-trace.ts'
-import { DecisionLog, hashString } from './explain.ts'
+import { DecisionLog } from './explain.ts'
+import { ContentHash } from './hash.ts'
 import type { AnyOperation, OperationDef, StreamKind, UnaryKind } from './operation.ts'
 import { isStreamingOperation, isUnaryOperation } from './operation-kind.ts'
 import { type CompiledPlan, compilePlan, orderContributions, type Registered } from './plan.ts'
@@ -98,7 +99,7 @@ const defaultPlanCacheCapacity = 1_024
 /** 64-bit content address (two FNV-1a passes): stable across processes, enough to tell plugin sets apart. */
 const identityOf = (parts: ReadonlyArray<string>): string => {
   const text = parts.join('\n')
-  return `${hashString(text)}${hashString(`maocode:${text}`)}`
+  return `${ContentHash.short(text)}${ContentHash.short(`maocode:${text}`)}`
 }
 
 /**

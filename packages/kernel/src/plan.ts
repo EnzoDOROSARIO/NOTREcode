@@ -4,7 +4,8 @@ import { type Band, bands, type ContributionSpec, type ObserveEvent, strengths, 
 import { ApprovalRequired, InvalidInput, OperationDenied, ResolutionError, resolutionError } from './errors.ts'
 import { type ApprovalIssuerShape, CurrentApproval } from './approval.ts'
 import { errorHints } from './hints.ts'
-import { DecisionLog, hashString, type PlanExplanation, type PlanStep } from './explain.ts'
+import { DecisionLog, type PlanExplanation, type PlanStep } from './explain.ts'
+import { ContentHash } from './hash.ts'
 import { CurrentInvocation, type Invocation, type ScopeRanking } from './invocation.ts'
 import type { Kernel } from './kernel-service.ts'
 import type { AnyOperation, Kind } from './operation.ts'
@@ -252,7 +253,7 @@ export const compilePlan = (plan: PlanInput): CompiledPlan | ResolutionError => 
     ...observers.map(item => step(item, { placedBy: ['unordered, off the result path'] })),
   ]
   const direct = steps.length === 1
-  const planHash = hashString([plan.generation, operation.id, ...steps.map(entry => entry.contribution)].join('|'))
+  const planHash = ContentHash.short([plan.generation, operation.id, ...steps.map(entry => entry.contribution)].join('|'))
   const explanation: PlanExplanation = {
     operationId: operation.id,
     generation: plan.generation,

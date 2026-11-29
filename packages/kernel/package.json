@@ -7,7 +7,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./vocabulary": "./src/vocabulary.ts",
-    "./bounded-output": "./src/bounded-output.ts"
+    "./bounded-output": "./src/bounded-output.ts",
+    "./hash": "./src/hash.ts"
   },
   "dependencies": {
     "effect": "catalog:"

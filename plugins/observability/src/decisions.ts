@@ -1,4 +1,5 @@
 import { type Decision, DecisionLog } from '@maocode/kernel'
+import { ContentHash } from '@maocode/kernel/hash'
 import { Clock, Context, Effect, Layer, type Scope } from 'effect'
 import type { DecisionEntry } from './contracts.ts'
 
@@ -25,18 +26,9 @@ export class DecisionRing extends Context.Service<DecisionRing, DecisionRingShap
 /** `DecisionEntry` with writable fields, so `approvedBy` is set only on an `Allow` an approval admitted. */
 type DecisionEntryFields = { -readonly [Key in keyof DecisionEntry]: DecisionEntry[Key] }
 
-const fnv = (value: string) => {
-  let hash = 0x811c9dc5
-  for (let index = 0; index < value.length; index++) {
-    hash ^= value.charCodeAt(index)
-    hash = Math.imul(hash, 0x01000193)
-  }
-  return hash >>> 0
-}
-
 /** Deterministic: the same call and guard are kept or skipped alike in every process. */
 const sampled = (decision: Decision, rate: number) =>
-  rate >= 1 || (rate > 0 && fnv(`${decision.correlationId}|${decision.operationId}|${decision.contribution}`) / 0xffffffff < rate)
+  rate >= 1 || (rate > 0 && ContentHash.of(`${decision.correlationId}|${decision.operationId}|${decision.contribution}`) / 0xffffffff < rate)
 
 export const makeRing = (capacity: number) =>
   Effect.map(Clock.Clock, clock => {

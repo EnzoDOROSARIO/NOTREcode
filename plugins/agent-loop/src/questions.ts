@@ -1,4 +1,5 @@
 import { contribute, CurrentInvocation, Kernel, minIdPrefix, type Participant, resolveIdPrefix, whenLoaded } from '@maocode/kernel'
+import { ContentHash } from '@maocode/kernel/hash'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { type Migration, migrate } from '@maocode/storage'
 import { type MessagePart, messagesList, messagesSend, threadsArchiveHolds, threadsTree } from '@maocode/threads/contracts'
@@ -63,11 +64,7 @@ const WireFailure = Schema.decodeUnknownOption(Schema.Struct({ _tag: Schema.Stri
 /** The agent loop stamps each step's messages with its run (`agent.step`); the call's run is the asking call's correlation. */
 const decodeStepStamp = Schema.decodeUnknownOption(Schema.Struct({ runId: Schema.String }))
 
-const fnv1a = (text: string) => {
-  let hash = 0x811c9dc5
-  for (const char of text) hash = Math.imul(hash ^ (char.codePointAt(0) ?? 0), 0x01000193) >>> 0
-  return hash.toString(16)
-}
+const fnv1a = (text: string) => ContentHash.of(text).toString(16)
 
 /**
  * The same tool call asked again (a turn resumed after a restart re-runs its unfinished call) finds its question by this

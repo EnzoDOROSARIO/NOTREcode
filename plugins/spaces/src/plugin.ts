@@ -14,6 +14,7 @@ import { type EventBusShape, EventBuses, EventTopic } from '@maocode/events-bus'
 import { instructionsResolve } from '@maocode/instructions'
 import { contribute, CurrentInvocation, definePlugin, type InvokeError, Kernel, whenLoaded } from '@maocode/kernel'
 import { contributeUi } from '@maocode/docklayout/contracts'
+import { ContentHash } from '@maocode/kernel/hash'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { migrate } from '@maocode/storage'
 import { Clock, Context, Effect, Option, Result, Schema, Stream } from 'effect'
@@ -280,13 +281,6 @@ const busFor = (sql: SqlClient.SqlClient) =>
     buses.set(sql, bus)
     return bus
   })
-
-/** A content hash for change detection, not a security digest (FNV-1a, 32 bits). */
-const hashOf = (text: string) => {
-  let hash = 0x811c9dc5
-  for (let index = 0; index < text.length; index += 1) hash = Math.imul(hash ^ text.charCodeAt(index), 0x01000193)
-  return (hash >>> 0).toString(16).padStart(8, '0')
-}
 
 /**
  * The drafts operations a page body needs. A space can be listed and its tree read without drafts (the tree is here);
@@ -660,7 +654,7 @@ export const makeSpacesPlugin = (options: SpacesOptions = {}) =>
                   scope: 'project' as const,
                   content: text,
                   reason: { _tag: 'GlobalRoot' as const, root: 'spaces' },
-                  hash: hashOf(text),
+                  hash: ContentHash.short(text),
                 },
               ],
             }

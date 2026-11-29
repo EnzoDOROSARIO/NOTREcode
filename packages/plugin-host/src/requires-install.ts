@@ -1,3 +1,4 @@
+import { ContentHash } from '@maocode/kernel/hash'
 import { type Contribution, contribute, defineOperation, Kernel } from '@maocode/kernel'
 import { Config, Duration, Effect, FileSystem, Option, Path, PlatformError, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -193,12 +194,7 @@ const withVersion = <A extends { readonly name: string }>(base: A, version: stri
 /** A stable fingerprint over what a plan would run: the same machine and manifest give the same id, any change another. */
 const fingerprintOf = (plan: Omit<RequirementInstallPlan, 'planId'>) => {
   const text = [plan.plugin, plan.directory, plan.manager ?? '', ...plan.steps.flatMap(step => step.argv), ...plan.manual.map(gap => gap.name)].join('\u0001')
-  let hash = 0x811c9dc5
-  for (let index = 0; index < text.length; index += 1) {
-    hash ^= text.charCodeAt(index)
-    hash = Math.imul(hash, 0x01000193)
-  }
-  return `plan-${(hash >>> 0).toString(16).padStart(8, '0')}`
+  return `plan-${ContentHash.short(text)}`
 }
 
 /** The `PATH` maocode resolves commands on, as directories, in lookup order. */

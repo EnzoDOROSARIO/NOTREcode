@@ -1,3 +1,4 @@
+import { ContentHash } from '@maocode/kernel/hash'
 import type { Message } from '@maocode/threads/contracts'
 
 /**
@@ -36,11 +37,7 @@ const roundOutput = (messages: ReadonlyArray<Message>) => {
   return { fingerprint: fnv1a(signals.join('\n')), signals: signals.length }
 }
 
-const fnv1a = (text: string): string => {
-  let hash = 0x811c9dc5
-  for (const char of text) hash = Math.imul(hash ^ (char.codePointAt(0) ?? 0), 0x01000193) >>> 0
-  return `${text.length}:${hash.toString(16)}`
-}
+const fnv1a = (text: string): string => `${text.length}:${ContentHash.of(text).toString(16)}`
 
 /**
  * A round is idle when it produced nothing, or exactly what the previous round produced. `stalled` once `threshold`

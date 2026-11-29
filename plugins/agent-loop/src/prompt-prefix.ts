@@ -1,4 +1,5 @@
 import { Kernel } from '@maocode/kernel'
+import { ContentHash } from '@maocode/kernel/hash'
 import { threadsGet, threadsTree } from '@maocode/threads/contracts'
 import { Effect, Option } from 'effect'
 import { AgentLoopFailure, type AgentMode } from './contracts.ts'
@@ -117,16 +118,6 @@ const threadsBlock = (ancestors: ReadonlyArray<{ readonly threadId: string; read
         '</thread-lineage>',
       ].join('\n')
 
-/** FNV-1a over the prefix text: equal hashes mean byte-identical prefixes, which is what a provider cache needs. */
-const prefixHash = (text: string) => {
-  let hash = 0x811c9dc5
-  for (let index = 0; index < text.length; index++) {
-    hash ^= text.charCodeAt(index)
-    hash = Math.imul(hash, 0x01000193)
-  }
-  return (hash >>> 0).toString(16).padStart(8, '0')
-}
-
 /** The frozen prompt prefix: the per-thread memory cache, the mode block and the hash `agent.context` reports. */
 export class PromptPrefix {
   static readonly frozen = makeFrozenPrefixes
@@ -134,5 +125,5 @@ export class PromptPrefix {
   /** The thread's ancestors, nearest first: empty for a root, or a profile without the threads plugin. */
   static readonly lineage = ancestorsOf
   static readonly threadsBlock = threadsBlock
-  static readonly hash = prefixHash
+  static readonly hash = ContentHash.short
 }
