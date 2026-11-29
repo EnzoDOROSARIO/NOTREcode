@@ -174,7 +174,7 @@ const effectUi = api => {
                     h.button
                       .key(option.label)
                       .attr('type', 'button')
-                      .attr('aria-pressed', state.selected.includes(option.label) ? 'true' : 'false')
+                      .attr('aria-pressed', state.selected.includes(option.label) ? 'true' : undefined)
                       .on('click', Message.Toggled({ label: option.label }))
                       .style(choice(state.selected.includes(option.label)))
                       .children(

@@ -50,8 +50,9 @@ describe('the agent loop timeline bodies on Effect UI', () => {
       const { mount } = yield* cards
       const shown = yield* mount(card, { threadId: 't-1', callId: 'call-7' })
       yield* appeared(shown, 'section[data-question="pending"]')
-      const yes = shown.querySelector('button[aria-pressed]')
-      assert.strictEqual(yes?.textContent, 'Yes')
+      const yes = [...shown.querySelectorAll('[aria-label="Choices"] button')].find(button => button.textContent === 'Yes')
+      // Not chosen yet: the choice carries no `aria-pressed` at all, as the Foldkit card drew it.
+      assert.isFalse(yes?.hasAttribute('aria-pressed'))
       const answer = [...shown.querySelectorAll('button')].find(button => button.textContent === 'Answer')
       assert.isTrue(answer instanceof HTMLButtonElement && answer.disabled, 'nothing is chosen yet')
       if (yes instanceof HTMLElement) yes.click()
