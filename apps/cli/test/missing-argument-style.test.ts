@@ -30,6 +30,29 @@ describe('one mistake, one shape', () => {
     }),
   )
 
+  /**
+   * The help block is printed for the reader once: two handlers in `runCli`'s catch chain both print it for one missing
+   * argument, so stdout held the same DESCRIPTION … USAGE … FLAGS block twice, back to back.
+   */
+  live('a missing argument prints its help once, then the error and hint', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const cases = [
+        { args: ['threads', 'show'], message: 'mao threads show needs <thread>' },
+        { args: ['plugins', 'info'], message: 'mao plugins info needs <id>' },
+      ] as const
+      for (const each of cases) {
+        const result = yield* mao(dirs, each.args)
+        const path = each.args.join(' ')
+        assert.isFalse(result.success, result.output)
+        assert.strictEqual(result.stdout.match(/^USAGE/gmu)?.length ?? 0, 1, `mao ${path} prints one help block: ${result.stdout}`)
+        assert.strictEqual(result.failure?.message, each.message)
+        assert.strictEqual(result.failure?.hint, `Run \`mao ${path} --help\` for its arguments and flags; \`mao guide commands\` lists every command.`)
+        assert.strictEqual(result.exitCode, 2, `mao ${path} exits 2`)
+      }
+    }),
+  )
+
   live('a built-in that cannot be removed says so, instead of "not an installed plugin" plus a hint about built-ins', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch

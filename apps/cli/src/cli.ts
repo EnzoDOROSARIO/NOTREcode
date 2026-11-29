@@ -2308,13 +2308,11 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
       Effect.catchIf(CliError.isCliError, error => {
         if (error._tag !== 'ShowHelp') return Effect.fail(cliErrors.failure(error.message, 'Run `mao --help`.', 'invalid_value'))
         if (error.errors.length === 0) return Effect.void
-        const path = error.commandPath.slice(1)
-        const bare = bareCommand(args)
-        const missingOnly = error.errors.every(each => each._tag === 'MissingArgument' || each._tag === 'MissingOption')
-        const help = missingOnly && bare !== undefined && bare.join(' ') === path.join(' ') ? printHelp(bare) : Effect.void
-        return Effect.flatMap(help, () => Effect.flatMap(fromParseError(error), Effect.fail))
+        // A parse error is a `missing_required` failure like the handlers' own, so the one branch below prints its help.
+        return Effect.flatMap(fromParseError(error), Effect.fail)
       }),
       // Generated handlers report missing input themselves (`mao context needs <thread-id>`): same help, same exit code.
+      // A missing argument the parser caught arrives here as the same failure, so the help is printed in one place only.
       Effect.catchIf(
         (error): error is CliFailure => error._tag === 'CliFailure' && error.code === 'missing_required',
         error => {
