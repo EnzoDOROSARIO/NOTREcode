@@ -1,0 +1,24 @@
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/┌─ watchtower.scan ────────────────────────────────────────────────────────┐ │
+│ │ scanned 2 source(s) · 2 with a warning                                   │ │
+│ │   t3code: 0 new commit(s) · 1 warning(s)                                 │ │
+│ │   opencode: 0 new commit(s) · 1 warning(s)                               │ │
+│ │   ! t3code: /nonexistent-t3code does not exist; set                      │ │
+│ │ sources[t3code].localPath to an existing checkout, or add a `repo` to    │ │
+│ │ clone                                                                    │ │
+│ │   ! opencode: /nonexistent-opencode does not exist; set                  │ │
+│ │ sources[opencode].localPath to an existing checkout, or add a `repo` to  │ │
+│ │ clone                                                                    │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │ ↑↓ scroll · c copy · [esc] close                                         │─┘
+│ └──────────────────────────────────────────────────────────────────────────┘─┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>    esc back · ↑↓ scroll · pgup pgdn page

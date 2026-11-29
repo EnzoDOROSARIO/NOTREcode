@@ -24,4 +24,5 @@ export const contributedScreens: ReadonlyArray<ContributedScreen> = [
   { screen: "skills", title: "Skills", slash: "skills", operations: ["skills.list","skills.get","skills.importable","skills.import","skills.remove"], load: () => import('@maocode/skills/tui/skills').then(module => module.default) },
   { screen: "tasks", title: "Tasks", slash: "tasks", operations: ["tasks.list","tasks.claim","tasks.verify","tasks.receipts","tasks.get"], load: () => import('@maocode/task-collab/tui/tasks').then(module => module.default) },
   { screen: "triggers", title: "Triggers", slash: "triggers", operations: ["triggers.list","triggers.history","triggers.enable","triggers.disable","triggers.fire","triggers.remove"], load: () => import('@maocode/triggers/tui/triggers').then(module => module.default) },
+  { screen: "watchtower", title: "Watchtower", slash: "watchtower", operations: ["watchtower.featuremap","watchtower.diff","watchtower.scan"], load: () => import('@maocode/watchtower/tui/watchtower').then(module => module.default) },
 ]

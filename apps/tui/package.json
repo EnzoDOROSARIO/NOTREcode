@@ -51,6 +51,7 @@
     "@maocode/triggers": "workspace:*",
     "@maocode/tui-mcp": "workspace:*",
     "@maocode/ui-control": "workspace:*",
+    "@maocode/watchtower": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {

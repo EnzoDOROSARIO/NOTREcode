@@ -1,0 +1,24 @@
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/┌─ watchtower.diff ────────────────────────────────────────────────────────┐ │
+│ │ no report recorded yet: everything scanned so far counts as new          │ │
+│ │                                                                          │ │
+│ │ t3code: 2 new commit(s) to a1b2c3d                                       │ │
+│ │   a1b2c3d add the plan review screen                                     │ │
+│ │   a1b2c3d ship a fleet dashboard                                         │ │
+│ │                                                                          │ │
+│ │ opencode: 1 new commit(s) to b1b2c3d                                     │ │
+│ │   b1b2c3d name the provider in the status line                           │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │ ↑↓ scroll · c copy · [esc] close                                         │─┘
+│ └──────────────────────────────────────────────────────────────────────────┘─┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>    esc back · ↑↓ scroll · pgup pgdn page

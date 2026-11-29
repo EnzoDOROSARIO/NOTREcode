@@ -10,12 +10,14 @@
     "./options": "./src/options.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/chip": "./src/ui/chip.ts",
-    "./ui/watchtower": "./src/ui/watchtower.ts"
+    "./ui/watchtower": "./src/ui/watchtower.ts",
+    "./tui/watchtower": "./src/tui/watchtower.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
+    "@maocode/cli-plugin": "workspace:*",
     "@maocode/design": "workspace:*",
     "@maocode/docklayout": "workspace:*",
     "@maocode/kernel": "workspace:*",
@@ -25,5 +27,21 @@
     "@maocode/storage-sqlite": "workspace:*",
     "@maocode/web-plugin": "workspace:*",
     "effect": "catalog:"
+  },
+  "maocode": {
+    "id": "watchtower",
+    "tui": [
+      {
+        "screen": "watchtower",
+        "title": "Watchtower",
+        "slash": "watchtower",
+        "module": "./tui/watchtower",
+        "operations": [
+          "watchtower.featuremap",
+          "watchtower.diff",
+          "watchtower.scan"
+        ]
+      }
+    ]
   }
 }
