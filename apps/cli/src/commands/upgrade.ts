@@ -1,8 +1,9 @@
+import { presentation, type KeyValue } from '@maocode/cli-plugin/presentation'
 import { Host } from '@maocode/host'
 import { Config, Effect, FileSystem, Option, Path, Ref, Schema } from 'effect'
 import { cliErrors } from '../errors.ts'
 import { LkgData } from '../lkg/data.ts'
-import { compareVersions, detectInstallation } from '../lkg/install-kind.ts'
+import { compareVersions, detectInstallation, type Installation } from '../lkg/install-kind.ts'
 import { capture } from '../lkg/process.ts'
 import { runUpdate } from '../lkg/run-update.ts'
 import { Checkout } from '../lkg/source.ts'
@@ -44,6 +45,16 @@ const serviceLines = Effect.gen(function* () {
 /** The Node running this command; a Bun-compiled `mao` runs the candidate bundle with `node` from PATH. */
 const nodePath = Effect.map(Effect.service(Host), host => ('Bun' in globalThis ? 'node' : host.execPath))
 
+/**
+ * The report's rows, in one block. `column: 10` is the width `migrations` needs, so every answer this command prints —
+ * the plan, the preview, the run — lines its values up in the same column instead of each block finding its own. No
+ * `width`: a version, a path and a command are printed whole, and the prose rows are short enough for 80 cells.
+ */
+const block = (rows: ReadonlyArray<KeyValue>) => presentation.keyValues(rows, { column: 10 })
+
+/** Prints one report: `line` for a result, `status` for a preview the promotion that follows then reports on stdout. */
+const print = (rows: ReadonlyArray<KeyValue>, sink: (text: string) => Effect.Effect<void>) => Effect.forEach(block(rows), line => sink(line), { discard: true })
+
 /** What this `mao` is and how it is updated. Reads only paths; spawns nothing. */
 const installation = Effect.gen(function* () {
   const host = yield* Host
@@ -65,6 +76,20 @@ const releaseOrigin = Effect.gen(function* () {
   return { apiUrl: Option.getOrUndefined(apiUrl), repository: Option.getOrUndefined(repository) }
 })
 
+/** `installed  npm · <evidence> · mao 0.0.1`: the kind, what said so, and the version that is running. */
+const installedRow = (install: Installation, version: string): KeyValue => ({
+  key: 'installed',
+  value: `${install.kind} · ${install.evidence} · mao ${version}`,
+})
+
+/** The rows every answer starts with: the status word, the install kind, and one row per command that fetches code. */
+const openingRows = (status: string, install: Installation, version: string): ReadonlyArray<KeyValue> => [
+  { key: 'status', value: status },
+  installedRow(install, version),
+  // A route that takes two steps continues under its first line, the way `install-kind.ts` writes it.
+  ...install.update.map((line, index) => ({ key: index === 0 ? 'update' : '', value: line })),
+]
+
 /** `mao upgrade --run [--yes]`: prints the install kind's update command, and runs it only with `--yes`. */
 const runInstallUpdate = (options: { readonly version: string; readonly yes: boolean; readonly source: Option.Option<string> }) =>
   Effect.gen(function* () {
@@ -79,32 +104,38 @@ const runInstallUpdate = (options: { readonly version: string; readonly yes: boo
     const path = yield* Path.Path
     const result = yield* runUpdate({ installation: install, yes: options.yes, cwd: path.resolve('.') })
     const report = { installation: install, current: options.version, ...result }
-    const header = `installed  ${install.kind} · ${install.evidence} · mao ${options.version}`
     if (result.command === null)
       return yield* render(
         report,
-        Effect.gen(function* () {
-          yield* out.line(header)
-          for (const line of install.update) yield* out.line(`update     ${line}`)
-          yield* out.line('changed    nothing · this install kind has no update command to run')
-          yield* out.line(
-            install.kind === 'bun-binary'
-              ? 'next       `mao upgrade --run --source <checkout>` rebuilds this binary from a maocode checkout'
-              : install.kind === 'source'
-                ? 'next       update the checkout yourself (the commands above), then `mao upgrade` builds and promotes it'
-                : 'next       nothing to run for this install kind; reinstall mao with npm, pnpm or nix to get one',
-          )
-        }),
+        print(
+          [
+            ...openingRows(presentation.statusLabel('idle', { word: 'no update command for this install kind' }), install, options.version),
+            { key: 'changed', value: 'nothing · this install kind has no update command to run' },
+            {
+              key: 'next',
+              value:
+                install.kind === 'bun-binary'
+                  ? '`mao upgrade --run --source <checkout>` rebuilds this binary'
+                  : install.kind === 'source'
+                    ? 'update the checkout (the commands above), then `mao upgrade`'
+                    : 'reinstall mao with npm, pnpm or nix to get an update command',
+            },
+          ],
+          out.line,
+        ),
       )
     if (!result.ran)
       return yield* render(
         report,
-        Effect.gen(function* () {
-          yield* out.line(header)
-          yield* out.line(`would run  ${result.command}`)
-          yield* out.line('changed    nothing · the update command above ran nowhere')
-          yield* out.line('next       `mao upgrade --run --yes` runs it')
-        }),
+        print(
+          [
+            ...openingRows(presentation.statusLabel('warning', { word: 'not run yet' }), install, options.version),
+            { key: 'would run', value: result.command },
+            { key: 'changed', value: 'nothing · the update command above ran nowhere' },
+            { key: 'next', value: '`mao upgrade --run --yes` runs it' },
+          ],
+          out.line,
+        ),
       )
     if (result.exitCode !== 0)
       return yield* cliErrors.failure(
@@ -116,11 +147,16 @@ const runInstallUpdate = (options: { readonly version: string; readonly yes: boo
     return yield* render(
       { ...report, service },
       Effect.gen(function* () {
-        yield* out.line(header)
-        yield* out.line(`ran        ${result.command}`)
-        yield* out.line('changed    the installed code is the new version; this process still runs the old one')
+        yield* print(
+          [
+            ...openingRows(presentation.statusLabel('ok', { word: 'ran' }), install, options.version),
+            { key: 'ran', value: result.command },
+            { key: 'changed', value: 'the installed code is the new version; this process still runs the old one' },
+          ],
+          out.line,
+        )
         for (const line of service) yield* out.line(line)
-        yield* out.line('next       `mao --version` shows the new version')
+        yield* print([{ key: 'next', value: '`mao --version` shows the new version' }], out.line)
       }),
     )
   })
@@ -158,6 +194,21 @@ const previewCandidate = (options: { readonly dist: string; readonly node: strin
       unknown: LkgData.migrationsNewerThan({ data, known }),
     }
   })
+
+/**
+ * What a candidate means, never how it looks: the version it carries against the running one, and whether the data
+ * already knows migrations it does not — the two reasons a promotion is refused.
+ */
+const verdictOf = (options: { readonly running: string; readonly candidate: string; readonly unknown: ReadonlyArray<MigrationRef> }) => {
+  const older = compareVersions(options.candidate, options.running) < 0
+  const downgrade = older || options.unknown.length > 0
+  const status = downgrade
+    ? presentation.statusLabel('warning', { word: 'not promotable' })
+    : compareVersions(options.candidate, options.running) > 0
+      ? presentation.statusLabel('info', { word: 'update available' })
+      : presentation.statusLabel('ok', { word: 'up to date' })
+  return { older, downgrade, status }
+}
 
 const Mode = Schema.Literals(['check', 'apply'])
 
@@ -202,12 +253,6 @@ const upgrade = (options: {
     const install = yield* installation
     const paths = yield* LkgStore.paths()
     const version = options.version
-    const header = [
-      `installed  ${install.kind} · ${install.evidence} · mao ${version}`,
-      ...(install.update.length > 0 ? [`update     ${install.update.join('\n           ')}`] : []),
-    ]
-    const print = (lines: ReadonlyArray<string>, sink: (text: string) => Effect.Effect<void> = out.line) =>
-      Effect.forEach(lines, line => sink(line), { discard: true })
     const checkout = Option.isSome(options.source)
       ? yield* Checkout.find(options.source)
       : install.kind === 'source'
@@ -244,39 +289,71 @@ const upgrade = (options: {
       if (report.action === 'current')
         return yield* render(
           report,
-          print([
-            ...header,
-            `release    already on mao ${report.version} · no newer cli-v* release publishes ${report.asset}`,
-            'changed    nothing · the newest release is not newer than this binary',
-            'next       `mao upgrade --check` reports again after a release is published; `mao upgrade --rollback` restores the previous binary',
-          ]),
+          print(
+            [
+              ...openingRows(presentation.statusLabel('ok', { word: 'up to date' }), install, version),
+              { key: 'release', value: `already on mao ${report.version} · no newer cli-v* release publishes ${report.asset}` },
+              { key: 'changed', value: 'nothing · the newest release is not newer than this binary' },
+              {
+                key: 'next',
+                value: '`mao upgrade --check` reports again after a release is published; `mao upgrade --rollback` restores the previous binary',
+              },
+            ],
+            out.line,
+          ),
         )
       // New bytes at the target: the unit that started with the old build must restart, or it serves the old code.
       const service = report.applied ? yield* serviceLines : []
       return yield* render(
         { ...report, service },
-        print([
-          ...header,
-          `release    ${report.action === 'check' ? 'would install' : 'installed'} mao ${report.version} · ${report.asset} · sha256 ${report.digest.slice(0, 12)}…`,
-          `verified   SHA256SUMS · ${checked === 'verified' ? 'signed by the maocode release key' : checked === 'unsigned' ? 'unsigned, installed because --allow-unsigned' : 'signature unchecked'} · ${provenance}`,
-          ...(report.applied && report.previous !== null
-            ? [`swapped    ${report.target} · mao ${report.previous.version} kept as ${report.target}.previous`]
-            : []),
-          ...service,
-          report.applied
-            ? `next       \`mao --version\` shows mao ${report.version}; \`mao upgrade --rollback\` restores ${report.previous === null ? 'nothing (no previous binary)' : `mao ${report.previous.version}`}`
-            : 'next       `mao upgrade` installs it',
-        ]),
+        Effect.gen(function* () {
+          yield* print(
+            [
+              ...openingRows(
+                report.applied ? presentation.statusLabel('ok', { word: 'installed' }) : presentation.statusLabel('info', { word: 'update available' }),
+                install,
+                version,
+              ),
+              {
+                key: 'release',
+                value: `${report.action === 'check' ? 'would install' : 'installed'} mao ${report.version} · ${report.asset} · sha256 ${report.digest.slice(0, 12)}…`,
+              },
+              {
+                key: 'verified',
+                value: `SHA256SUMS · ${checked === 'verified' ? 'signed by the maocode release key' : checked === 'unsigned' ? 'unsigned, installed because --allow-unsigned' : 'signature unchecked'} · ${provenance}`,
+              },
+              ...(report.applied && report.previous !== null
+                ? [{ key: 'swapped', value: `${report.target} · mao ${report.previous.version} kept as ${report.target}.previous` }]
+                : []),
+            ],
+            out.line,
+          )
+          for (const line of service) yield* out.line(line)
+          yield* print(
+            [
+              {
+                key: 'next',
+                value: report.applied
+                  ? `\`mao --version\` shows mao ${report.version}; \`mao upgrade --rollback\` restores ${report.previous === null ? 'nothing (no previous binary)' : `mao ${report.previous.version}`}`
+                  : '`mao upgrade` installs it',
+              },
+            ],
+            out.line,
+          )
+        }),
       )
     }
     if (Option.isNone(options.from) && Option.isNone(checkout))
       return yield* render(
         { installation: install, current: version, candidate: null, applied: false },
-        print([
-          ...header,
-          'changed    nothing · this installation holds no build to preview',
-          'next       run the update command above; `mao upgrade --from <dist>` previews and promotes a build you already have',
-        ]),
+        print(
+          [
+            ...openingRows(presentation.statusLabel('idle', { word: 'nothing previewed' }), install, version),
+            { key: 'changed', value: 'nothing · this installation holds no build to preview' },
+            { key: 'next', value: '`mao upgrade --from <dist>` previews and promotes a build you already have' },
+          ],
+          out.line,
+        ),
       )
 
     yield* fs.makeDirectory(paths.staging, { recursive: true })
@@ -294,41 +371,52 @@ const upgrade = (options: {
         )
     }
     const preview = yield* previewCandidate({ dist, node, workdir, home: paths.home })
-    const older = compareVersions(preview.version, version) < 0
-    const downgrade = older || preview.unknown.length > 0
+    const verdict = verdictOf({ running: version, candidate: preview.version, unknown: preview.unknown })
     const report = {
       installation: install,
       current: version,
       candidate: { version: preview.version, dist, pending: preview.pending, unknown: preview.unknown },
-      downgrade,
+      downgrade: verdict.downgrade,
       applied: false,
     }
-    const previewLines = [
-      ...header,
-      `candidate  mao ${preview.version} · ${dist}`,
-      preview.pending.length === 0
-        ? `migrations none pending for ${preview.database}`
-        : `migrations ${preview.pending.length} pending (each applied when its plugin first runs): ${named(preview.pending).join(', ')}`,
-      ...(downgrade
+    const previewRows: ReadonlyArray<KeyValue> = [
+      ...openingRows(verdict.status, install, version),
+      { key: 'candidate', value: `mao ${preview.version} · ${dist}` },
+      {
+        key: 'migrations',
+        value:
+          preview.pending.length === 0
+            ? `none pending for ${preview.database}`
+            : `${preview.pending.length} pending (each applied when its plugin first runs): ${named(preview.pending).join(', ')}`,
+      },
+      ...(verdict.downgrade
         ? [
-            `downgrade  ${older ? `mao ${preview.version} is older than the running ${version}` : `the data has migrations this build does not know: ${named(preview.unknown).join(', ')}`}`,
+            {
+              key: 'downgrade',
+              value: verdict.older
+                ? `mao ${preview.version} is older than the running ${version}`
+                : `the data has migrations this build does not know: ${named(preview.unknown).join(', ')}`,
+            },
           ]
         : []),
     ]
     if (options.mode === 'check')
       return yield* render(
         report,
-        print([
-          ...previewLines,
-          'changed    nothing · --check stops after the preview',
-          downgrade ? 'next       `mao upgrade` would refuse it' : 'next       `mao upgrade` gates and promotes it',
-        ]),
+        print(
+          [
+            ...previewRows,
+            { key: 'changed', value: 'nothing · --check stops after the preview' },
+            { key: 'next', value: verdict.downgrade ? '`mao upgrade` would refuse it' : '`mao upgrade` gates and promotes it' },
+          ],
+          out.line,
+        ),
       )
     // The preview goes to stderr: stdout is the promotion's result (JSON with --json).
-    yield* print(previewLines, out.status)
-    if (downgrade) {
+    yield* print(previewRows, out.status)
+    if (verdict.downgrade) {
       return yield* cliErrors.failure(
-        older
+        verdict.older
           ? `refusing a downgrade to mao ${preview.version} (running ${version})`
           : `refusing a build older than the data: ${named(preview.unknown).join(', ')}`,
         'Migrations are forward-only. Build a newer revision; to go back on purpose, `mao lkg rollback <id> --force` points the launcher at a stored build.',

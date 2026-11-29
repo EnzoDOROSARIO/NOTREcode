@@ -1,9 +1,14 @@
 import { type CliFailure, defineCliCommand, failure, Output, render, Server, type ServerTarget } from '@maocode/cli-plugin'
-import { Effect, Schema } from 'effect'
-import { fleetEnroll, fleetWorkers } from '../contracts.ts'
+import { presentation } from '@maocode/cli-plugin/presentation'
+import { TableLayout } from '@maocode/runtime-contracts/render'
+import { Effect, Schema, Terminal } from 'effect'
+import { fleetEnroll, fleetWorkers, type WorkerSummary } from '../contracts.ts'
 
-const disabled = () =>
-  failure('fleet is not enabled in this installation', 'Run `mao config set fleet.enabled true`, then start the coordinator with `mao serve` and retry.')
+/**
+ * What a read says when nothing on this installation hosts a coordinator: the subject an empty result would print, and
+ * one command to change that. Both lines fit 80 cells, and the switches the hint does not name are in `mao help fleet`.
+ */
+const noCoordinator = () => failure('no fleet coordinator on this installation', '`mao config set fleet.enabled true` — then `mao serve` hosts it.')
 
 /**
  * A disabled plugin explains how to enable it instead of answering "unknown operation": the fleet coordinator rides on
@@ -15,17 +20,13 @@ export const onFleet = <A>(call: Effect.Effect<A, CliFailure>): Effect.Effect<A,
   call.pipe(
     Effect.catchIf(
       error => error.code === 'not_found',
-      () => disabled(),
+      () => noCoordinator(),
     ),
     // The coordinator is a feature of the running server, so "this installation has no server token" means the fleet
     // has nowhere to answer from. Say the fleet, not the generic server, or the person looks for a server they do not want.
     Effect.catchIf(
       error => error.code === 'operation_failed' && /no server token/u.test(error.message),
-      () =>
-        failure(
-          "the fleet coordinator runs on this installation's server, and this installation has no server token yet",
-          'Run `mao config set fleet.enabled true`, then `mao serve`: it hosts the coordinator and mints its own token. For a coordinator on another machine, pair it with `mao servers add` here first.',
-        ),
+      () => noCoordinator(),
     ),
   )
 
@@ -39,6 +40,22 @@ const urlFlag = Schema.optionalKey(
 const noFields = Schema.Struct({})
 
 const targetOf = (flags: { readonly url?: string | undefined }): ServerTarget => (flags.url === undefined ? {} : { url: flags.url })
+
+/** The terminal's cells, or the 80 a pipe and a CI log are readable at: the table is laid out where it is printed. */
+const terminalWidth = Effect.gen(function* () {
+  const terminal = yield* Terminal.Terminal
+  const columns = yield* terminal.columns
+  return columns > 0 ? columns : 80
+})
+
+/**
+ * The workers as columns: an id, a count and a comma-joined tool list have no space in them, so the layout keeps them
+ * whole and only the prose (`linux arm64`, `3 blobs`) gives cells up on a narrow terminal.
+ */
+const workerTable = (workers: ReadonlyArray<WorkerSummary>) => ({
+  columns: ['worker', 'slots', 'cpus', 'tools', 'platform', 'cached'],
+  rows: workers.map(worker => [worker.id, `${worker.slots}`, `${worker.cpus}`, worker.tools.join(','), worker.platform, `${worker.cachedBlobs} blobs`]),
+})
 
 /** Issues an enrollment token on the running coordinator and prints the command for the other machine. */
 const enroll = (options: { readonly target: ServerTarget }) =>
@@ -56,25 +73,23 @@ const workers = (options: { readonly target: ServerTarget }) =>
     const server = yield* Server
     const out = yield* Output
     const connected = yield* onFleet(server.invoke(fleetWorkers, {}, options.target))
-    const line = (worker: (typeof connected)[number]) =>
-      out.line(
-        [
-          worker.id,
-          `${worker.slots} slots`,
-          `${worker.cpus} cpus`,
-          `tools ${worker.tools.join(',')}`,
-          worker.platform,
-          `${worker.cachedBlobs} cached blobs`,
-        ].join('\t'),
-      )
     // Totals summed from the rows above, never a guess: a coordinator with no worker reports none, not zero capacity.
-    const total = (pick: (worker: (typeof connected)[number]) => number) => connected.reduce((sum, worker) => sum + pick(worker), 0)
+    const total = (pick: (worker: WorkerSummary) => number) => connected.reduce((sum, worker) => sum + pick(worker), 0)
     yield* render(
       connected,
       connected.length === 0
-        ? out.line('no workers connected; run the join command `mao fleet enroll` printed on the other machine.')
+        ? Effect.forEach(
+            presentation.emptyState({
+              subject: 'no workers connected',
+              scope: 'to this coordinator',
+              next: { command: 'mao fleet enroll', why: 'prints the join command for the other machine' },
+            }),
+            line => out.line(line),
+          )
         : Effect.gen(function* () {
-            yield* Effect.forEach(connected, line, { discard: true })
+            const width = yield* terminalWidth
+            const table = TableLayout.lines({ table: workerTable(connected), after: [], width })
+            yield* Effect.forEach(table, row => out.line(row.text), { discard: true })
             yield* out.status(
               `${connected.length} worker${connected.length === 1 ? '' : 's'} · ${total(worker => worker.slots)} slots · ${total(worker => worker.cpus)} cpus · ${total(worker => worker.cachedBlobs)} cached blobs · \`mao tests run\` plans against these`,
             )

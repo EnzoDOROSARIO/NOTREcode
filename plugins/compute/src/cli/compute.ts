@@ -1,14 +1,15 @@
 import { type CliFailure, defineCliCommand, failure, Output, render, Server, type ServerTarget } from '@maocode/cli-plugin'
-import { renderOutput } from '@maocode/runtime-contracts/render'
-import { Effect, Schema } from 'effect'
+import { renderOutput, TableLayout } from '@maocode/runtime-contracts/render'
+import { Effect, Schema, Terminal } from 'effect'
 import { type ComputeSpec, computeGet, computeList, computeProviders, computeProvision, computeRelease, type MachineState } from '../contracts.ts'
 import { computeRender } from '../exposures.ts'
 
-const disabled = () =>
-  failure(
-    'compute is not enabled in this installation',
-    'Run `mao config set fleet.enabled true` and `mao config set fleet.compute.enabled true`, then turn on one adapter (`mao config set fleet.compute.local.enabled true`, or .ssh / .docker), restart `mao serve` and retry.',
-  )
+/**
+ * What a read says when nothing on this installation hosts a coordinator: the subject an empty result would print, and
+ * one command to change that. The adapter switches it does not name are in `mao help compute`, so the hint stays inside
+ * the 80 cells a terminal has.
+ */
+const disabled = () => failure('no compute on this installation', '`mao config set fleet.enabled true` — then `mao serve` hosts the coordinator.')
 
 /**
  * A disabled plugin explains how to enable it instead of answering "unknown operation": compute rides on the fleet
@@ -31,17 +32,29 @@ const urlFlag = Schema.optionalKey(
 
 const targetOf = (flags: { readonly url?: string | undefined }): ServerTarget => (flags.url === undefined ? {} : { url: flags.url })
 
-/** Prints an output with the operation's exposure rendering, the same text the TUI and the web palette show. */
+/** The terminal's cells, or the 80 a pipe and a CI log are readable at: a table is laid out where it is printed. */
+const terminalWidth = Effect.gen(function* () {
+  const terminal = yield* Terminal.Terminal
+  const columns = yield* terminal.columns
+  return columns > 0 ? columns : 80
+})
+
+/**
+ * Prints an output with the operation's exposure rendering, the same text the TUI and the web palette show. A table is
+ * laid out here, at this terminal's width: `renderOutput` gives the cells, the width decides how much of a prose cell
+ * fits, and an id or a command is never the cell that paid for the room.
+ */
 const printed = <O, I>(operation: string, output: O, input: I) =>
   Effect.gen(function* () {
     const out = yield* Output
     const spec = computeRender(operation)
     const rendered = spec === undefined ? undefined : renderOutput({ spec, output, input })
+    if (rendered === undefined) return yield* render(output, out.line(JSON.stringify(output, null, 2)))
+    const lines =
+      rendered.table === undefined ? rendered.lines : TableLayout.lines({ table: rendered.table, after: rendered.after, width: yield* terminalWidth })
     yield* render(
       output,
-      rendered === undefined
-        ? out.line(JSON.stringify(output, null, 2))
-        : Effect.forEach(rendered.lines, line => (line.status ? out.status(line.text) : out.line(line.text)), { discard: true }),
+      Effect.forEach(lines, line => (line.status ? out.status(line.text) : out.line(line.text)), { discard: true }),
     )
   })
 

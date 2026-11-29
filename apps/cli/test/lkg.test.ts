@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { ConfigProvider, Effect, Layer, Option, Schema } from 'effect'
+import { Clock, ConfigProvider, Effect, Layer, Option, Schema } from 'effect'
+import { presentation } from '../../../packages/cli-plugin/src/presentation.ts'
 import { LkgData } from '../src/lkg/data.ts'
 import { LkgStore, type LkgManifest } from '../src/lkg/store.ts'
 import { runCliIn, scratch } from './harness.ts'
@@ -28,7 +29,8 @@ describe('mao lkg (in-process)', () => {
         const dirs = yield* scratch
         const status = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['lkg', 'status'] })
         assert.strictEqual(status.exitCode, 0, status.stderr)
-        assert.include(status.stdout, 'current    none · pin the working build with `mao lkg promote`')
+        // An empty store is an empty result: what is missing, then the one command that fills it.
+        assert.include(status.stdout, 'no build is pinned\nnext: mao lkg promote — builds this checkout and gates it first')
         assert.include(status.stdout, 'autoFallback off')
         const json = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['lkg', 'status', '--json'] })
         assert.include(json.stdout, '"current": null')
@@ -65,20 +67,47 @@ describe('mao lkg (in-process)', () => {
       Effect.gen(function* () {
         const dirs = yield* scratch
         const paths = yield* LkgStore.paths().pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { MAOCODE_HOME: dirs.home } }))))
+        // Three days and an hour before the clock this run reads (`it.effect`'s, not the machine's), so the age it prints
+        // is `3d ago` wherever and whenever the suite runs.
+        const now = yield* Clock.currentTimeMillis
+        const older = new Date(now - (3 * 86_400_000 + 3_600_000)).toISOString()
+        const newer = new Date(Date.parse(older) + 60_000).toISOString()
         yield* Effect.forEach(
           [
-            ['older', '2026-01-01T00:00:00.000Z'],
-            ['newer', '2026-01-02T00:00:00.000Z'],
+            ['older', older],
+            ['newer', newer],
           ] as const,
-          ([id, promotedAt]) => LkgStore.writeManifest({ directory: `${paths.versions}/${id}`, manifest: manifest(id, promotedAt) }),
+          ([id, at]) => LkgStore.writeManifest({ directory: `${paths.versions}/${id}`, manifest: manifest(id, at) }),
         )
         yield* LkgStore.setCurrent({ paths, id: 'newer' })
         const status = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['lkg', 'status'] })
         assert.strictEqual(status.exitCode, 0, status.stderr)
-        // The age sits beside the absolute timestamp the JSON keeps, so a stale fallback is visible at a glance.
-        assert.match(status.stdout, /current    newer · mao 0\.0\.1 · promoted 2026-01-02T00:00:00\.000Z \((now|\d+[smhd] ago)\)/u)
+        // The age is the vocabulary's (`relativeAge`); the absolute stamp stays in `--json`, which is what a script reads.
+        assert.match(status.stdout, /^current {4}newer · mao 0\.0\.1 · promoted 3d ago$/mu)
+        assert.include((yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['lkg', 'status', '--json'] })).stdout, newer)
         // One command with its target: the previous build, not "work out which id to pass".
         assert.include(status.stdout, 'rollback   mao lkg rollback older')
+        // Nothing a person reads runs past the 80 cells a pipe and a CI log are readable at.
+        assert.deepStrictEqual(
+          status.stdout
+            .trimEnd()
+            .split('\n')
+            .filter(line => presentation.cellWidth(line) > 80),
+          [],
+        )
+
+        // `lkg list`: the marker says which build the launcher runs, and each build's source gets its own line.
+        const listed = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['lkg', 'list'] })
+        assert.strictEqual(listed.exitCode, 0, listed.stderr)
+        assert.include(listed.stdout, '* newer\n  mao 0.0.1 · promoted 3d ago · unknown (promoted with --from)')
+        assert.include(listed.stdout, '  older\n  mao 0.0.1 · promoted 3d ago')
+        assert.deepStrictEqual(
+          listed.stdout
+            .trimEnd()
+            .split('\n')
+            .filter(line => presentation.cellWidth(line) > 80),
+          [],
+        )
       }),
     ).pipe(Effect.provide(NodeServices.layer)),
   )

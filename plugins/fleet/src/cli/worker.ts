@@ -77,11 +77,7 @@ const tokenOf = (flag: string | undefined) =>
     if (flag !== undefined) return flag
     const fromEnvironment = yield* Config.option(Config.String('MAOCODE_ENROLLMENT_TOKEN'))
     if (Option.isSome(fromEnvironment)) return fromEnvironment.value
-    return yield* failure(
-      'Missing required flag: --token',
-      'Run `mao worker join --help` for its arguments and flags; `mao guide commands` lists every command.',
-      'missing_required',
-    )
+    return yield* failure('Missing required flag: --token', '`mao worker join --help` lists its flags, or set MAOCODE_ENROLLMENT_TOKEN.', 'missing_required')
   })
 
 export const workerJoinCommand = defineCliCommand({

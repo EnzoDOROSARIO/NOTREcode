@@ -2,6 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { compareVersions, detectInstallation, type Installation } from '../src/lkg/install-kind.ts'
+import { presentation } from '../../../packages/cli-plugin/src/presentation.ts'
 import { runUpdate } from '../src/lkg/run-update.ts'
 import { scratch, runCliIn } from './harness.ts'
 
@@ -212,6 +213,70 @@ describe('mao upgrade: plan, preview and refusal', () => {
         )
         assert.notInclude(printed.stdout, 'ran        ', 'no receipt for a command that ran nowhere')
         assert.isFalse(yield* promoted())
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
+  )
+})
+
+/** Every line a person reads, as the terminal counts it: a CJK or emoji grapheme takes two cells, not one char. */
+const tooWide = (stdout: string, except: RegExp) =>
+  stdout
+    .trimEnd()
+    .split('\n')
+    .filter(line => !except.test(line))
+    .filter(line => presentation.cellWidth(line) > 80)
+
+/**
+ * The check's verdict, in the one vocabulary every command speaks: a status word that says what the answer means, the
+ * install kind and version in a key/value block, and a value column that lines up across the blocks. `--json` carries
+ * the encoded report only — no word that goes stale and no glyph.
+ */
+describe('mao upgrade: the verdict a person reads', () => {
+  it.effect('says up to date or update available, then the one command that changes it', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const path = yield* Path.Path
+        const run = (...args: ReadonlyArray<string>) =>
+          runCliIn({ home: dirs.home, project: dirs.project, args, env: { MAOCODE_LKG_ROOT: '', MAOCODE_LKG_ID: '' } })
+        const running = (yield* run('--version')).stdout.trim().replace('mao ', '')
+        const same = path.join(dirs.root, 'same')
+        yield* fixtureDist({ into: same, version: running })
+
+        // The candidate is this build: nothing to fetch, and the report says which build that is before it says so.
+        const upToDate = yield* run('upgrade', '--check', '--from', same)
+        assert.isTrue(upToDate.success, `${upToDate.output}${upToDate.failure?.message ?? ''}`)
+        assert.match(upToDate.stdout, /^status {5}✓ up to date$/mu)
+        assert.match(upToDate.stdout, /^installed {2}\S+ · \S+ · mao \d+\.\d+\.\d+$/mu, upToDate.stdout)
+        assert.include(upToDate.stdout, 'next       `mao upgrade` gates and promotes it')
+        // A version, an id and a path are printed whole; only the prose rows are short enough to promise 80 cells.
+        assert.deepStrictEqual(tooWide(upToDate.stdout, /^(installed|candidate|migrations) {2,}/u), [])
+
+        const newer = path.join(dirs.root, 'newer')
+        yield* fixtureDist({ into: newer, version: '99.0.0' })
+        const available = yield* run('upgrade', '--check', '--from', newer)
+        assert.isTrue(available.success, available.output)
+        assert.match(available.stdout, /^status {5}› update available$/mu)
+
+        // `--json` is the report, not the block: the words above never leak into what a script reads.
+        const json = yield* run('upgrade', '--check', '--from', newer, '--json')
+        assert.notInclude(json.stdout, 'update available')
+        assert.notInclude(json.stdout, '›')
+
+        // Every block of this command lines its values up in one column, whichever branch answered: `status` starts it,
+        // and `installed`, `changed` and `next` are the same width apart whether the kind has a command or not.
+        const printed = yield* run('upgrade', '--run')
+        assert.isTrue(printed.success, printed.output)
+        assert.match(printed.stdout, /^status {5}\S/mu)
+        assert.match(printed.stdout, /^installed {2}\S/mu)
+        assert.match(printed.stdout, /^changed {4}\S/mu)
+        assert.match(printed.stdout, /^next {7}\S/mu)
+        // A kind that has an update command names it two cells after its key, and says it did not run.
+        if (printed.stdout.includes('would run')) {
+          assert.match(printed.stdout, /^would run {2}\S/mu)
+          assert.match(printed.stdout, /^status {5}! not run yet$/mu)
+        }
+        assert.deepStrictEqual(tooWide(printed.stdout, /^installed {2,}/u), [])
       }),
     ).pipe(Effect.provide(NodeServices.layer)),
   )

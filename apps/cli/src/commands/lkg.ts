@@ -1,3 +1,4 @@
+import { presentation, type KeyValue } from '@maocode/cli-plugin/presentation'
 import { Host } from '@maocode/host'
 import { Clock, Config, Effect, FileSystem, Option, Path } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
@@ -22,17 +23,13 @@ const checksLine = (checks: LkgManifest['checks']) =>
   checks.map(check => `${check.name}${check.runtime === 'bun' ? '(bun)' : ''} ${check.ok ? '✓' : '✗'}`).join('  ')
 
 /**
- * How long ago a build was promoted, compact enough for the status line (`3d ago`): a fallback nobody has refreshed in
- * months is worth noticing. The JSON keeps the absolute timestamp; this is display only.
+ * How long ago a build was promoted, in the one vocabulary every command ages a stamp with (`3d ago`, `Nov 22`). The JSON
+ * keeps the absolute timestamp; this is display only, so `--json` never carries a phrase that goes stale.
  */
-const ageOf = (promotedAt: string, now: number) => {
-  const millis = now - Date.parse(promotedAt)
-  if (!Number.isFinite(millis) || millis < 60_000) return 'now'
-  const minutes = Math.floor(millis / 60_000)
-  if (minutes < 60) return `${minutes}m ago`
-  const hours = Math.floor(minutes / 60)
-  return hours < 24 ? `${hours}h ago` : `${Math.floor(hours / 24)}d ago`
-}
+const ageOf = (promotedAt: string, now: number) => presentation.relativeAge({ now, at: Date.parse(promotedAt) })
+
+/** The status block's rows, lined up in one column and wrapped at the 80 cells a pipe and a CI log are readable at. */
+const block = (rows: ReadonlyArray<KeyValue>) => presentation.keyValues(rows, { column: 10, width: 80 })
 
 /** The Node running this command, recorded so the launcher needs nothing from PATH; a Bun-compiled `mao` has none. */
 const nodePath = Effect.map(Effect.service(Host), host => ('Bun' in globalThis ? 'node' : host.execPath))
@@ -73,31 +70,49 @@ const status = () =>
       report,
       Effect.gen(function* () {
         const now = yield* Clock.currentTimeMillis
-        if (Option.isNone(manifest)) {
-          yield* out.line('current    none · pin the working build with `mao lkg promote`')
-        } else {
+        const print = (rows: ReadonlyArray<KeyValue>) => Effect.forEach(block(rows), text => out.line(text), { discard: true })
+        // A store nobody has pinned says what is missing and the one command that fills it, like any other empty result.
+        if (Option.isNone(manifest))
+          yield* Effect.forEach(
+            presentation.emptyState({ subject: 'no build is pinned', next: { command: 'mao lkg promote', why: 'builds this checkout and gates it first' } }),
+            text => out.line(text),
+            { discard: true },
+          )
+        else {
           const value = manifest.value
-          const age = ageOf(value.promotedAt, now)
-          yield* out.line(`current    ${value.id} · mao ${value.version} · promoted ${value.promotedAt} (${age})`)
-          yield* out.line(`source     ${sourceLine(value)}`)
-          yield* out.line(`checks     ${checksLine(value.checks)}`)
           // One command, with its target: the newest other stored build, not "work out which id to pass".
           const other = versions.find(version => version.id !== value.id)
-          if (other !== undefined)
-            yield* out.line(`rollback   mao lkg rollback ${other.id}   # mao ${other.version}, promoted ${other.promotedAt} (${ageOf(other.promotedAt, now)})`)
+          yield* print([
+            { key: 'current', value: `${value.id} · mao ${value.version} · promoted ${ageOf(value.promotedAt, now)}` },
+            { key: 'source', value: sourceLine(value) },
+            { key: 'checks', value: checksLine(value.checks) },
+            ...(other === undefined
+              ? []
+              : [{ key: 'rollback', value: `mao lkg rollback ${other.id}   # mao ${other.version}, promoted ${ageOf(other.promotedAt, now)}` }]),
+          ])
         }
-        if (Option.isSome(data)) {
-          const newer = data.value.newer
-          yield* out.line(
-            newer.length === 0
-              ? `data       compatible (${data.value.migrations} migrations in ${data.value.database})`
-              : `data       NEWER than this build: ${newer.map(row => `${row.plugin}/${row.id}`).join(', ')} · promote a newer build (\`mao lkg promote\`)`,
-          )
-        }
-        yield* out.line(
-          `launcher   ${installed ? paths.shim : 'not installed · `mao lkg install-shim`'} · autoFallback ${settings.autoFallback ? 'on' : 'off'}`,
-        )
-        yield* out.line(`store      ${paths.root} · ${versions.length} version${versions.length === 1 ? '' : 's'} (keep ${settings.keep})`)
+        const newer = Option.isSome(data) ? data.value.newer : []
+        yield* print([
+          ...(Option.isSome(data)
+            ? [
+                {
+                  key: 'data',
+                  value:
+                    newer.length === 0
+                      ? presentation.statusLabel('ok', { word: `compatible (${data.value.migrations} migrations in ${data.value.database})` })
+                      : presentation.statusLabel('error', { word: `NEWER than this build: ${newer.map(row => `${row.plugin}/${row.id}`).join(', ')}` }),
+                },
+                ...(newer.length === 0 ? [] : [{ key: 'next', value: 'mao lkg promote   # pins a build that knows these migrations' }]),
+              ]
+            : []),
+          {
+            key: 'launcher',
+            value: installed
+              ? `${presentation.statusLabel('ok', { word: 'installed' })} · ${paths.shim} · autoFallback ${settings.autoFallback ? 'on' : 'off'}`
+              : `${presentation.statusLabel('warning', { word: 'not installed' })} · \`mao lkg install-shim\` · autoFallback ${settings.autoFallback ? 'on' : 'off'}`,
+          },
+          { key: 'store', value: `${paths.root} · ${versions.length} version${versions.length === 1 ? '' : 's'} (keep ${settings.keep})` },
+        ])
       }),
     )
   })
@@ -111,11 +126,24 @@ const list = () =>
     yield* render(
       versions.map(version => ({ ...version, current: version.id === current })),
       Effect.gen(function* () {
-        if (versions.length === 0) return yield* out.line('no stored builds · pin the working build with `mao lkg promote`')
+        const now = yield* Clock.currentTimeMillis
+        if (versions.length === 0)
+          return yield* Effect.forEach(
+            presentation.emptyState({ subject: 'no stored builds', next: { command: 'mao lkg promote', why: 'builds this checkout and gates it first' } }),
+            text => out.line(text),
+            { discard: true },
+          )
+        // `*` marks the build the launcher runs, the age is relative, and the source stays whole on its own line.
         yield* Effect.forEach(
           versions,
           version =>
-            out.line(`${version.id === current ? '*' : ' '} ${version.id}  mao ${version.version}  promoted ${version.promotedAt}  ${sourceLine(version)}`),
+            Effect.gen(function* () {
+              yield* out.line(`${version.id === current ? '*' : ' '} ${version.id}`)
+              const rows: ReadonlyArray<KeyValue> = [
+                { key: 'mao', value: `${version.version} · promoted ${ageOf(version.promotedAt, now)} · ${sourceLine(version)}` },
+              ]
+              yield* Effect.forEach(presentation.keyValues(rows, { indent: '  ', column: 3, width: 80 }), text => out.line(text), { discard: true })
+            }),
           { discard: true },
         )
       }),
@@ -314,9 +342,18 @@ const installShim = (options: { readonly dir: Option.Option<string> }) =>
     yield* render(
       { written: targets, onPath },
       Effect.gen(function* () {
-        yield* Effect.forEach(targets, target => out.line(`wrote ${target}`), { discard: true })
-        if (!onPath) yield* out.line(`${directory} is not on PATH: add it, or run ${targets[1]} directly`)
-        yield* out.line('run the last known good build with: mao-lkg <arguments>')
+        const rows: ReadonlyArray<KeyValue> = [
+          ...targets.map(target => ({ key: 'wrote', value: target })),
+          {
+            key: 'path',
+            value: onPath
+              ? presentation.statusLabel('ok', { word: `${directory} is on PATH` })
+              : presentation.statusLabel('warning', { word: `${directory} is not on PATH` }),
+          },
+          ...(onPath ? [] : [{ key: 'next', value: `add ${directory} to PATH` }]),
+          { key: 'run', value: '`mao-lkg <arguments>` runs the last known good build' },
+        ]
+        yield* Effect.forEach(block(rows), text => out.line(text), { discard: true })
       }),
     )
   })
@@ -349,10 +386,13 @@ const configure = (options: {
     yield* render(
       settings,
       Effect.gen(function* () {
-        yield* out.line(`autoFallback ${settings.autoFallback ? 'on' : 'off'}`)
-        yield* out.line(`keep         ${settings.keep}`)
-        yield* out.line(`gateTests    ${settings.gateTests.length === 0 ? '(none)' : settings.gateTests.join(', ')}`)
-        if (changed) yield* out.line(`wrote ${paths.settings}`)
+        const rows: ReadonlyArray<KeyValue> = [
+          { key: 'autoFallback', value: settings.autoFallback ? 'on' : 'off' },
+          { key: 'keep', value: `${settings.keep}` },
+          { key: 'gateTests', value: settings.gateTests.length === 0 ? '(none)' : settings.gateTests.join(', ') },
+          ...(changed ? [{ key: 'wrote', value: paths.settings }] : []),
+        ]
+        yield* Effect.forEach(presentation.keyValues(rows, { column: 12, width: 80 }), text => out.line(text), { discard: true })
       }),
     )
   })
