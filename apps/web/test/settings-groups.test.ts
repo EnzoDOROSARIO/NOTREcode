@@ -16,6 +16,8 @@ const all = [
   section('island:skills', 'Skills'),
   section('island:memory', 'Memory'),
   section('island:instructions', 'Instructions'),
+  section('island:models', 'Models'),
+  section('island:mcp-servers', 'MCP servers'),
   section('plugin:leftovers.settings', 'Leftovers'),
   section('plugin:secrets.settings', 'Secrets'),
 ]
@@ -27,7 +29,15 @@ describe('Settings sections grouping', () => {
     assert.deepStrictEqual(titles, ['General', 'Agents & models', 'Plugins', 'Data', 'Advanced'])
     const grouped = (title: string) => groups.find(group => group.title === title)?.sections.map(entry => entry.value) ?? []
     assert.deepStrictEqual(grouped('General'), ['general'])
-    assert.deepStrictEqual(grouped('Agents & models'), ['profile', 'accounts', 'island:skills', 'island:memory', 'island:instructions'])
+    assert.deepStrictEqual(grouped('Agents & models'), [
+      'profile',
+      'accounts',
+      'island:skills',
+      'island:memory',
+      'island:instructions',
+      'island:models',
+      'island:mcp-servers',
+    ])
     assert.deepStrictEqual(grouped('Plugins'), ['plugins', 'plugin:leftovers.settings', 'plugin:secrets.settings'])
     assert.deepStrictEqual(grouped('Data'), ['usage', 'traces', 'island:backup'])
     assert.deepStrictEqual(grouped('Advanced'), ['budgets', 'island:health'])

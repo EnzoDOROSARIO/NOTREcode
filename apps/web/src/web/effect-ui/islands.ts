@@ -178,6 +178,21 @@ export const islands: ReadonlyArray<IslandEntry> = [
     load: islandLoader('instructions'),
   },
   {
+    id: 'models',
+    label: 'Models',
+    icon: iconMasks.model,
+    // The model catalog and what a turn would run on: reads only, so a Settings tab and no panel of its own.
+    place: 'settings',
+    load: islandLoader('models'),
+  },
+  {
+    id: 'mcp-servers',
+    label: 'MCP servers',
+    icon: iconMasks.settings,
+    place: 'settings',
+    load: islandLoader('mcp-servers'),
+  },
+  {
     id: 'sessions',
     label: 'Sessions',
     icon: iconMasks.users,

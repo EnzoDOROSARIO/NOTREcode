@@ -35,6 +35,8 @@ const loaders = {
     import('../views/islands/access-component.ts').then(module => ({ component: module.AccessRequests, events: module.AccessRequestsEvents })),
   'past-sessions': () =>
     import('../views/islands/past-sessions-component.ts').then(module => ({ component: module.PastSessions, events: module.PastSessionsEvents })),
+  models: () => import('../views/islands/models-component.ts'),
+  'mcp-servers': () => import('../views/islands/mcp-servers-component.ts'),
   triggers: () => import('../views/islands/triggers-component.ts').then(module => ({ component: module.Triggers, events: module.TriggersEvents })),
   discover: () => import('../views/discover-component.ts'),
   session: () => import('../views/islands/session.ts'),

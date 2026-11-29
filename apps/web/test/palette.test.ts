@@ -165,6 +165,8 @@ describe('command palette rows', () => {
         'action:island.memory',
         'action:island.session',
         'action:island.instructions',
+        'action:island.models',
+        'action:island.mcp-servers',
         'action:island.sessions',
         'action:island.past-sessions',
         'action:island.triggers',

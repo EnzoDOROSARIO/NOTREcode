@@ -130,10 +130,13 @@ supervisor daemon's own bundle entry, Node SEA) stay there.
 
 ## UI parity
 
-| Item                                                 | Status   | Why                                                                             | Source       | Date       |
-| ---------------------------------------------------- | -------- | ------------------------------------------------------------------------------- | ------------ | ---------- |
-| Vertical settings section list                       | DEFERRED | a Focused island tab focuses General first until then; needs a `main.ts` change | ui-parity.md | 2026-11-26 |
-| Upward island events beyond `IslandEvents.OpenPanel` | OPEN     | a view needing another raises it in its report                                  | ui-parity.md | 2026-11-26 |
+| Item                                                 | Status   | Why                                                                                                                 | Source       | Date       |
+| ---------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------- | ------------ | ---------- |
+| Vertical settings section list                       | DEFERRED | a Focused island tab focuses General first until then; needs a `main.ts` change                                     | ui-parity.md | 2026-11-26 |
+| Upward island events beyond `IslandEvents.OpenPanel` | OPEN     | a view needing another raises it in its report                                                                      | ui-parity.md | 2026-11-26 |
+| MCP add and remove forms in Settings                 | DEFERRED | both write a configuration (and a secret) the person did not type; `mao mcp add` / `mao mcp remove` stay the way in | ui-parity.md | 2026-12-01 |
+| `models.catalog.refresh` from the web page           | DEFERRED | a network fetch that writes the catalog: the page only reads (`models.list`, `models.limits`, `models.recommend`)   | ui-parity.md | 2026-12-01 |
+| Screenshots for Settings › Models and MCP servers    | OPEN     | the two sections land with unit proof only; desktop and phone shots need a scratch instance                         | ui-parity.md | 2026-12-01 |
 
 ## Serve-web
 
