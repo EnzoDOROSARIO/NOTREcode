@@ -314,12 +314,7 @@ export const TriggersNoDeps = TriggersDef.make({
   },
   subscriptions: () => [
     // The open history is what a link carries, so Back and Forward are those choices again.
-    Subscription.make(
-      'triggersUrl',
-      typeof window === 'undefined'
-        ? Stream.empty
-        : Stream.fromEventListener<PopStateEvent>(window, 'popstate').pipe(Stream.map(() => TriggersMessage.OpenedByUrl({ id: PageUrl.read().trigger }))),
-    ),
+    Subscription.make('triggersUrl', PageUrl.changes.pipe(Stream.map(() => TriggersMessage.OpenedByUrl({ id: PageUrl.read().trigger })))),
   ],
   view: (h, model) =>
     h.section

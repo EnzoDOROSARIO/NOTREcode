@@ -389,14 +389,12 @@ export const PastSessionsNoDeps = PastSessionsDef.make({
     // The search and the open session are what a link carries, so Back and Forward are those choices again.
     Subscription.make(
       'pastSessionsUrl',
-      typeof window === 'undefined'
-        ? Stream.empty
-        : Stream.fromEventListener<PopStateEvent>(window, 'popstate').pipe(
-            Stream.map(() => {
-              const url = PageUrl.read()
-              return PastSessionsMessage.OpenedByUrl({ query: url.sessionQ, id: url.session })
-            }),
-          ),
+      PageUrl.changes.pipe(
+        Stream.map(() => {
+          const url = PageUrl.read()
+          return PastSessionsMessage.OpenedByUrl({ query: url.sessionQ, id: url.session })
+        }),
+      ),
     ),
   ],
   view: (h, model) =>

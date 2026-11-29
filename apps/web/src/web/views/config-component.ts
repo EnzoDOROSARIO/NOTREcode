@@ -555,11 +555,7 @@ export const ConfigNoDeps = ConfigDef.make({
     // The search and the modified-only filter are what a link carries, so Back and Forward are those two choices again.
     Subscription.make(
       'configUrl',
-      typeof window === 'undefined'
-        ? Stream.empty
-        : Stream.fromEventListener<PopStateEvent>(window, 'popstate').pipe(
-            Stream.map(() => ConfigMessage.FilteredByUrl({ query: PageUrl.read().configQ, modifiedOnly: PageUrl.read().configOnly })),
-          ),
+      PageUrl.changes.pipe(Stream.map(() => ConfigMessage.FilteredByUrl({ query: PageUrl.read().configQ, modifiedOnly: PageUrl.read().configOnly }))),
     ),
     // Another client's write (the CLI over the transport, an agent) reloads the page's view of the settings.
     Subscription.make(

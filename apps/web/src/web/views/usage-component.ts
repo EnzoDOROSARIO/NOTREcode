@@ -383,11 +383,7 @@ export const UsageNoDeps = UsageDef.make({
     // The chart writes its window and breakdown to the URL, so Back and Forward are the same two choices again.
     Subscription.make(
       'usageUrl',
-      typeof window === 'undefined'
-        ? Stream.empty
-        : Stream.fromEventListener<PopStateEvent>(window, 'popstate').pipe(
-            Stream.map(() => UsageMessage.UrlState({ by: PageUrl.read().usageBy, range: PageUrl.read().usageRange })),
-          ),
+      PageUrl.changes.pipe(Stream.map(() => UsageMessage.UrlState({ by: PageUrl.read().usageBy, range: PageUrl.read().usageRange }))),
     ),
     Subscription.make(
       'turns',

@@ -318,18 +318,16 @@ export const ActivityNoDeps = ActivityDef.make({
     // The chips and the open entry are what a link carries, so Back and Forward are those choices again.
     Subscription.make(
       'activityUrl',
-      typeof window === 'undefined'
-        ? Stream.empty
-        : Stream.fromEventListener<PopStateEvent>(window, 'popstate').pipe(
-            Stream.map(() =>
-              ActivityMessage.FilteredByUrl({
-                since: PageUrl.read().activitySince,
-                level: PageUrl.read().activityLevel,
-                kinds: [...PageUrl.read().activityKinds],
-                entry: PageUrl.read().activityEntry,
-              }),
-            ),
-          ),
+      PageUrl.changes.pipe(
+        Stream.map(() =>
+          ActivityMessage.FilteredByUrl({
+            since: PageUrl.read().activitySince,
+            level: PageUrl.read().activityLevel,
+            kinds: [...PageUrl.read().activityKinds],
+            entry: PageUrl.read().activityEntry,
+          }),
+        ),
+      ),
     ),
   ],
   view: (h, model) =>

@@ -801,14 +801,7 @@ export const BacklogNoDeps = BacklogDef.make({
     },
   },
   subscriptions: () => [
-    Subscription.make(
-      'boardUrl',
-      typeof window === 'undefined'
-        ? Stream.empty
-        : Stream.fromEventListener<PopStateEvent>(window, 'popstate').pipe(
-            Stream.map(() => BacklogMessage.UrlFilterChanged({ filter: PageUrl.read().boardFilter })),
-          ),
-    ),
+    Subscription.make('boardUrl', PageUrl.changes.pipe(Stream.map(() => BacklogMessage.UrlFilterChanged({ filter: PageUrl.read().boardFilter })))),
     // Runs, reviews and syncs move items on the server: the watch is the signal to read the board again.
     Subscription.make(
       'boardChanges',

@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { PluginUrl } from '@maocode/web-plugin'
-import { Effect, Option, Schema } from 'effect'
+import { Effect, Option, Schema, Stream } from 'effect'
 import { UrlSearch, type Timers } from '../src/web/url-search.ts'
 import { PageUrl } from '../src/web/url-state.ts'
 
@@ -48,6 +48,14 @@ const fakeTimers = () => {
     },
   }
 }
+
+describe('PageUrl.changes', () => {
+  it.effect('offers no Back and Forward signal where there is no history to walk', () =>
+    Effect.map(Stream.runCollect(PageUrl.changes), events =>
+      assert.deepStrictEqual([...events], [], 'a view subscribes unconditionally, so the guard against no window lives in PageUrl.changes alone'),
+    ),
+  )
+})
 
 describe('the typed URL state', () => {
   it('decodes every parameter it owns, and the new-thread page from an empty search', () => {

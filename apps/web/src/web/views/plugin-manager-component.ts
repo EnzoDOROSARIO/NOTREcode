@@ -1431,11 +1431,7 @@ export const PluginManagerNoDeps = PluginManagerDef.make({
     // The search and the open plugin's sheet are what a link carries, so Back and Forward are the same two choices.
     Subscription.make(
       'pluginUrl',
-      typeof window === 'undefined'
-        ? Stream.empty
-        : Stream.fromEventListener<PopStateEvent>(window, 'popstate').pipe(
-            Stream.map(() => PluginManagerMessage.OpenedByUrl({ query: PageUrl.read().pluginsQ, id: PageUrl.read().plugin })),
-          ),
+      PageUrl.changes.pipe(Stream.map(() => PluginManagerMessage.OpenedByUrl({ query: PageUrl.read().pluginsQ, id: PageUrl.read().plugin }))),
     ),
     // Another client (the CLI, an agent, a file edit picked up by the host) changing plugins is a new generation.
     Subscription.make(

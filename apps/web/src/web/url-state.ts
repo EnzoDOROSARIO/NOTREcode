@@ -1,4 +1,4 @@
-import { Option, Schema } from 'effect'
+import { Option, Schema, Stream } from 'effect'
 
 /**
  * The page URL is the state a link carries: which thread and panel are open, which Settings section, the thread
@@ -208,6 +208,17 @@ export class PageUrl {
     if (mode === 'push') globalThis.history.pushState(null, '', url)
     else globalThis.history.replaceState(null, '', url)
   }
+
+  /**
+   * Back and Forward: the browser's own signal that the address bar changed under the page, which a view maps to the
+   * message that reads the URL into its model. Empty where there is no history to walk (a test, a replay page, a
+   * worker), so the subscription a view always makes costs nothing there.
+   */
+  static readonly changes: Stream.Stream<void> = Stream.suspend(() =>
+    typeof globalThis.window === 'undefined'
+      ? Stream.empty
+      : Stream.fromEventListener<PopStateEvent>(globalThis.window, 'popstate').pipe(Stream.map(() => undefined)),
+  )
 
   /** The address bar's search as it stands, for the plugin parameters this module does not decode itself. */
   static search(): string {

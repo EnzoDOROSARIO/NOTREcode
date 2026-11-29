@@ -912,12 +912,7 @@ export const ThreadListNoDeps = ThreadListDef.make({
       ...(PageUrl.read().q.trim() === '' ? [] : [SearchThreads.make({ query: PageUrl.read().q })]),
     ),
   subscriptions: () => [
-    Subscription.make(
-      'url',
-      typeof window === 'undefined'
-        ? Stream.empty
-        : Stream.fromEventListener<PopStateEvent>(window, 'popstate').pipe(Stream.map(() => ThreadListMessage.UrlState(PageUrl.read()))),
-    ),
+    Subscription.make('url', PageUrl.changes.pipe(Stream.map(() => ThreadListMessage.UrlState(PageUrl.read())))),
     // The server's own feed: a thread created anywhere (another client, a phone) is `Upserted` as it is made.
     Subscription.make(
       'threads',

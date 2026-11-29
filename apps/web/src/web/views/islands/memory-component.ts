@@ -325,12 +325,7 @@ export const MemoryNoDeps = MemoryDef.make({
   },
   subscriptions: () => [
     // The search is what a link carries, so Back and Forward are that search again.
-    Subscription.make(
-      'memoryUrl',
-      typeof window === 'undefined'
-        ? Stream.empty
-        : Stream.fromEventListener<PopStateEvent>(window, 'popstate').pipe(Stream.map(() => MemoryMessage.SearchedByUrl({ value: PageUrl.read().memoryQ }))),
-    ),
+    Subscription.make('memoryUrl', PageUrl.changes.pipe(Stream.map(() => MemoryMessage.SearchedByUrl({ value: PageUrl.read().memoryQ })))),
   ],
   view: (h, model) => {
     const searching = model.hits !== null

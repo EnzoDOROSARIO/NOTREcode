@@ -20,6 +20,12 @@ const bootModules: ReadonlyArray<string> = ['connection-choice.ts', 'entry.ts', 
 /** What only the typed module may do: read or write the address bar. */
 const addressBar = /\b(?:history\.(?:pushState|replaceState)|location\.(?:search|assign|replace))\b/u
 
+/**
+ * What only `url-state.ts` may subscribe to: the browser's own Back and Forward signal. A view that listens for it
+ * itself re-implements the window guard and the unsubscribe, and the twelve that did drifted.
+ */
+const backAndForward = /fromEventListener(?:<[^>]*>)?\(\s*(?:globalThis\.)?window\s*,\s*'popstate'/u
+
 /** The one module that owns the address bar. */
 const owned = (file: string): boolean => file.endsWith('url-state.ts')
 
@@ -55,6 +61,21 @@ describe('the URL owns the page state', () => {
           if (addressBar.test(text)) offenders.push(path.relative(root, file))
         }
         assert.deepStrictEqual(offenders, [], 'these modules read or write the address bar instead of calling PageUrl')
+      }),
+    )
+
+    it.effect('no view subscribes to Back and Forward itself', () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const root = path.resolve(import.meta.dirname, '..')
+        const offenders: Array<string> = []
+        for (const file of yield* sourcesOf(path.join(root, 'src', 'web'))) {
+          if (owned(file)) continue
+          const text = yield* fs.readFileString(file)
+          if (backAndForward.test(text)) offenders.push(path.relative(root, file))
+        }
+        assert.deepStrictEqual(offenders, [], 'these modules listen for popstate instead of PageUrl.changes')
       }),
     )
 

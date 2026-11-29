@@ -675,12 +675,7 @@ export const TracesNoDeps = TracesDef.make({
   },
   subscriptions: () => [
     // A trace's waterfall is a place a link can name, so Back and Forward are that choice again.
-    Subscription.make(
-      'traceUrl',
-      typeof window === 'undefined'
-        ? Stream.empty
-        : Stream.fromEventListener<PopStateEvent>(window, 'popstate').pipe(Stream.map(() => TracesMessage.OpenedByUrl({ traceId: PageUrl.read().trace }))),
-    ),
+    Subscription.make('traceUrl', PageUrl.changes.pipe(Stream.map(() => TracesMessage.OpenedByUrl({ traceId: PageUrl.read().trace })))),
   ],
   view: (h, model) => {
     const filtered = filteredTraces(model.traces, model.status, model.operation)

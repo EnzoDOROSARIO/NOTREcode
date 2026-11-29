@@ -284,12 +284,7 @@ export const DiscoverNoDeps = DiscoverDef.make({
   },
   subscriptions: () => [
     // The open plugin's page is a place a link can name, so Back and Forward are that choice again.
-    Subscription.make(
-      'discoverUrl',
-      typeof window === 'undefined'
-        ? Stream.empty
-        : Stream.fromEventListener<PopStateEvent>(window, 'popstate').pipe(Stream.map(() => DiscoverMessage.OpenedByUrl({ id: PageUrl.read().discover }))),
-    ),
+    Subscription.make('discoverUrl', PageUrl.changes.pipe(Stream.map(() => DiscoverMessage.OpenedByUrl({ id: PageUrl.read().discover })))),
   ],
   view: (h, model) => {
     const listed = DiscoverRows.of({ entries: model.entries ?? [], plugins: model.plugins, cataloged: model.entries !== null })

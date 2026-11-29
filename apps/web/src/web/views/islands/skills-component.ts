@@ -509,11 +509,7 @@ export const SkillsNoDeps = SkillsDef.make({
     // The search and the open skill are what a link carries, so Back and Forward are that search and that skill again.
     Subscription.make(
       'skillsUrl',
-      typeof window === 'undefined'
-        ? Stream.empty
-        : Stream.fromEventListener<PopStateEvent>(window, 'popstate').pipe(
-            Stream.map(() => SkillsMessage.OpenedByUrl({ query: PageUrl.read().skillsQ, name: PageUrl.read().skill })),
-          ),
+      PageUrl.changes.pipe(Stream.map(() => SkillsMessage.OpenedByUrl({ query: PageUrl.read().skillsQ, name: PageUrl.read().skill }))),
     ),
   ],
 })

@@ -745,12 +745,7 @@ export const TeamNoDeps = TeamDef.make({
   },
   subscriptions: () => [
     // Whose rows the feed shows is what a link carries, so Back and Forward are that choice again.
-    Subscription.make(
-      'teamUrl',
-      typeof window === 'undefined'
-        ? Stream.empty
-        : Stream.fromEventListener<PopStateEvent>(window, 'popstate').pipe(Stream.map(() => TeamMessage.FilteredByUrl({ owner: urlParamsOf().owner }))),
-    ),
+    Subscription.make('teamUrl', PageUrl.changes.pipe(Stream.map(() => TeamMessage.FilteredByUrl({ owner: urlParamsOf().owner })))),
   ],
   view: (h, model) => {
     const teams = model.teams
