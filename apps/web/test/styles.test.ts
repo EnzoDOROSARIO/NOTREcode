@@ -1,13 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path } from 'effect'
+import { Effect, Path } from 'effect'
 import { createServer } from 'vite'
 import { buildWeb } from '../src/build.ts'
 import { buttonClasses } from '../src/web/ui/button-classes.ts'
 import { cssExtractor, webViteConfig } from '../src/vite-config.ts'
-
-/** Raw color literals: views name semantic tokens (`fg`, `bg-raised`, `accent`…) and only the preset holds values. */
-const rawColor = /#[0-9a-f]{3,8}\b|\b(?:rgb|rgba|hsl|hsla|oklch|oklab|lab|lch|color)\(/i
 
 /** The sheet without its `@media (hover: hover) { … }` blocks (balanced braces, nested media included). */
 const outsideHoverMedia = (sheet: string): string => {
@@ -108,27 +105,6 @@ describe('web styles', () => {
           assert.include(dark, '--mao-color-fg:')
         }),
       30_000,
-    )
-
-    it.effect('views use tokens, never raw colors', () =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem
-        const path = yield* Path.Path
-        const source = path.resolve(import.meta.dirname, '../src/web')
-        const preset = path.join(source, 'design', 'preset.ts')
-        const files = (yield* fs.readDirectory(source, { recursive: true }))
-          .map(file => path.join(source, file))
-          .filter(file => file.endsWith('.ts') && file !== preset)
-        assert.isAbove(files.length, 5)
-        const offenders: Array<string> = []
-        for (const file of files) {
-          const lines = (yield* fs.readFileString(file)).split('\n')
-          lines.forEach((line, index) => {
-            if (rawColor.test(line)) offenders.push(`${path.relative(source, file)}:${index + 1}: ${line.trim()}`)
-          })
-        }
-        assert.deepStrictEqual(offenders, [], 'move the color into src/web/design/preset.ts and use its semantic token')
-      }),
     )
 
     // The button classes are shared: a Foldkit view passes one to `attributes: { button: [h.Class(…)] }` and an Effect

@@ -131,6 +131,12 @@ describe('the shell as docklayout areas', () => {
           yield* wait(page.locator('#palette', { hasText: 'Theme: warm' }))
           yield* Effect.promise(() => page.press('#palette-input', 'Enter'))
           yield* Effect.promise(() => page.waitForFunction(() => document.documentElement.dataset['theme'] === 'warm'))
+          // The widgets repaint with the theme, not only the views: the dialog, tab and switch knobs are the warm theme's
+          // clay accent, under the same `data-theme` the preset reads (plans/17 WB10, retired).
+          const widgetHue = yield* Effect.promise(() =>
+            page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--fk-knob-accent-h').trim()),
+          )
+          assert.strictEqual(widgetHue, '45', 'the Foldkit widgets take the warm accent')
           yield* shoot('07-warm-dark')
 
           // The choice is the installation's `web.theme`: a reload paints it again.

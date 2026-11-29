@@ -5,8 +5,8 @@ import { Deferred, Effect, Layer, Option } from 'effect'
 import { Runtime } from 'foldkit'
 import { Style } from 'foldkit-mixins'
 import { AppStyle } from 'foldkit-mixins/app'
-import { Theme } from 'foldkit-mixins/theme'
 import { Module } from 'foldkit-surface'
+import { foldkitThemes } from './foldkit-theme.ts'
 import { kernelClientLayer, pageClient } from './kernel-client.ts'
 import { connectionOf } from './connection-choice.ts'
 import { threadsApplication, uiModule } from './main.ts'
@@ -34,14 +34,10 @@ const findings = Module.validate(uiModule)
 if (findings.length > 0)
   throw new Error(`UI contributions declare unknown Model paths or Messages; fix their Surfaces: ${findings.map(finding => finding.message).join('; ')}`)
 
-// The Foldkit theme styles the widgets (buttons, dialog, tabs); its knobs follow DESIGN.md (graphite surfaces, cobalt
-// accent) so a widget and a view never disagree. The views' own styles are the atomic `yumcss:css`.
-const theme = Theme.make({
-  accent: { hue: 264, chroma: { light: 0.19, dark: 0.16 }, lightness: { light: 52, dark: 72 } },
-  surface: { hue: 264, saturation: { light: 0, dark: 0 }, lightness: { light: 100, dark: 16 } },
-  shape: { radius: 1 },
-})
-Style.install(AppStyle.make({ theme }).stylesheet)
+// The Foldkit theme styles the widgets (buttons, dialog, tabs). Every named theme is in the one sheet, keyed by the same
+// `data-theme` the preset repaints under, so a widget and a view never disagree in `warm` or `contrast` either
+// (`./foldkit-theme.ts`). The views' own styles are the atomic `yumcss:css`.
+Style.install(AppStyle.make({ themes: foldkitThemes }).stylesheet)
 // The theme this browser painted last, before the first frame; the installation's `web.theme` follows once connected.
 PageTheme.apply(PageTheme.stored())
 

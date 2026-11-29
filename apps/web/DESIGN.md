@@ -95,8 +95,10 @@ against its painted background, in both schemes.
 | `contrast` | pure white / black, borders at full ink  | deep cobalt       | low vision, bright rooms: text reaches 7:1, not 4.5:1   |
 
 Status colors stay the default's (inks deepened in `contrast`). Every theme passes the same contrast checks
-(`packages/design/test/preset.test.ts` loops over every theme and scheme). The Foldkit widgets keep the cobalt accent
-in `warm` (plans/17 WB10).
+(`packages/design/test/preset.test.ts` loops over every theme and scheme). The Foldkit Plus widgets repaint with every
+theme too: `src/web/foldkit-theme.ts` holds one knob set per theme (its accent and surface are the tokens above,
+converted to OKLCH), and the one sheet names each set under the same `data-theme` the preset reads, so a dialog, a tab
+and a switch are the theme's accent beside the views. `test/theme-tokens.test.ts` checks each set against the tokens.
 
 ## Radius and elevation
 
@@ -194,4 +196,4 @@ states; a view that needs another variant adds it there, not inline.
 ## Adding a rule
 
 Run `learn-taste` at the end of a session that corrected the UI; a rule lands here with its why, and a rule a check can
-enforce lands as a check (`test/styles.test.ts`, `test/redesign.system.test.ts`).
+enforce lands as a check (`test/styles.test.ts`, `test/theme-tokens.test.ts`, `test/redesign.system.test.ts`).
