@@ -25,6 +25,9 @@ export const webToolsBuiltin = (): BuiltinPlugin =>
     // Imported lazily: a boot evaluates neither the HTML parser nor the providers until the entry is enabled.
     load: async config => {
       const { webToolsPlugin } = await loadPlugin('@maocode/web-tools')
+      // A Node host can dial the address the guard approved (`node:http` with a guarded resolver); a host without one
+      // keeps the guard-then-fetch order of the platform client.
+      const { layerNodeHttpOptions } = await import('@effect/platform-node/NodeHttpClient')
       const declared = webToolsPlugin({ config })
       return [
         definePlugin({
@@ -33,7 +36,12 @@ export const webToolsBuiltin = (): BuiltinPlugin =>
           operations: declared.operations ?? [],
           setup: Effect.gen(function* () {
             const secrets = yield* Secrets
-            return yield* webToolsPlugin({ config, dns: nodeDns, resolveSecret: ref => secrets.resolve(ref) }).setup
+            return yield* webToolsPlugin({
+              config,
+              dns: nodeDns,
+              pinnedHttp: lookup => layerNodeHttpOptions({ lookup }),
+              resolveSecret: ref => secrets.resolve(ref),
+            }).setup
           }),
         }),
       ]

@@ -50,6 +50,8 @@ export const duckHtml = `<html><body>
 
 export interface SiteRequest {
   readonly path: string
+  /** The `Host` header the client sent: a pinned dial keeps the checked name here, not the address it connected to. */
+  readonly host: string
   readonly headers: Readonly<Record<string, string>>
 }
 
@@ -67,7 +69,7 @@ export const site = Effect.gen(function* () {
       Effect.gen(function* () {
         const request = yield* HttpServerRequest.HttpServerRequest
         const url = new URL(request.url, 'http://fixture')
-        requests.push({ path: url.pathname, headers: request.headers })
+        requests.push({ path: url.pathname, host: request.headers['host'] ?? '', headers: request.headers })
         switch (url.pathname) {
           case '/article':
             if (request.headers['if-none-match'] === '"v1"') return HttpServerResponse.empty({ status: 304, headers: { etag: '"v1"' } })

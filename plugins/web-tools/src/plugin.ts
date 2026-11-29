@@ -1,12 +1,13 @@
 import { contribute, definePlugin, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
-import { Effect, Layer, Schema } from 'effect'
+import { Effect, Layer, Option, Schema } from 'effect'
 import { FetchHttpClient, HttpClient } from 'effect/http'
-import type { Dns } from 'effect/net'
+import { Dns } from 'effect/net'
 import { allowListOf } from './address-guard.ts'
 import { defaultMaxBytes, defaultMaxChars, defaultSearchResults, operations, webFetch, webProviders, webSearch } from './contracts.ts'
 import { makeFetcher } from './fetcher.ts'
 import { WebToolsConfig } from './config.ts'
+import { guardedLookup, type NodeLookup } from './pinned-lookup.ts'
 import { builtinProviderPlan, builtinProviders, type ResolveSecret } from './providers.ts'
 import { makeSearch, orderProviders } from './search.ts'
 
@@ -16,6 +17,12 @@ export interface WebToolsOptions {
   readonly resolveSecret?: ResolveSecret
   /** HTTP for fetches and providers. Default: the platform `fetch`. */
   readonly http?: Layer.Layer<HttpClient.HttpClient>
+  /**
+   * Builds an HTTP client that dials through `lookup`, so a name connects to the exact address the guard approved. The
+   * Node runtime passes the `node:http` client with `guardedLookup`; a host with no resolver (Workers) leaves it out and
+   * keeps the guard-then-fetch order. Ignored when `http` is given.
+   */
+  readonly pinnedHttp?: (lookup: NodeLookup) => Layer.Layer<HttpClient.HttpClient>
   /** Name resolution for the address guard. The runtime passes the platform resolver; without one only literals are checked. */
   readonly dns?: Layer.Layer<Dns.Dns>
   /** Mark the operations as agent, MCP, CLI and palette tools; bound only when the mcp plugin is in the generation. Default true. */
@@ -92,15 +99,26 @@ export const webToolsPlugin = (options: WebToolsOptions = {}) => {
     operations: [...operations, ...providers.operations],
     setup: Effect.gen(function* () {
       const settings = yield* Schema.decodeUnknownEffect(WebToolsConfig)(config)
-      const services = Layer.mergeAll(options.http ?? FetchHttpClient.layer, options.dns ?? Layer.empty)
-      const context = yield* Layer.build(services)
+      const allow = allowListOf(settings.fetch?.allowHosts ?? [])
+      const dnsLayer = options.dns ?? Layer.empty
+      const dnsContext = yield* Layer.build(dnsLayer)
+      const dns = yield* Effect.serviceOption(Dns.Dns).pipe(Effect.provideContext(dnsContext))
+      // The dial pin needs a resolver: the guard and the dial must ask the same one, or the pin would check a different
+      // answer than the one it dials. Re-provided from the one build so both see one resolver instance.
+      const pinned =
+        options.http === undefined && options.pinnedHttp !== undefined && Option.isSome(dns)
+          ? options.pinnedHttp(guardedLookup({ allow, dns: dns.value }))
+          : undefined
+      const context = yield* Layer.build(
+        Layer.mergeAll(options.http ?? pinned ?? FetchHttpClient.layer, Option.isSome(dns) ? Layer.succeed(Dns.Dns, dns.value) : Layer.empty),
+      )
       const http = yield* HttpClient.HttpClient.pipe(Effect.provideContext(context))
       const fetcher = yield* makeFetcher({
         maxBytes: settings.fetch?.maxBytes ?? defaultMaxBytes,
         maxChars: settings.fetch?.maxChars ?? defaultMaxChars,
         timeoutMillis: settings.fetch?.timeoutMillis ?? 30_000,
         maxRedirects: settings.fetch?.maxRedirects ?? 5,
-        allow: allowListOf(settings.fetch?.allowHosts ?? []),
+        allow,
         cacheEntries: settings.fetch?.cacheEntries ?? 64,
         cacheMillis: (settings.fetch?.cacheSeconds ?? 900) * 1_000,
         userAgent: settings.fetch?.userAgent ?? defaultUserAgent,

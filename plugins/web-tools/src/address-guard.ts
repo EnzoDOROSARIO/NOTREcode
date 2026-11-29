@@ -1,6 +1,10 @@
 import { Effect, Option, Result } from 'effect'
 import { Dns, IpNetwork, NetAddress } from 'effect/net'
 
+/* oxlint-disable antislop/no-export-bag -- the one address-guard seam: web.fetch's guard, the artifacts URL guard and
+   the dial pin (`pinned-lookup.ts`) resolve a name and read the same verdict from these three helpers, so splitting them
+   would thread one allow list and one verdict shape through every caller. */
+
 /**
  * The SSRF guard: a fetch may only reach public addresses. Loopback, private (RFC 1918), unique-local, link-local
  * (cloud metadata lives at 169.254.169.254), carrier-grade NAT, multicast, unspecified and reserved ranges are refused,
@@ -67,6 +71,35 @@ export type GuardVerdict = { readonly _tag: 'Allowed' } | { readonly _tag: 'Bloc
 const allowedVerdict: GuardVerdict = { _tag: 'Allowed' }
 const blocked = (reason: string): GuardVerdict => ({ _tag: 'Blocked', reason })
 
+/** What a name resolved to, or why the resolver could not answer; an unresolvable name is refused, never guessed. */
+export type Resolution =
+  | { readonly _tag: 'Found'; readonly addresses: ReadonlyArray<NetAddress.IpAddress> }
+  | { readonly _tag: 'Unresolved'; readonly reason: string }
+
+export interface AddressCheck {
+  readonly verdict: GuardVerdict
+  /** The addresses a connection may go to: the ones the guard approved, or none when it refused. */
+  readonly allowed: ReadonlyArray<NetAddress.IpAddress>
+}
+
+/**
+ * The verdict for one name and what it resolved to: an allow-listed name passes as a whole, otherwise every address it
+ * resolved to must be public (or inside an allow-listed range). Returns the approved addresses too, so a transport can
+ * dial exactly what was checked instead of resolving the name a second time.
+ */
+export const checkAddresses = (options: { readonly host: string; readonly addresses: Resolution; readonly allow: AllowList }): AddressCheck => {
+  const host = bareHost(options.host.toLowerCase())
+  if (options.addresses._tag === 'Unresolved') return { verdict: blocked(`${host} does not resolve (${options.addresses.reason})`), allowed: [] }
+  if (options.allow.hosts.has(host)) return { verdict: allowedVerdict, allowed: options.addresses.addresses }
+  const approved: Array<NetAddress.IpAddress> = []
+  for (const address of options.addresses.addresses) {
+    const reason = allowed(options.allow, address) ? undefined : blockedReason(address)
+    if (reason !== undefined) return { verdict: blocked(`${host} resolves to ${NetAddress.formatIp(address)}, ${reason}`), allowed: [] }
+    approved.push(address)
+  }
+  return { verdict: allowedVerdict, allowed: approved }
+}
+
 /**
  * Whether `url` may be fetched. Without a `Dns` service (a runtime that cannot resolve names) only literals and
  * `localhost` names are checked; the runtime built-in always provides one.
@@ -84,15 +117,9 @@ export const checkUrl = (options: { readonly url: URL; readonly allow: AllowList
     if (host === 'localhost' || host.endsWith('.localhost')) return blocked(`${host} names this machine`)
     const dns = yield* Effect.serviceOption(Dns.Dns)
     if (Option.isNone(dns)) return allowedVerdict
-    const addresses = yield* dns.value.lookup(host).pipe(
-      Effect.map(found => ({ _tag: 'Found' as const, found })),
-      Effect.catch(error => Effect.succeed({ _tag: 'Unresolved' as const, reason: error.reason })),
+    const addresses: Resolution = yield* dns.value.lookup(host).pipe(
+      Effect.map(found => ({ _tag: 'Found' as const, addresses: found })),
+      Effect.catch(error => Effect.succeed<Resolution>({ _tag: 'Unresolved' as const, reason: error.reason })),
     )
-    if (addresses._tag === 'Unresolved') return blocked(`${host} does not resolve (${addresses.reason})`)
-    for (const address of addresses.found) {
-      if (allowed(options.allow, address)) continue
-      const reason = blockedReason(address)
-      if (reason !== undefined) return blocked(`${host} resolves to ${NetAddress.formatIp(address)}, ${reason}`)
-    }
-    return allowedVerdict
+    return checkAddresses({ host, addresses, allow: options.allow }).verdict
   })

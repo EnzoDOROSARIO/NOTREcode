@@ -62,6 +62,13 @@ unless `secrets` in `config.json` maps the alias elsewhere. They are resolved se
    link-local (cloud metadata), CGNAT, multicast, unspecified, reserved and IPv4-mapped forms are refused; names are
    resolved with the `Dns` service and refused if any address is. `localhost` and `*.localhost` are refused without a
    lookup. `fetch.allowHosts` (names, IPs or CIDRs) is the explicit opt-in. A name that does not resolve is refused.
+   **On a Node host the dial is pinned to a checked address.** The guard resolves a name and the transport would resolve
+   it again to connect, so a name that answers public at check time and private at dial time reaches the private
+   address. The fetch client is therefore the `node:http` client whose agent `lookup` is `guardedLookup`
+   (`src/pinned-lookup.ts`): it asks the same `Dns` instance the guard used, applies the same verdict, and answers the
+   socket only with an address the guard approved, failing closed otherwise. The URL keeps the host name, so the `Host`
+   header and TLS SNI stay the checked name and the certificate is validated against it. A host with no resolver
+   (Workers) exposes no connect-time hook, so it keeps the guard-then-fetch order and resolves the name twice.
 3. **Truncate, do not fail, on size.** The body is read up to `maxBytes` and the transfer is aborted; the content is cut
    at `maxChars`; `truncated` says so. A page slightly over the cap is still useful to an agent.
 4. **Cache by correctness.** In-memory LRU keyed by URL (fragment dropped), bounded by entries. Within `cacheSeconds` a
@@ -87,15 +94,23 @@ isolated install asks for it. Node 24 cannot enforce `net` (plans/08-security.md
 
 ## Tests
 
-`pnpm exec vitest run plugins/web-tools apps/cli/test/web-tools.test.ts` (18 tests, under a second). A real HTTP server
-on 127.0.0.1 (`test/fixtures/site.ts`) serves the article, redirects, a redirect loop, a redirect into
-`169.254.169.254`, a 200 kB body, JSON, latin-1, a PNG, a 404, a route that never answers, and each provider's wire
-shape. Covered: extraction (exact markdown), redirects, size caps, SSRF refusals (literals, a static resolver, a hop),
-cache hit / revalidation / off, content types, timeout, provider normalization and key headers, fallback, a third-party
-provider plugin, no provider configured, and loading without mcp.
+`pnpm exec vitest run plugins/web-tools apps/cli/test/web-tools.test.ts` (20 tests, under a second plus one real fetch in
+the CLI test). A real HTTP server on 127.0.0.1 (`test/fixtures/site.ts`) serves the article, redirects, a redirect loop,
+a redirect into `169.254.169.254`, a 200 kB body, JSON, latin-1, a PNG, a 404, a route that never answers, and each
+provider's wire shape. Covered: extraction (exact markdown), redirects, size caps, SSRF refusals (literals, a static
+resolver, a hop), cache hit / revalidation / off, content types, timeout, provider normalization and key headers,
+fallback, a third-party provider plugin, no provider configured, and loading without mcp.
+`test/pinned-dial.test.ts` covers the dial pin against the same server, reached through the name `site.test`: an
+allow-listed range serves the page while the recorded `Host` header stays `site.test:<port>`, and a resolver that answers
+public first and private second (a counter behind the `Dns` service) fails the fetch with no request at all.
 
 Mutation evidence: replacing the guard call with a no-op and disabling cache hits fails exactly the SSRF and cache tests
-(2 of 16); binding the exposures unconditionally fails the no-mcp test with the integration's error.
+(2 of 16); binding the exposures unconditionally fails the no-mcp test with the integration's error. Dropping
+`pinnedHttp` from the pinned-dial test's options fails both of its cases: the name goes to the operating system resolver
+(`fetching site.test:<port> failed`) and the guard's resolver is asked once instead of twice. The built-in path is
+covered by `apps/cli/test/web-tools.test.ts`, which runs the real CLI against a local server, so the `node:http` client
+the runtime builds is exercised on every run; the address pin itself is only reachable by a name, which is what
+`test/pinned-dial.test.ts` uses.
 
 Periodic checks (`verification/src/checks/web-tools.ts`): `web-tools/fetch-public` (real DNS + example.com, passed
 2026-11-24) and `web-tools/brave-search` (needs `MAOCODE_SECRET_BRAVE`; skips without it).
@@ -104,11 +119,13 @@ Periodic checks (`verification/src/checks/web-tools.ts`): `web-tools/fetch-publi
 
 1. Tavily, Exa, SearXNG and DuckDuckGo are proven against their documented wire shapes only; only Brave has a live
    periodic check (ledger WT1, WT3).
-2. DNS rebinding is blocked on the transport, not here (measured 2026-11-29): the guard resolves and checks every
-   address, but the connection is dialed by the injected `HttpClient`, and neither way to pin it works with
-   `FetchHttpClient`. Sending the request to the checked address keeps the socket right but the client drops an explicit
-   `host` header and sends the address as the virtual host; an `https:` URL with an address literal fails certificate
-   identity (`ERR_TLS_CERT_ALTNAME_INVALID`). Closing WT4 needs a connect-time hook (an agent `lookup`), which means a
-   transport supplied by the host or an HTTP client of our own.
+2. DNS rebinding (WT4) is closed on a Node host: the `node:http` agent's `lookup` answers only with an address the guard
+   approved, so a resolver that changes its answer between check and dial connects nowhere. A refused dial surfaces as
+   the existing `network` failure (`fetching <host> failed: Transport error`); the transport's message carries no reason,
+   so the guard's reason is not in it (fetcher.ts owns that message). A host with no resolver (Workers) keeps the old
+   order — guard, then the platform client resolves again — because it exposes no connect-time hook. Sending the request
+   to the address literal instead stays rejected (measured 2026-11-29): the client drops an explicit `host` header, and
+   an `https:` URL with an address literal fails certificate identity (`ERR_TLS_CERT_ALTNAME_INVALID`). No test covers
+   HTTPS SNI through the pinned dial: the fixture server is plain HTTP on loopback.
 3. No robots.txt handling and no per-host rate limit; budgets do not count fetches (they spend no tokens).
 4. PDF and other binary types are refused with a hint rather than converted.
