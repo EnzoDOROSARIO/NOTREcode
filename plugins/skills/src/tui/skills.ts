@@ -110,6 +110,7 @@ const skillsScreen: ScreenSpec = {
       label: 'Show',
       operation: 'skills.get',
       input: row => {
+        if (row.key === 'empty') throw new Error('there is no skill here yet: press i to import one, or <home>/skills holds none')
         const skill = rowOf(row)
         if (skill.origin === undefined) throw new Error(`${skill.name} is not installed here: press i to import it first`)
         return { name: skill.name }
@@ -123,6 +124,7 @@ const skillsScreen: ScreenSpec = {
       label: 'Import',
       operation: 'skills.import',
       input: row => {
+        if (row.key === 'empty') throw new Error('there is no skill to import yet: press i to list the ones another harness keeps')
         const skill = rowOf(row)
         if (skill.source === undefined || skill.origin !== undefined) throw new Error(`${skill.name} is already installed here`)
         // `copy` writes the files under <home>/skills; nothing inside the skill is ever run.
@@ -137,6 +139,7 @@ const skillsScreen: ScreenSpec = {
       label: 'Remove',
       operation: 'skills.remove',
       input: row => {
+        if (row.key === 'empty') throw new Error('there is no skill installed here yet: press i to import one')
         const skill = rowOf(row)
         if (skill.origin !== 'installed') throw new Error(`${skill.name} lives in the project: delete its folder there`)
         return { name: skill.name, confirm: true }

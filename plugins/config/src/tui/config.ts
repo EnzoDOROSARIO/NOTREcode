@@ -94,7 +94,12 @@ const searchRows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
 
 /** The layer `u` edits: `config.unset` takes the key off the file the setting came from, at the scope its row names. */
 const unsetInput = (row: ScreenRow): Schema.Json => {
-  const { key, scope } = ScreenSpecs.decode(Schema.Struct({ key: Schema.String, scope: Schema.NullOr(Schema.Literals(['installation', 'project'])) }), row.data)
+  // The row that says everything is at its default carries no key, so the decode allows one before the sentence below.
+  const UnsetRow = Schema.Struct({
+    key: Schema.optionalKey(Schema.String),
+    scope: Schema.optionalKey(Schema.NullOr(Schema.Literals(['installation', 'project']))),
+  })
+  const { key = '', scope = null } = ScreenSpecs.decode(UnsetRow, row.data)
   if (key === '') throw new Error('there is no setting on this row to unset')
   if (scope === null)
     throw new Error(`${key} comes from the environment: unset its variable where the runtime starts, or override it with \`mao config set ${key} <value>\``)
