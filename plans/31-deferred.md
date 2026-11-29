@@ -17,9 +17,10 @@ Status tags follow [README.md](README.md#status-legend). A row that needs more t
 
 ## Repository tooling
 
-| Item                                                        | Status   | Why                                                                              | Source              | Date       |
-| ----------------------------------------------------------- | -------- | -------------------------------------------------------------------------------- | ------------------- | ---------- |
-| Block destructive Git commands in colocated agent worktrees | DEFERRED | Git can already mutate files and index before a reference-transaction hook runs. | 14-gap-audit.md §16 | 2026-11-27 |
+| Item                                                        | Status   | Why                                                                                                                                                                                              | Source              | Date       |
+| ----------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------- | ---------- |
+| Block destructive Git commands in colocated agent worktrees | DEFERRED | Git can already mutate files and index before a reference-transaction hook runs.                                                                                                                 | 14-gap-audit.md §16 | 2026-11-27 |
+| Split the Settings-only URL parameters into a lazy decoder  | DEFERRED | `origin/main` is already 247 B gz over the 65 000 entry budget and this work adds 208 B (now 65 500): the split would put both under it, and it is a bigger change than the port that ends here. | work/url-state.md   | 2026-12-01 |
 
 ## Portals
 

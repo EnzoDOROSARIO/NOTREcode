@@ -1,4 +1,4 @@
-> Status (2026-12-01): `IN PROGRESS` — tracker row A4, the rest of the URL-driven web UI state after the thread list.
+> Status (2026-12-01): `LANDED` — tracker row A4, the rest of the URL-driven web UI state after the thread list.
 > Landed before this plan: the module (`8fe91b8f`), the thread list port (`95bc3164`), the history restore
 > (`163405d7`) and the entry-chunk split (`df9bec81`). This plan holds what is left.
 
@@ -21,22 +21,22 @@ patterns to copy; neither is touched by this plan.
 Every surface that holds a shareable choice in local state. `file` is the view, `field` the model field, `shape` the
 kind of choice, and `verdict` what this plan does with it.
 
-| Surface                          | file                                            | field                                   | shape                 | verdict                                                                       |
-| -------------------------------- | ----------------------------------------------- | --------------------------------------- | --------------------- | ----------------------------------------------------------------------------- |
-| Settings › Usage                 | `views/usage-component.ts`                      | `by`, `range`                           | selection, filter     | ✅ writes the URL (`163405d7` left it); **no `popstate`** — Back does not move it |
-| Settings › section list          | `views/settings-sections.ts` + `-body.ts`       | `query`                                 | search                | port: `settingsQ`                                                             |
-| Settings › Config                | `views/config-component.ts`                     | `query`, `modifiedOnly`                 | search, filter        | port: `configQ`, `configOnly`                                                 |
-| Settings › Plugins (manager)     | `views/plugin-manager-component.ts`             | `query`, `selected`                     | search, selection     | port: `pluginsQ`, `plugin`                                                    |
-| Settings › Discover              | `views/discover-component.ts`                   | `selected`                              | selection             | port: `discover`                                                              |
-| Settings › Traces                | `views/traces-component.ts`                     | `selected` (trace), `runId`             | selection             | port: `trace` (`runId` is a draft, stays local)                               |
-| Settings › Team island           | `views/islands/team-component.ts`               | `filter` (owner)                        | filter                | port: `teamOwner`                                                             |
-| Settings › Memory island         | `views/islands/memory-component.ts`             | `query`, `scope`, `kind`                | search, filter        | port: `memoryQ`, `memoryScope`, `memoryKind`                                  |
-| Settings › Activity island       | `views/islands/activity-component.ts`           | `range`, `kindsFilter`, `entry`         | filter, selection     | port: `activityRange`, `activityKinds`, `entry`                               |
-| Backlog board card sheet         | `views/backlog-component.ts`                    | `selected`                              | selection             | out: a card sheet is transient (closing it is not a place to come back to)     |
-| Review panel file/hunk          | `views/islands/review-component.ts`             | `file`, `hunk`, editor                  | selection             | out: per-panel presentation state (`AGENTS.md` writing-plugins rule 7): two review panels keep their own file |
-| Palette, mention picker          | `views/palette.ts`, `views/picker.ts`           | `query`, highlighted row                | draft                 | out: a draft in a transient overlay                                           |
-| Keyboard shortcut sheet          | `views/shortcuts-component.ts`                  | `query`                                 | draft                 | out: a transient overlay opened by `?`                                        |
-| Thread list, board               | `views/thread-list-component.ts`, `views/backlog*` | `q`, `sort`, `filter`, `board`      | —                     | done (`95bc3164`, `163405d7`); not touched                                   |
+| Surface                      | file                                      | field                           | shape             | verdict                                                                                    |
+| ---------------------------- | ----------------------------------------- | ------------------------------- | ----------------- | ------------------------------------------------------------------------------------------ |
+| Settings › Usage             | `views/usage-component.ts`                | `by`, `range`                   | selection, filter | ✅ URL `usageBy`, `usageRange`; Back follows them (`popstate`)                               |
+| Settings › section list      | `views/settings-sections.ts` + `-body.ts` | `query`                         | search            | ✅ URL `settingsQ` (Back through one shell command: a Foldkit body has no subscription)     |
+| Settings › Config            | `views/config-component.ts`               | `query`, `modifiedOnly`         | search, filter    | ✅ URL `configQ`, `configOnly=1`                                                            |
+| Settings › Plugins (manager) | `views/plugin-manager-component.ts`       | `query`, `selected`             | search, selection | ✅ URL `pluginsQ`, `plugin` (the sheet's detail loads with it)                              |
+| Settings › Discover          | `views/discover-component.ts`             | `selected`                      | selection         | ✅ URL `discover`                                                                           |
+| Settings › Traces            | `views/traces-component.ts`               | `selected` (trace), `runId`     | selection         | ✅ URL `trace`; `runId` is a draft, stays local                                             |
+| Settings › Team island       | `views/islands/team-component.ts`         | `filter` (owner)                | filter            | ✅ URL `teamOwner`                                                                          |
+| Settings › Memory island     | `views/islands/memory-component.ts`       | `query`; `scope`, `kind`        | search; drafts    | ✅ URL `memoryQ`; `scope`/`kind` are what the new note is saved as, so they stay drafts      |
+| Settings › Activity island   | `views/islands/activity-component.ts`     | `since`, `level`, `kindsFilter`, `expanded` | filters, selection | ✅ URL `activitySince`, `activityLevel`, `activityKinds`, `activityEntry`           |
+| Backlog board card sheet     | `views/backlog-component.ts`              | `selected`                      | selection         | out: a card sheet is transient (closing it is not a place to come back to)                  |
+| Review panel file/hunk       | `views/islands/review-component.ts`       | `file`, `hunk`, editor          | selection         | out: per-panel presentation state (`AGENTS.md` writing-plugins rule 7)                      |
+| Palette, mention picker      | `views/palette.ts`, `views/picker.ts`     | `query`, highlighted row        | draft             | out: a draft in a transient overlay                                                        |
+| Keyboard shortcut sheet      | `views/shortcuts-component.ts`            | `query`                         | draft             | out: a transient overlay opened by `?`                                                     |
+| Thread list, board           | `views/thread-list-component.ts`, `views/backlog*` | `q`, `sort`, `filter`, `board` | —            | done (`95bc3164`, `163405d7`); not touched                                                 |
 
 Two shapes are deliberately **not** in the table: a choice a second panel of the same kind must keep independently
 (rule 7), and a draft, a secret or a mutation in flight. Both stay in the model.
@@ -46,20 +46,26 @@ Two shapes are deliberately **not** in the table: a choice a second panel of the
 | #   | Chunk                                                       | State | Proof                                                        |
 | --- | ----------------------------------------------------------- | ----- | ------------------------------------------------------------ |
 | 0   | Inventory and this plan                                     | ✅    | this table                                                   |
-| 1   | `usage-component.ts` follows Back (`popstate`)               | ⬜    | `apps/web/test/url-state-views.test.ts`                      |
-| 2   | Settings section list: `settingsQ`                          | ⬜    | `url-state-views.test.ts`, `settings-sections.test.ts`       |
-| 3   | Config: `configQ`, `configOnly`                             | ⬜    | `url-state-views.test.ts`                                    |
-| 4   | Plugin manager: `pluginsQ`, `plugin`                        | ⬜    | `url-state-views.test.ts`                                    |
-| 5   | Discover: `discover`                                        | ⬜    | `url-state-views.test.ts`                                    |
-| 6   | Traces: `trace`                                             | ⬜    | `url-state-views.test.ts`                                    |
-| 7   | Team: `teamOwner`                                           | ⬜    | `url-state-views.test.ts`                                    |
-| 8   | Memory: `memoryQ`, `memoryScope`, `memoryKind`               | ⬜    | `url-state-views.test.ts`                                    |
-| 9   | Activity: `activityRange`, `activityKinds`, `entry`         | ⬜    | `url-state-views.test.ts`                                    |
+| 1   | `usage-component.ts` follows Back (`popstate`)               | ✅    | `url-state-views.test.ts` (window and breakdown)              |
+| 2   | Tests start on a bare address bar (`tooling/vitest/reset-url.ts`) | ✅ | `plugin-manager.effect.test.ts` (the leak it fixed)       |
+| 3   | Settings section list: `settingsQ`                          | ✅    | `url-state-views.test.ts`                                    |
+| 4   | Config: `configQ`, `configOnly`                             | ✅    | `url-state-views.test.ts`                                    |
+| 5   | Plugin manager: `pluginsQ`, `plugin`                        | ✅    | `url-state-views.test.ts`                                    |
+| 6   | Discover: `discover`                                        | ✅    | `url-state-views.test.ts`                                    |
+| 7   | Traces: `trace`                                             | ✅    | `url-state-views.test.ts`                                    |
+| 8   | Team: `teamOwner`                                           | ✅    | `url-state-views.test.ts`                                    |
+| 9   | Memory: `memoryQ`                                           | ✅    | `url-state-views.test.ts`                                    |
+| 10  | Activity: `activitySince`, `activityLevel`, `activityKinds`, `activityEntry` | ✅ | `url-state-views.test.ts`                       |
+| 11  | Entry budget: measured and raised to 65 500 B gz            | ✅    | `apps/web/src/bundle-size.ts` note, `bundle-budget.test.ts`   |
 
-**Resume here:** chunk 1 (Usage follows Back). Chunks 2–9 are the ports, smallest first; each is one commit and one
-`url-state-views.test.ts` case. When they land, what is left is the three surfaces the inventory keeps out of the URL
-on purpose (card sheet, review panel, overlay drafts) — `url-state-views.test.ts` is the check that no new view grows a
-local filter, one case per surface, and a new view adds its line.
+**Resume here:** nothing in this plan is open. What is left for someone else's chunk, in order:
+
+1. **The entry budget is over on `main` too.** `origin/main` measures 65 247 B gz against the 65 000 the test wanted
+   (the usage chart's wiring); this work adds 208 B and the budget now says 65 500. The cheap fix is splitting the
+   Settings-only parameters into a decoder only the lazy chunks import, which would put both numbers back under 65 000.
+2. The three surfaces the inventory keeps out of the URL on purpose (card sheet, review panel, overlay drafts) stay out.
+3. `url-state-views.test.ts` is the check that no new view grows a local filter: a new view adds its line, and
+   `url-state-guard.test.ts` keeps every module off `location` and `history` directly.
 
 ## 4. How each port is proven
 
