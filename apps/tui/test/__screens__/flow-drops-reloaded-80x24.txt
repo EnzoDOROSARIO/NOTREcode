@@ -1,0 +1,24 @@
+┌─ threads 1 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/ search              ││                                                      │
+│  drops               ││                                                      │
+│                      ││                                                      │
+│ ┌─ Drops · received · 6 ───────────────────────────────────────────────────┐ │
+│ │ › ✓ secret · secret:DROP_0123456789ABC… from local · accepted · one-time │ │
+│ │   ○ file · deploy.sh                    from local · opened · 28 B · ri… │ │
+│ │   ○ text · the meetup                   from local · opened · 21 B       │ │
+│ │   ✓ secret · secret:DROP_0123456789ABC… to local · accepted · one-time   │ │
+│ │   ○ file · deploy.sh                    to local · opened · 28 B · risk… │ │
+│ │   ○ text · the meetup                   to local · opened · 21 B         │ │
+│ │                                                                          │ │
+│ │ [⏎] Open  [a] Accept into the secret store twice  [d] Decline twice  [x… │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ new thread · enter sends ───────────────────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>        esc close · ↑↓ move · tab section

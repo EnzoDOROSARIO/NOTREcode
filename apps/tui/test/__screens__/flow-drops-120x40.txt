@@ -1,0 +1,40 @@
+┌─ threads 1 ──────────────────┐┌─ new thread ─────────────────────────────────────────────────────────────────────────┐
+│/ search                      ││                                                                                      │
+│  drops                       ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│              ┌─ Drops · received · 6 ─────────────────────────────────────────────────────────────────┐              │
+│              │ › ● secret · secret:DROP_0123456789ABCDEH from local · delivered · one-time            │              │
+│              │   ● file · deploy.sh                      from local · delivered · 28 B · risky: neve… │              │
+│              │   ● text · the meetup                     from local · delivered · 21 B                │              │
+│              │   ● secret · secret:DROP_0123456789ABCDEH to local · delivered · one-time              │              │
+│              │   ● file · deploy.sh                      to local · delivered · 28 B · risky: never … │              │
+│              │   ● text · the meetup                     to local · delivered · 21 B                  │              │
+│              │                                                                                        │              │
+│              │ [⏎] Open  [a] Accept into the secret store twice  [d] Decline twice  [x] Revoke twice… │              │
+│              └────────────────────────────────────────────────────────────────────────────────────────┘              │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              │└──────────────────────────────────────────────────────────────────────────────────────┘
+│                              │┌─ new thread · enter sends ───────────────────────────────────────────────────────────┐
+│                              ││                                                                                      │
+└──────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>                                       esc close · ↑↓ move · tab section · ⏎ Open

@@ -12,6 +12,7 @@ export const contributedScreens: ReadonlyArray<ContributedScreen> = [
   { screen: "config", title: "Config", slash: "config", operations: ["config.diff","config.search","config.unset"], load: () => import('@maocode/config/tui/config').then(module => module.default) },
   { screen: "profiles", title: "Profiles", slash: "profiles", operations: ["profiles.list","profiles.use"], load: () => import('@maocode/config/tui/profiles').then(module => module.default) },
   { screen: "drafts", title: "Drafts", slash: "drafts", operations: ["drafts.list","drafts.get","drafts.create","drafts.remove"], load: () => import('@maocode/drafts/tui/drafts').then(module => module.default) },
+  { screen: "drops", title: "Drops", slash: "drops", operations: ["drop.list","drop.open","drop.accept","drop.decline","drop.revoke"], load: () => import('@maocode/drop/tui/drops').then(module => module.default) },
   { screen: "federation", title: "Federation", slash: "federation", operations: ["shares.list","capabilities.list","capabilities.revoke"], load: () => import('@maocode/federation/tui/federation').then(module => module.default) },
   { screen: "goals", title: "Goals", slash: "goals", operations: ["goals.list","goals.get","goals.pause","goals.resume"], load: () => import('@maocode/goals/tui/goals').then(module => module.default) },
   { screen: "queue", title: "Landing queue", slash: "queue", operations: ["integrations.list","integrations.cancel"], load: () => import('@maocode/integration-queue/tui/queue').then(module => module.default) },

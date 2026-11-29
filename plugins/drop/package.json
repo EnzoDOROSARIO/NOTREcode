@@ -11,11 +11,13 @@
     "./seal": "./src/seal.ts",
     "./settings": "./src/settings.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
-    "./ui/drop": "./src/ui/drop.ts"
+    "./ui/drop": "./src/ui/drop.ts",
+    "./tui/drops": "./src/tui/drops.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
+    "@maocode/cli-plugin": "workspace:*",
     "@maocode/design": "workspace:*",
     "@maocode/events-bus": "workspace:*",
     "@maocode/kernel": "workspace:*",
@@ -23,5 +25,23 @@
     "@maocode/storage": "workspace:*",
     "@maocode/web-plugin": "workspace:*",
     "effect": "catalog:"
+  },
+  "maocode": {
+    "id": "drop",
+    "tui": [
+      {
+        "screen": "drops",
+        "title": "Drops",
+        "slash": "drops",
+        "module": "./tui/drops",
+        "operations": [
+          "drop.list",
+          "drop.open",
+          "drop.accept",
+          "drop.decline",
+          "drop.revoke"
+        ]
+      }
+    ]
   }
 }

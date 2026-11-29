@@ -26,6 +26,7 @@
     "@maocode/design": "workspace:*",
     "@maocode/docklayout": "workspace:*",
     "@maocode/drafts": "workspace:*",
+    "@maocode/drop": "workspace:*",
     "@maocode/federation": "workspace:*",
     "@maocode/goals": "workspace:*",
     "@maocode/host": "workspace:*",
