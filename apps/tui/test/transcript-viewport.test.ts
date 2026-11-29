@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Text } from '../src/render/text.ts'
-import { TranscriptViewport, type ViewportBlock, type ViewportRow } from '../src/app/transcript-viewport.ts'
+import { type DrawnRow, TranscriptViewport, type ViewportBlock, type ViewportRow } from '../src/app/transcript-viewport.ts'
 
 /** One item's `lines` rows starting at `sourceOffset`, top first; `aliases` are the keys it is drawn under. */
 const block = (itemKey: string, sourceOffset: number, lines: number, aliases: ReadonlyArray<string> = []): ViewportBlock => ({
@@ -8,7 +8,7 @@ const block = (itemKey: string, sourceOffset: number, lines: number, aliases: Re
   aliases,
   sourceOffset,
   selectable: true,
-  rows: Array.from({ length: lines }, (_, index) => ({ itemKey, sourceOffset: sourceOffset + index })),
+  rows: Array.from({ length: lines }, (_, index) => ({ itemKey, sourceOffset: sourceOffset + index, aliases, selectable: true })),
 })
 
 /** Drawn rows as `itemKey@sourceOffset`, `~` marking a row whose item is drawn under an alias. */
@@ -98,8 +98,8 @@ describe('tui transcript viewport', () => {
 
   it('picks the row at the anchor source offset, not a row shifted by the wrap above it', () => {
     const lines = ['first line', 'second line that wraps', 'third']
-    const rowsAt = (width: number): ReadonlyArray<ViewportRow> =>
-      lines.flatMap((line, index) => Text.wrap(line, width).map((_, row) => ({ itemKey: 'a', sourceOffset: index * 100 + row })))
+    const rowsAt = (width: number): ReadonlyArray<DrawnRow> =>
+      lines.flatMap((line, index) => Text.wrap(line, width).map((_, row) => ({ itemKey: 'a', sourceOffset: index * 100 + row, aliases: [], selectable: true })))
     const wide: ReadonlyArray<ViewportBlock> = [{ itemKey: 'a', aliases: [], sourceOffset: 0, selectable: true, rows: rowsAt(90) }]
     const narrow: ReadonlyArray<ViewportBlock> = [{ itemKey: 'a', aliases: [], sourceOffset: 0, selectable: true, rows: rowsAt(9) }]
     const tail: ViewportBlock = {
@@ -108,8 +108,8 @@ describe('tui transcript viewport', () => {
       sourceOffset: 300,
       selectable: true,
       rows: [
-        { itemKey: 'z', sourceOffset: 300 },
-        { itemKey: 'z', sourceOffset: 301 },
+        { itemKey: 'z', sourceOffset: 300, aliases: [], selectable: true },
+        { itemKey: 'z', sourceOffset: 301, aliases: [], selectable: true },
       ],
     }
     const tallest = [...wide, tail]
@@ -123,6 +123,13 @@ describe('tui transcript viewport', () => {
       [200],
       'source line 2 is still the third line once it wraps to five rows',
     )
+  })
+
+  it('hands back the rows its blocks hold, not a copy of each one', () => {
+    const thread = [block('a', 0, 2), block('b', 2, 3)]
+    const drawn = TranscriptViewport.visible(TranscriptViewport.make(), 2, thread)
+    assert.strictEqual(drawn[0], thread[1]?.rows[1], "a drawn row is the block's own row, so a frame allocates none")
+    assert.strictEqual(TranscriptViewport.scroll(TranscriptViewport.make(), 2, -1, thread).top, thread[1]?.rows[0], 'so is an anchor')
   })
 
   it('keeps the selection separate from the scroll mode', () => {

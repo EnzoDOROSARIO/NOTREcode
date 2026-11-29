@@ -1,6 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Message } from '@maocode/threads/contracts'
-import { emptyLive, type Item, timelineItems, type TimelineInput } from '../src/app/timeline.ts'
+import { TuiModel, type Model } from '../src/app/model.ts'
+import { darkTheme } from '../src/app/theme.ts'
+import { emptyLive, type Item, Timeline, timelineItems, type TimelineInput } from '../src/app/timeline.ts'
 
 const message = (author: Message['author'], text: string): Message => ({
   id: `m-${author.id}-${text}`,
@@ -63,5 +65,36 @@ describe('tui timeline model changes', () => {
     }
     const rows = timelineItems({ ...items(), messages: [changed] })
     assert.deepStrictEqual(rows[0], { _tag: 'Notice', key: `${changed.id}:0`, text: 'Model scripted/default → scripted/fast (selected)' })
+  })
+})
+
+/** A thread of `count` messages in a model, the shape a long session leaves behind. */
+const thread = (count: number): Model => ({
+  ...TuiModel.initial({ width: 120, height: 40, channel: 'local' }),
+  connection: 'ready',
+  me: 'web-dev',
+  selected: 't1',
+  messages: Array.from({ length: count }, (_, index) => {
+    const author = index % 8 === 0 ? local : librarian
+    return { ...message(author, `step ${index} of the run`), id: `m-${index}`, seq: index }
+  }),
+  live: { runId: 'run-1', step: 1, text: '', calls: [] },
+})
+
+describe('a long transcript drawn while a reply streams', () => {
+  it('reuses the rows it already built when only the streaming tail changed', () => {
+    const before = thread(200)
+    const drawn = Timeline.of(before, 98, darkTheme)
+    const streamed = Timeline.of({ ...before, live: { ...before.live, text: 'one more word ' } }, 98, darkTheme)
+    assert.isAbove(drawn.rows.length, 200, 'the setup really is a transcript')
+    assert.strictEqual(streamed.rows[0], drawn.rows[0], 'the first row is the same row, not a copy of the same content')
+    assert.strictEqual(streamed.blocks[0]?.rows, drawn.blocks[0]?.rows, 'an unchanged item keeps the rows it wrapped to')
+  })
+
+  it('builds new rows for the same thread at another width', () => {
+    const model = thread(20)
+    const wide = Timeline.of(model, 98, darkTheme)
+    const narrow = Timeline.of(model, 40, darkTheme)
+    assert.notStrictEqual(narrow.blocks[0]?.rows, wide.blocks[0]?.rows)
   })
 })

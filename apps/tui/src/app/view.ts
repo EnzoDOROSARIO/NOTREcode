@@ -90,9 +90,9 @@ const drawTimeline = (screen: Screen, rect: Rect, model: Model, theme: Theme, hi
   const transcript = Timeline.of(model, inner.width, theme)
   const lines = transcript.rows
   const room = Math.max(0, inner.height - banner.length)
-  const window = TranscriptViewport.visible(model.timeline.view, room, transcript.blocks)
-  const first = window[0]
-  const start = first === undefined ? 0 : Timeline.rowIndex(transcript.blocks, first)
+  const drawn = TranscriptViewport.window(model.timeline.view, room, transcript.blocks)
+  const start = drawn.start
+  const window = drawn.rows
   const selected = model.timeline.selected
   const finding = model.find.query.text !== ''
   const matches = finding ? TranscriptFind.matches(Timeline.findable(transcript.rows, transcript.blocks), model.find.query.text) : TranscriptFind.none

@@ -83,21 +83,24 @@ const livePosted = (messages: ReadonlyArray<ThreadMessage>, live: LiveStep): boo
 
 const nameOf = (id: string, names: ReadonlyMap<string, string> | undefined): string => names?.get(id) ?? id.replace(/^agent:/u, '')
 
-/**
- * The thread as rows to draw: user messages, assistant prose, one row per tool call with its result folded in, and the
- * running step's streamed text and calls until its message is posted.
- */
-export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
+/** Every tool result the thread holds, by call id: what a call's row resolves its status from. */
+type Results = ReadonlyMap<string, { readonly output: Schema.Json; readonly isError: boolean }>
+
+const resultsOf = (messages: ReadonlyArray<ThreadMessage>): Results => {
   const results = new Map<string, { readonly output: Schema.Json; readonly isError: boolean }>()
-  for (const message of input.messages)
+  for (const message of messages)
     for (const part of message.parts) if (part._tag === 'ToolResult') results.set(part.callId, { output: part.output, isError: part.isError })
+  return results
+}
 
-  const statusOf = (callId: string): ToolStatus => {
-    const result = results.get(callId)
-    if (result !== undefined) return result.isError ? 'failed' : 'done'
-    return input.toolStatus[callId] ?? (input.busy ? 'running' : 'idle')
-  }
+const statusOf = (input: TimelineInput, results: Results, callId: string): ToolStatus => {
+  const result = results.get(callId)
+  if (result !== undefined) return result.isError ? 'failed' : 'done'
+  return input.toolStatus[callId] ?? (input.busy ? 'running' : 'idle')
+}
 
+/** The items the thread's own messages draw: everything the run has already posted. */
+const postedItemsOf = (input: TimelineInput, results: Results): ReadonlyArray<Item> => {
   const items: Array<Item> = []
   for (const message of input.messages) {
     if (message.author.kind === 'human') {
@@ -121,7 +124,7 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
           tool: part.tool,
           input: part.input,
           result: results.get(part.callId),
-          status: statusOf(part.callId),
+          status: statusOf(input, results, part.callId),
         })
       if (part._tag === 'Extension' && part.kind === compactionKind) items.push({ _tag: 'Notice', key, text: 'Context compacted' })
       if (part._tag === 'Extension' && part.kind === modelChangePartKind) {
@@ -130,7 +133,12 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
       }
     })
   }
+  return items
+}
 
+/** The items the running step draws until its own message lands. */
+const liveItemsOf = (input: TimelineInput, results: Results): ReadonlyArray<Item> => {
+  const items: Array<Item> = []
   if (input.live.runId !== '' && !livePosted(input.messages, input.live)) {
     if (input.live.text !== '') items.push({ _tag: 'Prose', key: 'live', author: undefined, text: input.live.text, live: true })
     for (const call of input.live.calls)
@@ -141,10 +149,19 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
         tool: call.operationId,
         input: call.input,
         result: results.get(call.callId),
-        status: statusOf(call.callId),
+        status: statusOf(input, results, call.callId),
       })
   }
   return items
+}
+
+/**
+ * The thread as items to draw: user messages, assistant prose, one row per tool call with its result folded in, and the
+ * running step's streamed text and calls until its message is posted.
+ */
+export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
+  const results = resultsOf(input.messages)
+  return [...postedItemsOf(input, results), ...liveItemsOf(input, results)]
 }
 
 /** One drawn row: the spans of a markdown line, the item it belongs to, and whether it is part of the inline card. */
@@ -341,26 +358,164 @@ const aliasesOf = (item: Item): ReadonlyArray<string> => (item._tag === 'Tool' &
 /** The rows the error banner takes above the transcript, at `width` columns. */
 const bannerRows = (model: Model, width: number): number => (model.error === '' ? 0 : Text.wrap(`! ${model.error}`, Math.max(1, width - 1)).length)
 
+/** What the timeline reads from a model, which is also what a posted half is valid for. */
+const inputOf = (model: Model): TimelineInput => ({
+  messages: model.messages,
+  live: model.live,
+  toolStatus: model.toolStatus,
+  me: model.me,
+  busy: model.run !== null,
+  steers: model.steers,
+})
+
+/** One item as the frame draws it: the rows it wrapped to, and the block a viewport anchors against. */
+interface DrawnItem {
+  readonly lines: ReadonlyArray<TimelineRow>
+  readonly block: ViewportBlock
+}
+
+/** Everything the thread's own messages draw at one width, and what the streaming tail continues from. */
+interface Posted {
+  /** The exact inputs the rest of this snapshot was built from, compared by identity. */
+  readonly input: TimelineInput
+  readonly width: number
+  readonly theme: Theme
+  readonly expanded: Model['timeline']['expanded']
+  readonly focus: Model['focus']
+  readonly selected: number | null
+  readonly results: Results
+  readonly items: ReadonlyArray<Item>
+  readonly drawn: ReadonlyArray<DrawnItem>
+  readonly rows: ReadonlyArray<TimelineRow>
+  readonly blocks: ReadonlyArray<ViewportBlock>
+  /** The speaker and answer the tail continues from, so the first live row draws its header like the row above it. */
+  readonly previous: PreviousRows
+}
+
+/**
+ * The last posted halves built, most recent first. A model is drawn with two themes (the one on screen and the default
+ * the keys measure against) and a frame asks for both, so one entry would miss on every frame.
+ */
+const postedCache: Array<Posted> = []
+
+const samePosted = (posted: Posted, model: Model, width: number, theme: Theme): boolean =>
+  posted.input.messages === model.messages &&
+  posted.input.toolStatus === model.toolStatus &&
+  posted.input.steers === model.steers &&
+  posted.input.me === model.me &&
+  posted.input.busy === (model.run !== null) &&
+  posted.width === width &&
+  posted.theme === theme &&
+  posted.expanded === model.timeline.expanded &&
+  posted.focus === model.focus &&
+  posted.selected === model.timeline.selected
+
+/** One item's rows and its block, with the selection and the sentence the next item continues from applied. */
+const drawnItem = (item: Item, index: number, model: Model, width: number, theme: Theme, above: boolean, previous: PreviousRows): DrawnItem => {
+  const selected = model.focus === 'timeline' && model.timeline.selected === index
+  const lines = itemRows(item, width, theme, selected, model.timeline.expanded, above, previous).map(line =>
+    // A spacer row belongs to no item: it is never a click target and never takes the selection's style.
+    line.spans.length === 0 ? line : { ...line, item: index },
+  )
+  const aliases = aliasesOf(item)
+  return {
+    lines,
+    block: {
+      itemKey: item.key,
+      aliases,
+      sourceOffset: 0,
+      rows: lines.map((_, row) => ({ itemKey: item.key, sourceOffset: row, aliases, selectable: true })),
+      selectable: true,
+    },
+  }
+}
+
+/**
+ * The posted half of a transcript, built once per (thread, width, theme, selection) and reused while only the streaming
+ * tail changes: a frame that drew one more delta used to wrap the whole history again for the rows it shows.
+ */
+const postedOf = (model: Model, width: number, theme: Theme): Posted => {
+  const cached = postedCache.find(posted => samePosted(posted, model, width, theme))
+  if (cached !== undefined) {
+    // Move it to the front: the entry a frame keeps asking for is the one that stays.
+    postedCache.splice(postedCache.indexOf(cached), 1)
+    postedCache.unshift(cached)
+    return cached
+  }
+  const input = inputOf(model)
+  const results = resultsOf(model.messages)
+  const items = postedItemsOf(input, results)
+  const previous: PreviousRows = { speaker: '', answer: '' }
+  const drawn: Array<DrawnItem> = []
+  const rows: Array<TimelineRow> = []
+  for (const [index, item] of items.entries()) {
+    const built = drawnItem(item, index, model, width, theme, rows.length > 0, previous)
+    drawn.push(built)
+    rows.push(...built.lines)
+  }
+  const posted: Posted = {
+    input,
+    width,
+    theme,
+    expanded: model.timeline.expanded,
+    focus: model.focus,
+    selected: model.timeline.selected,
+    results,
+    items,
+    drawn,
+    rows,
+    blocks: drawn.map(entry => entry.block),
+    previous: { ...previous },
+  }
+  postedCache.unshift(posted)
+  // Two entries: the theme the frame draws with and the default one the keys measure against.
+  if (postedCache.length > 2) postedCache.length = 2
+  return posted
+}
+
+/** The transcript last built, and the exact values it was built from, compared by identity. */
+interface Drawn {
+  readonly posted: Posted
+  readonly live: Model['live']
+  readonly questionPick: Model['questionPick']
+  readonly question: Model['question']
+  readonly pending: Model['pending']
+  readonly review: Model['review']
+  readonly error: string
+  readonly transcript: Transcript
+}
+
+let drawn: Drawn | undefined
+
 /**
  * The transcript at one width: every row, and one block per item carrying its stable key, so a reader's anchor survives
  * appends, folds and a rewrap. Pure and style-only in `theme`: the row count never depends on the colors.
+ *
+ * The last one is kept: a frame redraws for a keystroke or a mouse move that changed none of this, and rebuilding every
+ * row for the ones on screen is what a long thread spent its frame on. `posted` is the cached half, so its identity is the
+ * key of everything the thread's own messages decide.
  */
 const transcriptOf = (model: Model, width: number, theme: Theme): Transcript => {
-  const rows: Array<TimelineRow> = []
-  const blocks: Array<ViewportBlock> = []
-  const previous: PreviousRows = { speaker: '', answer: '' }
-  for (const [index, item] of Timeline.items(model).entries()) {
-    const selected = model.focus === 'timeline' && model.timeline.selected === index
-    const lines = itemRows(item, width, theme, selected, model.timeline.expanded, rows.length > 0, previous)
-    // A spacer row belongs to no item: it is never a click target and never takes the selection's style.
-    rows.push(...lines.map(line => (line.spans.length === 0 ? line : { ...line, item: index })))
-    blocks.push({
-      itemKey: item.key,
-      aliases: aliasesOf(item),
-      sourceOffset: 0,
-      rows: lines.map((_, row) => ({ itemKey: item.key, sourceOffset: row })),
-      selectable: true,
-    })
+  const posted = postedOf(model, width, theme)
+  if (
+    drawn !== undefined &&
+    drawn.posted === posted &&
+    drawn.live === model.live &&
+    drawn.questionPick === model.questionPick &&
+    drawn.question === model.question &&
+    drawn.pending === model.pending &&
+    drawn.review === model.review &&
+    drawn.error === model.error
+  )
+    return drawn.transcript
+  const input = inputOf(model)
+  const rows: Array<TimelineRow> = [...posted.rows]
+  const blocks: Array<ViewportBlock> = [...posted.blocks]
+  const previous: PreviousRows = { ...posted.previous }
+  for (const [offset, item] of liveItemsOf({ ...input, live: model.live }, posted.results).entries()) {
+    const built = drawnItem(item, posted.items.length + offset, model, width, theme, rows.length > 0, previous)
+    rows.push(...built.lines)
+    blocks.push(built.block)
   }
   const card = cardRows(model, width, theme)
   if (card.length > 0) {
@@ -371,23 +526,22 @@ const transcriptOf = (model: Model, width: number, theme: Theme): Transcript => 
       itemKey: 'card',
       aliases: [],
       sourceOffset: 0,
-      rows: block.map((_, row) => ({ itemKey: 'card', sourceOffset: row })),
+      rows: block.map((_, row) => ({ itemKey: 'card', sourceOffset: row, aliases: [], selectable: false })),
       selectable: false,
     })
   }
-  return { rows, blocks, banner: bannerRows(model, width) }
-}
-
-/** Where a drawn row of `blocks` starts in the flattened row list, which is the order the view draws them in. */
-const rowIndex = (blocks: ReadonlyArray<ViewportBlock>, row: { readonly itemKey: string; readonly sourceOffset: number }): number => {
-  let offset = 0
-  for (const block of blocks) {
-    const at =
-      block.itemKey === row.itemKey || block.aliases.includes(row.itemKey) ? block.rows.findIndex(entry => entry.sourceOffset === row.sourceOffset) : -1
-    if (at !== -1) return offset + at
-    offset += block.rows.length
+  const transcript: Transcript = { rows, blocks, banner: bannerRows(model, width) }
+  drawn = {
+    posted,
+    live: model.live,
+    questionPick: model.questionPick,
+    question: model.question,
+    pending: model.pending,
+    review: model.review,
+    error: model.error,
+    transcript,
   }
-  return 0
+  return transcript
 }
 
 /** Whether the card (a waiting approval, question or review) falls inside the window. */
@@ -408,9 +562,6 @@ export class Timeline {
 
   /** Every row at one width, with one block per item carrying its stable key. */
   static readonly of = transcriptOf
-
-  /** Where a drawn row starts in the flattened row list the view slices. */
-  static readonly rowIndex = rowIndex
 
   /** Whether the card (a waiting approval, question or review) falls inside the window. */
   static readonly drawn = cardDrawn
