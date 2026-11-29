@@ -15,7 +15,7 @@ import { McpProtocol, McpSchema, McpServer } from 'effect/ai'
 import { type Headers, HttpRouter, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { approvalIssuerFor } from './approval-issuer.ts'
 import { cliCommand } from '@maocode/runtime-contracts/cli-naming'
-import { type ResourceDescriptor, type ToolDescriptor, toolsCall, toolsList, toolsSurface } from './contracts.ts'
+import { type ResourceDescriptor, type ToolDescriptor, toolsCall, toolsList, toolsSurface, type ToolsListInput } from './contracts.ts'
 
 export interface McpServeOptions {
   readonly kernel: KernelShape
@@ -325,13 +325,16 @@ export const registrations = (options: McpServeOptions) =>
               ),
             )
 
+      /** The `include`/`exclude` filter both `tools.list` and `tools.surface` take, set only when the serve options set them. */
+      const filtersOf = () => {
+        const filters: { -readonly [Key in 'include' | 'exclude']?: ToolsListInput[Key] } = {}
+        if (options.include !== undefined) filters.include = options.include
+        if (options.exclude !== undefined) filters.exclude = options.exclude
+        return filters
+      }
+
       const sync = Effect.gen(function* () {
-        const catalog = yield* options.kernel
-          .invoke(toolsList, {
-            ...(options.include === undefined ? {} : { include: options.include }),
-            ...(options.exclude === undefined ? {} : { exclude: options.exclude }),
-          })
-          .pipe(withInvocation(serverInvocation))
+        const catalog = yield* options.kernel.invoke(toolsList, filtersOf()).pipe(withInvocation(serverInvocation))
         const servable = yield* Effect.forEach(catalog.tools, tool =>
           Effect.map(
             mcpInputSchema(options.kernel, tool),
@@ -339,13 +342,7 @@ export const registrations = (options: McpServeOptions) =>
           ),
         )
         const next = new Map(servable.flatMap(Option.toArray).map(tool => [tool.operation, tool]))
-        const surface = yield* options.kernel
-          .invoke(toolsSurface, {
-            channel: 'mcp',
-            ...(options.include === undefined ? {} : { include: options.include }),
-            ...(options.exclude === undefined ? {} : { exclude: options.exclude }),
-          })
-          .pipe(withInvocation(serverInvocation), Effect.option)
+        const surface = yield* options.kernel.invoke(toolsSurface, { channel: 'mcp', ...filtersOf() }).pipe(withInvocation(serverInvocation), Effect.option)
         const nextListed: typeof listed = Option.match(surface, {
           // Without `tools.surface` (an older mcp plugin generation) every client gets the flat list.
           onNone: () => ({ all: true, ids: new Set<string>(), flatClients: [] }),
@@ -372,7 +369,7 @@ export const registrations = (options: McpServeOptions) =>
           server.addTool({
             tool: new McpSchema.Tool({
               name: tool.operation,
-              ...(tool.title === undefined ? {} : { title: tool.title }),
+              title: tool.title,
               description: tool.description,
               inputSchema: Schema.decodeUnknownSync(McpSchema.ToolJson)(tool.inputSchema),
               annotations: McpSchema.ToolAnnotations.make({ readOnlyHint: tool.readOnly, destructiveHint: tool.destructive }),

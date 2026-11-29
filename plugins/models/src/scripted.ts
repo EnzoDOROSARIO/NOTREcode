@@ -90,7 +90,8 @@ export const scriptedModels = (options: ScriptedOptions) => {
     id: provider,
     version: '1.0.0',
     needsAccount: false,
-    ...(options.vision === undefined ? {} : { vision: options.vision }),
+    // Unset and `false` mean the same thing here (`provider.ts` reads `spec.vision === true`), so the spec is always explicit.
+    vision: options.vision === true,
     catalog: (options.models ?? ['default']).map(name => ({ name, price: options.price })),
     languageModel: call =>
       LanguageModel.make({

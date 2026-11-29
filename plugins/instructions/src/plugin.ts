@@ -71,21 +71,13 @@ export const instructionsPlugin = (options: InstructionsOptions = {}) =>
             run(input).pipe(
               Effect.map(found => ({
                 workspaceRoot: found.workspaceRoot,
-                documents: found.entries.flatMap(({ entry, content }): Array<InstructionDocument> =>
-                  content === undefined || entry.hash === undefined
-                    ? []
-                    : [
-                        {
-                          path: entry.path,
-                          scope: entry.scope,
-                          content,
-                          reason: entry.reason,
-                          hash: entry.hash,
-                          ...(entry.applyTo === undefined ? {} : { applyTo: entry.applyTo }),
-                          ...(entry.matched === undefined ? {} : { matched: entry.matched }),
-                        },
-                      ],
-                ),
+                documents: found.entries.flatMap(({ entry, content }): Array<InstructionDocument> => {
+                  if (content === undefined || entry.hash === undefined) return []
+                  const optional: { -readonly [Key in 'applyTo' | 'matched']?: InstructionDocument[Key] } = {}
+                  if (entry.applyTo !== undefined) optional.applyTo = entry.applyTo
+                  if (entry.matched !== undefined) optional.matched = entry.matched
+                  return [{ path: entry.path, scope: entry.scope, content, reason: entry.reason, hash: entry.hash, ...optional }]
+                }),
               })),
             ),
         }),

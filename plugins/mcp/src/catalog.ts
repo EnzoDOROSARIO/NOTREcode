@@ -102,18 +102,21 @@ const matches = (pattern: string, id: string) => (pattern.endsWith('.*') ? id.st
 const describeTool = (operation: AnyOperation, exposure: ToolExposure | undefined, describes: ToolDescribes['Service'] | undefined): ToolDescriptor => {
   const kind = operation.kind === 'query' ? 'query' : 'mutation'
   describes?.describe(operation.id)
+  // A descriptor carries a title, a render spec, CLI naming or completions only when the exposure sets them.
+  const optional: { -readonly [Key in 'title' | 'render' | 'cli' | 'complete']?: ToolDescriptor[Key] } = {}
+  if (exposure?.title !== undefined) optional.title = exposure.title
+  if (exposure?.render !== undefined) optional.render = exposure.render
+  if (exposure?.cli !== undefined) optional.cli = exposure.cli
+  if (exposure?.complete !== undefined) optional.complete = exposure.complete
   return {
     operation: operation.id,
     kind,
-    ...(exposure?.title === undefined ? {} : { title: exposure.title }),
     description: operation.description ?? operation.id,
     readOnly: exposure?.readOnly ?? kind === 'query',
     destructive: exposure?.destructive ?? false,
     inputSchema: jsonSchemaOf(operation.input),
     outputSchema: jsonSchemaOf(operation.output),
-    ...(exposure?.render === undefined ? {} : { render: exposure.render }),
-    ...(exposure?.cli === undefined ? {} : { cli: exposure.cli }),
-    ...(exposure?.complete === undefined ? {} : { complete: exposure.complete }),
+    ...optional,
   }
 }
 

@@ -96,7 +96,8 @@ export const openAiCompatibleProvider = (options: CompatibleOptions) =>
     version: '1.0.0',
     needsAccount: true,
     catalog: options.catalog,
-    ...(options.vision === undefined ? {} : { vision: options.vision }),
+    // Unset and `false` mean the same thing here (`provider.ts` reads `spec.vision === true`), so the spec is always explicit.
+    vision: options.vision === true,
     languageModel: call =>
       Effect.gen(function* () {
         // The provider SDK loads on the first call, not at boot (plans/03-harness.md "Performance budgets").

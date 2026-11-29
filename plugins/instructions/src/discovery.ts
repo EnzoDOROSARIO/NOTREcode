@@ -280,6 +280,14 @@ export const makeDiscovery = (options: DiscoveryOptions) => {
         if (document.parsed.frontmatterProblem !== undefined)
           diagnostics.push(`${candidate.path}: frontmatter ignored (${document.parsed.frontmatterProblem}); the file loads unfiltered`)
         const applies = applicability(frontmatter, candidate.base)
+        // Each header field is only present when the file set it: `instructions.list` shows what the file said, not defaults.
+        const header: { -readonly [Key in 'applyTo' | 'alwaysApply' | 'description' | 'matched']?: InstructionEntry[Key] } = {}
+        if (frontmatter.applyTo.length > 0) {
+          header.applyTo = frontmatter.applyTo
+          header.alwaysApply = frontmatter.alwaysApply
+        }
+        if (frontmatter.description !== undefined) header.description = frontmatter.description
+        if (typeof applies === 'object') header.matched = applies
         const entry: InstructionEntry = {
           path: candidate.path,
           scope: candidate.scope,
@@ -288,9 +296,7 @@ export const makeDiscovery = (options: DiscoveryOptions) => {
           hash: document.hash,
           bytes: read.bytes,
           fromCache: read.fromCache,
-          ...(frontmatter.applyTo.length > 0 ? { applyTo: frontmatter.applyTo, alwaysApply: frontmatter.alwaysApply } : {}),
-          ...(frontmatter.description === undefined ? {} : { description: frontmatter.description }),
-          ...(typeof applies === 'object' ? { matched: applies } : {}),
+          ...header,
         }
         if (applies === 'none') {
           entries.push({ entry })

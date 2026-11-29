@@ -7,6 +7,7 @@ import {
   ToolCallFailed,
   ToolNotExposed,
   type ToolSchema,
+  type ToolsListInput,
   type ToolSurface,
   type ToolsSurfaceInput,
   type ToolsSurfaceOutput,
@@ -133,22 +134,26 @@ const selectSurface = (options: {
 /** `tools.surface`: the exposed list cut to what the channel lists now. */
 const surfaceOf = (input: ToolsSurfaceInput, configured: Partial<Record<SurfaceChannel, ToolSurface>>) =>
   Effect.gen(function* () {
-    const { tools } = yield* listTools({
-      ...(input.include === undefined ? {} : { include: input.include }),
-      ...(input.exclude === undefined ? {} : { exclude: input.exclude }),
-    })
+    const filters: { -readonly [Key in 'include' | 'exclude']?: ToolsListInput[Key] } = {}
+    if (input.include !== undefined) filters.include = input.include
+    if (input.exclude !== undefined) filters.exclude = input.exclude
+    const { tools } = yield* listTools(filters)
     return selectSurface({ channel: input.channel, tools, surface: input.surface ?? configured[input.channel], client: input.client, view: input.view })
   })
 
-const schemaOf = (tool: ToolDescriptor): ToolSchema => ({
-  operation: tool.operation,
-  kind: tool.kind,
-  ...(tool.title === undefined ? {} : { title: tool.title }),
-  description: tool.description,
-  readOnly: tool.readOnly,
-  destructive: tool.destructive,
-  inputSchema: tool.inputSchema,
-})
+const schemaOf = (tool: ToolDescriptor): ToolSchema => {
+  const optional: { -readonly [Key in 'title']?: ToolSchema[Key] } = {}
+  if (tool.title !== undefined) optional.title = tool.title
+  return {
+    operation: tool.operation,
+    kind: tool.kind,
+    description: tool.description,
+    readOnly: tool.readOnly,
+    destructive: tool.destructive,
+    inputSchema: tool.inputSchema,
+    ...optional,
+  }
+}
 
 /** `tools.describe`: the calling contract of exposed tools by id. */
 const describeTools = (operations: ReadonlyArray<string>) =>

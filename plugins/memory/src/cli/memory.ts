@@ -18,12 +18,9 @@ export const note = defineCliCommand({
         .split(',')
         .map(tag => tag.trim())
         .filter(tag => tag.length > 0)
-      const note = yield* caller.invoke(memoryNote, {
-        scope: flags.scope ?? 'project',
-        kind: flags.kind ?? 'project',
-        text: args.text,
-        ...(tags.length === 0 ? {} : { tags }),
-      })
+      const input = { scope: flags.scope ?? 'project', kind: flags.kind ?? 'project', text: args.text }
+      // No tags means the key is absent, not an empty list the row would store as if the user had written `--tags ''`.
+      const note = yield* caller.invoke(memoryNote, tags.length === 0 ? input : { ...input, tags })
       const redacted = note.redactions === 0 ? '' : ` (redacted ${note.redactions})`
       yield* render(note, out.line(`n:${note.id} [${note.kind}, ${note.scope}] ${note.text}${redacted}`))
     }),

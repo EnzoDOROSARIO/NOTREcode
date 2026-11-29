@@ -26,6 +26,7 @@ import {
   McpStorageFailure,
   operations as staticOperations,
   ServerConfig,
+  type ServerTransport,
   toolsCall,
   toolsDescribe,
   toolsIds,
@@ -148,14 +149,16 @@ const redactConfig = (server: ServerConfig) => {
             return [key, `secret:${key.toUpperCase().replace(/[^A-Z0-9_]/g, '_')}`]
           }),
         )
-  const transport = server.transport
-  const env = transport._tag === 'Stdio' ? redact(transport.env) : undefined
-  const headers = transport._tag === 'Http' ? redact(transport.headers) : undefined
-  const safe: ServerConfig = {
-    ...server,
-    transport:
-      transport._tag === 'Stdio' ? { ...transport, ...(env === undefined ? {} : { env }) } : { ...transport, ...(headers === undefined ? {} : { headers }) },
+  /** The transport with its credentials replaced by references; one carrying none is kept as it is. */
+  const redactTransport = (transport: ServerTransport): ServerTransport => {
+    if (transport._tag === 'Stdio') {
+      const env = redact(transport.env)
+      return env === undefined ? transport : { ...transport, env }
+    }
+    const headers = redact(transport.headers)
+    return headers === undefined ? transport : { ...transport, headers }
   }
+  const safe: ServerConfig = { ...server, transport: redactTransport(server.transport) }
   return { server: safe, redacted }
 }
 

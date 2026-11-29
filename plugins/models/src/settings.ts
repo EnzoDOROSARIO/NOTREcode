@@ -125,14 +125,20 @@ export const ScriptFile = Schema.Union([
   Schema.Struct({ turns: Schema.Array(SerializedTurn), model: Schema.optionalKey(Schema.String) }),
 ])
 
+/** One tool call a scripted turn makes; `id` is only there when the script set one. */
+type ScriptedToolCall = NonNullable<ScriptedTurn['toolCalls']>[number]
+
 /** The turn a script file line describes: every field it sets, none it leaves out (a turn reports no usage it omitted). */
-export const toTurn = (turn: SerializedTurn): ScriptedTurn => ({
-  ...(turn.reasoning === undefined ? {} : { reasoning: turn.reasoning }),
-  ...(turn.text === undefined ? {} : { text: turn.text }),
-  ...(turn.toolCalls === undefined
-    ? {}
-    : { toolCalls: turn.toolCalls.map(call => ({ ...(call.id === undefined ? {} : { id: call.id }), name: call.name, params: call.params })) }),
-  ...(turn.usage === undefined ? {} : { usage: turn.usage }),
-  ...(turn.fail === undefined ? {} : { fail: turn.fail }),
-  ...(turn.failAfterParts === undefined ? {} : { failAfterParts: turn.failAfterParts }),
-})
+export const toTurn = (turn: SerializedTurn): ScriptedTurn => {
+  const built: { -readonly [Key in keyof ScriptedTurn]: ScriptedTurn[Key] } = {}
+  if (turn.reasoning !== undefined) built.reasoning = turn.reasoning
+  if (turn.text !== undefined) built.text = turn.text
+  if (turn.toolCalls !== undefined)
+    built.toolCalls = turn.toolCalls.map((call): ScriptedToolCall =>
+      call.id === undefined ? { name: call.name, params: call.params } : { id: call.id, name: call.name, params: call.params },
+    )
+  if (turn.usage !== undefined) built.usage = turn.usage
+  if (turn.fail !== undefined) built.fail = turn.fail
+  if (turn.failAfterParts !== undefined) built.failAfterParts = turn.failAfterParts
+  return built
+}

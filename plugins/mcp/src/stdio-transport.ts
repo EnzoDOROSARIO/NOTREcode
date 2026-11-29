@@ -60,8 +60,7 @@ export const stdioTransport = Effect.fn('mcp stdio connect')(function* (options:
             : { jsonrpc: '2.0', id: value.id, error: { code: McpSchema.METHOD_NOT_FOUND_ERROR_CODE, message: `Method not found: ${value.method}` } }
         return yield* write(reply)
       }
-      if ('method' in value)
-        return yield* Queue.offer(notifications, { jsonrpc: '2.0', method: value.method, ...(value.params === undefined ? {} : { params: value.params }) })
+      if ('method' in value) return yield* Queue.offer(notifications, { jsonrpc: '2.0', method: value.method, params: value.params })
       if (value.id === undefined || value.id === null) return
       const waiting = pending.get(value.id)
       if (waiting !== undefined) yield* Deferred.succeed(waiting, value)

@@ -241,7 +241,7 @@ export const makeConnectionPool = (options: PoolOptions) => {
       const identity = { name: 'maocode', version: '0.0.0', timeout: options.connectTimeout }
       if (transport._tag === 'Stdio') {
         const command = ChildProcess.make(transport.command, [...(transport.args ?? [])], {
-          ...(transport.cwd === undefined ? {} : { cwd: transport.cwd }),
+          cwd: transport.cwd,
           env: values,
           extendEnv: true,
         })
