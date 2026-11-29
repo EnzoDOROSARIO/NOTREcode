@@ -12,7 +12,6 @@
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
-    "@effect/sql-sqlite-bun": "catalog:",
     "@maocode/acp": "workspace:*",
     "@maocode/activity": "workspace:*",
     "@maocode/agent-loop": "workspace:*",
@@ -65,13 +64,12 @@
     "@maocode/web-app": "workspace:*",
     "@maocode/webmcp": "workspace:*",
     "@maocode/workspace-jj": "workspace:*",
-    "effect": "catalog:",
-    "rolldown": "catalog:"
+    "effect": "catalog:"
   },
   "devDependencies": {
     "@agentclientprotocol/sdk": "2.12.0",
     "@maocode/kernel-test": "workspace:*",
     "@playwright/test": "catalog:",
-    "zod": "4.6.7"
+    "rolldown": "catalog:"
   }
 }
