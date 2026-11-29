@@ -37,13 +37,22 @@ export class LintRatchet {
   static readonly reportFromJson = Schema.fromJsonString(Report)
   static readonly capsFromJson = Schema.fromJsonString(Caps)
 
-  static judge(input: { readonly diagnostics: ReadonlyArray<Diagnostic>; readonly caps: Caps }): Verdict {
-    const errors = input.diagnostics.filter(diagnostic => diagnostic.severity === 'error')
+  /**
+   * The warning counts per rule, the pure half of `judge`. `tooling/lint-changed` counts the same way over the findings
+   * of the files a change touched, so both gates agree on what one finding of a rule is.
+   */
+  static countsOf(diagnostics: ReadonlyArray<Diagnostic>): Caps {
     const counts: Record<string, number> = {}
-    for (const diagnostic of input.diagnostics) {
+    for (const diagnostic of diagnostics) {
       if (diagnostic.severity === 'error') continue
       counts[diagnostic.code] = (counts[diagnostic.code] ?? 0) + 1
     }
+    return counts
+  }
+
+  static judge(input: { readonly diagnostics: ReadonlyArray<Diagnostic>; readonly caps: Caps }): Verdict {
+    const errors = input.diagnostics.filter(diagnostic => diagnostic.severity === 'error')
+    const counts = LintRatchet.countsOf(input.diagnostics)
     const rules = [...new Set([...Object.keys(counts), ...Object.keys(input.caps)])].toSorted()
     const rows = rules.map(rule => ({ rule, count: counts[rule] ?? 0, cap: input.caps[rule] ?? 0 }))
     return {
