@@ -225,6 +225,11 @@ export interface CliRuntimeOptions {
   readonly onlyBuiltins?: ReadonlyArray<string>
   /** A generated query that limits capabilities must not recover a run pinned to a full generation. */
   readonly readOnly?: boolean
+  /**
+   * Boot recovery of stranded runs (`runs.recover`). `false` for a command that only watches a turn: a reader must never
+   * take a turn over from the driver that holds it, nor resume one whose driver is gone behind the user's back.
+   */
+  readonly recoverRuns?: boolean | undefined
   /** `config`: the installation's `plugins.load` (default `watch`), for long-running commands. Omitted: one-shot loading. */
   readonly pluginLoad?: 'watch' | 'once' | 'off' | 'config'
   readonly plugins?: ReadonlyArray<Plugin<RuntimeServices>>
@@ -289,7 +294,7 @@ export const withCliRuntime = <A, E>(
     const scopedRead = options.readOnly === true && options.capabilities !== undefined
     const baseOptions = {
       project,
-      recoverRuns: !scopedRead,
+      recoverRuns: options.recoverRuns ?? !scopedRead,
       scriptedTurns: scripted?.turns,
       scriptedModel: scripted?.model,
       ...pinned,

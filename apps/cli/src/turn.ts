@@ -341,5 +341,35 @@ const sequencedEmitter = <R>(handle: (emitted: Emitted, seq: number) => Effect.E
     }
   })
 
-/** One agent turn as the CLI drives it: run it, build its stdout transcript, number its events. */
-export const turns = { run: runTurn, transcript: makeTranscript, sequencedEmitter }
+/**
+ * A turn this CLI did not start: follow the progress another process is streaming, from the last `cursor` this client
+ * saw. `after` is the durable bus offset a delivery carried, so a client that reconnects gets what it missed once and
+ * then the turn live, from any process on the home (`plans/work/turns-survive-cli.md`). Watching is read-only: the
+ * driver that holds the run's lease keeps it, and this client's exit cancels nothing.
+ */
+const attachTurn = <R>(options: {
+  readonly kernel: ReplCalls
+  readonly threadId: string
+  readonly after: number | undefined
+  readonly emit: (emitted: Emitted) => Effect.Effect<void, never, R>
+}) =>
+  Effect.gen(function* () {
+    const cursor = yield* Ref.make<number | undefined>(options.after)
+    yield* options.kernel
+      .stream(agentEvents, options.after === undefined ? { threadId: options.threadId } : { threadId: options.threadId, after: options.after })
+      .pipe(
+        Stream.filter(isAgentProgress),
+        Stream.takeUntil(delivery => delivery.event._tag === 'TurnFinished'),
+        Stream.runForEach(delivery =>
+          Effect.gen(function* () {
+            yield* Ref.set(cursor, delivery.cursor)
+            const mapped = fromAgentEvent(delivery.event)
+            if (mapped !== undefined) yield* options.emit({ runId: delivery.event.runId, event: mapped })
+          }),
+        ),
+      )
+    return yield* Ref.get(cursor)
+  })
+
+/** One agent turn as the CLI drives it: run it, follow one it did not start, build its stdout transcript, number its events. */
+export const turns = { run: runTurn, attach: attachTurn, transcript: makeTranscript, sequencedEmitter }

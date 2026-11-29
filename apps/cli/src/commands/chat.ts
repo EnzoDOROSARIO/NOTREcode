@@ -1,4 +1,5 @@
 import { runtimeInfo } from '@maocode/runtime'
+import { runsList } from '@maocode/runs/contracts'
 import { threadsCreate, threadsGet } from '@maocode/threads/contracts'
 import { workspacesGet } from '@maocode/workspace-jj/contracts'
 import { Effect } from 'effect'
@@ -18,7 +19,8 @@ import { turnRender } from '../turn-render.ts'
 export interface ChatOptions {
   /** A thread id, or `new` to create one titled from the message. */
   readonly thread: string
-  readonly message: string
+  /** The message to post before the turn starts; absent with `--follow`. */
+  readonly message: string | undefined
   readonly agent: string | undefined
   readonly model: string | undefined
   /** Approve every parked tool call without asking (`--yes`). */
@@ -27,6 +29,10 @@ export interface ChatOptions {
   readonly workspace: boolean
   /** `--attach`: files sent with the message; images reach vision models and the artifact store keeps them. */
   readonly attach: ReadonlyArray<string>
+  /** `--follow`: attach to the turn already running on the thread instead of starting one. */
+  readonly follow: boolean
+  /** `--after`: the cursor the last line this client saw carried; with `--follow`, the resume point. */
+  readonly after: number | undefined
   /** `--remote` / `--remote-url` / `--server`: run the turn on a server, not in this process. */
   readonly target: RemoteTarget
 }
@@ -38,9 +44,55 @@ export { titleOf }
  * the same message, runs the same loop and renders the same text. `project` is where `@mentions` and `--attach` are read
  * here; `threadProject` is the project the new thread records on the side that owns it (the server's own for a remote call).
  */
+/**
+ * `--follow`: attach to the turn already running on a thread this process did not start, from the cursor another client
+ * reached. Nothing is started and nothing is cancelled: this process is a reader, so it may come and go while the turn
+ * runs wherever its driver holds it.
+ */
+const followTurn = (options: ChatOptions, calls: ReplCalls) =>
+  Effect.gen(function* () {
+    const out = yield* Output
+    if (options.message !== undefined)
+      return yield* cliErrors.failure(
+        '--follow attaches to a running turn and posts nothing',
+        'Drop the message to watch the turn, or drop --follow to start a new one.',
+        'invalid_value',
+      )
+    const threadId = (yield* calls.invoke(threadsGet, { thread: options.thread })).id
+    const active = yield* calls.invoke(runsList, {
+      kind: 'agent.turn',
+      threadId,
+      states: ['queued', 'running', 'waitingApproval', 'waiting', 'paused'],
+      limit: 1,
+    })
+    const running = active[0]
+    if (running === undefined)
+      return yield* cliErrors.failure(
+        `no turn is running on thread ${threadId}`,
+        `Start one with \`mao chat ${threadId} "<text>"\`, or list what it did with \`mao runs list --thread ${threadId}\`.`,
+        'not_found',
+      )
+    yield* out.status(`following turn ${running.runId} (${running.state}) from cursor ${options.after ?? 'now'}`)
+    const transcript = turns.transcript()
+    const cursor = yield* turns.attach({
+      kernel: calls,
+      threadId,
+      after: options.after,
+      emit: turnRender.textRenderer(transcript.push),
+    })
+    yield* out.status(`turn ${running.runId} is no longer streaming; resume with --after ${cursor ?? options.after ?? 0}`)
+  })
+
 const chatTurn = (options: ChatOptions, calls: ReplCalls, project: string, threadProject: string | undefined) =>
   Effect.gen(function* () {
     const out = yield* Output
+    if (options.follow) return yield* followTurn(options, calls)
+    if (options.message === undefined)
+      return yield* cliErrors.failure(
+        'a message is required unless --follow is given',
+        'Run `mao chat <thread> "<text>"`, or `mao chat <thread> --follow` to attach to the turn already running there.',
+        'invalid_value',
+      )
     // Read before anything is created, so a bad path leaves no empty thread behind.
     const expanded = yield* expandMentions({ text: options.message, project, attach: options.attach })
     if (expanded.missing.length > 0)
@@ -145,6 +197,7 @@ export const runChat = (options: ChatOptions) => {
   return withCliRuntime(
     ({ kernel, project }) => chatTurn(options, callerOf(kernel), project, project),
     // Every capability (the full profile): `mao runs approve` resumes the turn on the same plugin set it pinned.
-    { autoWorkspace: options.workspace },
+    // `--follow` is a reader: it boots without boot recovery, so watching a turn never takes it over.
+    { autoWorkspace: options.workspace, recoverRuns: options.follow ? false : undefined },
   )
 }

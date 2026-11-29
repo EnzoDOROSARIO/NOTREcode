@@ -176,7 +176,7 @@ const chat = Command.make(
   'chat',
   {
     thread: Argument.String('thread').pipe(Argument.withDescription('Thread id, or "new" to create one titled from the message.')),
-    message: Argument.String('message').pipe(Argument.withDescription('The message to post before the turn starts.')),
+    message: Argument.optional(Argument.String('message')).pipe(Argument.withDescription('The message to post before the turn starts; omit it with --follow.')),
     agent: agentFlag,
     model: modelFlag,
     yes: yesFlag,
@@ -184,6 +184,13 @@ const chat = Command.make(
     attach: Flag.String('attach').pipe(
       Flag.atLeast(0),
       Flag.withDescription('Send a file with the message (repeatable): images and PDFs reach vision models, any file is kept as an artifact.'),
+    ),
+    follow: Flag.Boolean('follow').pipe(
+      Flag.withDefault(false),
+      Flag.withDescription('Attach to the turn already running on the thread instead of posting a message: streams it from where another client left off.'),
+    ),
+    after: Flag.optional(Flag.Int('after')).pipe(
+      Flag.withDescription('With --follow: the `cursor` of the last line you saw, to resume with no repeated and no lost event.'),
     ),
     ...remoteFlags,
   },
@@ -193,12 +200,14 @@ const chat = Command.make(
       module =>
         module.runChat({
           thread: config.thread,
-          message: config.message,
+          message: Option.getOrUndefined(config.message),
           agent: Option.getOrUndefined(config.agent),
           model: Option.getOrUndefined(config.model),
           yes: config.yes,
           workspace: config.workspace,
           attach: config.attach,
+          follow: config.follow,
+          after: Option.getOrUndefined(config.after),
           target: targetOf(config),
         }),
     ),

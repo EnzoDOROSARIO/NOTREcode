@@ -295,6 +295,8 @@ export interface CliStream {
   readonly closeInput: Effect.Effect<void>
   /** What the command wrote on stderr so far, for a test that drives a command still running. */
   readonly stderr: Effect.Effect<string>
+  /** Waits for the command to return on its own, for a test that asserts what it printed only after it finished. */
+  readonly done: Effect.Effect<void>
   /** Interrupts the command (what Ctrl-C does through `main`) and returns what it wrote on stderr. */
   readonly stop: Effect.Effect<{ readonly stderr: string }>
 }
@@ -329,6 +331,7 @@ export const startCli = (options: CliRunOptions): Effect.Effect<CliStream, never
       send: line => Queue.offer(input, line),
       closeInput: Effect.asVoid(Queue.fail(input, new Terminal.QuitError({}))),
       stderr: Ref.get(stderr),
+      done: Fiber.join(fiber).pipe(Effect.asVoid),
       stop: Fiber.interrupt(fiber).pipe(
         Effect.andThen(Ref.get(stderr)),
         Effect.map(text => ({ stderr: text })),
