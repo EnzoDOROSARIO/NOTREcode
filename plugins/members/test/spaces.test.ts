@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { draftsUpdate } from '../../drafts/src/contracts.ts'
 import { makeDraftsPlugin } from '../../drafts/src/plugin.ts'
 import { makeSpacesPlugin } from '../../spaces/src/plugin.ts'
-import { spacesCreate, spacesGet, spacesList, spacesPageAppend, spacesPageCreate, spacesPageRead, spacesSearch } from '../../spaces/src/contracts.ts'
+import { spacesCreate, spacesGet, spacesList, spacesPageAppend, spacesPageCreate, spacesPageRead, spacesPin, spacesSearch } from '../../spaces/src/contracts.ts'
 import { type Invocation, makeKernel, withInvocation } from '@maocode/kernel'
 import { threadsPlugin } from '@maocode/threads'
 import { threadsCreate } from '@maocode/threads/contracts'
@@ -151,6 +151,27 @@ describe('members decide the spaces family on the space scope (spaces plan §3)'
         [`${space.space.slug}/plan`],
         'the refused call wrote no page',
       )
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('a pin is decided on the thread and on the page: a readable page pins, a private one is refused', () =>
+    Effect.gen(function* () {
+      const kernel = yield* spacesKernel()
+      yield* kernel.invoke(orgsCreate, { id: 'acme' }).pipe(withInvocation(root))
+      yield* kernel.invoke(orgsProjectsAdd, { org: 'acme', project: 'proj-1' }).pipe(withInvocation(root))
+      yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'member', role: 'member' }).pipe(withInvocation(root))
+      const own = yield* kernel.invoke(threadsCreate, { title: 'Mine', project: 'proj-1' }).pipe(withInvocation(root))
+      const docs = yield* kernel.invoke(spacesCreate, { title: 'Project docs', scope: { kind: 'project', ref: 'proj-1' } }).pipe(withInvocation(root))
+      const plan = yield* kernel.invoke(spacesPageCreate, { space: docs.space.slug, title: 'Plan', text: 'v1\n' }).pipe(withInvocation(root))
+      const secret = yield* kernel.invoke(threadsCreate, { title: 'Secret' }).pipe(withInvocation(root))
+      yield* kernel.invoke(threadsUnshare, { thread: secret.id }).pipe(withInvocation(root))
+      const hidden = yield* kernel.invoke(spacesCreate, { title: 'Secret space', scope: { kind: 'thread', ref: secret.id } }).pipe(withInvocation(root))
+      const leak = yield* kernel.invoke(spacesPageCreate, { space: hidden.space.slug, title: 'Keys', text: 'TOPSECRET\n' }).pipe(withInvocation(root))
+
+      const pinned = yield* kernel.invoke(spacesPin, { thread: own.id, page: plan.page.path }).pipe(withInvocation(member))
+      assert.strictEqual(pinned.pin.page.path, plan.page.path, 'a page the member reads pins into a thread the member queues on')
+      const refusedPin = yield* Effect.exit(kernel.invoke(spacesPin, { thread: own.id, page: leak.page.path, mode: 'inline' }).pipe(withInvocation(member)))
+      assert.include(refused(refusedPin), 'OperationDenied', 'a page of a private thread never pins into another thread')
     }).pipe(Effect.provide(database)),
   )
 

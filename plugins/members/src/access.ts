@@ -330,8 +330,9 @@ export const makeAccess = (options: AccessOptions) => {
       const spaceNamed = decoded?.spaceId ?? decoded?.space ?? decoded?.page
       const fromRun = named === undefined && runId !== undefined ? yield* threadOfRun(runId) : undefined
       const fromDraft = named === undefined && fromRun === undefined && draftId !== undefined ? yield* draftOf(draftId) : undefined
+      // Resolved even when a thread is named too (`spaces.pin {thread, page}`): the page's own scope is checked as well.
       const fromSpace =
-        named === undefined && fromRun === undefined && draftId === undefined && spaceNamed !== undefined
+        fromRun === undefined && draftId === undefined && spaceNamed !== undefined
           ? yield* scopeOfSpace({ spaceId: decoded?.spaceId ?? decoded?.space, page: decoded?.page })
           : undefined
       const threadIdOf = (): string | null | undefined => {
@@ -349,7 +350,14 @@ export const makeAccess = (options: AccessOptions) => {
         (typeof threadId === 'string' && thread === undefined)
       // A page or space whose scope cannot be resolved (an unknown one, a thread that went away) is refused: a guard
       // never falls back to the invocation's project for it, and never lets the call through unchecked.
-      const unresolved = spaceNamed !== undefined && (fromSpace === undefined || (fromSpace.thread !== null && thread === undefined))
+      const spaceThreadId = fromSpace?.thread ?? null
+      const spaceThread = spaceThreadId === null ? undefined : spaceThreadId === threadId ? thread : yield* factsOf(spaceThreadId)
+      const unresolved = spaceNamed !== undefined && (fromSpace === undefined || (spaceThreadId !== null && spaceThread === undefined))
+      // A call naming both a thread and a page: the page's space, decided on its own scope beside the thread's.
+      const space =
+        named !== undefined && fromSpace !== undefined
+          ? { thread: spaceThread, project: spaceThread === undefined ? fromSpace.project : spaceThread.project }
+          : undefined
       const project = (): string | null => {
         if (thread !== undefined) return thread.project
         if (decoded?.project !== undefined) return decoded.project
@@ -358,7 +366,7 @@ export const makeAccess = (options: AccessOptions) => {
         if (fromSpace !== undefined) return fromSpace.project
         return invocation.scope.project ?? null
       }
-      return { thread, missing, unresolved, project: project() }
+      return { thread, missing, unresolved, project: project(), space }
     })
 
   const denied = (operation: string, reason: string) =>
@@ -383,7 +391,10 @@ export const makeAccess = (options: AccessOptions) => {
         )
       if (target.thread === undefined && (resolvesOwnThread.has(operation) || filteredWhenUnscoped.has(operation))) return Verdict.allow
       const decision = decide({ snapshot, invocation, operation, right, thread: target.thread, project: target.project })
-      return decision.allowed ? Verdict.allow : Verdict.deny(decision.reason)
+      if (!decision.allowed) return Verdict.deny(decision.reason)
+      if (target.space === undefined) return Verdict.allow
+      const page = decide({ snapshot, invocation, operation: 'spaces.get', right: 'read', thread: target.space.thread, project: target.space.project })
+      return page.allowed ? Verdict.allow : Verdict.deny(page.reason)
     }).pipe(
       Effect.catch(error => Effect.succeed(Verdict.deny(`${error.message}; refused rather than risk showing a thread to the wrong person. ${error.hint}`))),
     )
