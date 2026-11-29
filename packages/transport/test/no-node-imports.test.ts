@@ -113,6 +113,8 @@ const processReaders = [
   'vitest.config.ts',
   // The memory-growth bench reads its own heap after a forced GC: the runtime under test lives in this process.
   'bench/memory/growth.ts',
+  // Spawns its own `--once` child with the running node (execPath), reads PATH for jj/git and names the host platform.
+  'bench/workspace-create/run.ts',
   // Hand-run bench scripts spawn the dev server with the interpreter that runs them; no Effect runtime owns that path.
   'bench/perf-budgets-2026-11-25/thread-switch.ts',
   'bench/perf-budgets-2026-11-25/hmr-surfaces.ts',
