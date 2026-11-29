@@ -703,6 +703,9 @@ importers:
       '@maocode/portals':
         specifier: workspace:*
         version: link:../../plugins/portals
+      '@maocode/relay':
+        specifier: workspace:*
+        version: link:../../plugins/relay
       '@maocode/replay':
         specifier: workspace:*
         version: link:../../packages/replay

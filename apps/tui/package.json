@@ -32,6 +32,7 @@
     "@maocode/memory": "workspace:*",
     "@maocode/models": "workspace:*",
     "@maocode/portals": "workspace:*",
+    "@maocode/relay": "workspace:*",
     "@maocode/replay": "workspace:*",
     "@maocode/reviews": "workspace:*",
     "@maocode/runs": "workspace:*",
