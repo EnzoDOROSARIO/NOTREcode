@@ -1,7 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
+import { HtmlScene } from '@effect/ui/html/testing'
+import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
+import type { BestOfBatch, BestOfCandidate, BestOfComparison, BestOfEvidence } from '@maocode/best-of/contracts'
 import { Kernel } from '@maocode/kernel'
 import { Effect, Schema } from 'effect'
+import { BestOfEvents, BestOfMessage, BestOfNoDeps, LoadBatches, OpenBatch } from '../src/ui/best-of.ts'
+import Island from '../src/ui/best-of.ts'
 import { scratch, session } from './harness.ts'
 
 /**
@@ -52,10 +57,169 @@ describe('Best-of panel', () => {
               // `multiple`: two Best-of panels are two independent views, which the last scene below proves.
               [['best-of', 'Best of', true, 'Island', '@maocode/best-of/ui/best-of']],
             )
+            // The contributed module is this package's own `./ui/best-of` export: a mountable component and its events.
+            assert.isDefined(Island.component)
+            assert.strictEqual(Island.events, BestOfEvents)
           }),
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime once: the layouts, threads, runs and the best-of plugin's own migration.
     30_000,
+  )
+})
+
+/** One attempt as the plugin recorded it: its own thread, run and workspace. */
+const candidate = (index: number, over: Partial<BestOfCandidate> = {}): BestOfCandidate => ({
+  batch: 'b-0001',
+  index,
+  label: ['fast', 'careful', 'wide'][index] ?? `candidate ${index + 1}`,
+  threadId: `t-attempt-${index}`,
+  runId: `r-${index}`,
+  agent: 'worker',
+  model: index === 1 ? 'scripted/alt' : null,
+  workspace: `/repo/.maocode/workspaces/t-attempt-${index}`,
+  base: 'abc12345e',
+  createdAt: 1_767_225_600_000,
+  ...over,
+})
+
+/** One batch: three attempts on one task, branched from one base. */
+const batch = (over: Partial<BestOfBatch> = {}): BestOfBatch => ({
+  id: 'b-0001',
+  threadId: 't-coord',
+  project: '/repo/maocode',
+  task: 'Fix the failing test in the parser.',
+  base: 'abc12345e',
+  createdAt: 1_767_225_600_000,
+  cancelledAt: null,
+  candidates: [candidate(0), candidate(1), candidate(2)],
+  ...over,
+})
+
+/** One attempt's evidence, as `bestof.compare` answers it. */
+const evidence = (index: number, over: Partial<BestOfEvidence> = {}): BestOfEvidence => ({
+  ...candidate(index),
+  state: 'completed',
+  reason: null,
+  diffstat: null,
+  checks: null,
+  usage: null,
+  ...over,
+})
+
+/** The three attempts this file compares: one that passed its checks, one that did not, one that failed. */
+const passing = evidence(0, {
+  diffstat: { files: [{ path: 'src/parser.ts', added: 12, removed: 3 }], added: 12, removed: 3, truncated: false },
+  checks: { done: true, freshness: 'fresh', reason: 'the project is fine' },
+  usage: { calls: 3, inputTokens: 1_200, outputTokens: 340, cachedTokens: 900, costMicros: 1_240_000, estimatedCalls: 0 },
+})
+const notPassing = evidence(1, {
+  diffstat: { files: [{ path: 'src/parser.ts', added: 40, removed: 12 }], added: 40, removed: 12, truncated: false },
+  checks: { done: false, freshness: 'stale', reason: 'the parser test fails' },
+  usage: { calls: 4, inputTokens: 1_600, outputTokens: 520, cachedTokens: 1_100, costMicros: 2_050_000, estimatedCalls: 0 },
+})
+const failed = evidence(2, { state: 'failed', reason: 'the model stopped' })
+
+/** The comparison `bestof.compare` answers: best first, with the reason each step decided what it did. */
+const comparison = (over: Partial<BestOfComparison> = {}): BestOfComparison => ({
+  batch: batch(),
+  candidates: [passing, notPassing, failed],
+  ranking: [
+    { index: 0, why: 'checks passed, run completed, 1 file +12/-3, 1240000 micros over 3 calls' },
+    { index: 1, why: 'checks not passing (the parser test fails), run completed, 1 file +40/-12, 2050000 micros over 4 calls' },
+    { index: 2, why: 'checks not run, run failed (the model stopped), no diffstat, no usage recorded' },
+  ],
+  recommended: 0,
+  note: '2 of 3 attempts finished; 1 passed their checks. Candidate 0 ranks first on that evidence. Nothing is merged: land the chosen attempt with workspaces.integrate, or discard the rest with best-of.discard.',
+  ...over,
+})
+
+const loaded = (batches: ReadonlyArray<BestOfBatch>) => BestOfMessage.Loaded({ batches: [...batches] })
+
+const inBatch = (id: string, locator: Parameters<typeof Locator.inside>[1]) => Locator.inside(Locator.attr('data-batch', id), locator)
+const inCandidate = (index: number, locator: Parameters<typeof Locator.inside>[1]) => Locator.inside(Locator.attr('data-candidate', String(index)), locator)
+
+/**
+ * The panel as it opens, with the answer its `init` read gets. Resolving it here leaves every scene on a settled panel,
+ * so each one drives only the interaction it is about.
+ */
+const opened = (message: typeof BestOfMessage.Type = loaded([])) =>
+  Effect.gen(function* () {
+    const s = yield* HtmlScene.make(BestOfNoDeps, {})
+    return s.resolve(LoadBatches, message)
+  })
+
+describe('Best-of on Effect UI', () => {
+  it.effect('scene: the list names each fan-out, and opening one draws its attempts side by side', () =>
+    Effect.gen(function* () {
+      const s = yield* opened(loaded([batch()]))
+      s.expect(Locator.attr('id', 'best-of-list'))
+        .toExist()
+        .expect(inBatch('b-0001', Locator.attr('data-batch-task', '')))
+        .toHaveText('Fix the failing test in the parser.')
+        .expect(inBatch('b-0001', Locator.attr('data-batch-facts', '')))
+        .toHaveText('3 attempts · base abc12345 · 2026-01-01 00:00')
+        .expect(Locator.attr('id', 'best-of-empty'))
+        .toBeAbsent()
+        .click(inBatch('b-0001', Locator.attr('data-best-of-action', 'open')))
+        .expectExact(OpenBatch.make({ batch: 'b-0001' }))
+        .resolve(OpenBatch, BestOfMessage.Opened({ batch: batch(), comparison: comparison() }))
+        .expect(Locator.attr('data-best-of-detail', 'b-0001'))
+        .toExist()
+        // Three attempts, each with the four facts a person compares: how the run ended, what it changed, what the
+        // checks said, what it cost.
+        .expect(Locator.attr('data-candidate'))
+        .toHaveCount(3)
+        .expect(inCandidate(0, Locator.attr('data-candidate-state', 'completed')))
+        .toHaveText('run completed')
+        .expect(inCandidate(0, Locator.attr('data-candidate-diffstat', '')))
+        .toHaveText('1 file +12/-3')
+        .expect(inCandidate(0, Locator.attr('data-candidate-checks', '')))
+        .toHaveText('checks passed · fresh')
+        .expect(inCandidate(0, Locator.attr('data-candidate-usage', '')))
+        .toHaveText('3 calls · $1.24 · 1200 in / 340 out')
+        .expect(inCandidate(1, Locator.attr('data-candidate-checks', '')))
+        .toHaveText('checks not passing: the parser test fails')
+        .expect(inCandidate(2, Locator.attr('data-candidate-state', 'failed')))
+        .toHaveText('run failed: the model stopped')
+        .expect(inCandidate(2, Locator.attr('data-candidate-diffstat', '')))
+        .toHaveText('no diffstat yet')
+        .expect(inCandidate(2, Locator.attr('data-candidate-workspace', '')))
+        .toHaveText('/repo/.maocode/workspaces/t-attempt-2')
+    }),
+  )
+
+  it.effect('scene: Close puts the detail away, and a second batch opens its own attempts', () =>
+    Effect.gen(function* () {
+      const other = batch({
+        id: 'b-0002',
+        task: 'Collect the whole 4.1 checklist.',
+        candidates: [candidate(0, { batch: 'b-0002', threadId: 't-other', label: 'alone' })],
+        base: null,
+      })
+      const s = yield* opened(loaded([batch(), other]))
+      s.click(inBatch('b-0001', Locator.attr('data-best-of-action', 'open')))
+        .resolve(OpenBatch, BestOfMessage.Opened({ batch: batch(), comparison: comparison() }))
+        .expect(Locator.attr('data-best-of-detail', 'b-0001'))
+        .toExist()
+        // The other batch: one attempt, no isolated base, so its facts say `shared`.
+        .expect(inBatch('b-0002', Locator.attr('data-batch-facts', '')))
+        .toHaveText('1 attempt · base shared · 2026-01-01 00:00')
+        .click(Locator.attr('data-best-of-action', 'close'))
+        .expect(Locator.attr('data-best-of-detail', 'b-0001'))
+        .toBeAbsent()
+        .expect(Locator.attr('id', 'best-of-list'))
+        .toExist()
+    }),
+  )
+
+  it.effect('scene: a failed read says why and draws no empty state that claims there is nothing', () =>
+    Effect.gen(function* () {
+      // The read the panel opens with answers a failure instead of a list.
+      const after = yield* opened(BestOfMessage.Failed({ message: 'bestof.list failed: the store is locked' }))
+      after.expect(Locator.attr('id', 'best-of-error')).toHaveAttribute('role', 'alert')
+      after.expect(Locator.attr('id', 'best-of-error')).toHaveText('bestof.list failed: the store is locked')
+      after.expect(Locator.attr('id', 'best-of-empty')).toBeAbsent()
+    }),
   )
 })

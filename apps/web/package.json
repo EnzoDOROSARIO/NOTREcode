@@ -24,6 +24,7 @@
     "@maocode/agent-loop": "workspace:*",
     "@maocode/ai-accounts": "workspace:*",
     "@maocode/backlog": "workspace:*",
+    "@maocode/best-of": "workspace:*",
     "@maocode/budgets": "workspace:*",
     "@maocode/capability-builtins": "workspace:*",
     "@maocode/checkpoints": "workspace:*",
