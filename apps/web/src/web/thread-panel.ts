@@ -269,7 +269,7 @@ const view = defineView<Model, Message, Inputs>((model, inputs, h) =>
               inputs.landing(),
               inputs.onboarding(),
               threadPart(model, h, { part: 'timeline', shareDraft: inputs.shareDraft, panel: inputs.panel }),
-              children.runControl.view(model, h, { call: pendingCall(model.threadView) }),
+              children.runControl.view(model, h, { call: pendingCall(model.threadView), panel: inputs.panel }),
               children.reviewCard.view(model, h),
             ],
           ),

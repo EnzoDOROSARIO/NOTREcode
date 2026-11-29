@@ -1,0 +1,38 @@
+import { PendingApproval } from '@maocode/runs/contracts'
+import { Schema } from 'effect'
+import { makePanelChannels } from '../effect-ui/panel-channel.ts'
+
+/**
+ * What the run control tells its card (`run-control-component.ts`) on every draw. The thread panel keeps the run's
+ * state, because the page's commands (`page.run.approve`, `page.run.reject`) and the ui-control snapshot read it; the
+ * card draws it and reports which answer the person chose.
+ */
+export const RunControlFacts = Schema.Struct({
+  /** The panel's id scope (`id-scope.ts`): empty for the focused thread tab, the panel id for every other. */
+  scope: Schema.String,
+  state: Schema.String,
+  reason: Schema.String,
+  pendingApproval: Schema.NullOr(PendingApproval),
+  /** The call the run is parked on, read from the thread view; absent until its event arrives. */
+  call: Schema.NullOr(Schema.Struct({ tool: Schema.String, summary: Schema.String })),
+  answering: Schema.Boolean,
+  error: Schema.String,
+})
+export type RunControlFacts = typeof RunControlFacts.Type
+
+const emptyFacts: RunControlFacts = { scope: '', state: '', reason: '', pendingApproval: null, call: null, answering: false, error: '' }
+
+const sameCall = (left: RunControlFacts['call'], right: RunControlFacts['call']): boolean =>
+  left === right || (left !== null && right !== null && left.tool === right.tool && left.summary === right.summary)
+
+const sameFacts = (left: RunControlFacts, right: RunControlFacts): boolean =>
+  left.scope === right.scope &&
+  left.state === right.state &&
+  left.reason === right.reason &&
+  left.pendingApproval === right.pendingApproval &&
+  sameCall(left.call, right.call) &&
+  left.answering === right.answering &&
+  left.error === right.error
+
+/** One channel per thread tab, by the layout's panel id. */
+export const runControlChannels = makePanelChannels({ empty: emptyFacts, same: sameFacts })

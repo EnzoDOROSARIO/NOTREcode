@@ -1,6 +1,7 @@
 import type { Html, HtmlBuilder } from 'foldkit/html'
 import { classes } from '../design/common.ts'
 import { css } from '../design/css.ts'
+import { cardTones } from './card-tones.ts'
 
 /**
  * The presentational primitives (DESIGN.md, "Components"): class strings plus small view helpers that take the
@@ -91,13 +92,6 @@ const card = css.class({
 })
 
 /** A card that asks for something carries its status as a 2 px inner stripe at the start. */
-const cardTones = {
-  neutral: css.class({}),
-  warning: css.class({ $raw: { boxShadow: 'inset 2px 0 0 var(--mao-color-warning)' } }),
-  accent: css.class({ $raw: { boxShadow: 'inset 2px 0 0 var(--mao-color-accent)' } }),
-  success: css.class({ $raw: { boxShadow: 'inset 2px 0 0 var(--mao-color-success)' } }),
-  danger: css.class({ $raw: { boxShadow: 'inset 2px 0 0 var(--mao-color-danger)' } }),
-}
 
 const cardTitle = css.class({ margin: 0, fontSize: 'md', fontWeight: 'medium', lineHeight: 'snug', color: 'fg' })
 const cardMeta = css.class({ margin: 0, fontSize: 'sm', color: 'fg-muted' })
