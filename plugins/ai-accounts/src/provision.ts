@@ -1,26 +1,34 @@
 import { CallerGrant, CallerOwner, CurrentInvocation, Kernel } from '@maocode/kernel'
-import { Effect, Option, Schema } from 'effect'
+import type { Secrets } from '@maocode/runtime-contracts/secrets'
+import { type Context, Effect, Option, Redacted, Schema } from 'effect'
 import { Digest, SecureRandom } from 'effect/crypto'
 import type { Store } from './store.ts'
 import { localHost } from './contracts.ts'
 import {
+  type ProvisionDelivery,
   ProvisionFailure,
+  type ProvisionEnvelopeHeader,
   type ProvisionPlanInput,
   type ProvisionReceipt,
   type ProvisionState,
+  type SealedProvision,
   defaultProvisionTtlSeconds,
   maxProvisionTtlSeconds,
   minProvisionTtlSeconds,
 } from './provision-contracts.ts'
 import { provisionStep } from './provision-machine.ts'
 import { credentialOf, type ProvisionPolicy, provisionRule } from './provision-policy.ts'
+import { openProvision, type ProvisionCrypto, readProvisionHeader, sealProvision } from './provision-seal.ts'
 import type { ProvisionStore } from './provision-store.ts'
+import type { ProvisionTransportShape } from './provision-transport.ts'
 
 /**
- * Provisioning behaviour: plan a credential's move to another enrolled machine, take the owner's one approval, and
- * record what happened so it can be seen and revoked. It never reads, seals, sends or prints a credential — the policy
- * decides what may travel, and the transport that will carry it is not part of this build, so `send` refuses `transport`
- * after every check it can make and nothing leaves the machine.
+ * Provisioning behaviour: plan a credential's move to another enrolled machine, take the owner's one approval, seal it to
+ * that machine's key and send it, and record what happened so it can be seen and revoked. The credential is read through
+ * the runtime's `Secrets` at the moment it is sealed, so it exists as a plain string only inside the sealing call: it is
+ * never logged, never part of a receipt and never in a span. The receiving machine opens the envelope with its own key and
+ * writes the value to its own secret store, so what crosses is ciphertext and what remains on both machines is a
+ * `secret:ALIAS` reference.
  */
 
 /** A machine `devices.list` reports, decoded once at the boundary. */
@@ -50,6 +58,26 @@ const isUnknownOperation = (error: unknown): boolean => {
 }
 
 const Me = Schema.decodeUnknownOption(Schema.Struct({ installationOwner: Schema.Boolean }))
+
+/** What `drop.keys.get` answers: the participant the key belongs to, and its public key (or none yet). */
+const KeysGet = Schema.decodeUnknownOption(Schema.Struct({ participant: Schema.String, key: Schema.NullOr(Schema.String) }))
+
+/** What `secrets.set` answers, decoded at the boundary: a reference, never a value. */
+const SecretsSet = Schema.decodeUnknownOption(Schema.Struct({ alias: Schema.String, reference: Schema.String, store: Schema.String, location: Schema.String }))
+
+/** A refusal this plugin's own operations answer, carried back through a transport as it was built. */
+const Refusal = Schema.decodeUnknownOption(ProvisionFailure)
+
+/** A failure another plugin answered: its `message` and `hint` are the recovery path a person reads. */
+const MessageOf = Schema.decodeUnknownOption(Schema.Struct({ message: Schema.String, hint: Schema.optionalKey(Schema.String) }))
+
+/**
+ * The key a machine opens a delivery with. Provisioning reuses drop's key registry (`drop.keys.register`, which a machine
+ * calls on the installation that sends to it) and drop's installation key name, instead of asking every machine to
+ * register a second key: a machine that can already receive a sealed drop can receive a provisioned credential, and the
+ * alias is the one drop's own refusals name. The value stays `Redacted` from the secret store to the opening call.
+ */
+const provisioningKeyAlias = 'secret:DROP_KEY'
 
 const failure = (reason: ProvisionFailure['reason'], message: string, hint: string) => new ProvisionFailure({ reason, message, hint })
 
@@ -107,6 +135,12 @@ export interface ProvisionDeps {
   readonly policy: ProvisionPolicy
   readonly random: SecureRandom.SecureRandom['Service']
   readonly digest: Digest.Digest['Service']
+  /** Where a credential's `secret:ALIAS` is resolved: the runtime chain, absent on an installation without secret stores. */
+  readonly secrets: Option.Option<Secrets['Service']>
+  /** The delivery path, absent until a transport is loaded: without one nothing leaves the machine. */
+  readonly transport: Option.Option<ProvisionTransportShape>
+  /** The sealing primitives, built once by the plugin so both sides derive the same key. */
+  readonly crypto: Context.Context<ProvisionCrypto>
   readonly now: Effect.Effect<number>
 }
 
@@ -360,6 +394,204 @@ export const makeProvision = (deps: ProvisionDeps) => {
       return approved
     })
 
+  /**
+   * The public key the receiving machine registered with this installation. Read through drop's registry, which is where a
+   * paired machine publishes it; without an entry nothing can be sealed for it, so the send stops here.
+   */
+  const recipientKey = (target: { readonly kind: 'device'; readonly deviceId: string }) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const answered = yield* kernel.invokeEncoded('drop.keys.get', { target }).pipe(
+        Effect.catch((error: unknown) => {
+          if (isUnknownOperation(error))
+            return Effect.fail(
+              transport(
+                'no key registry answers this installation, so nothing can be sealed for the machine',
+                'Enable it (`mao plugins enable drop`), open maocode once on that machine so it registers its key, then send again.',
+              ),
+            )
+          const decoded = MessageOf(error)
+          return Option.isSome(decoded)
+            ? Effect.fail(
+                transport(
+                  `the machine’s key could not be read: ${decoded.value.message}`,
+                  decoded.value.hint ?? 'Open maocode once on that machine, then send again.',
+                ),
+              )
+            : Effect.die(error)
+        }),
+      )
+      const decoded = KeysGet(answered)
+      if (Option.isNone(decoded))
+        return yield* transport(
+          'the key registry answered in a shape this build does not read, so nothing can be sealed for the machine',
+          'Check that the drop plugin is up to date (`mao doctor`), then send again.',
+        )
+      if (decoded.value.key === null)
+        return yield* transport(
+          `machine ${target.deviceId} has not registered a key, so nothing can be sealed for it`,
+          'Open maocode once on that machine (it registers its key with this installation), then send again.',
+        )
+      return decoded.value.key
+    })
+
+  /** Reads the credential the plan names and seals it to the machine's key: ciphertext from here on. */
+  const seal = (receipt: ProvisionReceipt, alias: string) =>
+    Effect.gen(function* () {
+      const stored = yield* deps.accounts.get(receipt.account).pipe(Effect.mapError(storage))
+      const account = Option.isSome(stored) ? stored.value.account : undefined
+      const reference = account?.secret ?? null
+      if (reference === null)
+        return yield* failure(
+          'no-secret',
+          `account ${receipt.account} has no secret reference now, so there is nothing to seal`,
+          `Add the key again (\`mao accounts add --kind api --provider ${receipt.provider} --secret secret:ALIAS\`), or revoke this plan.`,
+        )
+      if (Option.isNone(deps.secrets))
+        return yield* failure(
+          'no-secret',
+          'no secret store answers on this machine, so the credential cannot be read to send it',
+          `Enable it (\`mao plugins enable secret-stores\`) and set ${reference}, then send again.`,
+        )
+      const resolved = yield* Effect.result(deps.secrets.value.resolve(reference))
+      if (resolved._tag === 'Failure')
+        return yield* failure('no-secret', `${reference} could not be resolved on this machine, so nothing was sealed`, resolved.failure.hint)
+      const header: ProvisionEnvelopeHeader = {
+        v: 1,
+        receipt: receipt.receipt,
+        account: receipt.account,
+        provider: receipt.provider,
+        credentialKind: receipt.credentialKind,
+        transfer: receipt.transfer,
+        target: receipt.target,
+        alias,
+        digest: receipt.digest,
+        expiresAt: receipt.expiresAt,
+      }
+      return yield* sealProvision({ recipientKey: yield* recipientKey(receipt.target), header, value: Redacted.value(resolved.success) }).pipe(
+        Effect.provideContext(deps.crypto),
+      )
+    }).pipe(Effect.withSpan('accounts provision seal', { attributes: { receipt: receipt.receipt, alias } }))
+
+  /** Hands the sealed delivery to the transport and records the send; a receipt only moves once the envelope has left. */
+  const carry = (receipt: ProvisionReceipt, sealed: SealedProvision, carrier: ProvisionTransportShape) =>
+    Effect.gen(function* () {
+      // A transport that reaches the machine answers that machine's refusal: an envelope sealed for another key, or one
+      // that arrived too late, is the reason the owner reads. Anything else is a transport failure, never a lost receipt.
+      yield* carrier.deliver({ receipt: receipt.receipt, sealed }).pipe(
+        Effect.catch((error: unknown) => {
+          const decoded = Refusal(error)
+          if (Option.isSome(decoded)) return Effect.fail(decoded.value)
+          const message = MessageOf(error)
+          return Effect.fail(
+            transport(
+              Option.isSome(message) ? `the delivery could not be carried: ${message.value.message}` : 'the delivery could not be carried to the machine',
+              Option.isSome(message)
+                ? (message.value.hint ?? 'Check that the transport is up to date, then send again.')
+                : 'Check that the transport is up to date, then send again.',
+            ),
+          )
+        }),
+      )
+      const sent: ProvisionReceipt = { ...receipt, state: 'sent', sentAt: yield* deps.now }
+      yield* deps.store.save(sent).pipe(Effect.mapError(storage))
+      return sent
+    }).pipe(Effect.withSpan('accounts provision carry', { attributes: { receipt: receipt.receipt } }))
+
+  /**
+   * The receiving machine's half: read the header without touching the ciphertext, refuse one that is past its lifetime or
+   * for another receipt, open it with this machine's key and write the value to this machine's secret store under the
+   * alias the header names. The value never appears in the answer, the receipt or a span.
+   */
+  const arrive = (receipt: string, delivery: ProvisionDelivery) =>
+    Effect.gen(function* () {
+      const now = yield* deps.now
+      const header = yield* readProvisionHeader(delivery.sealed)
+      if (header.receipt !== receipt)
+        return yield* failure(
+          'invalid',
+          `the delivery is bound to receipt ${header.receipt}, not ${receipt}`,
+          'Ask the owner to send the receipt you named, or read the one that arrived with `mao accounts provision list`.',
+        )
+      if (header.expiresAt <= now)
+        return yield* failure(
+          'expired',
+          `the delivery of receipt ${receipt} expired at ${new Date(header.expiresAt).toISOString()}, so nothing was written`,
+          'Ask the owner to plan it again and send the new one.',
+        )
+      if (header.transfer !== 'copy' || header.target.kind !== 'device')
+        return yield* failure(
+          'invalid',
+          `receipt ${receipt} is not a credential to store on this machine`,
+          'A copy lands in a secret store; a relayed sign-in is the target CLI’s own. Nothing was written.',
+        )
+      if (Option.isNone(deps.secrets))
+        return yield* failure(
+          'storage',
+          'no secret store answers on this machine, so the credential has nowhere to go and nothing was written',
+          'Enable it (`mao plugins enable secret-stores`), then ask for the send again.',
+        )
+      const privateKey = yield* Effect.result(deps.secrets.value.resolve(provisioningKeyAlias))
+      if (privateKey._tag === 'Failure')
+        return yield* failure('invalid', 'this machine holds no provisioning key, so a delivery sealed for it cannot be opened', privateKey.failure.hint)
+      const opened = yield* openProvision({ privateKey: Redacted.value(privateKey.success), envelope: delivery.sealed, expect: { receipt } }).pipe(
+        Effect.provideContext(deps.crypto),
+      )
+      const kernel = yield* Kernel
+      const written = yield* kernel.invokeEncoded('secrets.set', { value: opened.value, alias: header.alias, replace: true }).pipe(
+        Effect.catch((error: unknown) => {
+          if (isUnknownOperation(error))
+            return Effect.fail(
+              failure(
+                'storage',
+                'no secret store is loaded, so the credential has nowhere to go and nothing was written',
+                'Enable it (`mao plugins enable secret-stores`) on this machine, then ask for the send again.',
+              ),
+            )
+          const decoded = MessageOf(error)
+          return decoded._tag === 'Some'
+            ? Effect.fail(
+                failure(
+                  'storage',
+                  `the credential could not be written to this machine: ${decoded.value.message}`,
+                  decoded.value.hint ?? 'Run `mao doctor`, then ask for the send again.',
+                ),
+              )
+            : Effect.die(error)
+        }),
+      )
+      const stored = SecretsSet(written)
+      if (Option.isNone(stored))
+        return yield* failure(
+          'storage',
+          'the secret store answered in a shape this build does not read, so nothing is recorded here',
+          'Check that the secret-stores plugin is up to date (`mao doctor`), then run `mao secrets list`.',
+        )
+      const received: ProvisionReceipt = {
+        receipt,
+        account: header.account,
+        provider: header.provider,
+        credentialKind: header.credentialKind,
+        transfer: header.transfer,
+        target: header.target,
+        targetLabel: 'this machine',
+        destination: { kind: 'secret-store', alias: stored.value.alias },
+        state: 'received',
+        digest: header.digest,
+        note: 'arrived sealed for this machine, from the installation whose owner approved it',
+        createdAt: now,
+        expiresAt: header.expiresAt,
+        approvedAt: null,
+        approvedBy: null,
+        sentAt: null,
+        receivedAt: now,
+        revokedAt: null,
+        revokedReason: null,
+      }
+      yield* deps.store.insert(received).pipe(Effect.mapError(storage))
+      return received
+    }).pipe(Effect.withSpan('accounts provision arrive', { attributes: { receipt } }))
+
   const send = (input: { readonly receipt: string }) =>
     Effect.gen(function* () {
       yield* refuseAgent('send a credential to another machine')
@@ -386,27 +618,53 @@ export const makeProvision = (deps: ProvisionDeps) => {
           'Revoke this plan (`accounts.provision.revoke`) and plan it again to see what the policy allows now.',
         )
       yield* enrolledTarget(receipt.target)
-      return yield* transport(
-        `nothing left this machine: receipt ${receipt.receipt} is approved, and this build has no provisioning transport`,
-        `The approval stands until it expires; \`accounts.provision.revoke\` withdraws it. Delivery, sealed to the target, ships with the transport.`,
-      )
-    })
+      if (receipt.transfer === 'relay')
+        return yield* transport(
+          `receipt ${receipt.receipt} relays a sign-in, and this build carries no sign-in to another machine`,
+          'A relayed credential is never copied: the target runs its provider’s CLI and signs in there with a device code. That path ships with the device-code chunk; revoke this plan (`accounts.provision.revoke`) if it should not wait.',
+        )
+      if (receipt.destination.kind !== 'secret-store')
+        return yield* failure(
+          'destination',
+          'a copied credential lands in a secret store, so this plan has nowhere to go',
+          'Plan it again (`accounts.provision.plan`) naming the alias it lands under.',
+        )
+      const alias = receipt.destination.alias
+      // The transport is checked before the credential is read: with no delivery path, nothing is decrypted at all.
+      const carrier = deps.transport
+      if (Option.isNone(carrier))
+        return yield* transport(
+          `nothing left this machine: receipt ${receipt.receipt} is approved, and no provisioning transport is loaded`,
+          'The approval stands until it expires; `accounts.provision.revoke` withdraws it. Enable a transport (the relay) to deliver it, sealed to the machine’s key.',
+        )
+      const sealed = yield* seal(receipt, alias)
+      return yield* carry(receipt, sealed, carrier.value)
+    }).pipe(Effect.withSpan('accounts provision send'))
 
-  const receive = (input: { readonly receipt: string }) =>
+  const receive = (input: { readonly receipt: string; readonly delivery?: ProvisionDelivery | undefined }) =>
     Effect.gen(function* () {
       yield* refuseAgent('receive a credential')
-      const receipt = yield* byReceipt(input.receipt)
-      if (provisionStep(receipt.state, 'receive') === null)
-        return yield* failure(
-          'not-approved',
-          `receipt ${receipt.receipt} is ${receipt.state}, so no delivery is waiting to be received`,
-          'Send it first (`accounts.provision.send`) on the machine that holds the credential.',
+      const local = yield* deps.store.get(input.receipt).pipe(Effect.mapError(storage))
+      if (Option.isSome(local)) {
+        const receipt = yield* fresh(local.value)
+        if (provisionStep(receipt.state, 'receive') === null)
+          return yield* failure(
+            'not-approved',
+            `receipt ${receipt.receipt} is ${receipt.state}, so no delivery is waiting to be received`,
+            receipt.state === 'received'
+              ? 'It already arrived here: the credential is in this machine’s secret store, and a second delivery is not taken.'
+              : 'Send it first (`accounts.provision.send`) on the machine that holds the credential.',
+          )
+        // This installation planned it: a delivery is only ever opened on the machine it was sealed for.
+        return yield* transport(
+          `the delivery of receipt ${receipt.receipt} has not arrived on this machine`,
+          'Nothing was written. Delivery needs a provisioning transport (`ProvisionTransport`) on both machines; ask the owner to revoke the receipt if it should not travel.',
         )
-      return yield* transport(
-        `the delivery of receipt ${receipt.receipt} has not arrived on this machine`,
-        'Nothing was written. Delivery needs the provisioning transport, which this build does not load; ask the owner to revoke the receipt if it should not travel.',
-      )
-    })
+      }
+      // No receipt here: this machine is the target, and the transport carried the envelope to it.
+      if (input.delivery === undefined) return yield* unknownReceipt(input.receipt)
+      return yield* arrive(input.receipt, input.delivery)
+    }).pipe(Effect.withSpan('accounts provision receive'))
 
   const revoke = (input: { readonly receipt: string; readonly reason?: string | undefined }) =>
     Effect.gen(function* () {

@@ -16,11 +16,12 @@ import { CredentialKind, CredentialTransfer } from './provision-policy.ts'
 const Millis = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 
 /** `prv_` and 16 characters of Crockford base32, like a drop id: short enough to read out, never a credential. */
-const ProvisionReceiptId = Schema.String.check(Schema.isPattern(/^prv_[0-9a-hjkmnp-tv-z]{16}$/))
-type ProvisionReceiptId = typeof ProvisionReceiptId.Type
+export const ProvisionReceiptId = Schema.String.check(Schema.isPattern(/^prv_[0-9a-hjkmnp-tv-z]{16}$/))
+export type ProvisionReceiptId = typeof ProvisionReceiptId.Type
 
 /** A secret alias on the target machine (`secret:ALIAS` without the scheme). */
-const SecretAlias = Schema.String.check(Schema.isPattern(/^[A-Za-z_][A-Za-z0-9_]*$/))
+export const SecretAlias = Schema.String.check(Schema.isPattern(/^[A-Za-z_][A-Za-z0-9_]*$/))
+export type SecretAlias = typeof SecretAlias.Type
 
 /** The enrolled machine a credential goes to: one this installation paired, named by the id `devices.list` prints. */
 const ProvisionTarget = Schema.Struct({
@@ -39,6 +40,51 @@ export const ProvisionDestination = Schema.Union([
   Schema.Struct({ kind: Schema.Literal('cli-login') }),
 ])
 export type ProvisionDestination = typeof ProvisionDestination.Type
+
+/**
+ * The sealed envelope one delivery carries: the same HPKE-shaped base mode drop uses (an ephemeral X25519 key per
+ * envelope, HKDF-SHA-256 over the shared secret, AES-256-GCM), with a header of its own as additional data, so an
+ * envelope cannot be moved to another receipt, machine, alias or lifetime. It holds no field a person or a log can read.
+ */
+export const SealedProvision = Schema.Struct({
+  v: Schema.Literal(1),
+  /** base64url canonical JSON of `ProvisionEnvelopeHeader`: the additional data the ciphertext is bound to. */
+  header: Schema.String,
+  ephemeral: Schema.String,
+  salt: Schema.String,
+  nonce: Schema.String,
+  ciphertext: Schema.String,
+})
+export type SealedProvision = typeof SealedProvision.Type
+
+/**
+ * What a sealed envelope is bound to, in a fixed field order: the receipt, the account and provider, how it travels,
+ * the machine, the alias it lands under, the approval digest and the lifetime. The receiving machine reads it back out of
+ * the envelope to record what arrived; every field is authenticated by the AEAD.
+ */
+export const ProvisionEnvelopeHeader = Schema.Struct({
+  v: Schema.Literal(1),
+  receipt: ProvisionReceiptId,
+  account: Schema.String,
+  provider: Schema.String,
+  credentialKind: CredentialKind,
+  transfer: CredentialTransfer,
+  target: ProvisionTarget,
+  alias: SecretAlias,
+  digest: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/)),
+  expiresAt: Millis,
+})
+export type ProvisionEnvelopeHeader = typeof ProvisionEnvelopeHeader.Type
+
+/**
+ * One delivery: the envelope sealed to the receiving machine's key, named by the receipt it belongs to. This is what a
+ * transport carries and what `accounts.provision.receive` opens on the other side; it never names a credential value.
+ */
+export const ProvisionDelivery = Schema.Struct({
+  receipt: ProvisionReceiptId,
+  sealed: SealedProvision,
+})
+export type ProvisionDelivery = typeof ProvisionDelivery.Type
 
 const provisionStates = ['proposed', 'approved', 'sent', 'received', 'revoked', 'expired'] as const
 export const ProvisionState = Schema.Literals(provisionStates)
@@ -79,7 +125,7 @@ export type ProvisionReceipt = typeof ProvisionReceipt.Type
  * not a confirmed device of this installation), `not-approved` (no approval, or the approval names another plan),
  * `not-owner`, `agent-refused`, `not-local` (the credential lives on a worker, not here), `no-secret`, `unknown-account`,
  * `unknown-receipt`, `already-delivered` (a received credential cannot be recalled), `expired`, `transport` (no delivery
- * path is loaded, so nothing left the machine) and `storage`.
+ * path is loaded, so nothing left the machine), `invalid` (an envelope that does not open here) and `storage`.
  */
 const provisionFailureReasons = [
   'policy',
@@ -95,6 +141,7 @@ const provisionFailureReasons = [
   'already-delivered',
   'expired',
   'transport',
+  'invalid',
   'storage',
 ] as const
 const ProvisionFailureReason = Schema.Literals(provisionFailureReasons)
@@ -154,8 +201,12 @@ export const accountsProvisionReceive = defineOperation({
   id: 'accounts.provision.receive',
   kind: 'mutation',
   description:
-    "The target machine's side of a provisioning: records that the credential arrived and puts it where the plan said, answering only the secret reference it landed under. Nothing can arrive until a provisioning transport is loaded, so it refuses `transport` today and changes nothing. Never answers a secret value.",
-  input: Schema.Struct({ receipt: ProvisionReceiptId }),
+    "The target machine's side of a provisioning: opens the sealed delivery a transport carried here, writes the credential to this machine's secret store under the alias the plan named, records the arrival and answers only the receipt — never a secret value. A delivery that was sealed for another machine, or that is past its lifetime, is refused and nothing is written. Called by a provisioning transport (`ProvisionTransport`) on the machine the delivery is for.",
+  input: Schema.Struct({
+    receipt: ProvisionReceiptId,
+    /** The envelope the transport carried: absent, nothing has arrived on this machine yet. */
+    delivery: Schema.optionalKey(ProvisionDelivery),
+  }),
   output: ProvisionReceipt,
   error: ProvisionFailure,
 })

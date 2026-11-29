@@ -42,6 +42,8 @@ import {
 import { Logins } from './detect.ts'
 import { rankBy } from './strategies.ts'
 import { makeProvision } from './provision.ts'
+import { ProvisionCryptoLayer } from './provision-seal.ts'
+import { ProvisionTransport } from './provision-transport.ts'
 import {
   accountsProvisionApprove,
   accountsProvisionList,
@@ -203,15 +205,19 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         http: yield* Effect.serviceOption(HttpClient.HttpClient),
         scope: yield* Scope.Scope,
       })
-      // Provisioning reads the pairing registry and seals nothing yet: the crypto services are the ones the transport
-      // chunk will seal with, built once here so a receipt digest is the same on every run of this process.
-      const crypto = yield* Layer.build(Layer.mergeAll(Digest.layerWebCrypto, SecureRandom.layerWebCrypto))
+      // Provisioning seals with these, built once here so a receipt digest and a derived key are the same on every run of
+      // this process. The transport is a different plugin's: without one `accounts.provision.send` refuses and the
+      // approval stands.
+      const crypto = yield* Layer.build(Layer.mergeAll(Digest.layerWebCrypto, SecureRandom.layerWebCrypto, ProvisionCryptoLayer))
       const provision = makeProvision({
         store: makeProvisionStore(sql),
         accounts: store,
         policy: provisionPolicy,
         random: Context.get(crypto, SecureRandom.SecureRandom),
         digest: Context.get(crypto, Digest.Digest),
+        secrets: yield* Effect.serviceOption(Secrets),
+        transport: yield* Effect.serviceOption(ProvisionTransport),
+        crypto,
         now: Clock.currentTimeMillis,
       })
       if (decoded.refreshIntervalMs !== undefined) {

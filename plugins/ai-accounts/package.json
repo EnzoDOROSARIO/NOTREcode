@@ -26,9 +26,11 @@
     "xstate": "catalog:"
   },
   "devDependencies": {
+    "@maocode/drop": "workspace:*",
     "@maocode/inbox": "workspace:*",
     "@maocode/relay": "workspace:*",
     "@maocode/runs": "workspace:*",
+    "@maocode/secret-stores": "workspace:*",
     "@maocode/threads": "workspace:*"
   },
   "maocode": {
