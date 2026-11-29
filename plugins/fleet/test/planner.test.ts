@@ -99,4 +99,21 @@ describe.concurrent('placement cost model', () => {
     assert.strictEqual(expensive.chosen, 'local')
     assert.strictEqual(expensive.reason, 'local-cheaper')
   })
+
+  it('recorded durations fill the plan input, and a plan with none says it splits by count', () => {
+    const input = [
+      { path: 'tests/a.test.mjs', historicalMs: 0 },
+      { path: 'tests/b.test.mjs', historicalMs: 0 },
+    ]
+    const applied = PlacementPlanner.applyHistory({ files: input, durations: new Map([['tests/a.test.mjs', 9_000]]) })
+    assert.deepStrictEqual(applied.files, [
+      { path: 'tests/a.test.mjs', historicalMs: 9_000 },
+      { path: 'tests/b.test.mjs', historicalMs: 0 },
+    ])
+    assert.strictEqual(applied.note, 'recorded duration for 1 of 2 test files; longest first')
+    const none = PlacementPlanner.applyHistory({ files: input, durations: new Map() })
+    assert.deepStrictEqual(none.files, input)
+    assert.strictEqual(none.note, 'no duration history; split by count')
+    assert.strictEqual(PlacementPlanner.noDurationHistory, 'no duration history; split by count')
+  })
 })

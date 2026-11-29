@@ -31,6 +31,33 @@ export interface ComparedDecision {
 
 const fileCost = (file: TestFile, model: CostModel) => file.historicalMs + model.perFileSpawnMs
 
+/** What a plan says when it packs from no recorded duration: every bin then holds the same count of files. */
+const noDurationHistory = 'no duration history; split by count'
+
+/** A plan input with the recorded durations filled in, and the sentence that explains how it was packed. */
+interface HistoryApplied {
+  readonly files: ReadonlyArray<TestFile>
+  readonly note: string
+}
+
+/**
+ * Fills each file's `historicalMs` from what `tests.run` recorded for it, keeping the caller's number for a file no run
+ * covers (a new test file). The note is the plan's own explanation: how much of it is measured, or that none of it is.
+ */
+const applyHistory = (input: { readonly files: ReadonlyArray<TestFile>; readonly durations: ReadonlyMap<string, number> }): HistoryApplied => {
+  let known = 0
+  const files = input.files.map(file => {
+    const recorded = input.durations.get(file.path)
+    if (recorded === undefined) return file
+    known += 1
+    return { path: file.path, historicalMs: recorded }
+  })
+  return { files, note: historyNote({ known, total: input.files.length }) }
+}
+
+const historyNote = (input: { readonly known: number; readonly total: number }): string =>
+  input.known === 0 ? noDurationHistory : `recorded duration for ${input.known} of ${input.total} test files; longest first`
+
 /** Longest-processing-time-first bin packing: good enough balance for shards, deterministic for a given input. */
 const packFiles = (input: EstimateInput & { readonly bins: number }): ReadonlyArray<ShardBin> => {
   const bins: Array<{ files: Array<string>; runtimeMs: number }> = Array.from({ length: Math.max(1, input.bins) }, () => ({
@@ -95,10 +122,14 @@ const eligibleWorkers = (workers: ReadonlyArray<WorkerView>, requiredTool: strin
 /**
  * The cost model behind `tests.plan`, as pure functions: no workspace, worker or clock is read here, so its decisions
  * are unit-testable without a cluster. `earlyDecision` answers the cheap cases (local forced, no worker, below the
- * remote floor) before any hashing; `compare` answers the rest once the workspace was hashed.
+ * remote floor) before any hashing; `compare` answers the rest once the workspace was hashed; `applyHistory` turns the
+ * durations `tests.run` recorded into the file list it packs, and says when it had none.
  */
 export class PlacementPlanner {
   static readonly fileCost = fileCost
+  static readonly applyHistory = applyHistory
+  static readonly historyNote = historyNote
+  static readonly noDurationHistory = noDurationHistory
   static readonly packFiles = packFiles
   static readonly eligibleWorkers = eligibleWorkers
   static readonly estimateLocalMs = estimateLocalMs
