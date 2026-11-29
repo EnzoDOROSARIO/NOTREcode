@@ -1,6 +1,7 @@
 import type { ToolDescriptor } from '@maocode/mcp/contracts'
 import type { Thread } from '@maocode/threads/contracts'
 import { fuzzyRank, rankByLabel } from './fuzzy.ts'
+import { GoalActions } from './goals.ts'
 import type { Model } from './model.ts'
 import { ScreenRegistry } from './screens/index.ts'
 
@@ -15,6 +16,8 @@ export type PaletteAction =
   | { readonly _tag: 'Reject' }
   | { readonly _tag: 'Interrupt' }
   | { readonly _tag: 'SteerNow' }
+  | { readonly _tag: 'PauseGoal' }
+  | { readonly _tag: 'ResumeGoal' }
   | { readonly _tag: 'Branches'; readonly tool: ToolDescriptor; readonly thread: string }
   | { readonly _tag: 'Pairing' }
   | { readonly _tag: 'Help' }
@@ -53,6 +56,15 @@ const paletteRows = (model: Model, query: string): ReadonlyArray<Row<PaletteActi
     actions.push({ key: 'interrupt', label: 'Interrupt run', detail: 'ctrl+c', action: { _tag: 'Interrupt' } })
     if (model.composer.text.trim() !== '') actions.push({ key: 'steer-now', label: 'Steer now', detail: 'meta+enter', action: { _tag: 'SteerNow' } })
   }
+  // The open thread's goal takes one action at a time: pause while it is active, resume once it is paused.
+  const goal = model.unavailable.includes('goals') || model.selected === null ? null : GoalActions.of(model.goal)
+  if (goal !== null)
+    actions.push({
+      key: `goal.${goal}`,
+      label: goal === 'pause' ? 'Pause the goal' : 'Resume the goal',
+      detail: `goals.${goal} · /goal ${goal}`,
+      action: goal === 'pause' ? { _tag: 'PauseGoal' } : { _tag: 'ResumeGoal' },
+    })
   const tree = model.tools?.find(tool => tool.operation === 'threads.tree')
   if (tree !== undefined && model.selected !== null)
     actions.push({

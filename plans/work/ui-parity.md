@@ -48,7 +48,7 @@ Value: H/M/L (frequency × importance). Effort: S (≤1 file+test) / M (2–3 fi
 | 6  | Review gate (`review list/comment`, `reviews.*`)                            | V   | V   | H   | —   | covered                           |
 | 7  | Agent questions (`questions.answer`)                                        | V   | P   | H   | M   | **TUI run blocks, no card**       |
 | 8  | Todos / plan steps (`todos.get`, `agent.plan.approve`)                      | V   | P   | M   | S   |                                   |
-| 9  | Goals pause/resume/complete                                                 | V   | ◐   | M   | S   | TUI shows goal, cannot act        |
+| 9  | Goals pause/resume/complete                                                 | V   | ◐   | M   | S   | TUI: `/goal pause\|resume`; no complete |
 | 10 | Inbox (`inbox`, `inbox read`)                                               | V   | V   | H   | —   | covered                           |
 | 11 | Wake / triggers (`wake`, `triggers.*`, `triggers run`)                      | ◐   | P   | M   | M   | web: wake menu creates; no manager |
 | 12 | Checkpoints / rewind (`checkpoints rewind`)                                 | P   | P   | H   | M   |                                   |
@@ -137,6 +137,9 @@ the operation's hint, phone 390 px, 44 px targets, keyboard only. No new operati
 5. **Processes** screen (`/processes`): list, `s` start/stop, `R` restart, Enter → log view polling `processes.logs`.
 6. **Usage & budgets** screen (`/usage`): Tab switches Usage | Budgets; `u` resume a held budget.
 7. **Approval mode + goal keys**: `/mode ask|auto` (`approvals.setMode`); `/goal pause|resume|complete`.
+   Landed (2026-11-28): `/goal pause|resume` and the palette rows `goal.pause` / `goal.resume` call `goals.pause` /
+   `goals.resume` for the open thread and the status line's chip draws the answer (`apps/tui/test/goal-actions.test.ts`).
+   `/mode` and `/goal complete` are still open.
 8. **Plugins** screen (`/plugins`): list, `e` enable/disable, `c` configure (OpForm), `v` revert.
 9. **Accounts** screen (`/accounts`): status + quota per account, `l` login shows the command to run.
 10. **Setup** screen (`/setup`): `onboarding.status` steps, Enter on a step runs its action; coordinate ⟳ onboarding.

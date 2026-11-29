@@ -296,6 +296,8 @@ export type Msg =
   | { readonly _tag: 'BudgetLoaded'; readonly budget: BudgetStatus | null }
   | { readonly _tag: 'ContextLoaded'; readonly thread: string; readonly context: NonNullable<Model['context']> }
   | { readonly _tag: 'GoalLoaded'; readonly thread: string; readonly goal: Goal | null }
+  /** A pause or a resume answered: the goal the operation returned, drawn by the status line's chip. */
+  | { readonly _tag: 'GoalSet'; readonly thread: string; readonly goal: Goal }
   | { readonly _tag: 'ReviewLoaded'; readonly thread: string; readonly review: ReviewSummary | null }
   | { readonly _tag: 'QuestionsLoaded'; readonly thread: string; readonly question: QuestionCard | null }
   | { readonly _tag: 'QuestionAnswered'; readonly thread: string }
@@ -354,6 +356,9 @@ export type Command =
   | { readonly _tag: 'LoadBudget'; readonly thread: string | null }
   | { readonly _tag: 'LoadContext'; readonly thread: string }
   | { readonly _tag: 'LoadGoal'; readonly thread: string }
+  /** `goals.pause` / `goals.resume` for the open thread (`/goal pause`, `/goal resume`); the chip redraws from its answer. */
+  | { readonly _tag: 'PauseGoal'; readonly thread: string }
+  | { readonly _tag: 'ResumeGoal'; readonly thread: string }
   | { readonly _tag: 'LoadReview'; readonly thread: string }
   | { readonly _tag: 'DecideReview'; readonly reviewId: string; readonly decision: 'accept' | 'changes' | 'reject' }
   | { readonly _tag: 'LoadQuestions'; readonly thread: string; readonly attempts: number }

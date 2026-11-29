@@ -91,8 +91,8 @@
     {
       "id": "pause-and-resume",
       "title": "Pause a stuck goal, resume it tomorrow",
-      "summary": "A goal pauses when a person interrupts its turn, when a budget refuses a round, and when its rounds repeat themselves: the stall guard compares each round's output with the previous one and pauses after `stallRounds` idle rounds, notifying the owner. A paused goal starts no round when a turn ends; goals.resume picks it up with its counters reset, and only a person may resume.",
-      "surfaces": ["web", "agent"],
+      "summary": "A goal pauses when a person interrupts its turn, when a budget refuses a round, and when its rounds repeat themselves: the stall guard compares each round's output with the previous one and pauses after `stallRounds` idle rounds, notifying the owner. A paused goal starts no round when a turn ends; goals.resume picks it up with its counters reset, and only a person may resume. From the web thread header and from the terminal (`/goal pause`, `/goal resume`, the palette rows `goal.pause` and `goal.resume`) the same two operations run for the open thread, and each surface's chip draws the phase the operation answered with.",
+      "surfaces": ["web", "tui", "agent"],
       "operations": ["goals.pause", "goals.resume"],
       "settings": ["goals.stallRounds"],
       "proof": [
@@ -110,6 +110,11 @@
           "kind": "unit",
           "file": "plugins/goals/test/goals.test.ts",
           "test": "stall guard: an agent completes a round-limited goal with evidence, cannot extend after an idle round, and cannot complete a goal a person paused"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/tui/test/goal-actions.test.ts",
+          "test": "against a real kernel, `/goal pause` and `/goal resume` call the goal operations for the open thread and the chip follows"
         },
         {
           "kind": "screenshot",

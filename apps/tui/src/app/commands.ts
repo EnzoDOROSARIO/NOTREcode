@@ -1,7 +1,7 @@
 import { agentEvents, agentInterrupt, agentRun, agentsList, agentSteer, isAgentProgress } from '@maocode/agent-loop/contracts'
 import { agentContext } from '@maocode/agent-loop/context'
 import { budgetsStatus } from '@maocode/budgets/contracts'
-import { goalsGet } from '@maocode/goals/contracts'
+import { goalsGet, goalsPause, goalsResume } from '@maocode/goals/contracts'
 import { inboxAct, inboxCounts, inboxList, inboxMarkRead, inboxWatch } from '@maocode/inbox/contracts'
 import { toolsList } from '@maocode/mcp/contracts'
 import { RenderFormatterOutput, renderedFromFormatter, renderOutput } from '@maocode/mcp/render'
@@ -77,6 +77,8 @@ const featureOf = (command: Command): Feature | undefined => {
     case 'LoadContext':
       return 'context'
     case 'LoadGoal':
+    case 'PauseGoal':
+    case 'ResumeGoal':
       return 'goals'
     case 'LoadReview':
     case 'DecideReview':
@@ -196,6 +198,11 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
       return Effect.flatMap(connection.invoke(goalsGet, { threadId: command.thread }), result =>
         emit({ _tag: 'GoalLoaded', thread: command.thread, goal: result.goal }),
       )
+    // The open thread's goal is the newest one it has, so the command names the thread, not a goal id.
+    case 'PauseGoal':
+      return Effect.flatMap(connection.invoke(goalsPause, { threadId: command.thread }), goal => emit({ _tag: 'GoalSet', thread: command.thread, goal }))
+    case 'ResumeGoal':
+      return Effect.flatMap(connection.invoke(goalsResume, { threadId: command.thread }), goal => emit({ _tag: 'GoalSet', thread: command.thread, goal }))
     case 'LoadContext':
       return Effect.flatMap(connection.invoke(agentContext, { threadId: command.thread }), context =>
         emit({

@@ -6,6 +6,7 @@ import type { Message, Thread, ThreadsEvent } from '@maocode/threads/contracts'
 import type { Schema } from 'effect'
 import type { InputEvent, KeyPress } from '../input/keys.ts'
 import { editField, insert } from './field.ts'
+import { type GoalAction, GoalActions } from './goals.ts'
 import { type HelpPage, KeyHelp } from './key-help.ts'
 import { Layout } from './layout.ts'
 import { Lists, type PaletteAction, type PickerAction } from './lists.ts'
@@ -222,6 +223,22 @@ const interrupt = (model: Model): Next =>
 const revokePairing = (model: Model): Next =>
   model.pairing === null ? run(model, { _tag: 'PairOpen' }) : run({ ...model, pairing: null }, { _tag: 'PairClose', pairing: model.pairing.id })
 
+/**
+ * `/goal pause|resume`, the palette row and the chip ask the same question: which action the open thread's goal takes.
+ * A phase that cannot take it answers with the verb that does, so the person is never left without a next step.
+ */
+const setGoal = (model: Model, action: GoalAction): Next => {
+  if (model.selected === null) return stay({ ...model, notice: 'open a thread first: /goal acts on its goal' })
+  if (model.goal === null) return stay({ ...model, notice: 'this thread has no goal: create one with `mao goals create --objective "…"`' })
+  const applies = GoalActions.of(model.goal)
+  if (applies !== action)
+    return stay({ ...model, notice: `the goal is ${model.goal.phase}: ${applies === null ? 'nothing pauses or resumes it' : `type /goal ${applies}`}` })
+  return run(
+    { ...model, notice: action === 'pause' ? 'pausing the goal' : 'resuming the goal' },
+    action === 'pause' ? { _tag: 'PauseGoal', thread: model.selected } : { _tag: 'ResumeGoal', thread: model.selected },
+  )
+}
+
 const openPalette = (model: Model): Next => {
   const next: Model = { ...model, overlay: { _tag: 'Palette', query: emptyField, index: 0 } }
   return model.tools === null && !model.unavailable.includes('tools') ? run(next, { _tag: 'LoadTools' }) : stay(next)
@@ -303,6 +320,10 @@ const runPalette = (model: Model, action: PaletteAction): Next => {
       return interrupt(closed)
     case 'SteerNow':
       return submit(closed, 'now')
+    case 'PauseGoal':
+      return setGoal(closed, 'pause')
+    case 'ResumeGoal':
+      return setGoal(closed, 'resume')
     case 'Branches':
       return run(closed, { _tag: 'Invoke', operation: action.tool.operation, input: JSON.stringify({ threadId: action.thread }), render: action.tool.render })
     case 'Help':
@@ -367,6 +388,10 @@ const runSlash = (model: Model, row: SlashRow, argument: string): Next => {
     case 'steer':
     case 'now':
       return submit({ ...model, composer: { text: argument, caret: argument.length } }, action.name === 'now' ? 'now' : 'next-step')
+    case 'goal': {
+      const verb = argument.toLowerCase()
+      return verb === 'pause' || verb === 'resume' ? setGoal(model, verb) : stay({ ...model, notice: 'type /goal pause or /goal resume' })
+    }
     case 'inbox':
       return openInbox(model)
     case 'palette':
@@ -1290,6 +1315,9 @@ const update = (model: Model, msg: Msg): Next => {
       )
     case 'GoalLoaded':
       return msg.thread === model.selected ? stay({ ...model, goal: msg.goal }) : stay(model)
+    case 'GoalSet':
+      // The operation's answer is the whole truth about the goal, so the chip redraws without a second read.
+      return msg.thread === model.selected ? stay({ ...model, goal: msg.goal, notice: `goal ${msg.goal.phase}` }) : stay(model)
     case 'ReviewLoaded':
       if (msg.thread !== model.selected) return stay(model)
       return stay({ ...model, review: msg.review, focus: msg.review !== null && model.pending === null ? 'card' : model.focus })

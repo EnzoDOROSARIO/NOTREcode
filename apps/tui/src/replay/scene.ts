@@ -2,7 +2,7 @@ import { agentEvents, agentInterrupt, agentRun, agentsList, agentSteer } from '@
 import { agentContext } from '@maocode/agent-loop/context'
 import { questionsList } from '@maocode/agent-loop/questions'
 import { budgetsStatus } from '@maocode/budgets/contracts'
-import { goalsGet } from '@maocode/goals/contracts'
+import { goalsGet, goalsPause, goalsResume } from '@maocode/goals/contracts'
 import { inboxCounts, inboxList, inboxWatch } from '@maocode/inbox/contracts'
 import { type AnyOperation, defineOperation } from '@maocode/kernel'
 import { modelsList } from '@maocode/models/contracts'
@@ -58,6 +58,8 @@ export const tuiReplayOperations: ReadonlyArray<AnyOperation> = [
   inboxWatch,
   budgetsStatus,
   goalsGet,
+  goalsPause,
+  goalsResume,
   reviewsList,
   // The terminal's own lease: recorded so a replay shows the chip the session had, and answered from the archive.
   tuiPairOp,
@@ -85,6 +87,8 @@ export const tuiReplayProjectors: ReadonlyArray<Projector> = [
   { operations: ['inbox.watch'], fields: ['after', 'status'] },
   { operations: ['budgets.status'], fields: ['id', 'thread'] },
   { operations: ['goals.get'], fields: ['id', 'threadId'] },
+  { operations: ['goals.pause'], fields: ['id', 'threadId'] },
+  { operations: ['goals.resume'], fields: ['id', 'threadId'] },
   { operations: ['reviews.list'], fields: ['status', 'threadId', 'runId', 'limit'] },
   { operations: ['questions.list'], fields: ['status', 'threadId', 'limit'] },
   { operations: ['agents.list'], fields: [] },

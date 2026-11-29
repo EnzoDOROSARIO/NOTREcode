@@ -16,6 +16,7 @@ type SlashCommand =
   | 'interrupt'
   | 'steer'
   | 'now'
+  | 'goal'
   | 'inbox'
   | 'palette'
   | 'help'
@@ -34,11 +35,14 @@ export interface SlashRow extends Row<SlashAction> {
   readonly name: string
   /** `required`: Enter on the bare name completes `/name ` for the argument instead of running. */
   readonly argument: 'none' | 'optional' | 'required'
+  /** What the argument is, when it is not a message: drawn after the name (default `<message>` for `required`). */
+  readonly usage?: string
 }
 
 interface Entry {
   readonly name: SlashCommand
   readonly argument: SlashRow['argument']
+  readonly usage?: string
   readonly summary: string
   readonly when: (model: Model) => boolean
 }
@@ -56,6 +60,13 @@ const commands: ReadonlyArray<Entry> = [
   { name: 'interrupt', argument: 'none', summary: 'Stop the running turn', when: model => model.run !== null },
   { name: 'steer', argument: 'required', summary: 'Steer the running turn at its next step', when: model => model.run !== null },
   { name: 'now', argument: 'required', summary: 'Interrupt the step in flight and continue with this message', when: model => model.run !== null },
+  {
+    name: 'goal',
+    argument: 'required',
+    usage: ' pause|resume',
+    summary: 'Pause or resume the goal of the open thread',
+    when: model => model.selected !== null && !model.unavailable.includes('goals'),
+  },
   { name: 'inbox', argument: 'none', summary: 'What needs you', when: model => !model.unavailable.includes('inbox') },
   { name: 'palette', argument: 'none', summary: 'Every action and exposed operation', when: always },
   { name: 'help', argument: 'none', summary: 'The keys', when: always },
@@ -95,7 +106,7 @@ const allRows = (model: Model): ReadonlyArray<SlashRow> => {
     .map((entry): SlashRow => ({
       key: `slash:${entry.name}`,
       name: entry.name,
-      label: `/${entry.name}${entry.argument === 'required' ? ' <message>' : ''}`,
+      label: `/${entry.name}${entry.usage ?? (entry.argument === 'required' ? ' <message>' : '')}`,
       detail: entry.summary,
       argument: entry.argument,
       action: { _tag: 'Command', name: entry.name },

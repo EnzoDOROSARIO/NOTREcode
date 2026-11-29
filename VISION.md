@@ -272,6 +272,8 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 42. ◐ The TUI swaps full-width panes below 80 columns, keeps the reader's place, finds text inside the open thread, and keeps unsent drafts apart by thread. missing: typed navigation proof, find, session drafts and prompt history.
 
+43. ✓ The terminal pauses and resumes the open thread's goal: `/goal pause` and `/goal resume`, and the palette rows `goal.pause` / `goal.resume`, call `goals.pause` / `goals.resume` for the open thread and the status line's chip draws the phase the operation answered with. missing: `/goal complete` from the terminal, and a declared `tui` evidence pair for the goals feature.
+
 ## 11. Distribution: federation, fleet, relay and pools
 
 1. ✓ Installations and participants have self-certifying identities. A thread's identity never depends on where it is hosted.

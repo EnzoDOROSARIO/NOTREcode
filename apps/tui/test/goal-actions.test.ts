@@ -1,0 +1,197 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { type Goal, goalsCreate, goalsGet } from '@maocode/goals/contracts'
+import { localConnection } from '@maocode/sdk'
+import type { Message, Thread } from '@maocode/threads/contracts'
+import { threadsCreate } from '@maocode/threads/contracts'
+import { Effect } from 'effect'
+import * as Terminal from 'effect/Terminal'
+import { Lists } from '../src/app/lists.ts'
+import { type Model, TuiModel } from '../src/app/model.ts'
+import { darkTheme } from '../src/app/theme.ts'
+import { view } from '../src/app/view.ts'
+import { runTui } from '../src/runtime.ts'
+import { Canvas } from '../src/render/screen.ts'
+import { makeFrames, makeRawDriver, makeTestTerminal, scratchHome } from './harness.ts'
+
+/**
+ * Pausing and resuming the open thread's goal from the terminal: `/goal pause` and `/goal resume` (and the palette rows
+ * `goal.pause` / `goal.resume`) are typed commands that call `goals.pause` / `goals.resume` for the open thread, and the
+ * status line's goal chip draws the phase the operation answered with.
+ */
+
+const human = { id: 'local', kind: 'human' as const, installation: null }
+
+const thread = (id: string, title: string, updatedAt: number): Thread => ({
+  id,
+  title,
+  project: null,
+  createdBy: human,
+  createdAt: 0,
+  updatedAt,
+  archivedAt: null,
+  forkedFrom: null,
+  importedFrom: null,
+})
+
+const message = (seq: number, text: string): Message => ({
+  id: `m${seq}`,
+  thread: 't1',
+  seq,
+  parts: [{ _tag: 'Text', text }],
+  author: human,
+  onBehalfOf: null,
+  correlationId: 'c',
+  at: 0,
+})
+
+const goal = (phase: Goal['phase'], change: Partial<Goal> = {}): Goal => ({
+  id: 'g1',
+  threadId: 't1',
+  objective: 'Make the watcher test deterministic',
+  phase,
+  revision: 1,
+  rounds: 2,
+  maxRounds: 5,
+  idleRounds: 0,
+  blockReports: 0,
+  reason: null,
+  evidence: null,
+  triggerId: 'tr1',
+  budgetId: null,
+  owner: 'local',
+  createdBy: 'local',
+  createdAt: 0,
+  updatedAt: 0,
+  ...change,
+})
+
+const base = (change: Partial<Model> = {}): Model => ({
+  ...TuiModel.initial({ width: 80, height: 24, channel: 'local' }),
+  connection: 'ready',
+  me: 'local',
+  threads: [thread('t1', 'Fix the flaky watcher test', 5), thread('t2', 'Port the inbox to the TUI', 4)],
+  selected: 't1',
+  messages: [message(1, 'Why does the watcher test flake?')],
+  tools: [],
+  goal: goal('active'),
+  ...change,
+})
+
+const statusLine = (model: Model): string => Canvas.toPlainText(view(model, darkTheme).screen).split('\n').at(-1) ?? ''
+
+const keys = (model: Model): ReadonlyArray<string> => Lists.palette(model, '').map(row => row.key)
+
+describe('goal pause and resume', () => {
+  it('`/goal pause` on an active goal runs goals.pause for the open thread; `/goal resume` runs goals.resume', () => {
+    const active = makeRawDriver(base())
+    active.bytes('/goal pause\r')
+    assert.deepStrictEqual(active.commands, [{ _tag: 'PauseGoal', thread: 't1' }])
+    assert.strictEqual(active.model.composer.text, '', 'the typed command leaves the composer empty')
+
+    const paused = makeRawDriver(base({ goal: goal('paused') }))
+    paused.bytes('/goal resume\r')
+    assert.deepStrictEqual(paused.commands, [{ _tag: 'ResumeGoal', thread: 't1' }])
+  })
+
+  it('a phase that cannot take the action answers with the next step instead of calling the operation', () => {
+    const paused = makeRawDriver(base({ goal: goal('paused') }))
+    paused.bytes('/goal pause\r')
+    assert.deepStrictEqual(paused.commands, [], 'a paused goal does not pause again')
+    assert.include(paused.model.notice, 'paused')
+    assert.include(paused.model.notice, '/goal resume', 'the notice names the command that applies')
+
+    const bare = makeRawDriver(base())
+    bare.bytes('/goal \r')
+    assert.deepStrictEqual(bare.commands, [])
+    assert.include(bare.model.notice, '/goal pause', 'the bare command names both verbs')
+
+    const noGoal = makeRawDriver(base({ goal: null }))
+    noGoal.bytes('/goal pause\r')
+    assert.deepStrictEqual(noGoal.commands, [])
+    assert.include(noGoal.model.notice, 'no goal')
+  })
+
+  it('the palette offers the row that applies now: goal.pause for an active goal, goal.resume for a paused one', () => {
+    assert.include(keys(base()), 'goal.pause')
+    assert.notInclude(keys(base()), 'goal.resume')
+    assert.include(keys(base({ goal: goal('paused') })), 'goal.resume')
+    assert.notInclude(keys(base({ goal: goal('paused') })), 'goal.pause')
+    for (const phase of ['blocked', 'complete'] as const) {
+      assert.notInclude(keys(base({ goal: goal(phase) })), 'goal.pause')
+      assert.notInclude(keys(base({ goal: goal(phase) })), 'goal.resume')
+    }
+  })
+
+  it('a palette row runs the same typed command the slash command does', () => {
+    const tui = makeRawDriver(base())
+    tui.bytes('\u0010')
+    assert.strictEqual(tui.model.overlay._tag, 'Palette')
+    tui.bytes('pause the goal')
+    tui.bytes('\r')
+    assert.deepStrictEqual(tui.commands, [{ _tag: 'PauseGoal', thread: 't1' }])
+  })
+
+  it('the chip draws the phase the operation answered with, and only for the open thread', () => {
+    const tui = makeRawDriver(base({ width: 120 }))
+    assert.include(statusLine(tui.model), ' goal 2/5 ')
+    tui.send({ _tag: 'GoalSet', thread: 't1', goal: goal('paused') })
+    assert.include(statusLine(tui.model), ' goal 2/5 paused ')
+    tui.send({ _tag: 'GoalSet', thread: 't2', goal: goal('active', { threadId: 't2' }) })
+    assert.include(statusLine(tui.model), ' goal 2/5 paused ', 'another thread’s goal never lands on this chip')
+  })
+
+  it.layer(NodeServices.layer)(it => {
+    it.effect(
+      'against a real kernel, `/goal pause` and `/goal resume` call the goal operations for the open thread and the chip follows',
+      () =>
+        Effect.gen(function* () {
+          const home = yield* scratchHome({})
+          const connection = localConnection({ home, project: null, capabilities: ['models', 'agent-loop'] })
+          yield* Effect.addFinalizer(() => connection.close)
+          const opened = yield* connection.invoke(threadsCreate, { title: 'Fix the flaky watcher test' })
+          // `start: false`: the goal exists and stays active, with no round to run before the person pauses it here.
+          yield* connection.invoke(goalsCreate, { threadId: opened.id, objective: 'Make the watcher test deterministic', start: false })
+
+          // Wide enough that the status line keeps the goal chip beside the notice that answers the command.
+          const term = yield* makeTestTerminal({ columns: 140, rows: 30 })
+          const frames = yield* makeFrames
+          yield* runTui({ connection, color: '256', onFrame: frames.onFrame }).pipe(Effect.provideService(Terminal.Terminal, term.terminal), Effect.forkScoped)
+          // The sidebar truncates the title, so the wait names the part it draws.
+          yield* frames.until(seen => seen.model.connection === 'ready' && seen.text.includes('Fix the flaky watch'))
+
+          // The sidebar's row is the first pane Tab reaches; Enter opens the thread, whose goal loads with it.
+          yield* term.press('shift+tab', 'shift+tab', 'return')
+          yield* frames.until(seen => seen.model.selected === opened.id && seen.model.goal !== null)
+
+          yield* term.type('/goal pause')
+          yield* term.press('return')
+          const paused = yield* frames.until(seen => seen.model.goal?.phase === 'paused')
+          // The default goal is 20 rounds (`goals.defaultMaxRounds`), and it has run none of them yet.
+          assert.include(paused.text, ' goal 0/20 paused ')
+          assert.strictEqual(paused.model.notice, 'goal paused')
+          const stored = yield* connection.invoke(goalsGet, { threadId: opened.id })
+          assert.strictEqual(stored.goal?.phase, 'paused', 'the kernel holds the pause the typed command asked for')
+          assert.include(
+            stored.events.map(event => event.kind),
+            'paused',
+          )
+
+          yield* term.type('/goal resume')
+          yield* term.press('return')
+          const resumed = yield* frames.until(seen => seen.model.goal?.phase === 'active')
+          // Resuming starts its next round, so the chip's numbers move; what it must no longer say is `paused`.
+          assert.notInclude(resumed.text, 'goal 0/20 paused')
+          assert.strictEqual(resumed.model.notice, 'goal active')
+          const reopened = yield* connection.invoke(goalsGet, { threadId: opened.id })
+          assert.strictEqual(reopened.goal?.phase, 'active', 'the kernel holds the resume the typed command asked for')
+          assert.include(
+            reopened.events.map(event => event.kind),
+            'resumed',
+          )
+        }).pipe(Effect.scoped),
+      // Boots a local runtime with SQLite and the goals plugin: ~1.5 s here, more on a loaded worker.
+      20_000,
+    )
+  })
+})
