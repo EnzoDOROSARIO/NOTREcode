@@ -372,6 +372,31 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     cli: { capabilities: [] },
     render: { _tag: 'Text', lines: ['runs {runs} ({settled} settled, prunable) · held artifacts {heldArtifacts} ({heldBytes} bytes)'] },
   },
+  // The inbox reads add a rendering to the default entry (catalog.ts), which owns the command's path and aliases: the
+  // later entry's fields win, so one declaration names the command and the other says how a terminal shows it.
+  {
+    _tag: 'Tool',
+    operation: 'inbox.list',
+    render: {
+      _tag: 'Table',
+      rows: 'items',
+      columns: [
+        { label: 'ID', value: '{id}' },
+        { label: 'KIND', value: '{kind|map:needsApproval=needs approval}' },
+        { label: 'TITLE', value: '{title}' },
+      ],
+      empty: 'nothing unread; `mao inbox --all` shows the items already read.',
+      after: ['[[{@count|unless:0} item(s) · `mao inbox` groups them by what needs you]]'],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'inbox.counts',
+    render: {
+      _tag: 'Text',
+      lines: ['unread        {unread}', 'needs you     {needsYou}', '[[unseen        {unseen}]]', '', { each: 'byKind', lines: ['{kind|pad:14}{unread}'] }],
+    },
+  },
   { _tag: 'Tool', operation: 'inbox.markRead' },
   { _tag: 'Tool', operation: 'inbox.markAllRead' },
   { _tag: 'Tool', operation: 'inbox.get' },

@@ -1,6 +1,9 @@
 $ mao inbox --all
-nothing needs you; 2 for information.
-<id>	 	*	notification	<time>	Build done	
-<id>	 	*	finished	<time>	Review: default finished (1 files)	<id>	mao review show <id>-r1
-`mao inbox read <id…>` marks items read; `mao inbox --all` shows read items too.
+nothing needs you · 2 for information
+
+FOR INFORMATION
+  › notification  Build done           now  <id>
+  ✓ finished      Review: default fi…  now  <id>
+    → mao review show <id>-r1
+next: `mao inbox read <id>` marks read · `mao inbox --all` shows read ones
 
