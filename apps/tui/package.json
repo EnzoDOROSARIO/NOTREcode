@@ -42,6 +42,7 @@
     "@maocode/kernel": "workspace:*",
     "@maocode/leftovers": "workspace:*",
     "@maocode/mcp": "workspace:*",
+    "@maocode/members": "workspace:*",
     "@maocode/memory": "workspace:*",
     "@maocode/models": "workspace:*",
     "@maocode/observability": "workspace:*",
