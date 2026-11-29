@@ -11,7 +11,8 @@
     "./contracts": "./src/contracts.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/packs": "./src/ui/packs.ts",
-    "./ui/whats-new": "./src/ui/whats-new.ts"
+    "./ui/whats-new": "./src/ui/whats-new.ts",
+    "./tui/setup": "./src/tui/setup.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
@@ -52,6 +53,18 @@
         "remote": {
           "localOnly": "reads this checkout's catalog projection and this installation's own config switches"
         }
+      }
+    ],
+    "tui": [
+      {
+        "screen": "setup",
+        "title": "Setup",
+        "slash": "setup",
+        "module": "./tui/setup",
+        "operations": [
+          "onboarding.status",
+          "onboarding.skip"
+        ]
       }
     ]
   }

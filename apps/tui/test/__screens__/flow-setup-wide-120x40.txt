@@ -1,0 +1,40 @@
+┌─ threads 0 ──────────────────┐┌─ new thread ─────────────────────────────────────────────────────────────────────────┐
+│/ search                      ││                                                                                      │
+│ no threads yet               ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│              ┌─ Setup · installation · 9 ─────────────────────────────────────────────────────────────┐              │
+│              │   ✓ done Trust this project                     harness · mao trust                    │              │
+│              │   ! needs setup Connect a model                 harness · optional · mao accounts ado… │              │
+│              │   · unavailable Pick a default model            harness · follow the hint              │              │
+│              │   ✓ done Run turns on your subscription         harness · optional · nothing left to … │              │
+│              │   · unavailable Choose what agents may do unas… harness · mao config set approvals.mo… │              │
+│              │ › ! needs setup Start a first thread            harness · optional · mao chat new "Wh… │              │
+│              │   ✓ done Network for isolated plugins           harness · mao plugins enable <id> --g… │              │
+│              │   ! needs setup Add an API-key model account    harness · optional · mao plugins conf… │              │
+│              │   · unavailable Serve this installation and th… harness · optional · mao serve         │              │
+│              │                                                                                        │              │
+│              │ [⏎] Run the step twice  [s] Skip  [o] Offer again  [esc] close                         │              │
+│              └────────────────────────────────────────────────────────────────────────────────────────┘              │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              │└──────────────────────────────────────────────────────────────────────────────────────┘
+│                              │┌─ starter tasks ──────────────────────────────────────────────────────────────────────┐
+│                              ││ ctrl+1 Map the project                                                               │
+│                              ││ ctrl+2 Fix one real bug                                                              │
+│                              ││ ctrl+3 Write how to verify a change                                                  │
+│                              │└──────────────────────────────────────────────────────────────────────────────────────┘
+│                              │┌─ new thread · enter sends ───────────────────────────────────────────────────────────┐
+│                              ││                                                                                      │
+└──────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>              esc close · ↑↓ move · ⏎ Run the step twice · s Skip · o Offer again

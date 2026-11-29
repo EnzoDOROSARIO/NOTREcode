@@ -736,6 +736,9 @@ importers:
       '@maocode/participants':
         specifier: workspace:*
         version: link:../../plugins/participants
+      '@maocode/plugin-manager':
+        specifier: workspace:*
+        version: link:../../plugins/plugin-manager
       '@maocode/policies':
         specifier: workspace:*
         version: link:../../plugins/policies

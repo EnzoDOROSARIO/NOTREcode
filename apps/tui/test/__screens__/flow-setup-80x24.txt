@@ -1,24 +1,24 @@
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
 │/ search              ││                                                      │
 │ no threads yet       ││                                                      │
-│ ┌─ Setup · to do · 8 ──────────────────────────────────────────────────────┐ │
-│ │ › ○ Pick a default model                mao config set agent-loop.defau… │ │
-│ │   ○ Choose what agents may do unasked   mao config set approvals.mode a… │ │
-│ │   ○ Start a first thread                optional · mao chat new "What d… │ │
-│ │   ○ Pick a profile                      optional · mao profiles use <na… │ │
-│ │   ○ Make your own profile               optional · mao profiles create … │ │
-│ │   ○ Add an API-key model account        optional · mao accounts add --k… │ │
-│ │   ○ Serve this installation and the we… optional · mao serve · Mint the… │ │
-│ │   ✓ Trust this project                  mao trust · Trust the project s… │ │
+│ ┌─ Setup · installation · 9 ───────────────────────────────────────────────┐ │
+│ │ › ! needs setup Trust this project      harness · mao trust              │ │
+│ │   ! needs setup Connect a model         harness · optional · mao accoun… │ │
+│ │   · unavailable Pick a default model    harness · follow the hint        │ │
+│ │   ✓ done Run turns on your subscription harness · optional · nothing le… │ │
+│ │   · unavailable Choose what agents may… harness · mao config set approv… │ │
+│ │   ! needs setup Start a first thread    harness · optional · mao chat n… │ │
+│ │   ✓ done Network for isolated plugins   harness · mao plugins enable <i… │ │
+│ │   ! needs setup Add an API-key model a… harness · optional · mao plugin… │ │
+│ │   · unavailable Serve this installatio… harness · optional · mao serve   │ │
 │ │                                                                          │ │
-│ │ [s] Skip  [o] Offer again  [u] Use this login twice  [esc] close         │ │
-│ └──────────────────────────────────────────────────────────────────────────┘ │
-│                      ││                                                      │
-│                      ││                                                      │
-│                      ││                                                      │
-│                      ││                                                      │
+│ │ [⏎] Run the step twice  [s] Skip  [o] Offer again  [esc] close           │─┘
+│ └──────────────────────────────────────────────────────────────────────────┘─┐
+│                      ││ ctrl+1 Map the project                               │
+│                      ││ ctrl+2 Fix one real bug                              │
+│                      ││ ctrl+3 Write how to verify a change                  │
 │                      │└──────────────────────────────────────────────────────┘
 │                      │┌─ new thread · enter sends ───────────────────────────┐
 │                      ││                                                      │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- local  ● idle  default              esc close · ↑↓ move · tab section · s Skip
+ local  ● idle  default  pair <lease>                      esc close · ↑↓ move

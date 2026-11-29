@@ -1,158 +1,159 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
 import { localConnection } from '@maocode/sdk'
-import { Effect, Schema } from 'effect'
-import { step } from '../src/app/loop.ts'
-import { type Model, TuiModel } from '../src/app/model.ts'
-import { ScreenRegistry } from '../src/app/screens/index.ts'
-import { nextStep, setupLine, setupScreen } from '../src/app/screens/setup.ts'
-import { darkTheme } from '../src/app/theme.ts'
-import { view } from '../src/app/view.ts'
-import { Canvas } from '../src/render/screen.ts'
-import { scratchHome } from './harness.ts'
+import { Effect, Fiber, FileSystem, Path, Schema, type Scope } from 'effect'
+import * as Terminal from 'effect/Terminal'
+import { runTui } from '../src/runtime.ts'
+import { makeFrames, makeTestTerminal, type Seen } from './harness.ts'
+import { frameMatching } from './screen-frames.ts'
 
 /**
- * The Setup screen (`/setup`) and the line a fresh thread pane prints instead of ` no threads yet`: both read the one
- * report `onboarding.status` answers, in the web card's own words — `Skip`, `Offer again`, `Use this login` — so a fresh
- * install names its next step and its command on the terminal, and every key it offers is a typed operation
- * (golden rule 12). The report is this installation's real one on a scratch home, and the frame is the TUI's own
- * renderer's, drawn from that answer.
+ * The Setup screen (the TUI half of the first-run checklist): `/setup` lists what `onboarding.status` answers — the
+ * installation's own steps (trust the project, connect a model, start a first thread) and each enabled plugin's — with
+ * the shared status words, the command that finishes a step, Enter to run the step's own fixing operation where it is a
+ * plain call, and `s`/`o` to leave a step alone or offer it again. Nothing is mocked: the real plugin-manager answers,
+ * and the real trust operation is what the trust step runs.
  *
- * The screen's row in the palette and under its `/slash` name is the lead's `screens/index.ts` hunk (U1), so these read
- * the spec through the registry's `remember`, exactly as the first `/setup` does once it loads.
+ * A step that needs a terminal or a browser (a CLI login, a choice of model) is never faked from the TUI: Enter shows
+ * what is left with the command each one takes.
  */
 
-ScreenRegistry.remember(setupScreen)
-
-/** The steps of `onboarding.status`, as the screen and these assertions read them. */
-const Report = Schema.Struct({
-  complete: Schema.Boolean,
-  steps: Schema.Array(
-    Schema.Struct({
-      plugin: Schema.String,
-      id: Schema.String,
-      title: Schema.String,
-      status: Schema.Literals(['done', 'todo', 'unavailable', 'skipped']),
-      optional: Schema.Boolean,
-      command: Schema.NullOr(Schema.String),
-    }),
-  ),
-})
-
-const reportOf = (output: Schema.Json) => Schema.decodeUnknownSync(Report)(output)
-
-/** `invokeEncoded` answers untyped; a screen's boundary is typed, so the raw answer is read as the JSON it is. */
-const jsonOf = (value: unknown): Schema.Json => Schema.decodeUnknownSync(Schema.Json)(value)
-
-/**
- * Three steps probe the machine, not the home: a usable model, a signed-in subscription CLI on the PATH and the network
- * sandbox. The recorded frame leaves them out so it is the same on every host; the assertions read the full report.
- */
-const hostProbed = new Set(['model-source', 'subscription-agent', 'network-sandbox'])
-const RawReport = Schema.Struct({
-  complete: Schema.Boolean,
-  steps: Schema.Array(Schema.StructWithRest(Schema.Struct({ id: Schema.String }), [Schema.Record(Schema.String, Schema.Json)])),
-})
-const withoutHostProbes = (output: Schema.Json): Schema.Json => {
-  const report = Schema.decodeUnknownSync(RawReport)(output)
-  return { complete: report.complete, steps: report.steps.filter(entry => !hostProbed.has(entry.id)) }
-}
-
-/** The screen open on an answer its load read: the same `ScreenLoaded` the loop takes, then the frame it draws. */
-const opened = (output: Schema.Json) => {
-  const start: Model = {
-    ...TuiModel.initial({ width: 80, height: 24, channel: 'local' }),
-    connection: 'ready',
-    overlay: {
-      _tag: 'Screen',
-      id: 'setup',
-      index: 0,
-      rowKey: null,
-      section: 0,
-      rows: [],
-      confirming: null,
-      error: '',
-      loading: true,
-      query: { text: '', caret: 0 },
-      filtering: false,
-    },
-  }
-  const next = step(start, { _tag: 'ScreenLoaded', id: 'setup', query: '', output }, []).model
-  return { model: next, text: Canvas.toPlainText(view(next, darkTheme).screen) }
-}
-
-/** A fresh installation: the home a first run gets, and the connection `mao` boots on it. */
-const freshInstall = () =>
-  Effect.gen(function* () {
-    const home = yield* scratchHome({})
-    const connection = localConnection({ home, project: null, capabilities: ['models', 'agent-loop'], config: true })
-    yield* Effect.addFinalizer(() => connection.close)
-    return connection
-  })
-
-describe('the setup screen', () => {
-  it.effect(
-    'names the next required step and its command on a fresh install, and its frame lists every step',
-    () =>
-      Effect.gen(function* () {
-        const connection = yield* freshInstall()
-        const report = jsonOf(yield* connection.invokeEncoded('onboarding.status', {}))
-
-        // A fresh home is not set up, and the next step it names is a required one the pane can print with its command.
-        assert.isFalse(reportOf(report).complete, 'a fresh home has setup left')
-        const next = nextStep(report)
-        if (next === null) return yield* Effect.die(new Error('a fresh home names the next step'))
-        assert.isFalse(next.optional, 'the next step it names is a required one')
-        assert.strictEqual(next.status, 'todo')
-        assert.strictEqual(
-          setupLine(report),
-          `Set up maocode: ${next.title} — ${next.command ?? 'mao setup'}`,
-          'the empty thread pane’s line names the step and the command that answers it',
-        )
-
-        // The rows are grouped by status, the work left first, and the next step is the one the first press is spent on.
-        const { model, text } = opened(report)
-        const rows = model.overlay._tag === 'Screen' ? model.overlay.rows : []
-        assert.strictEqual(rows.length, reportOf(report).steps.length, 'every step is a row')
-        assert.strictEqual(rows[0]?.key, `${next.plugin}/${next.id}`, 'the next step is the first row')
-        assert.include(
-          rows.map(row => row.section),
-          'to do',
-        )
-        assert.include(
-          rows.map(row => row.section),
-          'done',
-        )
-
-        // The frame: the work left is the section it opens on, the next step and its command are readable, and the keys
-        // are the web card's own labels.
-        assert.include(text, 'Setup · to do', 'the frame draws the work left first')
-        assert.include(text, next.title, 'the frame names the next step')
-        assert.include(text, 'mao setup', 'and the command that answers a step with none of its own')
-        assert.include(text, '[s] Skip  [o] Offer again  [u] Use this login twice  [esc] close', 'the web card’s own labels, as keys')
-        const recorded = opened(withoutHostProbes(report)).text
-        yield* Effect.promise(() => expect(recorded).toMatchFileSnapshot('./__screens__/flow-setup-80x24.txt'))
-      }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
-    // A fresh install boots every built-in plugin to answer onboarding.status: about 6 s alone, more under a loaded suite.
-    30_000,
+/** The screenshots keep the frame's shape: the scratch root a step prints is folded to `<root>`. */
+const snapshot = (root: string, name: string, seen: Seen) =>
+  Effect.promise(() =>
+    expect(seen.text.replaceAll(root, '<root>')).toMatchFileSnapshot(`./__screens__/flow-${name}-${seen.model.width}x${seen.model.height}.txt`),
   )
 
-  it.effect('skips a step and offers it again through the operations its keys name', () =>
-    Effect.gen(function* () {
-      const connection = yield* freshInstall()
-      const next = nextStep(jsonOf(yield* connection.invokeEncoded('onboarding.status', {})))
-      if (next === null) return yield* Effect.die(new Error('a fresh home names the next step'))
-      const stepOf = (output: Schema.Json) => reportOf(output).steps.find(entry => entry.id === next.id)
+const settled = (seen: Seen) => seen.model.connection === 'ready'
+const screenOf = (seen: Seen) => (seen.model.overlay._tag === 'Screen' && seen.model.overlay.id === 'setup' ? seen.model.overlay : undefined)
+const inScreen = (seen: Seen) => (screenOf(seen)?.rows.length ?? 0) > 0 && settled(seen)
+const shows = (seen: Seen, operation: string) => seen.model.overlay._tag === 'OpResult' && seen.model.overlay.operation === operation && settled(seen)
 
-      // `s` is `onboarding.skip { skipped: true }`: the step leaves the work left, and the report says so.
-      yield* connection.invokeEncoded('onboarding.skip', { plugin: next.plugin, id: next.id, skipped: true })
-      const skipped = jsonOf(yield* connection.invokeEncoded('onboarding.status', {}))
-      assert.strictEqual(stepOf(skipped)?.status, 'skipped', 'Skip marks the step skipped')
-      assert.notStrictEqual(nextStep(skipped)?.id, next.id, 'a skipped step is no longer the next one')
+const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout: number) =>
+  it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
 
-      // `o` is the same operation with `skipped: false`: the step is back, exactly as the web card's Offer again.
-      yield* connection.invokeEncoded('onboarding.skip', { plugin: next.plugin, id: next.id, skipped: false })
-      assert.strictEqual(stepOf(jsonOf(yield* connection.invokeEncoded('onboarding.status', {})))?.status, 'todo', 'Offer again puts the step back')
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+/** The checklist's own record of the steps the user left alone, keyed `<plugin>/<step>`. */
+const Onboarding = Schema.Struct({ skipped: Schema.Array(Schema.String) })
+const readOnboarding = Schema.decodeUnknownSync(Schema.fromJsonString(Onboarding))
+
+/**
+ * A fresh installation home and a project whose `.maocode/` something would load from, so trust is the first thing the
+ * checklist asks for: an empty directory loads nothing, and is trusted without asking.
+ */
+const scratch = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-tui-setup-' })
+  const home = path.join(root, 'home')
+  const project = path.join(root, 'project')
+  yield* fs.makeDirectory(home, { recursive: true })
+  yield* fs.makeDirectory(path.join(project, '.maocode'), { recursive: true })
+  yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify({ plugins: { builtin: { inbox: { enabled: false } } } }))
+  yield* fs.writeFileString(path.join(project, '.maocode', 'config.json'), '{}')
+  return { root, home, project }
+})
+
+describe('the setup screen', () => {
+  live(
+    'lists the steps the installation still owes, runs the trust step in place, and skips then offers a step again',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const connection = localConnection({ home: dirs.home, project: dirs.project, capabilities: ['models', 'agent-loop'] })
+        yield* Effect.addFinalizer(() => connection.close)
+
+        const term = yield* makeTestTerminal({ columns: 80, rows: 24 })
+        const frames = yield* makeFrames
+        const tui = yield* runTui({ connection, color: '256', onFrame: frames.onFrame }).pipe(
+          Effect.provideService(Terminal.Terminal, term.terminal),
+          Effect.forkScoped,
+        )
+        const skippedSteps = Effect.map(fs.readFileString(path.join(dirs.home, 'onboarding.json')), text => readOnboarding(text).skipped)
+
+        /** Moves the selection onto the row of one step, from wherever it is. */
+        const select = (id: string) =>
+          Effect.gen(function* () {
+            const seen = yield* frameMatching(frames, inScreen, 'the setup screen')
+            const rows = screenOf(seen)?.rows ?? []
+            const row = rows.findIndex(each => each.key === id)
+            assert.notStrictEqual(row, -1, `the checklist holds ${id}`)
+            const from = screenOf(seen)?.index ?? 0
+            if (row !== from) yield* term.press(...Array.from({ length: Math.abs(row - from) }, () => (row > from ? 'down' : 'up')))
+            yield* frameMatching(frames, current => (screenOf(current)?.index ?? -1) === row, `the ${id} row selected`)
+          })
+
+        const open = Effect.gen(function* () {
+          yield* term.type('/setup')
+          yield* frameMatching(frames, seen => seen.text.includes('/setup') && seen.model.focus === 'composer', 'the slash row')
+          yield* term.press('return')
+          return yield* frameMatching(frames, inScreen, 'the setup screen')
+        })
+
+        yield* frameMatching(frames, seen => settled(seen) && seen.text.includes('no threads yet'), 'the ready runtime')
+        const shown = yield* open
+
+        // The installation's own steps come first, each with the shared status words and its next move.
+        assert.include(shown.text, 'Setup ·', 'the header counts the steps this checklist holds')
+        assert.include(shown.text, '! needs setup Trust this project', 'an untrusted project is the first step it asks')
+        assert.include(shown.text, 'Start a first thread', 'the checklist ends with a first thread')
+        assert.include(shown.text, '! needs setup Add an API-key model a', 'the model account it could add')
+        assert.include(shown.text, 'harness · mao trust', "a row names the step's own plugin and the command that finishes it")
+        assert.include(shown.text, '[⏎] Run the step twice  [s] Skip  [o] Offer again  [esc] close', 'every key the screen answers is in the footer')
+        yield* snapshot(dirs.root, 'setup', shown)
+
+        // Enter runs the trust step's own fixing operation: `trust.grant` takes an explicit confirm, so the second press
+        // is the person's, the same guard the CLI asks for.
+        yield* select('harness/trust')
+        yield* term.press('return')
+        yield* frameMatching(frames, seen => seen.text.includes('any key cancels'), 'the trust confirmation')
+        yield* term.press('return')
+        const ran = yield* frameMatching(frames, seen => shows(seen, 'tools.call'), 'the trust answer')
+        assert.include(ran.text, 'tools.call', 'the answer is the step operation the screen ran')
+        // SAFETY: `trust.status` answers `{ status: 'trusted' | 'untrusted' | 'changed' }`; this test reads that one field.
+        const trust = (yield* connection.invokeEncoded('trust.status', { project: dirs.project })) as { readonly status: string }
+        assert.strictEqual(trust.status, 'trusted', 'the trust step ran the real operation')
+
+        // Back to the checklist after a fresh open: the step it just ran reads done.
+        yield* term.press('escape', 'escape')
+        yield* frameMatching(frames, seen => seen.model.overlay._tag === 'None' && settled(seen), 'the composer')
+        const afterTrust = yield* open
+        assert.include(afterTrust.text, '✓ done Trust this project', 'the step it ran is done')
+        assert.include(afterTrust.text, '! needs setup Start a first thread')
+
+        // `s` leaves a step alone: one press, and the row says so; `onboarding.skip` is what recorded it.
+        yield* select('harness/model-account')
+        yield* term.type('s')
+        const skipped = yield* frameMatching(frames, seen => inScreen(seen) && seen.text.includes('· skipped Add an API-key model a'), 'the skipped row')
+        assert.deepStrictEqual(yield* skippedSteps, ['harness/model-account'], 'skipping invoked onboarding.skip once')
+        yield* snapshot(dirs.root, 'setup-skipped', skipped)
+
+        // `o` offers it again: the row is back to what the check answers, and nothing claims the step is done.
+        yield* term.type('o')
+        yield* frameMatching(frames, seen => inScreen(seen) && seen.text.includes('! needs setup Add an API-key model a'), 'the offered-again row')
+        assert.deepStrictEqual(yield* skippedSteps, [], 'offering a step again cleared the skip')
+
+        // Enter on a step that needs a terminal shows what is left, with the command each one takes.
+        yield* select('harness/first-thread')
+        yield* term.press('return', 'return')
+        const left = yield* frameMatching(frames, seen => shows(seen, 'tools.call') && seen.text.includes('steps left'), 'what is left')
+        yield* snapshot(dirs.root, 'setup-left', left)
+        // The picked step's own command is in that list: `first-thread` is the sixth of eight, so read to the end.
+        yield* term.press('end')
+        const end = yield* frameMatching(frames, seen => seen.text.includes('next: mao chat new'), "the picked step's command")
+        assert.include(end.text, 'What does this project do?', 'the command is the one the CLI prints for that step')
+
+        // The same checklist at a wider terminal: both sizes are the recorded evidence.
+        yield* term.press('escape')
+        yield* frameMatching(frames, inScreen, 'the checklist again')
+        yield* term.resize(120, 40)
+        const wide = yield* frameMatching(frames, seen => inScreen(seen) && seen.model.width === 120, 'the wide frame')
+        yield* snapshot(dirs.root, 'setup-wide', wide)
+
+        yield* term.press('escape', 'ctrl+q')
+        yield* Fiber.join(tui)
+      }),
+    60_000,
   )
 })

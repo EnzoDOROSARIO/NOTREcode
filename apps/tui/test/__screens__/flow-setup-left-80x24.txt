@@ -1,0 +1,24 @@
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/┌─ tools.call ─────────────────────────────────────────────────────────────┐ │
+│ │ 6 steps left                                                             │ │
+│ │                                                                          │ │
+│ │ ! needs setup Connect a model                                            │ │
+│ │   Adopt a Claude Code or Codex login (mao accounts adopt) or add an API  │ │
+│ │ key; until then the offline demo answers.                                │ │
+│ │   next: mao accounts adopt                                               │ │
+│ │   models.recommend usable is false                                       │ │
+│ │                                                                          │ │
+│ │ · unavailable Pick a default model                                       │ │
+│ │   config.get is not loaded: enable the plugin that serves it (mao        │ │
+│ │ plugins list), then check again.                                         │ │
+│ │                                                                          │ │
+│ │ · unavailable Choose what agents may do unasked                          │─┘
+│ │   config.get is not loaded: enable the plugin that serves it (mao        │─┐
+│ │ plugins list), then check again.                                         │ │
+│ │   next: mao config set approvals.mode ask                                │ │
+│ │                                                                          │ │
+│ │ ↑↓ scroll · c copy · [esc] close                                         │─┘
+│ └──────────────────────────────────────────────────────────────────────────┘─┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>    esc back · ↑↓ scroll · pgup pgdn page

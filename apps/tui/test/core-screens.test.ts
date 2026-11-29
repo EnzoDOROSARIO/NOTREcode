@@ -19,7 +19,6 @@ const coreScreens = {
   'plugins.ts': 'keep: plugin management is core, symmetric with `mao plugins *`',
   'portals.ts': 'moves to plugins/portals (plugin-first-cli TUI batch)',
   'processes.ts': 'moves to plugins/processes (plugin-first-cli TUI batch)',
-  'setup.ts': 'keep: the harness’s own first-run checklist (`onboarding.status`), symmetric with `mao setup`',
   'spec.ts': 'keep: re-exports the `@maocode/cli-plugin/tui` contract that core and plugin screens implement',
   'usage.ts': 'moves to plugins/observability (plugin-first-cli TUI batch)',
 } satisfies Record<string, string>
@@ -30,6 +29,7 @@ const coreScreens = {
  * spec all agree — the three the surface generator reads to list it without loading it.
  */
 const pluginScreens = {
+  setup: { plugin: 'plugin-manager', module: './tui/setup', file: './src/tui/setup.ts' },
   team: { plugin: 'team', module: './tui/team', file: './src/tui/team.ts' },
   workspaces: { plugin: 'workspace-jj', module: './tui/workspaces', file: './src/tui/workspaces.ts' },
 } satisfies Record<string, { readonly plugin: string; readonly module: string; readonly file: string }>

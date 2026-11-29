@@ -51,6 +51,7 @@
     "@maocode/observability": "workspace:*",
     "@maocode/pairing": "workspace:*",
     "@maocode/participants": "workspace:*",
+    "@maocode/plugin-manager": "workspace:*",
     "@maocode/policies": "workspace:*",
     "@maocode/portals": "workspace:*",
     "@maocode/prompt-stash": "workspace:*",

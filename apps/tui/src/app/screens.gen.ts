@@ -32,6 +32,7 @@ export const contributedScreens: ReadonlyArray<ContributedScreen> = [
   { screen: "traces", title: "Traces", slash: "traces", operations: ["traces.list","traces.get"], load: () => import('@maocode/observability/tui/traces').then(module => module.default) },
   { screen: "pairing", title: "Pairing", slash: "pairing", operations: ["pairing.requests","pairing.methods","pairing.decide"], load: () => import('@maocode/pairing/tui/pairing').then(module => module.default) },
   { screen: "people", title: "People", slash: "people", operations: ["participants.list","participants.get","participants.nickname"], load: () => import('@maocode/participants/tui/people').then(module => module.default) },
+  { screen: "setup", title: "Setup", slash: "setup", operations: ["onboarding.status","onboarding.skip"], load: () => import('@maocode/plugin-manager/tui/setup').then(module => module.default) },
   { screen: "policies", title: "Policies", slash: "policies", operations: ["policies.list","policies.check","policies.remove"], load: () => import('@maocode/policies/tui/policies').then(module => module.default) },
   { screen: "prompts", title: "Prompts", slash: "prompts", operations: ["prompts.list","prompts.save","prompts.remove"], load: () => import('@maocode/prompt-stash/tui/prompts').then(module => module.default) },
   { screen: "references", title: "References", slash: "references", operations: ["references.list","references.attach","references.detach","references.remove"], load: () => import('@maocode/references/tui/references').then(module => module.default) },
