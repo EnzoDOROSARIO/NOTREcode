@@ -13,6 +13,8 @@
     "./traces": "./src/traces-contracts.ts",
     "./traces-schemas": "./src/traces-schemas.ts",
     "./tracing": "./src/tracing-entry.ts",
+    "./tui/decisions": "./src/tui/decisions.ts",
+    "./tui/traces": "./src/tui/traces.ts",
     "./usage-lines": "./src/usage-lines.ts",
     "./usage-store-sql": "./src/usage-store-sql.ts",
     "./cli/usage": "./src/cli/usage.ts"
@@ -62,6 +64,27 @@
         ],
         "capabilities": [],
         "json": "UsageReport {groups: UsageGroup[]}"
+      }
+    ],
+    "tui": [
+      {
+        "screen": "decisions",
+        "title": "Decisions",
+        "slash": "decisions",
+        "module": "./tui/decisions",
+        "operations": [
+          "decisions.recent"
+        ]
+      },
+      {
+        "screen": "traces",
+        "title": "Traces",
+        "slash": "traces",
+        "module": "./tui/traces",
+        "operations": [
+          "traces.list",
+          "traces.get"
+        ]
       }
     ]
   }

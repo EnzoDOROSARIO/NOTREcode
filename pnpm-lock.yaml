@@ -709,6 +709,9 @@ importers:
       '@maocode/models':
         specifier: workspace:*
         version: link:../../plugins/models
+      '@maocode/observability':
+        specifier: workspace:*
+        version: link:../../plugins/observability
       '@maocode/portals':
         specifier: workspace:*
         version: link:../../plugins/portals
