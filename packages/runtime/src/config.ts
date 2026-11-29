@@ -121,6 +121,9 @@ export const FleetSettings = Schema.Struct({
 })
 export type FleetSettings = typeof FleetSettings.Type
 
+/** The default of `federation.peerTimeoutMs`: the same 10 000 as `@maocode/federation` `peerTimeoutDefaultMs`. */
+const defaultPeerTimeoutMs = 10_000
+
 /** `federation` in the installation file: publish this installation's identity and peer-facing HTTP app. */
 export const FederationSettings = Schema.Struct({
   enabled: Schema.optionalKey(Schema.Boolean),
@@ -131,6 +134,11 @@ export const FederationSettings = Schema.Struct({
   publicUrl: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^(?:https?|relays?):\/\/[^\s]+$/))),
   /** What is redacted before anything leaves through federation. Default: on, built-in secret shapes plus the home path as `~`. */
   redaction: Schema.optionalKey(RedactionSettings),
+  /**
+   * How long one request to a peer may take before it fails as unreachable, in milliseconds. Default 10 000; a wedged
+   * peer then costs one deadline instead of holding the call for as long as its socket stays open.
+   */
+  peerTimeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 120_000 }))),
 })
 export type FederationSettings = typeof FederationSettings.Type
 
@@ -359,7 +367,12 @@ export const MaocodeConfig = Schema.Struct({
     heartbeatMs: Schema.Int,
     compute: Schema.optionalKey(ComputeSettings),
   }),
-  federation: Schema.Struct({ enabled: Schema.Boolean, publicUrl: Schema.NullOr(Schema.String), redaction: Schema.optionalKey(RedactionSettings) }),
+  federation: Schema.Struct({
+    enabled: Schema.Boolean,
+    publicUrl: Schema.NullOr(Schema.String),
+    peerTimeoutMs: Schema.Int,
+    redaction: Schema.optionalKey(RedactionSettings),
+  }),
   trust: Schema.Struct({ default: Schema.Literals(['ask', 'trusted']), reaskOnChange: Schema.Boolean }),
   approvals: Schema.Struct({ mode: ApprovalMode }),
   secrets: Schema.Record(Schema.String, Schema.String),
@@ -483,6 +496,7 @@ export const mergeConfig = (options: {
     federation: {
       enabled: installation.federation?.enabled ?? false,
       publicUrl: installation.federation?.publicUrl ?? null,
+      peerTimeoutMs: installation.federation?.peerTimeoutMs ?? defaultPeerTimeoutMs,
       ...(installation.federation?.redaction === undefined ? {} : { redaction: installation.federation.redaction }),
     },
     trust: { default: installation.trust?.default ?? 'ask', reaskOnChange: installation.trust?.reaskOnChange ?? true },

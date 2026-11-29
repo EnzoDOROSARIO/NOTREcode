@@ -167,6 +167,12 @@ const coreSettings: ReadonlyArray<CoreSetting> = [
   { path: ['fleet', 'heartbeatMs'], description: 'How often workers heartbeat; keep it well under the lease.', default: 1_000 },
   { path: ['federation', 'enabled'], description: "Publish this installation's identity and peer-facing app.", default: false },
   { path: ['federation', 'publicUrl'], description: 'The URL peers reach this installation at; derived from server.host and server.port when unset.' },
+  {
+    path: ['federation', 'peerTimeoutMs'],
+    description:
+      'How long one request to another installation may take before it fails as unreachable, in milliseconds. A peer that accepts the connection and never answers costs one deadline instead of holding the call; a call that declares its own budget (workers.remote.run) keeps it.',
+    default: 10_000,
+  },
   { path: ['dataDir'], description: 'Where data lives, relative to the installation home.', default: 'data' },
   { path: ['sqlite'], description: 'The SQLite file, relative to dataDir.', default: 'maocode.sqlite' },
   {

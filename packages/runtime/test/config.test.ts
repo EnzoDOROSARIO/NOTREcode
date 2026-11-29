@@ -115,7 +115,7 @@ describe('config merge', () => {
 
       const defaults = yield* load
       assert.deepStrictEqual(defaults.fleet, { enabled: false, listen: { host: '127.0.0.1', port: 0 }, leaseTtlMs: 10_000, heartbeatMs: 1_000 })
-      assert.deepStrictEqual(defaults.federation, { enabled: false, publicUrl: null })
+      assert.deepStrictEqual(defaults.federation, { enabled: false, publicUrl: null, peerTimeoutMs: 10_000 })
 
       yield* dirs.writeJson(dirs.installationFile, {
         server: { port: 7100 },
@@ -124,7 +124,7 @@ describe('config merge', () => {
       })
       const configured = yield* load
       assert.deepStrictEqual(configured.fleet, { enabled: true, listen: { host: '127.0.0.1', port: 7101 }, leaseTtlMs: 500, heartbeatMs: 50 })
-      assert.deepStrictEqual(configured.federation, { enabled: true, publicUrl: 'http://127.0.0.1:7100' })
+      assert.deepStrictEqual(configured.federation, { enabled: true, publicUrl: 'http://127.0.0.1:7100', peerTimeoutMs: 10_000 })
 
       yield* dirs.writeJson(dirs.projectFile, { federation: { enabled: true } })
       const misplaced = expectInvalid(failure(yield* Effect.exit(load)))
