@@ -6,6 +6,10 @@ these rules: `unslop` (passes, signs of slop), `emil-design-eng` and `review-ani
 (phone), `break-ui` (worst-case data), `learn-taste` (adding a rule here). Provenance:
 [.agents/skills/adopt-from-reference/references/ui-skills.md](../../.agents/skills/adopt-from-reference/references/ui-skills.md).
 
+Provenance of the page, pane and state rules: [dshfiles PR 271](https://github.com/astahmer/dshfiles/pull/271) (pinned
+head `5a2e93e31d7c`), adapted to the tokens here. The identity stays maocode's: graphite neutrals and the cobalt accent,
+not DSH's warm theme, and Settings keeps its geometry (see "Panels").
+
 ## Direction
 
 1. **Product.** A harness where a developer runs, steers, approves and reviews coding agents, thread by thread.
@@ -29,6 +33,20 @@ these rules: `unslop` (passes, signs of slop), `emil-design-eng` and `review-ani
    phone.
 7. **No motion on keyboard actions.** The palette, picker and menus open instantly; only pointer-opened sheets and
    the drawer move.
+8. **Four jobs for colour, and accent is none of them.** Attention (how urgent), result (how it ended), identity
+   (whose it is), data (what the numbers are). Accent marks focus, selection and "primary next" only, so it never reports
+   an outcome; warning marks attention, never selection: a warning-colored selected row says two contradicting things
+   at once. "Jobs for colour" below is the whole assignment.
+9. **A state is a glyph and a label, colour only reinforces it.** Every run state and every alert carries a shape and
+   a word: check = done, cross = failed, diamond = waiting on you, dot = unseen result, ring = working. A row whose
+   only cue is a tint fails a colour-blind reader and a greyscale screenshot; a status word is never truncated to a
+   bare dot when a label fits.
+10. **One title, one action.** A view draws its name once: a panel does not restate its tab, a card does not restate
+    the page, and a section does not restate the view (the `h1` stays for screen readers either way). A surface has at
+    most one primary action; its destructive action comes last and separated by a divider, never beside Send.
+11. **Unknown is not empty.** Four states, four sentences: not read yet, reading, read-and-nothing, failed. A blank
+    box means nothing and no one can tell which of the four it was. The mapping is in "Components" and every one of
+    the four offers one recovery.
 
 ## Type
 
@@ -60,6 +78,20 @@ A 4 px grid: tokens are 8 px steps with quarter steps (`0.5` = 4, `1` = 8, `1.5`
 
 Groups: 2–8 inside a group, 12–24 between groups, 32–48 between sections. Sidebar 264 wide; timeline column 768 max.
 
+Measures: a page insets its content 24 px (12 px in the narrow case below), an 880 px list lane, and a 1200 px cap for
+data (tables, diffs, a readout grid) that would otherwise stretch a number a screen away from its label. Prose keeps
+its 65ch measure. A page wider than its lane centers the lane, it does not grow the rows.
+
+"Narrow" is the pane's width, never the window's: a 360 px dock pane on a 1280 px desktop takes the 12 px inset, the
+phone's density table row and the plain-word status, because that is the box it draws in. A layout that reads
+`window.innerWidth` (or a `phone`/`wide` condition) to decide an inset is measuring the wrong box. No check enforces
+this yet: the preset has no container condition, so the first view that needs one adds it there and the check follows
+([`plans/17-verification-debt.md`](../../plans/17-verification-debt.md)).
+
+Sample: a dock with the thread list in a 360 px pane and the timeline in the rest. On the viewport rule the list would
+take the desktop inset, the 880 px lane and 14 px rows, so every row's status word would truncate to a dot and its menu
+would overlap the title. On the pane rule it reads as the phone does: 12 px inset, the Touch row, one overflow.
+
 ## Color
 
 Semantic tokens only (`--mao-color-*`). Light is the base; dark follows `prefers-color-scheme` until the user picks a
@@ -85,6 +117,22 @@ Every text role reaches 4.5:1 on every surface it sits on (`fg-subtle` on `bg-mu
 dark). Proof: `packages/design/test/preset.test.ts` checks every text role on its surfaces, the focus ring at 3:1 and
 that this table matches the preset; `test/redesign.system.test.ts` reads every visible text element's computed color
 against its painted background, in both schemes.
+
+### Jobs for colour
+
+Four jobs, one owner each. Accent is not a fifth job: it belongs to focus, selection and "primary next", so it never
+reports an outcome and never marks attention.
+
+| Job       | Shown by                                                                            | Never                                                  |
+| --------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| attention | `warning` glyph + word for a run parked on you, a degraded resource, a stale read   | accent, or a tint alone                                |
+| result    | `success` for done, `danger` for failed, `fg-subtle` for cancelled                  | a status the run has not reached yet                   |
+| identity  | a thread's own mark where a view shows one (its initial); no identity hue ships yet | the status color of an unrelated run                   |
+| data      | `fg` / `fg-muted` figures in mono with `tabular-nums`; `bg-code` for a diff         | `success` / `danger` for a number that is not a result |
+
+`warning` is attention, not selection: a selected row is a wash and an accent edge, never amber, and "needs you" is the
+diamond beside it. `success` / `danger` are outcomes and appear where something ended (a run, a step, a check), not on
+a control the user is about to press.
 
 ### Themes
 
@@ -141,26 +189,41 @@ needs color gets a status dot, not a colored icon.
 The primitives live in [`src/web/ui/`](src/web/ui) and render on the gallery page (`/?gallery`). Each has these
 states; a view that needs another variant adds it there, not inline.
 
-| Component               | Variants                                                                                                                                                             | States                                                                                   |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| Button                  | primary (inverse), secondary (raised + hairline), ghost, danger, icon; sizes xs 24 / sm 28 / md 36, 44 on a phone                                                    | hover, focus-visible ring, active scale, disabled 50 %, busy (label kept, `aria-busy`)   |
-| Input, textarea, select | one height per size, `bg-raised` + `border-strong`, 16 px text on a phone (no zoom)                                                                                  | placeholder `fg-subtle`, focus ring, invalid (`danger` border + message below), disabled |
-| Checkbox / switch       | checkbox: native control with accent-color; switch (settings): `role=switch` button, 32 × 18 track in `accent` when on, the label row is the 32 px (44 phone) target | checked, focus, disabled                                                                 |
-| Menu / popover          | `bg-raised`, `popover` elevation, `lg` radius, rows 32 (44 phone)                                                                                                    | highlighted row `bg-active`, checked mark, disabled                                      |
-| Dialog / sheet          | Foldkit Plus Dialog; sheet slides from the right on desktop, from the bottom on a phone                                                                              | open, leaving, focus trapped and returned                                                |
-| Tabs                    | Foldkit Plus Tabs; underline indicator in `fg`, labels `fg-muted` → `fg`                                                                                             | hover, selected, focus                                                                   |
-| Toast                   | bottom-right (bottom-center on a phone), `bg-inverse`                                                                                                                | enter/exit 200 ms, pause on hover                                                        |
-| Badge / chip            | neutral, accent, success, warning, danger; 20 tall, `xs` text                                                                                                        | —                                                                                        |
-| Kbd                     | mono `xs`, `bg-muted`, hairline, 4 radius                                                                                                                            | —                                                                                        |
-| Card                    | `bg-raised`, hairline, `lg` radius, 16 padding (12 phone)                                                                                                            | tone stripe for approval/review (left border in status)                                  |
-| List row                | 32 / 36 / 44 rows; icon box, label, meta right                                                                                                                       | hover, selected (`bg-active` + `fg`), focus ring inset, unread badge                     |
-| Code block              | `bg-code`, hairline, `md` radius, mono 13, horizontal scroll, copy button                                                                                            | —                                                                                        |
-| Diff                    | line numbers `fg-subtle`, `+` lines `success-subtle`, `-` lines `danger-subtle`, comment button per line                                                             | selected line                                                                            |
-| Markdown                | prose 15/1.6, 65ch measure, headings 1.2em 600, inline code `bg-muted`                                                                                               | streaming caret                                                                          |
-| Empty / loading / error | one title (`md` 500), one line, one action; loading is a skeleton row, not a spinner wall; error in `danger-subtle` with the recovery                                | —                                                                                        |
-| Tooltip                 | native `title` for now; a styled one waits for Foldkit Plus Tooltip                                                                                                  | —                                                                                        |
-| Readout                 | the context meter: a 14 px ring filled to the share, the figure in mono `2xs` beside it; no border, a surface only on hover or open                                  | low (accent), high (warning), full (danger)                                              |
-| Model chip              | ghost control: chip icon + model name in `sm`, truncates at 240 px (160 on a phone); not a mono pill                                                                 | hover, open (`bg-active`)                                                                |
+| Component               | Variants                                                                                                                                                                                          | States                                                                                                                                                  |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Button                  | primary (inverse), secondary (raised + hairline), ghost, danger, icon; sizes xs 24 / sm 28 / md 36, 44 on a phone                                                                                 | hover, focus-visible ring, active scale, disabled 50 %, busy (label kept, `aria-busy`)                                                                  |
+| Input, textarea, select | one height per size, `bg-raised` + `border-strong`, 16 px text on a phone (no zoom)                                                                                                               | placeholder `fg-subtle`, focus ring, invalid (`danger` border + message below), disabled                                                                |
+| Checkbox / switch       | checkbox: native control with accent-color; switch (settings): `role=switch` button, 32 × 18 track in `accent` when on, the label row is the 32 px (44 phone) target                              | checked, focus, disabled                                                                                                                                |
+| Menu / popover          | `bg-raised`, `popover` elevation, `lg` radius, rows 32 (44 phone)                                                                                                                                 | highlighted row `bg-active`, checked mark, disabled                                                                                                     |
+| Dialog / sheet          | Foldkit Plus Dialog; sheet slides from the right on desktop, from the bottom on a phone                                                                                                           | open, leaving, focus trapped and returned                                                                                                               |
+| Tabs                    | Foldkit Plus Tabs; underline indicator in `fg`, labels `fg-muted` → `fg`                                                                                                                          | hover, selected, focus                                                                                                                                  |
+| Toast                   | bottom-right (bottom-center on a phone), `bg-inverse`                                                                                                                                             | enter/exit 200 ms, pause on hover                                                                                                                       |
+| Badge / chip            | neutral, accent, success, warning, danger; 20 tall, `xs` text                                                                                                                                     | —                                                                                                                                                       |
+| Kbd                     | mono `xs`, `bg-muted`, hairline, 4 radius                                                                                                                                                         | —                                                                                                                                                       |
+| Card                    | `bg-raised`, hairline, `lg` radius, 16 padding (12 phone)                                                                                                                                         | tone stripe for approval/review (left border in status)                                                                                                 |
+| List row                | 32 / 36 / 44 rows; icon box, label, meta right                                                                                                                                                    | hover, selected (`bg-active` + `fg` + one non-colour cue: a 2 px `accent` edge or a leading mark, never the tint alone), focus ring inset, unread badge |
+| Code block              | `bg-code`, hairline, `md` radius, mono 13, horizontal scroll, copy button                                                                                                                         | —                                                                                                                                                       |
+| Diff                    | line numbers `fg-subtle`, `+` lines `success-subtle`, `-` lines `danger-subtle`, comment button per line                                                                                          | selected line                                                                                                                                           |
+| Markdown                | prose 15/1.6, 65ch measure, headings 1.2em 600, inline code `bg-muted`                                                                                                                            | streaming caret                                                                                                                                         |
+| Page                    | 24 px page inset (12 narrow), one `viewTitle` and no second visual title inside it; at most one primary action, the destructive one last after a divider                                          | —                                                                                                                                                       |
+| State mark              | an 8 px glyph and a label: check (done, `fg-subtle`), cross (failed, `danger`), diamond (needs you, `warning`), dot (unseen result, `success`), ring (working, `accent`, the only one that moves) | a bare color with no shape, or a shape with no word                                                                                                     |
+| Empty / loading / error | one title (`md` 500), one line, one action; loading is a skeleton row, not a spinner wall; error in `danger-subtle` with the recovery                                                             | —                                                                                                                                                       |
+| Four states             | unknown: the word, its `fg-subtle` mark and a Retry, never a blank box or a `0`; loading: `Ui.loadingRows` with `aria-busy`; empty: `Ui.emptyState`; failure: `Ui.errorNotice`                    | unknown, loading, empty, failure                                                                                                                        |
+
+| Tooltip | native `title` for now; a styled one waits for Foldkit Plus Tooltip | — |
+| Readout | the context meter: a 14 px ring filled to the share, the figure in mono `2xs` beside it; no border, a surface only on hover or open | low (accent), high (warning), full (danger) |
+| Model chip | ghost control: chip icon + model name in `sm`, truncates at 240 px (160 on a phone); not a mono pill | hover, open (`bg-active`) |
+
+The four states are four sentences, and only one of them may say "nothing here". Loading is not empty: `Ui.loadingRows`
+draws the shape of the rows that are coming. Failure is not empty either: a failed read is `Ui.errorNotice` in
+`danger-subtle` with its recovery, because an empty box would hide the failure behind plausible quiet.
+
+Sample: a pane opened before its first read has answered draws the unknown state — the label `Unknown`, the `fg-subtle`
+dot and a `Retry` — since an empty state there would claim the thread has no runs when nobody has looked yet.
+
+Sample: `runs.list` failing draws an `errorNotice` in `danger-subtle` reading "Could not read the runs" with the
+recovery "Check the kernel is running, then Retry" and one `Retry` button; the pane keeps its header and title, and the
+same read retried from the palette shows the same sentence, so the surface is never a dead end.
 
 ## Panels
 
@@ -175,6 +238,16 @@ states; a view that needs another variant adds it there, not inline.
    menu path. The app's own controls (Settings, theme, Install, Board, connection) sit at the rail's foot.
 5. **A slot owns its targets.** The shell's slot containers give plugin controls 32 px on a pointer and 44 px on touch or
    a phone, so a plugin's small status button is still a target.
+6. **A pane, not the viewport.** A panel measures its own box: the inset, the lane cap, the density row and the title
+   wrapping are the pane's width ("Measures"), because two panes side by side on a 1280 px screen are both narrow. One
+   rule per pane, not a breakpoint per view; a panel that reads the window is measuring someone else's box.
+7. **Settings is the regression control, not a target.** Its grouped, filterable rows keep their geometry, categories
+   and control order; a change here that moves a Settings row is a bug in the change, not a restyle. The same holds for
+   the documented variants of the primitives: extend the gallery row, never restyle one view in place.
+
+Sample: on a 1280 px viewport, a 360 px thread-list pane would take the desktop inset and 14 px rows under a viewport
+rule, truncating each status word to a dot and letting the row menu overlap the title; measuring the pane, it takes the
+12 px inset, the 44 px row and the one overflow menu instead, exactly as on a 390 px phone.
 
 ## Phone
 
@@ -192,6 +265,10 @@ states; a view that needs another variant adds it there, not inline.
 7. A panel header wraps on a phone: the drawer button and the title on the first row, the panel's controls on the
    second. One row could not hold both, so the title truncated to a stub and the model chip collapsed to a sliver
    (`test/thread-header.system.test.ts` measures both).
+8. The page inset narrows to 12 px and the list lane fills the pane, so the phone numbers and a 360 px dock pane's
+   numbers are the same numbers ("Measures"): the phone is the narrow case, not a third layout.
+9. One way back, one primary action: the leading slot holds a single Back (or Cancel), and a view never offers a second
+   Cancel in its footer or a Back that closes a sheet instead of the view it names.
 
 ## Adding a rule
 
