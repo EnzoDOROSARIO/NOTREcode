@@ -5,6 +5,8 @@ import { FleetConfig, FleetConfigInvalid, type Fleet } from './config.ts'
 import { FleetQueue } from './queue.ts'
 import { place, type ActiveCount } from './placement.ts'
 import { relayPlan } from './relay.ts'
+import { bookmarkGlobArgument } from './import.ts'
+import { decideSweep } from './sweep.ts'
 
 /**
  * `node --run fleet -- <command>` is the fleet half of a multi-host landing pipeline: it reads the owner's config, then
@@ -22,6 +24,9 @@ Usage:
   node --run fleet -- queue add <workspace> [test paths…] [--queue <file>]
   node --run fleet -- place [--need <n>] [--role <role>] [--active <host>=<n>…]
   node --run fleet -- relay <host> <branch…>
+  node --run fleet -- bookmark-glob <glob>
+  node --run fleet -- sweep <owner> <alive|dead|unknown> <now-ms> <last-activity-ms>
+  place also accepts repeated --free-disk <host>=<bytes> readings.
 
 The config comes from --config, then MAOCODE_FLEET_CONFIG, then ~/.config/maocode-fleet/fleet.json. Exit codes: 1
 unexpected, 2 usage, 3 config, 4 queue. Landing is not this tool: run \`node --run land -- <workspace> <tests…>\` for each
@@ -35,7 +40,7 @@ class FleetUsage extends Schema.TaggedError<FleetUsage>()('FleetUsage', {
 
 const usageError = (message: string, hint: string) => new FleetUsage({ message, hint, code: 2 })
 
-const valueFlags = new Set(['--config', '--queue', '--need', '--role', '--active'])
+const valueFlags = new Set(['--config', '--queue', '--need', '--role', '--active', '--free-disk'])
 
 /** Positional words, skipping the value of a known `--flag value` pair and every `--flag=value`. */
 const positional = (args: ReadonlyArray<string>) => {
@@ -210,9 +215,32 @@ const placeCommand = (args: ReadonlyArray<string>) =>
       yield* Effect.fail(usageError(`--need must be a positive whole number, got "${rawNeed}".`, 'For example: --need 6'))
     }
     const active = parseCounts(flagValues(args, '--active'))
-    const placement = place({ hosts: fleet.hosts, active, need: need < 1 ? 1 : need, role: flagValue(args, '--role') })
+    const freeDisk: Array<{ host: string; bytes: number }> = []
+    const diskFlagPresent = args.some(arg => arg === '--free-disk' || arg.startsWith('--free-disk='))
+    const diskReadings = flagValues(args, '--free-disk')
+    if (diskFlagPresent && diskReadings.length === 0) {
+      return yield* Effect.fail(usageError('Missing disk reading.', 'Use --free-disk host=bytes.'))
+    }
+    for (const pair of diskReadings) {
+      const match = /^([^=]+)=(\d+)$/.exec(pair)
+      const bytes = Number(match?.[2])
+      if (!match || !Number.isSafeInteger(bytes)) {
+        return yield* Effect.fail(usageError(`Invalid disk reading "${pair}".`, 'Use --free-disk host=bytes with a non-negative whole byte count.'))
+      }
+      if (!fleet.hosts.some(host => host.name === match[1]) || freeDisk.some(disk => disk.host === match[1])) {
+        return yield* Effect.fail(usageError(`Unknown or duplicate disk host "${match[1]}".`, 'Provide each configured host at most once.'))
+      }
+      freeDisk.push({ host: match[1] ?? '', bytes })
+    }
+    const placement = place({
+      hosts: fleet.hosts,
+      active,
+      freeDisk: diskFlagPresent ? freeDisk : undefined,
+      need: need < 1 ? 1 : need,
+      role: flagValue(args, '--role'),
+    })
     for (const [index, host] of placement.assignments.entries()) yield* Console.log(`session ${index + 1} → ${host}`)
-    if (placement.unplaced > 0) yield* Console.log(`unplaced ${placement.unplaced}: every eligible host is at its session cap`)
+    if (placement.unplaced > 0) yield* Console.log(`unplaced ${placement.unplaced}: no eligible host has both capacity and sufficient reported disk space`)
     for (const name of placement.unknown) yield* Console.log(`warning: active count names "${name}", which is not in the config`)
     for (const host of fleet.hosts) {
       const used = active.find(count => count.host === host.name)?.active ?? 0
@@ -225,15 +253,15 @@ const relayCommand = (words: ReadonlyArray<string>, args: ReadonlyArray<string>)
     const { fleet } = yield* loadFleet(args)
     const name = words[0]
     if (name === undefined) {
-      yield* Effect.fail(usageError('`relay` needs a host and at least one branch.', `Configured hosts: ${FleetConfig.hostNames(fleet).join(', ')}`))
+      return yield* Effect.fail(usageError('`relay` needs a host and at least one branch.', `Configured hosts: ${FleetConfig.hostNames(fleet).join(', ')}`))
     }
     const host = FleetConfig.findHost(fleet, name ?? '')
     if (host === undefined) {
-      yield* Effect.fail(usageError(`No host named "${name}".`, `Configured hosts: ${FleetConfig.hostNames(fleet).join(', ')}`))
+      return yield* Effect.fail(usageError(`No host named "${name}".`, `Configured hosts: ${FleetConfig.hostNames(fleet).join(', ')}`))
     }
     const branches = words.slice(1)
     if (branches.length === 0) {
-      yield* Effect.fail(usageError('`relay` needs at least one branch to beam home.', 'For example: node --run fleet -- relay alpha flash-2'))
+      return yield* Effect.fail(usageError('`relay` needs at least one branch to beam home.', 'For example: node --run fleet -- relay alpha flash-2'))
     }
     const plan = relayPlan(host, branches, fleet.relaySkip ?? [])
     for (const argv of plan.run) yield* Console.log(`run: ${argv.join(' ')}`)
@@ -251,6 +279,18 @@ const program = Effect.gen(function* () {
   }
   const rest = words.slice(1)
   switch (command) {
+    case 'bookmark-glob':
+      if (rest.length !== 1) return yield* Effect.fail(usageError('Provide one bookmark glob.', 'Example: bookmark-glob "agent-*"'))
+      return yield* Console.log(bookmarkGlobArgument({ glob: rest[0] ?? '' }))
+    case 'sweep': {
+      const [owner, state, nowRaw, activityRaw] = rest
+      if (rest.length !== 4 || !['alive', 'dead', 'unknown'].includes(state ?? '') || !/^\d+$/.test(nowRaw ?? '') || !/^\d+$/.test(activityRaw ?? '')) {
+        return yield* Effect.fail(usageError('Invalid sweep inputs.', 'Use sweep <owner> <alive|dead|unknown> <now-ms> <last-activity-ms>.'))
+      }
+      return yield* Console.log(
+        decideSweep({ owner: owner ?? null, alive: state === 'unknown' ? null : state === 'alive', now: Number(nowRaw), lastActivity: Number(activityRaw) }),
+      )
+    }
     case 'hosts':
       return yield* hostsCommand(args)
     case 'queue':

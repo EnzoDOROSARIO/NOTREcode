@@ -73,6 +73,12 @@ chunk reports. Never let each executor merge its own copies of a shared file.
 The lead runs one checklist per landing, not per commit: [references/landing-checklist.md](references/landing-checklist.md).
 Focused tests first; the batch's full set once, before the push. Never push without authorization.
 
+## Fleet lessons
+
+Use [fleet-lead](../../../tooling/fleet-lead/README.md) with owner-supplied host configuration. Check disk as well as session
+capacity, isolate failed landing batches, and supervise the fleet loop. Reclaim only confirmed orphaned session work after
+a grace period; preserve dirty work for rescue before moving it to another host.
+
 ## 6. Audit every ~40 landed commits
 
 A read-only audit by the strongest model over the landed range (`<base>::main@origin`), in its own workspace.

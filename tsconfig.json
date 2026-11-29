@@ -28,6 +28,7 @@
     "tooling/agents-md",
     "tooling/agent-workspace",
     "tooling/composition",
+    "tooling/fleet-lead",
     "tooling/gate-cache",
     "tooling/land",
     "tooling/quarantine",

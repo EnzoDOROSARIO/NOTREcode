@@ -19,6 +19,9 @@ node --run fleet -- queue list                # validate the queue file, one lin
 node --run fleet -- queue add flash-2 apps/cli/test/chat.test.ts
 node --run fleet -- place --need 6 --active alpha=2 --role linux
 node --run fleet -- relay gamma flash-2       # print the git argv that beams that branch home
+node --run fleet -- place --free-disk alpha=8589934592 # caller-supplied free bytes
+node --run fleet -- bookmark-glob 'agent-*'  # print one safely encoded glob argument
+node --run fleet -- sweep worker dead 1200000 0 # print keep or eligible; never kill
 ```
 
 Exit codes name the failure class: 2 usage, 3 config, 4 queue, 1 anything unexpected. Run the file directly
@@ -69,6 +72,8 @@ orders ──▶ session per order (your agent command, placed with `fleet place
 5. **Relay.** A host whose deploy key is read-only never pushes; `relay` prints the fetch-into-a-staging-ref and
    force-push argv the coordinating machine runs instead.
 
+Disk readings are caller-supplied, not probed: if any readings are supplied, hosts without a reading or with less than 8 GiB free are excluded. If no readings are supplied, placement retains its legacy behavior and does not check disk. Sweep uses caller-supplied millisecond timestamps and liveness, and only returns a decision. The batch-bisection helper is not an operational lander.
+
 The cadence is yours: a LaunchAgent, a cron entry or a loop. This tool only answers questions, so a wrong schedule
 cannot corrupt a queue.
 
@@ -86,10 +91,28 @@ mistake leaks paths, which is why the default path is outside the repository.
    would make this tool push.
 3. Per-host gate differences. The gate list is one list; a host that cannot run one names it in its own wrapper script.
 4. Killing or restarting sessions, and their trust/approval state. Those belong to the agent CLI.
+5. Landing and locking from the CLI. [landing.ts](landing.ts) (batch bisection), [land-runner.ts](land-runner.ts) (stage,
+   gate, then fetch, restage and **re-gate** after a rejected push), [lock.ts](lock.ts) (one lander per host, with stale
+   holder reclaim) and [recovery.ts](recovery.ts) (preservation commands and a KeepAlive plist) are library functions with
+   tests, not `fleet` subcommands: each one mutates a repository or a service, and the wiring belongs to the scheduler that
+   owns that authority.
 
 ## Tests
 
-`pnpm exec vitest run tooling/fleet-lead` covers the config rules (unique names, safe tokens, caps, ssh target, refused
-unknown fields), the queue file (comments, duplicate workspace, re-queue ordering), placement (caps, roles, ties,
-unplaced work, unknown host counts) and the relay argv (staging ref, skipped prefixes, local host). The CLI itself is
-not spawned by a test: it only wires these functions to `Stdio`.
+`pnpm exec vitest run tooling/fleet-lead` runs these, and `tooling/fleet-lead` is in the root `tsconfig.json` so the gates
+typecheck it.
+
+| Behavior        | Where                                                | What the test proves                                                                                                                                                |
+| --------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Config rules    | [test/config.test.ts](test/config.test.ts)           | Unique names, safe tokens, caps, ssh target, refused unknown fields.                                                                                                |
+| Queue file      | [test/queue.test.ts](test/queue.test.ts)             | Comments, duplicate workspace, re-queue ordering.                                                                                                                   |
+| Placement       | [test/placement.test.ts](test/placement.test.ts)     | Caps, roles, ties, unplaced work, unknown counts, and a host under 8 GiB — or with no disk reading at all — counting as full.                                       |
+| Relay argv      | [test/relay.test.ts](test/relay.test.ts)             | Staging ref, skipped prefixes, local host.                                                                                                                          |
+| Batch bisection | [test/landing.test.ts](test/landing.test.ts)         | The culprit among six fails alone; every other member still lands; an empty batch attempts nothing.                                                                 |
+| Landing runner  | [test/land-runner.test.ts](test/land-runner.test.ts) | Real `/bin/sh` children: argv stays literal, a gate failure bisects, a rejected push restages and re-gates, and a failing command is not reported as a bad branch.  |
+| Host lock       | [test/lock.test.ts](test/lock.test.ts)               | A live holder blocks, a stale holder is reclaimed through a real `ps` probe on a pid that has exited, and a successor's lock survives the previous owner's release. |
+| Sweep grace     | [test/sweep.test.ts](test/sweep.test.ts)             | Only a known dead session past ten minutes of silence is eligible; unknown ownership, liveness or timestamps keep everything.                                       |
+| Glob quoting    | [test/import.test.ts](test/import.test.ts)           | `d?-*` and quotes reach jj as one escaped string literal, never as a shell pattern.                                                                                 |
+| Recovery plans  | [test/recovery.test.ts](test/recovery.test.ts)       | Preservation commands plus the steps that block a resume; escaped KeepAlive plist.                                                                                  |
+
+The `fleet` CLI is not spawned by a test: it only wires these functions to `Stdio`.

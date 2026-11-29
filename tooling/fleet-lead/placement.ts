@@ -15,6 +15,7 @@ export interface PlacementInput {
   readonly hosts: ReadonlyArray<Host>
   readonly active: ReadonlyArray<ActiveCount>
   readonly need: number
+  readonly freeDisk?: ReadonlyArray<{ readonly host: string; readonly bytes: number }> | undefined
   /** Only hosts listing this role are eligible; omitted means every host. */
   readonly role?: string | undefined
 }
@@ -27,6 +28,19 @@ export interface Placement {
   readonly unknown: ReadonlyArray<string>
 }
 
+/** Vibe sessions die with ENOSPC, so a host under this much free disk counts as full (launch-pending.sh, 2026-11-29). */
+const minimumFreeDisk = 8 * 1024 ** 3
+
+/**
+ * A supplied reading list means every host must carry one: a probe that failed for one host is a host that may be full, and
+ * treating a missing measurement as unlimited space is how a session lands on the disk that just ran out.
+ */
+const hasDiskRoom = (readings: PlacementInput['freeDisk'], host: string): boolean => {
+  if (readings === undefined) return true
+  const bytes = readings.find(reading => reading.host === host)?.bytes
+  return bytes !== undefined && Number.isFinite(bytes) && bytes >= minimumFreeDisk
+}
+
 export const place = (input: PlacementInput): Placement => {
   const eligible = input.role === undefined ? input.hosts : input.hosts.filter(host => (host.roles ?? []).includes(input.role ?? ''))
   const known = new Set(input.hosts.map(host => host.name))
@@ -37,7 +51,7 @@ export const place = (input: PlacementInput): Placement => {
 
   for (let index = 0; index < Math.max(input.need, 0); index += 1) {
     const candidate = eligible
-      .filter(host => (remaining.get(host.name) ?? 0) > 0)
+      .filter(host => (remaining.get(host.name) ?? 0) > 0 && hasDiskRoom(input.freeDisk, host.name))
       .sort((left, right) => {
         const byRoom = (remaining.get(right.name) ?? 0) - (remaining.get(left.name) ?? 0)
         if (byRoom !== 0) return byRoom

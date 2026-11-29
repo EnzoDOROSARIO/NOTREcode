@@ -64,6 +64,19 @@ This file adds only the fleet side: where sessions fit, what is queued, and how 
 2. No hostname, ssh target or personal path anywhere in it: `fleet.example.json` uses `alpha`/`beta`/`gamma` and `~/dev/example`.
 3. No secret is read; a session's credentials stay in the environment of the owner's own launch command, named there.
 
+## Fleet incident follow-up
+
+| Decision | Status | Reason |
+| --- | --- | --- |
+| Adapt the lead's landing, placement, import and hygiene scripts into configured tooling | DECIDED | Preserve the operational lessons without checking in host names or paths. |
+| Re-gate after a push race changes the staged tree | DECIDED | A previously green tree does not prove the rebased tree. |
+| Identify session ownership before cleanup | DECIDED | Path-only process matching can kill unrelated work; uncertainty must fail closed. |
+
+Resume here: the decisions have code and tests (bisection, landing runner, host lock with a real `ps` reclaim probe, disk
+fail-closed placement, sweep grace, glob quoting, preservation plans). What is left is wiring: a scheduler that owns the
+authority to land, lock and install the KeepAlive agent, plus the per-host probes (sessions, free disk) that feed these
+decisions.
+
 ## Open
 
 1. Live session counts are input (`--active host=n`), not probed: a probe needs ssh plus a per-host command, and the

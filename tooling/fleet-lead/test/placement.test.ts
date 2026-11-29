@@ -9,7 +9,7 @@ const host = (name: string, sessions: number, roles?: ReadonlyArray<string>): Ho
   worktrees: `/tmp/${name}-threads`,
   logs: `/tmp/${name}-logs`,
   sessions,
-  roles,
+  ...(roles === undefined ? {} : { roles }),
 })
 
 describe('where the next agent session goes', () => {
@@ -55,6 +55,20 @@ describe('where the next agent session goes', () => {
     const result = place({ hosts: [host('alpha', 1)], active: [{ host: 'ghost', active: 2 }], need: 1 })
     assert.deepEqual(result.unknown, ['ghost'])
     assert.deepEqual(result.assignments, ['alpha'])
+  })
+
+  it('treats hosts under 8 GiB free disk as full', () => {
+    const result = place({
+      hosts: [host('low', 4), host('boundary', 1), host('unknown', 1)],
+      active: [],
+      freeDisk: [
+        { host: 'low', bytes: 8 * 1024 ** 3 - 1 },
+        { host: 'boundary', bytes: 8 * 1024 ** 3 },
+      ],
+      need: 3,
+    })
+    assert.deepEqual(result.assignments, ['boundary'])
+    assert.equal(result.unplaced, 2)
   })
 
   it('places nothing when every host is at its cap', () => {
