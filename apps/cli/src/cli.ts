@@ -2205,7 +2205,9 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
     // person's setting, so a bad one warns and the command runs rather than stopping the CLI.
     for (const refused of invocation.refused)
       yield* Effect.flatMap(Output, out =>
-        out.status(`warning: the shortcut "${refused.key}" is ignored: ${refused.reason}. Fix it with \`mao config edit cli.shortcuts\`.`),
+        out.status(
+          `warning: the shortcut "${refused.key}" is ignored: ${refused.reason}. Fix it with \`mao config unset cli.shortcuts\`, or set the table again without it: \`mao config set cli.shortcuts '{"s":"status"}'\`.`,
+        ),
       )
     // The cache was cold or stale above; the boot (when it happened) built the current table, so judge the words again.
     // An argv that booted nothing (`--help`) still reads the built-in snapshot, which is no project's own table.

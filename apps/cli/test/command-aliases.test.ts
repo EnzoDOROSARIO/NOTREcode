@@ -239,7 +239,10 @@ describe('cli.shortcuts: this installation’s own letters', () => {
         const result = yield* mao(dirs, ['status'])
         assert.isTrue(result.success, result.output)
         assert.include(result.stderr, 'the shortcut "ops" is ignored')
-        assert.include(result.stderr, 'mao config edit cli.shortcuts')
+        const hinted = /Fix it with `mao ([^`]+)`/u.exec(result.stderr)?.[1]
+        if (hinted === undefined) return assert.fail(`the warning names a command: ${result.stderr}`)
+        const fixed = yield* mao(dirs, hinted.split(' '))
+        assert.isTrue(fixed.success, `the hinted command runs: ${fixed.output}`)
       }),
     bootsRuntime,
   )
