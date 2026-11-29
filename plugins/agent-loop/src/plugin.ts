@@ -558,7 +558,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
           name: 'live',
           run: input =>
             Stream.unwrap(
-              Effect.map(bus.subscribe(agentEventsTopic), deliveries =>
+              Effect.map(bus.subscribe(agentEventsTopic, input.after === undefined ? undefined : { after: input.after }), deliveries =>
                 deliveries.pipe(
                   Stream.filter(
                     delivery =>
@@ -566,7 +566,9 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
                       ((input.runId === undefined || delivery.value.runId === input.runId) &&
                         (input.threadId === undefined || delivery.value.threadId === input.threadId)),
                   ),
-                  Stream.map(delivery => (delivery._tag === 'Lagged' ? delivery : delivery.value)),
+                  Stream.map(delivery =>
+                    delivery._tag === 'Lagged' ? delivery : { _tag: 'Delivery' as const, cursor: delivery.offset, event: delivery.value },
+                  ),
                 ),
               ),
             ),

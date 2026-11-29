@@ -243,6 +243,7 @@ const runTurn = <R>(options: TurnOptions<R>): Effect.Effect<TurnOutcome, CliFail
 
     const events = yield* calls.stream(agentEvents, { threadId: options.threadId }).pipe(
       Stream.filter(isAgentProgress),
+      Stream.map(delivery => delivery.event),
       Stream.onStart(Deferred.succeed(subscribed, undefined)),
       Stream.runForEach(event =>
         Effect.gen(function* () {
@@ -325,7 +326,9 @@ const runTurn = <R>(options: TurnOptions<R>): Effect.Effect<TurnOutcome, CliFail
     )
   })
 
-/** Numbers events as they are emitted, so `seq` is strictly increasing across the two concurrent sources (agent events, run journal). */
+/**
+ * Numbers events as they are emitted, so `seq` is strictly increasing across the two concurrent sources (agent events, run journal).
+ */
 const sequencedEmitter = <R>(handle: (emitted: Emitted, seq: number) => Effect.Effect<void, never, R>) =>
   Effect.gen(function* () {
     const seq = yield* Ref.make(0)

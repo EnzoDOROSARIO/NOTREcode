@@ -1,7 +1,7 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
-import { agentEvents } from '@maocode/agent-loop/contracts'
+import { agentEvents, isAgentProgress } from '@maocode/agent-loop/contracts'
 import { UsageGroup, usageReport } from '@maocode/observability/contracts'
 import { threadsList } from '@maocode/threads/contracts'
 import { Clock, Effect, Schema, Stream } from 'effect'
@@ -302,7 +302,7 @@ export const UsageNoDeps = UsageDef.make({
     Subscription.make(
       'turns',
       Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(agentEvents, {})))).pipe(
-        Stream.filter(event => event._tag === 'TurnFinished'),
+        Stream.filter(delivery => isAgentProgress(delivery) && delivery.event._tag === 'TurnFinished'),
         Stream.map(() => UsageMessage.TurnFinished()),
         Stream.catch(error =>
           Stream.make(UsageMessage.FailedLoadUsage({ by: PageUrl.read().usageBy, range: PageUrl.read().usageRange, message: describeError(error) })),

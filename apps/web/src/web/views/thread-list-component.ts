@@ -1,7 +1,7 @@
 import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
-import { agentEvents } from '@maocode/agent-loop/contracts'
+import { agentEvents, isAgentProgress } from '@maocode/agent-loop/contracts'
 import { InboxEvent, inboxMarkRead, inboxWatch } from '@maocode/inbox/contracts'
 import {
   Thread,
@@ -719,7 +719,7 @@ export const ThreadListNoDeps = ThreadListDef.make({
     Subscription.make(
       'turns',
       Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(agentEvents, {})))).pipe(
-        Stream.filter(event => event._tag !== 'Lagged' && ThreadRow.refreshesOn(event)),
+        Stream.filter(delivery => isAgentProgress(delivery) && ThreadRow.refreshesOn(delivery.event)),
         Stream.map(() => ThreadListMessage.Refresh()),
         Stream.catch(error => Stream.make(ThreadListMessage.Failed({ message: describeError(error) }))),
       ),

@@ -4,7 +4,7 @@ import { inboxWatch, notificationsSend } from '@maocode/inbox'
 import { Kernel, localParticipant } from '@maocode/kernel'
 import { messagesSend, messagesWatch, threadsCreate } from '@maocode/threads/contracts'
 import { Effect, FileSystem, Path, Queue, type Scope, Stream } from 'effect'
-import { agentEvents, agentRun } from '../src/index.ts'
+import { agentEvents, agentRun, isAgentProgress } from '../src/index.ts'
 import { scratch, session } from './harness.ts'
 
 const model = 'scripted/default'
@@ -58,7 +58,12 @@ describe('event bus across runtimes', () => {
                   const cli = yield* Kernel
                   const thread = yield* serve.invoke(threadsCreate, { title: 'shared' })
                   const messages = yield* collect(cli.stream(messagesWatch, { thread: thread.id }))
-                  const agent = yield* collect(cli.stream(agentEvents, { threadId: thread.id }))
+                  const agent = yield* collect(
+                    cli.stream(agentEvents, { threadId: thread.id }).pipe(
+                      Stream.filter(isAgentProgress),
+                      Stream.map(delivery => delivery.event),
+                    ),
+                  )
                   const inbox = yield* collect(cli.stream(inboxWatch, { status: 'all' }))
                   assert.strictEqual((yield* Queue.take(messages))._tag, 'Snapshot')
                   assert.strictEqual((yield* Queue.take(inbox))._tag, 'Snapshot')

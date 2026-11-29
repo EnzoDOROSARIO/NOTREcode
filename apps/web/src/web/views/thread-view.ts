@@ -610,7 +610,7 @@ const subscriptions = () =>
                 `agent:${threadId}`,
                 Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(agentEvents, { threadId })))).pipe(
                   Stream.filter(isAgentProgress),
-                  Stream.map(event => Message.ReceivedAgentEvent({ event })),
+                  Stream.map(({ event }) => Message.ReceivedAgentEvent({ event })),
                   Stream.catch(error => Stream.make(Message.Failed({ message: describeError(error) }))),
                 ),
               ),

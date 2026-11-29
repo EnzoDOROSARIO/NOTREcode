@@ -1,5 +1,6 @@
 export {
   AgentApprovalMode,
+  AgentDelivery,
   AgentEvent,
   agentEvents,
   AgentEventsOutput,

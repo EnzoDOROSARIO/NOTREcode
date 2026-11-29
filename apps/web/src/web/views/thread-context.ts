@@ -1,4 +1,4 @@
-import { agentEvents } from '@maocode/agent-loop/contracts'
+import { agentEvents, isAgentProgress } from '@maocode/agent-loop/contracts'
 import { Effect, Schema, Stream } from 'effect'
 import { Subscription } from 'foldkit'
 import { defineMessageUnion } from 'foldkit/message'
@@ -74,7 +74,7 @@ const subscriptions = () =>
                 liveStreams.stream(
                   `context:${threadId}`,
                   Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(agentEvents, { threadId })))).pipe(
-                    Stream.filter(event => event._tag === 'TurnFinished'),
+                    Stream.filter(delivery => isAgentProgress(delivery) && delivery.event._tag === 'TurnFinished'),
                     Stream.map(() => Message.Refresh()),
                     Stream.catch(() => Stream.empty),
                   ),

@@ -1,6 +1,6 @@
 import { Scrub, type ReplayManifest, type ReplayRecord, replayFormatVersion, startCapture } from '@maocode/replay'
 import type { ReplayLimitExceeded, ReplayWriteFailed } from '@maocode/replay'
-import { Effect } from 'effect'
+import { Effect, Schema } from 'effect'
 
 /**
  * The synthetic recordings the web replay pilot is tested with (`replay-player.test.ts`, `replay-transport.test.ts`).
@@ -82,6 +82,13 @@ const opening = (): ReadonlyArray<ReplayRecord> => [
   { kind: 'item', ...at(9), source: 'operation', call: 'stream:1', item: { _tag: 'Snapshot', thread: threadId, messages: [userMessage], cursor: 1 } },
 ]
 
+/**
+ * One `agent.events` item: the event, and the bus offset it was published at — the resume cursor a client keeps. The two
+ * streams of a thread carry two cursors (`messages.watch` counts messages, `agent.events` counts bus records), so each
+ * one ascends on its own and neither can be compared with the other.
+ */
+const delivery = (cursor: number, event: typeof Schema.Json.Type) => ({ _tag: 'Delivery' as const, cursor, event })
+
 /** What one person's turn records: typing, sending, the run, and the stream items the view renders. */
 const turn = (): ReadonlyArray<ReplayRecord> => [
   { kind: 'ui-input', ...at(10), source: 'ui', input: { _tag: 'UpdatedDraft', value: 'Hello there' } },
@@ -99,7 +106,7 @@ const turn = (): ReadonlyArray<ReplayRecord> => [
   { kind: 'result', ...at(15), source: 'operation', call: 'call:4', output: { runId: 'run-1', started: true, state: 'running' } },
   { kind: 'witness', ...at(16), source: 'operation', message: 'StartedRun' },
   // The live preview of the step, then the posted answer: both streams deliver interleaved, each on its own call.
-  { kind: 'item', ...at(17), source: 'operation', call: 'stream:2', item: { _tag: 'StepStarted', runId: 'run-1', threadId, step: 0 } },
+  { kind: 'item', ...at(17), source: 'operation', call: 'stream:2', item: delivery(1, { _tag: 'StepStarted', runId: 'run-1', threadId, step: 0 }) },
   { kind: 'witness', ...at(18), source: 'operation', message: 'ReceivedAgentEvent' },
   { kind: 'item', ...at(19), source: 'operation', call: 'stream:1', item: { _tag: 'Delta', message: agentMessage, cursor: 2 } },
   { kind: 'witness', ...at(20), source: 'operation', message: 'ReceivedMessages' },
@@ -108,7 +115,7 @@ const turn = (): ReadonlyArray<ReplayRecord> => [
     ...at(21),
     source: 'operation',
     call: 'stream:2',
-    item: { _tag: 'TextDelta', runId: 'run-1', threadId, step: 0, delta: 'Hi ' },
+    item: delivery(2, { _tag: 'TextDelta', runId: 'run-1', threadId, step: 0, delta: 'Hi ' }),
   },
   { kind: 'witness', ...at(22), source: 'operation', message: 'ReceivedAgentEvent' },
   {
@@ -116,7 +123,7 @@ const turn = (): ReadonlyArray<ReplayRecord> => [
     ...at(23),
     source: 'operation',
     call: 'stream:2',
-    item: { _tag: 'TextDelta', runId: 'run-1', threadId, step: 0, delta: 'there' },
+    item: delivery(3, { _tag: 'TextDelta', runId: 'run-1', threadId, step: 0, delta: 'there' }),
   },
   { kind: 'witness', ...at(24), source: 'operation', message: 'ReceivedAgentEvent' },
   {
@@ -124,7 +131,7 @@ const turn = (): ReadonlyArray<ReplayRecord> => [
     ...at(25),
     source: 'operation',
     call: 'stream:2',
-    item: { _tag: 'TurnFinished', runId: 'run-1', threadId, step: 0, stopReason: 'stop' },
+    item: delivery(4, { _tag: 'TurnFinished', runId: 'run-1', threadId, step: 0, stopReason: 'stop' }),
   },
   { kind: 'witness', ...at(26), source: 'operation', message: 'ReceivedAgentEvent' },
   // A shell render boundary: the pilot does not play frames, so the player must report it rather than claim it.

@@ -71,12 +71,15 @@ describe('the page under playback: its connection is the recording', () => {
           const watches = yield* Stream.toPull(client.stream(messagesWatch, { thread: 't1' }))
           const events = yield* Stream.toPull(client.stream(agentEvents, { threadId: 't1' }))
           const tags = (chunk: ReadonlyArray<{ readonly _tag: string }>) => chunk.map(event => event._tag)
+          // An agent event arrives as a delivery: the recorded event and the cursor it came from.
+          const progress = (chunk: ReadonlyArray<{ readonly _tag: string; readonly event?: { readonly _tag: string } }>) =>
+            chunk.map(delivery => delivery.event?._tag ?? delivery._tag)
           assert.deepStrictEqual(tags(yield* watches), ['Snapshot'], 'the replay is the only source of the thread')
-          assert.deepStrictEqual(tags(yield* events), ['StepStarted'])
+          assert.deepStrictEqual(progress(yield* events), ['StepStarted'])
           assert.deepStrictEqual(tags(yield* watches), ['Delta'], 'the posted answer arrives on its own stream')
-          assert.deepStrictEqual(tags(yield* events), ['TextDelta'], 'the live preview keeps its deltas')
-          assert.deepStrictEqual(tags(yield* events), ['TextDelta'])
-          assert.deepStrictEqual(tags(yield* events), ['TurnFinished'])
+          assert.deepStrictEqual(progress(yield* events), ['TextDelta'], 'the live preview keeps its deltas')
+          assert.deepStrictEqual(progress(yield* events), ['TextDelta'])
+          assert.deepStrictEqual(progress(yield* events), ['TurnFinished'])
         }),
       )
     }),

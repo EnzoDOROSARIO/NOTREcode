@@ -5,7 +5,7 @@ import { runsApprove, runsList, runsReplay, runsWatch } from '@maocode/runs'
 import { Runtime } from '@maocode/runtime'
 import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { Deferred, Effect, Fiber, Option, Queue, Ref, Result, Schema, Stream } from 'effect'
-import { agentEvents, agentRun, agentSteer } from '../src/index.ts'
+import { agentEvents, agentRun, agentSteer, isAgentProgress } from '../src/index.ts'
 import { scratch, session, settled } from './harness.ts'
 
 const read = defineOperation({ id: 'fixture.read', kind: 'query', input: Schema.Struct({ index: Schema.Int }), output: Schema.Int })
@@ -102,8 +102,11 @@ describe('tool scheduling', () => {
           const threadId = yield* startThread
           const events = yield* Effect.forkChild(
             kernel.stream(agentEvents, { threadId }).pipe(
-              Stream.filter(event => event._tag === 'ToolFinished'),
-              Stream.map(event => event.callId),
+              Stream.filter(isAgentProgress),
+              Stream.filterMap(delivery => {
+                const event = delivery.event
+                return event._tag === 'ToolFinished' ? Result.succeed(event.callId) : Result.fail(undefined)
+              }),
               Stream.take(10),
               Stream.runCollect,
             ),
@@ -299,7 +302,8 @@ describe('tool scheduling', () => {
             const threadId = yield* startThread
             const committed = yield* Effect.forkChild(
               kernel.stream(agentEvents, { threadId }).pipe(
-                Stream.filter(event => event._tag === 'ToolFinished'),
+                Stream.filter(isAgentProgress),
+                Stream.filter(delivery => delivery.event._tag === 'ToolFinished'),
                 Stream.runHead,
               ),
               { startImmediately: true },

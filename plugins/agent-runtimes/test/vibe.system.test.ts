@@ -1,5 +1,5 @@
 import { assert, describe } from '@effect/vitest'
-import { agentEvents, agentInterrupt, agentRun, agentsList } from '@maocode/agent-loop'
+import { agentEvents, agentInterrupt, agentRun, agentsList, isAgentProgress } from '@maocode/agent-loop'
 import { contribute, definePlugin, Kernel } from '@maocode/kernel'
 import { usageReport } from '@maocode/observability'
 import { runsGet, runsWatch } from '@maocode/runs'
@@ -61,7 +61,8 @@ describe.concurrent('vibe -p --output streaming', () => {
           const threadId = yield* threadWith('read the readme')
           const progress = yield* Effect.forkChild(
             kernel.stream(agentEvents, { threadId }).pipe(
-              Stream.filter(event => event._tag === 'ToolCalled'),
+              Stream.filter(isAgentProgress),
+              Stream.filter(delivery => delivery.event._tag === 'ToolCalled'),
               Stream.runHead,
               Effect.timeoutOption('5 seconds'),
             ),

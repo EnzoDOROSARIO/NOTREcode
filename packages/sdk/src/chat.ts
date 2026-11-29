@@ -79,6 +79,7 @@ const follow = (connection: Connection, threadId: string, after: number, emit: (
   Effect.gen(function* () {
     const events = yield* connection.stream(agentEvents, { threadId }).pipe(
       Stream.filter(isAgentProgress),
+      Stream.map(delivery => delivery.event),
       Stream.takeUntil(event => event._tag === 'TurnFinished'),
       Stream.runForEach(event => Effect.sync(() => emit(event))),
       Effect.forkChild({ startImmediately: true }),

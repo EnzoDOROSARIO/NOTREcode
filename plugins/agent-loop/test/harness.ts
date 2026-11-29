@@ -128,6 +128,15 @@ const fixtureBig = defineOperation({
   output: Schema.Struct({ text: Schema.String }),
 })
 
+/**
+ * A turn that streams one line, calls `fixture.wait` and streams the answer: with `fixtureTools` it parks on the gate
+ * until the test releases it. Shared so a second process on the same home runs the same script (`attach-worker.ts`).
+ */
+export const gatedTurn = {
+  turns: [{ text: ['before the gate '], toolCalls: [{ name: 'fixture_wait', params: {} }] }, { text: ['after the gate'] }],
+  agentLoop: { agents: [{ id: 'default', model: 'scripted/default', tools: ['fixture.wait'], approvalMode: 'inherit' as const }] },
+}
+
 /** Tools a test controls: `fixture.wait` signals `reached` and blocks until `release`; `fixture.big` returns `size` characters. */
 export const fixtureTools = (gates: { readonly reached: Deferred.Deferred<void>; readonly release: Deferred.Deferred<void> }) =>
   definePlugin({

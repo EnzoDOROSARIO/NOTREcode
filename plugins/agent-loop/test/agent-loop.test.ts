@@ -11,7 +11,7 @@ import { Runtime } from '@maocode/runtime'
 import { type Message, messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { memoryNote } from '@maocode/memory/contracts'
 import { Deferred, Effect, Fiber, Option, Ref, type Scope, Stream } from 'effect'
-import { agentContext, agentEvents, agentInterrupt, agentRun, agentsGet, agentsList, agentSteer } from '../src/index.ts'
+import { agentContext, agentEvents, agentInterrupt, agentRun, agentsGet, agentsList, agentSteer, isAgentProgress } from '../src/index.ts'
 import { countEdits, fixtureApproval, fixtureTools, modelHold, type RecordedCall, scratch, session, settled } from './harness.ts'
 
 const model = 'scripted/default'
@@ -119,6 +119,8 @@ describe('agent loop', () => {
             const threadId = yield* startThread('Say goodbye instead of hello in notes.txt')
             const events = yield* Effect.forkChild(
               kernel.stream(agentEvents, { threadId }).pipe(
+                Stream.filter(isAgentProgress),
+                Stream.map(delivery => delivery.event),
                 Stream.takeUntil(event => event._tag === 'TurnFinished'),
                 Stream.runCollect,
               ),

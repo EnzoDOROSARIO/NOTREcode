@@ -97,11 +97,36 @@ export const remoteEvents: Check = {
       if (head === undefined || head._tag === 'None')
         return yield* Effect.fail(new CheckFailure({ message: 'no agent event reached the remote client within 60 s' }))
 
-      const event = head.value
-      yield* Checks.requireThat(
-        event._tag !== 'Lagged' && event.step >= 0 && event.threadId === thread.id,
-        `the event is not this thread's: ${JSON.stringify(event)}`,
+      const delivery = head.value
+      if (delivery._tag === 'Lagged') return yield* Effect.fail(new CheckFailure({ message: 'the remote client lagged before its first event' }))
+      const event = delivery.event
+      yield* Checks.requireThat(event.step >= 0 && event.threadId === thread.id, `the event is not this thread's: ${JSON.stringify(delivery)}`)
+
+      // The same client comes back from the cursor it had: a resume over the socket delivers what follows that cursor and
+      // nothing at or before it. Another turn races the subscription, as above, so an empty resume cannot pass.
+      const resumedHead = Stream.fromAsyncIterable(
+        client.agent.events({ threadId: thread.id, after: delivery.cursor }),
+        error => new CheckFailure({ message: `the resumed agent.events stream failed: ${String(error)}`, hint: 'Is `agent.events` in `server.expose`?' }),
+      ).pipe(Stream.take(1), Stream.runHead)
+      const [resumed] = yield* Effect.all(
+        [
+          resumedHead.pipe(
+            Effect.timeout('60 seconds'),
+            Effect.catchTag('TimeoutError', () => Effect.fail(new CheckFailure({ message: `nothing arrived after cursor ${delivery.cursor} within 60 s` }))),
+          ),
+          attempt(() => client.chat(thread.id, 'Say hello a third time')).pipe(Effect.map(() => undefined)),
+        ],
+        { concurrency: 'unbounded' },
       )
-      return Checks.passed(`live ${event._tag} for thread ${thread.id} arrived over the socket`, JSON.stringify(event))
+      if (resumed === undefined || resumed._tag === 'None')
+        return yield* Effect.fail(new CheckFailure({ message: `nothing arrived after cursor ${delivery.cursor} within 60 s` }))
+      yield* Checks.requireThat(
+        resumed.value._tag !== 'Lagged' && resumed.value.cursor > delivery.cursor,
+        `the resume did not start after cursor ${delivery.cursor}: ${JSON.stringify(resumed.value)}`,
+      )
+      return Checks.passed(
+        `live ${event._tag} for thread ${thread.id} arrived over the socket at cursor ${delivery.cursor}, and a resume after it carried cursor ${resumed.value._tag === 'Lagged' ? 'a lag' : resumed.value.cursor}`,
+        JSON.stringify({ first: delivery, resumed: resumed.value }),
+      )
     }),
 }

@@ -1,4 +1,4 @@
-import { type AgentEvent, agentEvents, agentRun, agentsGet, agentSteer } from '@maocode/agent-loop/contracts'
+import { type AgentEvent, agentEvents, agentRun, agentsGet, agentSteer, isAgentProgress } from '@maocode/agent-loop/contracts'
 import {
   agentsRemoteDescribe,
   agentsRemoteRun,
@@ -176,7 +176,9 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
                 Option.match(wake, {
                   onNone: () => ({ stop: true, read: Option.none<Wake>() }),
                   onSome: value =>
-                    event._tag !== 'Lagged' && isRead(value, event) ? { stop: true, read: Option.some(value) } : { stop: false, read: Option.none<Wake>() },
+                    isAgentProgress(event) && isRead(value, event.event)
+                      ? { stop: true, read: Option.some(value) }
+                      : { stop: false, read: Option.none<Wake>() },
                 }),
               ),
             ),

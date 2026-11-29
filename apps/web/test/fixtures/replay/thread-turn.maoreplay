@@ -16,15 +16,15 @@
 {"kind":"call","seq":14,"offsetNanos":14000000,"source":"operation","call":"call:4","operation":"agent.run","input":{"threadId":"t1","agent":"default","model":"scripted/test"}}
 {"kind":"result","seq":15,"offsetNanos":15000000,"source":"operation","call":"call:4","output":{"runId":"run-1","started":true,"state":"running"}}
 {"kind":"witness","seq":16,"offsetNanos":16000000,"source":"operation","message":"StartedRun"}
-{"kind":"item","seq":17,"offsetNanos":17000000,"source":"operation","call":"stream:2","item":{"_tag":"StepStarted","runId":"run-1","threadId":"t1","step":0}}
+{"kind":"item","seq":17,"offsetNanos":17000000,"source":"operation","call":"stream:2","item":{"_tag":"Delivery","cursor":1,"event":{"_tag":"StepStarted","runId":"run-1","threadId":"t1","step":0}}}
 {"kind":"witness","seq":18,"offsetNanos":18000000,"source":"operation","message":"ReceivedAgentEvent"}
 {"kind":"item","seq":19,"offsetNanos":19000000,"source":"operation","call":"stream:1","item":{"_tag":"Delta","message":{"id":"m2","thread":"t1","seq":2,"parts":[{"_tag":"Text","text":"Hi there"}],"author":{"id":"agent:default","kind":"agent","installation":null},"onBehalfOf":null,"correlationId":"c2","at":1700000000900},"cursor":2}}
 {"kind":"witness","seq":20,"offsetNanos":20000000,"source":"operation","message":"ReceivedMessages"}
-{"kind":"item","seq":21,"offsetNanos":21000000,"source":"operation","call":"stream:2","item":{"_tag":"TextDelta","runId":"run-1","threadId":"t1","step":0,"delta":"Hi "}}
+{"kind":"item","seq":21,"offsetNanos":21000000,"source":"operation","call":"stream:2","item":{"_tag":"Delivery","cursor":2,"event":{"_tag":"TextDelta","runId":"run-1","threadId":"t1","step":0,"delta":"Hi "}}}
 {"kind":"witness","seq":22,"offsetNanos":22000000,"source":"operation","message":"ReceivedAgentEvent"}
-{"kind":"item","seq":23,"offsetNanos":23000000,"source":"operation","call":"stream:2","item":{"_tag":"TextDelta","runId":"run-1","threadId":"t1","step":0,"delta":"there"}}
+{"kind":"item","seq":23,"offsetNanos":23000000,"source":"operation","call":"stream:2","item":{"_tag":"Delivery","cursor":3,"event":{"_tag":"TextDelta","runId":"run-1","threadId":"t1","step":0,"delta":"there"}}}
 {"kind":"witness","seq":24,"offsetNanos":24000000,"source":"operation","message":"ReceivedAgentEvent"}
-{"kind":"item","seq":25,"offsetNanos":25000000,"source":"operation","call":"stream:2","item":{"_tag":"TurnFinished","runId":"run-1","threadId":"t1","step":0,"stopReason":"stop"}}
+{"kind":"item","seq":25,"offsetNanos":25000000,"source":"operation","call":"stream:2","item":{"_tag":"Delivery","cursor":4,"event":{"_tag":"TurnFinished","runId":"run-1","threadId":"t1","step":0,"stopReason":"stop"}}}
 {"kind":"witness","seq":26,"offsetNanos":26000000,"source":"operation","message":"ReceivedAgentEvent"}
 {"kind":"render","seq":27,"offsetNanos":27000000,"source":"ui","frame":1}
-{"kind":"footer","status":"complete","seq":28,"digest":"fae6322a55c79ffdafe2f38c9976ea4a1d35ac86419b43570dc84f77caec7a89"}
+{"kind":"footer","status":"complete","seq":28,"digest":"dbf8f1b8a5d08be20fb2eaf19ab2aeb97e94f3dccb64eb4a2b8619116c7002e6"}

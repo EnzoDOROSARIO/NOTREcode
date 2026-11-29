@@ -384,7 +384,7 @@ export const subscriptionStream = (connection: Connection, subscription: Subscri
           event,
         }))
       case 'AgentEvents':
-        return Stream.map(Stream.filter(connection.stream(agentEvents, { threadId: subscription.thread }), isAgentProgress), (event): Msg => ({
+        return Stream.map(Stream.filter(connection.stream(agentEvents, { threadId: subscription.thread }), isAgentProgress), ({ event }): Msg => ({
           _tag: 'Agent',
           thread: subscription.thread,
           event,

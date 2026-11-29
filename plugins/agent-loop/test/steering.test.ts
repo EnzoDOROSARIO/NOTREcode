@@ -5,7 +5,7 @@ import type { ModelMessage, ModelRequest } from '@maocode/models/contracts'
 import { type RunEventBody, runsWatch, type RunState } from '@maocode/runs'
 import { type Message, messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { Deferred, Effect, Fiber, Option, type Scope, Stream } from 'effect'
-import { type AgentEvent, agentEvents, agentRun, agentSteer } from '../src/index.ts'
+import { type AgentEvent, agentEvents, agentRun, agentSteer, isAgentProgress } from '../src/index.ts'
 import { fixtureTools, modelHold, scratch, session } from './harness.ts'
 
 const model = 'scripted/default'
@@ -40,6 +40,8 @@ const steerEvents = (threadId: string, count: number) =>
     const kernel = yield* Kernel
     return yield* Effect.forkChild(
       kernel.stream(agentEvents, { threadId }).pipe(
+        Stream.filter(isAgentProgress),
+        Stream.map(delivery => delivery.event),
         Stream.filter((event): event is Extract<AgentEvent, { _tag: 'SteerDelivery' }> => event._tag === 'SteerDelivery'),
         Stream.take(count),
         Stream.runCollect,

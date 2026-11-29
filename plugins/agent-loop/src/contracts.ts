@@ -196,21 +196,34 @@ export const AgentEvent = Schema.Union([
 export type AgentEvent = typeof AgentEvent.Type
 
 /**
- * What `agent.events` sends: an `AgentEvent`, or `Lagged` when this watcher fell further behind than the bus retains.
+ * One progress delivery and the durable cursor it came from: the offset of the event bus record that holds it. A client
+ * that comes back passes the last cursor it saw as `after` and gets everything after it, once, from any process on the
+ * home — the resume token of a turn it attached to.
+ */
+export const AgentDelivery = Schema.TaggedStruct('Delivery', { cursor: Count, event: AgentEvent })
+export type AgentDelivery = typeof AgentDelivery.Type
+
+/**
+ * What `agent.events` sends: a `Delivery`, or `Lagged` when this watcher fell further behind than the bus retains.
  * The partial updates in the lagged range are gone; the completed steps are in the thread (`messages.watch`).
  */
-export const AgentEventsOutput = Schema.Union([AgentEvent, BusLagged])
+export const AgentEventsOutput = Schema.Union([AgentDelivery, BusLagged])
 export type AgentEventsOutput = typeof AgentEventsOutput.Type
 
-/** For watchers that only render progress: keeps the `AgentEvent`s, drops `Lagged` (the thread has the completed steps). */
-export const isAgentProgress = (output: AgentEventsOutput): output is AgentEvent => output._tag !== 'Lagged'
+/** For watchers that only render progress: keeps the deliveries, drops `Lagged` (the thread has the completed steps). */
+export const isAgentProgress = (output: AgentEventsOutput): output is AgentDelivery => output._tag !== 'Lagged'
 
 export const agentEvents = defineOperation({
   id: 'agent.events',
   kind: 'subscription',
   description:
-    'Live progress of agent turns (text and reasoning deltas, tool calls, approvals, compaction), filtered by run or thread: turns of this process, and of every process on the same home when the event bus backend is `sqlite`. A `Lagged` event says partial updates were dropped for a slow watcher. Completed steps are messages in the thread; read them with messages.watch.',
-  input: Schema.Struct({ runId: Schema.optionalKey(Schema.String), threadId: Schema.optionalKey(Schema.String) }),
+    'Progress of agent turns (deltas, tool calls, approvals, compaction), filtered by run or thread. Each delivery carries the `cursor` it came from: pass it as `after` to resume where another client stopped. `Lagged` says a watcher fell behind.',
+  input: Schema.Struct({
+    runId: Schema.optionalKey(Schema.String),
+    threadId: Schema.optionalKey(Schema.String),
+    /** The `cursor` of the last delivery this client saw: everything after it is delivered first, then the turn live. */
+    after: Schema.optionalKey(Count),
+  }),
   output: AgentEventsOutput,
 })
 

@@ -207,6 +207,7 @@ export const runAcpPrompt = Effect.fn('acp prompt')(function* (options: AcpPromp
 
   const events = yield* options.kernel.stream(agentEvents, { threadId: options.sessionId }).pipe(
     Stream.filter(isAgentProgress),
+    Stream.map(delivery => delivery.event),
     Stream.runForEach(event =>
       Effect.gen(function* () {
         const mapped = updateOf(event)
