@@ -176,6 +176,14 @@ export const islands: ReadonlyArray<IslandEntry> = [
     load: islandLoader('instructions'),
   },
   {
+    id: 'sessions',
+    label: 'Sessions',
+    icon: sm('users'),
+    // This device's own browser session, ended behind a confirmation: a thing you configure, so a Settings tab.
+    place: 'settings',
+    load: () => import('../views/islands/sessions-component.ts').then(module => ({ component: module.Sessions, events: module.SessionsEvents })),
+  },
+  {
     id: 'notification-inbox',
     label: 'Notifications',
     icon: sm('bell'),

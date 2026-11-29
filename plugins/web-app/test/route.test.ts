@@ -7,7 +7,7 @@ import { node } from '@maocode/storage-sqlite/node'
 import { makeNodeHttpServer } from '@maocode/transport'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { HttpClient, HttpClientRequest, HttpServer } from 'effect/http'
-import { loadAssetsFrom, type WebAssets, webAccessRequests, webApproveAccess, webAppPlugin, webAppRoute, webLogin } from '../src/index.ts'
+import { loadAssetsFrom, type WebAssets, webAccessRequests, webApproveAccess, webAppPlugin, webAppRoute, webLogin, webSessions } from '../src/index.ts'
 
 /** Alice mints the login link the browser redeems. */
 const alice = human('alice')
@@ -84,7 +84,7 @@ const raw = (client: HttpClient.HttpClient, request: HttpClientRequest.HttpClien
     return { status: response.status, headers: response.headers, bytes }
   })
 
-const Redeemed = Schema.Struct({ token: Schema.String, participant: Schema.Struct({ id: Schema.String }), expiresAt: Schema.Int })
+const Redeemed = Schema.Struct({ token: Schema.String, sessionId: Schema.String, participant: Schema.Struct({ id: Schema.String }), expiresAt: Schema.Int })
 const Refusal = Schema.Struct({ error: Schema.String, hint: Schema.String })
 const decodeRedeemed = Schema.decodeUnknownEffect(Schema.fromJsonString(Redeemed))
 const decodeRefusal = Schema.decodeUnknownEffect(Schema.fromJsonString(Refusal))
@@ -210,6 +210,8 @@ describe('web app route', () => {
       assert.match(body.token, /^mws_[A-Za-z0-9_-]{43}$/)
       assert.strictEqual(body.participant.id, 'alice', 'the session acts as the participant who minted the link')
       assert.isAbove(body.expiresAt, 0)
+      // The page keeps the id of its own session, so Settings › Sessions ends this device and never another one.
+      assert.strictEqual(body.sessionId.length, 22, 'the redeem answers the id of the row it minted')
       assert.strictEqual(redeemed.headers['cache-control'], 'no-store')
 
       const replayed = yield* answer(client, loginRequest(url, code, url))
@@ -312,10 +314,23 @@ describe('web app route', () => {
       yield* kernel.invoke(webApproveAccess, { id: pending.requests[0]?.id ?? '' }).pipe(withInvocation(alice))
       const approved = yield* status(created.requestId)
       const session = Schema.decodeUnknownSync(
-        Schema.fromJsonString(Schema.Struct({ _tag: Schema.Literal('Approved'), token: Schema.String, participant: Schema.Struct({ id: Schema.String }) })),
+        Schema.fromJsonString(
+          Schema.Struct({
+            _tag: Schema.Literal('Approved'),
+            token: Schema.String,
+            sessionId: Schema.String,
+            participant: Schema.Struct({ id: Schema.String }),
+          }),
+        ),
       )(approved.body)
       assert.match(session.token, /^mws_/u)
       assert.strictEqual(session.participant.id, 'alice', 'the browser acts as the owner who approved')
+      const listed = yield* kernel.invoke(webSessions, {}).pipe(withInvocation(alice))
+      assert.include(
+        listed.sessions.map(each => each.id),
+        session.sessionId,
+        'the approved page learns the id of its own session',
+      )
       assert.include((yield* status(created.requestId)).body, '"Used"', 'one request yields one session')
     }),
   )

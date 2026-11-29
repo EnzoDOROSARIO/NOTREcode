@@ -15,9 +15,14 @@ const storageKey = 'maocode.session'
 
 const LoginParticipant = Schema.Struct({ id: Schema.String, kind: Schema.String })
 
-const Redeemed = Schema.Struct({ token: Schema.String, participant: LoginParticipant })
+const Redeemed = Schema.Struct({ token: Schema.String, sessionId: Schema.optionalKey(Schema.String), participant: LoginParticipant })
 
-const StoredSession = Schema.Struct({ token: Schema.String, participant: LoginParticipant })
+/**
+ * What this origin keeps: the token, who it acts as, and the id of the session row it minted, which Settings › Sessions
+ * hands to `web.revoke` so a device ends itself and nothing else. The id is optional because a page signed in by an
+ * older server (or by a build before this field) still holds a working token, and the section says it holds no id.
+ */
+const StoredSession = Schema.Struct({ token: Schema.String, sessionId: Schema.optionalKey(Schema.String), participant: LoginParticipant })
 type StoredSession = typeof StoredSession.Type
 
 /** Why a sign-in failed. The server's own words and recovery path, or the one an unreachable server earns. */
@@ -71,7 +76,7 @@ export const AccessStatus = Schema.Union([
     approveCommand: Schema.String,
     otherHome: Schema.Boolean,
   }),
-  Schema.TaggedStruct('Approved', { token: Schema.String, participant: LoginParticipant, expiresAt: Schema.Int }),
+  Schema.TaggedStruct('Approved', { token: Schema.String, sessionId: Schema.optionalKey(Schema.String), participant: LoginParticipant, expiresAt: Schema.Int }),
   Schema.TaggedStruct('Denied', {}),
   Schema.TaggedStruct('Expired', {}),
   Schema.TaggedStruct('Used', {}),
@@ -165,8 +170,16 @@ const rememberRequest = (request: KeptRequest): void =>
 const forgetRequest = (): void => globalThis.sessionStorage?.removeItem(requestStorageKey)
 
 /** Saves a session the owner approved, then the page reloads and probes it exactly like a redeemed link. */
-const adopt = (session: { readonly token: string; readonly participant: { readonly id: string; readonly kind: string } }): void =>
-  save({ token: session.token, participant: session.participant })
+const adopt = (session: {
+  readonly token: string
+  readonly sessionId?: string | undefined
+  readonly participant: { readonly id: string; readonly kind: string }
+}): void =>
+  save(
+    session.sessionId === undefined
+      ? { token: session.token, participant: session.participant }
+      : { token: session.token, sessionId: session.sessionId, participant: session.participant },
+  )
 
 const freshLinkHint = 'Run `mao web login` for a fresh link: a link works once, for ten minutes.'
 
@@ -197,7 +210,10 @@ const signIn = (code: string): Effect.Effect<StoredSession, LoginFailed> =>
     const decoded = Schema.decodeUnknownOption(Schema.fromJsonString(Redeemed))(body)
     if (Option.isNone(decoded))
       return yield* Effect.fail(new LoginFailed({ message: 'the server answered a session this page cannot read', hint: freshLinkHint }))
-    const session: StoredSession = { token: decoded.value.token, participant: decoded.value.participant }
+    const session: StoredSession =
+      decoded.value.sessionId === undefined
+        ? { token: decoded.value.token, participant: decoded.value.participant }
+        : { token: decoded.value.token, sessionId: decoded.value.sessionId, participant: decoded.value.participant }
     yield* Effect.sync(() => save(session))
     return session
   })
@@ -237,9 +253,16 @@ const probe = (token: string): Effect.Effect<SessionProblem> =>
     }),
   )
 
+/**
+ * The id of the session this page signed in with, when the server answered one: Settings › Sessions passes it to
+ * `web.revoke`, so a sign-out ends this browser only.
+ */
+const ownSessionId = (): Option.Option<string> => Option.flatMap(stored(), session => Option.fromUndefinedOr(session.sessionId))
+
 /** The login session this origin keeps, as one boundary: read, write, forget, trade a code for one, prove a kept one. */
 export class LoginSession {
   static readonly stored = stored
+  static readonly ownSessionId = ownSessionId
   static readonly clear = clear
   static readonly signIn = signIn
   static readonly probe = probe

@@ -136,7 +136,7 @@ export const AccessRequestStatus = Schema.Union([
     approveCommand: Schema.String,
     otherHome: Schema.Boolean,
   }),
-  Schema.TaggedStruct('Approved', { token: Schema.String, participant: WebParticipant, expiresAt: Millis }),
+  Schema.TaggedStruct('Approved', { token: Schema.String, sessionId: Schema.String, participant: WebParticipant, expiresAt: Millis }),
   Schema.TaggedStruct('Denied', {}),
   Schema.TaggedStruct('Expired', {}),
   Schema.TaggedStruct('Used', {}),
@@ -241,7 +241,16 @@ export const webRedeem = defineOperation({
     userAgent: Schema.optionalKey(Bounded(200)),
     address: Schema.optionalKey(Bounded(100)),
   }),
-  output: Schema.Struct({ token: Schema.String, participant: WebParticipant, expiresAt: Millis }),
+  output: Schema.Struct({
+    token: Schema.String,
+    /**
+     * The id of the session row just minted: what `web.revoke` takes. The page keeps it, so Settings › Sessions ends
+     * the browser that asks and never another one, without listing every session first.
+     */
+    sessionId: Schema.String,
+    participant: WebParticipant,
+    expiresAt: Millis,
+  }),
   error: WebFailure,
 })
 

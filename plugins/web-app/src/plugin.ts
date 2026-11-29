@@ -404,9 +404,10 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
           }
           misses.delete(address)
           const token = `${tokenPrefix}${yield* randomToken(32)}`
+          const sessionId = yield* randomToken(16)
           const expiresAt = at + consumed.value.sessionDays * dayMillis
           yield* store.insertSession({
-            id: yield* randomToken(16),
+            id: sessionId,
             tokenHash: yield* hash(token),
             participant: consumed.value.participant,
             createdAt: at,
@@ -415,7 +416,8 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
             address: input.address ?? null,
             ceiling: consumed.value.ceiling,
           })
-          return { token, participant: consumed.value.participant, expiresAt }
+          // The page keeps its own session id: that is what a sign-out from the web UI passes to `web.revoke`.
+          return { token, sessionId, participant: consumed.value.participant, expiresAt }
         }).pipe(Effect.withSpan('web redeem'))
 
       const listSessions = (input: { readonly includeRevoked?: boolean | undefined }) =>
@@ -602,8 +604,9 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
                 const claim = yield* store.claimAccessRequest({ requestHash, at })
                 if (claim === null) return null
                 const expiresAt = at + claim.sessionDays * dayMillis
+                const sessionId = yield* randomToken(16)
                 yield* store.insertSession({
-                  id: yield* randomToken(16),
+                  id: sessionId,
                   tokenHash: yield* hash(token),
                   participant: claim.participant,
                   createdAt: at,
@@ -612,7 +615,7 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
                   address: found.row.address,
                   ceiling: null,
                 })
-                return { participant: claim.participant, expiresAt }
+                return { participant: claim.participant, sessionId, expiresAt }
               }),
             )
             .pipe(
@@ -627,7 +630,7 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
               ),
             )
           if (claimed === null) return { _tag: 'Used' as const }
-          return { _tag: 'Approved' as const, token, participant: claimed.participant, expiresAt: claimed.expiresAt }
+          return { _tag: 'Approved' as const, token, sessionId: claimed.sessionId, participant: claimed.participant, expiresAt: claimed.expiresAt }
         }).pipe(Effect.withSpan('web access status'))
 
       const decisionHints = {

@@ -120,6 +120,25 @@ describe('web app sessions', () => {
     }),
   )
 
+  scenario('the redeem answers its own session id, which ends that session and no other', ({ kernel, credentials }) =>
+    Effect.gen(function* () {
+      const mine = yield* redeem(kernel, codeOf((yield* login(kernel)).link))
+      assert.match(mine.sessionId, /^[A-Za-z0-9_-]{22}$/, 'the page learns which row is its own')
+      const theirs = yield* redeem(kernel, codeOf((yield* login(kernel)).link))
+      assert.notStrictEqual(theirs.sessionId, mine.sessionId, 'each browser gets its own id')
+      assert.notInclude(mine.sessionId, 'mws_', 'the id is the row id, never the token')
+      assert.notInclude(theirs.sessionId, theirs.token, 'nor is it built from one')
+
+      const listed = yield* kernel.invoke(webSessions, {}).pipe(withInvocation(alice))
+      assert.deepStrictEqual(listed.sessions.map(session => session.id).sort(), [mine.sessionId, theirs.sessionId].sort())
+
+      const revoked = yield* kernel.invoke(webRevoke, { id: mine.sessionId, confirm: true }).pipe(withInvocation(alice))
+      assert.strictEqual(revoked.id, mine.sessionId)
+      assert.isTrue(Option.isNone(yield* credentials(mine.token)), 'the page that asked ends')
+      assert.isTrue(Option.isSome(yield* credentials(theirs.token)), 'the other browser keeps its session')
+    }),
+  )
+
   scenario('a session expires after sessionDays', ({ kernel, credentials }) =>
     Effect.gen(function* () {
       const redeemed = yield* redeem(kernel, codeOf((yield* login(kernel, { sessionDays: 1 })).link))

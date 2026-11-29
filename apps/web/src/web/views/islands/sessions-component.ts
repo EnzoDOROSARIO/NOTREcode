@@ -1,0 +1,222 @@
+import { Command, Component, UiSchema } from '@effect/ui'
+import { Html } from '@effect/ui/html'
+import { Button } from '@effect/ui-kit'
+import { webRevoke, webSessions, WebSession } from '@maocode/web-app/contracts'
+import { Context, Effect, Layer, Option, Schema } from 'effect'
+import { inlineError, settingsNote, settingsPanel } from '../../design/common.ts'
+import { css } from '../../design/css.ts'
+import { IslandEvents } from '../../effect-ui/island.ts'
+import { describeError } from '../../errors.ts'
+import { KernelClient } from '../../kernel-client.ts'
+import { LoginSession } from '../../login/session.ts'
+import { buttonClasses } from '../../ui/button-classes.ts'
+
+/**
+ * Settings › Sessions (`plans/17-verification-debt.md` RL4): the browser sessions minted from login links, this page's
+ * own row marked "This device", and one command that ends it — `web.revoke` for the id the redeem answered.
+ *
+ * The id comes from the page's own stored session, never from the list: a sign-out ends the browser that asked and
+ * cannot be pointed at someone else's session. It sits behind a confirmation because it cannot be undone, and its
+ * result is not a page reload: the transport refuses a revoked session on its next call, so the app's session watch
+ * (`entry.ts`) gives way to the sign-in screen within five seconds, and the section says so in the meantime.
+ */
+
+/** The page's own session id, when a login link minted one: what `web.revoke` takes. */
+export class CurrentSession extends Context.Service<CurrentSession, { readonly id: Option.Option<string> }>()('sessions-island/CurrentSession') {
+  static readonly layer = Layer.effect(
+    CurrentSession,
+    Effect.sync(() => ({ id: LoginSession.ownSessionId() })),
+  )
+}
+
+export const SessionsMessage = UiSchema.TaggedEnum({
+  Loaded: { sessions: Schema.Array(WebSession), current: Schema.NullOr(Schema.String) },
+  ClickedSignOut: {},
+  Cancelled: {},
+  SignOut: { id: Schema.String },
+  SignedOut: { id: Schema.String },
+  Failed: { message: Schema.String },
+})
+
+/** `web.sessions`: the live browser sessions, this page's own among them. Never a token. */
+export class LoadSessions extends Command.Service<LoadSessions>()('sessions-island/LoadSessions', {
+  args: {},
+  success: SessionsMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      const session = yield* CurrentSession
+      return () =>
+        client.invoke(webSessions, {}).pipe(
+          Effect.match({
+            onSuccess: result => SessionsMessage.Loaded({ sessions: result.sessions, current: Option.getOrNull(session.id) }),
+            onFailure: error => SessionsMessage.Failed({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
+/** `web.revoke`: ends the session whose id the page kept, and nothing else. */
+export class SignOutThisDevice extends Command.Service<SignOutThisDevice>()('sessions-island/SignOutThisDevice', {
+  args: { id: Schema.String },
+  success: SessionsMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ id }: { readonly id: string }) =>
+        client.invoke(webRevoke, { id, confirm: true }).pipe(
+          Effect.match({
+            onSuccess: () => SessionsMessage.SignedOut({ id }),
+            onFailure: error => SessionsMessage.Failed({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
+const styles = {
+  list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
+  row: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1,
+    paddingBlock: 1.25,
+    paddingInline: 1.75,
+    '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
+  }),
+  head: css.class({ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap' }),
+  title: css.class({ fontWeight: 'medium', fontSize: 'md', overflowWrap: 'anywhere' }),
+  facts: css.class({ color: 'fg-muted', fontSize: 'sm', fontVariantNumeric: 'tabular-nums' }),
+  actions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1, marginBlockStart: '1.5rem' }),
+}
+
+const SessionsModel = Schema.Struct({
+  sessions: Schema.Array(WebSession),
+  /** This page's own session id: the row it may end. `null` when no login link minted one. */
+  current: Schema.NullOr(Schema.String),
+  /** The first `web.sessions` has not answered: the list is unknown, so the view says it is reading. */
+  loading: Schema.Boolean,
+  /** The confirmation is showing: one press on the panel never ends a signed-in session. */
+  confirming: Schema.Boolean,
+  /** This page ended its own session; the app reloads into the sign-in screen on its next check. */
+  signedOut: Schema.Boolean,
+  error: Schema.String,
+  busy: Schema.Boolean,
+})
+
+type SessionsModel = typeof SessionsModel.Type
+
+const SessionsDef = Html.component({ name: 'Sessions', model: SessionsModel, message: SessionsMessage, events: IslandEvents })
+
+/** `2026-11-26 18:02` in UTC: the same moment in every reader's browser. */
+const moment = (at: number): string => new Date(at).toISOString().slice(0, 16).replace('T', ' ')
+
+const describe = (session: WebSession): string => session.userAgent ?? 'an unrecorded client'
+
+/** One session: whose browser it is, from where, and when it was last seen and expires. */
+const sessionRow = SessionsDef.fragment((h, model: SessionsModel, row: WebSession) => {
+  const mine = row.id === model.current
+  return h.li
+    .key(row.id)
+    .attr('data-session', row.id)
+    .attr('data-session-self', String(mine))
+    .class(styles.row)
+    .children(
+      h.div
+        .class(styles.head)
+        .children(
+          h.span.class(styles.title).children(mine ? 'This device' : describe(row)),
+          h.span
+            .class(styles.facts)
+            .children(
+              `${row.address ?? 'an unknown address'} · last seen ${row.lastSeenAt === null ? 'never' : moment(row.lastSeenAt)} · expires ${moment(row.expiresAt)}`,
+            ),
+        ),
+      mine ? h.p.class(styles.facts).children(describe(row)) : [],
+    )
+})
+
+export const SessionsNoDeps = SessionsDef.make({
+  init: $ => $.set({ sessions: [], current: null, loading: true, confirming: false, signedOut: false, error: '', busy: false }).run(LoadSessions.make()),
+  update: {
+    Loaded: ($, { sessions, current }) => $.evolve({ sessions, current, loading: false, error: '', busy: false }),
+    ClickedSignOut: $ => $.evolve({ confirming: true, error: '' }),
+    Cancelled: $ => $.evolve({ confirming: false }),
+    SignOut: ($, { id }) => $.evolve({ confirming: false, busy: true, error: '' }).run(SignOutThisDevice.make({ id })),
+    SignedOut: $ => $.evolve({ busy: false, signedOut: true, confirming: false, loading: false }),
+    Failed: ($, { message }) => $.evolve({ busy: false, loading: false, confirming: false, error: message }),
+  },
+  view: (h, model) =>
+    h.section
+      .attr('id', 'sessions-panel')
+      .attr('aria-busy', String(model.busy))
+      .class(settingsPanel)
+      .children(
+        model.error === '' ? h.p.attr('id', 'sessions-error') : h.p.attr('id', 'sessions-error').attr('role', 'alert').class(inlineError).children(model.error),
+        model.signedOut
+          ? h.p
+              .attr('id', 'sessions-signed-out')
+              .attr('role', 'status')
+              .class(settingsNote)
+              .children('This device is signed out. This page shows the sign-in screen within five seconds, and `mao web login` mints a fresh link.')
+          : [],
+        model.current === null
+          ? model.loading || model.error !== ''
+            ? []
+            : h.p
+                .attr('id', 'sessions-none')
+                .class(settingsNote)
+                .children('This page did not sign in with a login link, so it holds no browser session to end.')
+          : model.signedOut
+            ? []
+            : h.p
+                .attr('id', 'sessions-current')
+                .class(settingsNote)
+                .children('This device holds a browser session. Signing it out ends it here and on every call it makes.'),
+        model.sessions.length === 0
+          ? model.loading
+            ? h.p.attr('id', 'sessions-loading').attr('role', 'status').class(settingsNote).children('Reading the browser sessions…')
+            : []
+          : h.ul
+              .attr('id', 'sessions-list')
+              .class(styles.list)
+              .children(...model.sessions.map(row => sessionRow(h, model, row))),
+        model.current === null || model.signedOut
+          ? []
+          : h.div.class(styles.actions).children(
+              model.confirming
+                ? [
+                    h.p
+                      .attr('id', 'sessions-confirm')
+                      .class(settingsNote)
+                      .children('Sign out this device? Its next call is refused, and only a fresh `mao web login` link signs it back in.'),
+                    Button(h, { props: { type: 'button', disabled: model.busy }, onPress: SessionsMessage.SignOut({ id: model.current }) })
+                      .attr('data-sessions-action', 'sign-out-confirm')
+                      .class(buttonClasses.primarySm)
+                      .children('Sign out'),
+                    Button(h, { props: { type: 'button', disabled: model.busy }, onPress: SessionsMessage.Cancelled() })
+                      .attr('data-sessions-action', 'cancel')
+                      .class(buttonClasses.secondarySm)
+                      .children('Cancel'),
+                  ]
+                : Button(h, { props: { type: 'button', disabled: model.busy }, onPress: SessionsMessage.ClickedSignOut() })
+                    .attr('data-sessions-action', 'sign-out')
+                    .class(buttonClasses.secondarySm)
+                    .children('Sign out this device'),
+            ),
+      ),
+})
+
+/** What the section tells the shell: the one upward event an island has (`effect-ui/island.ts`). */
+export const SessionsEvents = IslandEvents
+
+/**
+ * Settings › Sessions on Effect UI: its Commands read and revoke through the page's own connection, and the id comes
+ * from the page's stored session. Nested provides, because an array is merged flat and its elements never see each
+ * other: the outer `CurrentSession` is what the two command layers read.
+ */
+export const Sessions = SessionsNoDeps.pipe(Component.provide([LoadSessions.layer, SignOutThisDevice.layer]), Component.provide(CurrentSession.layer))
