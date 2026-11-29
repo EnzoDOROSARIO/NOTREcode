@@ -1913,12 +1913,16 @@ const fromParseError = (error: CliError.ShowHelp) =>
   })
 
 /** Help and version go to stdout through `Output`; invalid invocations are rendered by `main` from the failure. */
-const presenterFor = (out: typeof Output.Service) =>
+const presenterFor = (out: typeof Output.Service, afterHelp?: string) =>
   CliOutput.layerPresenter({
     present: event =>
       Effect.gen(function* () {
         const formatter = yield* CliOutput.Formatter
-        if (event._tag === 'Help') return yield* out.line(formatter.formatHelpDoc(event.helpDoc))
+        if (event._tag === 'Help') {
+          yield* out.line(formatter.formatHelpDoc(event.helpDoc))
+          if (afterHelp !== undefined) yield* out.line(afterHelp)
+          return
+        }
         if (event._tag === 'Version') return yield* out.line(`${event.name} ${event.version}`)
       }),
   })
@@ -2263,9 +2267,23 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
     const unknownBelowACommand = words !== undefined && words.length > 1 && isKnownCommand([words[0] ?? ''], paths) && !isKnownCommand(words, paths)
     const runArgs = unknownBelowACommand ? args.filter(arg => arg !== '--help' && arg !== '-h') : args
     const only = rootWord(args, generated)
-    // `mao --help` prints the everyday commands and names the groups; `--all` prints the whole tree through the parser
-    // below, and a group's own help is that group's. Nothing here boots: the generated plan is the cached manifest.
-    if (helpTiers.request(runArgs) !== undefined) return yield* Effect.flatMap(Output, out => out.line(helpTiers.render({ generated, aliases: invocation })))
+    // `mao --help` prints the everyday commands and names the groups; a group's own help is that group's. Nothing here
+    // boots: the generated plan is the cached manifest.
+    const request = helpTiers.request(runArgs)
+    if (request?.kind === 'everyday') return yield* Effect.flatMap(Output, out => out.line(helpTiers.render({ generated, aliases: invocation })))
+    // `--all` is the parser's own root document (its flags, its `--json` shape and one line per top-level word) and this
+    // tier: the paths below a group, and the groups a plugin here has off, each with the command that turns it on. The
+    // declarations name who owns a gated word, so this reads files and boots nothing.
+    const all =
+      request?.kind === 'all'
+        ? helpTiers.all({
+            entries: commandTable,
+            generated,
+            gated: yield* Effect.forEach([...helpTiers.unservedGroups({ entries: commandTable, groups: commandGroups, generated })].sort(), word =>
+              Effect.map(offOwnerOf([word]), owner => ({ word, plugin: owner?.plugin })),
+            ),
+          })
+        : undefined
     if (args[0] === '__complete') {
       const words = args[1] === '--' ? args.slice(2) : args.slice(1)
       const parsers = yield* contributedTree.parsers(words[0])
@@ -2308,7 +2326,7 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
           return missingArgument ? Effect.ignore(printHelp(bare)).pipe(Effect.andThen(Effect.fail(error))) : Effect.fail(error)
         },
       ),
-      Effect.provide(Layer.mergeAll(presenterFor(out), CliOutput.layer(formatter), CliConfig.layer({ builtIns: [GlobalFlag.Help, GlobalFlag.Version] }))),
+      Effect.provide(Layer.mergeAll(presenterFor(out, all), CliOutput.layer(formatter), CliConfig.layer({ builtIns: [GlobalFlag.Help, GlobalFlag.Version] }))),
       Effect.provideService(CliOutput.Formatter, formatter),
     )
   }).pipe(

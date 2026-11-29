@@ -7,8 +7,10 @@ import type { Generated } from './exposed/commands.ts'
 
 /**
  * Tiered help (QA 2026-11-28: `mao --help` listed 136 lines of commands and overwhelmed the person reading it).
- * `mao --help` prints the everyday commands and then names every group; `mao help <group>` and `mao <group> --help`
- * list one group; `mao --help --all` prints the whole tree, which is what an agent or a script wants.
+ * `mao --help` prints the everyday commands, one copied example per way in, and then names every group; `mao help
+ * <group>` and `mao <group> --help` list one group; `mao --help --all` prints the whole tree, which is what an agent or
+ * a script wants: the parser's own root document (its flags and its `--json` shape) plus `renderAll`, the paths below a
+ * group that the root document cannot show.
  *
  * Which commands are everyday is data, never a list here: a hand-written command says `featured: true` in the command
  * table (or `everydayGroups` for a group), a plugin says it on its manifest row (`PluginCliCommand.featured`) or on the
@@ -63,8 +65,8 @@ const unservedGroupsOf = (options: {
   )
 }
 
-/** The terminal width the tiered screen wraps at: help is piped as often as it is read, so this is fixed, not measured. */
-const width = 100
+/** The terminal width the tiered screens read at: help is piped as often as it is read, so this is fixed, not measured. */
+const width = 80
 
 /**
  * The first sentence of a summary on one line, cut at `width - indent`: the everyday list is a menu, and `setup`'s
@@ -136,6 +138,23 @@ export const tiersOf = (options: {
   return { everyday, groups: [...known].sort((left, right) => left.localeCompare(right)), aliasOf: name => aliases.of(name) }
 }
 
+/** The two ways out of the tiered screen and how to read one command's own page. */
+const tail = [
+  '',
+  '  mao <path> --help has its flags, an example and its --json shape.',
+  '  mao help <group> lists one group; mao --help --all lists every path.',
+  '  mao ops list --json is the registry agents and scripts read.',
+]
+
+/** One example per way in, spelled out and copied as typed: the tiered screen's proof that `mao` runs at all. */
+const tryOut: ReadonlyArray<readonly [string, string]> = [
+  ['mao setup', 'trust, a model, a first thread'],
+  ['mao "what is this repo?"', 'the REPL, on a terminal'],
+  ['mao -p "summarise the diff"', 'one headless turn: the answer, then exit'],
+  ['mao serve', 'the web UI at its address, with a login link'],
+  ['mao ops describe threads.list', 'one operation, input to output'],
+]
+
 /** The `--help` screen: what most people need, then how to reach everything else in one step. */
 export const renderEveryday = (tiers: HelpTiers): string => {
   /** A word with its shorthand: `threads (t)`, the one compact way to show an alias beside a name. */
@@ -150,28 +169,87 @@ export const renderEveryday = (tiers: HelpTiers): string => {
     '  mao <command> [flags] [<prompt>]',
     '  mao -p "<prompt>"    one headless turn: prints the answer and exits',
     '  mao "<prompt>"       the REPL, on a terminal',
-    '  mao t l              shorthand: a word in (parentheses) is its one-letter alias',
+    '  mao t l              shorthand: (parentheses) mark a one-letter alias',
     '',
     'EVERYDAY',
   ]
   const column = Math.max(0, ...tiers.everyday.map(each => spelled(each.name).length)) + 2
   for (const command of tiers.everyday) lines.push(`  ${spelled(command.name).padEnd(column)}${brief(command.summary, column + 2)}`)
-  lines.push('', 'GROUPS  (mao help <group> explains one)', ...wrapNames(tiers.groups.map(spelled), 2), '')
-  lines.push('  mao --help --all lists every command; agents and scripts read `mao ops list --json`.')
+  lines.push('', 'TRY')
+  const tryColumn = Math.max(...tryOut.map(([typed]) => typed.length)) + 2
+  for (const [typed, what] of tryOut) lines.push(`  ${typed.padEnd(tryColumn)}${what}`)
+  lines.push('', 'GROUPS  (mao help <group> explains one)', ...wrapNames(tiers.groups.map(spelled), 2))
+  lines.push(...tail)
   return lines.join('\n')
 }
 
 const helpFlags = new Set(['--help', '-h'])
 
+/** What a root help request asks for: the screen most people need, or every path this build has. */
+type HelpRequest = { readonly kind: 'everyday' } | { readonly kind: 'all' }
+
+/** Word-wise order, the way the tree nests: a group sits before its verbs (`threads list` before `threads side ask`). */
+const byPath = (left: ReadonlyArray<string>, right: ReadonlyArray<string>): number => {
+  for (let index = 0; index < Math.min(left.length, right.length); index += 1) {
+    const order = (left[index] ?? '').localeCompare(right[index] ?? '')
+    if (order !== 0) return order
+  }
+  return left.length - right.length
+}
+
+/** A word the tables declare and no command in this installation answers, with the plugin that serves it if one is named. */
+interface GatedWord {
+  readonly word: string
+  /** The plugin to turn on; absent when no declaration names one (a summary nobody's plugin backs). */
+  readonly plugin: string | undefined
+}
+
+/**
+ * The tier `--help --all` adds to the parser's root document: every command below a group, one line each. The root
+ * document names each top-level word with its summary but stops there, so a verb three words down (`threads side
+ * promote`, `docklayout presets list`) was on no screen; a group whose plugin this installation has off is named as
+ * gated, with the one command that turns it on, instead of being advertised as callable.
+ */
+const renderAll = (options: {
+  readonly entries: ReadonlyArray<CommandEntry>
+  readonly generated: Generated
+  readonly gated: ReadonlyArray<GatedWord>
+}): string => {
+  /** Every path below a group, once: a command's own table row and the plan that generates it are one command. */
+  const below = new Map<string, ReadonlyArray<string>>()
+  const add = (words: ReadonlyArray<string>) => {
+    if (words.length < 2 || below.has(words.join(' '))) return
+    below.set(words.join(' '), words)
+  }
+  for (const entry of options.entries) if (entry.hidden !== true) add(entry.path.split(' '))
+  for (const command of options.generated.commands) add(command.path)
+  const paths = [...below.values()].sort(byPath).map(words => words.join(' '))
+  // A path is copied as printed and read on a phone: one per line, never clipped, and the summary lives one command away.
+  const lines: Array<string> = ['', 'EVERY PATH  (a command below a group; mao <path> --help details one)']
+  for (const path of paths) lines.push(`  ${path}`)
+  if (options.gated.length > 0) {
+    lines.push('', 'GATED  (a plugin this installation has off: its commands appear once it is on)')
+    for (const gated of options.gated)
+      lines.push(
+        `  ${gated.word.padEnd(12)}${gated.plugin === undefined ? 'mao plugins list names the plugin, mao plugins enable <id> turns it on' : `turn it on: mao plugins enable ${gated.plugin}`}`,
+      )
+  }
+  lines.push(...tail)
+  return lines.join('\n')
+}
+
 export const helpTiers = {
   /**
-   * The root help requests this screen owns: `mao --help` / `-h` with nothing else. `--all` asks for the whole tree, a
-   * group's help (`threads --help`) and anything else stays with the parser, which has the real command tree.
+   * The root help requests this screen owns: `mao --help` / `-h` with nothing else (the everyday screen), and the same
+   * flags with `--all` (the whole tree, the root document plus `renderAll`). A group's help (`threads --help`) and
+   * anything else stays with the parser, which has the real command tree.
    */
-  request: (args: ReadonlyArray<string>): { readonly kind: 'everyday' } | undefined => {
-    if (args.includes('--all')) return undefined
+  request: (args: ReadonlyArray<string>): HelpRequest | undefined => {
     const words = args.filter(arg => !leadingSettings.has(arg))
-    return words.length === 1 && helpFlags.has(words[0] ?? '') ? { kind: 'everyday' } : undefined
+    if (!words.some(word => helpFlags.has(word))) return undefined
+    if (!words.every(word => helpFlags.has(word) || word === '--all')) return undefined
+    if (words.includes('--all')) return { kind: 'all' }
+    return words.length === 1 ? { kind: 'everyday' } : undefined
   },
   /**
    * The group words the command table declares that no command answers to: a plugin that is off contributes none of its
@@ -179,6 +257,8 @@ export const helpTiers = {
    * with no operation behind its summary at all).
    */
   unservedGroups: unservedGroupsOf,
+  /** The tier `--help --all` adds to the parser's root document: every path below a group, and the gated words. */
+  all: renderAll,
   /** The tiered `mao --help`, from the tables the CLI ships plus the generated plan help already loaded. */
   render: (options: {
     readonly generated: Generated

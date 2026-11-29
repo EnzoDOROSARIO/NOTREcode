@@ -132,8 +132,8 @@ describe('the tier a command belongs to is declared where the command is declare
     assert.deepStrictEqual(helpTiers.request(['--help']), { kind: 'everyday' })
     assert.deepStrictEqual(helpTiers.request(['-h']), { kind: 'everyday' })
     assert.deepStrictEqual(helpTiers.request(['--json', '--help']), { kind: 'everyday' })
-    // `--all` asks for today's full tree, and a group's own help is the parser's.
-    assert.strictEqual(helpTiers.request(['--help', '--all']), undefined)
+    // `--all` asks for the whole tree, and a group's own help is the parser's.
+    assert.deepStrictEqual(helpTiers.request(['--help', '--all']), { kind: 'all' })
     assert.strictEqual(helpTiers.request(['threads', '--help']), undefined)
     assert.strictEqual(helpTiers.request(['help', 'threads']), undefined)
     assert.strictEqual(helpTiers.request([]), undefined)
@@ -164,7 +164,12 @@ describe('mao --help on a fresh home', () => {
       // One line per command group can still be 100 lines: the names wrap instead, so the screen stays readable.
       assert.include(help.stdout, 'GROUPS')
       for (const group of ['budgets', 'harness', 'webmcp']) assert.include(help.stdout, group)
-      assert.isBelow(help.stdout.split('\n').length, 40, 'the tiered screen is a screen, not an inventory')
+      assert.isBelow(help.stdout.split('\n').length, 56, 'the tiered screen is a screen, not an inventory')
+      // One copied example per way in, and no line past 80 cells: help is piped into editors and read on a phone.
+      assert.include(help.stdout, 'TRY')
+      assert.include(help.stdout, 'mao setup')
+      assert.include(help.stdout, 'mao serve')
+      for (const line of help.stdout.split('\n')) assert.isFalse(isWide(line), `mao --help reads at 80 cells: ${line}`)
       assert.include(help.stdout, 'mao help <group>')
       assert.include(help.stdout, 'mao --help --all')
       assert.include(help.stdout, 'mao ops list --json')
@@ -273,5 +278,108 @@ describe('mao --help names only the groups a command serves', () => {
         yield* mao(dirs, ['plugins', 'disable', 'tracing'])
       }),
     120_000,
+  )
+})
+
+/** The paths one block names: `  <path>  <summary>`, the path being the words before the first wide gap. */
+const pathsIn = (help: string, heading: string): ReadonlyArray<string> => {
+  const lines = help.split('\n')
+  const start = lines.findIndex(line => line.trim().startsWith(heading))
+  if (start === -1) return []
+  const paths: Array<string> = []
+  for (const line of lines.slice(start + 1)) {
+    if (line.trim() === '') break
+    if (!line.startsWith('  ')) break
+    paths.push(line.trim().split(/ {2,}/u)[0] ?? '')
+  }
+  return paths
+}
+
+/** Word-wise order, the way the tree nests: a group sits before its verbs (`threads list` before `threads side ask`). */
+const byPath = (left: string, right: string): number =>
+  left.split(' ').reduce<number>((order, word, index) => (order === 0 ? word.localeCompare(right.split(' ')[index] ?? '') : order), 0)
+
+/** The narrowest terminal the help has to read in: 80 cells, so `mao --help | less` on a phone does not wrap. */
+const isWide = (line: string) => line.length > 80
+
+describe('mao --help --all names every path, the ones below a group included', () => {
+  it('lists one path per line below a group, in word-wise order, and never repeats a hand-written one', () => {
+    const text = helpTiers.all({
+      entries: [entry('status'), entry('threads list'), entry('threads steer')],
+      generated: {
+        commands: exposedPlan.commands({ operations: [exposed('threads.side.promote'), exposed('threads.side.ask'), exposed('threads.list')] }),
+      },
+      gated: [],
+    })
+    // A top-level word is the root help doc's own business: this block is the paths it cannot show.
+    assert.notInclude(pathsIn(text, 'EVERY PATH'), 'status')
+    // `threads.list` is hand-written too: one line, not one per declaration that spells it.
+    assert.deepStrictEqual(pathsIn(text, 'EVERY PATH'), ['threads list', 'threads side ask', 'threads side promote', 'threads steer'])
+    for (const line of text.split('\n')) assert.isFalse(isWide(line), `not 80 cells wide: ${line}`)
+  })
+
+  it('names a group this installation has off with the one command that turns it on', () => {
+    const text = helpTiers.all({
+      entries: [entry('threads list')],
+      generated: { commands: [] },
+      gated: [
+        { word: 'traces', plugin: 'tracing' },
+        { word: 'layout', plugin: undefined },
+      ],
+    })
+    const gated = pathsIn(text, 'GATED')
+    assert.deepStrictEqual(gated, ['traces', 'layout'])
+    assert.include(text, 'mao plugins enable tracing')
+    // A word no declaration owns still gets a next step, never a dead end.
+    assert.match(text, /layout +mao plugins list names the plugin/u)
+  })
+})
+
+describe('mao --help --all reaches the commands the root help doc cannot', () => {
+  live('names the verbs below a group, keeps them inside 80 cells, and says which group is gated', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const all = yield* mao(dirs, ['--help', '--all'])
+      assert.isTrue(all.success, all.output)
+      const paths = pathsIn(all.stdout, 'EVERY PATH')
+      // The bug this covers: the root help doc lists one line per top-level word, so a verb three words down was
+      // unreachable from the screen that promises every command a build has.
+      for (const path of ['threads list', 'threads side ask', 'threads side promote', 'ops describe', 'docklayout presets list']) {
+        assert.include(paths, path, `mao --help --all names ${path}`)
+      }
+      // Nested, not reshuffled: a group's verbs sit together, in word order, and no path is printed twice.
+      assert.deepStrictEqual(paths, [...paths].sort(byPath))
+      assert.deepStrictEqual(paths, [...new Set(paths)])
+      for (const line of all.stdout.split('\n')) {
+        if (!line.startsWith('  ')) continue
+        // The root help doc above carries long flag descriptions; the block this change owns reads at 80 cells.
+        if (pathsIn(all.stdout, 'EVERY PATH').some(path => line.trim().startsWith(path))) assert.isFalse(isWide(line), `not 80 cells: ${line}`)
+      }
+      // A word the tables declare and no command here answers is gated: named with the command that turns its plugin on,
+      // never advertised as a command (`mao traces list` refuses until tracing is on).
+      const gated = pathsIn(all.stdout, 'GATED')
+      assert.include(gated, 'traces')
+      assert.notInclude(paths, 'traces list')
+      assert.match(all.stdout, /GATED[\s\S]*mao plugins enable tracing/u)
+    }),
+  )
+
+  live('names every nested path `mao guide commands` prints, under the groups it prints them for', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const all = yield* mao(dirs, ['--help', '--all'])
+      const guide = yield* mao(dirs, ['guide', 'commands'])
+      assert.isTrue(all.success, all.output)
+      assert.isTrue(guide.success, guide.output)
+      const paths = pathsIn(all.stdout, 'EVERY PATH')
+      const nested = guide.stdout
+        .split('\n')
+        .filter(line => line.startsWith('mao ') || line.startsWith('  mao '))
+        .map(line => line.trim().slice('mao '.length).split(/ {2,}/u)[0] ?? '')
+        .filter(path => path.split(' ').length > 1)
+      // The two screens read one tree: a verb the guide lists is a path `--help --all` names.
+      for (const path of nested) assert.include(paths, path, `mao --help --all names ${path}`)
+      assert.isAbove(nested.length, 300)
+    }),
   )
 })
