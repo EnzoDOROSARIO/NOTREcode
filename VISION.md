@@ -206,6 +206,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 5. ✓ A tracker label, or a mention by a listed person, starts an isolated run that lands in review (off unless configured, with a cap on active runs).
 6. ◐ Task swarms: publish a task, and others contribute compute, model capacity, agent work or review. Contributions are recorded and completion is verified. Agent work and review are done; capacity contributions stay with pools, and tasks are local only.
 7. ◐ A plan is steps with win conditions: each step says what proves it done (a recorded check, a named event, a judge, or a person saying go), the thread stops there until that holds, and the proof stays with the step.
+8. ✓ A recap of a window of work reads as a product changelog: what a user can now do or do better, grouped by area and in plain language, then the few internal changes a maintainer would miss, then what is in flight, what is unfinished or blocked, and the most important missing work; no commit IDs, refs or test names unless asked, and every line stays traceable to its evidence on request. missing: none for the documented workflow.
 
 ## 9. Accounts, models and budgets
 
