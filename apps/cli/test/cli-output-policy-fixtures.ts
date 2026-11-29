@@ -122,10 +122,6 @@ const designRows = {
   'code.rename': { raw: 'patch', why: 'A workspace rename answers the file edits it applied, which is what a caller reads back or replays.' },
   'code.renamePreview': { raw: 'patch', why: 'A preview of a workspace rename is that same edit set, computed and not applied: a table would drop the edits.' },
   'code.symbols': { raw: 'catalog', why: 'Workspace symbols are positions a client or `code rename` acts on; the location of each symbol is the value.' },
-  'compositions.get': {
-    raw: 'document',
-    why: 'One stored composition version is the document itself (blocks, phases, options): `compositions.diff` compares two.',
-  },
   'config.resolve': {
     raw: 'machine',
     why: 'One setting as the running runtime applies it: any JSON value, printed unchanged so a script reads what a plugin sees.',
@@ -143,10 +139,6 @@ const designRows = {
   'drafts.cursor': { raw: 'protocol', why: 'A cursor announcement carries Yjs relative positions, a frame between editing clients and never a human report.' },
   'drafts.update': { raw: 'protocol', why: 'One CRDT update is an opaque base64 frame another editing client applies; nothing about it reads as text.' },
   'events.publish': { raw: 'protocol', why: 'It answers the retained event (id, seq, payload) that `events.watch` subscribers receive, in the same shape.' },
-  'events.recent': {
-    raw: 'protocol',
-    why: 'Retained events keep their raw payload for the automations that replay them, so the record is the answer and `--json` is its reader.',
-  },
   'mcp.servers.config': {
     raw: 'document',
     why: 'The stored MCP server configuration (transport, command or URL, arguments, environment): what a person reviews or hands over.',
@@ -211,7 +203,6 @@ const pendingRows = {
   'agent.interrupt': { shows: 'which turn stopped, in what state it left the thread, and whether a tool was allowed to finish' },
   'agent.steer': { shows: 'the turn the message joined, and whether it is read now or at that turn’s next step' },
   'checkpoints.create': { shows: 'the checkpoint id, the message seq it recorded, and the workspace it belongs to' },
-  'compositions.blocks': { shows: 'one row per building block plugins offer: what it does and the phases it covers' },
   'compositions.reject': { shows: 'the proposal rejected, its id, and that nothing changed because of it' },
   'context.compact': { shows: 'what was pruned and what was summarized, with the tokens the thread’s prompt lost' },
   'docklayout.presets.remove': { shows: 'the preset name that is gone, and how to save one again' },
@@ -270,7 +261,6 @@ const pendingRows = {
   'triggers.get': { shows: 'one trigger as a report: its condition, fire count, and when it last fired' },
   'triggers.update': { shows: 'the fields that changed, the trigger id, and that its source restarted with them' },
   'trust.grant': { shows: 'the project directory trusted, the fingerprint it is pinned to, and what now loads' },
-  'watchtower.sources': { shows: 'one row per watched project: its name, where its checkout is, and when it was last scanned' },
   'web.revoke': { shows: 'the browser session ended, and how to mint the next pairing code' },
 } satisfies Readonly<Record<string, PendingReport>>
 
@@ -282,7 +272,7 @@ export const pendingReports: ReadonlyMap<string, PendingReport> = new Map(Object
  * report deletes its row and lowers this number in the same change; a new verb that needs one pushes the ledger over and
  * fails, so the gap cannot grow by adding a command that prints JSON.
  */
-export const pendingCeiling = 77
+export const pendingCeiling = 75
 
 /** One hand-written command that prints JSON on purpose, with the recording that proves what it prints. */
 export interface HandWrittenRaw {

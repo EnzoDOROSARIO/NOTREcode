@@ -74,6 +74,32 @@ const unarranged: ArrangementSpec = { identity: '', rearrange: () => undefined }
 
 const isFile = (name: string) => /\.(json|ya?ml)$/iu.test(name)
 
+/**
+ * `mao compositions get`: the version a person names it by, who saved it and why, then what it rules. Nothing stored is
+ * its own screen, because the empty document a read answers looks like a stored one that happens to set nothing.
+ */
+const getLines = [
+  {
+    when: '{version}',
+    lines: [
+      'composition v{version}[[ · {message}]]',
+      '  author    {author|default:unknown}',
+      '  stored    {createdAt|time|head:10}',
+      {
+        each: 'document.contributions',
+        lines: ['  rule      {contribution}[[ on {operation}]]{enabled|map:false= · off,*=}[[ · {reason}]]'],
+        empty: '  rule      none: every contribution runs where its plugin put it',
+      },
+      { each: 'document.operations', lines: ['  options   {key}: {value.options|json}'], empty: '  options   none' },
+      { each: 'document.use', lines: ['  use       {name}: {block} on {operation} ({phase})'], empty: '  use       none' },
+    ],
+  },
+  {
+    when: '{version|missing:1}',
+    lines: ['no stored composition; every operation runs its default', 'next: mao compositions propose --reason "why" --changes "[…]"'],
+  },
+]
+
 const planLines = (path: string) => ({
   each: path,
   lines: [
@@ -135,7 +161,7 @@ const exposures = exposeTools({
         empty: 'No stored composition yet: mao operations configure saves the first version.',
       },
     },
-    { _tag: 'Tool' as const, operation: compositionsGet.id },
+    { _tag: 'Tool' as const, operation: compositionsGet.id, render: { _tag: 'Text' as const, lines: getLines } },
     {
       _tag: 'Tool' as const,
       operation: compositionsDiff.id,
@@ -174,7 +200,20 @@ const exposures = exposeTools({
       },
     },
     { _tag: 'Tool' as const, operation: compositionsReject.id },
-    { _tag: 'Tool' as const, operation: compositionsBlocks.id },
+    {
+      _tag: 'Tool' as const,
+      operation: compositionsBlocks.id,
+      render: {
+        _tag: 'Table' as const,
+        rows: 'blocks',
+        columns: [
+          { label: 'BLOCK', value: '{id}' },
+          { label: 'PHASES', value: '{phases|join:,}' },
+          { label: 'WHAT', value: '{description}' },
+        ],
+        empty: 'no building blocks; next: mao plugins list names a plugin that offers one',
+      },
+    },
     {
       _tag: 'Tool' as const,
       operation: compositionsRollback.id,

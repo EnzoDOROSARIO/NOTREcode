@@ -1483,6 +1483,22 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   },
   { _tag: 'Tool', operation: 'mcp.servers.config' },
   { _tag: 'Tool', operation: 'events.publish' },
+  {
+    _tag: 'Tool',
+    operation: 'events.recent',
+    render: {
+      _tag: 'Table',
+      rows: '',
+      columns: [
+        { label: 'SEQ', value: '{seq}' },
+        { label: 'SOURCE', value: '{source}' },
+        { label: 'TYPE', value: '{type}' },
+        { label: 'SUBJECT', value: '{subject}' },
+      ],
+      // The payload is the reader's (`--json`): a terminal shows what happened, not the frame an automation replays.
+      empty: 'no events retained; next: mao events publish --source demo --type demo.ping',
+    },
+  },
 
   // Federation, fleet and tests.
   { _tag: 'Tool', operation: 'installation.info' },
@@ -1526,7 +1542,22 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   },
 
   // Watchtower.
-  { _tag: 'Tool', operation: 'watchtower.sources' },
+  {
+    _tag: 'Tool',
+    operation: 'watchtower.sources',
+    render: {
+      _tag: 'Table',
+      rows: '',
+      columns: [
+        { label: 'SOURCE', value: '{source.id}' },
+        { label: 'NAME', value: '{source.name}' },
+        { label: 'COHORT', value: '{source.cohort|default:default}' },
+        { label: 'LAST SCAN', value: '{lastScanAt|time|head:10|default:never}' },
+        { label: 'HEAD', value: '{lastHead|head:12|default:none}' },
+      ],
+      empty: 'no watched projects; next: mao watchtower scan --offline',
+    },
+  },
   {
     _tag: 'Tool',
     operation: 'watchtower.scan',
