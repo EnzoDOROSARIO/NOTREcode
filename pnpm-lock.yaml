@@ -733,6 +733,9 @@ importers:
       '@maocode/portals':
         specifier: workspace:*
         version: link:../../plugins/portals
+      '@maocode/prompt-stash':
+        specifier: workspace:*
+        version: link:../../plugins/prompt-stash
       '@maocode/references':
         specifier: workspace:*
         version: link:../../plugins/references
@@ -5083,6 +5086,18 @@ importers:
 
   plugins/prompt-stash:
     dependencies:
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.5)
+      '@effect/ui-kit':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.5))(effect@4.1.5)
+      '@maocode/cli-plugin':
+        specifier: workspace:*
+        version: link:../../packages/cli-plugin
+      '@maocode/design':
+        specifier: workspace:*
+        version: link:../../packages/design
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -5092,6 +5107,9 @@ importers:
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite
+      '@maocode/web-plugin':
+        specifier: workspace:*
+        version: link:../../packages/web-plugin
       effect:
         specifier: 'catalog:'
         version: 4.1.5

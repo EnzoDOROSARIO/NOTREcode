@@ -52,6 +52,7 @@
     "@maocode/participants": "workspace:*",
     "@maocode/policies": "workspace:*",
     "@maocode/portals": "workspace:*",
+    "@maocode/prompt-stash": "workspace:*",
     "@maocode/references": "workspace:*",
     "@maocode/relay": "workspace:*",
     "@maocode/replay": "workspace:*",

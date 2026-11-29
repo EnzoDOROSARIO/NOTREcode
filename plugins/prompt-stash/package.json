@@ -6,15 +6,39 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./contracts": "./src/contracts.ts"
+    "./contracts": "./src/contracts.ts",
+    "./tui/prompts": "./src/tui/prompts.ts",
+    "./ui-metadata": "./src/ui-metadata.ts",
+    "./ui/prompts": "./src/ui/prompts.ts"
   },
   "dependencies": {
+    "@effect/ui": "catalog:",
+    "@effect/ui-kit": "catalog:",
+    "@maocode/cli-plugin": "workspace:*",
+    "@maocode/design": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/storage": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
+    "@maocode/web-plugin": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
     "@maocode/kernel-test": "workspace:*"
+  },
+  "maocode": {
+    "id": "prompt-stash",
+    "tui": [
+      {
+        "screen": "prompts",
+        "title": "Prompts",
+        "slash": "prompts",
+        "module": "./tui/prompts",
+        "operations": [
+          "prompts.list",
+          "prompts.save",
+          "prompts.remove"
+        ]
+      }
+    ]
   }
 }
