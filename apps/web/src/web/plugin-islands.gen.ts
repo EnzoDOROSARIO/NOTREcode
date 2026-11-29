@@ -4,6 +4,7 @@ export const pluginIslands = {
   '@maocode/goals/ui/goals': () => import('@maocode/goals/ui/goals'),
   '@maocode/keep-awake/ui/chip': () => import('@maocode/keep-awake/ui/chip'),
   '@maocode/plugin-manager/ui/packs': () => import('@maocode/plugin-manager/ui/packs'),
+  '@maocode/plugin-manager/ui/whats-new': () => import('@maocode/plugin-manager/ui/whats-new'),
   '@maocode/processes/ui/processes': () => import('@maocode/processes/ui/processes'),
   '@maocode/runs/ui/runs': () => import('@maocode/runs/ui/runs'),
   '@maocode/watchtower/ui/chip': () => import('@maocode/watchtower/ui/chip'),

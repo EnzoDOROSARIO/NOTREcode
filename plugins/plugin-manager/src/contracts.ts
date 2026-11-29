@@ -341,6 +341,69 @@ export const pluginsConfigure = defineOperation({
   error: PluginManagerError,
 })
 
+/** The released version a change note describes: a version, never a range, a branch or a build timestamp. */
+const NoteVersion = Schema.String.check(
+  Schema.isPattern(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/u, { message: 'a change note names the released version it describes (0.2.0, 0.2.0-rc.1)' }),
+)
+
+/**
+ * What one plugin tells a user about one release: the version it describes, the day it was written and the changes in
+ * the user's words. Authored by hand under `docs/catalog/changes/<plugin>.md`; never derived from host generation events,
+ * which say which plugin versions loaded in this process, not what changed for a person.
+ */
+export const ChangeNote = Schema.Struct({
+  plugin: Schema.String,
+  version: NoteVersion,
+  /** `YYYY-MM-DD`: the day the note was written, so the newest note sorts first whatever the plugin's version scheme. */
+  date: Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u, { message: 'a change note dates itself YYYY-MM-DD' })),
+  /** One user-facing change per line, in the user's words. Never a secret, an id or a file path of this installation. */
+  lines: Schema.NonEmptyArray(Schema.NonEmptyString),
+})
+export type ChangeNote = typeof ChangeNote.Type
+
+/** One plugin whose notes this user has read through a version; `through: null` means no note of it was read yet. */
+export const NoteCursor = Schema.Struct({ plugin: Schema.String, through: Schema.NullOr(Schema.String) })
+export type NoteCursor = typeof NoteCursor.Type
+
+export const WhatsNewReport = Schema.Struct({
+  /**
+   * Notes this user has not read, newest first. A note of a version newer than the one this installation runs is left
+   * out: after a rollback the note about the version it left describes changes the user no longer has.
+   */
+  notes: Schema.Array(ChangeNote),
+  /** Where reading stands, per plugin that ships notes: an installation's first boot records it, so old notes stay out. */
+  read: Schema.Array(NoteCursor),
+})
+export type WhatsNewReport = typeof WhatsNewReport.Type
+
+export const pluginsWhatsNew = defineOperation({
+  id: 'plugins.whatsNew',
+  kind: 'query',
+  description:
+    'What changed in the plugins this installation runs, in their own words: the change notes of the installed versions this user has not read yet, newest first, with the version each plugin is read through. A plugin rolled back to an older version shows no note from the version it left. `since` answers from that version instead of the read cursor without moving it. Changes nothing.',
+  input: Schema.Struct({
+    since: Schema.optionalKey(NoteVersion).annotate({
+      description: 'Answer from this released version instead of the read cursor (0.2.0), without moving the cursor: what was added after it.',
+    }),
+  }),
+  output: WhatsNewReport,
+  error: PluginManagerError,
+})
+
+export const pluginsWhatsNewAck = defineOperation({
+  id: 'plugins.whatsNewAck',
+  kind: 'mutation',
+  description:
+    'Mark the change notes of the plugins this installation runs as read through `through`: every plugin with a note at or below that version moves its read cursor up to it, and nothing is ever moved down. Answers the notes that are still unread. Runs only when the user asked.',
+  input: Schema.Struct({
+    through: NoteVersion.annotate({
+      description: 'The released version to mark read through, as the note heading names it (0.2.0): never moves a cursor down.',
+    }),
+  }),
+  output: WhatsNewReport,
+  error: PluginManagerError,
+})
+
 export const PackPlugin = Schema.Struct({
   id: Schema.String,
   /** Install from here when the plugin is not installed (and not a built-in). */
@@ -922,6 +985,8 @@ export const operations = [
   pluginsEnable,
   pluginsDisable,
   pluginsConfigure,
+  pluginsWhatsNew,
+  pluginsWhatsNewAck,
   packsList,
   packsPreview,
   packsInstall,

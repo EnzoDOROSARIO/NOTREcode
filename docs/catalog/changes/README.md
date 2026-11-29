@@ -1,0 +1,32 @@
+# Authored change notes
+
+One file per plugin, `<id>.md`, named after the plugin id in `mao plugins list`. `plugins.whatsNew` reads them, the What's
+new panel (`@maocode/plugin-manager/ui/whats-new`) draws the ones this user has not read, and
+`plugins.whatsNewAck` marks them read. `mao plugins whats-new` answers the same list on the command line, and an agent
+calls the same operation.
+
+Notes are written by hand when a release lands: what changed **for a person**, in their words. A host generation event
+says which plugin versions loaded in this process, which is not a release note and not something a user can act on.
+
+```markdown
+---
+plugin: watchtower
+---
+
+## 0.2.0 — 2026-11-29
+
+- A panel lists the watched projects, the gaps and the changes since the last report.
+- A status chip appears only while the last report is behind the last scan.
+```
+
+1. `plugin:` (required): the plugin the file belongs to; it must match the file name, and a mismatch fails the read with
+   the line to fix.
+2. `## <version> — <YYYY-MM-DD>`: one section per release, newest first. The version is the released one a person is
+   running; a note about a version newer than the installed plugin is left out, so a rollback does not claim changes it
+   left behind.
+3. `- ` lines: one user-facing change each, at least one per section.
+
+Reading is once per plugin and per participant: an installation records where it starts on its first boot (the versions
+its lockfile installed), so a fresh install is never told about changes it never had, and it sees a note once — after that
+the cursor in `<home>/whats-new.json` holds it. `MAOCODE_WHATS_NEW_DIR` names another directory (a test's fixture, a
+packaged installation that ships the notes elsewhere); a plugin without a file simply has no notes.

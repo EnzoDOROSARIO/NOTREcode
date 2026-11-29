@@ -27,6 +27,8 @@ import {
   pluginsAllowNetwork,
   pluginsConformance,
   pluginsCreate,
+  pluginsWhatsNew,
+  pluginsWhatsNewAck,
   pluginsInstall,
   pluginsIsolation,
   pluginsList,
@@ -41,7 +43,8 @@ import { makeManager, managerId } from './manager.ts'
 import { scaffold } from './create.ts'
 import { Grants } from './grants.ts'
 import { Sources } from './sources.ts'
-import { packsPanel } from './ui-metadata.ts'
+import { packsPanel, whatsNewPanel } from './ui-metadata.ts'
+import { makeWhatsNew } from './whats-new.ts'
 
 const isManagerError = Schema.is(PluginManagerError)
 
@@ -171,6 +174,35 @@ const exposures = exposeTools({
         ],
       },
     },
+    {
+      _tag: 'Tool' as const,
+      operation: pluginsWhatsNew.id,
+      render: {
+        _tag: 'Text' as const,
+        lines: [
+          {
+            each: 'notes',
+            empty: 'Nothing new: every change note of the plugins here is read.',
+            lines: ['{plugin} {version} ({date})', { each: 'lines', lines: ['  - {.}'] }],
+          },
+        ],
+      },
+    },
+    {
+      _tag: 'Tool' as const,
+      operation: pluginsWhatsNewAck.id,
+      cli: { path: ['plugins', 'whats-new', 'ack'], positional: ['through'] },
+      render: {
+        _tag: 'Text' as const,
+        lines: [
+          {
+            each: 'notes',
+            empty: 'Marked read: nothing is left unread.',
+            lines: ['still unread: {plugin} {version}'],
+          },
+        ],
+      },
+    },
   ],
 })
 
@@ -193,6 +225,11 @@ export const pluginManagerPlugin = definePlugin({
     const active = yield* control.active
     const run = <A, E extends { readonly message: string }, R>(effect: Effect.Effect<A, E, R>) =>
       effect.pipe(Effect.mapError(normalize), Effect.provideContext(digest), Effect.provideContext(services))
+    // The read cursor of a fresh installation starts where its lockfile left it: written once, and only when a plugin
+    // has no cursor yet, so a plugin that appears later still shows its note. A failure here costs a repeated note, never
+    // the manager: the first `plugins.whatsNew` that cannot read the cursor says so with its fix.
+    const whatsNew = yield* makeWhatsNew({ home: control.home, plugins: () => run(manager.list({})) }).pipe(Effect.provideContext(services))
+    yield* Effect.ignore(whatsNew.baseline().pipe(Effect.provideContext(services)))
     const contributions: ReadonlyArray<Contribution> = [
       contribute(pluginsList).impl({ name: 'manager', run: input => run(manager.list(input)) }),
       contribute(pluginsInfo).impl({ name: 'manager', run: input => run(manager.info(input)) }),
@@ -204,6 +241,8 @@ export const pluginManagerPlugin = definePlugin({
       contribute(pluginsEnable).impl({ name: 'manager', run: input => run(manager.enable(input)) }),
       contribute(pluginsDisable).impl({ name: 'manager', run: input => run(manager.disable(input)) }),
       contribute(pluginsConfigure).impl({ name: 'manager', run: input => run(manager.configure(input)) }),
+      contribute(pluginsWhatsNew).impl({ name: 'manager', run: input => run(whatsNew.read(input)) }),
+      contribute(pluginsWhatsNewAck).impl({ name: 'manager', run: input => run(whatsNew.ack(input)) }),
       contribute(packsList).impl({ name: 'manager', run: () => run(manager.packsList) }),
       contribute(packsPreview).impl({ name: 'manager', run: input => run(manager.packsPreview(input)) }),
       contribute(packsInstall).impl({ name: 'manager', run: input => run(manager.packsInstall(input)) }),
@@ -246,7 +285,7 @@ export const pluginManagerPlugin = definePlugin({
       }),
     ]
     // `tools.exposed` belongs to the mcp built-in; marking without it would target an operation this generation lacks.
-    const ui = contributeUi({ plugin: managerId, entries: [packsPanel] })
+    const ui = contributeUi({ plugin: managerId, entries: [packsPanel, whatsNewPanel] })
     return active.builtin.includes('mcp') ? [...contributions, exposures, ui] : [...contributions, ui]
   }),
 })

@@ -9,7 +9,8 @@
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
-    "./ui/packs": "./src/ui/packs.ts"
+    "./ui/packs": "./src/ui/packs.ts",
+    "./ui/whats-new": "./src/ui/whats-new.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",

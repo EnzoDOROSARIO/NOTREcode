@@ -13,3 +13,17 @@ export const packsPanel = {
   icon: 'install',
   source: { _tag: 'Island', module: '@maocode/plugin-manager/ui/packs' },
 } satisfies UiContribution
+
+/**
+ * The What's new panel (Discover G): the change notes of the plugins this installation runs, read through
+ * `plugins.whatsNew`, marked read through `plugins.whatsNewAck`. It is a second kind rather than a tab of the packs panel:
+ * a person opens it to read news, not to install anything, and it keeps its own presentation state (rule 7).
+ */
+export const whatsNewPanel = {
+  _tag: 'PanelKind',
+  plugin: 'plugin-manager',
+  id: 'whats-new',
+  title: "What's new",
+  icon: 'bell',
+  source: { _tag: 'Island', module: '@maocode/plugin-manager/ui/whats-new' },
+} satisfies UiContribution
