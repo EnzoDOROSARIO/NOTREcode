@@ -1,8 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import type { InvokeError } from '@maocode/kernel'
-import { Clock, Duration, Effect, FileSystem, Option, Path, Schedule, Schema, Stream } from 'effect'
-import type { ProcessLogEvent, ProcessesError as ProcessesFailure } from '../src/contracts.ts'
+import { Duration, Effect, FileSystem, Option, Path, Schedule, Schema, Stream } from 'effect'
+import type { ProcessLogEvent } from '../src/contracts.ts'
 import { processesFollow, processesList, processesLogs, processesRestart, processesShutdown, processesStart, processesStop } from '../src/contracts.ts'
 import { Host } from '@maocode/host'
 import { Registration } from '../src/protocol.ts'
@@ -208,17 +207,12 @@ describe('processes supervisor', () => {
           Effect.gen(function* () {
             yield* kernel.invoke(processesStart, { name: 'once', command: nodeCommand(file), cwd: directory })
             assert.isTrue(yield* waitForLog(kernel, 'once', 'done'))
-            const deadline = (yield* Clock.currentTimeMillis) + 10_000
-            const wait = (): Effect.Effect<boolean, ProcessesFailure | InvokeError> =>
-              Effect.gen(function* () {
-                const records = yield* kernel.invoke(processesList, {})
-                const record = records.find(entry => entry.name === 'once')
-                if (record?.status === 'exited') return true
-                if ((yield* Clock.currentTimeMillis) >= deadline) return false
-                yield* Effect.sleep(Duration.millis(50))
-                return yield* wait()
-              })
-            assert.isTrue(yield* wait())
+            // Polls the record until the supervisor reports the exit, then stops: no fixed sleep decides it.
+            const exited = kernel.invoke(processesList, {}).pipe(
+              Effect.map(records => records.find(entry => entry.name === 'once')?.status === 'exited'),
+              Effect.repeat({ until: (done: boolean) => done, schedule: Schedule.spaced('50 millis'), times: 200 }),
+            )
+            assert.isTrue(yield* exited)
             const [record] = yield* kernel.invoke(processesList, {})
             assert.strictEqual(record?.status, 'exited')
             assert.strictEqual(record?.exitCode, 0)

@@ -111,8 +111,8 @@ export const approvalPlugin = (options: { readonly failAfterRejection?: number }
     }),
   })
 
-/** `Effect.never` holds no timer, so Node would exit on its own before the test's SIGKILL lands. */
-const hang = Effect.andThen(Effect.sleep('1 hour'), Effect.die('crash point was not killed'))
+/** A crash point parks the run until the test kills the process: nothing resumes it, on purpose. */
+const hang = Effect.never
 
 /**
  * Test seam added as a plugin, so the run under test is unchanged: reports each append and can block before or after

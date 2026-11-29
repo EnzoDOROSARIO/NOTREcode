@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { type InvokeError, type KernelShape, makeKernel } from '@maocode/kernel'
-import { Clock, Duration, Effect, FileSystem, Path } from 'effect'
+import { Duration, Effect, FileSystem, Path, Schedule } from 'effect'
 import { processesLogs, processesShutdown, type ProcessesError as ProcessesFailure } from '../src/contracts.ts'
 import { processesPlugin } from '../src/index.ts'
 
@@ -32,16 +32,12 @@ export const script = (body: string) =>
 /** The command line that runs `file` with the same Node the tests run on. */
 export const nodeCommand = (file: string): string => `'${globalThis.process.execPath}' '${file}'`
 
-/** Polls `processes.logs` until the log contains `needle`, or the deadline passes. */
+/**
+ * Reads `processes.logs` until the log holds `needle`, or the deadline passes: each poll is a fresh read of a real
+ * child's output, so the value it waits on is the log itself, never a fixed sleep.
+ */
 export const waitForLog = (kernel: KernelShape, name: string, needle: string, timeoutMs = 10_000): Effect.Effect<boolean, ProcessesFailure | InvokeError> =>
-  Effect.gen(function* () {
-    const deadline = (yield* Clock.currentTimeMillis) + timeoutMs
-    const attempt: Effect.Effect<boolean, ProcessesFailure | InvokeError> = Effect.gen(function* () {
-      const logs = yield* kernel.invoke(processesLogs, { name, tail: 200 })
-      if (logs.text.includes(needle)) return true
-      if ((yield* Clock.currentTimeMillis) >= deadline) return false
-      yield* Effect.sleep(Duration.millis(50))
-      return yield* attempt
-    })
-    return yield* attempt
-  })
+  kernel.invoke(processesLogs, { name, tail: 200 }).pipe(
+    Effect.map(logs => logs.text.includes(needle)),
+    Effect.repeat({ until: (found: boolean) => found, schedule: Schedule.spaced(Duration.millis(50)), times: Math.ceil(timeoutMs / 50) }),
+  )

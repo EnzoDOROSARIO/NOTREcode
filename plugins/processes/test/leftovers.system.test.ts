@@ -5,7 +5,7 @@ import { makeKernel } from '@maocode/kernel'
 import { leftoversPlugin } from '@maocode/leftovers'
 import { leftoversList, leftoversRemove } from '@maocode/leftovers/contracts'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { Clock, Effect, Ref, Schema } from 'effect'
+import { Effect, Ref, Schedule, Schema } from 'effect'
 import { processesList, processesStart } from '../src/contracts.ts'
 import { processesPlugin } from '../src/index.ts'
 import { installation, nodeCommand, script, shutdown } from './harness.ts'
@@ -23,19 +23,9 @@ const LedgerRecord = Schema.Struct({
 const kernelWith = (home: string) =>
   makeKernel([processesPlugin({ home }), leftoversPlugin({ kinds: ['process'], home })]).pipe(Effect.provide(NodeServices.layer))
 
-/** Reads until `done` accepts the value, or the deadline passes; the last read is always returned. */
+/** Reads until `done` accepts the value, or the attempt budget runs out; the last read is always returned. */
 const waitUntil = <A, E, R>(read: Effect.Effect<A, E, R>, done: (value: A) => boolean, timeoutMs = 15_000): Effect.Effect<A, E, R> =>
-  Effect.gen(function* () {
-    const deadline = (yield* Clock.currentTimeMillis) + timeoutMs
-    const loop = (): Effect.Effect<A, E, R> =>
-      Effect.gen(function* () {
-        const value = yield* read
-        if (done(value) || (yield* Clock.currentTimeMillis) >= deadline) return value
-        yield* Effect.sleep('100 millis')
-        return yield* loop()
-      })
-    return yield* loop()
-  })
+  read.pipe(Effect.repeat({ until: done, schedule: Schedule.spaced('100 millis'), times: Math.ceil(timeoutMs / 100) }))
 
 /**
  * These spawn real supervisors and real children: the claim is that a process this installation did not start itself is

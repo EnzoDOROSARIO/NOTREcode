@@ -25,6 +25,9 @@ import { makeDeviceStore } from '../src/store.ts'
  * is `store.approveRequest` / `store.refuseRequest` here, and `pairing.decide` in `pairing-methods.test.ts`.
  */
 
+/** Before any door this test mints: expiring one needs a moment in the past, never a read of the wall clock. */
+const longExpired = 0
+
 /** `@default` reads threads; the runtime passes its real `exposureOf`. */
 const expandExposure = (entries: ReadonlyArray<string>) =>
   entries.flatMap(entry => (entry === '@default' ? ['threads.list', 'threads.get', 'devices.self'] : [entry]))
@@ -195,7 +198,7 @@ describe('the code pairing method', () => {
           const { store, doorOf, attempt } = yield* installation
           const { created, door } = yield* doorOf()
           const sql = yield* SqlClient.SqlClient
-          yield* sql`UPDATE relay_pairings SET expires_at = ${Date.now() - 1_000} WHERE id = ${created.id}`
+          yield* sql`UPDATE relay_pairings SET expires_at = ${longExpired} WHERE id = ${created.id}`
           const expired = yield* attempt(door, 'late')
           assert.match(expired.message, /expired|refused too many/u)
           assert.deepStrictEqual(yield* store.pendingRequests({}), [], 'an expired door parks no request')

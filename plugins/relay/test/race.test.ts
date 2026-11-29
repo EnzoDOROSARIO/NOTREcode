@@ -1,6 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Data, Deferred, Duration, Effect, Exit, Fiber, Ref, Scope } from 'effect'
-import { TestClock } from 'effect/testing'
 import type { Carrier, CarrierPath } from '../src/carrier.ts'
 import { raceCarriers } from '../src/race.ts'
 
@@ -37,14 +36,17 @@ describe('raceCarriers', () => {
       const iroh = yield* tracked
       const relay = yield* tracked
       const scope = yield* Scope.make()
+      // The direct dial connects once the fallback has opened its socket, so the loser is mid-dial and not unborn.
+      const dialing = yield* Deferred.make<void>()
       const fiber = yield* raceCarriers({
-        direct: [
-          { kind: 'iroh', headStart: Duration.zero, dial: Effect.as(Effect.andThen(iroh.resource, Effect.sleep('100 millis')), carrierOn('iroh-direct')) },
-        ],
+        direct: [{ kind: 'iroh', headStart: Duration.zero, dial: Effect.as(Effect.andThen(iroh.resource, Deferred.await(dialing)), carrierOn('iroh-direct')) }],
         // Started at once and never connects: it must be interrupted and its socket released once iroh wins.
-        fallback: { kind: 'relay', headStart: Duration.zero, dial: Effect.andThen(relay.resource, Effect.never) },
+        fallback: {
+          kind: 'relay',
+          headStart: Duration.zero,
+          dial: Effect.andThen(relay.resource, Effect.andThen(Deferred.succeed(dialing, undefined), Effect.never)),
+        },
       }).pipe(Scope.provide(scope), Effect.forkChild)
-      yield* TestClock.adjust('100 millis')
       const carrier = yield* Fiber.join(fiber)
       assert.strictEqual(carrier.path.kind, 'iroh-direct')
       // The caller's scope is still open: only the race itself can release the loser.
