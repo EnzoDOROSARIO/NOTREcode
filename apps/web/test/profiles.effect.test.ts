@@ -3,13 +3,14 @@ import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { LoadProfiles, ProfilesEvents, ProfilesMessage, ProfilesNoDeps, UseProfile } from '../src/web/views/profiles-component.ts'
+import { CreateProfile, LoadProfiles, ProfilesEvents, ProfilesMessage, ProfilesNoDeps, UseProfile } from '../src/web/views/profiles-component.ts'
 import type { ProfileList, ProfileLook, ProfileRow } from '../src/web/views/profiles.ts'
 
 /**
  * Settings › Profile as scenes: one row per profile with the active one marked, `Use` asking for exactly that profile,
- * `Back to the defaults` asking for a clear, and a refused read saying so instead of claiming the defaults apply. Every
- * read and every switch reports the look the page applies, so the page repaints from one event either way.
+ * `Back to the defaults` asking for a clear, the Create form asking for exactly the name, description and starting point
+ * it was given, and a refused read saying so instead of claiming the defaults apply. Every read and every switch reports
+ * the look the page applies, so the page repaints from one event either way.
  */
 
 const row = (name: string, patch: Partial<ProfileRow> = {}): ProfileRow => ({
@@ -141,6 +142,77 @@ describe('Profiles on Effect UI', () => {
         .emitted(ProfilesEvents.Switched({ list: chosen, look }))
         .expect(byId('profile-active'))
         .toHaveText('tester, chosen with --profile or MAOCODE_PROFILE.')
+    }),
+  )
+
+  it.effect('scene: Create asks for exactly the name, the description and where it starts from, then the new row is listed', () =>
+    Effect.gen(function* () {
+      const newcomer = row('newcomer', { description: 'My work account' })
+      const after = listOf([newcomer, tester, minimal], { name: 'tester', selectedBy: 'installation', source: 'home' })
+      const notice = 'Try it once with `mao --profile newcomer …`; make it your default with `mao profiles use newcomer`.'
+      const s = yield* HtmlScene.make(ProfilesNoDeps, {})
+      s.resolve(LoadProfiles, ProfilesMessage.Loaded({ list: underTest, look: testersLook }))
+        .emitted(ProfilesEvents.Switched({ list: underTest, look: testersLook }))
+        .type(byId('profile-create-name'), 'newcomer')
+        .type(byId('profile-create-description'), 'My work account')
+        // Starting from the settings this page is looking at: the install's own plugin switches and approval mode.
+        .change(byId('profile-create-from'), 'current')
+        .click(byId('profile-create'))
+        .expectExact(CreateProfile.make({ name: 'newcomer', description: 'My work account', fromCurrent: true }))
+        .resolve(CreateProfile, ProfilesMessage.Created({ notice, list: after, look: testersLook }))
+        .expect(byId('profile-create-notice'))
+        .toHaveText(notice)
+        .expect(Locator.attr('data-profile', 'newcomer'))
+        .toHaveText('newcomerMy work accountIn your homeUse')
+        // The fields the person filled are free for the next profile; the starting point they picked stays.
+        .expect(byId('profile-create-name'))
+        .toHaveValue('')
+        .expect(byId('profile-create-description'))
+        .toHaveValue('')
+        .expect(byId('profile-create-from'))
+        .toHaveValue('current')
+    }),
+  )
+
+  it.effect('scene: a blank name cannot be created, and a name alone starts from the defaults', () =>
+    Effect.gen(function* () {
+      const blank = yield* HtmlScene.make(ProfilesNoDeps, {})
+      blank
+        .resolve(LoadProfiles, ProfilesMessage.Loaded({ list: underTest, look: testersLook }))
+        .emitted(ProfilesEvents.Switched({ list: underTest, look: testersLook }))
+        .expect(byId('profile-create'))
+        .toBeDisabled()
+        .type(byId('profile-create-name'), '   ')
+        .expect(byId('profile-create'))
+        .toBeDisabled()
+      // A disabled button sends nothing, so a blank name can reach no command at all.
+
+      const named = yield* HtmlScene.make(ProfilesNoDeps, {})
+      named
+        .resolve(LoadProfiles, ProfilesMessage.Loaded({ list: underTest, look: testersLook }))
+        .emitted(ProfilesEvents.Switched({ list: underTest, look: testersLook }))
+        .type(byId('profile-create-name'), '  newcomer  ')
+        .click(byId('profile-create'))
+        .expectExact(CreateProfile.make({ name: 'newcomer', description: '', fromCurrent: false }))
+        .resolve(CreateProfile, ProfilesMessage.Created({ notice: 'Created newcomer.', list: underTest, look: testersLook }))
+    }),
+  )
+
+  it.effect('scene: a refused profiles.create says why and keeps what was typed, so it can be corrected', () =>
+    Effect.gen(function* () {
+      const reason = 'ProfileRefused: a profile named minimal is a built-in profile'
+      const s = yield* HtmlScene.make(ProfilesNoDeps, {})
+      s.resolve(LoadProfiles, ProfilesMessage.Loaded({ list: underTest, look: testersLook }))
+        .emitted(ProfilesEvents.Switched({ list: underTest, look: testersLook }))
+        .type(byId('profile-create-name'), 'minimal')
+        .click(byId('profile-create'))
+        .resolve(CreateProfile, ProfilesMessage.Failed({ message: reason }))
+        .expect(byId('profile-create-name'))
+        .toHaveValue('minimal')
+        .expect(HtmlLocator.role('alert'))
+        .toHaveText(reason)
+        .expect(byId('profile-create'))
+        .toBeDisabled(false)
     }),
   )
 })

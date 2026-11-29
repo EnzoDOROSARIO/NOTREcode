@@ -11,16 +11,21 @@ import { ProfileList, ProfileLook, type ProfileRow } from './profiles.ts'
 
 /**
  * Settings › Profile as an Effect UI island (`effect-ui/island.ts`): the active profile with where it came from, one row
- * per profile with a switch, and the way back to the defaults. It reads and writes through `profiles.*` only — by
- * operation id, with the fields it reads decoded here, so the page never carries the profile contracts (they import the
- * runtime's config module) — and tells the page what the active profile asks of it, so a switch repaints the theme and
- * applies the layout preset (`plans/30-effect-ui.md`, phase 1).
+ * per profile with a switch, the way back to the defaults, and the form that creates a profile. It reads and writes
+ * through `profiles.*` only — by operation id, with the fields it reads decoded here, so the page never carries the
+ * profile contracts (they import the runtime's config module) — and tells the page what the active profile asks of it, so
+ * a switch repaints the theme and applies the layout preset (`plans/30-effect-ui.md`, phase 1).
  */
 
 const ProfileDocument = Schema.Struct({
   document: Schema.Struct({ layout: Schema.optionalKey(Schema.String), theme: Schema.optionalKey(Schema.String) }),
 })
 const UseResult = Schema.Struct({ hint: Schema.String, name: Schema.NullOr(Schema.String) })
+const CreateResult = Schema.Struct({ hint: Schema.String, name: Schema.String })
+
+/** What a new profile starts from: an empty profile, or the settings this installation and project have now. */
+const CreateFrom = Schema.Literals(['defaults', 'current'])
+type CreateFrom = typeof CreateFrom.Type
 
 const noLook: ProfileLook = { profile: null, theme: null, layout: null }
 
@@ -43,10 +48,16 @@ export const ProfilesMessage = UiSchema.TaggedEnum({
   Loaded: { list: ProfileList, look: ProfileLook },
   /** A switch finished: what the profiles are now, and the notice the operation answered with. */
   Used: { notice: Schema.String, list: ProfileList, look: ProfileLook },
+  /** A create finished: the new profile is in the list, and the operation's hint says how to try it. */
+  Created: { notice: Schema.String, list: ProfileList, look: ProfileLook },
   Failed: { message: Schema.String },
   Refresh: {},
   UseAsked: { name: Schema.String },
   ClearAsked: {},
+  NameTyped: { value: Schema.String },
+  DescriptionTyped: { value: Schema.String },
+  FromChosen: { value: CreateFrom },
+  CreateAsked: {},
 })
 
 /**
@@ -93,6 +104,30 @@ export class UseProfile extends Command.Service<UseProfile>()('profiles-island/U
   )
 }
 
+/**
+ * Saving a profile from the form (`profiles.create`), then the profiles as they now stand so the new row is drawn. It
+ * names, describes and starts the profile; `profiles.use` stays the person's own click on a row.
+ */
+export class CreateProfile extends Command.Service<CreateProfile>()('profiles-island/CreateProfile', {
+  args: { name: Schema.String, description: Schema.String, fromCurrent: Schema.Boolean },
+  success: ProfilesMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ name, description, fromCurrent }: { readonly name: string; readonly description: string; readonly fromCurrent: boolean }) => {
+        // A description left empty is one the person did not give: the operation writes the document it is handed.
+        const named = description === '' ? { name } : { name, description }
+        return client.invokeById('profiles.create', fromCurrent ? { ...named, fromCurrent: true } : named).pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(CreateResult)),
+          Effect.flatMap(result => readProfiles(client).pipe(Effect.map(({ list, look }) => ProfilesMessage.Created({ notice: result.hint, list, look })))),
+          Effect.catch(error => failed(error)),
+        )
+      }
+    }),
+  )
+}
+
 const styles = {
   list: css.class({
     display: 'flex',
@@ -124,6 +159,34 @@ const styles = {
   meta: css.class({ color: 'fg-muted', fontSize: 'sm' }),
   current: css.class({ color: 'accent-ink', fontSize: 'sm', whiteSpace: 'nowrap' }),
   head: css.class({ margin: 0, fontSize: 'md' }),
+  heading: css.class({ margin: 0, fontSize: 'md', fontWeight: 'semibold' }),
+  form: css.class({
+    display: 'grid',
+    gridTemplateColumns: 'repeat(3, minmax(0, 1fr)) auto',
+    gap: 1,
+    alignItems: 'end',
+    phone: { gridTemplateColumns: 'minmax(0, 1fr)' },
+  }),
+  field: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0, fontSize: 'xs', color: 'fg-muted' }),
+  input: css.class(
+    {
+      boxSizing: 'border-box',
+      minHeight: '32px',
+      paddingBlock: 0.5,
+      paddingInline: 1,
+      borderWidth: '1px',
+      borderStyle: 'solid',
+      borderColor: 'border',
+      borderRadius: 'md',
+      backgroundColor: 'bg-raised',
+      color: 'fg',
+      font: 'inherit',
+      fontSize: 'md',
+      _focus: { borderColor: 'border-strong' },
+      phone: { minHeight: '44px' },
+    },
+    { width: '100%' },
+  ),
 }
 
 /** How a person reads `selectedBy` (the runtime's `ProfileSelectedBy`). */
@@ -159,6 +222,10 @@ const ProfilesModelSchema = Schema.Struct({
   busy: Schema.String,
   notice: Schema.String,
   error: Schema.String,
+  /** The Create form's fields, as typed; `from` is what the new profile starts from. */
+  draft: Schema.Struct({ name: Schema.String, description: Schema.String, from: CreateFrom }),
+  /** A create is on its way to the kernel. */
+  creating: Schema.Boolean,
 })
 type ProfilesModel = typeof ProfilesModelSchema.Type
 type H = Html.Tags<ProfilesMessage>
@@ -200,15 +267,103 @@ const rowView = (h: H, model: ProfilesModel, row: ProfileRow) => {
     )
 }
 
+/** The starting points the form offers, in the words a person reads them in. */
+const fromText = {
+  defaults: 'the defaults (empty)',
+  current: 'the settings here now',
+} satisfies Record<CreateFrom, string>
+
+const fromValues: ReadonlyArray<CreateFrom> = ['defaults', 'current']
+
+/** The Create form: a name, a description, what it starts from, and the one button that saves it. */
+const createView = (h: H, model: ProfilesModel) => {
+  const name = model.draft.name.trim()
+  return h.div.children(
+    h.h3.class(styles.heading).children('Create a profile'),
+    h.div
+      .attr('id', 'profile-create-form')
+      .class(styles.form)
+      .children(
+        h.label
+          .class(styles.field)
+          .attr('for', 'profile-create-name')
+          .children(
+            'Name',
+            h.input
+              .attr('id', 'profile-create-name')
+              .class(styles.input)
+              .attr('type', 'text')
+              .attr('autocomplete', 'off')
+              .attr('placeholder', 'your-name')
+              .value(model.draft.name)
+              .on('input', ({ value }) => ProfilesMessage.NameTyped({ value })),
+          ),
+        h.label
+          .class(styles.field)
+          .attr('for', 'profile-create-description')
+          .children(
+            'Description',
+            h.input
+              .attr('id', 'profile-create-description')
+              .class(styles.input)
+              .attr('type', 'text')
+              .value(model.draft.description)
+              .on('input', ({ value }) => ProfilesMessage.DescriptionTyped({ value })),
+          ),
+        h.label
+          .class(styles.field)
+          .attr('for', 'profile-create-from')
+          .children(
+            'Start from',
+            h.select
+              .attr('id', 'profile-create-from')
+              .class(styles.input)
+              .attr('value', model.draft.from)
+              .on('change', ({ value }) => ProfilesMessage.FromChosen({ value: value === 'current' ? 'current' : 'defaults' }))
+              .children(
+                fromValues.map(from =>
+                  h.option
+                    .attr('value', from)
+                    .selected(from === model.draft.from)
+                    .children(fromText[from]),
+                ),
+              ),
+          ),
+        Button(h, { props: { type: 'button', disabled: model.creating || name === '' }, onPress: ProfilesMessage.CreateAsked() })
+          .attr('id', 'profile-create')
+          .class(buttonClasses.primarySm)
+          .children(model.creating ? 'Creating…' : 'Create'),
+      ),
+    model.notice === '' ? null : h.p.attr('id', 'profile-create-notice').attr('role', 'status').class(settingsNote).children(model.notice),
+  )
+}
+
 export const ProfilesNoDeps = ProfilesDef.make({
-  init: $ => $.set({ list: null, look: noLook, busy: '', notice: '', error: '' }).run(LoadProfiles.make({})),
+  init: $ =>
+    $.set({ list: null, look: noLook, busy: '', notice: '', error: '', draft: { name: '', description: '', from: 'defaults' }, creating: false }).run(
+      LoadProfiles.make({}),
+    ),
   update: {
     Refresh: $ => $.run(LoadProfiles.make({})),
     Loaded: ($, { list, look }) => $.evolve({ list, look, busy: '', error: '' }).emit(ProfilesEvents.Switched({ list, look })),
     Used: ($, { notice, list, look }) => $.evolve({ list, look, busy: '', notice, error: '' }).emit(ProfilesEvents.Switched({ list, look })),
-    Failed: ($, { message }) => $.evolve({ busy: '', error: message }),
+    // A created profile is not the active one: the look the page applies does not change, so nothing is emitted.
+    Created: ($, { notice, list, look }) =>
+      $.evolve({ list, look, creating: false, notice, error: '', draft: { ...$.model.draft, name: '', description: '' } }),
+    Failed: ($, { message }) => $.evolve({ busy: '', creating: false, error: message }),
     UseAsked: ($, { name }) => ($.model.busy === '' ? $.evolve({ busy: name, notice: '', error: '' }).run(UseProfile.make({ name })) : $),
     ClearAsked: $ => ($.model.busy === '' ? $.evolve({ busy: 'defaults', notice: '', error: '' }).run(UseProfile.make({ name: null })) : $),
+    NameTyped: ($, { value }) => $.evolve({ draft: { ...$.model.draft, name: value }, error: '' }),
+    DescriptionTyped: ($, { value }) => $.evolve({ draft: { ...$.model.draft, description: value }, error: '' }),
+    FromChosen: ($, { value }) => $.evolve({ draft: { ...$.model.draft, from: value } }),
+    // Creating is a person's action, done from this form: a blank name has nothing to save, and one at a time.
+    CreateAsked: $ => {
+      const name = $.model.draft.name.trim()
+      if ($.model.creating || name === '') return $
+      return $.evolve({ creating: true, notice: '', error: '' }).run(
+        CreateProfile.make({ name, description: $.model.draft.description.trim(), fromCurrent: $.model.draft.from === 'current' }),
+      )
+    },
   },
   subscriptions: () => [
     // A switch elsewhere (the CLI, an agent, another page) swaps a generation: read the profiles again, so the badge
@@ -250,9 +405,11 @@ export const ProfilesNoDeps = ProfilesDef.make({
               .children('Back to the defaults'),
         model.notice === '' ? null : h.p.attr('role', 'status').class(settingsNote).children(model.notice),
         model.error === '' ? null : h.p.attr('role', 'alert').class(inlineError).children(model.error),
+        // Nothing is created out of a list that could not be read: the form would offer a name that may already exist.
+        model.list === null ? null : createView(h, model),
       )
   },
 })
 
 /** Profiles on Effect UI: its Commands read and write through the page's connection, provided by the island at mount. */
-export const Profiles = ProfilesNoDeps.pipe(Component.provide([LoadProfiles.layer, UseProfile.layer]))
+export const Profiles = ProfilesNoDeps.pipe(Component.provide([LoadProfiles.layer, UseProfile.layer, CreateProfile.layer]))
