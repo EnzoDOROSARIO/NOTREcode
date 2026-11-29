@@ -1,61 +1,71 @@
 import { type Message as ThreadMessage, ModelChanges, modelChangePartKind } from '@maocode/threads/contracts'
 import { Option, Schema } from 'effect'
 import type { Json } from 'effect/Schema'
-import type { AuthorName } from './participant-chip.ts'
 
 /** Where a tool call stands, from its result part or the live `agent.events` of the running turn. */
-type ToolStatus = 'running' | 'approval' | 'done' | 'failed' | 'idle'
+const ToolStatus = Schema.Literals(['running', 'approval', 'done', 'failed', 'idle'])
+type ToolStatus = typeof ToolStatus.Type
 
-export interface ToolRow {
-  readonly _tag: 'Tool'
-  readonly callId: string
-  readonly tool: string
-  readonly input: Json
-  readonly result: { readonly output: Json; readonly isError: boolean } | undefined
-  readonly status: ToolStatus
+const toolRowFields = {
+  callId: Schema.String,
+  tool: Schema.String,
+  input: Schema.Json,
+  result: Schema.UndefinedOr(Schema.Struct({ output: Schema.Json, isError: Schema.Boolean })),
+  status: ToolStatus,
 }
+export const ToolRow = Schema.TaggedStruct('Tool', toolRowFields)
+export type ToolRow = typeof ToolRow.Type
 
 /** An attached file as the timeline draws it: a thumbnail for images, a chip for the rest. */
-export interface FileRef {
-  readonly uri: string
-  readonly name: string
-  readonly mediaType: string
-  readonly size: number | undefined
-}
+export const FileRef = Schema.Struct({ uri: Schema.String, name: Schema.String, mediaType: Schema.String, size: Schema.UndefinedOr(Schema.Number) })
+export type FileRef = typeof FileRef.Type
 
 /** A steering message's delivery, from `agent.events` `SteerDelivery`: queued → delivered → applied. */
-export interface SteerStatus {
-  readonly state: 'queued' | 'delivered' | 'applied'
-  readonly mode: 'next-step' | 'now'
-}
+export const SteerStatus = Schema.Struct({ state: Schema.Literals(['queued', 'delivered', 'applied']), mode: Schema.Literals(['next-step', 'now']) })
+export type SteerStatus = typeof SteerStatus.Type
 
-export type Item =
-  | {
-      readonly _tag: 'User'
-      readonly key: string
-      readonly messageId: string
-      readonly author: string | undefined
-      /** The resolved author behind `author`, when the caller passed `names`: the chip draws it. */
-      readonly authorName: AuthorName | undefined
-      readonly text: string
-      readonly steer: SteerStatus | undefined
-      readonly files: ReadonlyArray<FileRef>
-    }
-  | {
-      readonly _tag: 'Prose'
-      readonly key: string
-      /** The posted message it is part of; `''` for the streamed preview. */
-      readonly messageId: string
-      readonly author: string | undefined
-      /** The resolved author behind `author`, when the caller passed `names`: the chip draws it. */
-      readonly authorName: AuthorName | undefined
-      readonly text: string
-      readonly live: boolean
-    }
-  | (ToolRow & { readonly key: string })
-  | { readonly _tag: 'Notice'; readonly key: string; readonly text: string }
+/**
+ * The resolved author a renderer draws (`participant-chip.ts`): name, kind badge, initials and the fallback color, plus
+ * the avatar once cached. The subset of `participants.resolve`'s `Profile` a renderer needs, decoded at the call site,
+ * so the web app renders names whether or not the plugin is installed.
+ */
+export const AuthorName = Schema.Struct({
+  name: Schema.String,
+  kind: Schema.Literals(['human', 'agent', 'device', 'peer', 'service']),
+  initials: Schema.String,
+  color: Schema.Literals(['cobalt', 'green', 'ink']),
+  /** The avatar as a `data:` URL, read from `participants.avatar` and kept on the page; absent renders the initials. */
+  avatar: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
+})
+export type AuthorName = typeof AuthorName.Type
+
+/** One row the timeline draws, as data: what `timelineItems` answers and the Effect UI timeline decodes. */
+export const TimelineItem = Schema.Union([
+  Schema.TaggedStruct('User', {
+    key: Schema.String,
+    messageId: Schema.String,
+    author: Schema.UndefinedOr(Schema.String),
+    /** The resolved author behind `author`, when the caller passed `names`: the chip draws it. */
+    authorName: Schema.UndefinedOr(AuthorName),
+    text: Schema.String,
+    steer: Schema.UndefinedOr(SteerStatus),
+    files: Schema.Array(FileRef),
+  }),
+  Schema.TaggedStruct('Prose', {
+    key: Schema.String,
+    /** The posted message it is part of; `''` for the streamed preview. */
+    messageId: Schema.String,
+    author: Schema.UndefinedOr(Schema.String),
+    authorName: Schema.UndefinedOr(AuthorName),
+    text: Schema.String,
+    live: Schema.Boolean,
+  }),
+  Schema.TaggedStruct('Tool', { ...toolRowFields, key: Schema.String }),
+  Schema.TaggedStruct('Notice', { key: Schema.String, text: Schema.String }),
   /** After the last item of a finished agent turn: where plugins draw the turn's summary (`timeline.turn.footer`). */
-  | { readonly _tag: 'TurnEnd'; readonly key: string; readonly runId: string }
+  Schema.TaggedStruct('TurnEnd', { key: Schema.String, runId: Schema.String }),
+])
+export type Item = typeof TimelineItem.Type
 
 interface LiveStep {
   readonly runId: string

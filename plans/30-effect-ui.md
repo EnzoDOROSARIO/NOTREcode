@@ -42,10 +42,12 @@ state); 3c (Settings › Triggers) landed 2026-11-29. Phase 3b's first view, the
 whether it is open and the seed a command gives it, and a reseed remounts the body by revision). The composer moved
 next (`views/composer-component.ts`: field, keys, controls, tray and the mention, shared-draft and starter hosts; the
 thread view keeps the draft, files and run that `page.composer.*` read, and publishes them on the tab's own channel,
-`views/composer-facts.ts`, where the composer drops late echoes of its own typing). The timeline and the thread panel
-draw plugin slot bodies (`timeline.card:*`, `timeline.tool.meta`, `timeline.turn.footer`, `thread.header.actions`) that
-are still v1 Foldkit `hosted` bodies, so they wait on those producers moving to v2 (phase 2b) and on an Effect UI slot
-host; phase 4 (the shell root) follows them. Chunk E is done: the TUI decision is recorded in `apps/tui/README.md`
+`views/composer-facts.ts`, where the composer drops late echoes of its own typing). Phase 2b moved the first-party
+timeline and header slot bodies to v2 (agent-loop, artifacts, project-checks, agent-plan, agent-presets, presence). The
+timeline moved next (`views/timeline-component.ts`, rows on `views/timeline-facts.ts`, Markdown in
+`views/markdown-view.ts`): its slots draw each v2 module's component as a keyed lazy child of the timeline root
+(`effect-ui/slot-items.ts`), never a second root, which would not receive its clicks. The thread panel and phase 4
+(the shell root) follow. Chunk E is done: the TUI decision is recorded in `apps/tui/README.md`
 §Framework and was verified there on 2026-11-29.
 
 ## 1. Decision and evidence

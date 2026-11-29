@@ -1352,25 +1352,6 @@ const threadInputs = (model: Model, h: HtmlBuilder<Message>, item: ThreadPanelMo
         : h.p([h.Class(settingsNote)], ['Type below to start this thread.'])
     },
     landing: () => (threadId === '' && (model.currentPanel === '' || model.threads[model.currentPanel] === item) ? landingThreads(model, h) : null),
-    toolCard: (row: { readonly tool: string; readonly callId: string }) =>
-      filled(shellSlots.toolCard(row.tool))
-        ? at('timeline-card-slot', row.callId)(model, h, {
-            slot: { name: shellSlots.toolCard(row.tool), input: { threadId, callId: row.callId }, key: row.callId },
-          })
-        : h.span([], []),
-    // Plugin details beside a tool row's head and after a finished turn (`timeline.tool.meta`, `timeline.turn.footer`).
-    toolMeta: (row: { readonly tool: string; readonly callId: string }) =>
-      filled(shellSlots.toolMeta)
-        ? at('timeline-tool-meta-slot', row.callId)(model, h, {
-            slot: { name: shellSlots.toolMeta, input: { threadId, callId: row.callId }, key: row.callId },
-          })
-        : null,
-    turnFooter: (turn: { readonly runId: string }) =>
-      filled(shellSlots.turnFooter)
-        ? at('timeline-turn-footer-slot', turn.runId)(model, h, {
-            slot: { name: shellSlots.turnFooter, input: { threadId, runId: turn.runId }, key: turn.runId },
-          })
-        : null,
     shareDraft: model.enabledPlugins.includes('drafts'),
     // The first-run card is the empty page's one prompt: while it is on screen (an unfinished setup nobody dismissed) the
     // starter tasks wait (VISION §2.13). `placed` is the report read at least once: before that the page knows neither
@@ -1560,9 +1541,6 @@ const shellSlots = {
   statusbar: 'statusbar.items',
   composer: 'thread.composer.accessories',
   palette: 'palette.actions',
-  toolCard: (tool: string) => `timeline.card:${tool}`,
-  toolMeta: 'timeline.tool.meta',
-  turnFooter: 'timeline.turn.footer',
 } as const
 
 /** A slot is drawn only when something is contributed to it: an empty slot leaves no wrapper or gap. */

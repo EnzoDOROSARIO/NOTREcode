@@ -1,11 +1,14 @@
-import type { Html, HtmlBuilder } from 'foldkit/html'
 import { css } from './design/css.ts'
-import { mermaidFence } from './markdown-mermaid.ts'
+
+/**
+ * The Markdown the timeline draws, as data and classes: the block parser, the link rule and the styles, shared by the
+ * Foldkit renderer (`markdown-rich.ts`) and the Effect UI one (`views/markdown-view.ts`). No framework here.
+ */
 
 type Align = 'left' | 'center' | 'right'
 
 /** The block shapes the timeline draws: enough Markdown for model answers, drawn as elements (never `innerHTML`). */
-type Block =
+export type Block =
   | { readonly _tag: 'Paragraph'; readonly text: string }
   | { readonly _tag: 'Heading'; readonly level: number; readonly text: string }
   | { readonly _tag: 'List'; readonly ordered: boolean; readonly items: ReadonlyArray<string> }
@@ -158,7 +161,7 @@ export const parseBlocks = (source: string): ReadonlyArray<Block> => {
   return blocks
 }
 
-const codeSpan = css.class({
+export const codeSpan = css.class({
   paddingBlock: 'px',
   $raw: { paddingInline: '5px' },
   borderRadius: 'xs',
@@ -167,10 +170,10 @@ const codeSpan = css.class({
   fontSize: 'code',
 })
 
-const headingStyle = css.class({ fontWeight: 'semibold' })
-const topHeadingStyle = css.class({ fontWeight: 'semibold', fontSize: 'heading' })
+export const headingStyle = css.class({ fontWeight: 'semibold' })
+export const topHeadingStyle = css.class({ fontWeight: 'semibold', fontSize: 'heading' })
 
-const codeBlock = css.class({
+export const codeBlock = css.class({
   paddingBlock: 1.5,
   paddingInline: 1.75,
   overflowX: 'auto',
@@ -185,20 +188,20 @@ const codeBlock = css.class({
   '& code': { font: 'inherit' },
 })
 
-const linkStyle = css.class({
+export const linkStyle = css.class({
   color: 'accent-ink',
   textDecoration: 'underline',
   textUnderlineOffset: '2px',
   '& code': { color: 'inherit' },
 })
 
-const tableScroll = css.class({
+export const tableScroll = css.class({
   maxWidth: '100%',
   overflowX: 'auto',
   phone: { fontSize: 'sm' },
 })
 
-const tableStyle = css.class({
+export const tableStyle = css.class({
   borderCollapse: 'collapse',
   width: 'max-content',
   minWidth: '100%',
@@ -215,7 +218,7 @@ const cellBase = {
   verticalAlign: 'top',
 } as const
 
-const cell = {
+export const cell = {
   left: css.class(cellBase, { textAlign: 'left' }),
   center: css.class(cellBase, { textAlign: 'center' }),
   right: css.class(cellBase, { textAlign: 'right' }),
@@ -223,7 +226,7 @@ const cell = {
 
 const headerBase = { ...cellBase, color: 'fg-muted', fontWeight: 'medium', borderBottomColor: 'border-strong' } as const
 
-const headerCell = {
+export const headerCell = {
   left: css.class(headerBase, { textAlign: 'left' }),
   center: css.class(headerBase, { textAlign: 'center' }),
   right: css.class(headerBase, { textAlign: 'right' }),
@@ -245,7 +248,7 @@ type LinkTarget = { readonly _tag: 'External'; readonly href: string } | { reado
  * Only `http(s)` becomes a link. A relative path is a workspace file (kept as inert code until the shell has a file
  * view), and any other scheme (`javascript:`, `data:`, `file:`) is refused rather than drawn as a dead or active link.
  */
-const linkTarget = (raw: string): LinkTarget => {
+export const linkTarget = (raw: string): LinkTarget => {
   const url = raw.trim()
   if (httpUrl.test(url)) {
     try {
@@ -259,84 +262,30 @@ const linkTarget = (raw: string): LinkTarget => {
   return { _tag: 'Path', path: url }
 }
 
-const linkToken = /^\[([^\]\n]*)\]\(([^()\s]+)(?:\s+"[^"]*")?\)$/
-const inlineToken = /(`[^`\n]+`|\*\*[^*\n]+\*\*|\[[^\]\n]*\]\([^()\s]+(?:\s+"[^"]*")?\))/
+export const linkToken = /^\[([^\]\n]*)\]\(([^()\s]+)(?:\s+"[^"]*")?\)$/
+export const inlineToken = /(`[^`\n]+`|\*\*[^*\n]+\*\*|\[[^\]\n]*\]\([^()\s]+(?:\s+"[^"]*")?\))/
 
-/** Inline code, `**strong**` and safe links; everything else stays text, so a payload in the answer stays text. */
-const inline = <Message>(text: string, h: HtmlBuilder<Message>, links = true): ReadonlyArray<Html | string> =>
-  text
-    .split(inlineToken)
-    .filter(piece => piece !== '')
-    .flatMap(piece => {
-      if (piece.length > 2 && piece.startsWith('`') && piece.endsWith('`')) return [h.code([h.Class(codeSpan)], [piece.slice(1, -1)])]
-      if (piece.length > 4 && piece.startsWith('**') && piece.endsWith('**')) return [h.strong([], [piece.slice(2, -2)])]
-      const link = links ? linkToken.exec(piece) : null
-      if (link === null) return [piece]
-      const label = inline(link[1] ?? '', h, false)
-      const target = linkTarget(link[2] ?? '')
-      if (target._tag === 'External') return [h.a([h.Href(target.href), h.Target('_blank'), h.Rel('noopener'), h.Class(linkStyle)], label)]
-      if (target._tag === 'Path') return [h.code([h.Class(codeSpan), h.DataAttribute('file-path', target.path)], label)]
-      return label
-    })
+const frameDocument = (body: string): string =>
+  `<!doctype html><meta charset="utf-8">` +
+  `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">` +
+  `<style>html{color-scheme:light dark}body{margin:0;min-height:100vh;display:grid;place-items:center}pre{box-sizing:border-box;margin:0;padding:12px;max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere;font:13px ui-monospace,monospace}svg{--pele-bg:Canvas;--pele-fg:CanvasText;--pele-line:CanvasText;--pele-surface:color-mix(in srgb,Canvas 94%,CanvasText);--pele-surface-alt:color-mix(in srgb,Canvas 88%,CanvasText)}</style>` +
+  body
 
-const codeFence = <Message>(language: string, text: string, h: HtmlBuilder<Message>): Html =>
-  h.pre([h.Class(codeBlock), h.DataAttribute('language', language)], [h.code([], [text])])
+/** A diagram's sandboxed frame: its readable source first, the rendered SVG once `pele` loads (never in the page). */
+export class MermaidDocument {
+  static code(source: string): string {
+    const escaped = source.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+    return frameDocument(`<pre><code>${escaped}</code></pre>`)
+  }
 
-const table = <Message>(item: Extract<Block, { _tag: 'Table' }>, h: HtmlBuilder<Message>): Html =>
-  h.div(
-    [h.Class(tableScroll), h.DataAttribute('markdown-table', 'scroll')],
-    [
-      h.table(
-        [h.Class(tableStyle)],
-        [
-          h.thead(
-            [],
-            [
-              h.tr(
-                [],
-                item.header.map((text, column) => {
-                  const align = item.align[column] ?? 'left'
-                  return h.th([h.Class(headerCell[align]), h.DataAttribute('align', align)], inline(text, h))
-                }),
-              ),
-            ],
-          ),
-          h.tbody(
-            [],
-            item.rows.map(row =>
-              h.tr(
-                [],
-                row.map((text, column) => {
-                  const align = item.align[column] ?? 'left'
-                  return h.td([h.Class(cell[align]), h.DataAttribute('align', align)], inline(text, h))
-                }),
-              ),
-            ),
-          ),
-        ],
-      ),
-    ],
-  )
-
-const block = <Message>(item: Block, h: HtmlBuilder<Message>): Html => {
-  switch (item._tag) {
-    case 'Paragraph':
-      return h.p([], inline(item.text, h))
-    case 'Heading':
-      return h.p([h.Class(item.level === 1 ? topHeadingStyle : headingStyle)], inline(item.text, h))
-    case 'List':
-      return (item.ordered ? h.ol : h.ul)(
-        [],
-        item.items.map(entry => h.li([], inline(entry, h))),
-      )
-    case 'Code':
-      return item.language.toLowerCase() === 'mermaid' && item.open !== true ? mermaidFence(item.text, h) : codeFence(item.language, item.text, h)
-    case 'Quote':
-      return h.blockquote([], inline(item.text, h))
-    case 'Table':
-      return table(item, h)
+  static async diagram(source: string): Promise<string | null> {
+    try {
+      const { renderAsync } = await import('pele/lazy')
+      const { svg } = await renderAsync(source, { links: false, images: false })
+      return frameDocument(svg)
+    } catch {
+      // Unsupported or malformed diagrams, or a missing chunk, leave the readable source in place.
+      return null
+    }
   }
 }
-
-/** Markdown as elements, for a `prose` container. */
-export const markdownView = <Message>(source: string, h: HtmlBuilder<Message>): ReadonlyArray<Html> => parseBlocks(source).map(item => block(item, h))

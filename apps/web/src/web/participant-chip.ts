@@ -1,5 +1,8 @@
 import type { Html, HtmlBuilder } from 'foldkit/html'
 import { css } from './design/css.ts'
+import type { AuthorName } from './timeline.ts'
+
+export type { AuthorName }
 
 /**
  * How a message author is drawn: the initials circle (or the cached avatar) and the kind badge. The fields are the
@@ -11,21 +14,8 @@ import { css } from './design/css.ts'
  * the same circled initials instead of an empty box.
  */
 
-/** The kinds `participants.resolve` answers (`ProfileKind`); the human one draws no badge. */
-type AuthorKind = 'human' | 'agent' | 'device' | 'peer' | 'service'
-
-/** The palette the design preset ships a hue token for; the plugin stores the same three names. */
-type AuthorColor = 'cobalt' | 'green' | 'ink'
-
-/** The resolved author a renderer draws: name, kind badge, initials and the fallback color, plus the avatar once cached. */
-export interface AuthorName {
-  readonly name: string
-  readonly kind: AuthorKind
-  readonly initials: string
-  readonly color: AuthorColor
-  /** The avatar as a `data:` URL, read from `participants.avatar` and kept on the page; absent renders the initials. */
-  readonly avatar?: string | undefined
-}
+type AuthorKind = AuthorName['kind']
+type AuthorColor = AuthorName['color']
 
 /** The badge word for a kind; a human draws none, so the timeline does not label the person talking. */
 const badgeOf = (kind: AuthorKind): string | undefined => (kind === 'human' ? undefined : kind)

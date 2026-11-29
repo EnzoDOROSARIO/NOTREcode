@@ -207,9 +207,6 @@ interface Inputs {
   readonly onboarding: () => Html | null
   /** The threads to resume, on a phone's empty page only. */
   readonly landing: () => Html | null
-  readonly toolCard: (row: { readonly tool: string; readonly callId: string }) => Html
-  readonly toolMeta: (row: { readonly tool: string; readonly callId: string }) => Html | null
-  readonly turnFooter: (turn: { readonly runId: string }) => Html | null
   /** The drafts plugin is on: messages offer "Share as draft". */
   readonly shareDraft: boolean
   /** No first-run card on screen: the empty thread's starter tasks may show (VISION §2.13 and §2.14). */
@@ -271,13 +268,7 @@ const view = defineView<Model, Message, Inputs>((model, inputs, h) =>
             [
               inputs.landing(),
               inputs.onboarding(),
-              threadPart(model, h, {
-                part: 'timeline',
-                toolCard: inputs.toolCard,
-                toolMeta: inputs.toolMeta,
-                turnFooter: inputs.turnFooter,
-                shareDraft: inputs.shareDraft,
-              }),
+              threadPart(model, h, { part: 'timeline', shareDraft: inputs.shareDraft, panel: inputs.panel }),
               children.runControl.view(model, h, { call: pendingCall(model.threadView) }),
               children.reviewCard.view(model, h),
             ],
