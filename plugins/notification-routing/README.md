@@ -49,14 +49,23 @@ It carries no body and no payload, so a routing answer cannot leak content to a 
    own window opts out of that. A window may run overnight — `22:00`–`07:00` opened Wednesday is quiet until Thursday
    morning — and reads the local wall clock in the zone the person chose, so a DST change that deletes an hour leaves
    that hour simply not quiet while both passes of a repeated hour are quiet.
-5. **Composition.** A dispatcher asks `notify.route` through the helper, which answers `NoAdapter` when no router is
+5. **Urgency advice (`urgencyAdvice: 'decide'`, off by default).** When a notification is actually held back by quiet
+   hours, the router asks a judge once — `decide.ask`, by operation id, so no decide package is a dependency — "is this
+   urgent enough to interrupt?", with the kind, the severity, the subject and the window as evidence and no body. The
+   answer is recorded on the route decision (`advice: { urgency, reason, decidedBy }`) and orders the in-app row first.
+   It may break the window **only** when the person set `breakthroughByAdvice: true` on that window (reason `advice`);
+   otherwise the push stays suppressed with `advice.urgency` still recorded. It never overrides a mute or a channel
+   preference, which decide before it. One answer is reused per kind and subject for five minutes, so a burst of the
+   same event asks once, and a missing judge, an abstain, a timeout or a budget refusal leaves the rule's own answer
+   exactly as it was.
+6. **Composition.** A dispatcher asks `notify.route` through the helper, which answers `NoAdapter` when no router is
    registered (one operation lookup, no storage, no render) and `Failed` when the rows could not be read. Delivering is
    the channel adapter's job, after this answer.
 
 ## Composition
 
 The runtime loads this plugin as the `notification-routing` built-in (on by default, config `channels`,
-`breakthrough` and `maxRecipients`) and hands it the composed audience resolver described above; the inbox center
+`breakthrough`, `urgencyAdvice` and `maxRecipients`) and hands it the composed audience resolver described above; the inbox center
 takes the same resolver, through the neutral `AudienceResolver` in its storage contract, so a route and a publish
 answer one question about one event. Routing needs no center and no channel: `packages/runtime/test/notification-routing.test.ts`
 proves a route resolves with the inbox built-in off, that another receiver plugin can accept the same neutral event
@@ -78,17 +87,19 @@ instead of the center, and that an audience nobody decides stays a typed refusal
 
 Rows live in two tables through `effect/sql`, so the same plugin runs on SQLite, D1 and a Durable Object:
 `notification_routing_rules` (participant, installation, device, kind, subject, channel, decision) and
-`notification_routing_quiet_hours` (participant, installation, device). Every route call re-reads them, so a dropped
+`notification_routing_quiet_hours` (participant, installation, device, plus `breakthrough_by_advice`, the person's
+answer about the judge's advice, added by migration `002` beside the window it narrows). Every route call re-reads them, so a dropped
 change notification can never leave a stale snapshot deciding to stay silent.
 
 ## Options
 
-| Option            | Default        | What                                                                          |
-| ----------------- | -------------- | ----------------------------------------------------------------------------- |
-| `channels`        | `['in-app']`   | The channels this installation dispatches to                                  |
-| `breakthrough`    | `['blocking']` | The severities that interrupt a quiet window unless the person says otherwise |
-| `resolveAudience` | none           | The Owner/Team/Thread resolver, composed from the members/team plugin         |
-| `maxRecipients`   | `200`          | The fan-out bound per event                                                   |
+| Option            | Default        | What                                                                           |
+| ----------------- | -------------- | ------------------------------------------------------------------------------ |
+| `channels`        | `['in-app']`   | The channels this installation dispatches to                                   |
+| `breakthrough`    | `['blocking']` | The severities that interrupt a quiet window unless the person says otherwise  |
+| `urgencyAdvice`   | `'off'`        | `'decide'` asks the judge whether a notification held by quiet hours is urgent |
+| `resolveAudience` | none           | The Owner/Team/Thread resolver, composed from the members/team plugin          |
+| `maxRecipients`   | `200`          | The fan-out bound per event                                                    |
 
 ## Tests
 
@@ -98,7 +109,10 @@ pnpm exec vitest run plugins/notification-routing/test
 
 `quiet-hours.test.ts` drives the window math directly: overnight attribution, the weekdays a window does not name, the
 spring-forward hour that never happens and both passes of the fall-back hour, and an unknown zone (never quiet, never a
-guess). `routing.test.ts` boots the adapter on a real SQLite file: an explicit participant and the caller without an
+guess). `urgency-advice.test.ts` proves the opt-in: off asks no judge and records nothing, an urgent advice is recorded while
+the push stays suppressed and delivers with reason `advice` only once the person set `breakthroughByAdvice`, a mute and
+a device permission still win, three channels cost one judge call, an abstain records no advice, and a recipient with no
+quiet window is never asked about. `routing.test.ts` boots the adapter on a real SQLite file: an explicit participant and the caller without an
 inbox, the precedence tuple, mute versus the in-app record, quiet hours over midnight with `TestClock`, opt-out and
 breakthrough, a device permission, an installation's other participant id, the transport-caller refusal, a re-read
 snapshot, the fan-out bound, and the settings surface with its refusals.
