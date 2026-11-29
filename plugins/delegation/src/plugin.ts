@@ -16,8 +16,9 @@ export interface DelegationOptions {
   /**
    * Wait between starting two children of one `agent.delegate` call, so their first model calls do not all race the
    * provider's prompt cache at the same instant: the first child starts the prefix, the next ones read it warm. Default
-   * 0: off. Only a batch of two or more is spaced; a singleton never waits. The wait is interruptible: a cancelled
-   * `agent.delegate` stops it and leaves no run behind (the children already started keep their trigger and report).
+   * 3000; 0 turns it off. Only a batch of two or more is spaced; a singleton never waits. The wait is interruptible: a
+   * cancelled `agent.delegate` stops it, forgets the children it never started (they no longer count against
+   * `maxChildren`), and the children already started keep their trigger and report.
    */
   readonly staggerMillis?: number
 }
@@ -232,7 +233,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               // later sibling reads that same cache entry warm. A singleton (index 0 only) never waits.
               if (index > 0 && staggerMillis > 0) yield* Effect.sleep(`${staggerMillis} millis`)
               const child = entry.child
-              const started = yield* kernel
+              yield* kernel
                 .invokeEncoded('agent.run', {
                   threadId: child.threadId,
                   runId: child.runId,
@@ -242,19 +243,31 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                 .pipe(
                   Effect.flatMap(decodeAgentRun),
                   Effect.mapError(error => describeFailure('agent.run', error, 'Check agents.list and the agent-loop plugin, then delegate again.')),
-                  // Nothing will report for runs that never started: the trigger stops watching them.
-                  Effect.tapError(() => Effect.ignore(kernel.invoke(triggersDisable, { id: trigger.id }))),
+                  Effect.flatMap(started =>
+                    started.runId === child.runId
+                      ? Effect.sync(() => children.push(child))
+                      : // An agent.run implementation that does not honor runId: record the id it chose and watch that one instead.
+                        sql`UPDATE delegations SET run_id = ${started.runId} WHERE run_id = ${child.runId}`.pipe(
+                          Effect.mapError(storage('record delegation')),
+                          Effect.andThen(Effect.sync(() => children.push({ ...child, runId: started.runId }))),
+                        ),
+                  ),
+                  // A cancel lands between starts, never inside one: a run is either recorded as started or never asked for.
+                  Effect.uninterruptible,
                 )
-              // An agent.run implementation that does not honor runId: record the id it chose and watch that one instead.
-              if (started.runId !== child.runId) {
-                yield* sql`UPDATE delegations SET run_id = ${started.runId} WHERE run_id = ${child.runId}`.pipe(Effect.mapError(storage('record delegation')))
-                children.push({ ...child, runId: started.runId })
-              } else children.push(child)
             }
           })
-          // Cancelling `agent.delegate` mid-batch stops the wait, and no run will report for the children that never
-          // started: the trigger stops watching them so it never sits enabled forever waiting for a run nobody starts.
-          yield* Effect.onInterrupt(starts, () => Effect.ignore(kernel.invoke(triggersDisable, { id: trigger.id })))
+          // A batch cancelled or failed mid-way: no run will report for the children that never started, so their rows go
+          // (an unreported row holds a maxChildren slot forever) and the trigger watches only the runs that did start.
+          const abandonUnstarted = Effect.gen(function* () {
+            const unstarted = pending.slice(children.length).map(entry => entry.child.runId)
+            if (unstarted.length > 0)
+              yield* sql`DELETE FROM delegations WHERE ${sql.in('run_id', unstarted)}`.pipe(Effect.mapError(storage('forget unstarted children')))
+            const waiting = (yield* byParent(parentId)).filter(row => row.trigger_id === trigger.id && row.reported_at === null)
+            if (waiting.length === 0) return yield* kernel.invoke(triggersDisable, { id: trigger.id })
+            yield* kernel.invoke(triggersUpdate, { id: trigger.id, ...triggerSpec(children.map(child => child.runId)) })
+          }).pipe(Effect.ignore)
+          yield* Effect.onError(starts, () => abandonUnstarted)
           if (children.some((child, index) => child.runId !== runIds[index]))
             yield* kernel
               .invoke(triggersUpdate, { id: trigger.id, ...triggerSpec(children.map(child => child.runId)) })

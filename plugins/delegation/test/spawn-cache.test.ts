@@ -12,7 +12,7 @@ import { Clock, ConfigProvider, Deferred, Effect, Fiber, FileSystem, Layer, Queu
 import { TestClock } from 'effect/testing'
 import { AgentLoopFailure } from '@maocode/agent-loop/contracts'
 import { triggersList } from '@maocode/triggers'
-import { agentDelegate } from '../src/index.ts'
+import { agentChildren, agentDelegate } from '../src/index.ts'
 import { delegationPlugin, type DelegationOptions } from '../src/plugin.ts'
 import { comparePrefixes, describePrefixDiff } from './shared-prefix.ts'
 
@@ -467,6 +467,19 @@ describe('a child agent request shares the coordinator prefix', () => {
   )
 })
 
+/**
+ * After a batch stopped mid-way, only the child that started is left: the ones it never started hold no `maxChildren`
+ * slot, and the started one either reported already or is still watched by the enabled wake trigger.
+ */
+const startedChildStillReports = (parent: string) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const triggers = yield* kernel.invoke(triggersList, {})
+    const children = yield* kernel.invoke(agentChildren, { threadId: parent }).pipe(Effect.provideService(CurrentInvocation, alice))
+    assert.lengthOf(children, 1, 'only the started child is still recorded against the coordinator')
+    assert.isTrue(children[0]?.reported === true || triggers[0]?.enabled === true, 'the started child reports through the trigger')
+  })
+
 describe('a stagger spaces the children of one batch', () => {
   it.live(
     'two children start `staggerMillis` apart, the first one immediately',
@@ -569,7 +582,7 @@ describe('a stagger spaces the children of one batch', () => {
   )
 
   it.effect(
-    'a cancelled batch stops the wait and disables its trigger: no run is left half-started',
+    'a cancelled batch stops the wait, keeps watching the started child and frees the slots of the skipped ones',
     () =>
       Effect.gen(function* () {
         const home = yield* scratchHome
@@ -578,7 +591,7 @@ describe('a stagger spaces the children of one batch', () => {
           {
             home,
             agentLoop: { defaultAgent: 'worker' },
-            delegation: { staggerMillis: 30_000 },
+            delegation: { staggerMillis: 30_000, maxChildren: 3 },
             plugins: [startRecorder(starts), echoFixture],
           },
           Effect.gen(function* () {
@@ -591,9 +604,10 @@ describe('a stagger spaces the children of one batch', () => {
             assert.isTrue(before[0]?.enabled ?? false, 'and it is enabled, watching the batch')
             // The batch is between two starts: the interrupt cuts the wait instead of letting it run to the next child.
             yield* Fiber.interrupt(fiber)
-            const after = yield* kernel.invoke(triggersList, {})
-            assert.isFalse(after[0]?.enabled ?? true, 'the cancelled batch left no enabled trigger behind')
             assert.lengthOf(yield* Ref.get(starts), 1, 'the children the interrupt skipped never started')
+            yield* startedChildStillReports(parent)
+            const next = yield* delegate(parent, [{ task: 'Task: figs', agent: 'worker', title: 'figs' }])
+            assert.lengthOf(next.children, 1, 'the coordinator can delegate again')
           }),
         )
       }).pipe(virtualEffect),
@@ -601,7 +615,7 @@ describe('a stagger spaces the children of one batch', () => {
   )
 
   it.effect(
-    'a failed start orders the cleanup: the trigger is disabled and the call fails without waiting out the batch',
+    'a failed start orders the cleanup: the trigger keeps only the started child and the call fails without waiting out the batch',
     () =>
       Effect.gen(function* () {
         const home = yield* scratchHome
@@ -614,18 +628,17 @@ describe('a stagger spaces the children of one batch', () => {
             plugins: [startRecorder(starts), failingSecondStart],
           },
           Effect.gen(function* () {
-            const kernel = yield* Kernel
             const parent = yield* startedThread('parent')
             // The first start succeeds; the second refuses, so the third task is never attempted and nothing sleeps again.
             const fiber = yield* Effect.forkChild(delegateAs(threeTasks)(parent).pipe(Effect.provideService(CurrentInvocation, alice), Effect.exit))
             yield* eventually(Ref.get(starts), times => times.length === 1)
-            // Let the batch reach the second start, the one that refuses: a full stagger later, and no longer.
-            yield* TestClock.adjust('30 seconds')
+            // Let the batch reach the second start, the one that refuses: a stagger at a time, since the batch may still be
+            // recording the first start when the clock first moves.
+            yield* TestClock.adjust('30 seconds').pipe(Effect.andThen(Effect.yieldNow), Effect.repeat({ until: () => fiber.pollUnsafe() !== undefined }))
             const exit = yield* Fiber.join(fiber)
             assert.strictEqual(exit._tag, 'Failure', 'the failed start fails the whole delegate call')
             assert.lengthOf(yield* Ref.get(starts), 1, 'only the first child started; the refused one never did, nor the third')
-            const triggers = yield* kernel.invoke(triggersList, {})
-            assert.isFalse(triggers[0]?.enabled ?? true, 'the trigger watching the failed batch is disabled')
+            yield* startedChildStillReports(parent)
           }),
         )
       }).pipe(virtualEffect),
