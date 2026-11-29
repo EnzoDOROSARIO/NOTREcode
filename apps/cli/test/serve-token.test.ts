@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { webRedeem } from '@maocode/web-app/contracts'
-import { Effect, FileSystem, Option, Path, Schema, type Scope } from 'effect'
+import { Effect, FileSystem, Option, Path, Schedule, Schema, type Scope } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { recordOutput, runCliIn, runMainIn, scratch, startCli } from './harness.ts'
 
@@ -16,6 +16,13 @@ const post = (options: { readonly url: string; readonly body: string; readonly h
     const response = yield* client.execute(sent)
     return { status: response.status, body: yield* response.text }
   }).pipe(Effect.orDie)
+
+/**
+ * Waits until what the command wrote on stderr holds `text`: a server prints its endpoints before it announces the way in,
+ * so a test that asserts the announcement reads stderr only once it is there.
+ */
+const untilStderr = (stream: { readonly stderr: Effect.Effect<string> }, text: string) =>
+  stream.stderr.pipe(Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: written => written.includes(text) }), Effect.timeoutOption('20 seconds'))
 
 /** Reads stdout lines until one starts with `prefix`: a server prints its address, its ws URL and then the web UI link. */
 const untilLine = (stream: { readonly nextLine: Effect.Effect<string> }, prefix: string) =>
@@ -166,6 +173,77 @@ describe('mao serve with an empty server.tokens', () => {
   )
 })
 
+/** The two endpoints `mao serve` binds: what `--json` declares for it (`{url, wsUrl} once bound`). */
+const Endpoints = Schema.Struct({ url: Schema.String, wsUrl: Schema.String })
+const decodeEndpoints = Schema.decodeUnknownSync(Schema.fromJsonString(Endpoints))
+
+describe('mao serve: the endpoints it bound, read by a person and by a script', () => {
+  live(
+    '--json prints the declared {url, wsUrl} for an ephemeral bind, and the one-use link stays off the stream',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const dirs = yield* scratch
+        const cli = yield* startCli({ home: dirs.home, project: dirs.project, args: ['serve', '--port', '0', '--json'], terminal: false })
+        const bound = decodeEndpoints(yield* cli.nextLine)
+        assert.match(bound.url, /^http:\/\/127\.0\.0\.1:\d+$/u, 'one JSON line carries the http endpoint')
+        const port = new URL(bound.url).port
+        assert.isAbove(Number(port), 1024, '--port 0 binds an ephemeral port instead of server.port')
+        assert.strictEqual(new URL(bound.wsUrl).port, port, 'the socket endpoint is the same bind as the page')
+        assert.match(bound.wsUrl, /^ws:\/\/127\.0\.0\.1:\d+(?:\/|$)/u, 'the socket URL is the same bind')
+
+        // The address answers once it is printed: the record and the line land after the socket is bound.
+        const refused = yield* post({
+          url: `${bound.url}/web/login`,
+          body: JSON.stringify({ code: 'not-a-real-code' }),
+          headers: { origin: bound.url, 'content-type': 'application/json' },
+        })
+        assert.isAtLeast(refused.status, 400, `the bound address serves HTTP: ${refused.body}`)
+
+        const announced = yield* untilStderr(cli, 'web UI: ')
+        assert.isTrue(Option.isSome(announced), 'the serve log names the way in')
+        const stderr = Option.getOrElse(announced, () => '')
+        assert.notInclude(stderr, '#login=', 'a machine stream never carries a one-use link')
+        assert.include(stderr, 'mao web login', 'it names the command that mints one instead')
+        yield* cli.stop
+        // Interrupting goes through the same finalizer Ctrl-C does: the recorded address is gone, so `mao web login`
+        // cannot point at a dead port.
+        assert.isFalse(yield* fs.exists(path.join(dirs.home, 'servers', 'served.json')), 'an interrupted serve forgets its address')
+        yield* recordOutput({
+          name: 'serve-json-endpoints',
+          command: 'mao serve --port 0 --json',
+          text: `${JSON.stringify(bound)}\n`,
+          replace: [
+            [bound.url, '<url>'],
+            [bound.wsUrl, '<ws url>'],
+          ],
+        })
+      }).pipe(Effect.provide(FetchHttpClient.layer)),
+    // A full runtime boot, a bind, an HTTP round trip, then the same run stopped.
+    60_000,
+  )
+
+  live(
+    'names the endpoints on a terminal, so a person reads which address is the page and which is the socket',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const cli = yield* startCli({ home: dirs.home, project: dirs.project, args: ['serve', '--port', '0'], terminal: true })
+        const http = yield* cli.nextLine
+        assert.match(http, /^http {4}http:\/\/127\.0\.0\.1:\d+$/u, `the page endpoint is named: ${http}`)
+        const socket = yield* cli.nextLine
+        assert.match(socket, /^ws {6}ws:\/\/127\.0\.0\.1:\d+(?:\/|$)/u, `the socket endpoint is named: ${socket}`)
+        assert.strictEqual(socket.slice('ws      '.length).replace(/^ws/u, 'http'), http.slice('http    '.length), 'one bind, two protocols')
+        const link = yield* untilLine(cli, 'web UI: ')
+        assert.include(link, '#login=', 'a terminal still gets its way in')
+        yield* cli.stop
+      }).pipe(Effect.provide(FetchHttpClient.layer)),
+    // A runtime boot and a bind: the same budget as the JSON path above.
+    60_000,
+  )
+})
+
 const LoginLink = Schema.Struct({ link: Schema.String })
 
 const webLogin = (dirs: { readonly home: string; readonly project: string }) =>
@@ -204,8 +282,9 @@ describe('mao web login', () => {
       Effect.gen(function* () {
         const dirs = yield* scratch
         const cli = yield* startCli({ home: dirs.home, project: dirs.project, args: ['serve', '--port', '0'], terminal: true })
-        const served = yield* cli.nextLine
-        assert.match(served, /^http:\/\/127\.0\.0\.1:\d+$/u, 'serve prints the address it bound')
+        const line = yield* cli.nextLine
+        assert.match(line, /^http {4}http:\/\/127\.0\.0\.1:\d+$/u, 'serve names the address it bound')
+        const served = line.slice('http    '.length)
         yield* untilLine(cli, 'web UI: ')
 
         const { result, link } = yield* webLogin(dirs)

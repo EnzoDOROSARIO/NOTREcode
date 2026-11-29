@@ -8,6 +8,7 @@ import { exposedManifest } from '../exposed/manifest.ts'
 import { Output, type OutputShape } from '../output.ts'
 import { withCliRuntime, type CliRequirements } from '../runtime.ts'
 import { served } from '../served.ts'
+import { CliSettings } from '../settings.ts'
 import { whenStopped } from '../stop.ts'
 
 export interface ServeOptions {
@@ -67,11 +68,36 @@ const loopbackUrl = (url: string) => {
   return host === '127.0.0.1' || host === 'localhost' || host === '::1' || host === '0:0:0:0:0:0:0:1'
 }
 
+/**
+ * The endpoints it bound, in the shape of whoever reads them: `--json` gets the object its help declares (`{url, wsUrl}`,
+ * one line, because a server prints once and a reader following the output takes a record per line), a terminal gets both
+ * endpoints named, and any other pipe keeps the bare URLs scripts already parse.
+ */
+const announceEndpoints = (options: { readonly out: OutputShape; readonly url: string; readonly wsUrl: string }) =>
+  Effect.gen(function* () {
+    const settings = yield* CliSettings
+    if (settings.json) return yield* options.out.line(JSON.stringify({ url: options.url, wsUrl: options.wsUrl }))
+    const terminal = yield* (yield* Stdio.Stdio).stdoutIsTerminal
+    if (!terminal) {
+      yield* options.out.line(options.url)
+      return yield* options.out.line(options.wsUrl)
+    }
+    yield* options.out.line(`http    ${options.url}`)
+    yield* options.out.line(`ws      ${options.wsUrl}`)
+  })
+
 /** Prints the way in: a scannable link in a terminal (or a loopback bind), the address and the command everywhere else. */
 const announce = (options: { readonly kernel: KernelShape; readonly runtime: RuntimeShape; readonly url: string; readonly out: OutputShape }) =>
   Effect.gen(function* () {
-    const terminal = yield* (yield* Stdio.Stdio).stdoutIsTerminal
+    const settings = yield* CliSettings
     const servedUi = uiServed(options.runtime)
+    // A machine stream carries data, not a credential: no link, no QR, and the command that mints one as a diagnostic.
+    if (settings.json) {
+      yield* options.out.status(`web UI: ${options.url} — sign in with: mao web login`)
+      if (!servedUi) yield* options.out.status(uiExposureHint)
+      return
+    }
+    const terminal = yield* (yield* Stdio.Stdio).stdoutIsTerminal
     if (!terminal && !loopbackUrl(options.url)) {
       yield* options.out.line(`web UI: ${options.url} — sign in with: mao web login`)
       if (!servedUi) yield* options.out.status(uiExposureHint)
@@ -168,8 +194,7 @@ export const runServe = (options: ServeOptions) =>
               'the server profile did not bind an address',
               'Set server.port with `mao config set server.port <n>`, or pass --port to bind another port.',
             )
-          yield* out.line(running.url)
-          yield* out.line(running.wsUrl)
+          yield* announceEndpoints({ out, url: running.url, wsUrl: running.wsUrl })
           // The address is known now: `mao serve :7340` is what a system monitor should show, not `mao serve`.
           titleProcess(serveTitle(running.url))
           // Record the address before announcing: `mao web login` in another terminal must find where the page answers.
