@@ -1,11 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { createRegistry, slotItemKey } from '@maocode/docklayout'
 import { uiContributions, uiModule } from '@maocode/docklayout/contracts'
-import { PluginUi } from '@maocode/docklayout/sources'
 import { Kernel } from '@maocode/kernel'
 import { local } from '@maocode/runtime'
-import { ConfigProvider, Effect, FileSystem, Layer, Option, Path } from 'effect'
+import { ConfigProvider, Effect, FileSystem, Layer, Path } from 'effect'
 import scratchpad from '../guide/hello-panel/src/plugin.ts'
 
 const scratchHome = Effect.gen(function* () {
@@ -19,7 +17,7 @@ const scratchHome = Effect.gen(function* () {
 
 describe('the guide’s scratchpad plugin: UI with no web app change', () => {
   it.live(
-    'declares a panel kind and a slot item, serves its own ui/ modules, and each Scratchpad instance keeps its own text',
+    'declares a panel kind and a slot item, and serves its own ui/ modules',
     () =>
       Effect.gen(function* () {
         const home = yield* scratchHome
@@ -34,21 +32,8 @@ describe('the guide’s scratchpad plugin: UI with no web app change', () => {
           assert.include(served.source, 'export default api')
           const refused = yield* Effect.flip(kernel.invoke(uiModule, { plugin: 'scratchpad', path: 'src/plugin.ts' }))
           assert.strictEqual(refused._tag, 'UiModuleUnavailable')
-
-          // What the web shell does with them (apps/web/src/web/plugin-ui.ts), without the browser.
-          const registry = createRegistry()
-          PluginUi.registerContributions({ registry, entries, builtins: {}, invoke: (operation, input) => kernel.invoke(operation, input) })
-          assert.strictEqual(registry.kind('scratchpad.note')?.title, 'Scratchpad')
-          const note = yield* Effect.promise(() => registry.load('scratchpad.note'))
-          assert.isDefined(note)
-          const first = Option.getOrThrow(note?.init({}) ?? Option.none()).state
-          const second = Option.getOrThrow(note?.init({}) ?? Option.none()).state
-          const edited = Option.getOrThrow(note?.update(first, { _tag: 'Edited', text: 'one' }, {}) ?? Option.none())
-          assert.deepStrictEqual(edited.state, { text: 'one' })
-          assert.deepStrictEqual(second, { text: '' }, 'a second instance starts empty')
-          assert.isTrue(Option.isNone(note?.update(first, { _tag: 'Edited', text: 3 }, {}) ?? Option.none()), 'a foreign message is refused')
-          const status = yield* Effect.promise(() => registry.load(slotItemKey({ slot: 'statusbar.items', id: 'scratchpad.status' })))
-          assert.deepStrictEqual(Option.getOrThrow(status?.init({}) ?? Option.none()).state, { pinned: false })
+          // Both bodies declare the plugin UI API v2, and the page hosts what each one draws as an Effect UI island:
+          // `docs/guide/hello-panel/test/ui-v2.test.ts` loads them through the registry and mounts both.
         }).pipe(
           Effect.provide(
             local({ project: null, pluginLoad: 'off', plugins: [scratchpad] }).pipe(
