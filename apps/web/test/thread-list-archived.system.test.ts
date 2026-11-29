@@ -6,8 +6,9 @@ import { openSession, openThreads, platform, seeText, seeVisible, type Viewport 
 /**
  * The thread list's Archived view on the real app: the filter the sidebar has always offered used to draw nothing,
  * because `threads.list` hides archived threads unless it is asked for them. It now asks, a row there offers Restore,
- * and the menu that reaches it works from the keyboard. Evidence lands as
- * `artifacts/thread-list-archived-desktop-*.png` and `artifacts/thread-list-archived-phone.png` with
+ * the menu that reaches it works from the keyboard, a reload comes back to the view the URL names, and the phone runs
+ * the same Restore. Evidence lands as `artifacts/thread-list-archived-desktop-*.png`,
+ * `artifacts/thread-list-archived-phone.png` and `artifacts/thread-list-archived-phone-restored.png` with
  * `MAOCODE_SCREENSHOTS=1`.
  */
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800, colorScheme: 'light' }
@@ -73,6 +74,22 @@ describe('the thread list archived view', () => {
           assert.strictEqual(yield* count(page, '#threads [role="menuitem"]'), 4, 'Rename, Fork, Restore and Open to the side')
           yield* paths.shoot(page, 'thread-list-archived-desktop-02-menu.png')
 
+          // The filter is in the URL, so a reload comes back to the Archived view rather than to All: the control reads
+          // `archived` again and the page asks `threads.list` for the archived threads without being asked twice.
+          yield* Effect.promise(() => page.keyboard.press('Escape'))
+          yield* Effect.promise(() => page.reload())
+          yield* ready(page)
+          assert.strictEqual(
+            yield* Effect.promise(() => page.locator('#thread-filter').inputValue()),
+            'archived',
+            'the reloaded page keeps the filter the URL names',
+          )
+          yield* seeText(page, '#threads [data-thread]', 'Archived thread')
+          assert.strictEqual(yield* count(page, '#threads [data-thread]'), 1, 'the reloaded view draws the archived row, not All')
+          yield* paths.shoot(page, 'thread-list-archived-desktop-02b-reloaded.png')
+          yield* Effect.promise(() => actions.click())
+          yield* Effect.promise(() => menuItem(page, 'Restore').waitFor({ state: 'visible', timeout: 5_000 }))
+
           // The menu answers the keyboard: Escape closes it and hands focus back to the control that opened it.
           yield* Effect.promise(() => actions.focus())
           yield* Effect.promise(() => page.keyboard.press('Escape'))
@@ -110,6 +127,15 @@ describe('the thread list archived view', () => {
           yield* Effect.promise(() => rowOf(mobile, 'Kept thread').locator('[data-row-actions]').click())
           yield* Effect.promise(() => menuItem(mobile, 'Restore').waitFor({ state: 'visible', timeout: 5_000 }))
           yield* paths.shoot(mobile, 'thread-list-archived-phone.png')
+
+          // Restore is not only drawn at 390 px: one tap on it runs the same `threads.unarchive`, the row leaves the
+          // Archived view, and it is back under All with the rest.
+          yield* Effect.promise(() => menuItem(mobile, 'Restore').click())
+          yield* Effect.promise(() => rowOf(mobile, 'Kept thread').waitFor({ state: 'detached', timeout: 5_000 }))
+          yield* filterTo(mobile, 'all')
+          yield* seeText(mobile, '#threads [data-thread]', 'Kept thread')
+          yield* seeText(mobile, '#threads [data-thread]', 'Archived thread')
+          yield* paths.shoot(mobile, 'thread-list-archived-phone-restored.png')
 
           yield* Effect.promise(() => mobile.close())
           yield* Effect.promise(() => page.close())
