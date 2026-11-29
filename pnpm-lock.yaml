@@ -745,6 +745,9 @@ importers:
       '@maocode/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
+      '@maocode/sessions':
+        specifier: workspace:*
+        version: link:../../plugins/sessions
       '@maocode/side-chat':
         specifier: workspace:*
         version: link:../../plugins/side-chat

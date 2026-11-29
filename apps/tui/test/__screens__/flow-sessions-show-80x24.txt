@@ -1,0 +1,24 @@
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/┌─ sessions.show ──────────────────────────────────────────────────────────┐ │
+│ │ ◈ Add rate limiting to the login endpoint                                │ │
+│ │ codex:codex-1 · Codex · api · 3 messages · <age>                        │ │
+│ │                                                                          │ │
+│ │ [1] user: Add rate limiting to the login endpoint                        │ │
+│ │ [2] tool: routes/login.ts                                                │ │
+│ │ [3] assistant: Added a token bucket to the endpoint.                     │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │ ↑↓ scroll · c copy · [esc] close                                         │─┘
+│ └──────────────────────────────────────────────────────────────────────────┘─┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>    esc back · ↑↓ scroll · pgup pgdn page

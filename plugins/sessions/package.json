@@ -8,7 +8,8 @@
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
     "./settings-contracts": "./src/settings-contracts.ts",
-    "./cli/sessions": "./src/cli/sessions.ts"
+    "./cli/sessions": "./src/cli/sessions.ts",
+    "./tui/sessions": "./src/tui/sessions.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
@@ -48,6 +49,22 @@
         "json": "SourceStatus",
         "replaces": [
           "sessions.enable"
+        ]
+      }
+    ],
+    "tui": [
+      {
+        "screen": "sessions",
+        "title": "Sessions",
+        "slash": "sessions",
+        "module": "./tui/sessions",
+        "operations": [
+          "sessions.sources",
+          "sessions.search",
+          "sessions.show",
+          "sessions.import",
+          "sessions.enable",
+          "sessions.index"
         ]
       }
     ]

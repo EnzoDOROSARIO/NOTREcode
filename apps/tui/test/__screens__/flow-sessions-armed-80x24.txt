@@ -1,0 +1,24 @@
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/ search              ││                                                      │
+│ no threads yet       ││                                                      │
+│                      ││                                                      │
+│ ┌─ Sessions · 5 ───────────────────────────────────────────────────────────┐ │
+│ │ / filter                                                                 │ │
+│ │   ○ Claude Code     off · 0 sessions · e enables it                      │ │
+│ │ › ○ Codex           off · 0 sessions · e enables it                      │ │
+│ │   ○ opencode        off · 0 sessions · e enables it                      │ │
+│ │   ○ pi              off · 0 sessions · e enables it                      │ │
+│ │   ● maocode threads on · 0 sessions · never indexed: r reads it          │ │
+│ │ press e again to run it · any other key cancels                          │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ new thread · enter sends ───────────────────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>      any key cancels · e again to run it
