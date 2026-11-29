@@ -6,7 +6,7 @@ import { ScreenRegistry } from './screens/index.ts'
 import type { Frame } from './view.ts'
 
 /**
- * The terminal's own actions, declared once as data: the five things a paired agent may do to a running `mao tui`, next
+ * The terminal's own actions, declared once as data: the things a paired agent may do to a running `mao tui`, next
  * to the Messages each one sends. The same list is what `tui.tools` describes and `tui.call` runs, so the channel needs
  * no code the terminal does not already run for a key. (`@maocode/webmcp` makes the same bet on the page's `PageAction`.)
  *
@@ -176,8 +176,16 @@ const runPaletteRow = dispatchAction({
   },
 })
 
+const setPanes = dispatchAction({
+  name: 'tui.panes.set',
+  title: 'Switch terminal panes',
+  description: 'Show Threads, Transcript, or the layout that fits the terminal; toggle zooms the focused pane or swaps the full-width panes.',
+  input: Schema.Struct({ mode: Schema.Literals(['auto', 'threads', 'transcript', 'toggle']) }),
+  messages: (input, model) => (model.overlay._tag === 'None' ? [{ _tag: 'PanesSet', mode: input.mode }] : 'Close the overlay before switching panes.'),
+})
+
 /** Every action a paired agent may take, in the order `tui.tools` lists them. */
-const tuiActions: ReadonlyArray<TuiAction> = [openScreen, selectThread, readFrame, typeInComposer, runPaletteRow]
+const tuiActions: ReadonlyArray<TuiAction> = [openScreen, selectThread, readFrame, typeInComposer, runPaletteRow, setPanes]
 
 /** The registry the channel asks: what exists, and what one action is. */
 export class TuiActions {

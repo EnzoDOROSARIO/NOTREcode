@@ -116,16 +116,17 @@ describe('pane policy', () => {
     for (const size of sizes)
       for (const intent of intents) {
         const frame = at(size, intent, 'composer')
-        const swapped = PanePolicy.toggle({ mode: frame.mode, focus: frame.focus })
+        const swapped = PanePolicy.toggle({ mode: frame.mode, focus: frame.focus, width: size.width })
         const swappedFrame = at(size, swapped, frame.focus)
         assert.isFalse(swappedFrame.tooSmall)
         if (frame.mode === 'split') {
           assert.notStrictEqual(swappedFrame.mode, 'split', 'the swap widens one pane')
           if (swappedFrame.sidebar !== null) assert.strictEqual(swappedFrame.sidebar.width, size.width, 'the widened pane takes the width')
           else assert.strictEqual(swappedFrame.timeline.width, size.width, 'the widened pane takes the width')
-        } else assert.strictEqual(swappedFrame.mode, at(size, 'auto', 'composer').mode, 'a single pane goes back to the split the width allows')
+        } else if (size.width < 80) assert.notStrictEqual(swappedFrame.mode, frame.mode, 'narrow terminals swap full-width panes')
+        else assert.strictEqual(swappedFrame.mode, 'split')
 
-        const restored = PanePolicy.toggle({ mode: swappedFrame.mode, focus: swappedFrame.focus })
+        const restored = PanePolicy.toggle({ mode: swappedFrame.mode, focus: swappedFrame.focus, width: size.width })
         const restoredFrame = at(size, restored, swappedFrame.focus)
         assert.isFalse(restoredFrame.tooSmall)
         if (frame.mode === 'split') assert.notStrictEqual(restoredFrame.mode, swappedFrame.mode, 'a second press leaves the widened pane')
@@ -133,10 +134,10 @@ describe('pane policy', () => {
   })
 
   it('widens the threads list from the sidebar and the transcript from the composer', () => {
-    assert.strictEqual(PanePolicy.toggle({ mode: 'split', focus: 'sidebar' }), 'threads')
-    assert.strictEqual(PanePolicy.toggle({ mode: 'split', focus: 'timeline' }), 'transcript')
-    assert.strictEqual(PanePolicy.toggle({ mode: 'transcript', focus: 'composer' }), 'auto')
-    assert.strictEqual(PanePolicy.toggle({ mode: 'threads', focus: 'sidebar' }), 'auto')
+    assert.strictEqual(PanePolicy.toggle({ mode: 'split', focus: 'sidebar', width: 120 }), 'threads')
+    assert.strictEqual(PanePolicy.toggle({ mode: 'split', focus: 'timeline', width: 120 }), 'transcript')
+    assert.strictEqual(PanePolicy.toggle({ mode: 'transcript', focus: 'composer', width: 120 }), 'auto')
+    assert.strictEqual(PanePolicy.toggle({ mode: 'threads', focus: 'sidebar', width: 120 }), 'auto')
   })
 
   it('reveals the sidebar at any width, full width when there is no room to split', () => {

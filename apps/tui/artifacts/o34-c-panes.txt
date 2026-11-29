@@ -1,0 +1,43 @@
+macOS tmux, 60x20: Ctrl+B shows Threads
+┌─ threads 2 ──────────────────────────────────────────────┐
+│/ search                                                  │
+│› Second O34 scratch prompt                               │
+│  O34 scratch prompt                                      │
+│                                                          │
+│                                                          │
+│                                                          │
+│                                                          │
+│                                                          │
+│                                                          │
+│                                                          │
+│                                                          │
+│                                                          │
+│                                                          │
+│                                                          │
+│                                                          │
+│                                                          │
+│                                                          │
+└──────────────────────────────────────────────────────────┘
+ local  ● idle  default  ✉ 2  pair [redacted]       ↑↓ thread
+
+Enter opens the chosen thread
+┌─ Second O34 scratch prompt ──────────────────────────────┐
+│                                                          │
+│                                                          │
+│                                                          │
+│                                                          │
+│                                                          │
+│                                                          │
+│                                                          │
+│                                                          │
+│                                                          │
+│                                                          │
+│                                                          │
+│                                                          │
+│                                                          │
+│                                                          │
+└──────────────────────────────────────────────────────────┘
+┌─ message · enter sends · ctrl+j newline ─────────────────┐
+│                                                          │
+└──────────────────────────────────────────────────────────┘
+ local  ● idle  default  ✉ 2  pair [redacted]      enter send

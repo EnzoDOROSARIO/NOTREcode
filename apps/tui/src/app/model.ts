@@ -323,6 +323,7 @@ export type Msg =
   | { readonly _tag: 'ComposerType'; readonly text: string }
   /** A paired agent ran one palette row by its key, the same as choosing it. */
   | { readonly _tag: 'PaletteRun'; readonly key: string }
+  | { readonly _tag: 'PanesSet'; readonly mode: Exclude<PaneIntent, 'split'> | 'toggle' }
   /** The terminal channel answered with a lease: the status line shows its id until it ends. */
   | { readonly _tag: 'Paired'; readonly pairing: string; readonly expiresAt: number }
   /** Pairing failed, or the terminal revoked its own lease: the notice says why and the chip goes away. */

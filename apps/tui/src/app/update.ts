@@ -59,6 +59,11 @@ const withIntent = (model: Model, intent: PaneIntent): Model => {
   return { ...sized, focus: Layout.of(sized).focus }
 }
 
+const setPanes = (model: Model, mode: Extract<Msg, { _tag: 'PanesSet' }>['mode']): Next => {
+  const frame = Layout.of(model)
+  return stay(withIntent(model, mode === 'toggle' ? PanePolicy.toggle({ mode: frame.mode, focus: frame.focus, width: model.width }) : mode))
+}
+
 const applyThreads = (threads: ReadonlyArray<Thread>, event: ThreadsEvent): ReadonlyArray<Thread> => {
   switch (event._tag) {
     case 'Snapshot':
@@ -123,6 +128,7 @@ const openThread = (model: Model, id: string | null, focus: Focus = 'composer'):
   const base: Model = {
     ...model,
     selected: id,
+    panes: Layout.of(model).mode === 'threads' ? { intent: 'auto' } : model.panes,
     messages: [],
     live: emptyLive,
     toolStatus: {},
@@ -284,7 +290,7 @@ const runPalette = (model: Model, action: PaletteAction): Next => {
     case 'Picker':
       return openPicker(closed)
     case 'ToggleSidebar':
-      return stay(withIntent(closed, PanePolicy.toggle({ mode: Layout.of(closed).mode, focus: Layout.of(closed).focus })))
+      return setPanes(closed, 'toggle')
     case 'Search':
       return stay(startSearch(closed))
     case 'Inbox':
@@ -770,7 +776,7 @@ const updateCard = (model: Model, key: KeyPress): Next => {
     if (letter === 'c') return decide('changes', 'changes requested')
     if (letter === 'x') return decide('reject', 'review rejected')
   }
-  if (key.id === 'escape') return stay({ ...model, focus: 'composer' })
+  if (key.id === 'escape') return setPanes({ ...model, focus: 'composer' }, 'auto')
   return stay(model)
 }
 
@@ -837,11 +843,8 @@ const globalKey = (model: Model, key: KeyPress): Next | undefined => {
       return openPicker(model)
     case 'ctrl+n':
       return openThread(model, null)
-    case 'ctrl+b': {
-      // One key widens what the user is in and puts it back: the thread full width, or the threads list full width.
-      const frame = Layout.of(model)
-      return stay(withIntent(model, PanePolicy.toggle({ mode: frame.mode, focus: frame.focus })))
-    }
+    case 'ctrl+b':
+      return setPanes(model, 'toggle')
     case 'ctrl+f':
       return stay(startSearch(model))
     case 'ctrl+t':
@@ -1126,6 +1129,8 @@ const update = (model: Model, msg: Msg): Next => {
       return msg.id === null || model.threads.some(thread => thread.id === msg.id)
         ? openThread(model, msg.id)
         : stay({ ...model, notice: `unknown thread ${msg.id}` })
+    case 'PanesSet':
+      return setPanes(model, msg.mode)
     case 'ComposerType':
       return editComposer({ ...model, focus: 'composer' }, insert(model.composer, msg.text))
     case 'PaletteRun': {

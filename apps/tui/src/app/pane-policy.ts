@@ -93,8 +93,14 @@ const resolve = (request: PaneRequest): PaneFrame => {
  * The pane swap `ctrl+b` runs: widening what the user is in (the list from the sidebar, the thread from anywhere else),
  * and going back to the split the width allows. `auto` is the memory, so a zoomed pane grows back into the pair.
  */
-const toggle = (current: { readonly mode: PaneMode; readonly focus: Focus }): PaneIntent =>
-  current.mode === 'split' ? (current.focus === 'sidebar' ? 'threads' : 'transcript') : 'auto'
+const toggle = (current: { readonly mode: PaneMode; readonly focus: Focus; readonly width: number }): PaneIntent =>
+  current.mode === 'split'
+    ? current.focus === 'sidebar'
+      ? 'threads'
+      : 'transcript'
+    : current.mode === 'transcript' && current.width < splitWidth
+      ? 'threads'
+      : 'auto'
 
 /** What shows the threads list for a search, a chip or the palette: the split when it fits, the list alone otherwise. */
 const revealSidebar = (mode: PaneMode): PaneIntent => (mode === 'split' ? 'auto' : 'threads')

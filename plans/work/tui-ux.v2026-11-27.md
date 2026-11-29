@@ -170,9 +170,22 @@ A–D can start in parallel, with **only** the named writable files; read any se
 
 **Files:** new `apps/tui/src/mcp/{contracts,actions,session,snapshot,socket}.ts`, new `apps/cli/src/commands/tui-mcp.ts`; integrate via existing `apps/tui/src/{runtime,arguments,main}.ts`, `apps/tui/src/app/{model,update,commands,view}.ts`, `apps/cli/src/{cli.ts,commands/tui.ts,shared-server/thin-tui.ts}`; `apps/tui/test/harness.ts`, new `apps/tui/test/tui-mcp.test.ts` and `apps/tui/test/tui-mcp.system.test.ts`. Start with descriptors/snapshot + in-process real MCP tests, then opt-in socket/pairing, then send and human-bound approval only once authority coverage proves fail-closed. Reuse existing MCP transport or extract a small transport-neutral helper if needed; no import from TUI to CLI/web, and no kernel or daemon changes for local v1. **Proof:** `pnpm exec vitest run apps/tui/test/tui-mcp.test.ts` and the focused `test:system` lane for `tui-mcp.system.test.ts`; check shared action name/schema subset against web, two-session isolation, no-op while disabled and no PTY. **Traps:** do not expose owner frames to lower-grant agents, use the terminal's stdio for protocol, advertise daemon registration as shipped, run hidden approval through synthetic keys, or treat action acceptance as completion. Optional bridge cannot affect normal startup, record secrets, or keep a session alive after TUI exit.
 
-## Lead decisions
+## O34 decisions and progress
 
-## Open questions
+C/E geometry, viewport, and help already landed before O34 resumed (`f0585e67`, `6e6d606e`, `5d688817`). Reuse Canvas, those reducers, and the Schema command table; no Effect UI or URL-state dependency (tracker A4/A5 are web work). The prior reference log still applies; no source port.
+
+| Question | Status | O34 answer / owner decision |
+| --- | --- | --- |
+| 1. Draft lifetime | DECIDED | One process and connection for v1. The scratch session reproduced draft text carrying into the new-thread slot. Isolate by thread; no persistence of unsent text. |
+| 2. Optional terminal capabilities | OPEN | Owner to pick supported versions and whether Ghostty, kitty, tmux forwarding on/off, SSH, and basic/mono are release gates. O34 adds no terminal protocol; macOS tmux is its real-terminal proof, not that matrix. |
+| 3. Portals controls | OPEN | Keep the existing scoped, read-only list in O34. Owner to choose whether Open, Extend or Revoke needs its own rights-aware control; never print ticket URLs. |
+| 4. Run usage | DECIDED | No shared-ledger expansion in O34. Usage screen aggregates, but a scripted terminal turn does not get an attributable per-turn total. Do not infer one from totals. |
+| 5. Narrow Threads | DECIDED | Full width below 80 columns, no drawer. At 60 columns the old Ctrl+B did nothing from Transcript; use it to swap full-width panes and open the picked thread back into Transcript. |
+| 6. Pairing reach | OPEN | Current channel is explicitly paired and admin-gated, not local-only when exposed on an authenticated server. Keep that contract; owner to choose whether to restrict remote callers. Send and approval stay human-only. |
+
+Resume here: C/E close the typed-command gaps and verify existing behavior; G and H add local state without new kernel operations.
+
+## Original questions
 
 1. Is preserving drafts within one process enough for v1? Recommend yes; persistence needs explicit retention/privacy and thread authority rules.
 2. Which terminal/version matrix gates optional capabilities? Recommend Ghostty + kitty direct, tmux with forwarding on/off and SSH, plus forced-basic/mono. Keep protocol upgrades off unless the fallback and restoration are demonstrated.

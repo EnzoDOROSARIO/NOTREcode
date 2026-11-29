@@ -51,10 +51,10 @@ const call = (name: string, input: Schema.Json, model: Model = base()): Readonly
 const applied = (model: Model, answer: ReadonlyArray<Msg> | string): Model => messagesOf(answer).reduce((current, msg) => step(current, msg, []).model, model)
 
 describe('the terminal action registry', () => {
-  it('declares the five actions an agent may take, one of them a read', () => {
+  it('declares the actions an agent may take, one of them a read', () => {
     assert.deepEqual(
       TuiActions.describe().map(tool => tool.name),
-      ['tui.screen.open', 'tui.thread.select', 'tui.frame.read', 'tui.composer.type', 'tui.palette.run'],
+      ['tui.screen.open', 'tui.thread.select', 'tui.frame.read', 'tui.composer.type', 'tui.palette.run', 'tui.panes.set'],
     )
     const read = TuiActions.describe().filter(tool => tool.readOnly)
     assert.deepEqual(
@@ -67,6 +67,19 @@ describe('the terminal action registry', () => {
       assert.isAbove(tool.description.length, 20, `${tool.name} says what it does, in words an agent reads`)
     }
     assert.isUndefined(TuiActions.of('tui.tools'), 'the channel’s own operations are never actions')
+  })
+
+  it('toggles full-width panes on a narrow screen and opens a picked thread into its transcript', () => {
+    const narrow: Model = { ...base(), width: 60, height: 20 }
+    const threads = applied(narrow, call('tui.panes.set', { mode: 'toggle' }, narrow))
+    assert.strictEqual(threads.focus, 'sidebar')
+    assert.strictEqual(threads.panes.intent, 'threads')
+    const transcript = applied(threads, call('tui.thread.select', { thread: 't2' }, threads))
+    assert.strictEqual(transcript.focus, 'composer')
+    assert.notStrictEqual(transcript.panes.intent, 'threads')
+    const toggled = applied(threads, call('tui.panes.set', { mode: 'toggle' }, threads))
+    assert.strictEqual(toggled.focus, 'composer')
+    assert.include(String(call('tui.panes.set', { mode: 'drawer' }, narrow)), 'does not match')
   })
 
   it('opens a screen this connection offers, and refuses an id it does not', () => {
