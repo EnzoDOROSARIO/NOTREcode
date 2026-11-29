@@ -125,7 +125,11 @@ the operation's hint, phone 390 px, 44 px targets, keyboard only. No new operati
 10. **Models** — Settings › Agent: `models.list` + `models.limits`, Refresh catalog, "Recommend" (`models.recommend`).
 11. **Instructions** — Settings › Agent: `instructions.resolve` for the project: files applied, in order, with size.
 12. **Backup** — Settings › General › Backup: Backup now (`installation.backup`), Restore (`restorePreview` → `restore`, confirm).
-13. **Past sessions** — Settings › Import: `sessions.sources`, Import recent (`sessions.importRecent`), search (`sessions.search`).
+13. **Past sessions** — Settings › Past sessions — `sessions.search` with the query and the open session as URL state,
+    `sessions.show` one session at a time (a page of messages, Load more, both asked for `@admin` like Memory and
+    Instructions), and a confirmed `sessions.import` that names the thread it made; Sources (`sessions.sources`,
+    `sessions.enable`) and Import recent (`sessions.importRecent`) are still CLI and agent only (2026-11-29, rank 7 of
+    the channel parity order).
 14. **Decisions** panel — `decisions.recent` grouped by thread; skip if ⟳ Activity lists decisions as a kind (check first).
 15. **Improvements** — Settings › Improve: `improve.proposals`; Apply / Dismiss (`improve.apply`, `improve.dismiss`).
 

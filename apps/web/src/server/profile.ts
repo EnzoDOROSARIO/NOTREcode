@@ -35,6 +35,8 @@ const webCapabilities: ReadonlySet<Capability> = new Set([
   'processes',
   'agent-loop',
   'ai-accounts',
+  // Settings › Past sessions reads and imports the other harnesses' sessions through `sessions.*`.
+  'sessions',
 ])
 
 /**

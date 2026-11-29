@@ -198,6 +198,14 @@ export const islands: ReadonlyArray<IslandEntry> = [
     load: islandLoader('access-requests'),
   },
   {
+    id: 'past-sessions',
+    label: 'Past sessions',
+    icon: sm('search'),
+    // The sessions other harnesses recorded, read and imported: a thing you configure, so a Settings tab.
+    place: 'settings',
+    load: islandLoader('past-sessions'),
+  },
+  {
     id: 'triggers',
     label: 'Triggers',
     icon: sm('clock'),

@@ -860,6 +860,9 @@ importers:
       '@maocode/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
+      '@maocode/sessions':
+        specifier: workspace:*
+        version: link:../../plugins/sessions
       '@maocode/side-chat':
         specifier: workspace:*
         version: link:../../plugins/side-chat

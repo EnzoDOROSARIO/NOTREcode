@@ -5,7 +5,7 @@
       "id": "search",
       "title": "Search every harness's sessions in one place",
       "summary": "sessions.sources lists each source (Claude Code, Codex, opencode, pi, maocode threads) with its directories and index state, sessions.enable turns another tool's files on, and sessions.index reads only what changed. sessions.search ranks hits by distinct query words, then relevance, then recency, with redacted snippets, and sessions.show reads a session again from its raw file. Run `mao sessions sources|index|search|show`.",
-      "surfaces": ["cli", "agent"],
+      "surfaces": ["cli", "agent", "web"],
       "operations": ["sessions.sources", "sessions.enable", "sessions.index", "sessions.search", "sessions.show"],
       "settings": ["sessions.sources", "sessions.home", "sessions.batchSize"],
       "proof": [
@@ -34,16 +34,31 @@
           "file": "plugins/sessions/test/sessions.test.ts",
           "test": "a query in the interactive lane runs while bulk indexing waits for it"
         },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/past-sessions.effect.test.ts",
+          "test": "scene: a search lists the sessions it matched, with their source, title and snippet"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/past-sessions.effect.test.ts",
+          "test": "scene: opening a session shows its messages, and only that session"
+        },
         { "kind": "cli", "recording": "apps/cli/artifacts/sessions-sources.txt" },
         { "kind": "cli", "recording": "apps/cli/artifacts/sessions-search.txt" },
-        { "kind": "cli", "recording": "apps/cli/artifacts/sessions-show.txt" }
+        { "kind": "cli", "recording": "apps/cli/artifacts/sessions-show.txt" },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/past-sessions-02-hits-desktop.png",
+          "phone": "apps/web/artifacts/past-sessions-02-hits-phone.png"
+        }
       ]
     },
     {
       "id": "import",
       "title": "Import an old session as a maocode thread",
       "summary": "sessions.import rebuilds an external session as a thread through threads.import: human text as the caller, assistant text as `agent:<tool>`, tool calls and results as typed parts with their call ids, redacted and clipped. Importing again returns the same thread unless `again: true`. sessions.importRecent indexes and imports the newest never-imported sessions of the enabled tools, reading only what it imports.",
-      "surfaces": ["cli", "agent"],
+      "surfaces": ["cli", "agent", "web"],
       "operations": ["sessions.import", "sessions.importRecent"],
       "proof": [
         {
@@ -61,7 +76,17 @@
           "file": "plugins/sessions/test/sessions.test.ts",
           "test": "importRecent indexes, then imports the newest never-imported sessions of other tools; the counts follow"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/sessions-import.txt" }
+        {
+          "kind": "unit",
+          "file": "apps/web/test/past-sessions.effect.test.ts",
+          "test": "scene: importing one session asks first, then names the thread it made"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/sessions-import.txt" },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/past-sessions-05-imported-desktop.png",
+          "phone": "apps/web/artifacts/past-sessions-05-imported-phone.png"
+        }
       ]
     },
     {

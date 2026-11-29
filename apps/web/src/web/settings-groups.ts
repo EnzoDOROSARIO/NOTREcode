@@ -37,6 +37,7 @@ const fixedGroups = new Map<string, SettingsGroup>([
   ['usage', 'Data'],
   ['traces', 'Data'],
   ['island:backup', 'Data'],
+  ['island:past-sessions', 'Data'],
   ['budgets', 'Advanced'],
   ['island:health', 'Advanced'],
 ])

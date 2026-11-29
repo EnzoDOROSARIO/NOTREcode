@@ -363,6 +363,11 @@ export const adminOperations: ReadonlyArray<string> = [
   'skills.import',
   'skills.remove',
   'instructions.resolve',
+  // Settings › Past sessions searches, reads and imports the sessions other harnesses keep on this machine: their text
+  // and their raw file paths, so the same @admin read as Memory and Instructions. Importing one writes a thread.
+  'sessions.search',
+  'sessions.show',
+  'sessions.import',
   'threads.import',
   // An MCP server is code this installation loads (like a pack install); removing a trigger ends work it would start.
   'mcp.servers.add',

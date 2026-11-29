@@ -447,6 +447,33 @@ const writeSkill = (options: { readonly folder: string; readonly name: string; r
     })
   })
 /**
+ * One session file as Claude Code writes it (`<HOME>/.claude/projects/<project>/<sessionId>.jsonl`): the title line, then
+ * one line per message. `sessions.index` reads it, `sessions.search` ranks it and `sessions.import` makes a thread of it.
+ */
+const writeClaudeSession = (folder: string) =>
+  Effect.gen(function* () {
+    const path = yield* Path.Path
+    yield* writeText({
+      file: path.join(folder, 'fixture-1.jsonl'),
+      text: [
+        '{"type":"custom-title","customTitle":"Flaky checkout on CI","sessionId":"fixture-1","cwd":"/tmp/fixture-project"}',
+        '{"type":"user","sessionId":"fixture-1","timestamp":"2026-11-20T10:00:00.000Z","message":{"role":"user","content":"why does the checkout test fail only on CI?"}}',
+        '{"type":"assistant","sessionId":"fixture-1","timestamp":"2026-11-20T10:00:05.000Z","message":{"role":"assistant","content":[{"type":"text","text":"A fixed seed would tell you."}]}}',
+      ].join('\n'),
+    })
+  })
+
+/** One operation through the page's own connection: the metas the served page carries name the server and its token. */
+const callOperation = (page: Page, operation: string, input: Schema.Json) =>
+  Effect.gen(function* () {
+    const server = yield* Effect.promise(() => page.locator('meta[name="maocode-server"]').getAttribute('content'))
+    const token = yield* Effect.promise(() => page.locator('meta[name="maocode-token"]').getAttribute('content'))
+    assert.isNotNull(server, 'the page carries its transport URL')
+    assert.isNotNull(token, 'the page carries its token')
+    return yield* invokeOperation({ server, token, operation, input })
+  })
+
+/**
  * One Settings section, opened from the app's controls. `openSettings` presses Settings again while the dialog stays
  * shut: the strip those controls live in re-renders as the plugin list and the install prompt arrive, so a single click
  * can land on the control next door and open nothing — a stall that took the whole block with it on a loaded runner.
@@ -482,6 +509,9 @@ const memoryActions = ['#memory-search', '#memory-text', '[data-memory-form] [da
 /** The Instructions section's one control, measured at 44 px on a phone. */
 const instructionsActions = ['[data-action="reload"]']
 
+/** The Past sessions section's controls, measured at 44 px on a phone: the search field, a row and the import action. */
+const pastSessionsActions = ['#past-sessions-search', '[data-session-open="claude:fixture-1"]', '[data-session-action="import"]']
+
 describe('web: Skills, Memory and Instructions in Settings', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
@@ -504,6 +534,8 @@ describe('web: Skills, Memory and Instructions in Settings', () => {
             description: 'A skill Claude Code keeps.',
             body: 'Copy me over.',
           })
+          // The archive of another harness, under the scratch HOME the sessions plugin reads.
+          yield* writeClaudeSession(path.join(harnessHome, '.claude', 'projects', '-tmp-fixture-project'))
           // The instruction files that apply here: one in the scratch HOME's global root, one at the project root.
           yield* writeText({ file: path.join(harnessHome, '.config', 'maocode', 'AGENTS.md'), text: '# Global rules\n\nBe terse.\n' })
           yield* writeText({ file: path.join(project, 'AGENTS.md'), text: '# Project rules\n\nUse pnpm.\n' })
@@ -597,6 +629,35 @@ describe('web: Skills, Memory and Instructions in Settings', () => {
             assert.strictEqual(root, project)
             yield* shoot('instructions-01-order')
             if (phone(viewport)) yield* Effect.forEach(instructionsActions, selector => seeTouchTarget(page, selector), { discard: true })
+
+            // Past sessions: the archive of another harness, enabled and indexed through the app's own operations, then
+            // searched, opened and imported from the section. The same server serves both viewports, so one index is
+            // enough and the second viewport reads what the first one already prepared.
+            if (viewport.name === 'desktop') {
+              yield* callOperation(page, 'sessions.enable', { source: 'claude', enabled: true })
+              yield* callOperation(page, 'sessions.index', {})
+            }
+            yield* sectionTab(page, 'Past sessions')
+            yield* attach(page, '#past-sessions-empty')
+            yield* shoot('past-sessions-01-empty')
+            yield* fill(page, '#past-sessions-search', 'checkout')
+            yield* clickSelector(page, '[data-action="search"]')
+            yield* attach(page, '[data-session-hit="claude:fixture-1"]')
+            yield* read(page, '[data-session-title="claude:fixture-1"]', 'Flaky checkout on CI')
+            yield* shoot('past-sessions-02-hits')
+            yield* clickSelector(page, '[data-session-open="claude:fixture-1"]')
+            yield* attach(page, '[data-session-detail="claude:fixture-1"]')
+            yield* read(page, '[data-session-detail="claude:fixture-1"]', 'why does the checkout test fail only on CI?')
+            yield* read(page, '[data-session-detail="claude:fixture-1"]', 'A fixed seed would tell you.')
+            yield* shoot('past-sessions-03-detail')
+            if (phone(viewport)) yield* Effect.forEach(pastSessionsActions, selector => seeTouchTarget(page, selector), { discard: true })
+            // Import is the one write the section has, and it asks first: the thread is made only once confirmed.
+            yield* clickSelector(page, '[data-session-action="import"]')
+            yield* attach(page, '[data-confirm-import="claude:fixture-1"]')
+            yield* shoot('past-sessions-04-confirm')
+            yield* clickSelector(page, '[data-confirm-import="claude:fixture-1"] [data-action="confirm"]')
+            yield* read(page, '#past-sessions-notice', 'as a thread. It is in the thread list.')
+            yield* shoot('past-sessions-05-imported')
             yield* Effect.promise(() => page.close())
           }
 

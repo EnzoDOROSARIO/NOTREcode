@@ -19,6 +19,8 @@ import { LoadTeam, TeamMessage, TeamNoDeps } from '../src/web/views/islands/team
 import { LoadNotes, MemoryMessage, MemoryNoDeps, Search as SearchNotes } from '../src/web/views/islands/memory-component.ts'
 import { ActivityMessage, ActivityNoDeps, LoadActivity } from '../src/web/views/islands/activity-component.ts'
 import { LoadHistory, LoadTriggers, TriggersMessage, TriggersNoDeps } from '../src/web/views/islands/triggers-component.ts'
+import { PastSessionsMessage, PastSessionsNoDeps, SearchSessions, ShowSession } from '../src/web/views/islands/past-sessions-component.ts'
+import type { SessionSummary } from '@maocode/sessions/contracts'
 
 /**
  * Every view that owns a shareable choice writes it to the address bar, through `PageUrl`: this drives each view's own
@@ -28,6 +30,18 @@ import { LoadHistory, LoadTriggers, TriggersMessage, TriggersNoDeps } from '../s
 
 /** The page's search, as the address bar holds it after the view answered. */
 const search = () => globalThis.location.search
+
+/** One archived session, as `sessions.show` answers it: the id is what the URL carries. */
+const pastSession = (): SessionSummary => ({
+  id: 'claude:abc',
+  source: 'claude',
+  title: 'Fix the flaky checkout test',
+  cwd: '/home/me/project',
+  startedAt: 1_700_000_000_000,
+  updatedAt: 1_700_000_900_000,
+  messages: 12,
+  path: '/home/me/.claude/projects/project/abc.jsonl',
+})
 
 afterEach(() => {
   vi.useRealTimers()
@@ -296,6 +310,39 @@ describe('a view writes the choice it owns to the URL', () => {
       reloaded.resolve(LoadTriggers, TriggersMessage.Loaded({ triggers: [] })).expectExact(LoadHistory.make({ id: 't-wait' }))
       reloaded.resolve(LoadHistory, TriggersMessage.LoadedHistory({ id: 't-wait', fires: [] }))
       assert.strictEqual(reloaded.model.open, 't-wait')
+    }),
+  )
+
+  it.effect('the past session a search opened, and Back on it', () =>
+    Effect.gen(function* () {
+      const panel = yield* Story.make(PastSessionsNoDeps, {})
+      panel.send(PastSessionsMessage.TypedQuery({ value: 'pnpm' }))
+      assert.include(search(), 'sessionQ=pnpm')
+      panel.send(PastSessionsMessage.ClickedOpen({ id: 'claude:abc' })).expectExact(ShowSession.make({ id: 'claude:abc', offset: 0 }))
+      assert.include(search(), 'session=claude%3Aabc')
+      panel.resolve(ShowSession, PastSessionsMessage.Loaded({ session: pastSession(), messages: [], next: null, append: false }))
+      // The same row again closes it, and the address bar names no session.
+      panel.send(PastSessionsMessage.ClickedOpen({ id: 'claude:abc' }))
+      assert.isFalse(search().includes('session='))
+      assert.strictEqual(panel.model.open, '')
+
+      // Back: the address bar names the session it named before, and that session is read again.
+      panel
+        .send(PastSessionsMessage.OpenedByUrl({ query: 'pnpm', id: 'codex:xyz' }))
+        .expectExact(SearchSessions.make({ query: 'pnpm' }), ShowSession.make({ id: 'codex:xyz', offset: 0 }))
+      panel
+        .resolve(SearchSessions, PastSessionsMessage.Searched({ hits: [], indexing: false }))
+        .resolve(ShowSession, PastSessionsMessage.Loaded({ session: pastSession(), messages: [], next: null, append: false }))
+      assert.strictEqual(panel.model.open, 'codex:xyz')
+
+      // A reload boots on the query and the session the URL names, and reads both.
+      globalThis.history.replaceState(null, '', '/?sessionQ=pnpm&session=claude%3Aabc')
+      const reloaded = yield* Story.make(PastSessionsNoDeps, {})
+      assert.strictEqual(reloaded.model.query, 'pnpm')
+      assert.strictEqual(reloaded.model.open, 'claude:abc')
+      reloaded
+        .resolve(SearchSessions, PastSessionsMessage.Searched({ hits: [], indexing: false }))
+        .resolve(ShowSession, PastSessionsMessage.Loaded({ session: pastSession(), messages: [], next: null, append: false }))
     }),
   )
 

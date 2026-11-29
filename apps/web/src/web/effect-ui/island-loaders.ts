@@ -33,6 +33,8 @@ const loaders = {
     import('../views/islands/notification-inbox.ts').then(module => ({ component: module.NotificationInbox, events: module.NotificationInboxEvents })),
   'access-requests': () =>
     import('../views/islands/access-component.ts').then(module => ({ component: module.AccessRequests, events: module.AccessRequestsEvents })),
+  'past-sessions': () =>
+    import('../views/islands/past-sessions-component.ts').then(module => ({ component: module.PastSessions, events: module.PastSessionsEvents })),
   triggers: () => import('../views/islands/triggers-component.ts').then(module => ({ component: module.Triggers, events: module.TriggersEvents })),
   discover: () => import('../views/discover-component.ts').then(module => ({ component: module.Discover, events: module.DiscoverEvents })),
 } as const satisfies Readonly<Record<string, IslandLoad>>
