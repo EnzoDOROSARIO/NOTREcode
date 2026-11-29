@@ -237,6 +237,18 @@ describe.concurrent('threads digest', () => {
         // The same reads give the same digest: no model call, nothing random.
         assert.deepStrictEqual(parse<DigestJson>((yield* run(['threads', 'digest', threadId, '--json'])).stdout), digest)
 
+        // Dogfooding F9: `threads.get` resolves a unique prefix, and the digest then reads the whole thread and its newest
+        // run by the full id it found, so the prefix gives the same document (messages, turns and run detail alike).
+        const prefix = threadId.slice(0, 8)
+        assert.notStrictEqual(prefix, threadId)
+        const prefixed = yield* run(['threads', 'digest', prefix, '--json'])
+        assert.isTrue(prefixed.success, prefixed.output)
+        assert.deepStrictEqual(parse<DigestJson>(prefixed.stdout), digest)
+        // A prefix too short to resolve is refused, never resolved to the first thread that starts with it.
+        const short = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['threads', 'digest', prefix.slice(0, 4), '--json'] })
+        assert.strictEqual(short.exitCode, 4)
+        assert.include(short.stderr, 'at least 8 characters')
+
         yield* run(['threads', 'send', threadId, 'and a follow-up?'])
         const after = parse<DigestJson>((yield* run(['threads', 'digest', threadId, '--json'])).stdout)
         assert.lengthOf(after.turns, 2)

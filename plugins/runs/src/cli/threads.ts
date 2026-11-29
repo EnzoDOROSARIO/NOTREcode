@@ -14,8 +14,10 @@ const digest = (thread: string) =>
     const caller = yield* Caller
     const out = yield* Output
     const found = yield* caller.invoke(threadsGet, { thread })
+    // `threads.get` resolves the short id a list prints; the pages and the run list take the full id it found.
+    const id = found.id
     const readPage = (cursor: number | undefined) =>
-      cursor === undefined ? caller.invoke(messagesList, { thread, limit: 500 }) : caller.invoke(messagesList, { thread, limit: 500, cursor })
+      cursor === undefined ? caller.invoke(messagesList, { thread: id, limit: 500 }) : caller.invoke(messagesList, { thread: id, limit: 500, cursor })
     let page = yield* readPage(undefined)
     const collected: Array<Message> = [...page.messages]
     // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each page's cursor comes from the previous page
@@ -23,7 +25,7 @@ const digest = (thread: string) =>
       page = yield* readPage(page.next)
       collected.push(...page.messages)
     }
-    const [run] = yield* caller.invoke(runsList, { threadId: thread, limit: 1 })
+    const [run] = yield* caller.invoke(runsList, { threadId: id, limit: 1 })
     const result = digestThread({ thread: found, messages: collected, run, truncated: page.next !== null })
     // The JSON document keeps participant ids (scripts match on them); the Markdown a person reads names them.
     yield* render(
