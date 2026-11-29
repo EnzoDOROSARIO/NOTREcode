@@ -116,6 +116,34 @@ Why: a plugin manifest declared permissions and nothing enforced them; every ins
 
 About 0.1 ms per crossing: fine for tools and guards an agent calls a few times per turn, too much for a hot per-token path; a plugin on such a path is a candidate for `trusted`. Every generation restarts each isolated child (~0.5 s, in parallel), because setup runs per generation.
 
+#### Rerun on the fleet's Linux box (plans/17 PI2)
+
+The same command, seven runs on 2026-11-29 15:52–15:53 CET, on `AMD Ryzen 5 2600` (6 cores / 12 threads), Linux
+6.18.65-1-cachyos-lts, Node 24.21.0; load average 12.7–16.3 at the start of each run on those 12 threads (three other
+agents were compiling and running tests on the same box), so these are upper bounds and the range is the honest part.
+Median, range, and the ratio to the in-process floor of the same box:
+
+| Call                                                       | µs per call | Range      | × in-process |
+| ---------------------------------------------------------- | ----------- | ---------- | ------------ |
+| in-process base impl (`demo.born`)                         | 10          | 7–17       | 1×           |
+| isolated impl, one round trip (`bench.ping`)               | 776         | 626–922    | 78×          |
+| isolated impl + host `previous`, two round trips           | 950         | 904–1 200  | 95×          |
+| isolated impl reading a (denied) file                      | 802         | 645–931    | 80×          |
+| generation with one isolated plugin (spawn, import, setup) | 688 ms      | 610–783 ms |              |
+
+1. **The shape reproduces, the absolute values do not.** One crossing is 0.6–0.9 ms here against 0.12 ms on the M4, but
+   this box's own in-process floor is 7–17 µs against 1 µs, and relative to that floor the bridge is _cheaper_ here
+   (78× against 122×): a pipe wake-up on a box running two other agents' test suites pays contention the way an
+   in-process call does not. The conclusion of the M4 table stands — a crossing is sub-millisecond, a second round trip
+   adds less than one (1.2×, since the two calls share a frame) — and the rule to keep is the relative one: anything a
+   plugin runs per token belongs in-process or `trusted`.
+2. **A generation still costs about half a second to a second** (610–783 ms for spawn, import and setup of one child),
+   unchanged in kind from the M4's 532 ms, so the reason to avoid one child per plugin is the generation restart, not
+   the per-call bridge.
+3. **The raw transcript of the seven runs** is `verification/artifacts/reload-rss/bridge.log`, next to the 100-generation
+   reload measurement ([`verification/artifacts/reload-rss/README.md`](../../verification/artifacts/reload-rss/README.md),
+   plans/17 LH4).
+
 ### Isolation tests
 
 `pnpm exec vitest run --project system packages/plugin-host/test/isolation.system.test.ts` (one shared child, 10 tests, plus one child each for net granted and `allowUnenforced`): an isolated impl serves and reaches the host's `previous`; an isolated `around` wraps the host impl; its own operations register; reading a file outside the grant fails; a symlink inside the granted directory reads the file outside it (the seatbelt probe, plans/17 PI3); an ungranted operation is `OperationDenied` naming `capabilities.access.operations`; a secret resolves only by granted alias; a hanging call times out as the plugin's defect while the child keeps serving; a crashing child (`process.exit(3)`) is charged to the plugin and the kernel keeps serving; a plugin not granted `net` gets `EPERM` connecting to a loopback server the test starts, a granted one connects, a missing wrapper refuses the load with the hint, and `allowUnenforced` connects without one. Mutation check: running every child unwrapped fails the denial test (`expected 'connected'`). Mutation checks: granting `/` for reads, allowing every operation, or every secret each fails exactly the matching test. The grant flow end to end (install refused without grant, `$data` resolution, update re-ask, `trusted`) is `plugins/plugin-manager/test/grants.system.test.ts`; the CLI prompt is `apps/cli/test/plugin-grants.test.ts`, the web dialog `apps/web/test/plugin-grants.system.test.ts`.
@@ -141,7 +169,7 @@ compose: [apps/cli/README.md](../../apps/cli/README.md#last-known-good-build).
 
 ## Open
 
-1. **Node never unloads ES modules.** Every imported version stays in memory for the life of the process (that is also what makes an in-process revert free): measured 474 KiB retained per reload of a file with a 256 KiB payload (`packages/language-host/bench/reload-rss.ts ts`). Plugins outside the process do not have this cost: an isolated child and a polyglot process, WASM module or Lua VM belong to their generation's scope and are released when it drains (29–144 KiB per reload, an isolated child 72 KiB, history bookkeeping included; `packages/language-host/README.md`; `test/isolation.system.test.ts` "a reloaded isolated plugin" sees the retired child exit). Unloading trusted in-process modules would need each generation's hot modules in a worker terminated when the generation retires; that changes how contributions are called and stays open.
+1. **Node never unloads ES modules.** Every imported version stays in memory for the life of the process (that is also what makes an in-process revert free): measured 474 KiB retained per reload of a file with a 256 KiB payload (`packages/language-host/bench/reload-rss.ts ts`). Plugins outside the process do not have this cost: an isolated child and a polyglot process, WASM module or Lua VM belong to their generation's scope and are released when it drains (29–144 KiB per reload, an isolated child 72 KiB, history bookkeeping included; `packages/language-host/README.md`; re-measured over 100 generations, isolated 33–34 KiB: [verification/artifacts/reload-rss](../../verification/artifacts/reload-rss/README.md); `test/isolation.system.test.ts` "a reloaded isolated plugin" sees the retired child exit). Unloading trusted in-process modules would need each generation's hot modules in a worker terminated when the generation retires; that changes how contributions are called and stays open.
 2. **Setup failures are detected after the swap.** The kernel commits a generation that excluded a failing plugin, then the host swaps back: for that moment the plugin is missing. A kernel option to reject a generation when a listed plugin fails its setup would remove the window.
 3. **Attribution limits.** A defect thrown by an unmetered (base) contribution that is reached through `Kernel.invoke` from inside a hot contribution, rather than through `next`, is charged to the calling hot plugin. Defects in a stream after its first element are charged when the stream fails, not per element. Contribution ids on failures (a kernel change) would make attribution exact.
 4. **Source precedence.** Two sources defining the same plugin id are rejected; an override rule (project shadows installation) is undecided.
