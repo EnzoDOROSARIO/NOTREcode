@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
-import { assert, describe, it } from '@effect/vitest'
+import { assert, beforeEach, describe, it } from '@effect/vitest'
 import type { PackSummary, PluginDetail, PluginSummary } from '@maocode/plugin-manager/contracts'
 import { Effect, Schema } from 'effect'
 import {
@@ -70,7 +70,7 @@ const pack: PackSummary = {
   readme: null,
 }
 
-const loaded = (plugins: ReadonlyArray<PluginSummary>) => PluginManagerMessage.Loaded({ plugins, packs: [pack] })
+const loaded = (plugins: ReadonlyArray<PluginSummary>, v1Ui: ReadonlyArray<string> = []) => PluginManagerMessage.Loaded({ plugins, packs: [pack], v1Ui })
 
 const openedRow = HtmlLocator.role('button', { name: 'Greeter details' })
 const times = Locator.attr('id', 'plugin-config-times')
@@ -78,6 +78,9 @@ const loud = Locator.attr('id', 'plugin-config-loud')
 const save = Locator.attr('id', 'plugin-config-save')
 
 describe('Settings › Plugins on Effect UI', () => {
+  // The sheet a case opens is written to the URL (`plugin=`), and the next case's init reads it back.
+  beforeEach(() => globalThis.history.replaceState(null, '', '/'))
+
   it.effect('scene: the list counts what is on, and a switch asks for that plugin to be disabled', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(PluginManagerNoDeps, {})
@@ -92,6 +95,19 @@ describe('Settings › Plugins on Effect UI', () => {
         .resolve(LoadPlugins, loaded([summary({ id: 'inbox', status: 'disabled' }), summary({ id: 'tracing', status: 'disabled' })]))
         .expect(Locator.attr('data-plugin', 'inbox'))
         .toHaveAttribute('data-status', 'disabled')
+    }),
+  )
+
+  it.effect('scene: a plugin whose UI module is on the v1 API says so on its row, with the guide that moves it to v2', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(PluginManagerNoDeps, {})
+      s.resolve(LoadPlugins, loaded([summary({ id: 'inbox' }), summary({ id: 'legacy-panel' })], ['legacy-panel']))
+        .expect(Locator.attr('data-v1-ui', 'legacy-panel'))
+        .toHaveText('Uses the v1 UI API · Move it to v2')
+        .expect(HtmlLocator.role('link', { name: 'Move it to v2' }))
+        .toHaveAttribute('href', 'https://github.com/astahmer/maocode/blob/main/docs/guide/plugin-author.md#4b-user-interface-panels-and-slots')
+        .expect(Locator.attr('data-v1-ui', 'inbox'))
+        .toBeAbsent()
     }),
   )
 
