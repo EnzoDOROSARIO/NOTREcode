@@ -1,19 +1,27 @@
+// @vitest-environment happy-dom
+import { Component } from '@effect/ui'
+import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
+import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Checkpoint, CheckpointDiffResult, checkpointsDiff, checkpointsList } from '@maocode/checkpoints/contracts'
-import { Effect, Exit, Option, Schema } from 'effect'
+import { Effect, Exit, Layer, Option, Schema } from 'effect'
 import scenes from '../../../plugins/checkpoints/ui/scenes.ts'
 import { SceneIndex } from '../../../tooling/ui-scenes/discovery.ts'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
+import { IslandParams } from '../src/web/effect-ui/island.ts'
+import { KernelClient } from '../src/web/kernel-client.ts'
+import { CheckpointsMessage, CheckpointsNoDeps, LoadCheckpoints, LoadDiff, Rewind } from '../src/web/views/islands/checkpoints-component.ts'
 
 /**
  * The Checkpoints panel from its scenes (`plugins/checkpoints/ui/scenes.ts`, plans/sandbox.md chunk A): the thread's rewind
  * points and what changed since one, decoded through `checkpoints.list` and `checkpoints.diff`'s own Schemas by the
- * scene's fake kernel — the same fixtures the browser showcase and the screenshot runner draw.
+ * scene's fake kernel, and mounted — the real panel, given the scene's answer, as `apps/web/sandbox/mount.ts` draws it for
+ * the browser showcase and the screenshot runner.
  *
  * The panel reads its thread from the island's `threadId` param, which the viewer answers with the scene's one thread, so
- * this test asks with that thread too. The three kinds a checkpoint covers — JJ metadata, member repositories and stored
- * files — are each a row the panel draws, and one Rewind restores them; a scene answers the reads it declares and nothing
- * more.
+ * this test provides that thread too. The three kinds a checkpoint covers — JJ metadata, member repositories and stored
+ * files — are each a row the panel draws, and one Diff is a button that draws the patch; a scene answers the reads it
+ * declares and nothing more.
  */
 
 /** The scenes the reads use, as the declaration holds them. */
@@ -28,8 +36,23 @@ const kernelFor = (id: string) => Effect.runSync(SceneKernel.make({ scene: id, f
 /** The thread every scene draws: the one `apps/web/sandbox/islands.ts` hands the panel as its param. */
 const threadId = 't1'
 
+/** The panel as the viewer mounts it: the real island, its fake kernel and the thread its param names. */
+const checkpointsOn = (kernel: SceneKernel) =>
+  CheckpointsNoDeps.pipe(
+    Component.provide([
+      LoadCheckpoints.layer,
+      LoadDiff.layer,
+      Rewind.layer,
+      Layer.succeed(KernelClient, KernelClient.of(kernel.client)),
+      Layer.succeed(IslandParams, { threadId }),
+    ]),
+  )
+
+/** The checkpoint one row's Diff reads: the oldest, the one the scene declares a diff for. */
+const checkpointId = 'ck_0001'
+
 const listInput: typeof checkpointsList.input.Type = { threadId }
-const diffInput: typeof checkpointsDiff.input.Type = { checkpointId: 'ck_0001' }
+const diffInput = { checkpointId }
 
 /** The failure a faked call ended with, whatever kind of failure it is: the kernel resolves it, the scene refuses it. */
 const failureOf = <A, E>(effect: Effect.Effect<A, E>): E => Option.getOrThrow(Exit.findErrorOption(Effect.runSync(Effect.exit(effect))))
@@ -40,6 +63,12 @@ const rowsOf = (scene: string): ReadonlyArray<Checkpoint> =>
 
 const diffOf = (scene: string): CheckpointDiffResult =>
   Schema.decodeUnknownSync(CheckpointDiffResult)(Effect.runSync(kernelFor(scene).client.invoke(checkpointsDiff, diffInput)))
+
+/** `checkpoints.list`'s answer to the message the panel draws it from, as its own `LoadCheckpoints` layer does. */
+const loaded = (scene: string) => CheckpointsMessage.Loaded({ threadId, checkpoints: [...rowsOf(scene)] })
+
+/** `checkpoints.diff`'s answer to the message one row's Diff draws, as its own `LoadDiff` layer does. */
+const loadedDiff = (scene: string) => CheckpointsMessage.LoadedDiff({ checkpointId, diff: diffOf(scene) })
 
 describe('the Checkpoints panel from its scenes', () => {
   it('declares the entry states plus a phone viewport, each named for the plugin that owns it', () => {
@@ -73,6 +102,83 @@ describe('the Checkpoints panel from its scenes', () => {
       ['0 repo(s) 0 file(s) 0 B', '2 repo(s) 0 file(s) 0 B', '0 repo(s) 4 file(s) 8192 B truncated'],
     )
   })
+
+  it.effect('the populated scene mounts the panel: three rows, each covering its own kind, each offering a rewind', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(checkpointsOn(kernelFor('checkpoints-populated')), {})
+      s.resolve(LoadCheckpoints, loaded('checkpoints-populated'))
+        .expect(Locator.attr('data-checkpoint'))
+        .toHaveCount(3)
+        .expect(Locator.text('seq 21'))
+        .toExist()
+        .expect(Locator.text('before the rename'))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('data-checkpoint', 'ck_0002'), Locator.text('2 repositories')))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('data-checkpoint', 'ck_0001'), Locator.text('4 file(s), 8192 B, truncated')))
+        .toExist()
+        // Every row offers the two actions: the diff it draws here, and the rewind it confirms first.
+        .expect(Locator.attr('data-checkpoint-action', 'diff'))
+        .toHaveCount(3)
+        .expect(Locator.attr('data-checkpoint-action', 'rewind'))
+        .toHaveCount(3)
+        .expect(Locator.inside(Locator.attr('data-checkpoint', 'ck_0003'), Locator.attr('data-checkpoint-action', 'rewind')))
+        .toHaveText('Rewind to here')
+    }),
+  )
+
+  it.effect('the populated scene mounts one row’s Diff as the files, the bounded patch and the messages after it', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(checkpointsOn(kernelFor('checkpoints-populated')), {})
+      s.resolve(LoadCheckpoints, loaded('checkpoints-populated'))
+        .click(Locator.inside(Locator.attr('data-checkpoint', 'ck_0001'), Locator.attr('data-checkpoint-action', 'diff')))
+        .expectExact(LoadDiff.make(diffInput))
+        .resolve(LoadDiff, loadedDiff('checkpoints-populated'))
+        .expect(Locator.attr('data-checkpoint-diff', 'ck_0001'))
+        .toExist()
+        .expect(Locator.text('src/lib/read.ts'))
+        .toExist()
+        .expect(Locator.attr('data-checkpoint-patch'))
+        .toHaveText(/\+const read = \(path: string\) => path/u)
+        .expect(Locator.text('2 message(s) after seq 7 (latest 23).'))
+        .toExist()
+    }),
+  )
+
+  it.effect('a row’s Rewind asks first: nothing is restored before the confirmation that names the checkpoint', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(checkpointsOn(kernelFor('checkpoints-populated')), {})
+      s.resolve(LoadCheckpoints, loaded('checkpoints-populated'))
+        .click(Locator.inside(Locator.attr('data-checkpoint', 'ck_0003'), Locator.attr('data-checkpoint-action', 'rewind')))
+        .expect(Locator.attr('data-confirm-rewind', 'ck_0003'))
+        .toHaveAttribute('aria-label', 'Rewind to the checkpoint')
+    }),
+  )
+
+  it.effect('the empty scene mounts the panel as its one empty line: no rewind point on this thread yet', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(checkpointsOn(kernelFor('checkpoints-empty')), {})
+      s.resolve(LoadCheckpoints, loaded('checkpoints-empty'))
+        .expect(Locator.attr('data-checkpoints-empty'))
+        .toHaveText('No checkpoint yet: one is recorded at the start of every agent turn.')
+        .expect(Locator.attr('data-checkpoint'))
+        .toHaveCount(0)
+    }),
+  )
+
+  it.effect('the error scene mounts the failure as an alert, and no empty state claims there is none', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(checkpointsOn(kernelFor('checkpoints-error')), {})
+      const failure = failureOf(kernelFor('checkpoints-error').client.invoke(checkpointsList, listInput))
+      s.resolve(LoadCheckpoints, CheckpointsMessage.Failed({ message: SceneKernel.textOf(failure) }))
+        .expect(HtmlLocator.role('alert'))
+        .toHaveText(/CheckpointStorageFailure: database is locked/u)
+        .expect(Locator.attr('data-checkpoints-empty'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-checkpoint'))
+        .toHaveCount(0)
+    }),
+  )
 
   it('the diff the panel draws is the files, the bounded patch and the messages after the checkpoint', () => {
     const diff = diffOf('checkpoints-populated')

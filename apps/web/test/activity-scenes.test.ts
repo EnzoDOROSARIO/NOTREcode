@@ -1,18 +1,24 @@
+// @vitest-environment happy-dom
+import { Component } from '@effect/ui'
+import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
+import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { ActivityEntry, activityList, KindReport } from '@maocode/activity/contracts'
-import { Effect, Exit, Option, Schema } from 'effect'
+import { Effect, Exit, Layer, Option, Schema } from 'effect'
 import scenes from '../../../plugins/activity/ui/scenes.ts'
 import { SceneIndex } from '../../../tooling/ui-scenes/discovery.ts'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
+import { KernelClient } from '../src/web/kernel-client.ts'
+import { ActivityMessage, ActivityNoDeps, LoadActivity } from '../src/web/views/islands/activity-component.ts'
 
 /**
  * The Activity panel from its scenes (`plugins/activity/ui/scenes.ts`, plans/sandbox.md chunk A): the timeline the island
- * draws, decoded through `activity.list`'s own output Schema by the scene's fake kernel — the same fixtures the browser
- * showcase and the screenshot runner draw.
+ * draws, decoded through `activity.list`'s own output Schema by the scene's fake kernel, and mounted — the real panel,
+ * given the scene's answer, as `apps/web/sandbox/mount.ts` draws it for the browser showcase and the screenshot runner.
  *
  * The row that matters most is the kind report beside the rows: a kind the caller may not read is a line the panel prints,
- * never a silently shorter timeline. This test proves a scene carries both halves of that answer, and that a scene
- * answers only the read it declares.
+ * never a silently shorter timeline. That line is drawn, so this test mounts the scene and asserts the rendered report and
+ * the row a person can dig into; a scene answers only the read it declares.
  */
 
 /** The scenes the reads use, as the declaration holds them. */
@@ -24,6 +30,10 @@ const fixtureScene = (id: string) => {
 
 const kernelFor = (id: string) => Effect.runSync(SceneKernel.make({ scene: id, fixtures: fixtureScene(id).fixtures }))
 
+/** The panel as the viewer mounts it: the real island, reading the scene's fake kernel as the page's connection. */
+const activityOn = (kernel: SceneKernel) =>
+  ActivityNoDeps.pipe(Component.provide([LoadActivity.layer, Layer.succeed(KernelClient, KernelClient.of(kernel.client))]))
+
 const listInput: typeof activityList.input.Type = { limit: 100 }
 
 /** The failure a faked call ended with, whatever kind of failure it is: the kernel resolves it, the scene refuses it. */
@@ -34,6 +44,12 @@ const timelineOf = (scene: string) =>
   Schema.decodeUnknownSync(Schema.Struct({ entries: Schema.Array(ActivityEntry), kinds: Schema.Array(KindReport) }))(
     Effect.runSync(kernelFor(scene).client.invoke(activityList, listInput)),
   )
+
+/** `activity.list`'s answer to the message the panel draws it from, as its own `LoadActivity` layer does. */
+const loaded = (scene: string) => {
+  const timeline = timelineOf(scene)
+  return ActivityMessage.Loaded({ entries: [...timeline.entries], kinds: [...timeline.kinds] })
+}
 
 describe('the Activity panel from its scenes', () => {
   it('declares the entry states plus a phone viewport, each named for the plugin that owns it', () => {
@@ -82,12 +98,73 @@ describe('the Activity panel from its scenes', () => {
     )
   })
 
-  it('the populated scene reports the kind it may not read beside the rows, never as a shorter timeline', () => {
-    const timeline = timelineOf('activity-populated')
-    assert.deepStrictEqual(
-      timeline.kinds.filter(kind => kind.state !== 'ok').map(kind => `${kind.kind} ${kind.state} ${kind.count} ${kind.message ?? ''}`),
-      ['decision withheld 0 You are not the installation owner: a decision names what another participant did.'],
-    )
+  it.effect('the populated scene mounts the panel, and a tap draws the row’s command to dig in', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(activityOn(kernelFor('activity-populated')), {})
+      s.resolve(LoadActivity, loaded('activity-populated'))
+        .expect(Locator.attr('data-activity'))
+        .toHaveCount(6)
+        .expect(Locator.inside(Locator.attr('data-activity', 'run:run_7f3a'), Locator.attr('data-activity-kind', 'run')))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('data-activity', 'run:run_7f3a'), Locator.text('turn failed: the model call timed out')))
+        .toExist()
+        // Collapsed: the detail and the command stay out of the way until the row is tapped.
+        .expect(Locator.attr('data-activity-inspect'))
+        .toHaveCount(0)
+        .click(Locator.attr('data-activity-toggle', 'run:run_7f3a'))
+        .expect(Locator.attr('data-activity-inspect'))
+        .toHaveText('mao runs show run_7f3a')
+    }),
+  )
+
+  it.effect('the populated scene mounts the kind it may not read beside the rows, never as a shorter timeline', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(activityOn(kernelFor('activity-populated')), {})
+      s.resolve(LoadActivity, loaded('activity-populated'))
+        .expect(Locator.attr('data-kind-report', 'decision'))
+        .toHaveAttribute('data-kind-state', 'withheld')
+        .expect(Locator.attr('data-kind-report', 'decision'))
+        .toHaveText('decision: withheld — You are not the installation owner: a decision names what another participant did.')
+        // The kinds that answered ok are not restated: only the kinds that could not be read print.
+        .expect(Locator.attr('data-kind-report', 'run'))
+        .toBeAbsent()
+        // And the withheld kind never turns the timeline into "nothing happened".
+        .expect(Locator.attr('data-activity'))
+        .toHaveCount(6)
+    }),
+  )
+
+  it.effect('the empty scene mounts the panel as its one empty line: every kind read, and nothing in it', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(activityOn(kernelFor('activity-empty')), {})
+      s.resolve(LoadActivity, loaded('activity-empty'))
+        .expect(Locator.attr('id', 'activity-empty'))
+        .toHaveText('No activity in this window: widen the window, lower the level, or clear the kind filter.')
+        .expect(Locator.attr('data-activity'))
+        .toHaveCount(0)
+        .expect(Locator.attr('data-kind-report'))
+        .toHaveCount(0)
+    }),
+  )
+
+  it.effect('the error scene mounts the failure as an alert, and no empty state claims there is none', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(activityOn(kernelFor('activity-error')), {})
+      const failure = failureOf(kernelFor('activity-error').client.invoke(activityList, listInput))
+      s.resolve(LoadActivity, ActivityMessage.Failed({ message: SceneKernel.textOf(failure) }))
+        .expect(HtmlLocator.role('alert'))
+        .toHaveText(/ActivityStoreError: database is locked/u)
+        .expect(Locator.attr('id', 'activity-empty'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-activity'))
+        .toHaveCount(0)
+    }),
+  )
+
+  it('the error scene fails activity.list with the message the panel shows, as the kernel’s own failure', () => {
+    const kernel = kernelFor('activity-error')
+    assert.include(failureOf(kernel.client.invoke(activityList, listInput)).message, 'database is locked')
+    assert.deepStrictEqual(kernel.refusedCalls(), [])
   })
 
   it('the empty scene is every kind read and nothing in it: the panel says so instead of naming a kind', () => {
@@ -97,12 +174,6 @@ describe('the Activity panel from its scenes', () => {
       timeline.kinds.map(kind => `${kind.kind} ${kind.state} ${kind.count}`),
       ['run ok 0', 'decision ok 0', 'trace ok 0', 'health ok 0', 'trigger ok 0', 'plugin ok 0', 'session ok 0'],
     )
-  })
-
-  it('the error scene fails activity.list with the message the panel shows, as the kernel’s own failure', () => {
-    const kernel = kernelFor('activity-error')
-    assert.include(failureOf(kernel.client.invoke(activityList, listInput)).message, 'database is locked')
-    assert.deepStrictEqual(kernel.refusedCalls(), [])
   })
 
   it('the loading scene answers nothing, and the phone scene draws the populated rows', () => {
