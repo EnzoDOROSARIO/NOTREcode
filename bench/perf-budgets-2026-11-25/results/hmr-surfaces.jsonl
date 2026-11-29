@@ -1,0 +1,2 @@
+{"at":"2026-11-29T10:52:40.189Z","entry":"plugin save → MCP client lists the new tool (list_changed + tools/list)","samples":5,"medianMs":49,"minMs":47,"maxMs":49,"samplesMs":[49,48,47,49,49]}
+{"at":"2026-11-29T10:52:40.191Z","entry":"plugin save → TUI palette frame lists the new tool","samples":5,"medianMs":101,"minMs":98,"maxMs":108,"samplesMs":[98,101,100,102,108]}

@@ -58,6 +58,7 @@ const processReaders = [
   'bench/memory/growth.ts',
   // Hand-run bench scripts spawn the dev server with the interpreter that runs them; no Effect runtime owns that path.
   'bench/perf-budgets-2026-11-25/thread-switch.ts',
+  'bench/perf-budgets-2026-11-25/hmr-surfaces.ts',
   'bench/perf-budgets-2026-11-25/hmr.ts',
   'bench/perf-budgets-2026-11-25/rss.ts',
   // The thread-open bench takes its seed size and page from `argv`; it runs through the SDK's own Effect services.

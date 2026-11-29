@@ -42,22 +42,27 @@ Assistant direction for the main ones (T:1840–1860, `PREFERRED`): preserve CLI
 
 ## Performance budgets
 
-`DECIDED` 2026-11-23 as targets; the memory rows and the switch metric changed 2026-11-25 (user). Benchmarks: `bench/perf-budgets-2026-11-25/` (`rss.ts`, `thread-switch.ts`, `hmr.ts`, `measure.ts`), results beside them.
+`DECIDED` 2026-11-23 as targets; the memory rows and the switch metric changed 2026-11-25 (user). Benchmarks: `bench/perf-budgets-2026-11-25/` (`rss.ts`, `thread-switch.ts`, `hmr.ts`, `hmr-surfaces.ts`, `measure.ts`), results beside them. The two surface rows
+are `node bench/perf-budgets-2026-11-25/hmr-surfaces.ts 5 all` on the same machine on 2026-11-29 (load 4–11): a save of a
+plugin file to the client's `list_changed` plus a `tools/list` that holds the new tool, and to a TUI frame whose palette
+lists it.
 
 Why the memory budget changed: the old "idle RSS < 50 MB" came from the retired `poc/startup` spike, a kernel with one plugin and about 200 KiB of JS, measuring the peak of a one-shot command. The real idle REPL loads about 50 built-ins (2.3 MiB of JS after the lazy SDK/parser trims), and on macOS RSS swings 62–179 MB for the same build, so the budget now uses `phys_footprint` (Activity Monitor's Memory column, stable within ±3 MB) per scenario and artifact. `--max-semi-space-size=2` in the bundle's shebang cut the Node idle REPL from 134 to 73 MB and `mao serve` idle from 142 to 77 MB at no measured latency cost. Loading built-ins on first use (estimated ~45–50 MB idle) is being prototyped before any budget goes lower.
 
 The thread-switch clock stops at the first painted frame after the last message is drawn; the earlier "two frames later" clock added one empty 16 ms frame to every sample.
 
-| Metric                                                 | Target                            | Measured 2026-11-25 (Apple M4, load 24–60)                                       |
-| ------------------------------------------------------ | --------------------------------- | -------------------------------------------------------------------------------- |
-| Warm CLI start                                         | < 50 ms                           | Bun binary 46.5–48.4 ms; Node bundle + compile cache 64.5–72.8 ms (over)         |
-| Cold CLI start                                         | < 200 ms                          | Node 82 ms, Bun 55 ms                                                            |
-| Cached thread switch (UI), click → first painted frame | < 50 ms                           | 200 messages: 25.9 / 26.1 ms (to long / to short); 1000 messages: 31.7 / 21.8 ms |
-| Local plugin HMR                                       | < 500 ms                          | 97.5 ms median                                                                   |
-| Idle minimal REPL, phys_footprint                      | Node < 80 MB, Bun binary < 115 MB | 73–74 MB, 102–104 MB                                                             |
-| `mao --version` peak, phys_footprint                   | Node < 45 MB, Bun binary < 70 MB  | 28–37 MB, 35–65 MB                                                               |
-| `mao threads list` peak, phys_footprint                | Node < 65 MB, Bun binary < 90 MB  | 57–58 MB, 80–81 MB                                                               |
-| Mandatory local services                               | 0                                 | 0                                                                                |
+| Metric                                                                        | Target                            | Measured 2026-11-25 (Apple M4, load 24–60)                                       |
+| ----------------------------------------------------------------------------- | --------------------------------- | -------------------------------------------------------------------------------- |
+| Warm CLI start                                                                | < 50 ms                           | Bun binary 46.5–48.4 ms; Node bundle + compile cache 64.5–72.8 ms (over)         |
+| Cold CLI start                                                                | < 200 ms                          | Node 82 ms, Bun 55 ms                                                            |
+| Cached thread switch (UI), click → first painted frame                        | < 50 ms                           | 200 messages: 25.9 / 26.1 ms (to long / to short); 1000 messages: 31.7 / 21.8 ms |
+| Local plugin HMR                                                              | < 500 ms                          | 97.5 ms median                                                                   |
+| Surface follows a generation (plugin save → MCP client lists the tool)        | < 500 ms                          | 49 ms median (47–49, 5 samples, 2026-11-29)                                      |
+| Surface follows a generation (plugin save → TUI palette frame lists the tool) | < 500 ms                          | 101 ms median (98–108, 5 samples, 2026-11-29)                                    |
+| Idle minimal REPL, phys_footprint                                             | Node < 80 MB, Bun binary < 115 MB | 73–74 MB, 102–104 MB                                                             |
+| `mao --version` peak, phys_footprint                                          | Node < 45 MB, Bun binary < 70 MB  | 28–37 MB, 35–65 MB                                                               |
+| `mao threads list` peak, phys_footprint                                       | Node < 65 MB, Bun binary < 90 MB  | 57–58 MB, 80–81 MB                                                               |
+| Mandatory local services                                                      | 0                                 | 0                                                                                |
 
 **A long thread's bytes are a shape problem, not a codec problem (`CANDIDATE` 2026-11-29).** Measured with
 [`bench/payload`](../bench/payload/README.md) on a generated 10 000-message thread (8 891 240 B in one frame — the

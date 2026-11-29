@@ -21,9 +21,11 @@ Read from the code on 2026-11-29, not from the chunk list: each row names what p
 | H7 plugin-contributed TUI screens | LANDED | a plugin's `maocode.tui` row lists its screen and loads its module on first open | `apps/tui/src/app/screens/index.ts`, `apps/tui/src/app/screens.gen.ts`, `apps/tui/test/screens-registry.test.ts` |
 | H8 multi-file local plugins | LANDED (opt-in) | with `plugins.imports: 'closure'` an edit to a file a plugin imports is a new version that answers the new code; a broken helper keeps the serving generation; a version that throws on probation is reverted | `packages/plugin-host/src/{closure,module-graph}.ts`, `packages/plugin-host/test/{closure,imports}.test.ts` |
 | H9 built-in code HMR in dev | OPEN (`CANDIDATE`) | nothing; §3.5, and it is the one chunk that says "ask before starting" | — |
-| H10 swap latency bench per surface | OPEN | no `bench/.../hmr-surfaces.ts`; `hmr.ts` measures the plugin-file path only | `bench/perf-budgets-2026-11-25/hmr.ts` |
+| H10 swap latency bench per surface | LANDED | a save → the MCP client's `list_changed` and a `tools/list` holding the tool: 49 ms median; → a TUI palette frame listing it: 101 ms median (5 samples each, 2026-11-29) | `bench/perf-budgets-2026-11-25/hmr-surfaces.ts`, [plans/03](../03-harness.md#performance-budgets) |
 
-**Resume here: H10**, then H9 only with the user's go-ahead. H8 is landed behind a setting, with two limits recorded in
+**Resume here: H9**, and only with the user's go-ahead — every other chunk is landed. The TUI-module half of H10 (a save of a
+TUI source, `--hot`, → the frame that shows it) is not in the bench yet: it needs the fixture root `hot-source.test.ts`
+writes, and the loader latency it would add is already covered by `apps/tui/test/hot-source.test.ts`. H8 is landed behind a setting, with two limits recorded in
 [31-deferred.md](../31-deferred.md): a helper imported by two plugins refreshes only in the plugin that reloaded, and
 `plugins.revert` restores plugin files but not their helpers (`imports: 'closure'` writes the plugin files back instead,
 because the loader runs what is on disk).
