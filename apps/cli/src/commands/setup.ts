@@ -141,14 +141,25 @@ export class SetupWalk {
   static readonly walk = walk
 }
 
-/** The required steps still todo: what keeps the installation incomplete, in the order the run walks them. */
-const requiredLeft = (report: OnboardingReport) => report.steps.filter(step => step.status === 'todo' && !step.optional)
+/**
+ * The steps an installation still owes: required ones that are `todo`, or that were skipped. Skipping records that the
+ * walk stops asking; it never settles the step, so an installation that skipped its default model or its approval mode
+ * is still incomplete and still exits non-zero (QA 2026-11-29, setup on Linux: skipping both required steps ended the
+ * walk with `setup complete` and exit 0, while nothing answered but the offline demo and no approval mode was set).
+ */
+const requiredLeft = (report: OnboardingReport) => report.steps.filter(step => !step.optional && (step.status === 'todo' || step.status === 'skipped'))
 
 /** The recommended steps still todo: they improve the setup without blocking it (connecting a real model, say). */
 const recommendedLeft = (report: OnboardingReport) => report.steps.filter(step => step.status === 'todo' && step.optional)
 
 /** The one next action of a step, as a command a person or a script can type. */
 const nextAction = (step: OnboardingStepStatus) => step.command ?? step.hint
+
+/**
+ * What offers a left step next: a skipped step is not offered by a run, so the action that puts it back in the walk
+ * comes first and its own command follows.
+ */
+const nextMove = (step: OnboardingStepStatus) => (step.status === 'skipped' ? `mao setup --unskip ${keyOf(step)}` : nextAction(step))
 
 /**
  * An incomplete installation is a failure (exit 1), so a script or an installer can tell: the hint names the one next
@@ -159,10 +170,11 @@ const incomplete = (report: OnboardingReport) =>
     const left = requiredLeft(report)
     const next = left[0]
     if (next === undefined) return
+    const skipped = next.status === 'skipped' ? ` Skipping only stopped the walk asking; the step's own action is \`${nextAction(next)}\`.` : ''
     return yield* Effect.fail(
       cliErrors.failure(
         `setup is not complete: ${left.length} required step${left.length === 1 ? '' : 's'} left`,
-        `Do the next one: ${nextAction(next)}. Run \`mao setup\` on a terminal to be walked through them in order, or \`mao --json setup\` for the whole list.`,
+        `Do the next one: ${nextMove(next)}.${skipped} Run \`mao setup\` on a terminal to be walked through them in order, or \`mao --json setup\` for the whole list.`,
       ),
     )
   })
@@ -179,7 +191,7 @@ const nextStep = (report: OnboardingReport) =>
     const next = left[0] ?? recommendedLeft(report)[0]
     if (next === undefined) return yield* out.line('setup complete')
     yield* out.line(`${mark(next)} ${keyOf(next)}\t${next.title}`)
-    yield* out.line(`  next: ${nextAction(next)}`)
+    yield* out.line(`  next: ${nextMove(next)}`)
     if (left.length > 1) yield* out.line(`  ${left.length - 1} step${left.length === 2 ? '' : 's'} after it, in order`)
   })
 

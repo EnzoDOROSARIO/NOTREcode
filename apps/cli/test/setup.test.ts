@@ -298,6 +298,39 @@ describe('mao setup: a real first run', () => {
   )
 
   /**
+   * QA 2026-11-29 (setup, Linux): pressing `Skip (stop asking)` on the two required steps — `Pick a default model` and
+   * `Choose what agents may do unasked` — ended the walk with `setup complete; 7 recommended steps left` and exit 0,
+   * with no default model and no approval mode set. `--skip harness/default-model --skip harness/approvals` in a pipe
+   * did the same. A skipped step stops being *offered*; it is still owed, so the installation is not complete and an
+   * installer script still sees the failure.
+   */
+  live(
+    'a skipped required step still leaves setup incomplete, and the hint says how to be offered it again',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const mao = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+        const recorded = yield* mao('--json', 'setup', '--skip', 'harness/default-model', '--skip', 'harness/approvals')
+        assert.deepInclude(statusOf(JSON.parse(recorded.stdout).steps), {
+          'harness/default-model': 'skipped',
+          'harness/approvals': 'skipped',
+        })
+        const listed = yield* mao('setup')
+        assert.notInclude(listed.stdout, 'setup complete', 'a skipped required step is still owed')
+        assert.isFalse(listed.success, 'so an installer still sees a failure')
+        assert.strictEqual(listed.exitCode, 1, listed.output)
+        assert.include(listed.stdout, '↷ harness/default-model', 'the step that is owed, marked as stopped asking')
+        assert.include(listed.failure?.hint ?? '', 'mao setup --unskip harness/default-model', 'the one action that offers it again')
+        assert.include(listed.failure?.hint ?? '', 'mao config set agent-loop.defaultModel offline/default', 'and the step’s own action')
+        assert.isFalse((yield* mao('--json', 'setup')).success, 'the JSON run exits non-zero too')
+        // The action of a skipped step still finishes it by hand: the skip is a record of what was offered, not a wall.
+        assert.isTrue((yield* mao('config', 'set', 'agent-loop.defaultModel', 'offline/default')).success)
+        assert.strictEqual(statusOf(JSON.parse((yield* mao('--json', 'setup')).stdout).steps)['harness/default-model'], 'done')
+      }),
+    boots,
+  )
+
+  /**
    * Dogfooding F7: setup printed `<label>: ran, but the check still fails — <static hint>`, which never said what the
    * check saw, so a step whose action did not take effect left the user guessing. The walk reports the check's own
    * operation, path and value (its `observed` field), then the command that fixes it.
