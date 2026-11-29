@@ -134,7 +134,7 @@ describe('escape closes what is on top', () => {
     ['the inbox (ctrl+t)', tui => tui.press('ctrl+t'), 'Inbox'],
     ['the keys (f1)', tui => tui.press('f1'), 'Help'],
     ['an operation form', tui => (tui.press('ctrl+p'), tui.type('memory.search'), tui.press('return')), 'OpForm'],
-    ['an operation result', tui => tui.send({ _tag: 'Invoked', operation: 'threads.list', text: 'nothing', isError: false }), 'OpResult'],
+    ['an operation result', tui => tui.send({ _tag: 'Invoked', operation: 'threads.list', text: 'nothing', isError: false, screen: '', at: null }), 'OpResult'],
     ['the slash list', tui => tui.type('/'), 'Slash'],
     ['the sidebar search (ctrl+f)', tui => (tui.press('ctrl+f'), tui.type('inb')), 'Search'],
   ]

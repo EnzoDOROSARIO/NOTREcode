@@ -92,7 +92,9 @@ describe('the side chat screen', () => {
         assert.include(form.text, 'threads.side.ask')
         assert.include(form.text, threadId)
         yield* snapshot('side-chat-form', form)
-        // Esc closes the overlay back to the composer; the screen is one `/side` away.
+        // Esc goes back to the screen the form was opened from, not to the composer behind it.
+        yield* term.press('escape')
+        yield* frameMatching(frames, seen => inScreen(seen), 'the screen after the form')
         yield* term.press('escape')
         yield* frameMatching(frames, seen => seen.model.overlay._tag === 'None' && settled(seen), 'the composer')
 

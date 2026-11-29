@@ -392,9 +392,19 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
             operation: command.operation,
             text: 'The input is not JSON: write an object such as {"thread":"…"}.',
             isError: true,
+            screen: command.screen ?? '',
+            at: command.at ?? null,
           })
         const result = yield* connection.invokeEncoded(command.operation, input.value).pipe(Effect.result)
-        if (result._tag === 'Failure') return yield* emit({ _tag: 'Invoked', operation: command.operation, text: describe(result.failure), isError: true })
+        if (result._tag === 'Failure')
+          return yield* emit({
+            _tag: 'Invoked',
+            operation: command.operation,
+            text: describe(result.failure),
+            isError: true,
+            screen: command.screen ?? '',
+            at: command.at ?? null,
+          })
         // The exposure's render spec: the same text `mao <group> <verb>` prints; a formatter spec is one more call.
         const spec = command.render
         const formatted =
@@ -417,6 +427,8 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
           operation: command.operation,
           text: rendered === undefined ? (JSON.stringify(result.success, null, 2) ?? 'null') : rendered.lines.map(line => line.text).join('\n'),
           isError: false,
+          screen: command.screen ?? '',
+          at: command.at ?? null,
         })
       })
   }

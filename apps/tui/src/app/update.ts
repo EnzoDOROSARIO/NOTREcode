@@ -316,8 +316,12 @@ const openInbox = (model: Model): Next =>
 const openHelp = (model: Model, page: HelpPage = 'current'): Next => stay({ ...model, overlay: { _tag: 'Help', page, scroll: 0 } })
 
 /** The action a key runs on the picked row: one printable character, or Enter for the action a screen declares as `return`. */
-const screenActionOf = (spec: ScreenSpec | undefined, key: KeyPress) =>
-  spec?.actions.find(entry => (key.id === 'return' ? entry.key === 'return' : key.id === 'char' && key.text.length === 1 && entry.key === key.text))
+const screenActionOf = (spec: ScreenSpec | undefined, key: KeyPress, row: ScreenRow | undefined) =>
+  spec?.actions.find(
+    entry =>
+      (key.id === 'return' ? entry.key === 'return' : key.id === 'char' && key.text.length === 1 && entry.key === key.text) &&
+      (row === undefined || (entry.appliesTo?.(row) ?? true)),
+  )
 
 /**
  * The row an action that reads none is handed on an empty list: `input` takes a row whether or not it looks at one, so a
@@ -527,7 +531,7 @@ const runPalette = (model: Model, action: PaletteAction): Next => {
     case 'Operation':
       return stay({
         ...closed,
-        overlay: { _tag: 'OpForm', tool: action.tool, input: inputSkeleton(action.tool, closed.selected), confirming: false, error: '' },
+        overlay: { _tag: 'OpForm', tool: action.tool, input: inputSkeleton(action.tool, closed.selected), confirming: false, error: '', screen: '', at: null },
       })
   }
 }
@@ -539,7 +543,7 @@ const runPalette = (model: Model, action: PaletteAction): Next => {
 const openOperation = (model: Model, tool: ToolDescriptor): Next => {
   const input = inputSkeleton(tool, model.selected)
   const missing = fieldsOf(tool.inputSchema).some(field => field.required && field.key.length === 1 && field.key[0] !== 'threadId')
-  if (missing || tool.destructive) return stay({ ...model, overlay: { _tag: 'OpForm', tool, input, confirming: false, error: '' } })
+  if (missing || tool.destructive) return stay({ ...model, overlay: { _tag: 'OpForm', tool, input, confirming: false, error: '', screen: '', at: null } })
   return run({ ...model, notice: `running ${tool.operation}` }, { _tag: 'Invoke', operation: tool.operation, input: input.text, render: tool.render })
 }
 
@@ -778,7 +782,7 @@ const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>
   // just closes.
   if (key.id === 'escape') {
     if (overlay._tag === 'Help') return closeHelp(model, overlay)
-    return overlay._tag === 'OpResult' && overlay.screen !== ''
+    return (overlay._tag === 'OpResult' || overlay._tag === 'OpForm') && overlay.screen !== ''
       ? openScreen(model, overlay.screen, overlay.at ?? undefined)
       : stay({ ...model, overlay: { _tag: 'None' } })
   }
@@ -836,9 +840,16 @@ const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>
     case 'OpForm': {
       if (key.id === 'return') {
         if (overlay.tool.destructive && !overlay.confirming) return stay({ ...model, overlay: { ...overlay, confirming: true } })
+        // The form remembers the screen it came from, for Esc; its answer belongs to no screen, which closes to the
+        // composer, as a palette result does.
         return run(
           { ...model, notice: `running ${overlay.tool.operation}` },
-          { _tag: 'Invoke', operation: overlay.tool.operation, input: overlay.input.text, render: overlay.tool.render },
+          {
+            _tag: 'Invoke',
+            operation: overlay.tool.operation,
+            input: overlay.input.text,
+            render: overlay.tool.render,
+          },
         )
       }
       const input = editField(overlay.input, key, { multiline: false })
@@ -909,7 +920,7 @@ const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>
         const thread = spec.open(row)
         if (thread !== null) return openThread(model, thread)
       }
-      const action = screenActionOf(spec, key)
+      const action = screenActionOf(spec, key, row)
       // Any other key cancels an armed action, as the footer says; an action key re-arms on the row under it.
       if (spec === undefined || action === undefined)
         return overlay.confirming === null ? stay(model) : stay({ ...model, overlay: { ...overlay, confirming: null } })
@@ -932,7 +943,18 @@ const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>
             overlay: { ...overlay, confirming: null, error: `${action.operation} is not exposed: run it from the CLI, or open the palette` },
           })
         const input = JSON.stringify(action.input(picked))
-        return stay({ ...model, overlay: { _tag: 'OpForm', tool, input: { text: input, caret: 1 }, confirming: false, error: '' } })
+        return stay({
+          ...model,
+          overlay: {
+            _tag: 'OpForm',
+            tool,
+            input: { text: input, caret: 1 },
+            confirming: false,
+            error: '',
+            screen: overlay.id,
+            at: { index: overlay.index, section: overlay.section },
+          },
+        })
       }
       let input: Schema.Json
       try {
@@ -1291,7 +1313,7 @@ const toolNamed = (model: Model, operation: string) => (model.tools ?? []).find(
 
 /** The operation's own form, prefilled from its schema, so a chip that switches something shows what it changes. */
 const openOperationForm = (model: Model, tool: ToolDescriptor, thread: string | null = model.selected): Next =>
-  stay({ ...model, notice: '', overlay: { _tag: 'OpForm', tool, input: inputSkeleton(tool, thread), confirming: false, error: '' } })
+  stay({ ...model, notice: '', overlay: { _tag: 'OpForm', tool, input: inputSkeleton(tool, thread), confirming: false, error: '', screen: '', at: null } })
 
 /**
  * The operation a chip names, run the way the palette runs it (`form` opens its input first). Without the catalog yet,
@@ -1536,7 +1558,11 @@ const update = (model: Model, msg: Msg): Next => {
         if (model.goal !== null) commands.push({ _tag: 'LoadGoal', thread })
         if (model.review !== null) commands.push({ _tag: 'LoadReview', thread })
       }
-      if (model.overlay._tag === 'Screen') commands.push({ _tag: 'LoadScreenSpec', id: model.overlay.id })
+      if (model.overlay._tag === 'Screen') {
+        // A screen the registry already holds reads its operation again; only one whose module never loaded is loaded first.
+        const spec = ScreenRegistry.of(model.overlay.id)
+        commands.push(spec === undefined ? { _tag: 'LoadScreenSpec', id: model.overlay.id } : screenLoad(spec, model))
+      }
       return run(next, ...commands)
     }
     case 'Threads': {
@@ -1802,8 +1828,8 @@ const update = (model: Model, msg: Msg): Next => {
         notice: '',
         overlay: {
           _tag: 'OpResult',
-          screen: '',
-          at: null,
+          screen: msg.screen,
+          at: msg.at ?? null,
           operation: msg.operation,
           text: msg.text,
           isError: msg.isError,

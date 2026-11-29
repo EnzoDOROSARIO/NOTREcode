@@ -555,8 +555,13 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit
       drawList(screen, list, rows, overlay.index, theme, hits, 'overlay', '', emptyLine)
       const footer = rect.y + rect.height - 2
       // With no row to act on, the footer offers only the keys that run without one (a create form, a wider read); a key
-      // that reads the picked row has nothing to read, so it is not promised.
-      const offered = overlay.rows.length === 0 ? (spec?.actions ?? []).filter(action => action.input.length === 0) : (spec?.actions ?? [])
+      // that reads the picked row has nothing to read, so it is not promised. A row action that does not apply to the row
+      // under the cursor is not offered either: no pointless key to press.
+      const current = overlay.rows[overlay.index]
+      const offered =
+        current === undefined
+          ? (spec?.actions ?? []).filter(action => action.input.length === 0)
+          : (spec?.actions ?? []).filter(action => action.appliesTo?.(current) ?? true)
       const actions = offered.map(action => `[${ScreenSpecs.keyLabel(action.key)}] ${action.label}${action.confirm ? ' twice' : ''}`).join('  ')
       const footerText = overlay.filtering
         ? 'type to narrow · enter keeps it · esc clears'

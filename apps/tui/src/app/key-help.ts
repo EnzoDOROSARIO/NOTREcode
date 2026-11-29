@@ -203,7 +203,10 @@ const screenActionHints = (model: Model, id: string): ReadonlyArray<KeyHint> => 
   const overlay = model.overlay
   if (overlay._tag !== 'Screen' || overlay.id !== id || overlay.rows.length === 0) return []
   const spec = ScreenRegistry.of(id)
-  return (spec?.actions ?? []).map(action => hint(ScreenSpecs.keyLabel(action.key), action.confirm ? `${action.label} twice` : action.label))
+  const row = overlay.rows[overlay.index]
+  return (spec?.actions ?? [])
+    .filter(action => row === undefined || (action.appliesTo?.(row) ?? true))
+    .map(action => hint(ScreenSpecs.keyLabel(action.key), action.confirm ? `${action.label} twice` : action.label))
 }
 
 const screenHints = (model: Model): ReadonlyArray<KeyHint> => {

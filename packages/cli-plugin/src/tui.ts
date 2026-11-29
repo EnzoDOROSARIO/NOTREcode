@@ -66,6 +66,12 @@ interface ScreenAction {
    * `tui.screen.act` refuses to an agent, and what `tui.screen.confirm` (authority `human`) runs.
    */
   readonly human?: true
+  /**
+   * Whether this key applies to a row: a screen that lists two kinds of rows (`plugins` lists the plugins and their file
+   * versions) offers each key only where it acts, so the footer and the keys page never advertise one that cannot work.
+   * Absent: every row.
+   */
+  readonly appliesTo?: ((row: ScreenRow) => boolean) | undefined
   /** After the operation answers: reload the screen, show its result, or open its input form. */
   readonly after: 'reload' | 'result' | 'form'
   /** The result view's lines, read from the operation's output: JSON as it came when absent. */

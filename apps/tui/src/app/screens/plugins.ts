@@ -1,4 +1,4 @@
-import { Schema } from 'effect'
+import { Result, Schema } from 'effect'
 import { type ScreenRow, type ScreenSpec, ScreenSpecs } from './spec.ts'
 
 const Requirement = Schema.Struct({
@@ -39,9 +39,23 @@ const PluginDetail = Schema.Struct({
   diagnostics: Schema.Array(Schema.String),
 })
 
-const RowKey = Schema.Struct({ id: Schema.String })
+/** One `plugins.history` entry: an attempt to serve a set of plugin files, and what it holds. */
+const Version = Schema.Struct({
+  id: Schema.Number,
+  status: Schema.Literals(['active', 'good', 'rejected', 'reverted']),
+  files: Schema.Record(Schema.String, Schema.String),
+  reason: Schema.optionalKey(Schema.String),
+})
 
-const idOf = (row: ScreenRow) => ScreenSpecs.decode(RowKey, row.data).id
+const PluginRow = Schema.Struct({ id: Schema.String })
+const VersionRow = Schema.Struct({ to: Schema.Number })
+
+const pluginOf = (row: ScreenRow) => ScreenSpecs.decode(PluginRow, row.data)
+const versionOf = (row: ScreenRow) => ScreenSpecs.decode(VersionRow, row.data)
+
+/** Whether a row names a plugin (the keys that act on one plugin's settings) or one of its file versions. */
+const isPluginRow = (row: ScreenRow) => Result.isSuccess(Schema.decodeUnknownResult(PluginRow)(row.data))
+const isVersionRow = (row: ScreenRow) => Result.isSuccess(Schema.decodeUnknownResult(VersionRow)(row.data))
 
 /** A plugin at a glance: serving, settings only, configured off, broken, or waiting for a host that loads plugin files. */
 const glyphs = {
@@ -52,8 +66,26 @@ const glyphs = {
   pending: '◌',
 } satisfies Record<Schema.Schema.Type<typeof PluginSummary>['status'], string>
 
-const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> =>
-  ScreenSpecs.decode(Schema.Array(PluginSummary), output).map(plugin => ({
+/** A version as the history records it: the one serving, one that served before it, one that never loaded, one reverted away from. */
+const versionGlyphs = {
+  active: '●',
+  good: '·',
+  rejected: '✗',
+  reverted: '↺',
+} satisfies Record<Schema.Schema.Type<typeof Version>['status'], string>
+
+/** The versions this history holds, oldest first, without the entries that hold no file (a boot with no plugin files). */
+const versionsOf = (output: Schema.Json | undefined): ReadonlyArray<Schema.Schema.Type<typeof Version>> =>
+  output === undefined ? [] : ScreenSpecs.decode(Schema.Array(Version), output).filter(entry => Object.keys(entry.files).length > 0)
+
+const filesText = (files: Readonly<Record<string, string>>) => {
+  const names = Object.keys(files)
+  return names.length === 1 ? (names[0] ?? '') : `${names.length} files`
+}
+
+const rows = (output: Schema.Json, also?: Schema.Json): ReadonlyArray<ScreenRow> => {
+  const versions = versionsOf(also)
+  const plugins = ScreenSpecs.decode(Schema.Array(PluginSummary), output).map(plugin => ({
     key: plugin.id,
     label: `${glyphs[plugin.status]} ${plugin.name}`,
     detail: `${plugin.kind} · ${plugin.version ?? 'no version'} · ${plugin.exposes.length} ${plugin.exposes.length === 1 ? 'op' : 'ops'}${
@@ -64,6 +96,16 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> =>
     section: plugin.status,
     data: { id: plugin.id },
   }))
+  // Newest first: the version a person goes back to is under the one serving now.
+  const history = [...versions].reverse().map(entry => ({
+    key: `version:${entry.id}`,
+    label: `${versionGlyphs[entry.status]} #${entry.id} ${entry.status}`,
+    detail: `${filesText(entry.files)}${entry.reason === undefined ? '' : ` · ${entry.reason}`}`,
+    section: 'versions',
+    data: { to: entry.id },
+  }))
+  return [...plugins, ...history]
+}
 
 /** A status as a person reads it: `settings-only` is a neutral state, not a hyphenated identifier. */
 const statusText = (status: Schema.Schema.Type<typeof PluginSummary>['status']) => (status === 'settings-only' ? 'settings only' : status)
@@ -97,38 +139,71 @@ const infoText = (output: Schema.Json): string => {
   ].join('\n')
 }
 
-/** Every plugin grouped by whether it serves (Tab moves between the groups): `i` its detail, `e` / `x` to switch it on or off. */
+/**
+ * Every plugin grouped by whether it serves, then the plugin file versions the history holds (Tab moves between the
+ * groups): `i` its detail, `e` / `x` to switch it on or off, `c` its config form, `r` to serve a version again.
+ */
 export const pluginsScreen: ScreenSpec = {
   id: 'plugins',
   title: 'Plugins',
   slash: 'plugins',
   load: { operation: 'plugins.list', input: () => ({}) },
+  also: {
+    operation: 'plugins.history',
+    input: () => ({}),
+    // Only a host that loaded a plugin file holds versions, and only it answers `plugins.history`: a connection that
+    // loads no plugin file (the SDK's default) would otherwise fail the whole screen.
+    when: output => ScreenSpecs.decode(Schema.Array(PluginSummary), output).some(plugin => plugin.kind === 'hot'),
+  },
   rows,
   actions: [
     {
       key: 'i',
       label: 'Info',
       operation: 'plugins.info',
-      input: row => ({ id: idOf(row) }),
+      input: row => ({ id: pluginOf(row).id }),
       confirm: false,
       after: 'result',
       format: infoText,
+      appliesTo: isPluginRow,
     },
     {
       key: 'e',
       label: 'Enable',
       operation: 'plugins.enable',
-      input: row => ({ id: idOf(row) }),
+      input: row => ({ id: pluginOf(row).id }),
       confirm: true,
       after: 'reload',
+      appliesTo: isPluginRow,
     },
     {
       key: 'x',
       label: 'Disable',
       operation: 'plugins.disable',
-      input: row => ({ id: idOf(row) }),
+      input: row => ({ id: pluginOf(row).id }),
       confirm: true,
       after: 'reload',
+      appliesTo: isPluginRow,
+    },
+    {
+      // The form opens on this row's id, holding `config: null` (the defaults): the person edits it and presses Enter.
+      key: 'c',
+      label: 'Config',
+      operation: 'plugins.configure',
+      input: row => ({ id: pluginOf(row).id, config: null }),
+      confirm: false,
+      after: 'form',
+      appliesTo: isPluginRow,
+    },
+    {
+      // The row is one version of the plugin files: serving it again writes that version back to disk first.
+      key: 'r',
+      label: 'Revert',
+      operation: 'plugins.revert',
+      input: row => ({ to: versionOf(row).to, restoreFiles: true }),
+      confirm: true,
+      after: 'reload',
+      appliesTo: isVersionRow,
     },
   ],
 }

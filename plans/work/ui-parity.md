@@ -232,6 +232,26 @@ Done: `pnpm exec vitest run apps/tui/test` pass; `MAOCODE_SCREENSHOTS=1` refresh
 
 Per screen: `apps/tui/src/app/screens/<name>.ts` + `apps/tui/test/screen-<name>.test.ts` (rows from a sample output,
 action → right Invoke input; fail first by asserting the action before adding it) + a frame in `__screens__`.
+
+### T2 follow-up — configuring and reverting a plugin from the TUI (DECIDED, 2026-11-29)
+
+The Plugins screen listed, enabled and disabled plugins but could neither configure one nor serve an earlier version.
+`plugins.history` is now the screen's second read, so its entries are rows of a `versions` section; `plugins.revert`
+runs on a version row after a second press (`restoreFiles: true`, so the files on disk are the ones that serve), and
+`plugins.configure` opens its form on the highlighted plugin's id with `config: null` (the defaults). A
+`ScreenAction.appliesTo` keeps each key off the rows it cannot act on, so the footer and the keys page never advertise
+a dead key. A paired agent reaches both keys through `tui.screen.act`, which refuses a key on a row it does not apply
+to and leaves the revert's second press to the person (`confirm`). `esc` on that form goes back
+to the screen it came from, reloaded where it was, while its answer belongs to no screen and closes to the composer
+(`/drafts`'s create form proves that half). A supplementary read
+(`plugins.history`) is skipped when no plugin file loaded, since only the host that loaded one answers it.
+Evidence: [apps/tui/test/screen-plugins.test.ts](../../apps/tui/test/screen-plugins.test.ts) (a real plugin file edited
+into a second version, then reverted, the file read back from disk) and
+[apps/tui/test/actions.test.ts](../../apps/tui/test/actions.test.ts) (both keys, each only on its own rows).
+Deferred (DEFERRED, 2026-12-01): `TuiControl`'s controller judges a command's `when` against the frame it published
+last, not the terminal as it stands, so a precondition a person's own key lifted (pressing `esc` to close a screen) still
+refuses a paired agent's next call. Landing it means re-reading the model before `allows`, in
+`apps/tui/src/app/ui-control.ts`; `apps/tui/test/pairing.test.ts` types with no overlay open until then.
 Later (after T0 lands, touches update/view): T3 thread actions (2) + `/mode` `/goal` (7); Setup (10) waits for ⟳ onboarding.
 
 ## 7. Done criteria (lead, per batch)

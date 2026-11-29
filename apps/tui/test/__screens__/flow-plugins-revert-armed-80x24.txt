@@ -1,0 +1,24 @@
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/┌─ Plugins · enabled · 80 ─────────────────────────────────────────────────┐ │
+│ │   ○ References           builtin · no version · 1 op                     │ │
+│ │   ● Agent plan           builtin · 0.1.0 · 2 ops                         │ │
+│ │   ○ Project checks       builtin · no version · 1 op                     │ │
+│ │   ● Self-improve         builtin · 0.1.0 · 8 ops                         │ │
+│ │   ● Agent presets        builtin · 0.1.0 · 7 ops                         │ │
+│ │   ● keep-awake           builtin · 0.1.0 · 1 op                          │ │
+│ │   ● starters             builtin · 0.1.0 · 1 op                          │ │
+│ │   ● side-chat            builtin · 0.1.0 · 3 ops                         │ │
+│ │   ● leftovers            builtin · 0.1.0 · 4 ops                         │ │
+│ │   ● activity             builtin · 0.1.0 · 1 op                          │ │
+│ │   ● Plugin manager       builtin · 0.1.0 · 29 ops                        │ │
+│ │   ● models               builtin · 1.0.0 · 5 ops                         │ │
+│ │   ● agent-loop           builtin · 0.2.0 · 19 ops                        │ │
+│ │   ○ instructions         builtin · no version · 0 ops                    │ │
+│ │   ○ memory               builtin · no version · 0 ops                    │ │
+│ │   ● hello                hot · 1.1.0+9f61bd9dbc26 · 1 op                 │ │
+│ │   ● #2 active            installation/hello.plugin.ts                    │ │
+│ │ › · #1 good              installation/hello.plugin.ts                    │─┘
+│ │ press r again to run it · any other key cancels                          │─┐
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>      any key cancels · r again to run it

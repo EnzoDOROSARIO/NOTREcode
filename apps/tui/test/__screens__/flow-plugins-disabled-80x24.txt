@@ -18,7 +18,7 @@
 │ │   ● handoff              builtin · 0.1.0 · 3 ops                         │ │
 │ │   ○ advisor              builtin · no version · 1 op                     │ │
 │ │   ● reviews              builtin · 0.1.0 · 18 ops                        │─┘
-│ │ [i] Info  [e] Enable twice  [x] Disable twice  [esc] close               │─┐
+│ │ [i] Info  [e] Enable twice  [x] Disable twice  [c] Config  [esc] close   │─┐
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
  local  ● idle  default  pair <lease>        esc close · ↑↓ move · tab section

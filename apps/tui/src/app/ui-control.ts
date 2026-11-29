@@ -352,6 +352,8 @@ const screenActMessages = (input: Schema.Json, model: Model, caller: UiCaller, c
   if (act.row !== undefined && index === -1)
     return `unknown row ${act.row} on the ${spec.title} screen: it lists ${listed.length === 0 ? 'no rows yet' : listed.join(', ')}`
   const picked = overlay.rows[index]
+  if (picked !== undefined && action.appliesTo?.(picked) === false)
+    return `${ScreenSpecs.keyLabel(action.key)} does not apply to ${picked.key} on the ${spec.title} screen: pick a row where the footer offers it`
   if (picked === undefined && action.input.length > 0)
     return `nothing to ${action.label.toLowerCase()} yet on the ${spec.title} screen: it lists no row, and \`${ScreenSpecs.keyLabel(action.key)}\` reads one`
   const named = picked === undefined ? 'this screen' : picked.key

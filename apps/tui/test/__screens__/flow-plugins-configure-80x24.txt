@@ -1,0 +1,24 @@
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/ search              ││                                                      │
+│ no threads yet       ││                                                      │
+│ ┌─ plugins.configure ──────────────────────────────────────────────────────┐ │
+│ │ Validate a plugin's config against its Schema, write it to the           │ │
+│ │ installation (default) or project config and reload. Invalid config      │ │
+│ │ fails with each issue's path. `config: null` restores the defaults. Runs │ │
+│ │ only when the user asked.                                                │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │ input › {"id":"hello","config":null}                                     │ │
+│ │                                                                          │ │
+│ │ mutation · enter runs · esc closes                                       │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ new thread · enter sends ───────────────────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>                    esc close · enter run

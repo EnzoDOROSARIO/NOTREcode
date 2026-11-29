@@ -265,7 +265,20 @@ describe('a hint only names a key its context takes', () => {
     ['overlay', base({ overlay: { _tag: 'Picker', query: { text: '', caret: 0 }, index: 0 } })],
     ['overlay', base({ overlay: { _tag: 'Inbox', index: 0 } })],
     ['overlay', base({ overlay: { _tag: 'Help', page: 'current', scroll: 0 } })],
-    ['overlay', base({ overlay: { _tag: 'OpForm', tool: tool('runtime.info', 'Runtime.'), input: { text: '{}', caret: 1 }, confirming: false, error: '' } })],
+    [
+      'overlay',
+      base({
+        overlay: {
+          _tag: 'OpForm',
+          tool: tool('runtime.info', 'Runtime.'),
+          input: { text: '{}', caret: 1 },
+          confirming: false,
+          error: '',
+          screen: '',
+          at: null,
+        },
+      }),
+    ],
     [
       'overlay',
       base({

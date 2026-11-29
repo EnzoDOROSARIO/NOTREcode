@@ -3,8 +3,9 @@ import type { Thread } from '@maocode/threads/contracts'
 import type { Goal } from '@maocode/goals/contracts'
 import { TuiActions } from '../src/app/actions.ts'
 import { step } from '../src/app/loop.ts'
-import { type Model, type Msg, TuiModel } from '../src/app/model.ts'
+import { type Model, type Msg, TuiModel, emptyField } from '../src/app/model.ts'
 import type { Schema } from 'effect'
+import type { ToolDescriptor } from '@maocode/mcp/contracts'
 import { darkTheme } from '../src/app/theme.ts'
 import { view } from '../src/app/view.ts'
 
@@ -50,6 +51,39 @@ const call = (name: string, input: Schema.Json, model: Model = base()): Readonly
 
 /** The model the runtime would hold after the messages a call sent. */
 const applied = (model: Model, answer: ReadonlyArray<Msg> | string): Model => messagesOf(answer).reduce((current, msg) => step(current, msg, []).model, model)
+
+/** The catalog entry `plugins.configure` needs, since the form opens from the operation's own descriptors. */
+const configureTool: ToolDescriptor = {
+  operation: 'plugins.configure',
+  kind: 'mutation',
+  description: "Validate a plugin's config against its Schema and reload.",
+  readOnly: false,
+  destructive: false,
+  inputSchema: {},
+  outputSchema: {},
+}
+
+/** The Plugins screen as it reads once the history has a version: one plugin row, then that plugin's file version. */
+const pluginsScreen = (index: number): Model => ({
+  ...base(),
+  tools: [configureTool],
+  overlay: {
+    _tag: 'Screen',
+    id: 'plugins',
+    index,
+    rowKey: null,
+    section: 0,
+    rows: [
+      { key: 'hello', label: '● hello', detail: 'hot · 1.1.0 · 1 op', section: 'enabled', data: { id: 'hello' } },
+      { key: 'version:1', label: '· #1 good', detail: 'installation/hello.plugin.ts', section: 'versions', data: { to: 1 } },
+    ],
+    confirming: null,
+    error: '',
+    loading: false,
+    query: emptyField,
+    filtering: false,
+  },
+})
 
 describe('the terminal action registry', () => {
   it('declares the actions an agent may take, one of them a read', () => {
@@ -190,5 +224,22 @@ describe('the terminal action registry', () => {
       if (action.kind === 'read') continue
       assert.isString(action.messages({}, base()), `${action.name} refuses in words the channel can answer`)
     }
+  })
+
+  it('opens the config form for the highlighted plugin, and arms a revert only on a version row', () => {
+    const press = (text: string): ReadonlyArray<Msg> => [{ _tag: 'Input', event: { _tag: 'Key', key: { id: 'char', text } } }]
+    const plugin = pluginsScreen(0)
+    const form = applied(plugin, press('c'))
+    assert.strictEqual(form.overlay._tag, 'OpForm', 'the config form is what c opens')
+    assert.strictEqual(form.overlay._tag === 'OpForm' ? form.overlay.input.text : '', '{"id":"hello","config":null}', 'the row the cursor is on fills the id')
+    assert.strictEqual(form.overlay._tag === 'OpForm' ? form.overlay.screen : '', 'plugins', 'esc goes back to the screen it came from')
+
+    const version = pluginsScreen(1)
+    const armed = applied(version, press('r'))
+    assert.deepEqual(armed.overlay._tag === 'Screen' ? armed.overlay.confirming : null, { action: 'r', row: 'version:1' }, 'the first r only arms the revert')
+
+    // A key the row does not offer does nothing: r on a plugin row, c on a version row.
+    assert.deepEqual(applied(plugin, press('r')).overlay, plugin.overlay)
+    assert.deepEqual(applied(version, press('c')).overlay, version.overlay)
   })
 })

@@ -66,7 +66,16 @@ export type Overlay =
   | { readonly _tag: 'Inbox'; readonly index: number; readonly confirming?: string | undefined }
   /** The keys: the context the user is in, the whole context, or every key (`key-help.ts`). */
   | { readonly _tag: 'Help'; readonly page: HelpPage; readonly scroll: number }
-  | { readonly _tag: 'OpForm'; readonly tool: ToolDescriptor; readonly input: Field; readonly confirming: boolean; readonly error: string }
+  /** A screen's action opens the form on the row it came from: `screen`/`at` are where Esc and the result go back to. */
+  | {
+      readonly _tag: 'OpForm'
+      readonly tool: ToolDescriptor
+      readonly input: Field
+      readonly confirming: boolean
+      readonly error: string
+      readonly screen: string
+      readonly at: { readonly index: number; readonly section: number } | null
+    }
   | {
       readonly _tag: 'OpResult'
       readonly operation: string
@@ -378,7 +387,15 @@ export type Msg =
       readonly pollMs?: number | undefined
       readonly patch?: boolean | undefined
     }
-  | { readonly _tag: 'Invoked'; readonly operation: string; readonly text: string; readonly isError: boolean }
+  | {
+      readonly _tag: 'Invoked'
+      readonly operation: string
+      readonly text: string
+      readonly isError: boolean
+      /** The screen whose form ran it, and where it was: Esc goes back there. Empty for the palette. */
+      readonly screen: string
+      readonly at: { readonly index: number; readonly section: number } | null
+    }
   | { readonly _tag: 'Notice'; readonly text: string }
   /** A paired agent asked for a screen (`tui.screen.open`); the registry refused an id this connection does not offer. */
   | { readonly _tag: 'ScreenOpen'; readonly id: string }
@@ -463,7 +480,14 @@ export type Command =
       readonly pollMs?: number | undefined
       readonly patch?: boolean | undefined
     }
-  | { readonly _tag: 'Invoke'; readonly operation: string; readonly input: string; readonly render?: RenderSpec | undefined }
+  | {
+      readonly _tag: 'Invoke'
+      readonly operation: string
+      readonly input: string
+      readonly render?: RenderSpec | undefined
+      readonly screen?: string | undefined
+      readonly at?: { readonly index: number; readonly section: number } | undefined
+    }
   /** Opens the pairing this terminal offers: a random lease, five minutes, revocable from the status line. */
   | { readonly _tag: 'PairOpen' }
   | { readonly _tag: 'PairClose'; readonly pairing: string }
