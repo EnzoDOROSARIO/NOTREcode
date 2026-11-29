@@ -144,4 +144,3 @@ export const RunControl = Bundle.make('RunControl', {
 })
 
 export const runControlInitial = (runId: string): Model => ({ runId, state: '', reason: '', pendingApproval: null, answering: false, error: '' })
-export type RunControlModel = Model

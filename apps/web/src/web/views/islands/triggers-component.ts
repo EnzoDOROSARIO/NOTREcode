@@ -13,7 +13,7 @@ import { buttonClasses } from '../../ui/button-classes.ts'
 
 /**
  * Settings › Triggers: every trigger this installation has, its history, and a confirmed switch. The thread header's
- * wake menu (`views/wake-menu-body.ts`) lists one thread's wakes only, so a trigger created by `mao wake`, a project
+ * wake menu (`views/wake-menu-component.ts`) lists one thread's wakes only, so a trigger created by `mao wake`, a project
  * trigger file or another thread had no place in the web UI until this section. It lists (`triggers.list`), reads one
  * trigger's fires (`triggers.history`) and switches one (`triggers.enable` / `triggers.disable`); firing, creating and
  * removing stay on the CLI and the agent until they have a surface of their own. An Effect UI island

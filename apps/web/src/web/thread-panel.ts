@@ -237,7 +237,7 @@ const headerView = (model: Model, inputs: Inputs, h: HtmlBuilder<Message>): Html
           children.goalChip.view(model, h),
           inputs.headerSlot(),
           children.threadBranches.view(model, h, { threadId: threadView.threadId }),
-          children.wakeMenu.view(model, h, { threadId: threadView.threadId, runId: runControl.runId, runActive: runActive(model) }),
+          children.wakeMenu.view(model, h, { threadId: threadView.threadId, runId: runControl.runId, runActive: runActive(model), panel: inputs.panel }),
           inputs.commands(),
           h.span(
             [h.Id(scopedId('run-state')), h.Class(styles.runState), h.DataAttribute('state', runControl.state), h.AriaLive('polite')],

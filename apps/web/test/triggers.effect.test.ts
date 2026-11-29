@@ -9,7 +9,7 @@ import { LoadHistory, LoadTriggers, SetEnabled, TriggersMessage, TriggersNoDeps 
 
 /**
  * Settings › Triggers: the one place every trigger is listed, thread-scoped or not, with the history of each and a
- * confirmed switch. The web wake menu (`views/wake-menu-body.ts`) lists only one thread's wakes, so this section is the
+ * confirmed switch. The web wake menu (`views/wake-menu-component.ts`) lists only one thread's wakes, so this section is the
  * only view of the installation's automation. Two rows and one switch keeps the case small: the second trigger must
  * stay exactly as it was.
  */

@@ -1,15 +1,12 @@
-import { Schema } from 'effect'
+import { Effect, Schema, Stream } from 'effect'
+import { Command, Mount, type Update } from 'foldkit'
 import { defineMessageUnion } from 'foldkit/message'
 import { defineView } from 'foldkit/submodel'
 import { Bundle } from 'foldkit-bundle'
-import { Button } from 'foldkit-mixins-ui'
-import { css } from '../design/css.ts'
-import { icon } from '../icons.ts'
-import { ButtonStyles } from '../ui/button.ts'
+import { describeError } from '../errors.ts'
 import { scopedId } from '../id-scope.ts'
-import { placeable } from './lazy-bundle.ts'
-
-const Wake = Schema.Struct({ id: Schema.String, summary: Schema.String })
+import { KernelClient } from '../kernel-client.ts'
+import { Choice, Wake, wakeMenuChannels } from './wake-menu-facts.ts'
 
 export const Model = Schema.Struct({
   open: Schema.Boolean,
@@ -21,11 +18,6 @@ export const Model = Schema.Struct({
   error: Schema.String,
 })
 export type Model = typeof Model.Type
-
-/** The three sources this menu offers; the contract's wider `WakeSource` accepts them. */
-const WakeOn = Schema.Literals(['timer', 'run', 'pr'])
-export const Choice = Schema.Struct({ on: WakeOn, target: Schema.String, event: Schema.optionalKey(Schema.String) })
-export type Choice = typeof Choice.Type
 
 export const Message = defineMessageUnion({
   Toggled: { threadId: Schema.String },
@@ -40,67 +32,131 @@ export const Message = defineMessageUnion({
 })
 export type Message = typeof Message.Type
 
-/**
- * The header button's own classes: the button draws at boot (`while` below), the menu's panel and its call styles load
- * with `wake-menu-body.ts` on the first open.
- */
-export const wakeButtonStyles = {
-  anchor: css.class({ position: 'relative', display: 'inline-flex', flex: 'none' }),
-  button: css.class({ width: '30px', minWidth: '30px', height: '30px', minHeight: '30px', padding: 0 }),
-}
-
-export interface Inputs {
+interface Inputs {
   /** The open thread; the menu only shows once a thread exists. */
   readonly threadId: string
   /** The run the header shows, so "when this run finishes" can name it. */
   readonly runId: string
   readonly runActive: boolean
+  /** The layout's panel id: the menu's facts travel on this tab's own channel (`wake-menu-facts.ts`). */
+  readonly panel: string
 }
 
+/** The wake contract loads with the first call, not with the page (plans/17 WB7): the header draws its button before any wake exists. */
+const wakeContract = Effect.promise(() => import('@maocode/triggers/contracts'))
+
+const listWakes = (threadId: string) =>
+  wakeContract.pipe(
+    Effect.flatMap(({ triggersList }) => KernelClient.use(client => client.invoke(triggersList, { threadId, enabled: true }))),
+    Effect.map(triggers => Message.Listed({ wakes: triggers.map(trigger => ({ id: trigger.id, summary: trigger.summary })) })),
+    Effect.catch(error => Effect.succeed(Message.Failed({ message: describeError(error) }))),
+  )
+
+const List = Command.define('ListWakes', {
+  args: { threadId: Schema.String },
+  messages: [Message.Listed, Message.Failed],
+  execute: ({ threadId }: { readonly threadId: string }) => listWakes(threadId),
+})
+
+const Create = Command.define('CreateWake', {
+  args: { threadId: Schema.String, choice: Choice },
+  messages: [Message.Listed, Message.Failed],
+  execute: ({ threadId, choice }: { readonly threadId: string; readonly choice: Choice }) =>
+    wakeContract.pipe(
+      Effect.flatMap(({ wakeMe }) => KernelClient.use(client => client.invoke(wakeMe, { threadId, ...choice }))),
+      Effect.andThen(listWakes(threadId)),
+      Effect.catch(error => Effect.succeed(Message.Failed({ message: describeError(error) }))),
+    ),
+})
+
+const Cancel = Command.define('CancelWake', {
+  args: { threadId: Schema.String, id: Schema.String },
+  messages: [Message.Listed, Message.Failed],
+  execute: ({ threadId, id }: { readonly threadId: string; readonly id: string }) =>
+    wakeContract.pipe(
+      Effect.flatMap(({ triggersDisable }) => KernelClient.use(client => client.invoke(triggersDisable, { id }))),
+      Effect.andThen(listWakes(threadId)),
+      Effect.catch(error => Effect.succeed(Message.Failed({ message: describeError(error) }))),
+    ),
+})
+
+const update = (model: Model, message: Message) =>
+  Message.match<Update.Return<Model, Message, KernelClient>>(message, {
+    Toggled: ({ threadId }) =>
+      model.open
+        ? { model: { ...model, open: false } }
+        : { model: { ...model, open: true, threadId, wakes: [], busy: true, error: '' }, commands: [List({ threadId })] },
+    Opened: ({ threadId }) =>
+      model.open ? { model } : { model: { ...model, open: true, threadId, wakes: [], busy: true, error: '' }, commands: [List({ threadId })] },
+    Closed: () => ({ model: { ...model, open: false } }),
+    Listed: ({ wakes }) => ({ model: { ...model, wakes, busy: false, error: '' } }),
+    Chose: ({ choice }) =>
+      model.busy || model.threadId === ''
+        ? { model }
+        : { model: { ...model, busy: true, error: '', pr: choice.on === 'pr' ? '' : model.pr }, commands: [Create({ threadId: model.threadId, choice })] },
+    TypedPr: ({ value }) => ({ model: { ...model, pr: value } }),
+    Cancelled: ({ id }) => (model.busy ? { model } : { model: { ...model, busy: true }, commands: [Cancel({ threadId: model.threadId, id })] }),
+    Failed: ({ message: error }) => ({ model: { ...model, busy: false, error } }),
+  })
+
 /**
- * "Wake me when…" on the thread header: schedule (`wake.me`), list and cancel the thread's wake-ups. The button draws
- * with the header; the menu's update, its commands and the contract load with `wake-menu-body.ts` on the first open, so
- * a page that never schedules a wake never pays for them (plans/17 WB7).
+ * The button and its menu, an Effect UI island (`wake-menu-component.ts`). Its events are this menu's own messages; what
+ * it draws comes down this tab's channel (`wake-menu-facts.ts`), published on every draw below.
  */
-export const WakeMenu = placeable(
-  Bundle.lazy(
-    {
-      name: 'WakeMenu',
-      Model,
-      Message,
-      init: () => ({ model: wakeMenuInitial }),
-      // Before the first open the menu is closed, so the header only needs its button: the same markup the body draws.
-      while: defineView<Model, Message, Inputs>((model, inputs, h) => {
-        if (inputs.threadId === '') return h.span([], [])
-        return h.div(
-          [h.Class(wakeButtonStyles.anchor)],
-          [
-            Button.view(
-              {
-                label: 'Wake me when…',
-                icon: icon('clock', h),
-                style: ButtonStyles.icon,
-                onClick: Message.Toggled({ threadId: inputs.threadId }),
-                attributes: {
-                  button: [
-                    h.Id(scopedId('wake-button')),
-                    h.Class(wakeButtonStyles.button),
-                    h.AriaExpanded(model.open),
-                    h.AriaHasPopup('menu'),
-                    h.AriaControls(scopedId('wake-menu')),
-                    h.DataAttribute('count', String(model.wakes.length)),
-                  ],
-                },
+const WakeMenuIsland = Mount.defineStream('WakeMenuIsland', {
+  args: { panel: Schema.String },
+  messages: [Message.Toggled, Message.Closed, Message.Chose, Message.TypedPr, Message.Cancelled],
+  execute: input =>
+    Stream.unwrap(
+      Effect.promise(() => import('../effect-ui/island.ts')).pipe(
+        Effect.map(bridge =>
+          bridge.IslandBridge.run(
+            {
+              load: () => import('./wake-menu-component.ts').then(chunk => ({ component: chunk.WakeMenu, events: chunk.WakeMenuEvents })),
+              toMessage: event => {
+                switch (event._tag) {
+                  case 'Toggled':
+                    return Message.Toggled({ threadId: event.threadId })
+                  case 'Closed':
+                    return Message.Closed()
+                  case 'Chose':
+                    return Message.Chose({ choice: event.choice })
+                  case 'TypedPr':
+                    return Message.TypedPr({ value: event.value })
+                  case 'Cancelled':
+                    return Message.Cancelled({ id: event.id })
+                }
               },
-              h,
-            ),
-          ],
-        )
-      }),
-    },
-    () => import('./wake-menu-body.ts').then(chunk => chunk.body),
-  ),
-)
+            },
+            { panel: input.panel },
+            input.element,
+          ),
+        ),
+      ),
+    ),
+})
+
+const view = defineView<Model, Message, Inputs>((model, inputs, h) => {
+  wakeMenuChannels.of(inputs.panel).publish({
+    scope: scopedId('').replace(/^--/u, ''),
+    threadId: inputs.threadId,
+    runId: inputs.runId,
+    runActive: inputs.runActive,
+    open: model.open,
+    wakes: model.wakes,
+    pr: model.pr,
+    busy: model.busy,
+    error: model.error,
+  })
+  return h.keyed('div')(`wake-menu:${inputs.panel}`, [h.DataAttribute('wake-menu-island', ''), h.OnMount(WakeMenuIsland({ panel: inputs.panel }))], [])
+})
+
+/**
+ * "Wake me when…" on the thread header: schedule (`wake.me`), list and cancel the thread's wake-ups. The thread panel
+ * keeps the menu's state, because the palette opens it and the ui-control snapshot reports it; the button and the menu
+ * are an Effect UI island, and the wake contract loads with the first call (plans/17 WB7).
+ */
+export const WakeMenu = Bundle.make('WakeMenu', { Model, Message, init: () => ({ model: wakeMenuInitial }), update, view })
 
 export const wakeMenuInitial: Model = { open: false, threadId: '', wakes: [], pr: '', busy: false, error: '' }
 
