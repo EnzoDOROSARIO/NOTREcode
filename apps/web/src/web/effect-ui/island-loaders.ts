@@ -38,6 +38,7 @@ const loaders = {
   models: () => import('../views/islands/models-component.ts'),
   'mcp-servers': () => import('../views/islands/mcp-servers-component.ts'),
   triggers: () => import('../views/islands/triggers-component.ts').then(module => ({ component: module.Triggers, events: module.TriggersEvents })),
+  improve: () => import('../views/islands/improve-component.ts').then(module => ({ component: module.Improve, events: module.ImproveEvents })),
   discover: () => import('../views/discover-component.ts'),
   session: () => import('../views/islands/session.ts'),
 } as const satisfies Readonly<Record<string, IslandLoad>>

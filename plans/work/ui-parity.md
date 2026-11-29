@@ -131,7 +131,11 @@ the operation's hint, phone 390 px, 44 px targets, keyboard only. No new operati
     `sessions.enable`) and Import recent (`sessions.importRecent`) are still CLI and agent only (2026-11-29, rank 7 of
     the channel parity order).
 14. **Decisions** panel — `decisions.recent` grouped by thread; skip if ⟳ Activity lists decisions as a kind (check first).
-15. **Improvements** — Settings › Improve: `improve.proposals`; Apply / Dismiss (`improve.apply`, `improve.dismiss`).
+15. **Improvements** — Settings › Improve — `improve.proposals` with the evidence and proof of each, Run review
+    (`improve.review`), and a confirmed Apply / Dismiss (`improve.apply`, `improve.dismiss`) that says what it changed.
+    Landed 2026-11-29 (`apps/web/src/web/views/islands/improve-component.ts`, `apps/web/test/improve.effect.test.ts`): a
+    proposal with no proof is drawn without an Apply button, because `improve.apply` refuses it. Verdicts
+    (`improve.verdict`) and the signals ledger still have no view.
 
 ## 5. Top 10 for the TUI (our renderer; Esc closes the top overlay, Tab/Shift+Tab move focus or a screen's section)
 

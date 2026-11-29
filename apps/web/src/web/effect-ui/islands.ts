@@ -231,6 +231,14 @@ export const islands: ReadonlyArray<IslandEntry> = [
     load: islandLoader('triggers'),
   },
   {
+    id: 'improve',
+    label: 'Improve',
+    icon: sm('plan'),
+    // The installation's own friction and proposals, not one thread's: a thing you review, so a Settings tab.
+    place: 'settings',
+    load: islandLoader('improve'),
+  },
+  {
     id: 'discover',
     label: 'Discover',
     icon: iconMasks.search,

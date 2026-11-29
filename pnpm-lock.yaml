@@ -980,6 +980,9 @@ importers:
       '@maocode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
+      '@maocode/self-improve':
+        specifier: workspace:*
+        version: link:../../plugins/self-improve
       '@maocode/sessions':
         specifier: workspace:*
         version: link:../../plugins/sessions
