@@ -156,13 +156,17 @@ export const teamCreate = defineOperation({
   error: TeamFailure,
 })
 
+/** The single-use invite code `team.invite` mints: shown once, stored hashed, and answered the same way a team admin mints it through the owner. */
+export const TeamInviteCode = Schema.Struct({ team: ResourceId, code: Schema.String, expiresAt: Schema.Int })
+export type TeamInviteCode = typeof TeamInviteCode.Type
+
 export const teamInvite = defineOperation({
   id: 'team.invite',
   kind: 'mutation',
   description:
-    'Mints a single-use invite code for a team the caller’s installation owns. The code is shown once, stored hashed, and expires (7 days by default). Whoever joins with it becomes a member; a code that was used or expired joins nothing. Runs only when the user asked.',
+    'Mints a single-use invite code for a team the caller’s installation owns, or forwards the request to the owner when the caller is an admin of a team this installation joined. The code is shown once, stored hashed, and expires (7 days by default). Whoever joins with it becomes a member; a code that was used or expired joins nothing. Runs only when the user asked.',
   input: Schema.Struct({ team, ttlMs: Schema.optionalKey(ttl) }),
-  output: Schema.Struct({ team: ResourceId, code: Schema.String, expiresAt: Schema.Int }),
+  output: TeamInviteCode,
   error: TeamFailure,
 })
 
@@ -231,7 +235,7 @@ export const teamRemove = defineOperation({
   id: 'team.remove',
   kind: 'mutation',
   description:
-    'Removes one member from a team this installation owns, bumps the roster version and re-signs it. Destructive: takes `confirm: true`. The owner cannot remove itself, and the last admin cannot be removed. Runs only when the user asked.',
+    'Removes one member from a team this installation owns, or forwards the request to the owner when the caller is an admin of a team this installation joined: it bumps the roster version and re-signs it. Destructive: takes `confirm: true`. The owner cannot remove itself, and the last admin cannot be removed. Runs only when the user asked.',
   input: Schema.Struct({ team, member, confirm: Schema.Literal(true) }),
   output: SignedRoster,
   error: TeamFailure,
@@ -241,7 +245,7 @@ export const teamPromote = defineOperation({
   id: 'team.promote',
   kind: 'mutation',
   description:
-    'Makes one member of a team this installation owns an admin, bumps the roster version and re-signs it. Only the installation that created the team changes roles. Runs only when the user asked.',
+    'Makes one member of a team this installation owns an admin, or forwards the request to the owner when the caller is an admin of a team this installation joined; the owner bumps the roster version and re-signs it. Only the installation that created the team changes roles. Runs only when the user asked.',
   input: Schema.Struct({ team, member }),
   output: SignedRoster,
   error: TeamFailure,
@@ -251,7 +255,7 @@ export const teamDemote = defineOperation({
   id: 'team.demote',
   kind: 'mutation',
   description:
-    'Makes one admin of a team this installation owns a plain member, bumps the roster version and re-signs it. The last admin cannot be demoted: a team always has one. Runs only when the user asked.',
+    'Makes one admin of a team this installation owns a plain member, or forwards the request to the owner when the caller is an admin of a team this installation joined; the owner bumps the roster version and re-signs it. The last admin cannot be demoted: a team always has one. Runs only when the user asked.',
   input: Schema.Struct({ team, member }),
   output: SignedRoster,
   error: TeamFailure,
@@ -521,6 +525,33 @@ export const teamPeerRoster = defineOperation({
   error: TeamFailure,
 })
 
+/**
+ * What an admin of a joined team may ask the owner to do. The owner still decides: it checks the caller installation's
+ * role in its current roster and applies the action with the same rules the local operation uses.
+ */
+export const TeamAdminAction = Schema.Literals(['invite', 'remove', 'promote', 'demote'])
+export type TeamAdminAction = typeof TeamAdminAction.Type
+
+/**
+ * Served to peers: one roster action an admin of a joined installation asks the owner to apply. Resource-free and
+ * reachable only through the signed federation channel; the owner takes the caller's installation did from the verified
+ * request, never from this payload, and verifies that installation's role in the roster it currently holds. It re-signs
+ * the roster and answers it, or the invite code it minted for `invite`.
+ */
+export const teamPeerAdmin = defineOperation({
+  id: 'team.peer.admin',
+  kind: 'mutation',
+  description:
+    'Applies one roster action for an admin of a team this installation owns: checks the caller installation’s role in the current roster, applies `invite`, `remove`, `promote` or `demote` with the same rules the local operations use, and answers the re-signed roster or the invite code. Internal: people call team.invite and friends on a joined installation, which forwards here; a caller that is not an admin gets `forbidden`.',
+  input: Schema.Struct({
+    team,
+    action: TeamAdminAction.annotate({ description: '`invite` mints a code, the other three change the roster in place.' }),
+    input: Schema.Json.annotate({ description: 'What the action carries: `{}` or `{ttlMs}` for invite, `{member}` for the rest.' }),
+  }),
+  output: Schema.Union([TeamInviteCode, SignedRoster]),
+  error: TeamFailure,
+})
+
 /** What a commit or a link resolves to: this thread, whether this installation holds it, and how to get it. */
 export const TeamResolution = Schema.Struct({
   /** The ref as the caller passed it (`HEAD`, a revision, a `mao://` id or a served URL). */
@@ -576,6 +607,7 @@ export const operations = [
   teamComments,
   teamPeerJoin,
   teamPeerRoster,
+  teamPeerAdmin,
   teamPeerFeed,
   teamResolve,
 ] as const

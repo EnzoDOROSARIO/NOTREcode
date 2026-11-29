@@ -19,8 +19,10 @@ import { Clock, Effect, Option, Result, Schema, Semaphore } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
   SignedRoster,
+  type TeamAdminAction,
   type TeamFeedProblem,
   TeamFeedRow,
+  TeamInviteCode,
   type TeamMember,
   TeamComment,
   type TeamRole,
@@ -33,6 +35,7 @@ import {
   teamLeave,
   teamLink,
   teamList,
+  teamPeerAdmin,
   teamPeerFeed,
   teamPeerJoin,
   teamPeerRoster,
@@ -49,6 +52,7 @@ import {
   teamVisibility,
   operations,
 } from './contracts.ts'
+import { TeamAdmin, type TeamAdminAnswer } from './admin.ts'
 import { CommitLinks } from './commit-links.ts'
 import { TeamLink } from './link.ts'
 import {
@@ -317,21 +321,77 @@ export const teamPlugin = definePlugin({
         )
       })
 
-    const invite = (input: typeof teamInvite.input.Type) =>
+    /**
+     * Mints one code for a team this installation owns. Runs under the roster permit: `team.invite` calls it here, and so
+     * does the owner applying an admin's forwarded invite.
+     */
+    const mintInvite = (options: { readonly row: TeamRow; readonly ttlMs?: number | undefined }) =>
+      Effect.gen(function* () {
+        yield* requireCreator(options.row)
+        const at = yield* now
+        yield* store.pruneInvites(at)
+        const code = newCode()
+        const expiresAt = at + (options.ttlMs ?? defaultInviteTtlMs)
+        yield* store.putInvite({ codeHash: yield* hashCode(code), team: options.row.team, createdAt: at, expiresAt, usedAt: null })
+        return { team: options.row.team, code, expiresAt }
+      })
+
+    /**
+     * Runs one roster action: here when this installation owns the team, through `team.peer.admin` to the owner when it is a
+     * team this installation joined — the owner holds and signs the roster, so it applies the action for an admin and
+     * answers the re-signed roster (or the code it minted). Nothing is queued: an owner that does not answer is
+     * `unreachable` with the next step, and a caller that is not an admin there is `forbidden`.
+     */
+    const adminAction = (options: {
+      readonly team: string
+      readonly action: TeamAdminAction
+      readonly payload: Schema.Json
+      readonly local: (row: TeamRow) => Effect.Effect<TeamAdminAnswer, TeamFailure, Kernel>
+    }): Effect.Effect<TeamAdminAnswer, TeamFailure, Kernel> =>
       Effect.gen(function* () {
         yield* requireLocal
-        return yield* write(
-          Effect.gen(function* () {
-            const row = yield* teamRow(input.team)
-            yield* requireCreator(row)
-            const at = yield* now
-            yield* store.pruneInvites(at)
-            const code = newCode()
-            const expiresAt = at + (input.ttlMs ?? defaultInviteTtlMs)
-            yield* store.putInvite({ codeHash: yield* hashCode(code), team: row.team, createdAt: at, expiresAt, usedAt: null })
-            return { team: row.team, code, expiresAt }
-          }),
-        )
+        const row = yield* teamRow(options.team)
+        if (row.own) return yield* write(options.local(row))
+        const roster = yield* currentRoster(row)
+        const owner = roster.members.find(member => member.installation === row.owner)
+        if (owner === undefined)
+          return yield* failure(
+            'unreachable',
+            `the roster of ${row.team} does not list the installation that owns it, so ${options.action} cannot be forwarded`,
+            'Ask the owner for a fresh signed roster (`mao team feed`), or join the team again; a roster always names its owner.',
+          )
+        const kernel = yield* Kernel
+        const answer = yield* kernel
+          .invoke(peersAsk, { url: owner.url, operation: teamPeerAdmin.id, input: { team: row.team, action: options.action, input: options.payload } })
+          .pipe(Effect.mapError(asTeamFailure(teamPeerAdmin.id)))
+        const decoded = yield* decodeAnswer(Schema.Union([TeamInviteCode, SignedRoster]), teamPeerAdmin.id)(answer)
+        if ('signature' in decoded && decoded.roster.version > row.version)
+          // The owner just signed this version: keep it, so the next call here starts from the current roster.
+          yield* write(
+            store.saveRoster({
+              row: {
+                ...row,
+                name: decoded.roster.name,
+                repoKey: decoded.roster.repoKey,
+                version: decoded.roster.version,
+                signature: decoded.signature,
+                issuedAt: decoded.roster.issuedAt,
+              },
+              members: decoded.roster.members,
+            }),
+          )
+        return decoded
+      })
+
+    const invite = (input: typeof teamInvite.input.Type) =>
+      Effect.gen(function* () {
+        const answer = yield* adminAction({
+          team: input.team,
+          action: 'invite',
+          payload: TeamAdmin.payloadOf({ action: 'invite', ttlMs: input.ttlMs }),
+          local: row => mintInvite({ row, ttlMs: input.ttlMs }),
+        })
+        return yield* TeamAdmin.inviteOf(answer)
       })
 
     /**
@@ -479,70 +539,85 @@ export const teamPlugin = definePlugin({
         )
       })
 
+    /** Drops one member of a team this installation owns. Runs under the roster permit, for a local call and for a forwarded one. */
+    const removeMember = (input: { readonly team: string; readonly member: string }) =>
+      Effect.gen(function* () {
+        const row = yield* teamRow(input.team)
+        yield* requireCreator(row)
+        const roster = yield* currentRoster(row)
+        const target = roster.members.find(member => member.installation === input.member)
+        if (target === undefined)
+          return yield* failure('not-found', `${input.member} is not a member of ${input.team}`, 'List the members with `mao team list`.')
+        if (input.member === local.identity.did)
+          return yield* failure(
+            'forbidden',
+            'the installation that owns the roster cannot remove itself',
+            'Leave the team instead (`mao team leave <team>`); that is only possible once it is the last member.',
+          )
+        const admins = roster.members.filter(member => member.role === 'admin').length
+        if (target.role === 'admin' && admins === 1)
+          return yield* failure(
+            'invalid',
+            `removing ${input.member} would leave ${input.team} with no admin`,
+            'Promote another member to admin first (`mao team promote <team> <member>`), then remove this one.',
+          )
+        const at = yield* now
+        const signed = yield* persist({
+          row,
+          roster: nextVersion(
+            roster,
+            at,
+            roster.members.filter(member => member.installation !== input.member),
+          ),
+        })
+        // The removed member loses every grant at once: reconciling against the roster just written revokes them.
+        yield* reconcileTeam(yield* teamRow(row.team))
+        return signed
+      })
+
+    /** Gives one member of a team this installation owns a role. Runs under the roster permit, for a local call and for a forwarded one. */
+    const changeRole = (input: { readonly team: string; readonly member: string; readonly role: TeamRole }) =>
+      Effect.gen(function* () {
+        const row = yield* teamRow(input.team)
+        yield* requireCreator(row)
+        const roster = yield* currentRoster(row)
+        const target = roster.members.find(member => member.installation === input.member)
+        if (target === undefined)
+          return yield* failure('not-found', `${input.member} is not a member of ${input.team}`, 'List the members with `mao team list`.')
+        if (target.role === input.role) return { roster, signature: row.signature }
+        const admins = roster.members.filter(member => member.role === 'admin').length
+        if (target.role === 'admin' && admins === 1)
+          return yield* failure(
+            'invalid',
+            `the last admin of ${input.team} cannot be demoted`,
+            'Promote another member to admin first (`mao team promote <team> <member>`); a team always has at least one admin.',
+          )
+        const at = yield* now
+        const members = roster.members.map(member => (member.installation === input.member ? { ...member, role: input.role } : member))
+        return yield* persist({ row, roster: nextVersion(roster, at, members) })
+      })
+
     const remove = (input: typeof teamRemove.input.Type) =>
       Effect.gen(function* () {
-        yield* requireLocal
-        return yield* write(
-          Effect.gen(function* () {
-            const row = yield* teamRow(input.team)
-            yield* requireCreator(row)
-            const roster = yield* currentRoster(row)
-            const target = roster.members.find(member => member.installation === input.member)
-            if (target === undefined)
-              return yield* failure('not-found', `${input.member} is not a member of ${input.team}`, 'List the members with `mao team list`.')
-            if (input.member === local.identity.did)
-              return yield* failure(
-                'forbidden',
-                'the installation that owns the roster cannot remove itself',
-                'Leave the team instead (`mao team leave <team>`); that is only possible once it is the last member.',
-              )
-            const admins = roster.members.filter(member => member.role === 'admin').length
-            if (target.role === 'admin' && admins === 1)
-              return yield* failure(
-                'invalid',
-                `removing ${input.member} would leave ${input.team} with no admin`,
-                'Promote another member to admin first (`mao team promote <team> <member>`), then remove this one.',
-              )
-            const at = yield* now
-            const signed = yield* persist({
-              row,
-              roster: nextVersion(
-                roster,
-                at,
-                roster.members.filter(member => member.installation !== input.member),
-              ),
-            })
-            // The removed member loses every grant at once: reconciling against the roster just written revokes them.
-            yield* reconcileTeam(yield* teamRow(row.team))
-            return signed
-          }),
-        )
+        const answer = yield* adminAction({
+          team: input.team,
+          action: 'remove',
+          payload: TeamAdmin.payloadOf({ action: 'remove', member: input.member }),
+          local: row => removeMember({ team: row.team, member: input.member }),
+        })
+        return yield* TeamAdmin.rosterOf(answer)
       })
 
     const setRole = (input: { readonly team: string; readonly member: string; readonly role: TeamRole }) =>
       Effect.gen(function* () {
-        yield* requireLocal
-        return yield* write(
-          Effect.gen(function* () {
-            const row = yield* teamRow(input.team)
-            yield* requireCreator(row)
-            const roster = yield* currentRoster(row)
-            const target = roster.members.find(member => member.installation === input.member)
-            if (target === undefined)
-              return yield* failure('not-found', `${input.member} is not a member of ${input.team}`, 'List the members with `mao team list`.')
-            if (target.role === input.role) return { roster, signature: row.signature }
-            const admins = roster.members.filter(member => member.role === 'admin').length
-            if (target.role === 'admin' && admins === 1)
-              return yield* failure(
-                'invalid',
-                `the last admin of ${input.team} cannot be demoted`,
-                'Promote another member to admin first (`mao team promote <team> <member>`); a team always has at least one admin.',
-              )
-            const at = yield* now
-            const members = roster.members.map(member => (member.installation === input.member ? { ...member, role: input.role } : member))
-            return yield* persist({ row, roster: nextVersion(roster, at, members) })
-          }),
-        )
+        const action = input.role === 'admin' ? 'promote' : 'demote'
+        const answer = yield* adminAction({
+          team: input.team,
+          action,
+          payload: TeamAdmin.payloadOf({ action, member: input.member }),
+          local: row => changeRole({ team: row.team, member: input.member, role: input.role }),
+        })
+        return yield* TeamAdmin.rosterOf(answer)
       })
 
     /** Adds or removes one shared repository: the roster key stays the first one, so its signature covers both. */
@@ -595,6 +670,33 @@ export const teamPlugin = definePlugin({
           }),
         )
       })
+
+    /**
+     * The owner's side of an admin action: the caller installation's did comes from the signed federation request, its role
+     * from the roster held here, and the action runs with the same rules as a local one. Nothing is trusted from the
+     * payload but what the action carries.
+     */
+    const peerAdmin = (input: typeof teamPeerAdmin.input.Type) =>
+      write(
+        Effect.gen(function* () {
+          const who = yield* caller()
+          const row = yield* teamRow(input.team)
+          yield* requireCreator(row)
+          const roster = yield* currentRoster(row)
+          yield* TeamAdmin.requireAdmin({ roster, installation: who.installation, action: input.action })
+          const intent = yield* TeamAdmin.intentOf(input.action, input.input)
+          switch (intent.action) {
+            case 'invite':
+              return yield* mintInvite({ row, ttlMs: intent.ttlMs })
+            case 'remove':
+              return yield* removeMember({ team: row.team, member: intent.member })
+            case 'promote':
+              return yield* changeRole({ team: row.team, member: intent.member, role: 'admin' })
+            case 'demote':
+              return yield* changeRole({ team: row.team, member: intent.member, role: 'member' })
+          }
+        }),
+      )
 
     /**
      * What authorizes one join: the invite code the joiner presents, which also names the team, or — with no code — the team
@@ -1163,6 +1265,7 @@ export const teamPlugin = definePlugin({
       contribute(teamDemote).impl({ name: 'roster', strength: 'default', run: input => setRole({ ...input, role: 'member' }) }),
       contribute(teamPeerJoin).impl({ name: 'roster', strength: 'default', run: peerJoin }),
       contribute(teamPeerRoster).impl({ name: 'roster', strength: 'default', run: peerRoster }),
+      contribute(teamPeerAdmin).impl({ name: 'roster', strength: 'default', run: peerAdmin }),
       contribute(teamVisibility).impl({ name: 'visibility', strength: 'default', run: setVisibility }),
       contribute(teamFeed).impl({ name: 'feed', strength: 'default', run: feed }),
       contribute(teamSync).impl({ name: 'feed', strength: 'default', run: sync }),
@@ -1259,6 +1362,7 @@ export const teamPlugin = definePlugin({
           entries: [
             { operation: teamPeerJoin.id },
             { operation: teamPeerRoster.id },
+            { operation: teamPeerAdmin.id },
             { operation: teamPeerFeed.id },
             // Comments ride the level's read right and name the thread itself: a capability to read it authorizes them.
             { operation: teamComment.id, resourceKind: 'thread', resourceField: 'thread', requires: 'messages.list' },
@@ -1304,6 +1408,11 @@ export const teamPlugin = definePlugin({
               _tag: 'Internal',
               operation: teamPeerRoster.id,
               reason: 'served to peers over the signed federation channel; members read their team with team.list',
+            },
+            {
+              _tag: 'Internal',
+              operation: teamPeerAdmin.id,
+              reason: 'served to peers over the signed federation channel; an admin of a joined team calls team.invite and friends, which forward here',
             },
             {
               _tag: 'Internal',

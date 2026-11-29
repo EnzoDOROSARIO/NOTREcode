@@ -56,26 +56,28 @@ and a new signature. Nothing re-signs an older version behind a person's back.
 
 ## Operations
 
-| operation                                        | what it does                                                                            |
-| ------------------------------------------------ | --------------------------------------------------------------------------------------- |
-| `team.create {project, name?}`                   | reads the project's remote, signs roster v1; this installation owns it                  |
-| `team.invite {team, ttlMs?}`                     | mints a single-use code (7 days by default), stored hashed                              |
-| `team.join {link                                 | url+code, name?, person?}`                                                              | calls `team.peer.join` on the owner, verifies and stores the signed roster |
-| `team.list {}`                                   | every team here, with whether its signature verifies, and its members grouped by person |
-| `team.leave {team}`                              | forgets a joined team; the owner ends its own once it is the only member                |
-| `team.remove {team, member, confirm: true}`      | drops a member, bumps the version, re-signs                                             |
-| `team.promote` / `team.demote {team, member}`    | several admins; the last admin cannot be demoted                                        |
-| `team.repos {team, add\|remove}`                 | shares one more repository (or stops sharing one); the last one cannot be removed       |
-| `team.policy {team, joinPolicy}`                 | `invite`, `request` (the default of a new team) or `open`                               |
-| `team.visibility {team, project\|thread, level}` | `private` (default), `team` or `steerable` on a shared repo or a thread; reconciles     |
-| `team.feed {team?}`                              | one signed call per teammate: the threads the caller may see, plus its invitations      |
-| `team.comment {thread, text}`                    | a comment stored with the thread's owner, never a message the agent reads               |
-| `team.comments {thread}`                         | the comments on one thread, read from its owner where they are stored                   |
-| `team.peer.feed {team}`                          | served to peers: the visible threads of this installation and the caller's invitations  |
-| `team.peer.join {code, url, participant, name}`  | served to peers: checks the code, adds the member, answers the signed roster            |
-| `team.peer.roster {team}`                        | served to peers: the signed roster, to member installations only                        |
-| `team.resolve {ref, project?}`                   | a commit or a thread link → `{thread, access, title, hint}`; backs `mao thread-of`      |
-| `team.notificationAudience {audience, …}`        | a `Team` audience → its signed roster's members (one role if asked); Internal           |
+| operation                                        | what it does                                                                                        |
+| ------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
+| `team.create {project, name?}`                   | reads the project's remote, signs roster v1; this installation owns it                              |
+| `team.invite {team, ttlMs?}`                     | mints a single-use code (7 days by default), stored hashed — here, or through the owner when joined |
+| `team.join {link\|url+code, name?, person?}`     | calls `team.peer.join` on the owner, verifies and stores the signed roster                          |
+| `team.link {team}`                               | the `mao://<owner key>/team/<uuid>?at=<url>` link a teammate pastes; an `open` team takes it alone  |
+| `team.list {}`                                   | every team here, with whether its signature verifies, and its members grouped by person             |
+| `team.leave {team}`                              | forgets a joined team; the owner ends its own once it is the only member                            |
+| `team.remove {team, member, confirm: true}`      | drops a member, bumps the version, re-signs (here, or through the owner)                            |
+| `team.promote` / `team.demote {team, member}`    | several admins; the last admin cannot be demoted (here, or through the owner)                       |
+| `team.repos {team, add\|remove}`                 | shares one more repository (or stops sharing one); the last one cannot be removed                   |
+| `team.policy {team, joinPolicy}`                 | `invite`, `request` (the default of a new team) or `open`                                           |
+| `team.visibility {team, project\|thread, level}` | `private` (default), `team` or `steerable` on a shared repo or a thread; reconciles the grants      |
+| `team.feed {team?}`                              | one signed call per teammate: the threads the caller may see, plus its invitations                  |
+| `team.comment {thread, text}`                    | a comment stored with the thread's owner, never a message the agent reads                           |
+| `team.comments {thread}`                         | the comments on one thread, read from its owner where they are stored                               |
+| `team.peer.feed {team}`                          | served to peers: the visible threads of this installation and the caller's invitations              |
+| `team.peer.join {code, url, participant, name}`  | served to peers: checks the code, adds the member, answers the signed roster                        |
+| `team.peer.roster {team}`                        | served to peers: the signed roster, to member installations only                                    |
+| `team.peer.admin {team, action, input}`          | served to peers: an admin of a joined team changes the roster, the owner applies it                 |
+| `team.resolve {ref, project?}`                   | a commit or a thread link → `{thread, access, title, hint}`; backs `mao thread-of`                  |
+| `team.notificationAudience {audience, …}`        | a `Team` audience → its signed roster's members (one role if asked); Internal                       |
 
 ## Commit links
 
@@ -159,27 +161,45 @@ private sibling thread and the local project path, then asserts none of them app
 `team.peer.feed` answer, `team.comments` or `messages.list` through the grant — including against an owner with
 federation redaction switched off.
 
+## Admins act through the owner
+
+The installation that created a team holds and signs its roster, so a roster write never happens anywhere else. An
+`admin` of a team this installation _joined_ (its role in the roster it holds) still runs `team.invite`, `team.remove`,
+`team.promote` and `team.demote`: each forwards the action to the owner as `team.peer.admin {team, action, input}`, signed
+by this installation, and answers what the owner signed.
+
+The owner takes the caller's installation did from the signed request and checks that installation's role in the roster
+it holds _now_: a `member` is `forbidden`, and an admin it demoted is refused on its next call even though the caller's
+own copy still says admin. The action then runs with the same rules as a local call (a single-use code, the last admin
+cannot be demoted, the owner cannot remove itself), the roster is re-signed and answered, and the calling installation
+keeps that version, so the next call starts from the current roster.
+
+Nothing is queued: an owner that does not answer is `unreachable` with the next step, and the admin retries later.
+
 ## Authorization
 
 1. `team.create`, `team.invite`, `team.join`, `team.leave`, `team.remove`, `team.promote` and `team.demote` are refused
    when the call arrives through federation (`FederatedRequest`): a roster changes only on the installation that owns it.
-2. A roster write on the owner side requires this installation to be the creator (`own`). A joined installation can read
-   and leave, never edit.
+   An admin of a team this installation _joined_ acts through the owner instead (see "Admins act through the owner").
+2. A roster write on the owner side requires this installation to be the creator (`own`). A joined installation can read,
+   leave and ask the owner to act, never edit.
 3. `team.resolve` is a read: it reveals which thread a commit names and whether this installation holds it, never a
    transcript.
 4. `team.peer.join` needs a valid, unexpired, unused code. Reuse is `forbidden`, expiry is `expired`, an unknown code is
    `invalid`.
 5. `team.peer.roster` needs the caller installation's did in the roster; a non-member gets `forbidden`.
-6. A roster always has at least one admin: demoting or removing the last one is `invalid`.
-7. `team.visibility` and `team.feed` read and change this installation's own threads, so a peer request is refused
-   (`forbidden`) and neither is on the peer allowlist. Only `team.peer.feed` is, and it needs the caller installation in
-   the roster.
-8. `team.comment` and `team.comments` need the grant a `team` level issued: a caller without it is refused on the host,
+6. `team.peer.admin` needs the caller installation's did in the roster **as an `admin` there**: a member is `forbidden`,
+   and a demoted admin is refused on its next call, whatever roster copy its own installation still holds.
+7. A roster always has at least one admin: demoting or removing the last one is `invalid`.
+8. `team.visibility` and `team.feed` read and change this installation's own threads, so a peer request is refused
+   (`forbidden`) and neither is on the peer allowlist. Only `team.peer.feed` and `team.peer.admin` are, and both need the
+   caller installation in the roster.
+9. `team.comment` and `team.comments` need the grant a `team` level issued: a caller without it is refused on the host,
    and so is the next call after a downgrade, a hiding or a removal.
-9. `team.visibility` on a project reads its remote: a clone of a repository the roster does not share is `invalid`, so one
-   team's threads never become visible under another repository's key. `team.repos` and `team.policy` are roster writes
-   like the rest: the installation that owns the roster runs them, a federated call is refused, and `team.repos remove`
-   only stops new visibility rows — one already set on a clone of that repository keeps its level until it is changed.
+10. `team.visibility` on a project reads its remote: a clone of a repository the roster does not share is `invalid`, so one
+    team's threads never become visible under another repository's key. `team.repos` and `team.policy` are roster writes
+    like the rest: the installation that owns the roster runs them, a federated call is refused, and `team.repos remove`
+    only stops new visibility rows — one already set on a clone of that repository keeps its level until it is changed.
 
 The caller's installation did comes from the signed federation request, never from the payload of `team.peer.join`.
 
