@@ -155,6 +155,9 @@ const crashingChecksPlugin = definePlugin({
   ]),
 })
 
+/** The instant every seeded row is queued at: a fixed one, since the rows are read in insertion order (`rowid` breaks the tie). */
+const seededAt = 1_700_000_000_000
+
 /** A queued entry written straight to the table, for an id this test chose instead of one the queue minted. */
 export const seededEntry = (input: { readonly id: string; readonly thread: string }): IntegrationEntry => ({
   id: input.id,
@@ -167,7 +170,7 @@ export const seededEntry = (input: { readonly id: string; readonly thread: strin
   runId: null,
   description: null,
   requestedBy: { id: 'alice', kind: 'human', installation: null },
-  enqueuedAt: Date.now(),
+  enqueuedAt: seededAt,
   startedAt: null,
   settledAt: null,
   checkRunId: null,
