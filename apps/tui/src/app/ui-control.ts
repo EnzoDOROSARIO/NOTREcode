@@ -13,7 +13,7 @@ import {
   uiSnapshotFindings,
 } from '@maocode/ui-control'
 import { Deferred, Effect, Schema } from 'effect'
-import { TuiActions } from './actions.ts'
+import { type TuiAction, TuiActions } from './actions.ts'
 import { Lists } from './lists.ts'
 import type { Model, Msg } from './model.ts'
 
@@ -96,29 +96,61 @@ interface TuiCommandBinding {
 const opened = (snapshot: UiSnapshot) => snapshot.overlays.length === 0
 const listed = (list: string) => (snapshot: UiSnapshot) => snapshot.items.some(item => item.list === list)
 
-/** The five actions a paired agent may take, declared once in `actions.ts`, as commands. */
-const fromAction = (name: string, affects: ReadonlyArray<string>, when?: (snapshot: UiSnapshot) => boolean): TuiCommandBinding => {
-  const action = TuiActions.of(name)
-  if (action === undefined || action.kind !== 'dispatch')
-    throw new TuiUiControlError(`\`${name}\` is not a dispatch action; the terminal cannot bind it to a command.`)
-  const declaration = { id: name, label: action.title, input: commandInput(action.schema), authority: 'any' as const, affects }
+/** What one command adds to the action it binds: the state it moves, and the frame it needs. */
+interface TuiCommandSpec {
+  readonly affects: ReadonlyArray<string>
+  /** What the frame must show for the command to apply. Absent means always. */
+  readonly when?: (snapshot: UiSnapshot) => boolean
+}
+
+const threads = `items.${TuiItems.threads}`
+
+/**
+ * One spec per dispatch action, by action name: the only part of a command `actions.ts` does not declare, because it is
+ * about the frame rather than the call. An action without a spec fails at load with the row to add, instead of shipping
+ * a verb no driver can replay deterministically.
+ */
+const specs = {
+  'tui.screen.open': { affects: ['place'] },
+  'tui.thread.select': { affects: ['place', threads] },
+  'tui.thread.rename': { affects: [threads] },
+  'tui.thread.archive': { affects: [threads] },
+  'tui.thread.restore': { affects: [threads] },
+  'tui.composer.type': { affects: ['composer.length'], when: opened },
+  'tui.palette.run': { affects: ['place', 'overlays', threads] },
+  'tui.panes.set': { affects: ['layout.panes'], when: opened },
+} satisfies { readonly [id: string]: TuiCommandSpec }
+
+/** The dispatch actions, narrowed: `actions.ts` also declares the read whose answer no command changes. */
+const dispatches = (action: TuiAction): action is TuiAction & { readonly kind: 'dispatch' } => action.kind === 'dispatch'
+
+/** An action `actions.ts` declares without a spec here: the command it would be has no declaration. */
+const missingSpec = (name: string): TuiUiControlError =>
+  new TuiUiControlError(
+    `the terminal action \`${name}\` has no command spec. Add it to \`specs\` in apps/tui/src/app/ui-control.ts with the state paths it changes.`,
+  )
+
+/** One dispatch action as a command, and the Messages a key press would send: one declaration, two channels. */
+const fromAction = (action: TuiAction & { readonly kind: 'dispatch' }): TuiCommandBinding => {
+  // SAFETY: `specs` is `satisfies { readonly [id: string]: TuiCommandSpec }`, so any key it holds is a spec; an action it
+  // does not hold is the missing-spec error below, which names the row to add.
+  const spec: TuiCommandSpec | undefined = specs[action.name as keyof typeof specs]
+  if (spec === undefined) throw missingSpec(action.name)
+  const declaration = { id: action.name, label: action.title, input: commandInput(action.schema), authority: 'any' as const, affects: spec.affects }
   return {
-    command: when === undefined ? defineUiCommand(declaration) : defineUiCommand({ ...declaration, when }),
+    command: spec.when === undefined ? defineUiCommand(declaration) : defineUiCommand({ ...declaration, when: spec.when }),
     messages: (input, model) => action.messages(input, model),
   }
 }
 
 /**
- * The terminal's commands. The five an agent may take come from `TuiActions` -- one declaration, two channels. The two a
- * person answers (ending a run, approving a parked call) are commands with authority `human`: an agent is refused with
- * `authority` instead of a policy string, and the palette row a person presses is the same command.
+ * The terminal's commands. The ones an agent may take come from `TuiActions` -- one declaration, two channels, so a verb
+ * in `tui.tools` is a command and the two lists cannot disagree. The two a person answers (ending a run, approving a
+ * parked call) are commands with authority `human`: an agent is refused with `authority` instead of a policy string, and
+ * the palette row a person presses is the same command.
  */
 const commandsOf = (): ReadonlyArray<TuiCommandBinding> => [
-  fromAction('tui.screen.open', ['place']),
-  fromAction('tui.thread.select', ['place', 'items.threads']),
-  fromAction('tui.composer.type', ['composer.length'], opened),
-  fromAction('tui.palette.run', ['place', 'overlays', 'items.threads']),
-  fromAction('tui.panes.set', ['layout.panes'], opened),
+  ...TuiActions.list.filter(dispatches).map(fromAction),
   {
     command: defineUiCommand({
       id: 'tui.interrupt',

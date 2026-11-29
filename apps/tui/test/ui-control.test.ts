@@ -1,7 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Thread } from '@maocode/threads/contracts'
 import { conformanceChecks, type UiControllerFixture, type UiControllerSignals } from '@maocode/ui-control'
-import { Deferred, Effect, Fiber } from 'effect'
+import { Deferred, Effect, Fiber, Schema } from 'effect'
+import { type TuiAction, TuiActions } from '../src/app/actions.ts'
 import { step } from '../src/app/loop.ts'
 import { type Model, type Msg, TuiModel } from '../src/app/model.ts'
 import { TuiControl, TuiItems } from '../src/app/ui-control.ts'
@@ -101,6 +102,74 @@ describe('the terminal as a frame', () => {
     )
     assert.isTrue(frame.items.some(item => item.list === TuiItems.approvals))
   })
+})
+
+/**
+ * The commands an agent may run are the actions `actions.ts` declares, not a second hand list beside them: `tui.tools`
+ * and `commands()` read one registry, so an action added there is a command here and neither channel can miss a verb the
+ * other offers.
+ */
+describe('the terminal commands are the actions it declares', () => {
+  const dispatchActions = TuiActions.list.filter((action): action is TuiAction & { readonly kind: 'dispatch' } => action.kind === 'dispatch')
+  const declared = TuiControl.commands().map(binding => binding.command)
+
+  it('offers one command per dispatch action, and no other command an agent may run', () => {
+    assert.deepEqual(
+      declared.filter(command => command.authority === 'any').map(command => command.id),
+      dispatchActions.map(action => action.name),
+    )
+  })
+
+  it('takes each command label and input from its action, so the tool and the command cannot drift', () => {
+    assert.deepEqual(
+      JSON.stringify(
+        declared.filter(command => command.authority === 'any').map(command => [command.id, command.label, Schema.toJsonSchemaDocument(command.input).schema]),
+      ),
+      JSON.stringify(dispatchActions.map(action => [action.name, action.title, action.inputSchema])),
+    )
+  })
+
+  it('keeps a read a query, so the frame is no command', () => {
+    assert.isTrue(TuiActions.list.some(action => action.name === 'tui.frame.read' && action.kind === 'read'))
+    assert.notInclude(
+      declared.map(command => command.id),
+      'tui.frame.read',
+    )
+  })
+
+  it('keeps the rows a person answers off the action registry', () => {
+    const human = declared.filter(command => command.authority === 'human').map(command => command.id)
+    assert.deepEqual(human, ['tui.interrupt', 'tui.approve'])
+    assert.isFalse(
+      TuiActions.list.some(action => human.includes(action.name)),
+      `a human-only command is also an agent action: ${human.join(', ')}`,
+    )
+  })
+
+  it.effect('sends the Messages the action sends, so the derived binding reaches the update', () =>
+    Effect.gen(function* () {
+      const sent: Array<Msg> = []
+      let model = boot()
+      const terminal = yield* TuiControl.make({
+        model: () => model,
+        commands: TuiControl.commands,
+        dispatch: messages =>
+          Effect.sync(() => {
+            for (const message of messages) {
+              sent.push(message)
+              model = step(model, message, []).model
+            }
+          }),
+      })
+      yield* terminal.run('tui.thread.archive', { thread: 't2' }, { _tag: 'human' })
+      assert.deepEqual(sent, [{ _tag: 'ThreadArchive', thread: 't2' }])
+      // The action's own refusal stays the command's: the terminal answers before it dispatches.
+      const refused = yield* terminal.run('tui.thread.restore', { thread: 'nope' }, { _tag: 'agent', name: 'paired' }).pipe(Effect.flip)
+      assert.equal(refused.code, 'precondition')
+      assert.match(refused.message, /unknown thread nope/u)
+      assert.equal(sent.length, 1)
+    }),
+  )
 })
 
 describe('the terminal as a controller', () => {
