@@ -17,6 +17,7 @@
     "@effect/platform-node": "catalog:",
     "@maocode/activity": "workspace:*",
     "@maocode/agent-loop": "workspace:*",
+    "@maocode/agent-mail": "workspace:*",
     "@maocode/budgets": "workspace:*",
     "@maocode/cli-plugin": "workspace:*",
     "@maocode/compute": "workspace:*",

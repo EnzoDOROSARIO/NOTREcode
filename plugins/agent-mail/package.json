@@ -7,10 +7,12 @@
   "exports": {
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
-    "./notification": "./src/notification.ts"
+    "./notification": "./src/notification.ts",
+    "./tui/mail": "./src/tui/mail.ts"
   },
   "dependencies": {
     "@maocode/agent-loop": "workspace:*",
+    "@maocode/cli-plugin": "workspace:*",
     "@maocode/docklayout": "workspace:*",
     "@maocode/federation": "workspace:*",
     "@maocode/inbox": "workspace:*",
@@ -21,5 +23,21 @@
     "@maocode/storage": "workspace:*",
     "@maocode/threads": "workspace:*",
     "effect": "catalog:"
+  },
+  "maocode": {
+    "id": "agent-mail",
+    "tui": [
+      {
+        "screen": "mail",
+        "title": "Mail",
+        "slash": "mail",
+        "module": "./tui/mail",
+        "operations": [
+          "agents.read",
+          "agents.mail",
+          "agents.send"
+        ]
+      }
+    ]
   }
 }

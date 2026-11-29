@@ -1,0 +1,24 @@
+┌─ threads 1 ──────────┐┌─ the parser drops the last line ────────── ↑ 3 ──────┐
+│/ search              ││ default                                              │
+│  the parser drops th…││  noted                                               │
+│ ┌─ agents.send ────────────────────────────────────────────────────────────┐ │
+│ │ Sends a message to another agent: `to` is `agent:<id>` (its mailbox      │ │
+│ │ thread), `thread:<id>`, `run:<id>`, `human:<id>` (their inbox) or a      │ │
+│ │ shared agent `mao://…/agent/<name>` of a peer. The message is posted to  │ │
+│ │ the recipient’s thread and, with `wake` (default true), its turn reads   │ │
+│ │ it at the next model call (a new turn starts when none runs). To answer  │ │
+│ │ a message, pass `replyTo` with its id and omit `to`: the reply goes to   │ │
+│ │                                                                          │ │
+│ │ input › {"body":"","replyTo":"<id>"}     │ │
+│ │                                                                          │ │
+│ │ mutation · enter runs · esc closes                                       │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││  go on then                                          │
+│                      ││                                                      │
+│                      ││ default                                              │
+│                      ││  done                                                │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ✓ done  default  pair <lease>                    esc close · enter run
