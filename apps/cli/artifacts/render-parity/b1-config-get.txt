@@ -1,7 +1,8 @@
 $ mao config get --plugin threads
-  threads.enabled = true  [default]
-* threads.autoArchive = false  [installation]
-  threads.settleAfterHours = 24  [default]
-  threads.archiveAfterDays = 7  [default]
-  threads.sweepEveryMinutes = 60  [default]
+   KEY                        VALUE  SOURCE
+   threads.enabled            true   default
+*  threads.autoArchive        false  installation
+   threads.settleAfterHours   24     default
+   threads.archiveAfterDays   7      default
+   threads.sweepEveryMinutes  60     default
 

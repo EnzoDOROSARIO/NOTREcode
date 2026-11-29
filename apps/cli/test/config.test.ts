@@ -50,9 +50,9 @@ describe('mao config', () => {
         const refused = yield* mao(source, ['config', 'set', 'server.port', '1', '--scope', 'project'])
         assert.include(refused.failure?.message, 'cannot be set at the project scope')
         const typo = yield* mao(source, ['config', 'get', 'sever.port'])
-        // Close neighbors only: `server.port` first, then the keys that merely contain the typo's last segment. A `portals.*`
-        // or `carrier-lan.bindAddr` field is not what "sever.port" meant, so the list must not read as a suggestion.
-        assert.include(typo.failure?.hint, 'Did you mean server.port, relay.portalRecordsPerSecond')
+        // One key, the nearest: `server.port`, whose last segment is the typo's, then the command that answers with it. A
+        // `portals.*` row or a shortlist of near misses is not what "sever.port" meant, so neither reads as a suggestion.
+        assert.include(typo.failure?.hint, 'Did you mean server.port? `mao config search server.port`')
 
         const diff = yield* mao(source, ['config', 'diff'])
         assert.include(diff.stdout, '  server.port = 8080  [installation]  default 7340')
@@ -115,6 +115,59 @@ describe('mao config', () => {
       }),
     // Each of the ~20 commands boots a runtime (config, trust, SQLite) on a temp home; measured ~3 s together.
     20_000,
+  )
+
+  /**
+   * The listing is one line per setting at a fixed 80 columns: a heading row, the key, the effective value and the layer
+   * the answer comes from, so a project override is told apart from the default it did not replace. A mistyped key names
+   * the one key it probably meant and the command that shows it, with nothing left to fill in by hand.
+   */
+  live(
+    'lists settings under headings that fit 80 columns, names the answer source, and points a mistyped key at config search',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const dirs = yield* scratch
+        // A value the project really applies, so the listing has to say where its answer comes from.
+        yield* fs.makeDirectory(path.join(dirs.project, '.maocode'), { recursive: true })
+        yield* fs.writeFileString(
+          path.join(dirs.project, '.maocode', 'config.json'),
+          JSON.stringify({ plugins: { builtin: { threads: { config: { autoArchive: false } } } } }),
+        )
+        const env = { MAOCODE_TRUST_ALL: '1' }
+        const mao = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args, env })
+
+        // A value wider than the room its column has: cut for the listing, whole through the one-key read.
+        const tokens = '[{"token":"secret:CLI_TOKEN","participant":{"id":"me","kind":"human"}}]'
+        const written = yield* mao(['config', 'set', 'server.tokens', tokens])
+        assert.isTrue(written.success, written.output)
+
+        const listing = yield* mao(['config', 'get'])
+        assert.isTrue(listing.success, listing.output)
+        assert.match(listing.stdout, /^ {3}KEY {2,}VALUE {2,}SOURCE$/mu, 'the listing prints one heading row')
+        assert.match(listing.stdout, /^ {3}plugins\.load +watch +default$/mu, 'a setting nobody sets names the default')
+        assert.match(listing.stdout, /^\* {2}threads\.autoArchive +false +project$/mu, 'a project value names the project as the source')
+        assert.match(listing.stdout, /^\* {2}server\.tokens +\S+… {2}installation$/mu, 'a value wider than its column is cut, not wrapped')
+        for (const line of listing.stdout.trimEnd().split('\n')) assert.isAtMost(line.length, 80, `a row fits 80 columns: ${line}`)
+        // The whole value is one read away, and the machine document keeps every value unformatted.
+        assert.include((yield* mao(['config', 'get', 'server.tokens'])).stdout, `server.tokens = ${tokens}`)
+        const rows = decode(
+          Schema.Struct({ settings: Schema.Array(Schema.Struct({ key: Schema.String, value: Schema.Json, source: Schema.String })) }),
+          (yield* mao(['config', 'get', '--json'])).stdout,
+        )
+        assert.deepStrictEqual(rows.settings.find(setting => setting.key === 'server.tokens')?.value, JSON.parse(tokens))
+        assert.strictEqual(rows.settings.find(setting => setting.key === 'threads.autoArchive')?.source, 'project')
+
+        const typo = yield* mao(['config', 'get', 'sever.port'])
+        assert.isFalse(typo.success)
+        assert.include(typo.failure?.message, 'no setting is named sever.port')
+        assert.include(typo.failure?.hint, 'Did you mean server.port?', 'one suggestion, the nearest key')
+        assert.include(typo.failure?.hint, 'mao config search server.port', 'and the command that answers with it')
+        assert.notInclude(typo.failure?.hint ?? '', '<words>', 'nothing to fill in by hand')
+      }),
+    // Nine one-shot commands, each booting the runtime on a temp home: 60 s covers a loaded runner.
+    60_000,
   )
 
   live('--json failures are one envelope on stderr with a stable code', () =>

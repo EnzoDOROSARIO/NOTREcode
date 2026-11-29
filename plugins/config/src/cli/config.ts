@@ -1,4 +1,5 @@
 import {
+  ConfigKeyUnknown,
   configDiff,
   configExport,
   configGet,
@@ -16,7 +17,7 @@ import {
   type ImportResult,
   type SetResult,
 } from '../contracts.ts'
-import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { Config, Effect, FileSystem, Option, Path, Schema, Terminal } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Caller, Confirm, type ConfirmOptions, defineCliCommand, failure, Output, readInput, render } from '@maocode/cli-plugin'
 
@@ -39,6 +40,90 @@ const sourceLabel = (setting: EffectiveSetting) => (setting.modified ? setting.s
 
 const settingLine = (setting: EffectiveSetting) =>
   `${setting.modified ? '*' : ' '} ${setting.key} = ${setting.hasDefault || setting.modified ? show(setting.value) : '(plugin default)'}  [${sourceLabel(setting)}]`
+
+/** The terminal's width in cells: 80 when it cannot be read (a pipe, a CI job, a terminal reporting 0). */
+const terminalWidth = Effect.gen(function* () {
+  const terminal = yield* Terminal.Terminal
+  const columns = yield* terminal.columns.pipe(Effect.orElseSucceed(() => 0))
+  return columns > 0 ? columns : 80
+})
+
+const GAP = '  '
+
+/**
+ * One line per row, fitted to the terminal: every column as wide as its widest cell, except `flexible`, which takes the
+ * room the others leave and ends a cell it cannot hold in `…`. A key and a source are never cut — a cut key is not the
+ * setting's name and a cut source is not an answer — so only the value (a display field) gives up room.
+ */
+const table = (options: {
+  readonly headings: ReadonlyArray<string>
+  readonly rows: ReadonlyArray<ReadonlyArray<string>>
+  readonly flexible: number
+  readonly width: number
+}) => {
+  const widths = options.headings.map((heading, column) =>
+    Math.max(Array.from(heading).length, ...options.rows.map(row => Array.from(row[column] ?? '').length)),
+  )
+  const others = widths.reduce((total, each, column) => (column === options.flexible ? total : total + each), 0)
+  const room = options.width - others - GAP.length * (widths.length - 1)
+  let cut = false
+  const fitted = widths.map((each, column) => {
+    if (column !== options.flexible || each <= room) return each
+    cut = true
+    return Math.max(Array.from(options.headings[column] ?? '').length, room)
+  })
+  const fit = (cell: string, column: number) => {
+    const wide = fitted[column] ?? 0
+    const points = Array.from(cell)
+    if (points.length <= wide) return cell.padEnd(wide)
+    cut = true
+    return `${points.slice(0, Math.max(0, wide - 1)).join('')}…`
+  }
+  const line = (cells: ReadonlyArray<string>) => cells.map(fit).join(GAP).trimEnd()
+  return { lines: [line(options.headings), ...options.rows.map(line)], cut }
+}
+
+/**
+ * `config get`'s listing: the key, the value in effect and the layer that answered, one row each under a heading row.
+ * `*` marks a setting some layer writes; the source says which one produced the answer, so a project override reads
+ * apart from the default it did not replace.
+ */
+const settingsTable = (settings: ReadonlyArray<EffectiveSetting>, width: number) =>
+  table({
+    headings: [' ', 'KEY', 'VALUE', 'SOURCE'],
+    rows: settings.map(setting => [
+      setting.modified ? '*' : ' ',
+      setting.key,
+      setting.hasDefault || setting.modified ? show(setting.value) : '(plugin default)',
+      sourceLabel(setting),
+    ]),
+    flexible: 2,
+    width,
+  })
+
+/**
+ * A mistyped key: the operation ranks the keys it probably meant, and the CLI turns the nearest one into the command that
+ * answers — `mao config search <key>` prints it with its value and where that comes from. One suggestion, and nothing to
+ * fill in by hand.
+ */
+const nearestKey = (error: ConfigKeyUnknown) => {
+  const nearest = error.suggestions[0]
+  return nearest === undefined
+    ? failure(error.message, error.hint, 'operation_failed')
+    : failure(error.message, `Did you mean ${nearest}? \`mao config search ${nearest}\` shows it with its value and where that comes from.`, 'operation_failed')
+}
+
+/** The same recovery line for `set` and `unset`, which fail on a mistyped key the same way `get` does. */
+const knownKey = <A, E>(effect: Effect.Effect<A, E>) => effect.pipe(Effect.catchIf(Schema.is(ConfigKeyUnknown), error => Effect.fail(nearestKey(error))))
+
+/** The listing under its heading row, and the one line that says where a cut value is read whole. */
+const showListing = (settings: ReadonlyArray<EffectiveSetting>, width: number) =>
+  Effect.gen(function* () {
+    const out = yield* Output
+    const listing = settingsTable(settings, width)
+    for (const line of listing.lines) yield* out.line(line)
+    if (listing.cut) yield* out.status('a value wider than its column ends in `…`: `mao config get <key>` prints it whole, and `--json` has every value.')
+  })
 
 const appliesText = {
   live: 'live, without a restart',
@@ -66,17 +151,16 @@ const ask = (options: ConfirmOptions) => Effect.flatMap(Confirm, confirm => conf
 const showSettings = (options: { readonly key?: string | undefined; readonly plugin?: string | undefined; readonly thread?: string | undefined }) =>
   Effect.gen(function* () {
     const caller = yield* Caller
-    const out = yield* Output
-    const found = yield* caller.invoke(configGet, {
-      ...(options.key === undefined ? {} : { key: options.key }),
-      ...(options.plugin === undefined ? {} : { plugin: options.plugin }),
-      ...(options.thread === undefined ? {} : { thread: options.thread }),
-    })
+    const found = yield* caller
+      .invokeTyped(configGet, {
+        ...(options.key === undefined ? {} : { key: options.key }),
+        ...(options.plugin === undefined ? {} : { plugin: options.plugin }),
+        ...(options.thread === undefined ? {} : { thread: options.thread }),
+      })
+      .pipe(knownKey)
     const only = options.key === undefined ? undefined : found.settings[0]
-    yield* render(
-      only ?? found,
-      only !== undefined ? settingDetail(only) : Effect.forEach(found.settings, setting => out.line(settingLine(setting)), { discard: true }),
-    )
+    const width = yield* terminalWidth
+    yield* render(only ?? found, only !== undefined ? settingDetail(only) : showListing(found.settings, width))
   })
 
 /**
@@ -99,7 +183,7 @@ const writeSetting = (options: Where & { readonly key: string; readonly value: s
     const caller = yield* Caller
     const out = yield* Output
     const value = parseValue(yield* readInput(options.value))
-    const result = yield* caller.invoke(configSet, { key: options.key, value, ...whereOf(options) })
+    const result = yield* caller.invokeTyped(configSet, { key: options.key, value, ...whereOf(options) }).pipe(knownKey)
     yield* render(
       result,
       Effect.gen(function* () {
@@ -115,7 +199,7 @@ const removeSetting = (options: Where & { readonly key: string }) =>
   Effect.gen(function* () {
     const caller = yield* Caller
     const out = yield* Output
-    const result = yield* caller.invoke(configUnset, { key: options.key, ...whereOf(options) })
+    const result = yield* caller.invokeTyped(configUnset, { key: options.key, ...whereOf(options) }).pipe(knownKey)
     yield* render(
       result,
       Effect.gen(function* () {
