@@ -334,6 +334,15 @@ Items the night put off, recorded here so they outlive the thread folder (`wave5
 | A web and TUI view of a thread's archive holds           | DEFERRED | `threads.archiveHolds` and `threads.housekeeping` reach the CLI, MCP and agents; a panel row is a separate UI chunk with its own screenshots.                                  | 09-decisions.md (auto-archive holds) | 2026-11-29 |
 | A lead agent answering a child's question for its person | OPEN     | `questions.answer` refuses every agent so a person's decision is never taken by a model; a delegated authority (the person lets their lead answer) needs a grant design first. | 09-decisions.md (expired question)   | 2026-11-29 |
 
+## Chat-platform bots
+
+| Item                                                             | Status   | Why / reopen condition                                                                                                                                        | Source                                                                        | Date       |
+| ---------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | ---------- |
+| Slack and Telegram adapters                                      | DEFERRED | Slack proves the seam on a second threaded platform after Discord; Telegram follows with a presence/privacy-mode proof.                                       | [Platform comparison](work/chat-bots.md#tech-choices-and-platform-comparison) | 2026-11-29 |
+| WhatsApp Business Cloud                                          | DEFERRED | Validate Meta use-case and market eligibility, business identity, cost and inbound 1:1 flow first. Do not promise arbitrary groups or use unofficial clients. | [Platform comparison](work/chat-bots.md#tech-choices-and-platform-comparison) | 2026-11-29 |
+| Cross-installation binding, Discord interactions and attachments | DEFERRED | Prove owner-side exact-resource start scope, T31 actor-checked interactions, and separate private media ingest/export policy before enabling each.            | [Chat bots plan](work/chat-bots.md)                                           | 2026-11-29 |
+| Other chat networks and public/shared audiences                  | DEFERRED | Each needs a requested use case, verified delivery and audience controls; no ambient history import or mirroring.                                             | [Chat bots plan](work/chat-bots.md)                                           | 2026-11-29 |
+
 ## Already recorded in a topic plan
 
 | Topic                          | Where the rows are                                                                   | Rows |
