@@ -592,6 +592,13 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
         return { purged: true, known: true }
       }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage)),
 
+    /**
+     * The newest `limit` messages after `after`, newest first: what a bounded `messages.watch` open reads. `listMessages`'
+     * cursor is the far end of a page (an upper bound for `desc`), so a page that starts at `after` needs its own read.
+     */
+    latestMessages: (input: { readonly thread: string; readonly after: number; readonly limit: number }) =>
+      messages(sql`SELECT ${messageFields} FROM messages WHERE thread_id = ${input.thread} AND seq > ${input.after} ORDER BY seq DESC LIMIT ${input.limit}`),
+
     listMessages: (input: { readonly thread: string; readonly cursor: number | undefined; readonly order: 'asc' | 'desc'; readonly limit: number }) =>
       messages(
         input.order === 'asc'

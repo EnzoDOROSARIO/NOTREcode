@@ -42,8 +42,11 @@ const open = <A>(stream: Stream.Stream<A, unknown>, as: Invocation) =>
     return { first: yield* Queue.take(events), next: Queue.take(events) }
   })
 
-export const watchMessages = (kernel: KernelShape, input: { readonly thread: string; readonly cursor?: number }, as: Invocation = alice) =>
-  open<MessagesEvent>(kernel.stream(messagesWatch, input), as)
+export const watchMessages = (
+  kernel: KernelShape,
+  input: { readonly thread: string; readonly cursor?: number; readonly tail?: number },
+  as: Invocation = alice,
+) => open<MessagesEvent>(kernel.stream(messagesWatch, input), as)
 
 export const watchThreads = (kernel: KernelShape, input: { readonly project?: string; readonly includeArchived?: boolean }) =>
   open<ThreadsEvent>(kernel.stream(threadsWatch, input), alice)

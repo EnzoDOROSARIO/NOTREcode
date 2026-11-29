@@ -448,7 +448,18 @@ export const makePortableThreadsPlugin = (
                 const changes = yield* live.bus.subscribe(messagesTopic)
                 yield* store.getThread(input.thread)
                 const after = input.cursor ?? 0
-                const messages = yield* store.listMessages({ thread: input.thread, cursor: after, order: 'asc', limit: -1 })
+                // A bounded open reads the newest page only: `desc` from the thread's end, reversed to seq ascending so
+                // every reader still sees one page in the same order. The extra row is the one *below* the page, which
+                // says whether anything older exists without a `COUNT`.
+                const tail = input.tail
+                const page =
+                  tail === undefined
+                    ? { messages: yield* store.listMessages({ thread: input.thread, cursor: after, order: 'asc', limit: -1 }), earlier: undefined }
+                    : yield* Effect.map(store.latestMessages({ thread: input.thread, after, limit: tail + 1 }), rows => {
+                        const kept = rows.slice(0, tail).toReversed()
+                        return { messages: kept, earlier: rows.length > tail ? (kept[0]?.seq ?? null) : null }
+                      })
+                const messages = page.messages
                 const cursor = Math.max(after, messages.at(-1)?.seq ?? 0)
                 const invocation = yield* CurrentInvocation
                 const watcherId = crypto.randomUUID()
@@ -480,7 +491,11 @@ export const makePortableThreadsPlugin = (
                   ),
                   Stream.map((message): MessagesEvent => ({ _tag: 'Delta', message, cursor: message.seq })),
                 )
-                return Stream.concat(Stream.succeed<MessagesEvent>({ _tag: 'Snapshot', thread: input.thread, messages, cursor }), deltas)
+                const snapshot: MessagesEvent =
+                  page.earlier === undefined
+                    ? { _tag: 'Snapshot', thread: input.thread, messages, cursor }
+                    : { _tag: 'Snapshot', thread: input.thread, messages, cursor, earlier: page.earlier }
+                return Stream.concat(Stream.succeed(snapshot), deltas)
               }),
             ),
         }),

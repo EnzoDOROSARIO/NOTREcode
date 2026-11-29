@@ -510,8 +510,12 @@ export const messagesList = defineOperation({
 })
 
 export const MessagesEvent = Schema.Union([
-  /** Every message after the input cursor. `cursor` is the seq to resume from. */
-  Schema.TaggedStruct('Snapshot', { thread: Schema.String, messages: Schema.Array(Message), cursor: Seq }),
+  /**
+   * The messages after the input cursor: every one of them, or the newest `tail` when the watch asked for a page.
+   * `cursor` is the seq to resume from. `earlier` is the seq to page backwards from (`messages.list` with
+   * `order: "desc"` and this cursor); null at the thread's first message, absent when the snapshot is unbounded.
+   */
+  Schema.TaggedStruct('Snapshot', { thread: Schema.String, messages: Schema.Array(Message), cursor: Seq, earlier: Schema.optionalKey(Schema.NullOr(Seq)) }),
   Schema.TaggedStruct('Delta', { message: Message, cursor: Seq }),
 ])
 export type MessagesEvent = typeof MessagesEvent.Type
@@ -520,8 +524,17 @@ export const messagesWatch = defineOperation({
   id: 'messages.watch',
   kind: 'subscription',
   description:
-    'Live view of a thread: a snapshot of messages after `cursor`, then one delta per new message. Reconnect with the last `cursor` received to resume without gaps or duplicates.',
-  input: Schema.Struct({ thread: Schema.String, cursor: Schema.optionalKey(Seq) }),
+    'Live view of a thread: a snapshot of messages after `cursor`, then one delta per new message. Reconnect with the last `cursor` received to resume without gaps or duplicates. `tail` opens on the newest page only, which is what a view that draws the end of a long thread needs; the snapshot then carries `earlier` to page backwards with `messages.list`.',
+  input: Schema.Struct({
+    thread: Schema.String,
+    cursor: Schema.optionalKey(Seq),
+    tail: Schema.optionalKey(
+      Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 5000 })).annotate({
+        description:
+          'Open on the newest N messages instead of every message after `cursor`. The snapshot then carries `earlier`, the seq to page backwards from. Omit it for the whole history.',
+      }),
+    ),
+  }),
   output: MessagesEvent,
   error: ReadError,
   // A reload restarts the stream from the last element's seq, so new contributions apply without replaying messages.
