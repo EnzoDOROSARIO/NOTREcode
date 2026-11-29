@@ -1,22 +1,18 @@
 import { Schema } from 'effect'
 
 /**
- * One shortcut's key: lower-case letters you type in place of a command word (`s`, `tl`), optionally scoped to the group
- * it answers inside (`threads.n` works at `mao t n`, while `mao n` stays whatever `n` means at the root).
- */
-const ShortcutLetters = Schema.String.check(
-  Schema.isPattern(/^(?:[a-z][a-z0-9-]*\.)?[a-z]{1,4}$/u, {
-    message: 'expected one to four lower-case letters, such as "s", or "threads.n" for a letter only the thread group answers to',
-  }),
-)
-
-/**
  * `cli.shortcuts`: the letters a person may type instead of a command word (`{"s": "inbox"}` makes `mao s` spell
- * `mao inbox`). Keys are the letter, or `group.letter` for one that answers only inside a group; values are the command
- * path it spells. A `null` value asks to remove a letter, and is refused with the guidance that a shortcut is repointed,
- * never removed: the letter a command was declared with belongs to that command.
+ * `mao inbox`). A key is written as the letter, or as the group it answers inside and that letter (`{"threads.n":
+ * "threads new"}` works at `mao t n`, while `mao n` stays whatever `n` means at the root); values are the command path it
+ * spells. A `null` value asks to remove a letter, and is refused with the guidance that a shortcut is repointed, never
+ * removed: the letter a command was declared with belongs to that command.
+ *
+ * Keys are taken as written, because the alias table this table is laid over owns the rule (one lower-case letter, or a
+ * group and one) and refuses each key it cannot apply in the words of the fix. Decoding a key's shape here would give the
+ * same table two different rules: every command decodes this section at boot, so one typo in a key would stop a person's
+ * `mao` from running at all instead of being said out loud with the spelling that would work.
  */
-export const CliShortcuts = Schema.Record(ShortcutLetters, Schema.NullOr(Schema.String))
+export const CliShortcuts = Schema.Record(Schema.String, Schema.NullOr(Schema.String))
 
 /**
  * `<home>/config.json`'s `cli` section: what a terminal `mao` is, and how it reaches the shared server of this
@@ -41,7 +37,8 @@ export const CliFileSettings = Schema.Struct({
    * The letters typed in place of a command word: `{"s": "inbox"}` makes `mao s` run `mao inbox`, and
    * `{"threads.l": "threads list"}` reaches a verb inside a group. Read before any runtime boots (the parser, `--help`,
    * completion and the unknown-command guard read the words it spells out), so `mao guide commands` lists the effective
-   * table. A key that does not fit the command it names is refused with the spelling that would, never silently taken over.
+   * table. A key that is not one letter, or that does not fit the command it names, is refused with the spelling that
+   * would work instead: a letter is never silently taken over, and a wrong key never costs the table its other letters.
    */
   shortcuts: Schema.optionalKey(CliShortcuts),
 })

@@ -262,6 +262,50 @@ describe('cli.shortcuts: this installation’s own letters', () => {
   )
 
   live(
+    '`config set` writes a key the alias table will refuse, instead of failing on it',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        // The table owns the rule (one letter, or a group and one), so a key that breaks it is refused by the table, in
+        // the words that fix it. Refusing it here would give the same table two rules, and every command decodes this
+        // section at boot: one typo in a key would stop `mao` from running at all.
+        const written = yield* mao(dirs, ['config', 'set', 'cli.shortcuts', '{"tlxyz":"inbox"}'])
+        assert.isTrue(written.success, written.output)
+        const read = yield* mao(dirs, ['config', 'get', 'cli.shortcuts'])
+        assert.isTrue(read.success, read.output)
+        assert.include(read.stdout, 'tlxyz')
+        // The key that fits is written as it always was: a group and one letter.
+        const scoped = yield* mao(dirs, ['config', 'set', 'cli.shortcuts', '{"threads.z":"threads new"}'])
+        assert.isTrue(scoped.success, scoped.output)
+      }),
+    bootsRuntime,
+  )
+
+  live(
+    'one wrong key is said out loud and never costs the table its other letters',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* withCli(dirs, { shortcuts: { tlxyz: 'inbox', s: 'usage' } })
+        // Read before any runtime boots (`--help`, completion, argv expansion): the letter that fits still works, and the
+        // one the table cannot apply is named with its fix instead of being dropped without a word.
+        const help = yield* mao(dirs, ['--help'])
+        assert.isTrue(help.success, help.output)
+        assert.include(help.stdout, 'usage (s)')
+        assert.include(help.stderr, 'the shortcut "tlxyz" is ignored')
+        assert.notInclude(help.stderr, 'not a table')
+        // Completion reads the same table, so the letter that fits is offered beside the real name.
+        assert.include(yield* complete(dirs, ['']), 's')
+        // And a command that boots the runtime runs: a key the table refuses is a warning, never a config that stops `mao`.
+        const ran = yield* mao(dirs, ['s'])
+        assert.isTrue(ran.success, ran.output)
+        assert.include(ran.stdout, 'no usage recorded yet')
+        assert.include(ran.stderr, 'the shortcut "tlxyz" is ignored')
+      }),
+    bootsRuntime,
+  )
+
+  live(
     'a config.json whose cli.shortcuts is not a table runs the declared letters and says what to fix',
     () =>
       Effect.gen(function* () {
