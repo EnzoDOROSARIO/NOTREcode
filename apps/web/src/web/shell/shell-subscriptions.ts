@@ -1,0 +1,262 @@
+import { Subscription } from '@effect/ui'
+import { agentsList } from '@maocode/agent-loop/contracts'
+import { LayoutMessage } from '@maocode/docklayout/ui/model'
+import { modelsList } from '@maocode/models/contracts'
+import { threadsList, threadsWatch } from '@maocode/threads/contracts'
+import { Effect, Option, Stream } from 'effect'
+import { describeError } from '../errors.ts'
+import { installEvents } from '../install.ts'
+import { KernelClient } from '../kernel-client.ts'
+import { PageUrl } from '../url-state.ts'
+import { loadPaletteTools } from '../views/palette-tools.ts'
+import { ChromeParts } from './chrome-parts.ts'
+import { ShellMessage, type ShellMessages, type ShellModel } from './shell-model.ts'
+import { type Place, ShellRead } from './shell-read.ts'
+import type { ShellActions, ShellUpdate } from './shell-update.ts'
+import { ThemeMessage, ThemePart } from './theme-part.ts'
+import { ThreadPanelPart } from './thread/thread-panel-part.ts'
+
+/**
+ * The Effect UI shell root's Subscriptions (`main.ts`'s `ownSubscriptions` and its children's): each Foldkit entry's
+ * dependencies flattened to primitives, so a change restarts the stream as Foldkit's dependency change did.
+ */
+
+/**
+ * Writes the place the page shows to the address bar. A place the person opens, closes or switches to is one history
+ * entry, so Back returns to the view they were on. A step the browser took (Back, Forward, a link), which the page only
+ * catches up with, and closing Settings, which drops its parameter where it stands, are not a step of their own: the
+ * address bar still names the place the page came from when the person moved, and already names the place the page is
+ * going to when the browser did. The first write replaces the URL the page booted on.
+ */
+export const makePlaceWriter = () => {
+  const booted = PageUrl.read()
+  let written: Place = { thread: booted.thread, panel: booted.panel, view: booted.view, settings: booted.settings }
+  let wrote = false
+  return (state: Place): void => {
+    const named = PageUrl.read()
+    const browserMoved = named.thread !== written.thread || named.panel !== written.panel || named.view !== written.view || named.settings !== written.settings
+    const placeMoved = state.thread !== written.thread || state.panel !== written.panel
+    const settingsDropped = state.settings === '' && written.settings !== ''
+    const mode = !wrote || browserMoved || (settingsDropped && !placeMoved) ? 'replace' : 'push'
+    wrote = true
+    written = { thread: state.thread, panel: state.panel, view: state.view, settings: state.settings }
+    PageUrl.write(
+      {
+        thread: state.thread === '' ? null : state.thread,
+        panel: state.panel === '' ? null : state.panel,
+        view: state.view === '' ? null : state.view,
+        settings: state.settings === '' ? null : state.settings,
+      },
+      mode,
+    )
+  }
+}
+
+const presetKey = 'maocode.profile-layout'
+
+/** Whether this browser has not applied the profile's preset yet; marks it applied. */
+const presetDue = (profile: string, layout: string): boolean => {
+  const marker = `${profile}:${layout}`
+  try {
+    if (globalThis.localStorage.getItem(presetKey) === marker) return false
+    globalThis.localStorage.setItem(presetKey, marker)
+  } catch {
+    // No storage: apply it every load rather than never.
+  }
+  return true
+}
+
+/** One message once, for a request the update left in the Model: the key restarts it for the next request. */
+const once = (message: ShellMessage | null) => (message === null ? Stream.empty : Stream.make(message))
+
+const isMod = (event: KeyboardEvent) => event.metaKey || event.ctrlKey
+
+/**
+ * ⌘K / Ctrl-K anywhere, and Escape while an overlay or the phone drawer is open: the two keys the page answers outside
+ * a field's own. The drawer's Escape is here too: the focus may still be on the button that opened it.
+ */
+const keys = (open: { readonly palette: boolean; readonly picker: boolean; readonly sidebar: boolean }) =>
+  Stream.fromEventListener<KeyboardEvent>(document, 'keydown').pipe(
+    Stream.flatMap((event): Stream.Stream<ShellMessage> => {
+      if (isMod(event) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        return Stream.make(ShellMessage.PressedShortcut())
+      }
+      if (event.key === 'Escape' && (open.palette || open.picker || open.sidebar)) {
+        event.preventDefault()
+        return Stream.make(open.palette || open.picker ? ShellMessage.DismissedOverlays() : ShellMessage.ClosedSidebar())
+      }
+      return Stream.empty
+    }),
+  )
+
+/** An internal link the person followed: same origin, a plain click, no new tab or download. */
+const internalLink = (event: MouseEvent): URL | undefined => {
+  if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return undefined
+  const anchor = event.target instanceof Element ? event.target.closest('a[href]') : null
+  if (!(anchor instanceof HTMLAnchorElement) || anchor.target !== '' || anchor.hasAttribute('download')) return undefined
+  const url = new URL(anchor.href, globalThis.location.href)
+  return url.origin === globalThis.location.origin && url.pathname === globalThis.location.pathname ? url : undefined
+}
+
+/**
+ * The address bar as the page's input: Back, Forward and a pasted link land as `ChangedUrl`, and an internal link the
+ * person follows is a URL the page follows (`RequestedUrl`); the place subscription writes the entry.
+ */
+const urlChanges: Stream.Stream<ShellMessage> = Stream.merge(
+  Stream.fromEventListener(globalThis, 'popstate').pipe(Stream.map(() => ShellMessage.ChangedUrl({ search: PageUrl.search() }))),
+  Stream.fromEventListener<MouseEvent>(document, 'click').pipe(
+    Stream.flatMap(event => {
+      const url = internalLink(event)
+      if (url === undefined) return Stream.empty
+      event.preventDefault()
+      return Stream.make(ShellMessage.RequestedUrl({ external: false, search: url.search.replace(/^\?/u, '') }))
+    }),
+  ),
+)
+
+/** The titles the shell still needs: the phone drawer, a tab's title, the palette's hints; a failed read keeps them. */
+const threadTitles = Stream.unwrap(
+  KernelClient.use(client =>
+    Effect.succeed(
+      client.stream(threadsWatch, {}).pipe(
+        Stream.mapEffect(() =>
+          client.invoke(threadsList, { limit: 200 }).pipe(
+            Effect.map(page => ShellMessage.ReceivedThreadTitles({ threads: page.threads.map(thread => ({ threadId: thread.id, title: thread.title })) })),
+            Effect.option,
+          ),
+        ),
+        Stream.flatMap(answered => Option.match(answered, { onNone: () => Stream.empty, onSome: message => Stream.make(message) })),
+        Stream.catch(() => Stream.empty),
+      ),
+    ),
+  ),
+)
+
+interface PluginUiLoaded {
+  readonly entries: number
+  readonly enabled: ReadonlyArray<string>
+}
+
+export interface ShellSubscriptionOptions {
+  readonly shell: ShellUpdate
+  readonly shellActions: ShellActions
+  /** Registers the plugins' UI contributions (`ui.contributions`) on the shell's registry and reads the enabled plugins. */
+  readonly loadPluginUi: Effect.Effect<PluginUiLoaded, unknown, KernelClient>
+  /** The WebMCP bridge (`page-agent.ts`, a lazy chunk): it reads the newest Model and answers with the shell's messages. */
+  readonly pageAgent?:
+    | ((options: { readonly messages: ShellMessages; readonly model: () => ShellModel }) => Stream.Stream<ShellMessage, never, KernelClient>)
+    | undefined
+}
+
+export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
+  const write = makePlaceWriter()
+  let latest: ShellModel | undefined
+
+  return (model: ShellModel): ReadonlyArray<Subscription.Subscription<ShellMessage, KernelClient>> => {
+    latest = model
+    const connected = model.status === 'connected'
+    const place = ShellRead.placeOf(model)
+    const pageAgentOn = model.enabledPlugins.includes('webmcp') && connected && model.webmcpRequested
+    return [
+      Subscription.make(
+        'status',
+        Stream.unwrap(KernelClient.use(client => Effect.succeed(client.status))).pipe(
+          Stream.map(status => ShellMessage.ReceivedStatus({ status })),
+          Stream.catch(() => Stream.make(ShellMessage.ReceivedStatus({ status: 'closed' }))),
+        ),
+      ),
+      Subscription.make('url', urlChanges),
+      Subscription.make('thread-titles', connected, on => (on ? threadTitles : Stream.empty)),
+      Subscription.make('keys', [model.palette.open, model.picker.open, model.sidebarOpen], ([palette, picker, sidebar]) => keys({ palette, picker, sidebar })),
+      // Plugin UI registers once connected, after a reconnect and with every generation (a plugin turned on or off).
+      Subscription.make('plugin-ui', connected, on =>
+        on
+          ? Stream.unwrap(KernelClient.use(client => Effect.succeed(client.generations))).pipe(
+              Stream.mapEffect(() =>
+                options.loadPluginUi.pipe(
+                  Effect.map(loaded => ShellMessage.LoadedPluginUi({ entries: loaded.entries, enabled: [...loaded.enabled] })),
+                  Effect.orElseSucceed(() => ShellMessage.LoadedPluginUi({ entries: 0, enabled: [] })),
+                ),
+              ),
+              Stream.catch(() => Stream.empty),
+            )
+          : Stream.empty,
+      ),
+      Subscription.make('thread-panel-request', JSON.stringify(model.threadPanelRequest), () =>
+        once(model.threadPanelRequest === null ? null : ShellMessage.RequestedThreadPanel({ request: model.threadPanelRequest })),
+      ),
+      // An archived thread's tab closes once: the list asks, the update finds the tab showing it.
+      Subscription.make('closed-thread', model.closedThread ?? '', thread => once(thread === '' ? null : ShellMessage.ClosedThreadTab({ thread }))),
+      Subscription.make('draft-panel-request', JSON.stringify(model.draftPanelRequest), () =>
+        once(model.draftPanelRequest === null ? null : ShellMessage.RequestedDraftPanel({ request: model.draftPanelRequest })),
+      ),
+      Subscription.make('install', installEvents.pipe(Stream.map(event => ShellMessage.ChangedInstall({ event })))),
+      // The layout opened, closed, retargeted or focused a thread tab: the live panels follow it.
+      Subscription.make('thread-panels', ShellRead.threadSyncDue(model), due => once(due === '' ? null : ShellMessage.SyncedThreadPanels())),
+      // The place the page shows is what a link carries; the layout has to have restored first.
+      Subscription.make(
+        'place-url',
+        [model.panels.restored, place.thread, place.panel, place.view, place.settings],
+        ([restored, thread, panel, view, settings]) =>
+          restored ? Stream.fromEffect(Effect.sync(() => write({ thread, panel, view, settings }))).pipe(Stream.drain) : Stream.empty,
+      ),
+      // A palette approval, rejection or interrupt runs once, from the Model: the update never runs Effects itself.
+      Subscription.make('palette-request', JSON.stringify(model.paletteRequest), () => {
+        const request = model.paletteRequest
+        if (request === null) return Stream.empty
+        return Stream.fromEffect(
+          Effect.gen(function* () {
+            const client = yield* KernelClient
+            const tools = yield* loadPaletteTools
+            const answer = yield* tools.answer(client, request)
+            return answer._tag === 'Failed' ? ShellMessage.PaletteFailed({ message: answer.message }) : ShellMessage.PaletteAnswered({ state: '' })
+          }).pipe(Effect.catch(error => Effect.succeed(ShellMessage.PaletteFailed({ message: describeError(error) })))),
+        )
+      }),
+      // The shell actions' chunk, fetched once right after boot: the palette lists them from the first ⌘K.
+      Subscription.make('shell-actions', Stream.fromEffect(options.shellActions.load.pipe(Effect.as(ShellMessage.LoadedShellActions())))),
+      // A palette row's shell action: its chunk is here, then the update runs its Messages as if clicked.
+      Subscription.make('page-run', JSON.stringify(model.pageRun), () =>
+        model.pageRun === null ? Stream.empty : Stream.fromEffect(options.shellActions.load.pipe(Effect.as(ShellMessage.LoadedShellActions()))),
+      ),
+      // Every open reads the catalog again: a plugin reload can add an agent or a model without a page reload.
+      Subscription.make('picker-catalog', model.picker.open, open =>
+        open
+          ? Stream.fromEffect(
+              Effect.gen(function* () {
+                const client = yield* KernelClient
+                const [agents, models] = yield* Effect.all([client.invoke(agentsList, {}), client.invoke(modelsList, {})], { concurrency: 'unbounded' })
+                return ShellMessage.PickerCatalog({ agents, models })
+              }).pipe(Effect.catch(error => Effect.succeed(ShellMessage.PickerFailed({ message: describeError(error) })))),
+            )
+          : Stream.empty,
+      ),
+      // The active profile's theme repaints (the person's own pick still wins); its layout preset applies once per
+      // profile and preset on this browser, so a later change to the arrangement is not undone at reload.
+      Subscription.make(
+        'profile-look',
+        [model.profiles.look.profile ?? '', model.profiles.look.theme ?? '', model.profiles.look.layout ?? ''],
+        ([profile, theme, layout]) =>
+          Stream.fromIterable<ShellMessage>([
+            ShellMessage.GotThemeMessage({ message: ThemeMessage.ProfileAsked({ theme: theme === '' ? null : theme }) }),
+            ...(profile !== '' && layout !== '' && presetDue(profile, layout)
+              ? [ShellMessage.GotPanelsMessage({ message: LayoutMessage.ChosePreset({ name: layout }) })]
+              : []),
+          ]),
+      ),
+      // WebMCP: while that plugin is on and the browser can take tools, agents get every exposed operation and page
+      // action as a tool; `on` alone restarts it, and it reads the newest Model.
+      Subscription.make('page-agent', pageAgentOn, on =>
+        on && options.pageAgent !== undefined ? options.pageAgent({ messages: ShellMessage, model: () => latest ?? model }) : Stream.empty,
+      ),
+      ...options.shell.layout.layoutSubscriptions(model.panels, message => ShellMessage.GotPanelsMessage({ message })),
+      ...Object.entries(model.threads).flatMap(([panel, thread]) =>
+        ThreadPanelPart.subscriptions(thread, message => ShellMessage.GotThreadsMessage({ key: panel, message }), `${panel}/`),
+      ),
+      ...ThemePart.subscriptions(model.theme, message => ShellMessage.GotThemeMessage({ message })),
+      ...ChromeParts.shortcutsSubscriptions(model.shortcuts, message => ShellMessage.GotShortcutsMessage({ message })),
+      ...ChromeParts.budgetsSubscriptions(message => ShellMessage.GotBudgetsMessage({ message })),
+    ]
+  }
+}
