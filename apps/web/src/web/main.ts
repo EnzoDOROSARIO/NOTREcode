@@ -19,7 +19,8 @@ import { IslandHost } from './views/island-host.ts'
 import { loadSettingsSectionsAtBoot, Message as SettingsSectionsMessage, SettingsSections } from './views/settings-sections.ts'
 import { loadShellActions, Palette, PaletteAction, PaletteContext, paletteInitial, PaletteState, paletteView } from './views/palette.ts'
 import { loadPaletteTools } from './views/palette-tools.ts'
-import { Picker, pickerInitial, PickerState, pickerView } from './views/picker.ts'
+import { Picker, pickerInitial, PickerState } from './views/picker.ts'
+import { pickerChannel } from './views/picker-facts.ts'
 import { ConfigView, Message as ConfigMessage } from './views/config.ts'
 import { Onboarding } from './views/onboarding.ts'
 import { PluginManager, Message as PluginManagerMessage } from './views/plugin-manager.ts'
@@ -1623,17 +1624,7 @@ const view = (model: Model, h: HtmlBuilder<Message>): Document => {
         ),
         settingsView(model, h),
         children.backlog.view(model, h),
-        pickerView(
-          {
-            model: model.picker,
-            selected: { agentId: item?.threadView.agent.id ?? '', model: item?.threadView.agent.model ?? '' },
-            onQuery: value => Shell.Message.PickerTyped({ value }),
-            onMove: key => Shell.Message.PickerMoved({ key }),
-            onRun: key => Shell.Message.PickerRan({ key }),
-            onClose: Shell.Message.ClosedPicker(),
-          },
-          h,
-        ),
+        pickerHost(model, h, { agentId: item?.threadView.agent.id ?? '', model: item?.threadView.agent.model ?? '' }),
         h.div(
           [h.Key(`palette:${String(model.palette.open)}:${model.palette.revision}`)],
           [
@@ -1659,6 +1650,50 @@ const view = (model: Model, h: HtmlBuilder<Message>): Document => {
       ],
     ),
   }
+}
+
+/**
+ * The agent and model picker, an Effect UI island (`views/picker-component.ts`): it focuses its own search as it
+ * mounts, and loads with the first open. Its events are the shell's own picker messages; the shell's picker state comes
+ * down the page's picker channel (`views/picker-facts.ts`), published on every draw.
+ */
+const PickerIsland = Mount.defineStream('PickerIsland', {
+  args: {},
+  messages: [Shell.Message.PickerTyped, Shell.Message.PickerMoved, Shell.Message.PickerRan, Shell.Message.ClosedPicker],
+  execute: input =>
+    Stream.unwrap(
+      Effect.promise(() => import('./effect-ui/island.ts')).pipe(
+        Effect.map(bridge =>
+          bridge.IslandBridge.run(
+            {
+              load: () => import('./views/picker-component.ts').then(chunk => ({ component: chunk.PickerPanel, events: chunk.PickerEvents })),
+              toMessage: event => {
+                switch (event._tag) {
+                  case 'Typed':
+                    return Shell.Message.PickerTyped({ value: event.value })
+                  case 'Moved':
+                    return Shell.Message.PickerMoved({ key: event.key })
+                  case 'Ran':
+                    return Shell.Message.PickerRan({ key: event.key })
+                  case 'Closed':
+                    return Shell.Message.ClosedPicker()
+                }
+              },
+            },
+            {},
+            input.element,
+          ),
+        ),
+      ),
+    ),
+})
+
+/** The picker's host: the shell's picker state published for the island, which is on the page only while it is open. */
+const pickerHost = (model: Model, h: HtmlBuilder<Message>, selected: { readonly agentId: string; readonly model: string }): Html => {
+  pickerChannel.publish({ picker: model.picker, selectedAgent: selected.agentId, selectedModel: selected.model })
+  return model.picker.open
+    ? h.keyed('div')('picker:open', [h.DataAttribute('picker-island', ''), h.OnMount(PickerIsland({}))], [])
+    : h.div([h.Hidden(true)], [])
 }
 
 /** The palette body's host passes the panel's column on, so the rows scroll inside the dialog. */
@@ -1804,7 +1839,7 @@ export const threadsApplication = placements.runtime({
       ToggledPicker: () =>
         model.picker.open
           ? { model: { ...model, picker: pickerInitial }, commands: [MoveFocus({ selector: inCurrent(model, '#model-chip') })] }
-          : { model: { ...model, picker: { ...pickerInitial, open: true, loading: true } }, commands: [MoveFocus({ selector: '#picker-search' })] },
+          : { model: { ...model, picker: { ...pickerInitial, open: true, loading: true } } },
       ClosedPicker: () => ({ model: { ...model, picker: pickerInitial }, commands: [MoveFocus({ selector: inCurrent(model, '#model-chip') })] }),
       PickerTyped: ({ value }) => ({ model: { ...model, picker: { ...model.picker, query: value, active: '' } } }),
       PickerMoved: ({ key }) => ({ model: { ...model, picker: { ...model.picker, active: key } } }),
