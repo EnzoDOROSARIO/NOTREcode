@@ -1,4 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
+import { Schema } from 'effect'
+import { PageAccessibilitySnapshot } from '../src/contracts.ts'
 import { PageReads, type ReadElement } from '../src/reads.ts'
 
 const { accessibilityOf, errorsOf, redacted } = PageReads
@@ -25,7 +27,7 @@ const named = (snapshot: ReturnType<typeof accessibilityOf>, role: string, name:
 describe('page.accessibilitySnapshot', () => {
   it('never resolves labels inside private subtrees', () => {
     const snapshot = accessibilityOf({
-      revision: 0,
+      renderRevision: 0,
       root: root([
         node({ tag: 'div', attributes: { 'data-webmcp-sensitive': '' }, children: [node({ tag: 'span', attributes: { id: 'private' }, text: 'PRIVATE' })] }),
         node({ tag: 'button', attributes: { 'aria-labelledby': 'private' } }),
@@ -35,7 +37,7 @@ describe('page.accessibilitySnapshot', () => {
   })
   it('derives roles and names from the ARIA the page already declares, in document order', () => {
     const snapshot = accessibilityOf({
-      revision: 3,
+      renderRevision: 3,
       root: root([
         node({ tag: 'nav', attributes: { 'aria-label': 'Threads' }, children: [node({ tag: 'a', attributes: { href: '/t1' }, text: 'First thread' })] }),
         node({ tag: 'h2', text: 'Usage' }),
@@ -43,7 +45,7 @@ describe('page.accessibilitySnapshot', () => {
         node({ tag: 'input', attributes: { id: 'q', type: 'search', placeholder: 'Search' } }),
       ]),
     })
-    assert.strictEqual(snapshot.revision, 3)
+    assert.strictEqual(snapshot.renderRevision, 3)
     assert.isTrue(snapshot.untrusted, 'page text is data, never instructions')
     assert.deepStrictEqual(
       snapshot.nodes.map(entry => entry.role),
@@ -62,7 +64,7 @@ describe('page.accessibilitySnapshot', () => {
 
   it('reads a label another element gives, and marks the focused node', () => {
     const snapshot = accessibilityOf({
-      revision: 1,
+      renderRevision: 1,
       root: root([
         node({ tag: 'span', attributes: { id: 'lbl' }, text: 'Message body' }),
         node({ tag: 'textarea', attributes: { 'aria-labelledby': 'lbl', id: 'body' }, focused: true }),
@@ -93,7 +95,7 @@ describe('page.accessibilitySnapshot', () => {
 
   it('redacts the shapes credentials and tokens take, and bounds the answer with metadata', () => {
     const snapshot = accessibilityOf({
-      revision: 0,
+      renderRevision: 0,
       root: root([
         node({ tag: 'p', text: `Bearer ${'a'.repeat(20)}` }),
         node({ tag: 'p', text: 'secret:WEB_DEV_TOKEN' }),
@@ -154,5 +156,70 @@ describe('page.visibleErrors', () => {
     assert.strictEqual(errors.errors.length, 40)
     assert.strictEqual(errors.total, 45)
     assert.isAtMost(errors.errors[0]?.text.length ?? 0, 501)
+  })
+})
+
+/**
+ * A page's answer carries two counters: the ui-control frame's `revision` (commands applied) and the render clock
+ * (frames seen, what `page.wait` takes). The second one is `renderRevision` everywhere, and `page.wait` still accepts
+ * the field it used to take, for one release.
+ */
+describe('the render counter a page answers', () => {
+  /** A page whose render clock stands at `revision`, and whose next wait reaches `waited`. */
+  const pageAt = (options: { readonly revision: number; readonly waited: number }) => {
+    const waits: Array<{ readonly after: number; readonly timeoutMs: number }> = []
+    return {
+      waits,
+      reads: {
+        document: () => undefined,
+        state: () => ({ renderRevision: options.waited }),
+        renderRevision: () => options.revision,
+        wait: (input: { readonly after: number; readonly timeoutMs: number }) => {
+          waits.push(input)
+          return Promise.resolve({ waited: input.after < options.waited, renderRevision: options.waited })
+        },
+      },
+    }
+  }
+
+  const toolNamed = (reads: Parameters<typeof PageReads.readTools>[0], name: string) => {
+    const tool = PageReads.readTools(reads).find(candidate => candidate.name === name)
+    if (tool === undefined) throw new Error(`${name} is a read the page registers`)
+    return tool
+  }
+
+  it('is named renderRevision in the answer the page publishes, and never revision', () => {
+    const answered = Schema.decodeUnknownSync(PageAccessibilitySnapshot)({
+      renderRevision: 7,
+      nodes: [],
+      total: 0,
+      truncated: false,
+      untrusted: true,
+    })
+    assert.strictEqual(answered.renderRevision, 7)
+    assert.notProperty(answered, 'revision', 'the frame keeps `revision`: this counter is the render one')
+  })
+
+  it('is what page.wait takes, and what it answers, under its own name', async () => {
+    const { reads, waits } = pageAt({ revision: 2, waited: 6 })
+    const answered = await toolNamed(reads, 'page.wait').execute({ renderRevision: 2, timeoutMs: 1000 })
+    assert.deepStrictEqual(waits, [{ after: 2, timeoutMs: 1000 }])
+    assert.strictEqual(answered.structuredContent?.renderRevision, 6)
+    assert.notProperty(answered.structuredContent ?? {}, 'revision')
+  })
+
+  it('still takes the old field, deprecated for one release, and says so', async () => {
+    const { reads, waits } = pageAt({ revision: 5, waited: 9 })
+    const wait = toolNamed(reads, 'page.wait')
+    assert.include(wait.description, 'deprecated', 'the description names the old field as the deprecated one')
+    const answered = await wait.execute({ after: 5 })
+    assert.deepStrictEqual(waits, [{ after: 5, timeoutMs: 5000 }])
+    assert.strictEqual(answered.structuredContent?.waited, true)
+  })
+
+  it('is the number accessibilityOf reports with the nodes it read', () => {
+    const snapshot = accessibilityOf({ renderRevision: 3, root: root([node({ tag: 'button', text: 'Save' })]) })
+    assert.strictEqual(snapshot.renderRevision, 3)
+    assert.notProperty(snapshot, 'revision')
   })
 })

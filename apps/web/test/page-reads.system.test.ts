@@ -9,9 +9,9 @@ const variants: ReadonlyArray<Viewport> = [
   { name: 'phone', width: 390, height: 844, touch: true },
 ]
 
-/** `page.state`, decoded for its revision alone: a read's answer carries the rest. */
-const State = Schema.Struct({ revision: Schema.Int })
-const Waited = Schema.Struct({ waited: Schema.Boolean, revision: Schema.Int })
+/** `page.state`, decoded for its render revision alone: a read's answer carries the rest. */
+const State = Schema.Struct({ renderRevision: Schema.Int })
+const Waited = Schema.Struct({ waited: Schema.Boolean, renderRevision: Schema.Int })
 const snapshotOf = (answer: { readonly structuredContent: unknown }) => Schema.decodeUnknownSync(PageAccessibilitySnapshot)(answer.structuredContent)
 const errorsOf = (answer: { readonly structuredContent: unknown }) => Schema.decodeUnknownSync(PageVisibleErrors)(answer.structuredContent)
 const stateOf = (answer: { readonly structuredContent: unknown }) => Schema.decodeUnknownSync(State)(answer.structuredContent)
@@ -43,7 +43,7 @@ const platformRole = (role: string) => (role === 'img' ? 'image' : role)
 describe('webmcp page reads: what the page shows, read back as bounded data', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'answers the visible errors, a DOM/ARIA accessibility snapshot checked against Chromium, and a revision to wait on',
+      'answers the visible errors, a DOM/ARIA accessibility snapshot checked against Chromium, and a render revision to wait on',
       () =>
         Effect.gen(function* () {
           const { open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Noted.'] }]), {
@@ -104,14 +104,17 @@ describe('webmcp page reads: what the page shows, read back as bounded data', ()
 
             // Completion is an event: a quiet page answers `waited: false`, and a later update answers `waited: true`.
             const before = stateOf(yield* call('page.state'))
-            const quiet = Schema.decodeUnknownSync(Waited)((yield* call('page.wait', { after: before.revision, timeoutMs: 200 })).structuredContent)
+            const quiet = Schema.decodeUnknownSync(Waited)(
+              (yield* call('page.wait', { renderRevision: before.renderRevision, timeoutMs: 200 })).structuredContent,
+            )
             assert.isFalse(quiet.waited, 'nothing changed, so the bound passed')
-            assert.strictEqual(quiet.revision, before.revision)
+            assert.strictEqual(quiet.renderRevision, before.renderRevision)
             const created = yield* call('threads.create', { title: `Waited ${viewport.name}` })
             assert.isFalse(created.isError)
-            const landed = Schema.decodeUnknownSync(Waited)((yield* call('page.wait', { after: before.revision, timeoutMs: 5_000 })).structuredContent)
+            // The old field name still works for one release: a caller sending `after` waits the same way.
+            const landed = Schema.decodeUnknownSync(Waited)((yield* call('page.wait', { after: before.renderRevision, timeoutMs: 5_000 })).structuredContent)
             assert.isTrue(landed.waited, 'the shell applied the new thread after the call answered')
-            assert.isAbove(landed.revision, before.revision)
+            assert.isAbove(landed.renderRevision, before.renderRevision)
 
             if (viewport.width >= 768) {
               const other = yield* open(viewport, { as: 'other-person' })

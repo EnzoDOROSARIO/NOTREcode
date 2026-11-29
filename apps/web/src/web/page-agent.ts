@@ -12,12 +12,15 @@ import { WebCommands } from './ui-control/commands.ts'
 import { makeWebUiController } from './ui-control/controller.ts'
 
 /** What `page.state` reports: what the user sees, never drafts, tokens or message bodies. */
-const stateOf = (model: ShellModel, revision: number, registry: ShellRegistry) => {
+const stateOf = (model: ShellModel, renderRevision: number, registry: ShellRegistry) => {
   const layout = model.panels.layout
   const current = model.threads[model.currentPanel]
   return {
-    /** Monotonic: every applied page action moves it, so a caller can wait for the next one instead of sleeping. */
-    revision,
+    /**
+     * Monotonic renders seen: every Model change moves it, so a caller can wait for the next one instead of sleeping.
+     * It is not the frame's `revision`, which counts the commands the controller applied.
+     */
+    renderRevision,
     connection: model.status,
     thread: { panel: model.currentPanel, threadId: current?.threadView.threadId ?? '' },
     overlays: { palette: model.palette.open, picker: model.picker.open, settings: model.settings.isOpen, sidebar: model.sidebarOpen },
@@ -110,32 +113,32 @@ export const pageAgent = (options: {
       if (diagnostics !== undefined) yield* Effect.addFinalizer(() => diagnostics.clear)
       const dispatched = yield* Queue.unbounded<ShellMessage>()
       const current = () => options.model().webmcpPairing?.id === pairing && options.model().status === 'connected'
-      let revision = 0
-      /** What `page.wait` calls wait on: each gate opens on the first update past its own `after`. */
+      let renderRevision = 0
+      /** What `page.wait` calls wait on: each gate opens on the first render past its own `after`. */
       const pending = new Set<{ readonly after: number; readonly gate: Deferred.Deferred<void> }>()
       /**
        * The render revision: every Model change — a page action, a server push, a kernel answer — counts once. The
-       * watcher below calls this on each frame, and a dispatch calls it before answering, so an answer's revision
-       * already includes the update it caused and `page.wait` can catch what lands later.
+       * watcher below calls this on each frame, and a dispatch calls it before answering, so an answer's render
+       * revision already includes the update it caused and `page.wait` can catch what lands later.
        */
       let seen = options.model()
       const note = Effect.gen(function* () {
         const now = options.model()
         if (now === seen) return
         seen = now
-        revision += 1
-        yield* Effect.forEach([...pending], entry => (revision > entry.after ? Deferred.succeed(entry.gate, undefined) : Effect.void), {
+        renderRevision += 1
+        yield* Effect.forEach([...pending], entry => (renderRevision > entry.after ? Deferred.succeed(entry.gate, undefined) : Effect.void), {
           discard: true,
         })
       })
       /**
-       * `page.wait`: resolves on the update event past `after`, or when Effect's bounded clock passes with none. The
+       * `page.wait`: resolves on the render past `after`, or when Effect's bounded clock passes with none. The
        * gate and the bound are Effect's own, so a canceled pairing cancels the wait.
        */
       const wait = (input: { readonly after: number; readonly timeoutMs: number }) =>
         Effect.runPromise(
           Effect.gen(function* () {
-            if (revision > input.after) return { waited: true, revision }
+            if (renderRevision > input.after) return { waited: true, renderRevision }
             const gate = yield* Deferred.make<void>()
             const entry = { after: input.after, gate }
             pending.add(entry)
@@ -143,7 +146,7 @@ export const pageAgent = (options: {
               Effect.timeoutOption(Duration.millis(input.timeoutMs)),
               Effect.ensuring(Effect.sync(() => void pending.delete(entry))),
             )
-            return { waited: revision > input.after, revision }
+            return { waited: renderRevision > input.after, renderRevision }
           }),
         )
       const dispatch = (messages: ReadonlyArray<ShellMessage>) =>
@@ -165,7 +168,7 @@ export const pageAgent = (options: {
        * What an agent reads: the page's summary, and the typed frame (`UiSnapshot`) the controller last published --
        * place, overlays, focus, rows, `composerLength` and the revision a command moved to, never the text on screen.
        */
-      const state = () => ({ ...stateOf(options.model(), revision, options.registry), frame: Effect.runSync(controller.snapshot()) })
+      const state = () => ({ ...stateOf(options.model(), renderRevision, options.registry), frame: Effect.runSync(controller.snapshot()) })
       const page: PageCall<ShellMessage> = {
         dispatch,
         state,
@@ -176,7 +179,7 @@ export const pageAgent = (options: {
             Effect.asVoid,
           ),
       }
-      const reads = { document: () => globalThis.document, state, revision: () => revision, wait }
+      const reads = { document: () => globalThis.document, state, renderRevision: () => renderRevision, wait }
       const actionTools = [
         WebMcpBridge.stateTool(page.state),
         // A shell action is a typed command and calls the controller; the layout's own actions run their Messages.
@@ -237,7 +240,7 @@ export const pageAgent = (options: {
       const remaining = Math.max(0, opened.expiresAt - (yield* Clock.currentTimeMillis))
       const untilExpired = poll.pipe(Effect.forever, Effect.timeout(Duration.millis(remaining)))
       const work = Stream.fromEffect(untilExpired).pipe(Stream.drain)
-      /** The render clock: a Model change bumps the revision whether a page action, a server push or a reply caused it. */
+      /** The render clock: a Model change bumps the render revision whether a page action, a server push or a reply caused it. */
       const watchRenders = Effect.forever(nextFrame().pipe(Effect.andThen(note), Effect.ignore)).pipe(Effect.timeout(Duration.millis(remaining)))
       return Stream.concat(
         Stream.make(options.messages.WebMcpPaired({ id: pairing, origin, participant: opened.participant })),

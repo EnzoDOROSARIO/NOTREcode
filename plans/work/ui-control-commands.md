@@ -70,6 +70,14 @@ Three action names lost their camel case in chunk 3 (`composer.pickfiles`, `comp
 `review.requestchanges`) so that the tool name, the palette row and the command id are one string: a contract that spells
 an id `area.verb` cannot carry a capital, and two names for one action is how a driver drifts from the person.
 
+**Two counters, two names.** `DECIDED` (2026-11-28). An answer from a paired page carries two numbers: the frame's
+`revision` (`UiSnapshot`, the commands the controller applied) and the page's render clock (the frames it has seen, what
+`page.wait` waits on). Landing both as `revision` read as one number in one JSON object, and a driver that compared the
+render clock with a frame revision would wait for an update that had already happened. The render counter is
+`renderRevision` in `page.state`, in `PageAccessibilitySnapshot`, in `page.wait`'s input and answer, and in every doc;
+`frame.revision` keeps its name. `page.wait` still takes its old `after` field for one release, said in its description.
+Tests: `plugins/webmcp/test/reads.test.ts` (`the render counter a page answers`), `apps/web/test/page-reads.system.test.ts`.
+
 ## The binding table
 
 | Binding                                        | Command                                                  |

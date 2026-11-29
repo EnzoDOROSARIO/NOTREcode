@@ -133,8 +133,11 @@ export const PageAccessibilityNode = Schema.Struct({
 export type PageAccessibilityNode = typeof PageAccessibilityNode.Type
 
 export const PageAccessibilitySnapshot = Schema.Struct({
-  /** The page revision the snapshot reads: pass it to `page.wait` to wait for a later one. */
-  revision: Schema.Int,
+  /**
+   * How many renders the page had seen when it read: pass it to `page.wait` to wait for a later one. The render
+   * counter, distinct from the ui-control frame's own `revision` (the commands it applied).
+   */
+  renderRevision: Schema.Int,
   /** The `id` of the focused node, when it is in the snapshot. */
   focused: Schema.optionalKey(Schema.String),
   nodes: Schema.Array(PageAccessibilityNode),
