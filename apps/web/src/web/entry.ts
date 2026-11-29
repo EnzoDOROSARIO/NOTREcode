@@ -185,7 +185,10 @@ const start = async () => {
   if (globalThis.location.hash.length > 1) {
     const { Pairing } = await import('./pair.ts')
     const pairing = Pairing.linkOf(globalThis.location.hash)
-    if (Option.isSome(pairing)) return Runtime.run(Runtime.makeApplication({ ...Pairing.application(pairing.value), container }))
+    if (Option.isSome(pairing)) {
+      const { mountPairing } = await import('./pair-page.ts')
+      return mountPairing(pairing.value, container)
+    }
   }
   const relay = connection() === 'relay' ? await relayConnection() : Option.none()
   const resources = Option.getOrElse(relay, devConnection)
