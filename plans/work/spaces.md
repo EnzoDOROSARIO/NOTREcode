@@ -1,8 +1,30 @@
-> Status (2026-11-27): **Partly landed**. C1 (draft scope), C2 (R2), C4 (tree and Yjs), C6 (runtime and rights): rwpvmmuv, zswrqvxo, wyznzskm, nuqtpvsx, uzumwwnx, mtnmpoou, rvxultky; no C3/C5/C7 proof.
+> Status (2026-11-29): **C1–C6 landed, C7 open**. C1 (draft scope), C2 (R2), C4 (tree and Yjs), C6 (runtime and rights): rwpvmmuv, zswrqvxo, wyznzskm, nuqtpvsx, uzumwwnx, mtnmpoou, rvxultky. C3 (artifacts video + `artifacts.release`) and C5 (media, search, pins, links, watch) landed on branch `d1-spaces-c3c5c7`, each with its failing-first test. No C7 proof yet: the web panel and its screenshots are the resume point.
 
 # Spaces: a page tree people and agents edit live, with media on pluggable storage (plan, 2026-11-26)
 
 Base `main@origin` (`ff455c9a`). Planner workspace `/Users/astahmer/dev/maocode-threads/agent-p-spaces` (remove after).
+
+## Progress (2026-11-29)
+
+| Chunk | What | State |
+| ----- | ---- | ----- |
+| C1 | drafts `owner`/`project`, shared `textDiff` | landed on main |
+| C2 | artifacts R2 store (SigV4, options, conformance) | landed on main |
+| C3 | artifacts: video signatures + Range on `/artifacts/<id>` | landed on main |
+| C3 | artifacts: `artifacts.release {holder, confirm}` | landed on `d1-spaces-c3c5c7` |
+| C4 | spaces core plugin (tree, address, text ops, history, checkpoints) | landed on main |
+| C5 | spaces: media, search, pins, links, `spaces.watch` | landed on `d1-spaces-c3c5c7` |
+| C6 | runtime built-in, exposure groups, members rights | landed on main |
+| C7 | web space panel, system test, screenshots, CLI recording | **not started** |
+
+**Resume here:** C7, the web half. Nothing of it exists yet: `apps/web/src/web/plugin-ui.ts` has no `space` panel kind,
+there are no `views/space-{body,component,sync}.ts`, no `apps/web/test/spaces.system.test.ts` and no
+`apps/cli/artifacts/spaces-session.txt`. Everything it draws already reads as one call: `spaces.get` (tree),
+`spaces.page.read` (body, `version`, `rev`, `links`), `spaces.page.history`/`restore`, `spaces.media.put`,
+`spaces.search`, `spaces.pin`/`pins`/`unpin`, and `spaces.watch` for the live tree. Do it in the order C7 lists, keep the
+panel body a lazy island (the entry budget is 66 000 B gz), and reuse `draft-sync.ts`'s binder instead of copying it. The
+one design difference from the plan text: media is **held** by the page (`holder: space:<pageId>`), not pinned, because a
+pin outlives the page and nothing would ever release it.
 
 ## 1. Goal and measured evidence
 
