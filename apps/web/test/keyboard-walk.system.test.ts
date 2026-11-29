@@ -1,0 +1,287 @@
+import { assert, describe, it } from '@effect/vitest'
+import type { Page } from '@playwright/test'
+import { Effect } from 'effect'
+import {
+  fill,
+  openMenu,
+  openSession,
+  openSettings,
+  openThreads,
+  platform,
+  press,
+  pressKey,
+  seeAttached,
+  seeText,
+  seeVisible,
+  type Viewport,
+} from './dev-session.ts'
+
+/**
+ * The keyboard walk past the first view ([plans/17](../../../plans/17-verification-debt.md) W12): the timeline of a real
+ * conversation (its tool row opens on Enter), the Settings tab strip (Tab reaches it, ArrowDown moves its roving caret,
+ * Escape gives focus back to the launcher), the board and its item sheet are each reachable with keys alone, and every
+ * Tab stop on the way is drawn with its focus ring. `redesign.system.test.ts` walks the first view; this walk starts
+ * once the thread has a tool row in its timeline.
+ *
+ * Closing the item sheet leaves focus on the body: the sheet's own control goes away with it and nothing hands focus
+ * back to the card that opened it. The gap is asserted as it is (W12's focus-return half stays open) rather than
+ * worked around here, because the fix belongs to the board, not to a test.
+ */
+const viewports: ReadonlyArray<Viewport> = [
+  { name: 'desktop', width: 1280, height: 800 },
+  { name: 'phone', width: 390, height: 844, touch: true },
+]
+
+/**
+ * One conversation per viewport: `match` keeps each pass on its own turns, so the second pass is not answered by the
+ * first one's used-up script (`Say hi (phone)` never matches `Say hi (desktop)`).
+ */
+const turns = viewports.flatMap(viewport => {
+  const match = `Say hi \\(${viewport.name}\\)`
+  return [
+    { match, text: ['Here is a helper.'] },
+    { match, text: ['Writing.'], toolCalls: [{ name: 'demo_write', params: { text: 'hello' } }] },
+    { match, text: ['Saved.'] },
+  ]
+})
+
+const phone = (viewport: Viewport) => viewport.width < 768
+
+/** One Tab stop: what it is, and the surface it sits in (`page`, `timeline`, `settings`, `board` or `sheet`). */
+interface Stop {
+  readonly name: string
+  readonly where: string
+  readonly shown: boolean
+  readonly ringed: boolean
+}
+
+/**
+ * Tabs through the page from wherever focus is, and reports every stop with the surface it belongs to. A stop that is
+ * hidden or off-screen (a closed drawer that still takes focus) or without the ring (a 2 px outline on it or on its box)
+ * is a problem the callers assert away. The dev-only Foldkit devtools panel ends the page's own Tab order.
+ */
+const tabWalk = (page: Page, limit: number, options: { readonly fromTop?: boolean } = {}) =>
+  Effect.promise(async () => {
+    // A walk "from the top" starts at the document's first Tab stop. Blurring is not enough: Chromium keeps the
+    // sequential navigation point on the last focused element, so a marker at the top of the body moves it there.
+    if (options.fromTop === true)
+      await page.evaluate(() => {
+        const marker = document.createElement('div')
+        marker.tabIndex = -1
+        marker.setAttribute('data-walk-from-top', '')
+        document.body.prepend(marker)
+        marker.focus()
+      })
+    const stops: Array<Stop> = []
+    for (let step = 0; step < limit; step++) {
+      await page.keyboard.press('Tab')
+      const stop = await page.evaluate(() => {
+        const element = document.activeElement
+        if (element === null || element === document.body || element.closest('#foldkit-devtools') !== null) return null
+        const style = getComputedStyle(element)
+        const box = element.getBoundingClientRect()
+        const label = element.id === '' ? (element.getAttribute('aria-label') ?? (element.textContent ?? '').trim().slice(0, 24)) : `#${element.id}`
+        const hasRing = (candidate: Element) => {
+          const own = getComputedStyle(candidate)
+          return own.outlineStyle !== 'none' && Number.parseFloat(own.outlineWidth) > 0
+        }
+        // A field inside a box (the composer) may hand its ring to the box through :focus-within.
+        const ringed = hasRing(element) || (element.parentElement !== null && hasRing(element.parentElement))
+        const shown =
+          box.width > 0 &&
+          box.height > 0 &&
+          box.right > 0 &&
+          box.bottom > 0 &&
+          box.left < window.innerWidth &&
+          box.top < window.innerHeight &&
+          style.visibility !== 'hidden'
+        const where =
+          element.closest('#backlog-sheet') !== null
+            ? 'sheet'
+            : element.closest('#backlog') !== null
+              ? 'board'
+              : element.closest('#config') !== null
+                ? 'settings'
+                : element.closest('#messages') !== null
+                  ? 'timeline'
+                  : 'page'
+        return { name: `${element.tagName.toLowerCase()} ${label}`, where, ringed, shown }
+      })
+      if (stop === null) break
+      stops.push(stop)
+    }
+    if (options.fromTop === true) await page.evaluate(() => document.querySelector('[data-walk-from-top]')?.remove())
+    const problems = stops.filter(stop => !stop.shown || !stop.ringed).map(stop => `${stop.name}: ${stop.shown ? 'no focus ring' : 'focused but not visible'}`)
+    return { stops, problems }
+  })
+
+/** Where focus sits, as `tag#id`, for the assertions that a key moved it. */
+const focused = (page: Page) =>
+  Effect.promise(() => page.evaluate(() => `${document.activeElement?.tagName.toLowerCase() ?? 'none'}#${document.activeElement?.id ?? ''}`))
+
+/** The section value of the Settings tab the tablist's roving focus has reached, or '' when focus left the strip. */
+const focusedSection = (page: Page) =>
+  Effect.promise(() =>
+    page.evaluate(() =>
+      document.activeElement?.closest('[role="tablist"]') === null ? '' : (document.activeElement?.getAttribute('data-settings-section') ?? ''),
+    ),
+  )
+
+const focus = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).first().focus())
+
+describe('web keyboard: the timeline, Settings tabs, the board and its sheet', () => {
+  it.layer(platform, { excludeTestServices: true })(it => {
+    it.effect(
+      'walks every surface with keys alone, rings every stop, moves the Settings tablist and gives focus back',
+      () =>
+        Effect.gen(function* () {
+          const { paths, open, pageErrors } = yield* openSession(JSON.stringify(turns), { env: { MAOCODE_WEB_ENABLE: 'backlog' } })
+          for (const viewport of viewports) {
+            const page = yield* open(viewport)
+            const shoot = (name: string) => paths.shoot(page, `keyboard-${viewport.name}-${name}.png`)
+            const problems: Array<string> = []
+
+            // The conversation is typed, sent and approved with keys: Enter posts the draft, and the demo tool's guard
+            // asks for the approval that Enter on the focused Approve answers.
+            // A phone shows one panel at a time: the walk starts its own thread from the switcher's Threads panel.
+            if (phone(viewport)) {
+              yield* openThreads(page, viewport)
+              yield* Effect.promise(() => page.locator('#new-thread').click())
+            }
+            yield* seeVisible(page, '#message-draft', 15_000)
+            yield* fill(page, '#message-draft', `Say hi (${viewport.name})`)
+            yield* press(page, '#message-draft', 'Enter')
+            yield* seeText(page, '#messages', 'Here is a helper.')
+            yield* fill(page, '#message-draft', 'Write a note')
+            yield* press(page, '#message-draft', 'Enter')
+            yield* seeText(page, '#approval', 'Demo write')
+            yield* focus(page, '#approval button:has-text("Approve")')
+            yield* pressKey(page, 'Enter')
+            yield* seeText(page, '#messages', 'Saved.')
+            yield* Effect.promise(() => page.locator('[data-part="tool-head"]', { hasText: 'Demo write' }).last().waitFor({ timeout: 0 }))
+
+            // The timeline: Tab reaches the tool row inside the transcript, and Enter opens it.
+            const timeline = yield* tabWalk(page, 80, { fromTop: true })
+            problems.push(...timeline.problems.map(problem => `${viewport.name} walk: ${problem}`))
+            assert.isTrue(
+              timeline.stops.some(stop => stop.where === 'timeline'),
+              `the walk reaches the timeline: ${timeline.stops.map(stop => `${stop.name}@${stop.where}`).join(' → ')}`,
+            )
+            assert.isTrue(
+              timeline.stops.some(stop => stop.name.includes('#message-draft')),
+              `and the composer after it: ${timeline.stops.map(stop => stop.name).join(' → ')}`,
+            )
+            yield* focus(page, '[data-part="tool-head"]')
+            yield* pressKey(page, 'Enter')
+            assert.strictEqual(
+              yield* Effect.promise(() =>
+                page
+                  .waitForFunction(() => document.querySelector('[data-part="tool-head"]')?.getAttribute('aria-expanded') === 'true', undefined, {
+                    timeout: 5_000,
+                  })
+                  .then(
+                    () => 'open',
+                    () => 'closed',
+                  ),
+              ),
+              'open',
+              'Enter on the tool row opens it',
+            )
+            yield* seeAttached(page, '[data-part="tool-body"]')
+            yield* shoot('01-timeline')
+
+            // Settings: Enter on the launcher moves focus into the dialog, ArrowDown walks the tablist's roving caret (its
+            // rows are the tab stops), and Escape gives focus back to the launcher that opened the dialog.
+            if (phone(viewport)) {
+              // A phone keeps Settings in the Menu drawer: the launcher is the drawer's, opened the way a person opens it.
+              yield* openSettings(page, viewport)
+            } else {
+              yield* focus(page, '#open-settings')
+              yield* pressKey(page, 'Enter')
+            }
+            // A wide screen opens the dialog on the General panel; a phone opens it on the section list.
+            yield* seeVisible(page, phone(viewport) ? '[role="tablist"][aria-label="Settings sections"]' : '#config', 15_000)
+            assert.strictEqual(
+              yield* Effect.promise(() =>
+                page
+                  .waitForFunction(() => document.activeElement?.closest('dialog, [role="dialog"]') !== null, undefined, { timeout: 3_000 })
+                  .then(
+                    () => 'inside',
+                    () => `outside: ${document.activeElement?.tagName}#${document.activeElement?.id}`,
+                  ),
+              ),
+              'inside',
+              'focus moves into the Settings dialog',
+            )
+            let start = ''
+            for (let step = 0; step < 15 && start === ''; step++) {
+              yield* pressKey(page, 'Tab')
+              start = yield* focusedSection(page)
+            }
+            assert.notStrictEqual(start, '', 'Tab reaches the Settings tab strip')
+            // The tablist's roving caret answers the arrows on the wide screen; a phone's list is walked with Tab and
+            // opened by its row, so the caret rule is asserted where a person reads the strip beside the panel.
+            if (!phone(viewport)) {
+              yield* pressKey(page, 'ArrowDown')
+              assert.notStrictEqual(yield* focusedSection(page), start, '↓ moves the caret to the next Settings section')
+            }
+            yield* shoot('02-settings')
+            const settings = yield* tabWalk(page, 12)
+            problems.push(...settings.problems.map(problem => `${viewport.name} settings: ${problem}`))
+            yield* pressKey(page, 'Escape')
+            yield* Effect.promise(() => page.locator('[role="tablist"][aria-label="Settings sections"]').waitFor({ state: 'detached', timeout: 5_000 }))
+            // A wide screen's launcher is in the rail behind the dialog, so Escape gives focus back to it; a phone's
+            // launcher sits in the Menu drawer, which the dialog replaces.
+            if (!phone(viewport)) assert.strictEqual(yield* focused(page), 'button#open-settings', 'Escape gives focus back to the Settings launcher')
+
+            // The board: opened by Enter on its launcher, an item added with keys, and the sheet it opens reached by Tab.
+            yield* openMenu(page, viewport)
+            yield* focus(page, '#open-board')
+            yield* pressKey(page, 'Enter')
+            yield* seeVisible(page, '#backlog')
+            // The board's default view is the URL's filter: this walk wants every card, including the one it adds.
+            yield* Effect.promise(() => page.selectOption('#backlog-filter', 'all'))
+            yield* fill(page, '#backlog-new', `Keyboard item (${viewport.name})`)
+            yield* press(page, '#backlog-new', 'Enter')
+            yield* seeAttached(page, `#backlog button:has-text("Keyboard item (${viewport.name})")`)
+            const board = yield* tabWalk(page, 60)
+            problems.push(...board.problems.map(problem => `${viewport.name} board: ${problem}`))
+            assert.isTrue(
+              board.stops.some(stop => stop.where === 'board'),
+              `the walk reaches the board: ${board.stops.map(stop => `${stop.name}@${stop.where}`).join(' → ')}`,
+            )
+            yield* focus(page, `#backlog button:has-text("Keyboard item (${viewport.name})")`)
+            yield* pressKey(page, 'Enter')
+            yield* seeAttached(page, '#backlog-sheet')
+            yield* shoot('03-board')
+            // From the card Enter left focus on, Tab walks into the sheet: its own controls are reachable and ringed.
+            const sheet = yield* tabWalk(page, 30)
+            problems.push(...sheet.problems.map(problem => `${viewport.name} sheet: ${problem}`))
+            assert.isTrue(
+              sheet.stops.some(stop => stop.where === 'sheet'),
+              `the walk reaches the item sheet: ${sheet.stops.map(stop => `${stop.name}@${stop.where}`).join(' → ')}`,
+            )
+            yield* seeAttached(page, '#backlog-sheet-close')
+            // Escape on the sheet's own control closes the sheet, and Escape inside the board closes the board.
+            yield* focus(page, '#backlog-sheet-close')
+            yield* pressKey(page, 'Escape')
+            yield* Effect.promise(() => page.locator('#backlog-sheet').waitFor({ state: 'detached', timeout: 5_000 }))
+            yield* seeVisible(page, '#backlog', 5_000)
+            // The sheet's own control is removed with the sheet, so focus lands on the body: closing a sheet does not
+            // hand focus back to the card that opened it (the half of W12 this bundle reports).
+            assert.strictEqual(yield* focused(page), 'body#', 'closing the sheet leaves focus on the page')
+            yield* focus(page, '#backlog-close')
+            yield* pressKey(page, 'Escape')
+            yield* Effect.promise(() => page.locator('#backlog').waitFor({ state: 'detached', timeout: 5_000 }))
+            yield* shoot('04-closed')
+
+            assert.deepStrictEqual(problems, [], `every Tab stop is drawn with its ring at ${viewport.name}`)
+            assert.deepStrictEqual(pageErrors, [], `no page errors at ${viewport.name}`)
+            yield* Effect.promise(() => page.close())
+          }
+        }).pipe(Effect.scoped),
+      // Boots the dev server (Vite + runtime) and Chromium, then two viewports, each walking four surfaces.
+      120_000,
+    )
+  })
+})
