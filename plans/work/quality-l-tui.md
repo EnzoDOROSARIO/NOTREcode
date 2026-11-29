@@ -89,7 +89,7 @@ Gates on the two commits: `node --run typecheck`, `node --run lint`, `node --run
 apps/tui/test/screen-empty-refusal.test.ts apps/tui/test/screen-memory.test.ts apps/tui/test/screen-drafts.test.ts
 apps/tui/test/screen-skills.test.ts apps/tui/test/screen-config.test.ts`.
 
-Re-driven on the running app after both commits (`dist/.source-commit 90ee440ba8ae`, same scratch home, 80×24):
+Re-driven on the running app after both commits (`dist/.source-commit 9974d5815d2b`, same scratch home, 80×24):
 `/memory` now reads `Memory · 1` / `› No note yet press n to write one`, and `n` opens `memory.note` with
 `input › {"scope":"project","kind":"project","text":""}`.
 
