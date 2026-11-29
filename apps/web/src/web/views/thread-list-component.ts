@@ -1074,6 +1074,13 @@ export const ThreadListNoDeps = ThreadListDef.make({
           ]
     }
 
+    /**
+     * Escape closes the open menu from whichever control has the caret. The framework hands a key to the innermost
+     * element that handles it, so the row's own control, its items and the row itself each answer Escape themselves;
+     * a handler on the row alone would only see a key pressed on the row's own background.
+     */
+    const closesOnEscape = (threadId: string, key: string) => (key === 'Escape' && model.menu === threadId ? ThreadListMessage.ClosedRowMenu() : undefined)
+
     const unreadBadge = (threadId: string) => {
       const count = ThreadRow.unreadCount(model.unread, threadId, model.openThreadIds)
       return count === 0
@@ -1091,13 +1098,13 @@ export const ThreadListNoDeps = ThreadListDef.make({
      * One row of the menu. Its own `keydown` runs the item on Enter and Space and cancels the browser's default, so the
      * keyboard and the pointer reach exactly the same message once.
      */
-    const menuItem = (label: string, message: ThreadListMessage) =>
+    const menuItem = (thread: Thread, label: string, message: ThreadListMessage) =>
       h.button
         .attr('type', 'button')
         .attr('role', 'menuitem')
         .class(styles.menuItem)
         .on('click', message)
-        .on('keydown', ({ key }) => (key === 'Enter' || key === ' ' ? message : undefined), { preventDefault: true })
+        .on('keydown', ({ key }) => closesOnEscape(thread.id, key) ?? (key === 'Enter' || key === ' ' ? message : undefined), { preventDefault: true })
         .children(label)
 
     /** The row's `⋯` menu: Rename (inline), Fork, Archive (Restore on an archived row), Open to the side. */
@@ -1107,13 +1114,13 @@ export const ThreadListNoDeps = ThreadListDef.make({
         .attr('aria-label', `Actions for ${thread.title}`)
         .class(styles.menu)
         .children(
-          menuItem('Rename', ThreadListMessage.BeganRename({ threadId: thread.id, title: thread.title })),
-          menuItem('Fork', ThreadListMessage.ForkThread({ threadId: thread.id })),
+          menuItem(thread, 'Rename', ThreadListMessage.BeganRename({ threadId: thread.id, title: thread.title })),
+          menuItem(thread, 'Fork', ThreadListMessage.ForkThread({ threadId: thread.id })),
           // An archived thread cannot be archived again: in the Archived view its own way back is Restore.
           thread.archivedAt === null
-            ? menuItem('Archive', ThreadListMessage.ArchiveThread({ threadId: thread.id }))
-            : menuItem('Restore', ThreadListMessage.RestoreThread({ threadId: thread.id })),
-          menuItem('Open to the side', ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: true })),
+            ? menuItem(thread, 'Archive', ThreadListMessage.ArchiveThread({ threadId: thread.id }))
+            : menuItem(thread, 'Restore', ThreadListMessage.RestoreThread({ threadId: thread.id })),
+          menuItem(thread, 'Open to the side', ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: true })),
         )
 
     const rowBody = (thread: Thread) => {
@@ -1158,7 +1165,8 @@ export const ThreadListNoDeps = ThreadListDef.make({
           .on(
             'keydown',
             ({ key, meta, ctrl }) =>
-              key === 'Enter' && (meta || ctrl) ? ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: true }) : undefined,
+              closesOnEscape(thread.id, key) ??
+              (key === 'Enter' && (meta || ctrl) ? ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: true }) : undefined),
             { preventDefault: true },
           )
           .children(
@@ -1225,7 +1233,8 @@ export const ThreadListNoDeps = ThreadListDef.make({
                     .on(
                       'keydown',
                       ({ key }) =>
-                        key === 'Enter' || key === ' ' || key === 'ArrowDown' ? ThreadListMessage.ToggledRowMenu({ threadId: thread.id }) : undefined,
+                        closesOnEscape(thread.id, key) ??
+                        (key === 'Enter' || key === ' ' || key === 'ArrowDown' ? ThreadListMessage.ToggledRowMenu({ threadId: thread.id }) : undefined),
                       { preventDefault: true },
                     )
                     .children('⋯'),

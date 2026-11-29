@@ -504,9 +504,8 @@ describe('the thread list row menu from the keyboard', () => {
       s.expect(HtmlLocator.role('menuitem', { name: 'Restore' })).toBeAbsent()
       s.keydown(actions, 'Enter')
       s.expect(HtmlLocator.role('menuitem', { name: 'Restore' })).toExist()
-      // Escape closes the menu and puts focus back on the row's control, not at the top of the page. The row answers it,
-      // as the bubbled key does in a browser wherever the caret sits inside the row.
-      s.keydown(Locator.attr('data-thread', 'gone'), 'Escape')
+      // Escape closes the menu and puts focus back on the row's control, not at the top of the page.
+      s.keydown(actions, 'Escape')
       s.expect(HtmlLocator.role('menuitem', { name: 'Restore' })).toBeAbsent()
       // That the focus lands on this row's own control is what the browser test reads from `document.activeElement`.
       s.expectHas(HtmlCommand.Focus).resolve(HtmlCommand.Focus, { found: true })
