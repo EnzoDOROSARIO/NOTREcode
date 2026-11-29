@@ -1,15 +1,20 @@
 import { tuiPairOp } from '@maocode/tui-mcp/contracts'
 import type { TuiActionTool, TuiAnswer, TuiDispatch } from '@maocode/tui-mcp/contracts'
 import type { Connection } from '@maocode/sdk/client'
-import type { UiController } from '@maocode/ui-control'
+import type { UiCaller, UiController } from '@maocode/ui-control'
 import { Effect, type Schema } from 'effect'
 
 /**
  * The terminal's half of the channel: while a lease is live, one fiber polls it for what an agent asked, claims one
- * request at a time and answers from the same registry the palette, the keys and the chip read. The request itself runs
- * in the loop (`runtime.ts`) through `ask`, so an action and a key press are the same update; this file owns only the
- * connection side, and it ends quietly the moment the lease is gone.
+ * request at a time and answers it through the terminal's `UiController`, the same one the palette, the keys and the chip
+ * run through. A command therefore decodes its input, passes the authority check and the frame's `when`, and lands in the
+ * log a replay reads -- and the refusal an agent gets is the controller's own code, not a policy string guessed from the
+ * action's name. What no command covers yet (the frame read, the three row tools) runs in the loop, as a key press does.
+ * This file owns only the connection side, and it ends quietly the moment the lease is gone.
  */
+
+/** Who a paired call travels as: one name in the controller's log for the channel that answers it. */
+const pairedCaller: UiCaller = { _tag: 'agent', name: 'tui-mcp' }
 
 /** One action's outcome, from the loop: the frame it drew, or the reason the action refused it. */
 export type ActionOutcome = { readonly text: string } | { readonly reason: string }
@@ -40,16 +45,51 @@ const answerOf = (asked: ActionOutcome): TuiAnswer => {
   return called
 }
 
-/** One claimed request, answered from the terminal's own registry: a list, a readiness check, or the action itself. */
+/**
+ * What a list offers: the terminal's catalogue, minus any command the controller would refuse this caller as `authority`.
+ * An agent is never told about an action whose only answer is a refusal, and the terminal's own declaration decides it.
+ */
+const offered = (options: PairingLoopOptions): ReadonlyArray<TuiActionTool> => {
+  const closed = new Set(
+    options.control
+      .commands()
+      .filter(command => !command.permits(pairedCaller))
+      .map(command => command.id),
+  )
+  return options.describe().filter(tool => !closed.has(tool.name))
+}
+
+/** One claimed request, answered through the terminal's controller: a list, a readiness check, or the call itself. */
 const answerFor = (dispatch: TuiDispatch, options: PairingLoopOptions): Effect.Effect<TuiAnswer> =>
   Effect.gen(function* () {
     if (dispatch._tag === 'List') {
-      const listed: TuiAnswer = { _tag: 'Listed', tools: [...options.describe()] }
+      const listed: TuiAnswer = { _tag: 'Listed', tools: [...offered(options)] }
       return listed
     }
     if (dispatch._tag === 'Check') {
       const ready: TuiAnswer = { _tag: 'Checked' }
       return ready
+    }
+    // A command: the controller decodes the input, checks this caller and the frame, applies the Messages the key press
+    // sends and records it. Its refusal names the code and the step that works instead, which is the whole answer.
+    if (options.control.commands().some(command => command.id === dispatch.action)) {
+      const ran = yield* options.control.run(dispatch.action, dispatch.input, pairedCaller).pipe(Effect.result)
+      if (ran._tag === 'Failure') {
+        const refused: TuiAnswer = { _tag: 'Refused', message: `${ran.failure.code}: ${ran.failure.message} ${ran.failure.hint}` }
+        return refused
+      }
+      const called: TuiAnswer = { _tag: 'Called', text: yield* options.drawn() }
+      return called
+    }
+    // Every other action of the catalogue -- the frame read and the three row tools, until each one is a command -- runs
+    // in the loop as the person's own key does, and answers with the frame it drew.
+    const listed = offered(options)
+    if (!listed.some(tool => tool.name === dispatch.action)) {
+      const refused: TuiAnswer = {
+        _tag: 'Refused',
+        message: `unknown action ${dispatch.action}: this terminal offers ${listed.map(tool => tool.name).join(', ')}`,
+      }
+      return refused
     }
     return answerOf(yield* options.invoke({ action: dispatch.action, input: dispatch.input }))
   })
