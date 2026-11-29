@@ -1,4 +1,4 @@
 $ mao trust revoke
-trusted	environment	<root>/project
+✓ trusted  <root>/project · MAOCODE_TRUST_ALL=1
 still trusted through environment; that setting is not a grant `mao trust revoke` can remove.
 

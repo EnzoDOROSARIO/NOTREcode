@@ -1,4 +1,5 @@
 import { Caller, type CallerShape, defineCliCommand, failure, Output, render } from '@maocode/cli-plugin'
+import { type KeyValue, presentation, type StatusRole } from '@maocode/cli-plugin/presentation'
 import { Effect, Schema } from 'effect'
 import { installationInfo } from '../contracts.ts'
 
@@ -20,6 +21,19 @@ const RuntimeIdentity = Schema.Struct({
     }),
   ),
 })
+
+/** A trust level as the role `statusLabel` glyphs and colours: trusted reads ok, changed warns, untrusted fails. */
+const roleOf = (status: string): StatusRole => (status === 'trusted' ? 'ok' : status === 'changed' ? 'warning' : 'error')
+
+/** Where a project's trust comes from, in the reader's words: the schema value (`nothing-to-load`) never reaches them. */
+const sourceOf = (source: string): string => {
+  if (source === 'store') return 'a stored grant'
+  if (source === 'default') return 'config trust.default'
+  if (source === 'environment') return 'MAOCODE_TRUST_ALL=1'
+  if (source === 'nothing-to-load') return 'nothing to load'
+  if (source === 'none') return 'no grant recorded'
+  return source
+}
 
 /**
  * The federation side of the answer, or `null` when federation is off here. With the switch off this installation hosts
@@ -63,15 +77,24 @@ const show = () =>
         trust: info.trust,
       },
       Effect.gen(function* () {
-        yield* out.line(`participant ${info.participant.id} (${info.participant.kind})`)
-        yield* out.line(
-          installation === null
-            ? 'federation  off · `mao config set federation.enabled true` to get a did:key'
-            : `federation  ${installation.did} · ${installation.url}`,
-        )
-        yield* out.line(`project     ${info.project ?? '(none)'}`)
-        if (info.trust !== null)
-          yield* out.line(`trust       ${info.trust.status} (${info.trust.source})${info.trust.hint === null ? '' : ` · ${info.trust.hint}`}`)
+        // The project's trust in the reader's words: the state as a word with the glyph that repeats it, and where
+        // it comes from (`nothing to load` is why a project nobody granted is still trusted).
+        const trust = info.trust
+        const rows: Array<KeyValue> = [
+          { key: 'participant', value: `${info.participant.id} (${info.participant.kind})` },
+          {
+            key: 'federation',
+            value: installation === null ? 'off · `mao config set federation.enabled true` to get a did:key' : `${installation.did} · ${installation.url}`,
+          },
+          { key: 'project', value: info.project ?? '(none)' },
+          {
+            key: 'trust',
+            value: trust === null ? null : `${presentation.statusLabel(roleOf(trust.status), { word: trust.status })} · ${sourceOf(trust.source)}`,
+          },
+        ]
+        // The one command that changes it, on the line under the value it belongs to.
+        if (trust !== null && trust.hint !== null) rows.push({ key: '', value: `next: ${trust.hint}` })
+        yield* Effect.forEach(presentation.keyValues(rows), text => out.line(text), { discard: true })
       }),
     )
   })

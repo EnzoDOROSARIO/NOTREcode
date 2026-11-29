@@ -15,6 +15,14 @@ const threadArgument = (field: string) => ({ field, env: 'MAO_THREAD_ID' })
 
 const runArgument = { field: 'runId', env: 'MAO_RUN_ID' }
 
+/**
+ * What `mao trust status` and `mao trust revoke` lead with: the state as a word a person reads (`statusLabel`'s roles —
+ * ok, warning, error), the project, and where the trust comes from in the reader's words. A source is a schema value
+ * (`nothing-to-load`), never what a reader should see.
+ */
+const trustStateLine =
+  '{status|map:trusted=✓ trusted,untrusted=✗ untrusted,changed=! changed}  {project}[[ · {source|map:store=a stored grant,default=config trust.default,environment=MAOCODE_TRUST_ALL=1,nothing-to-load=nothing to load,none=no grant recorded}]]'
+
 const processLine = '{name}\t{status}\t{pid|default:-}\t{updatedAt|time}\t{command}[[\t{note}]]'
 
 /** What every `mao mcp …` read and `refresh` say when the installation holds no server: the one command that adds one. */
@@ -436,7 +444,9 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     render: {
       _tag: 'Text',
       lines: [
-        '{status}\t{source}\t{project}',
+        // One line a person reads at a glance: the state with the glyph that repeats it, the project it is about, and
+        // where that state comes from — `nothing to load` is the reason a project nobody granted is still trusted.
+        trustStateLine,
         'fingerprint {fingerprint}',
         '[[config  {loads.config.path} ({loads.config.keys|join|default:no keys})]]',
         { each: 'loads.files', lines: ['file    .maocode/{.}'] },
@@ -444,7 +454,8 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
         { each: 'loads.plugins', lines: ['plugin  {.}'] },
         { each: 'loads.hooks', lines: ['hooks   {.} (each still needs mao hooks approve)'] },
         { each: 'loads.directories', lines: ['plugins {directory}{exists|no: (missing)}'] },
-        { status: '{hint}' },
+        // The fix rides on stderr, so stdout stays the report a script reads, and absent means there is nothing to do.
+        { status: '[[next: {hint}]]' },
       ],
     },
   },
@@ -457,11 +468,30 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     render: {
       _tag: 'Text',
       lines: [
-        '{status}\t{source}\t{project}',
+        trustStateLine,
         {
           when: '{status|map:trusted=yes,*=}',
           lines: [{ status: 'still trusted through {source}; that setting is not a grant `mao trust revoke` can remove.' }],
         },
+      ],
+    },
+  },
+  // A render for the entry `secret-stores` already marks (entries merge by operation): the stores in one column each,
+  // which of them take a new key, and where the paste lands — with the one command that makes a locked or missing store
+  // usable, because `locked` alone is a dead end.
+  {
+    _tag: 'Tool',
+    operation: 'secrets.backends',
+    render: {
+      _tag: 'Text',
+      lines: [
+        'BACKEND      WRITES  STATE    WHERE',
+        {
+          each: 'backends',
+          lines: ['{id|pad:13}{writable|yes:yes|default:-|pad:8}{state|pad:9}{location}', '[[  next: {next}]]'],
+        },
+        '',
+        'a new key is written to {writeTo|default:nothing: no store takes a write}',
       ],
     },
   },

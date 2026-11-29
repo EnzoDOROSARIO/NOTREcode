@@ -356,7 +356,10 @@ describe('the result inspector', () => {
         assert.include(result.text, 'installation.doctor', 'the result names the operation it read')
         assert.include(result.text, 'the database is 1200 MB', 'the warning is on screen')
         assert.include(result.text, 'Set MAOCODE_HOME to another directory', 'the finding carries the way out of it')
-        assert.include(result.text, 'worst', 'the report keeps its overall verdict')
+        // The report leads with what needs attention and counts what passed, instead of listing it: which checks this
+        // machine fails differs, the shape does not.
+        assert.match(result.text, /! \d+ warnings?/u, 'the report leads with the warnings')
+        assert.match(result.text, /✓ \d+ checks? ok/u, 'the checks that passed are counted')
 
         // One read, no write: the alias runs the query the descriptor names and nothing else.
         assert.deepStrictEqual(

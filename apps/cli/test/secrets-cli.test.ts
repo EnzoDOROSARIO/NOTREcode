@@ -136,4 +136,28 @@ describe('mao secrets', () => {
     // Three CLI boots on a fresh home: 60 s covers a loaded runner.
     60_000,
   )
+
+  live('reads its empty state as what is missing and the one command that fills it, and its stores as a table', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* useFileStore(dirs)
+      // Nothing references a secret yet: two lines, the subject and the command, not a sentence about resolution.
+      const empty = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['secrets'] })
+      assert.isTrue(empty.success, everything(empty))
+      assert.strictEqual(empty.stdout.trimEnd(), 'no secret references\nnext: mao config set <key> secret:ALIAS')
+      assert.notInclude(empty.stdout, '\t')
+
+      // The stores in one column each, the ones that take a write, where they keep values, and the paste target.
+      const backends = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['secrets', 'backends'] })
+      assert.isTrue(backends.success, everything(backends))
+      assert.match(backends.stdout, /^BACKEND {6}WRITES {2}STATE {4}WHERE$/mu, backends.stdout)
+      assert.match(backends.stdout, /^file +yes +ready +.*store\.json \(plain text, 0600\)$/mu, backends.stdout)
+      assert.include(backends.stdout, 'a new key is written to file')
+      assert.notInclude(backends.stdout, '\t')
+      // `--json` is the same report it always was: the rendering is text, never the data.
+      const json = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['secrets', 'backends', '--json'] })
+      assert.include(json.stdout, '"writeTo": "file"')
+      assert.notInclude(json.stdout, 'BACKEND')
+    }),
+  )
 })

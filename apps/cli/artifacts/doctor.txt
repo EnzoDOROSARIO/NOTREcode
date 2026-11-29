@@ -1,18 +1,9 @@
 $ mao doctor
-worst: warn
-ok      home      <home> is writable
-ok      database  <home>/data/maocode.sqlite opens and answers a query
-ok      config    every saved setting applies (<home> config decoded)
-ok      plugins   1 plugin version tried, none failed; the current set loads
-ok      trust     <project> is trusted
-warn    lkg       no last known good build under <home>/lkg
-          → `mao lkg promote` stores this build as the last known good one; `mao lkg --help` lists the rest.
-ok      accounts  0 account(s), every enabled one signed in
-warn    model     nothing answers but the offline demo
-          → mao setup (adopt a login) or mao accounts adopt
-ok      health    no background failure recorded
-ok      disk      the database is 1 MB of a 1024 MB warning size
-ok      tools     node 24.21.0, pnpm 12.23.0, git 2.50.1 and jj 0.46.0 meet the minimums this build needs
-warn    secrets   keys are stored in plain text at <home>/secrets/store.json (plain text, 0600)
-          → Make the keyring usable so keys stop living in a plain file: Unlock the login keychain: `security unlock-keychain ~/Library/Keychains/login.keychain-db`..
-ok      inhibitor caffeinate holds a run in flight; no hold has failed here
+! 3 warnings
+  ! lkg       no last known good build under <home>/lkg
+              next: `mao lkg promote` stores this build as the last known good one; `mao lkg --help` lists the rest.
+  ! model     nothing answers but the offline demo
+              next: mao setup (adopt a login) or mao accounts adopt
+  ! secrets   keys are stored in plain text at <home>/secrets/store.json (plain text, 0600)
+              next: Make the keyring usable so keys stop living in a plain file: Unlock the login keychain: `security unlock-keychain ~/Library/Keychains/login.keychain-db`..
+✓ 10 checks ok · --json has the detail

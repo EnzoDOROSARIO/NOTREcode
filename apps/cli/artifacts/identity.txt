@@ -2,4 +2,4 @@ $ mao identity
 participant local (human)
 federation  off · `mao config set federation.enabled true` to get a did:key
 project     <project>
-trust       trusted (nothing-to-load)
+trust       ✓ trusted · nothing to load

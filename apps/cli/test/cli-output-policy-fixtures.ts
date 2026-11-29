@@ -251,7 +251,6 @@ const pendingRows = {
   'runs.get': { shows: 'one run as a report: state, pending approval, input, output, pin, and the activities it committed' },
   'runs.signal': { shows: 'how many parked runs received the event, and which ones are still waiting' },
   'runs.start': { shows: 'the run id it started, its kind, and its state once the drive returns' },
-  'secrets.backends': { shows: 'one row per backend: whether it is ready here, where it keeps values, and what to do when it is not' },
   'sessions.importRecent': { shows: 'one row per imported session: the thread it became, and how many files were read' },
   'skills.add': { shows: 'the skill installed, the folder it lives in, and the command that lists it next' },
   'skills.import': { shows: 'one row per skill copied or linked, with the harness it came from' },

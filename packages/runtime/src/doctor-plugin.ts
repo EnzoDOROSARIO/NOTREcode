@@ -101,8 +101,31 @@ const exposures = exposeTools({
       cli: { path: ['doctor'], verdict: { field: 'worst', fail: ['fail'] }, featured: true },
       render: {
         _tag: 'Text',
-        // The verdict first: what a reader came for before the reasons, and the line a script greps.
-        lines: ['worst: {worst}', { each: 'findings', lines: ['{status|pad:8}{check|pad:10}{summary}', '[[          → {hint}]]'] }],
+        // What is broken first, each with the one command that fixes it, then what merely warns the same way, then how
+        // many checks passed — their own words are in `--json`, so a healthy install reads one line, not thirteen. A
+        // group header prints once: `{@index|map:1=yes,*=}` keeps it to the first row of its list, and the header's
+        // `{@count}` is that whole list, since nothing is cut with `take`.
+        lines: [
+          {
+            each: 'findings',
+            where: { field: 'status', equals: 'fail' },
+            lines: [{ when: '{@index|map:1=yes,*=}', lines: ['✗ {@count} problem{@count|map:1=,*=s}'] }],
+          },
+          { each: 'findings', where: { field: 'status', equals: 'fail' }, lines: ['  ✗ {check|pad:10}{summary}', '[[              next: {hint}]]'] },
+          {
+            each: 'findings',
+            where: { field: 'status', equals: 'warn' },
+            lines: [{ when: '{@index|map:1=yes,*=}', lines: ['! {@count} warning{@count|map:1=,*=s}'] }],
+          },
+          { each: 'findings', where: { field: 'status', equals: 'warn' }, lines: ['  ! {check|pad:10}{summary}', '[[              next: {hint}]]'] },
+          {
+            each: 'findings',
+            where: { field: 'status', equals: 'ok' },
+            lines: [{ when: '{@index|map:1=yes,*=}', lines: ['✓ {@count} check{@count|map:1=,*=s} ok · --json has the detail'] }],
+          },
+          // A check whose plugin is off is not a problem, and saying which plugin keeps it honest.
+          { each: 'findings', where: { field: 'status', equals: 'skipped' }, lines: ['· {check} skipped: {summary}'] },
+        ],
       },
     },
   ],

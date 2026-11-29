@@ -21,6 +21,34 @@ const Report = Schema.fromJsonString(
 )
 const reportOf = (text: string) => Schema.decodeUnknownSync(Report)(text)
 
+type Report = typeof Report.Type
+type Finding = Report['findings'][number]
+
+/**
+ * The report a person reads: the failures first, each with the one command that fixes it, then the warnings the same
+ * way, then how many checks passed. A check that passed prints no row of its own — `--json` has its words — and a
+ * skipped one says which plugin is off instead of counting as a problem.
+ */
+const expectedText = (report: Report) => {
+  const withStatus = (status: Finding['status']) => report.findings.filter(finding => finding.status === status)
+  const plural = (many: number, one: string) => `${many} ${many === 1 ? one : `${one}s`}`
+  const rows = (glyph: string, findings: ReadonlyArray<Finding>) =>
+    findings.flatMap(finding => [
+      `  ${glyph} ${finding.check.padEnd(10)}${finding.summary}`,
+      ...(finding.hint === null ? [] : [`${' '.repeat(14)}next: ${finding.hint}`]),
+    ])
+  const fails = withStatus('fail')
+  const warns = withStatus('warn')
+  const oks = withStatus('ok')
+  const skipped = withStatus('skipped')
+  return [
+    ...(fails.length === 0 ? [] : [`✗ ${plural(fails.length, 'problem')}`, ...rows('✗', fails)]),
+    ...(warns.length === 0 ? [] : [`! ${plural(warns.length, 'warning')}`, ...rows('!', warns)]),
+    ...(oks.length === 0 ? [] : [`✓ ${plural(oks.length, 'check')} ok · --json has the detail`]),
+    ...skipped.map(finding => `· ${finding.check} skipped: ${finding.summary}`),
+  ].join('\n')
+}
+
 describe('mao doctor', () => {
   live(
     'is the generated command of installation.doctor: --json carries findings, the text shows each hint, and an invalid config fails before it runs',
@@ -59,11 +87,12 @@ describe('mao doctor', () => {
 
         const text = yield* mao('doctor')
         assert.isTrue(text.success, text.output)
-        // The verdict leads: what a reader came for comes before the reasons, and the first line is what a script greps.
-        assert.strictEqual(text.stdout.split('\n')[0], 'worst: warn', text.stdout)
-        assert.include(text.stdout, 'lkg')
-        assert.include(text.stdout, '→')
-        assert.include(text.stdout, 'warn    model     nothing answers but the offline demo')
+        // The report a person reads, byte for byte from the report the same home answered: the failures, then the
+        // warnings with the command that fixes each, then how many checks passed.
+        assert.strictEqual(text.stdout.trimEnd(), expectedText(report), text.stdout)
+        assert.include(text.stdout, '! model     nothing answers but the offline demo')
+        assert.notInclude(text.stdout, '\t')
+        assert.notInclude(text.stdout, 'worst: warn')
         yield* recordOutput({
           name: 'doctor',
           command: 'mao doctor',
@@ -201,7 +230,10 @@ describe('mao doctor', () => {
         yield* fs.makeDirectory(plugins, { recursive: true })
         yield* fs.writeFileString(path.join(plugins, 'boom.plugin.ts'), "throw new Error('this plugin is broken')\n")
         const text = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['doctor'] })
-        assert.include(text.stdout, 'worst: fail', 'the report is printed in full before the exit code')
+        // The report is printed in full before the exit code: the failure leads, with the command that fixes it.
+        assert.match(text.stdout, /^✗ \d+ problems?$/mu, text.stdout)
+        assert.include(text.stdout, '  ✗ plugins')
+        assert.include(text.stdout, 'next: ')
         assert.strictEqual(text.exitCode, 1)
         assert.include(text.stderr, 'mao doctor reported worst fail')
         // --json keeps the report on stdout and the failure envelope on stderr, and still exits 1.
