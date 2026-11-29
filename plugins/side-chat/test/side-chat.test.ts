@@ -139,4 +139,43 @@ describe('side chat', () => {
       }),
     timeout,
   )
+
+  it.live(
+    'open shows and promote copies an answer past the first page of a long side chat',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session(
+          { home: dirs.home, script },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const parent = yield* createThread(kernel, 'Parser drops the last line')
+            yield* say(kernel, parent.id, 'the parser drops the last line')
+            const opened = yield* sideOf(kernel, parent.id)
+            // A page of a side chat is 200 messages; this one runs two past it, so the newest answer is off the first page.
+            for (let index = 0; index < 199; index += 1) yield* say(kernel, opened.sideChat.threadId, `earlier note ${index}`)
+            const asked = yield* kernel.invoke(threadsSideAsk, { thread: parent.id, text: 'where should I look?', wait: true })
+            yield* settled(kernel, asked.runId)
+
+            const all = yield* messagesOf(kernel, asked.sideChat.threadId)
+            assert.lengthOf(all, 201, 'the side chat holds 201 messages')
+            const answer = all.at(-1)!
+            assert.include(textOf(answer), 'Read line buffering, not the parser.', 'the newest answer is the 201st message')
+
+            const reopened = yield* sideOf(kernel, parent.id)
+            assert.include(
+              transcript(reopened.messages),
+              'Read line buffering, not the parser.',
+              'open returns the newest page, so it shows the answer that came past 200',
+            )
+
+            const promoted = yield* kernel.invoke(threadsSidePromote, { thread: parent.id, messageId: answer.id })
+            assert.strictEqual(promoted.note.id, (yield* messagesOf(kernel, parent.id)).at(-1)!.id)
+            assert.include(textOf(promoted.note), 'Read line buffering, not the parser.', 'promote finds the answer past the first page')
+          }),
+        )
+      }),
+    // 200 messages are written before the turn runs; the harness's 8 s covers a boot, not 200 writes.
+    20_000,
+  )
 })

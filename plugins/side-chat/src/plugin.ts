@@ -35,6 +35,12 @@ const defaultTranscriptLineChars = 1_500
 /** Every message of a side chat fits one page: a side chat is a question and its answer, not a long thread. */
 const sideChatPage = 200
 
+/** One page of a thread's messages, newest first: what `messages.list` returns for a `desc` read. */
+interface SideChatPage {
+  readonly messages: ReadonlyArray<Message>
+  readonly next: number | null
+}
+
 const migrations: ReadonlyArray<Migration> = [
   {
     id: '001-side-chats',
@@ -134,13 +140,14 @@ export const sideChatPlugin = (options: SideChatOptions = {}) =>
             const kernel = yield* Kernel
             const parent = yield* parentThread(kernel, input.thread)
             const sideChat = yield* sideChatOf(kernel, parent)
-            const page = yield* kernel.invoke(messagesList, { thread: sideChat.threadId, limit: sideChatPage }).pipe(
+            // The newest page, oldest first: past one page the answers people care about are the last ones, not the first.
+            const page = yield* kernel.invoke(messagesList, { thread: sideChat.threadId, order: 'desc', limit: sideChatPage }).pipe(
               Effect.catchTag('ThreadNotFound', () =>
                 Effect.fail(new SideChatRefused({ message: `the side chat's thread ${sideChat.threadId} is gone`, hint: 'Open the side chat again.' })),
               ),
               Effect.catchTag('ThreadsStorageFailure', error => Effect.fail(new SideChatFailure({ message: error.message, hint: error.hint }))),
             )
-            return { sideChat, messages: page.messages }
+            return { sideChat, messages: [...page.messages].reverse() }
           }),
       })
 
@@ -222,22 +229,35 @@ export const sideChatPlugin = (options: SideChatOptions = {}) =>
           }),
       })
 
-      /** One message of the side chat, by id: the answer a person chose to promote. */
+      /**
+       * One message of the side chat, by id: the answer a person chose to promote. The read starts at the newest page,
+       * where the answer people promote lives, and pages back so an answer older than one page is still found.
+       */
       const sideChatMessage = (kernel: KernelShape, sideThread: string, messageId: string) =>
         Effect.gen(function* () {
-          const page = yield* kernel.invoke(messagesList, { thread: sideThread, limit: sideChatPage }).pipe(
-            Effect.catchTag('ThreadNotFound', () =>
-              Effect.fail(new SideChatRefused({ message: `the side chat's thread ${sideThread} is gone`, hint: 'Open the side chat again.' })),
-            ),
-            Effect.catchTag('ThreadsStorageFailure', error => Effect.fail(new SideChatFailure({ message: error.message, hint: error.hint }))),
-          )
-          const message: Message | undefined = page.messages.find(candidate => candidate.id === messageId)
-          if (message === undefined)
-            return yield* new SideChatRefused({
-              message: `${messageId} is not a message of the side chat about that thread`,
-              hint: 'Promote an answer the side-chat panel shows; only that thread’s own side chat can be copied over.',
-            })
-          return message
+          /** The side chat's messages newest first, from `cursor` back. */
+          const pageFrom = (cursor?: number) =>
+            cursor === undefined
+              ? kernel.invoke(messagesList, { thread: sideThread, order: 'desc', limit: sideChatPage })
+              : kernel.invoke(messagesList, { thread: sideThread, order: 'desc', limit: sideChatPage, cursor })
+          let cursor: number | undefined = undefined
+          let message: Message | undefined = undefined
+          while (message === undefined) {
+            const page: SideChatPage = yield* pageFrom(cursor).pipe(
+              Effect.catchTag('ThreadNotFound', () =>
+                Effect.fail(new SideChatRefused({ message: `the side chat's thread ${sideThread} is gone`, hint: 'Open the side chat again.' })),
+              ),
+              Effect.catchTag('ThreadsStorageFailure', error => Effect.fail(new SideChatFailure({ message: error.message, hint: error.hint }))),
+            )
+            message = page.messages.find(candidate => candidate.id === messageId)
+            if (page.next === null) break
+            cursor = page.next
+          }
+          if (message !== undefined) return message
+          return yield* new SideChatRefused({
+            message: `${messageId} is not a message of the side chat about that thread`,
+            hint: 'Promote an answer the side-chat panel shows; only that thread’s own side chat can be copied over.',
+          })
         })
 
       const promote = contribute(threadsSidePromote).impl({
