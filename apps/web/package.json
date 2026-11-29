@@ -7,9 +7,6 @@
   "sideEffects": [
     "*.css"
   ],
-  "exports": {
-    ".": "./src/index.ts"
-  },
   "scripts": {
     "dev": "node src/dev.ts",
     "sandbox": "node sandbox/main.ts"
@@ -19,7 +16,6 @@
     "@effect/platform-node": "catalog:",
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
-    "@foldkit/ui": "catalog:",
     "@maocode/activity": "workspace:*",
     "@maocode/agent-loop": "workspace:*",
     "@maocode/ai-accounts": "workspace:*",
@@ -75,12 +71,6 @@
     "@maocode/workspace-jj": "workspace:*",
     "effect": "catalog:",
     "foldkit": "catalog:",
-    "foldkit-bundle": "catalog:",
-    "foldkit-media": "catalog:",
-    "foldkit-mixins": "catalog:",
-    "foldkit-mixins-ui": "catalog:",
-    "foldkit-primitives": "catalog:",
-    "foldkit-surface": "catalog:",
     "pele": "1.8.0",
     "uqr": "0.1.3",
     "yjs": "13.6.33",
@@ -88,8 +78,6 @@
   },
   "devDependencies": {
     "@effect/ui-devtools": "catalog:",
-    "@foldkit/devtools": "catalog:",
-    "@foldkit/vite-plugin": "catalog:",
     "@maocode/host": "workspace:*",
     "@maocode/kernel-test": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",

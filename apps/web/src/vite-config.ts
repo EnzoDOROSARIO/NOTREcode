@@ -1,12 +1,11 @@
-import { foldkit } from '@foldkit/vite-plugin'
 import { DevToolsVite } from '@effect/ui-devtools/node'
 import type { InlineConfig } from 'vite'
 import { yumcssExtractVite } from 'yumcss/vite'
 import { css } from './web/design/css.ts'
 
 /**
- * The Vite config the dev server and the production build share. YumCSS runs before Foldkit's transforms: it replaces
- * every `css()` call of the views with its class string and serves the atomic stylesheet as `yumcss:css`.
+ * The Vite config the dev server and the production build share. YumCSS replaces every `css()` call of the views with
+ * its class string and serves the atomic stylesheet as `yumcss:css`.
  */
 /**
  * Calls that only build a value, so a contract module's unused schemas and operations drop out of the page: a
@@ -55,13 +54,16 @@ const scannedSources = [/\/apps\/web\/src\//, /\/packages\/(?:discover-ui|dockla
 export const cssExtractor = () => yumcssExtractVite(css, { root: repositoryRoot, include: scannedSources })
 
 /** Libraries only a lazy chunk uses stay out of `vendor` (a group takes every match): Effect's crypto (the relay
- * handshake), XState (the layout's drag and layout machines, in its lazy body), the opt-in WebMCP polyfill
- * (`@mcp-b/*` with its MCP SDK and zod, plugins/webmcp) and Yjs with lib0 (the shared-draft editor, `draft-sync.ts`). */
+ * handshake), Foldkit (the v1 plugin UI host, `effect-ui/v1-host.ts`, loaded only for a v1 module), the opt-in WebMCP
+ * polyfill (`@mcp-b/*` with its MCP SDK and zod, plugins/webmcp) and Yjs with lib0 (the shared-draft editor,
+ * `draft-sync.ts`). */
 const lazyOnly = [
   '/effect/dist/crypto/',
-  // Effect UI: never in vendor (its docs: a vendor group pulls lazy-only framework modules into the initial load).
+  // Effect UI: never in vendor (its docs: a vendor group pulls lazy-only framework modules, `Query` and the Markdown
+  // renderer, into the initial load); the bundler keeps what the shell draws with in the page's own chunks.
   '/@effect/ui/',
   '/@effect/ui-kit/',
+  '/foldkit/',
   '/xstate/',
   '/@mcp-b/',
   '/@w3c/webmcp-polyfill/',
@@ -70,8 +72,7 @@ const lazyOnly = [
   '/zod/',
   '/yjs/',
   '/lib0/',
-  // The transcript's Mermaid fence owns the custom element binding and the split Pele renderer.
-  '/foldkit/dist/customElement/',
+  // The transcript's Mermaid fence owns the split Pele renderer.
   '/pele/',
   // The invite sheet's QR code (`plugins/invites`' `uqr`, a browser island): its own lazy chunk, never vendor.
   '/uqr/',
@@ -118,14 +119,14 @@ export const webViteConfig = (options: { readonly root: string; readonly env?: R
     root: options.root,
     configFile: false,
     logLevel: 'warn',
-    plugins: [cssExtractor(), foldkit({ devToolsMcpPort: false }), ...(devtools === undefined ? [] : [devtools])],
-    // @foldkit/vite-plugin force-includes its own Effect entries but not the ones the transport client uses.
-    // Without these the page fetches hundreds of raw Effect modules on every load instead of prebundled chunks.
-    optimizeDeps: { include: ['effect/http', 'effect/socket'] },
+    plugins: [cssExtractor(), ...(devtools === undefined ? [] : [devtools])],
+    // The dev server prebundles what the transport client uses: without these the page fetches hundreds of raw Effect
+    // modules on every load instead of prebundled chunks.
+    optimizeDeps: { include: ['effect', 'effect/http', 'effect/socket', '@effect/ui', '@effect/ui/html', '@effect/ui-kit'] },
     build: {
       // One atomic stylesheet: the lazily loaded view bodies use the same `yumcss:css` classes as the page.
       cssCodeSplit: false,
-      // Libraries (Effect, Foldkit) in their own chunk: a change to the app's views does not invalidate the cached vendor
+      // Libraries (Effect, Effect UI) in their own chunk: a change to the app's views does not invalidate the cached vendor
       // code. A group takes every matching module, also one only a lazy chunk uses, so Effect's crypto (the relay
       // handshake, loaded with the pairing page) stays out of it.
       rolldownOptions: {

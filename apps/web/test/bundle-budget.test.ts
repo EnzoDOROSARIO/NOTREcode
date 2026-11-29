@@ -3,27 +3,47 @@ import { Effect } from 'effect'
 import { buildWeb } from '../src/build.ts'
 import { measureWeb, webBudgets } from '../src/bundle-size.ts'
 
-/** The settings panels whose update and view load with their own chunk (`Bundle.lazy`), not with the page. */
-const lazyBodies = ['plugin-manager-body', 'config-body', 'plugins-body', 'usage-body', 'budgets-body', 'onboarding-body', 'thread-list-body', 'harnesses-body']
+/**
+ * The shell root's children that load with their own chunk on first draw (`Component.lazy`), not with the page: the
+ * Settings panels, the sidebar's thread list, and each thread tab's timeline, composer and header controls.
+ */
+const lazyComponents = [
+  'plugin-manager-component',
+  'config-component',
+  'plugins-component',
+  'usage-component',
+  'budgets-component',
+  'onboarding-component',
+  'thread-list-component',
+  'harnesses-component',
+  'timeline-component',
+  'composer-component',
+  'review-card-component',
+  'run-control-component',
+  'wake-menu-component',
+  'goal-chip-component',
+  'thread-branches-component',
+  'thread-context-component',
+]
 
 describe('web bundle budget', () => {
   it.effect(
-    'the page loads under its gzip budgets, without the settings bodies, the pairing page or XState',
+    'the page loads under its gzip budgets, without the lazy components, the pairing page or the relay client',
     () =>
       Effect.gen(function* () {
         const measured = yield* measureWeb()
         const initialModules = measured.chunks.filter(chunk => chunk.initial).flatMap(chunk => chunk.modules.map(module => module.id))
-        for (const body of lazyBodies) {
+        for (const component of lazyComponents) {
           assert.isTrue(
-            measured.chunks.some(chunk => chunk.isDynamicEntry && chunk.fileName.includes(`/${body}-`)),
-            `${body} has no lazy chunk: keep the bundle's update and view behind Bundle.lazy`,
+            measured.chunks.some(chunk => !chunk.initial && chunk.fileName.includes(`/${component}-`)),
+            `${component} has no lazy chunk: draw it through Component.lazy, never a static import`,
           )
-          assert.notInclude(initialModules.join('\n'), `/views/${body}.ts`, `${body} is loaded with the page`)
+          assert.notInclude(initialModules.join('\n'), `/views/${component}.ts`, `${component} is loaded with the page`)
         }
         assert.deepStrictEqual(
-          initialModules.filter(id => id.endsWith('/web/pair.ts') || id.includes('/node_modules/xstate/') || id.includes('/relay/src/client.ts')),
+          initialModules.filter(id => id.endsWith('/web/pair.ts') || id.includes('/relay/src/client.ts')),
           [],
-          'the pairing page, the relay client and XState load only when used',
+          'the pairing page and the relay client load only when used',
         )
         // WebMCP: the page pays only the feature check; the bridge and the MCP-B polyfill (with its MCP SDK) are lazy. The
         // shell actions the palette and WebMCP share (`shell-actions.ts`) are a chunk fetched after boot.
@@ -42,7 +62,7 @@ describe('web bundle budget', () => {
         assert.deepStrictEqual(
           initialModules.filter(
             id =>
-              /\/views\/(palette-tools-body|draft-body|draft-sync)\.ts$/u.test(id) ||
+              /\/views\/(palette-tools-body|draft-component|draft-sync)\.ts$/u.test(id) ||
               /\/plugins\/(mcp\/src\/(render|schema-fields)|plugin-manager\/src\/contracts|config\/src\/contracts|backlog\/src\/contracts|drafts\/src\/contracts)\.ts$/u.test(
                 id,
               ) ||
@@ -51,11 +71,17 @@ describe('web bundle budget', () => {
           [],
           'code loaded on first open is in the first load',
         )
-        // Effect UI: a vendor group takes every match and would pull the lazy-only islands into the initial load.
+        // Foldkit is the v1 plugin UI host's alone (plans/work/effect-ui-phase4.md §2): no chunk but that host's holds a
+        // Foldkit module, and the host is a lazy chunk a page fetches only for a v1 module.
+        const foldkitModule = /\/node_modules\/(?:\.pnpm\/[^/]+\/node_modules\/)?(?:@foldkit\/[^/]+|foldkit[^/]*)\//u
+        const v1Host = measured.chunks.filter(chunk => chunk.modules.some(module => module.id.endsWith('/web/effect-ui/v1-host.ts')))
+        assert.isTrue(v1Host.length === 1 && v1Host[0]!.isDynamicEntry && !v1Host[0]!.initial, 'the v1 host must be a lazy dynamic entry of its own')
         assert.deepStrictEqual(
-          initialModules.filter(id => /\/node_modules\/@effect\/ui(-kit)?\//u.test(id)),
+          measured.chunks
+            .filter(chunk => !v1Host.includes(chunk))
+            .flatMap(chunk => chunk.modules.filter(module => foldkitModule.test(module.id)).map(module => `${chunk.fileName}: ${module.id}`)),
           [],
-          'Effect UI loads only with a lazy island until the shell moves (plans/30-effect-ui.md)',
+          'a Foldkit module rides in a chunk other than the v1 host: only `effect-ui/v1-host.ts` may import foldkit',
         )
         // The thread header draws the wake button before any wake exists, so its contract (`wake.me`, `triggers.list`,
         // `triggers.disable`) loads with the menu's first call: eager, it was 1 707 B gz of the entry (65 235 → 63 528).
@@ -66,7 +92,7 @@ describe('web bundle budget', () => {
         )
         // An island's component is a chunk of its own, never part of the page: the registry carries its metadata only
         // (`id`, `label`, `icon`, `place`, `params`) and each `load` is a dynamic `import()`. A component imported
-        // statically by the registry, by a contract its metadata names, or by main.ts would land in an initial chunk
+        // statically by the registry, by a contract its metadata names, or by the shell would land in an initial chunk
         // (the entry included) and make every island eager.
         assert.deepStrictEqual(
           initialModules.filter(id => /\/web\/views\/islands\/[^/]+-component\.ts$/u.test(id)),

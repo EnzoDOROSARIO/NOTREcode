@@ -4,8 +4,8 @@ import { type BuiltChunk, buildWeb } from './build.ts'
 
 /**
  * Gzip budgets for what a phone downloads before the page runs (README, "Bundle budgets"). Measured 2026-11-24: entry
- * 54 471 B, initial 236 528 B. The headroom is for ordinary growth; a view that needs more is a lazy Bundle
- * (`Bundle.lazy`, like the settings panels), not a raised number.
+ * 54 471 B, initial 236 528 B. The headroom is for ordinary growth; a view that needs more is a lazy child
+ * (`Component.lazy`, like the settings panels), not a raised number.
  *
  * Raised 65 000 → 70 000 on 2026-11-25 (AGENTS.md "Performance: measure first"): the layout shell's eager part
  * (Model, Message, registry, store, `while` view; 4 374 B gz measured by packages/docklayout/test/bundle-budget.test.ts)
@@ -96,8 +96,21 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * numbers, and the initial 318 166 stays. Tried first, measured: the new module exporting its island shape for the
  * registry (`.then(module => module.TriggersIsland)`, 66 095) — the shape the loader table now uses — and the
  * component's own chunk untouched (it was already lazy).
+ *
+ * Entry lowered 66 000 → 48 700 and initial raised 320 000 → 333 400 on 2026-11-29 (the phase 4 cutover,
+ * `plans/work/effect-ui-phase4.md`: the page boots the Effect UI shell root and Foldkit leaves it), measured with
+ * `node apps/web/src/bundle-size.ts` on the same M-series Mac. Before, on main@origin `a3cadcb4`: entry 59 886, initial
+ * 314 126 (vendor 242 433 with Foldkit and its mixins, 629 kB rendered). After: entry 47 952, initial 327 104; the
+ * budgets are those plus ~2 %. The initial load grows because the dock layout now draws on the first frame instead of
+ * from its lazy Foldkit body (17 106 B gz then; 20 352 B gz with its view now, packages/docklayout/test/bundle-size.ts)
+ * and Effect UI, which compresses less well than Foldkit, is the page's renderer. Tried first, measured (initial):
+ * the shell as built 371 318; Effect UI kept out of `vendor` so its lazy-only modules (`Query`, most of the Markdown
+ * renderer) stay out of the first load 346 635; the timeline, composer and every thread header control drawn as
+ * `Component.lazy` children, as their islands were 330 899; the plugin UI sources loaded with the first
+ * `ui.contributions` read 326 899 (327 104 once the Settings dialog's popup carries its role). The next cut is the
+ * layout's group menu and drop overlays behind a lazy child.
  */
-export const webBudgets = { entryGzipBytes: 66_000, initialGzipBytes: 320_000 } as const
+export const webBudgets = { entryGzipBytes: 48_700, initialGzipBytes: 333_400 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 export const gzipBytes = (text: string) =>
