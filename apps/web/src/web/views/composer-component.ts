@@ -7,6 +7,7 @@ import { iconMasks } from '../icons.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
 import { Attachments, maxPending, type Pending, PickedFile } from './attachments.ts'
 import { ComposerFacts, composerChannels } from './composer-facts.ts'
+import { adoptDrawn } from './echoes.ts'
 
 /**
  * A thread tab's composer as an Effect UI component (`plans/30-effect-ui.md`, phase 3): the field, its keys, the attach,
@@ -187,10 +188,8 @@ const ComposerDef = Html.component({
 
 /** The field after the thread view drew `facts`: its own draft while the draw is one of its echoes, the drawn one otherwise. */
 export const receive = (model: ComposerModel, facts: ComposerFacts): ComposerModel => {
-  if (facts.draft === model.draft) return { facts, draft: model.draft, echoes: [] }
-  const late = model.echoes.indexOf(facts.draft)
-  if (late !== -1) return { facts, draft: model.draft, echoes: model.echoes.slice(late + 1) }
-  return { facts, draft: facts.draft, echoes: [] }
+  const field = adoptDrawn({ drawn: facts.draft, field: model.draft, echoes: model.echoes })
+  return { facts, draft: field.field, echoes: field.echoes }
 }
 
 export const Composer = ComposerDef.make({
