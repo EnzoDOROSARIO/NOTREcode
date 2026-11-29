@@ -11,6 +11,7 @@ import { human } from '@maocode/kernel-test/invocation'
 import { Clock, ConfigProvider, Deferred, Effect, FileSystem, Fiber, Layer, Queue, Ref, Schema, Schedule, type Scope } from 'effect'
 import { agentDelegate } from '../src/index.ts'
 import { delegationPlugin, type DelegationOptions } from '../src/plugin.ts'
+import { comparePrefixes, describePrefixDiff } from './shared-prefix.ts'
 
 const NoConfig = Schema.Struct({})
 
@@ -272,6 +273,66 @@ describe('a child agent request shares the coordinator prefix', () => {
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     15_000,
+  )
+
+  it.live(
+    'the real serialized requests of a child repeat the coordinator prefix: tools, then its whole system prompt',
+    () =>
+      Effect.gen(function* () {
+        const home = yield* scratchHome
+        const requests = yield* Ref.make<ReadonlyArray<ModelRequest>>([])
+        yield* session(
+          { home, agentLoop: { defaultAgent: 'worker' }, plugins: [requestsPlugin(requests), echoFixture] },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const parent = yield* startedThread('parent')
+            // The coordinator takes its own turn first: the bytes it really sent are the ones a child should reuse.
+            yield* kernel.invoke(agentRun, { threadId: parent, agent: 'worker', wait: true })
+            yield* delegate(parent, [{ task: 'Task: apples', agent: 'worker', title: 'apples' }])
+            const childRequest = yield* awaitRequest(requests, request => (request.system ?? '').includes('started from another thread'))
+            const parentRequest = (yield* Ref.get(requests)).find(request => request.system === 'WORKER: do the task and answer briefly.')
+            assert.isDefined(parentRequest, 'the coordinator request came first')
+            const diff = comparePrefixes(parentRequest, childRequest)
+            assert.isTrue(diff.toolsEqual, `the tool definitions are the same bytes: ${describePrefixDiff(diff)}`)
+            assert.isAtLeast(diff.systemShared, (parentRequest?.system ?? '').length, `the whole coordinator prompt is shared: ${describePrefixDiff(diff)}`)
+            const parentTools = new Set((parentRequest?.tools ?? []).map(tool => tool.name))
+            assert.isTrue(
+              (childRequest.tools ?? []).every(tool => parentTools.has(tool.name)),
+              'matching never widened the child: every tool it offers is one the coordinator offers too',
+            )
+          }).pipe(Effect.provideService(CurrentInvocation, alice)),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    25_000,
+  )
+
+  it.live(
+    'a child on a different agent is reported as a real difference, never hidden by prefix matching',
+    () =>
+      Effect.gen(function* () {
+        const home = yield* scratchHome
+        const requests = yield* Ref.make<ReadonlyArray<ModelRequest>>([])
+        yield* session(
+          { home, agentLoop: { defaultAgent: 'worker' }, plugins: [requestsPlugin(requests), echoFixture] },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const parent = yield* startedThread('parent')
+            // The coordinator takes its own turn first, then delegates to its own agent: different instructions, broader tools.
+            yield* kernel.invoke(agentRun, { threadId: parent, agent: 'worker', wait: true })
+            yield* delegate(parent, [{ task: 'Task: apples', agent: 'coordinator', title: 'apples' }])
+            const childRequest = yield* awaitRequest(requests, request => (request.system ?? '').includes('started from another thread'))
+            const parentRequest = (yield* Ref.get(requests)).find(request => request.system === 'WORKER: do the task and answer briefly.')
+            assert.isDefined(parentRequest, 'the coordinator request came first')
+            const diff = comparePrefixes(parentRequest, childRequest)
+            assert.isFalse(diff.toolsEqual, 'a different agent has a different tool set, and the comparison says so')
+            assert.isFalse(diff.systemEqual, 'a different agent prompt is a different prefix, never a shorter match')
+            assert.isAtMost(diff.systemShared, 40, 'only the WORKER header is shared by accident, never the agent prompt')
+            assert.include(JSON.stringify(childRequest.tools), 'agent_delegate')
+            assert.notInclude(JSON.stringify(parentRequest?.tools), 'agent_delegate')
+          }).pipe(Effect.provideService(CurrentInvocation, alice)),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    25_000,
   )
 
   it.live(
