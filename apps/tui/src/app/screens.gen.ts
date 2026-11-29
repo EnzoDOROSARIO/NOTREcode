@@ -3,10 +3,12 @@ import type { ContributedScreen } from '@maocode/cli-plugin/tui'
 
 // oxfmt-ignore
 export const contributedScreens: ReadonlyArray<ContributedScreen> = [
+  { screen: "activity", title: "Activity", slash: "activity", operations: ["activity.list"], load: () => import('@maocode/activity/tui/activity').then(module => module.default) },
   { screen: "mail", title: "Mail", slash: "mail", operations: ["agents.read","agents.mail","agents.send"], load: () => import('@maocode/agent-mail/tui/mail').then(module => module.default) },
   { screen: "budgets", title: "Budgets", slash: "budgets", operations: ["budgets.status","budgets.resume"], load: () => import('@maocode/budgets/tui/budgets').then(module => module.default) },
   { screen: "compute", title: "Compute", slash: "compute", operations: ["compute.list","compute.providers"], load: () => import('@maocode/compute/tui/compute').then(module => module.default) },
   { screen: "profiles", title: "Profiles", slash: "profiles", operations: ["profiles.list","profiles.use"], load: () => import('@maocode/config/tui/profiles').then(module => module.default) },
+  { screen: "drafts", title: "Drafts", slash: "drafts", operations: ["drafts.list","drafts.get","drafts.create","drafts.remove"], load: () => import('@maocode/drafts/tui/drafts').then(module => module.default) },
   { screen: "federation", title: "Federation", slash: "federation", operations: ["shares.list","capabilities.list","capabilities.revoke"], load: () => import('@maocode/federation/tui/federation').then(module => module.default) },
   { screen: "leftovers", title: "Leftovers", slash: "leftovers", operations: ["leftovers.list","leftovers.remove"], load: () => import('@maocode/leftovers/tui/leftovers').then(module => module.default) },
   { screen: "memory", title: "Memory", slash: "memory", operations: ["memory.list","memory.search","memory.note","memory.forget"], load: () => import('@maocode/memory/tui/memory').then(module => module.default) },
@@ -14,4 +16,5 @@ export const contributedScreens: ReadonlyArray<ContributedScreen> = [
   { screen: "review", title: "Review", slash: "review", operations: ["reviews.threadDiff","reviews.threadComment"], load: () => import('@maocode/reviews/tui/review').then(module => module.default) },
   { screen: "side-chat", title: "Side chat", slash: "side", operations: ["threads.side.open","threads.side.ask","threads.side.promote"], load: () => import('@maocode/side-chat/tui/side-chat').then(module => module.default) },
   { screen: "skills", title: "Skills", slash: "skills", operations: ["skills.list","skills.get","skills.importable","skills.import","skills.remove"], load: () => import('@maocode/skills/tui/skills').then(module => module.default) },
+  { screen: "tasks", title: "Tasks", slash: "tasks", operations: ["tasks.list","tasks.claim","tasks.verify","tasks.receipts","tasks.get"], load: () => import('@maocode/task-collab/tui/tasks').then(module => module.default) },
 ]
