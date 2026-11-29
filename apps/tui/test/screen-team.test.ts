@@ -2,11 +2,13 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
 import { localConnection } from '@maocode/sdk'
 import { teamCreate, teamVisibility } from '@maocode/team/contracts'
+import teamScreen from '@maocode/team/tui/team'
 import { threadsCreate } from '@maocode/threads/contracts'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Effect, Fiber, FileSystem, Stream, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { TuiModel, type Model, type Msg } from '../src/app/model.ts'
+import { ScreenRegistry } from '../src/app/screens/index.ts'
 import { Slash } from '../src/app/slash.ts'
 import { Update } from '../src/app/update.ts'
 import { runTui } from '../src/runtime.ts'
@@ -140,8 +142,12 @@ describe('the team screen', () => {
   })
 
   it('loads team.list then team.feed, and its sections are the roster and the feed', () => {
+    // The screen is a plugin's: Enter opens the overlay and asks for its module, and the module's spec starts the read.
     const typed = type(model({ exposed: true }), '/team')
-    const opened = Update.apply(typed, key('return'))
+    const opening = Update.apply(typed, key('return'))
+    assert.strictEqual(opening.commands[0]?._tag, 'LoadScreenSpec')
+    ScreenRegistry.remember(teamScreen)
+    const opened = Update.apply(opening.model, { _tag: 'ScreenSpecLoaded', id: 'team' })
     const command = opened.commands[0]
     assert.strictEqual(command?._tag, 'LoadScreen')
     if (command?._tag !== 'LoadScreen') return
@@ -163,7 +169,9 @@ describe('the team screen', () => {
 
   it('tab moves to the feed, and Enter opens the thread the row names', () => {
     const typed = type(model({ exposed: true }), '/team')
-    const loaded = Update.apply(Update.apply(typed, key('return')).model, { _tag: 'ScreenLoaded', id: 'team', query: '', output: teams, extra: feed }).model
+    ScreenRegistry.remember(teamScreen)
+    const opened = Update.apply(Update.apply(typed, key('return')).model, { _tag: 'ScreenSpecLoaded', id: 'team' }).model
+    const loaded = Update.apply(opened, { _tag: 'ScreenLoaded', id: 'team', query: '', output: teams, extra: feed }).model
     // Tab reaches the feed section and its first row; Enter opens that thread.
     let next = Update.apply(loaded, key('tab')).model
     if (next.overlay._tag !== 'Screen') return expect.fail('the screen overlay stays open')

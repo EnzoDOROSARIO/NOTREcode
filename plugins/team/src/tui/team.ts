@@ -1,6 +1,6 @@
-import { TeamFeed, TeamView, teamFeed, teamList } from '@maocode/team/contracts'
+import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
+import { TeamFeed, TeamView, teamFeed, teamList } from '../contracts.ts'
 import { Schema } from 'effect'
-import { type ScreenRow, type ScreenSpec, ScreenSpecs } from './spec.ts'
 
 /**
  * The team space in the TUI (`plans/team-space.md`, chunk F): `team.list` gives the roster of every team this
@@ -60,7 +60,7 @@ const rows = (output: Schema.Json, also?: Schema.Json): ReadonlyArray<ScreenRow>
 }
 
 /** The teams on this installation, their rosters, and the threads of every teammate this one may see. */
-export const teamScreen: ScreenSpec = {
+const teamScreen: ScreenSpec = {
   id: 'team',
   title: 'Team',
   slash: 'team',
@@ -72,3 +72,5 @@ export const teamScreen: ScreenSpec = {
   actions: [],
   open: openOf,
 }
+
+export default teamScreen

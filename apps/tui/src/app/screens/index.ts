@@ -7,9 +7,7 @@ import { healthScreen } from './health.ts'
 import { pluginsScreen } from './plugins.ts'
 import { portalsScreen } from './portals.ts'
 import { processesScreen } from './processes.ts'
-import { teamScreen } from './team.ts'
 import { usageScreen } from './usage.ts'
-import { workspacesScreen } from './workspaces.ts'
 
 /**
  * What a screen's `when` reads: the contract's availability plus the model's `place`. `channel` is the transport — a thin
@@ -52,13 +50,11 @@ export class ScreenRegistry {
   static readonly core: ReadonlyArray<ScreenSpec> = [
     healthScreen,
     checkpointsScreen,
-    workspacesScreen,
     processesScreen,
     usageScreen,
     pluginsScreen,
     portalsScreen,
     accountsScreen,
-    teamScreen,
     elsewhereScreen,
   ]
 

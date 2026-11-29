@@ -10,7 +10,8 @@
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/pull-request": "./src/ui/pull-request.ts",
     "./cli/workspaces": "./src/cli/workspaces.ts",
-    "./tui/pull-requests": "./src/tui/pull-requests.ts"
+    "./tui/pull-requests": "./src/tui/pull-requests.ts",
+    "./tui/workspaces": "./src/tui/workspaces.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
@@ -83,6 +84,19 @@
           "thread.pullRequest.list",
           "threads.get",
           "thread.pullRequest.open"
+        ]
+      },
+      {
+        "screen": "workspaces",
+        "title": "Workspaces",
+        "slash": "workspaces",
+        "module": "./tui/workspaces",
+        "operations": [
+          "workspaces.list",
+          "workspaces.status",
+          "workspaces.diff",
+          "workspaces.integrate",
+          "workspaces.remove"
         ]
       }
     ]

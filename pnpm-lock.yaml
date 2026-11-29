@@ -5850,6 +5850,9 @@ importers:
 
   plugins/team:
     dependencies:
+      '@maocode/cli-plugin':
+        specifier: workspace:*
+        version: link:../../packages/cli-plugin
       '@maocode/federation':
         specifier: workspace:*
         version: link:../federation

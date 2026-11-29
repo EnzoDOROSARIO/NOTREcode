@@ -9,9 +9,11 @@
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
     "./repo-key": "./src/repo-key.ts",
-    "./settings": "./src/settings.ts"
+    "./settings": "./src/settings.ts",
+    "./tui/team": "./src/tui/team.ts"
   },
   "dependencies": {
+    "@maocode/cli-plugin": "workspace:*",
     "@maocode/federation": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
@@ -20,5 +22,20 @@
     "@maocode/threads": "workspace:*",
     "@maocode/workspace-jj": "workspace:*",
     "effect": "catalog:"
+  },
+  "maocode": {
+    "id": "team",
+    "tui": [
+      {
+        "screen": "team",
+        "title": "Team",
+        "slash": "team",
+        "module": "./tui/team",
+        "operations": [
+          "team.list",
+          "team.feed"
+        ]
+      }
+    ]
   }
 }

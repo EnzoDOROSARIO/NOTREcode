@@ -1,27 +1,20 @@
+import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
+import { Revision, Workspace, WorkspaceRepoDiff } from '../contracts.ts'
 import { Schema } from 'effect'
-import { type ScreenRow, type ScreenSpec, ScreenSpecs } from './spec.ts'
 
-const Workspace = Schema.Struct({
-  thread: Schema.String,
-  project: Schema.String,
-  name: Schema.String,
-  path: Schema.String,
-  base: Schema.String,
-  vcs: Schema.Literals(['jj', 'git', 'multi']),
-  repos: Schema.Array(Schema.Struct({ name: Schema.String, path: Schema.String, base: Schema.String })),
-})
-
+/** `workspaces.status` as this screen reads it: the workspace, its base, and the revisions above it. */
 const WorkspaceStatus = Schema.Struct({
   workspace: Workspace,
   status: Schema.String,
-  revisions: Schema.Array(Schema.Struct({ changeId: Schema.String, description: Schema.String, conflicted: Schema.Boolean, empty: Schema.Boolean })),
+  revisions: Schema.Array(Revision),
 })
 
+/** `workspaces.diff` as this screen reads it: the patch against the base, per member repository. */
 const WorkspaceDiff = Schema.Struct({
   base: Schema.String,
   patch: Schema.String,
   truncated: Schema.Boolean,
-  repos: Schema.Array(Schema.Struct({ name: Schema.String, base: Schema.String, patch: Schema.String, truncated: Schema.Boolean })),
+  repos: Schema.Array(WorkspaceRepoDiff),
 })
 
 const RowKey = Schema.Struct({ thread: Schema.String })
@@ -69,7 +62,7 @@ const diffText = (output: Schema.Json): string => {
 }
 
 /** Every thread workspace: its status with `s`, its patch with `d`, and `i` / `x` to integrate or remove it. */
-export const workspacesScreen: ScreenSpec = {
+const workspacesScreen: ScreenSpec = {
   id: 'workspaces',
   title: 'Workspaces',
   slash: 'workspaces',
@@ -113,3 +106,5 @@ export const workspacesScreen: ScreenSpec = {
     },
   ],
 }
+
+export default workspacesScreen
