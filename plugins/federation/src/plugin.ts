@@ -69,7 +69,7 @@ import {
 import { ThreadCarry } from './carry.ts'
 import { federationExposures } from './exposures.ts'
 import { KeyIdentities } from './identity.ts'
-import { PeerClient } from './peer-client.ts'
+import { PeerClient, peerTimeoutDefaultMs } from './peer-client.ts'
 import {
   peersAsk,
   peersAuthorize,
@@ -155,6 +155,12 @@ export interface FederationOptions {
         readonly timeoutMs?: number | undefined
       }
     | undefined
+  /**
+   * How long one request to another installation may take before it fails as unreachable, in milliseconds. Default:
+   * 10 000; `federation.peerTimeoutMs` accepts 100–120 000. A call that declares its own budget in its input
+   * (`workers.remote.run`'s `timeoutMs`) keeps that budget plus a margin, so a slow command is never cut here.
+   */
+  readonly peerTimeoutMs?: number | undefined
 }
 
 /**
@@ -220,6 +226,8 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
       const path = yield* Path.Path
       const redactor = yield* makeRedactor(options.redaction)
       const deps: FederationDeps = { store, identity: self, client, random, redactor }
+      /** Every peer request this installation makes, bounded so a wedged peer costs one deadline and not a session. */
+      const peerTimeoutMs = options.peerTimeoutMs ?? peerTimeoutDefaultMs
       const now = Clock.currentTimeMillis
 
       const ConfigKeys = Schema.Struct({ plugins: Schema.Array(Schema.Struct({ settings: Schema.Array(Schema.Struct({ key: Schema.String })) })) })
@@ -251,6 +259,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                   input: { settings: [...options.settings] },
                   participant: { id: self.did, kind: 'human' },
                   correlationId: options.correlationId,
+                  timeoutMs: peerTimeoutMs,
                 }),
               ),
               answer =>
@@ -995,6 +1004,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                 input: { thread: input.thread },
                 participant: invocation.participant,
                 correlationId: invocation.correlationId,
+                timeoutMs: peerTimeoutMs,
               }).pipe(
                 Effect.catchTag('UnknownResource', error => Effect.fail(new ThreadNotFound({ thread: input.thread, hint: error.hint }))),
                 Effect.catchTag(['HostUnreachable', 'InvalidRecord', 'FederationStorageFailure', 'PeerCallFailed'], error =>
@@ -1186,6 +1196,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                 input: input.input,
                 participant: { id: self.did, kind: 'human' },
                 correlationId: invocation.correlationId,
+                timeoutMs: peerTimeoutMs,
               })
               return answer.answer
             }),

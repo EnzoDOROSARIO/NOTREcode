@@ -135,7 +135,10 @@ const hostedFederation = (
       const services = yield* Layer.build(
         node.layerFederatedInstallation({ url, peerHttpClient: peer => relay.makeRelayHttpClient({ underlying: peer.client, identity: peer.identity }) }),
       )
-      const contributions = yield* Effect.provideContext(federation.makeFederationPlugin({ redaction: settings.redaction }).setup, services)
+      const contributions = yield* Effect.provideContext(
+        federation.makeFederationPlugin({ redaction: settings.redaction, peerTimeoutMs: settings.peerTimeoutMs }).setup,
+        services,
+      )
       const installation = Context.get(services, federation.LocalInstallation)
       const identities = Context.get(services, federation.KeyIdentities)
       const events = Context.get(services, federation.FederationEvents)

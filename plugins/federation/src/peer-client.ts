@@ -46,6 +46,32 @@ const unreachable = (url: string) => (cause: { readonly message: string }) =>
     hint: 'check that the installation is running at the address in its owner-signed host record and that the network allows the call, then retry',
   })
 
+/** How long one peer request may take before the host counts as unreachable. Default of `federation.peerTimeoutMs`. */
+export const peerTimeoutDefaultMs = 10_000
+
+/**
+ * Slack added to a call that declares its own budget in its input (`workers.remote.run` ships its command's
+ * `timeoutMs`): the peer deadline must never pre-empt a budget the call already carries, or a long command would be cut
+ * at the peer timeout and then reported as an unreachable host.
+ */
+const declaredBudgetMarginMs = 5_000
+
+const timedOut = (url: string, budgetMs: number) =>
+  new HostUnreachable({
+    url,
+    reason: `the peer did not answer within ${budgetMs} ms`,
+    hint: `Is ${url} running \`mao serve\`? Raise federation.peerTimeoutMs for slow links.`,
+  })
+
+const decodeDeclaredBudget = Schema.decodeUnknownOption(Schema.Struct({ timeoutMs: Schema.Number }))
+
+/** The budget a peer call runs under: the one it declares in its input, else the caller's, else the default. */
+const budgetOf = (options: { readonly timeoutMs?: number | undefined; readonly input: Json }): number => {
+  const declared = decodeDeclaredBudget(options.input)
+  if (Option.isSome(declared)) return declared.value.timeoutMs + declaredBudgetMarginMs
+  return options.timeoutMs ?? peerTimeoutDefaultMs
+}
+
 const noKey = (operation: string, participant: Participant) =>
   new OperationDenied({
     operationId: operation,
@@ -84,10 +110,17 @@ const signEnvelope = (
     return { payload, signature: yield* signer.key.sign(payload), protocol: FederationProtocol.supported }
   })
 
-const post = (deps: FederationDeps, url: string, body: unknown) =>
-  deps.client
-    .execute(HttpClientRequest.post(url).pipe(HttpClientRequest.bodyJsonUnsafe(body)))
-    .pipe(Effect.mapError(unreachable(url)), Effect.withSpan('federation peer request', { attributes: { url } }))
+/**
+ * One POST to a peer, bounded by `budgetMs`: a peer that accepts the connection and never answers fails as unreachable
+ * instead of holding the caller for as long as the socket stays open.
+ */
+const post = (deps: FederationDeps, url: string, body: unknown, budgetMs: number) =>
+  deps.client.execute(HttpClientRequest.post(url).pipe(HttpClientRequest.bodyJsonUnsafe(body))).pipe(
+    Effect.mapError(unreachable(url)),
+    Effect.timeout(budgetMs),
+    Effect.catchTag('TimeoutError', () => Effect.fail(timedOut(url, budgetMs))),
+    Effect.withSpan('federation peer request', { attributes: { url, timeoutMs: budgetMs } }),
+  )
 
 /** A host's typed refusal, as the local caller sees it: a denial names the host, a domain error keeps its JSON. */
 const failWire = (operation: string, host: string, json: unknown): Effect.Effect<never, PeerCallFailed | OperationDenied | HostUnreachable> => {
@@ -139,6 +172,8 @@ const knownHost = (deps: FederationDeps, resource: string): Effect.Effect<Signed
 interface PeerCallOptions {
   readonly resource: string
   readonly operation: string
+  /** How long the peer request may take; a call whose input declares its own budget keeps it. Default: 10 000 ms. */
+  readonly timeoutMs?: number | undefined
   readonly input: Json
   readonly participant: Participant
   readonly correlationId: string
@@ -181,7 +216,7 @@ const peerCall = (deps: FederationDeps, options: PeerCallOptions): Effect.Effect
     const attempt = (hop: number): Effect.Effect<Json, PeerError | OperationDenied, Kernel> =>
       Effect.gen(function* () {
         const { host, body } = yield* prepared(deps, options)
-        const response = yield* post(deps, `${host.record.url}/federation/call`, body)
+        const response = yield* post(deps, `${host.record.url}/federation/call`, body, budgetOf(options))
         const json = yield* response.json.pipe(Effect.mapError(unreachable(host.record.url)))
         if (response.status === 200) return yield* decodeJson(json).pipe(Effect.mapError(error => unreachable(host.record.url)(error)))
         if (response.status === 409 && hop < maxMoveHops) {
@@ -201,7 +236,7 @@ const peerWatch = (deps: FederationDeps, options: PeerCallOptions): Stream.Strea
   Stream.unwrap(
     Effect.gen(function* () {
       const { host, body } = yield* prepared(deps, options)
-      const response = yield* post(deps, `${host.record.url}/federation/watch`, body)
+      const response = yield* post(deps, `${host.record.url}/federation/watch`, body, budgetOf(options))
       if (response.status !== 200) {
         const json = yield* response.json.pipe(Effect.mapError(unreachable(host.record.url)))
         return yield* failWire(options.operation, host.record.installation, json)
@@ -243,10 +278,12 @@ const peerAsk = (
     readonly input: Json
     readonly participant: Participant
     readonly correlationId: string
+    /** How long each request to `url` may take. Default: 10 000 ms. */
+    readonly timeoutMs?: number | undefined
   },
 ): Effect.Effect<{ readonly installation: string; readonly answer: Json }, PeerError | OperationDenied, Kernel> =>
   Effect.gen(function* () {
-    const infoResponse = yield* post(deps, `${options.url}/federation/info`, {})
+    const infoResponse = yield* post(deps, `${options.url}/federation/info`, {}, budgetOf({ timeoutMs: options.timeoutMs, input: {} }))
     const info = yield* infoResponse.json.pipe(
       Effect.flatMap(decodeInfo),
       Effect.mapError(error => unreachable(options.url)({ message: `no federation identity at this url: ${error.message}` })),
@@ -259,7 +296,7 @@ const peerAsk = (
       audience: info.did,
       correlationId: options.correlationId,
     })
-    const response = yield* post(deps, `${options.url}/federation/call`, body)
+    const response = yield* post(deps, `${options.url}/federation/call`, body, budgetOf(options))
     const json = yield* response.json.pipe(Effect.mapError(unreachable(options.url)))
     if (response.status !== 200) return yield* failWire(options.operation, info.did, json)
     return { installation: info.did, answer: json }
