@@ -1,4 +1,4 @@
-import { Command, Component, UiSchema } from '@effect/ui'
+import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { css } from '@maocode/design/css'
@@ -7,7 +7,9 @@ import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { inlineError, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
 import { describeError } from '@maocode/web-plugin/errors'
-import { Effect, Schema } from 'effect'
+import { runsWatch } from '@maocode/runs'
+import { messagesWatch } from '@maocode/threads/contracts'
+import { Effect, Result, Schema, Stream } from 'effect'
 import { agentChildren, ChildStatus } from '../contracts.ts'
 
 /**
@@ -20,8 +22,10 @@ import { agentChildren, ChildStatus } from '../contracts.ts'
  * gives it a panel kind from the plugin's own `ui-metadata.ts` (`contributeUi`), never a line in `apps/web`. The thread
  * is the panel's `threadId` param (`IslandParams`), so two panels of two coordinators stay apart.
  *
- * The list is read when the panel mounts and when the person asks for it (Refresh): a child that reports while the
- * panel is open is described to the coordinator through `plugins/delegation/src/child-settled.ts`.
+ * Live without a timer: while the panel is drawn it follows each running child's run (`runs.watch`) and the
+ * coordinator's thread (`messages.watch`), and re-reads `agent.children` on what arrives. A child that settles and
+ * reports therefore moves its row to `reported` in place, which is what the coordinator is woken for
+ * (`plugins/delegation/src/child-settled.ts` publishes the same settlement into its prompt).
  */
 
 /** The thread the panel draws: its `threadId` panel param, `''` for a panel the palette opened without one. */
@@ -52,6 +56,10 @@ export const SubagentsMessage = UiSchema.TaggedEnum({
   ClickedKeep: {},
   ConfirmedStop: { runId: Schema.String },
   Stopped: { runId: Schema.String, state: Schema.String },
+  /** A child's run moved: a settled one re-reads the list, so a report that landed with it shows at once. */
+  ChildMoved: { runId: Schema.String, state: Schema.String },
+  /** The coordinator's thread gained a message: `delegation.report` marks the rows it carried as reported. */
+  ThreadMoved: {},
   Refreshed: {},
 })
 
@@ -213,8 +221,48 @@ export const SubagentsNoDeps = SubagentsDef.make({
         notice: 'Stopping the child: it ends cancelled at its next step, and its thread keeps what it wrote.',
         children: $.model.children.map(row => (row.runId === runId ? { ...row, state } : row)),
       }),
+    ChildMoved: ($, { runId, state }) =>
+      settledStates.has(state)
+        ? // The settlement is what the coordinator is woken for: read the row again rather than guess that it reported.
+          $.evolve({ busy: true }).run(LoadChildren.make())
+        : $.evolve({ children: $.model.children.map(row => (row.runId === runId ? { ...row, state } : row)) }),
+    ThreadMoved: $ => $.evolve({ busy: true }).run(LoadChildren.make()),
     Refreshed: $ => $.evolve({ busy: true, error: '', notice: '' }).run(LoadChildren.make()),
   },
+  subscriptions: ({ model }) => [
+    // The runs a row follows, read live: keyed by the child run ids, so a child that starts after the panel opened
+    // still arrives (its run is watched by id, not by the state the first read happened to see).
+    model.children.length === 0
+      ? false
+      : Subscription.make(
+          'children',
+          model.children
+            .map(row => row.runId)
+            .sort()
+            .join(','),
+          (key: string) => {
+            const watched = new Set(key.split(','))
+            return Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(runsWatch, { fromNow: true })))).pipe(
+              Stream.filterMap(event =>
+                event.event._tag === 'Lifecycle' && watched.has(event.runId)
+                  ? Result.succeed(SubagentsMessage.ChildMoved({ runId: event.runId, state: event.event.state }))
+                  : Result.fail(undefined),
+              ),
+              // A dropped watch leaves the rows to the next read: nothing to report, and no timer to retry with.
+              Stream.catchCause(() => Stream.empty),
+            )
+          },
+        ),
+    // The coordinator's thread: `delegation.report` posts the children's results there, which is the report itself.
+    model.threadId === ''
+      ? false
+      : Subscription.make('thread', model.threadId, (threadId: string) =>
+          Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(messagesWatch, { thread: threadId, tail: 1 })))).pipe(
+            Stream.map(() => SubagentsMessage.ThreadMoved()),
+            Stream.catchCause(() => Stream.empty),
+          ),
+        ),
+  ],
   view: (h, model) =>
     h.section
       .attr('id', 'subagents-panel')
