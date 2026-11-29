@@ -48,7 +48,8 @@ describe('mao refuses an obvious command typo before booting', () => {
         assert.strictEqual(result.exitCode, 2)
         assert.include(result.stderr, 'unknown command "seerve"')
         assert.include(result.stderr, 'Did you mean mao serve?')
-        assert.include(result.stderr, 'mao -- seerve')
+        assert.include(result.stderr, 'mao -p "seerve"', 'the hint names the headless form')
+        assert.include(result.stderr, 'mao chat "seerve"', 'the hint names the thread form')
         // Booted no runtime: no manifest cache, SQLite, plugin directory or thread was written.
         assert.deepStrictEqual(yield* fs.readDirectory(dirs.home), before)
         yield* recordOutput({ name: 'unknown-command', command: 'mao seerve', text: result.output, replace: [] })

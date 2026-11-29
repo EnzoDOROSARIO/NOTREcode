@@ -401,6 +401,12 @@ export interface ShortcutConfig {
   readonly configured: Readonly<Record<string, string | null>> | undefined
   /** `cli.shortcuts` is not a table: the CLI says so and runs the declared letters instead of failing. */
   readonly problem: string | undefined
+  /**
+   * `cli.barePrompt`: `explicit` (default) refuses words that name no command and names the forms that start a turn,
+   * `chat` opens the REPL with the prompt as its first message. Read in the same file read as the letters: the refusal
+   * happens before any parser or runtime exists, so it cannot afford one of its own.
+   */
+  readonly barePrompt: 'explicit' | 'chat'
 }
 
 /** A configured key the table refused: it would have changed what an existing command word means. */
@@ -421,13 +427,18 @@ const installationHome = (path: Path.Path): Effect.Effect<string | undefined> =>
     return home === undefined || home === '' ? undefined : path.join(home, '.maocode')
   })
 
-/** Only the two keys this reads, so a setting this build does not know cannot turn every alias off. */
-const ConfigFile = Schema.fromJsonString(Schema.Struct({ cli: Schema.optionalKey(Schema.Struct({ shortcuts: Schema.optionalKey(CliShortcuts) })) }))
+/** Only the keys this reads, so a setting this build does not know cannot turn every alias off. */
+const ConfigFile = Schema.fromJsonString(
+  Schema.Struct({
+    cli: Schema.optionalKey(Schema.Struct({ shortcuts: Schema.optionalKey(CliShortcuts), barePrompt: Schema.optionalKey(Schema.String) })),
+  }),
+)
 
 /**
  * This installation's alias settings, from `<home>/config.json` and nothing else: one small file read, so `mao s` and
  * `mao --help` never boot a runtime for it. A missing file means the declared letters; a file whose `cli.shortcuts` is not
- * a table means the declared letters plus a `problem` the CLI says once, with the command that fixes it.
+ * a table means the declared letters plus a `problem` the CLI says once, with the command that fixes it. `cli.barePrompt`
+ * rides along in the same read, because the refusal it decides happens before any parser or runtime exists.
  */
 const readConfig = (
   options: { readonly home?: string | undefined } = {},
@@ -436,7 +447,7 @@ const readConfig = (
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const home = options.home ?? (yield* installationHome(path))
-    const fallback: ShortcutConfig = { configured: undefined, problem: undefined }
+    const fallback: ShortcutConfig = { configured: undefined, problem: undefined, barePrompt: 'explicit' }
     if (home === undefined) return fallback
     const file = path.join(home, 'config.json')
     const text = yield* fs.readFileString(file).pipe(
@@ -452,7 +463,13 @@ const readConfig = (
         ...fallback,
         problem: `${file} has a cli.shortcuts that is not a table of letters to command paths, such as {"s": "status"}; the declared aliases run instead. Fix it with \`mao config edit\`.`,
       }
-    return { configured: decoded.value.cli?.shortcuts, problem: undefined }
+    return {
+      configured: decoded.value.cli?.shortcuts,
+      problem: undefined,
+      // One value, read here rather than by a second read: anything but `chat` is the default, so a hand-edited word
+      // cannot make `mao` open a turn by accident.
+      barePrompt: decoded.value.cli?.barePrompt === 'chat' ? 'chat' : 'explicit',
+    }
   })
 
 export const commandAliases = {

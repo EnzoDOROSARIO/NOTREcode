@@ -7,7 +7,10 @@ with its switches, operations and settings; [Commands](../reference/commands.md)
 
 ## Start a turn
 
-1. `mao` on a terminal opens the REPL; `mao -p "<prompt>"` runs one headless turn and prints the answer.
+1. `mao` on a terminal opens the REPL; `mao -p "<prompt>"` runs one headless turn and prints the answer, and
+   `mao chat "<prompt>"` runs one turn on a new thread and streams it here. Words after `mao` are never a prompt by
+   accident: a word that names no command is an unknown command whose hint names those three forms (`cli.barePrompt:
+   chat` brings the old bare prompt back).
 2. `mao chat new "<text>"` starts a fresh thread, and `--workspace` gives it its own Jujutsu workspace beside the
    project, so parallel agents never edit the same checkout.
 3. `mao threads list` and `mao runs list` show what exists; `mao status` prints the home, project, participant, plugins, approvals and inbox counts in one place.

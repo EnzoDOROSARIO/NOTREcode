@@ -181,7 +181,9 @@ const workspaceFlag = Flag.Boolean('workspace').pipe(Flag.withDefault(false), Fl
 const chat = Command.make(
   'chat',
   {
-    thread: Argument.String('thread').pipe(Argument.withDescription('Thread id, or "new" to create one titled from the message.')),
+    thread: Argument.optional(Argument.String('thread')).pipe(
+      Argument.withDescription('Thread id, or "new" to create one titled from the message. One argument alone is the message, on a new thread.'),
+    ),
     message: Argument.optional(Argument.String('message')).pipe(Argument.withDescription('The message to post before the turn starts; omit it with --follow.')),
     agent: agentFlag,
     model: modelFlag,
@@ -200,13 +202,29 @@ const chat = Command.make(
     ),
     ...remoteFlags,
   },
-  config =>
-    run(
+  config => {
+    const thread = Option.getOrUndefined(config.thread)
+    const message = Option.getOrUndefined(config.message)
+    // `mao chat "<prompt>"` is one turn on a new thread: the explicit form `mao` names when free text is refused
+    // (`cli.barePrompt`), and the shortest way to say the thing you want done. `new` stays the thread, so `mao chat new`
+    // is still the missing message it always was.
+    const target =
+      thread !== undefined && thread !== 'new' && message === undefined && !config.follow ? { thread: 'new', message: thread } : { thread, message }
+    const resolved = target.thread
+    if (resolved === undefined)
+      return Effect.fail(
+        cliErrors.failure(
+          'mao chat needs a thread and a message',
+          'Run `mao chat "<prompt>"` for one turn on a new thread, or `mao chat <thread> --follow` to attach to the turn already running there.',
+          'missing_required',
+        ),
+      )
+    return run(
       () => import('./commands/chat.ts'),
       module =>
         module.runChat({
-          thread: config.thread,
-          message: Option.getOrUndefined(config.message),
+          thread: resolved,
+          message: target.message,
           agent: Option.getOrUndefined(config.agent),
           model: Option.getOrUndefined(config.model),
           yes: config.yes,
@@ -216,7 +234,8 @@ const chat = Command.make(
           after: Option.getOrUndefined(config.after),
           target: targetOf(config),
         }),
-    ),
+    )
+  },
 ).pipe(described('chat'))
 
 const runs = (generated: Generated) =>
@@ -1301,15 +1320,38 @@ const root = {
 
 const visibleNames = [...new Set(visibleCommands.map(entry => entry.path.split(' ')[0] ?? '').filter(name => name.length > 0))]
 
-/** A word that is neither a command nor a -p prompt: say what was probably meant instead of starting a turn. */
-const unknownCommand = (word: string) => {
-  const close = visibleNames.filter(name => name.startsWith(word.slice(0, 2)) || word.startsWith(name.slice(0, 3)))
+/**
+ * How `cli.barePrompt` reads a word that names no command: `explicit` (the default) refuses it and names the forms that do
+ * start a turn, `chat` opens the REPL with the word as its first message. One setting, one sentence: the guard and the root
+ * handler both print it, so the spelling a refused command line is told to copy is the one that works in this installation.
+ */
+const promptForms = (text: string, bare: 'explicit' | 'chat'): string =>
+  bare === 'chat'
+    ? `mao -- ${text} (or quote it: mao "${text}")`
+    : `mao -p "${text}" (one headless turn, prints the answer) or mao chat "${text}" (a turn on a new thread); mao repl opens a session`
+
+/** `cli.barePrompt`, read from `<home>/config.json` without a boot: what a word that names no command means here. */
+const barePromptOf = commandAliases
+  .readConfig()
+  .pipe(Effect.map(config => config.barePrompt))
+  .pipe(Effect.orElseSucceed(() => 'explicit' as const))
+
+/**
+ * The refusal for words that name no command under `cli.barePrompt: explicit`: the commands the words are close to, then
+ * the forms that do start a turn. A prompt never starts one here by itself (owner decision 2026-12-01: a guessed or
+ * mistyped command used to create a thread and spend tokens), so the hint has to leave the reader two working ways out.
+ */
+const refuseBarePrompt = (text: string) => {
+  const close = visibleNames.filter(name => name.startsWith(text.slice(0, 2)) || text.startsWith(name.slice(0, 3)))
   return cliErrors.failure(
-    `unknown command ${word}`,
-    `${close.length === 0 ? '' : `Did you mean ${close.join(', ')}? `}Run \`mao --help\` for the commands, or \`mao -p "${word}"\` to send it as a prompt.`,
+    `unknown command "${text}"`,
+    `${close.length === 0 ? '' : `Did you mean ${close.join(', ')}? `}Run \`mao --help\` for the commands. To send it as a prompt: ${promptForms(text, 'explicit')}.`,
     'unknown_command',
   )
 }
+
+/** A word that is neither a command nor a -p prompt: say what was probably meant instead of starting a turn. */
+const unknownCommand = (word: string) => refuseBarePrompt(word)
 
 /** `cli.defaultInterface` from the installation's config.json, read without booting; anything unreadable means the REPL. */
 const defaultInterface = Effect.gen(function* () {
@@ -1368,6 +1410,10 @@ const rootHandler = (config: {
       )
     const stdio = yield* Stdio.Stdio
     const interactive = (yield* stdio.stdinIsTerminal) && (yield* stdio.stdoutIsTerminal)
+    // `cli.barePrompt: explicit` (the default) refuses a prompt here too, so the answer is the same whether the words came
+    // before or after `--`: one refusal, one hint, on a terminal and in a pipe alike. The guard refused the plain spellings
+    // before any boot; this catches what it leaves to the parser (`mao -- <prompt>`, a word after a global flag).
+    if (prompt !== undefined && (yield* barePromptOf) === 'explicit') return yield* unknownCommand(prompt)
     if (!interactive) {
       if (prompt !== undefined) return yield* unknownCommand(prompt)
       // The same screen `mao --help` prints, from the same tables: a bare `mao` in a pipe is a person asking what to do.
@@ -1751,8 +1797,9 @@ const declaredCommand = (words: ReadonlyArray<string>): CommandEntry | undefined
 }
 
 /**
- * A bare `mao` that names no command starts a thread with the word as its prompt; a typo must not cost a runtime boot.
- * The refusal is a usage failure (exit 2), its hint names the command that was meant and how to send the word as a prompt.
+ * A bare `mao` that names no command is not a prompt: `cli.barePrompt: explicit` (the default) refuses it and names the
+ * forms that do start a turn, `chat` keeps the older behaviour (the word is the REPL's first message). A typo must not cost
+ * a runtime boot either way. The refusal is a usage failure (exit 2), and its hint names the command that was meant.
  *
  * Before a boot the guard only knows the hand-written tree plus the cached manifest. A hand-written group merges generated
  * verbs under its path (`mao threads export`), so a word below one cannot be judged unless that manifest is current:
@@ -1761,6 +1808,8 @@ const declaredCommand = (words: ReadonlyArray<string>): CommandEntry | undefined
  */
 const refuseMistypedCommand = <Known extends GeneratedCommandsKnown, R>(options: {
   readonly args: ReadonlyArray<string>
+  /** `cli.barePrompt` of this installation: what a word that names no command means here. */
+  readonly barePrompt: 'explicit' | 'chat'
   /** Read only when the words are not all hand-written, so a known command never pays for the manifest. */
   readonly generated: Effect.Effect<Known, never, R>
 }): Effect.Effect<Known | undefined, CliFailure, R | FileSystem.FileSystem | Path.Path> =>
@@ -1807,17 +1856,23 @@ const refuseMistypedCommand = <Known extends GeneratedCommandsKnown, R>(options:
       return yield* Effect.fail(
         cliErrors.failure(
           `unknown command "${mistyped.word}"`,
-          `Did you mean mao ${mistyped.suggestion}? To send it as a prompt anyway: mao -- ${asPrompt} (or quote it: mao "${asPrompt}"). Run mao --help for every command.`,
+          `Did you mean mao ${mistyped.suggestion}? To send it as a prompt anyway: ${promptForms(asPrompt, options.barePrompt)}. Run mao --help for every command.`,
           'unknown_command',
         ),
       )
     }
-    // A word that names no command is a prompt only when it is the whole command line (`mao "explain this"`): a second
-    // word, or `--help`, asks for a command that does not exist, so name it instead of answering with the root's help.
+    // A word that names no command is a prompt only when the whole command line is that one word (`mao "explain this"`,
+    // `mao hi`), and only while this installation still opts into it: under `cli.barePrompt: explicit` — the default —
+    // the word is no more a command than a mistyped one, so it is refused here with the forms that do start a turn. That
+    // judgment needs the current table for the same reason as the refusal below: the snapshot a cold home starts from
+    // lists no generated verb, so `mao context` (a generated command) would look like a prompt. A second word, or
+    // `--help`, asks for a command that does not exist in either mode.
     // Only the root word is judged here: once it names a command, the words after it are that command's arguments
     // (`mao context <threadId>`, `mao mode <thread> plan`), never command words the table has to list. A group's own
     // verbs (`mao threads list`) are the parser's business for the same reason: the table lists the operations a
     // command calls, not every subcommand a group builds.
+    if (options.barePrompt === 'explicit' && generated.current && !asksForACommand && !namesAGroup && word !== '')
+      return yield* Effect.fail(refuseBarePrompt(word))
     if (!generated.current || !asksForACommand || namesAGroup) return generated
     // A word the installation's config names as an installed plugin whose commands are missing from a current table: say
     // which plugin and how to get it back, instead of the generic line about plugins a first-run reader has no plugin in.
@@ -1841,7 +1896,7 @@ const refuseMistypedCommand = <Known extends GeneratedCommandsKnown, R>(options:
     return yield* Effect.fail(
       cliErrors.failure(
         `unknown command "${word}"`,
-        `To send it as a prompt: mao -- ${asPrompt} (or quote it: mao "${asPrompt}"). Run mao --help for every command; a plugin's own commands appear once its plugin is installed and enabled (mao plugins list).`,
+        `To send it as a prompt: ${promptForms(asPrompt, options.barePrompt)}. Run mao --help for every command; a plugin's own commands appear once its plugin is installed and enabled (mao plugins list).`,
         'unknown_command',
       ),
     )
@@ -1856,7 +1911,11 @@ const shortcutsOf = (): Effect.Effect<ShortcutConfig, never, CliRequirements> =>
   Effect.gen(function* () {
     const config = yield* commandAliases
       .readConfig()
-      .pipe(Effect.catch(error => Effect.succeed<ShortcutConfig>({ configured: undefined, problem: `${error.message}; the declared aliases run instead.` })))
+      .pipe(
+        Effect.catch(error =>
+          Effect.succeed<ShortcutConfig>({ configured: undefined, barePrompt: 'explicit', problem: `${error.message}; the declared aliases run instead.` }),
+        ),
+      )
     if (config.problem !== undefined) yield* Effect.flatMap(Output, out => out.status(`warning: ${config.problem}`))
     return config
   })
@@ -1889,7 +1948,7 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
     const skipsManifest = knownBare || opensInteractive
     const cached = skipsManifest ? { paths: [], aliases: [], current: false, fromSnapshot: true, manifest: undefined } : yield* cachedGenerated
     const known = expandAliases(typed, commandAliases.build({ derived: cached.aliases ?? [], paths: cached.paths, config: shortcuts }))
-    yield* refuseMistypedCommand({ args: known, generated: Effect.succeed(cached) })
+    yield* refuseMistypedCommand({ args: known, barePrompt: shortcuts.barePrompt, generated: Effect.succeed(cached) })
     const generated = yield* generatedFor.args(known, cached.manifest)
     // The boot that wrote a stale manifest keeps its runtime for this command (`SharedRuntime`): one boot, not two.
     const rest = Effect.gen(function* () {
@@ -1917,6 +1976,7 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
       const snapshotServes = root !== undefined && plannedRoots.has(root)
       yield* refuseMistypedCommand({
         args,
+        barePrompt: shortcuts.barePrompt,
         generated: Effect.succeed({ paths: generatedPathsOf(generated), current: !fromSnapshot || !snapshotServes, fromSnapshot }),
       })
       // A group whose plugin is off has no command behind it: say so (and how to turn the plugin on) before the parser reads

@@ -150,7 +150,8 @@ const tail = [
 /** One example per way in, spelled out and copied as typed: the tiered screen's proof that `mao` runs at all. */
 const tryOut: ReadonlyArray<readonly [string, string]> = [
   ['mao setup', 'trust, a model, a first thread'],
-  ['mao "what is this repo?"', 'the REPL, on a terminal'],
+  ['mao repl', 'the REPL, on a terminal: a session you keep'],
+  ['mao chat "what is this repo?"', 'one turn on a new thread, streamed here'],
   ['mao -p "summarise the diff"', 'one headless turn: the answer, then exit'],
   ['mao serve', 'the web UI at its address, with a login link'],
   ['mao ops describe threads.list', 'one operation, input to output'],
@@ -167,9 +168,11 @@ export const renderEveryday = (tiers: HelpTiers): string => {
     'mao: one harness for people and agents',
     '',
     'USAGE',
-    '  mao <command> [flags] [<prompt>]',
+    '  mao <command> [flags]',
+    '  mao                  the REPL (or the TUI) on a terminal',
+    '  mao repl             the REPL; -c and --resume continue a thread',
+    '  mao chat "<prompt>"  one turn on a new thread, streamed here',
     '  mao -p "<prompt>"    one headless turn: prints the answer and exits',
-    '  mao "<prompt>"       the REPL, on a terminal',
     '  mao t l              shorthand: (parentheses) mark a one-letter alias',
     '',
     'EVERYDAY',

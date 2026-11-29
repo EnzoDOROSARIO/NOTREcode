@@ -23,6 +23,13 @@ export const CliFileSettings = Schema.Struct({
   /** What bare `mao` opens on a terminal: the line REPL (default) or the full-screen TUI. `mao repl` and `mao tui` open either. */
   defaultInterface: Schema.optionalKey(Schema.Literals(['repl', 'tui'])),
   /**
+   * What words after `mao` mean when they name no command. `explicit` (default) refuses them as an unknown command, with the
+   * forms that do start a turn (`mao -p "<prompt>"`, `mao chat "<prompt>"`, `mao repl`); `chat` keeps the older behaviour,
+   * where `mao "<prompt>"` opens the REPL with the prompt as its first message. A bare `mao` with no words opens the
+   * REPL/TUI whatever this says. Read before the command is parsed, so the refusal costs no boot.
+   */
+  barePrompt: Schema.optionalKey(Schema.Literals(['explicit', 'chat'])),
+  /**
    * Whether `mao` and `mao tui` attach to this installation's shared server. `auto` (default) starts one on demand,
    * `attach` joins one that already runs without ever starting it, `off` stays in-process. `MAOCODE_SHARED_SERVER` wins.
    */

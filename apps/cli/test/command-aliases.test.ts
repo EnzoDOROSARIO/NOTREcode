@@ -224,7 +224,7 @@ describe('cli.shortcuts: this installation’s own letters', () => {
   it('repoints a letter, adds one, and reaches a verb inside a group', () => {
     const table = commandAliases.build({
       derived: [],
-      config: { configured: { s: 'inbox', z: 'usage', 'threads.z': 'threads new' }, problem: undefined },
+      config: { configured: { s: 'inbox', z: 'usage', 'threads.z': 'threads new' }, problem: undefined, barePrompt: 'explicit' },
     })
     // A repoint replaces the declared letter instead of adding a second one for that command.
     assert.deepStrictEqual(table.expand(['s']), ['inbox'])
@@ -241,6 +241,7 @@ describe('cli.shortcuts: this installation’s own letters', () => {
       config: {
         configured: { l: null, ops: 'status', z: 'threads list', 'nope.y': 'threads new', t: 'threads list' },
         problem: undefined,
+        barePrompt: 'explicit',
       },
     })
     const refused = new Map(table.refused.map(each => [each.key, each.reason]))

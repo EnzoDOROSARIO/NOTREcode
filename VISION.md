@@ -236,7 +236,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 ## 10. Interfaces
 
-1. ✓ The `mao` CLI: an interactive REPL, and headless runs with JSON and streaming JSON output.
+1. ◐ The `mao` CLI: an interactive REPL, and headless runs with JSON and streaming JSON output. Words after `mao` are never a prompt by accident: a word that names no command is refused before a boot on a current table, with the forms that do start a turn (`mao -p "…"`, `mao chat "…"`, `mao repl`), and `cli.barePrompt` switches the bare prompt back per installation. missing: a profile or project carrying `cli.barePrompt` is deferred in plans/31-deferred.md, because a profile document holds plugins and approvals only and the refusal is decided before a boot.
 2. ✓ One declaration exposes an operation everywhere: as an agent tool, an MCP tool, a `mao` command with flags and completion, and a web palette action.
 3. ✓ Stable exit codes, a JSON error format, and a recovery hint on every error; a command that answers nothing exits 0 and a failed call carries its cause in the exit code, `mao accept` included (an unrecognized or refused invitation is an error, never a silent success).
 4. ✓ Upgrading detects how maocode was installed.

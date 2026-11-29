@@ -53,6 +53,8 @@ export const runtimeSettings: Readonly<Record<string, RuntimeSetting>> = {
   'approvals.mode': { apply: 'live', thread: true },
   // Read by bare `mao` each time it starts.
   'cli.defaultInterface': live,
+  // Read before any `mao` parses its words, so the next command line uses it.
+  'cli.barePrompt': live,
   // Read by the thin entry points each time they start: `off` stays in-process, `attach` joins, `auto` starts on demand.
   'cli.sharedServer': live,
   'cli.sharedServerIdleMinutes': {

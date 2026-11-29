@@ -132,6 +132,13 @@ const coreSettings: ReadonlyArray<CoreSetting> = [
     default: 'repl',
   },
   {
+    path: ['cli', 'barePrompt'],
+    description:
+      'What words after `mao` mean when they name no command: explicit (default) refuses them as an unknown command, with the forms that do start a turn (`mao -p "<prompt>"`, `mao chat "<prompt>"`, `mao repl`); chat opens the REPL with the prompt as its first message. Bare `mao` opens the REPL/TUI either way.',
+    default: 'explicit',
+    jsonSchema: { type: 'string', enum: ['explicit', 'chat'] },
+  },
+  {
     path: ['cli', 'shortcuts'],
     description:
       'Letters typed in place of a command word: {"s": "inbox"} makes `mao s` run `mao inbox`, and {"threads.l": "threads list"} reaches a verb inside a group as `mao t l`. A key that does not fit its command is refused with the spelling that would; `mao guide commands` lists the effective table.',

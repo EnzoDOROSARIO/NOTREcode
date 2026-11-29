@@ -125,10 +125,10 @@ describe('the verification and screenshot commands over --remote', () => {
           text: [
             `$ mao help shot`,
             `error: unknown command "shot"`,
-            `hint: To send it as a prompt: mao -- shot (or quote it: mao "shot"). Run mao --help for every command; a plugin's own commands appear once its plugin is installed and enabled (mao plugins list).`,
+            `hint: To send it as a prompt: mao -p "shot" (one headless turn, prints the answer) or mao chat "shot" (a turn on a new thread); mao repl opens a session. Run mao --help for every command; a plugin's own commands appear once its plugin is installed and enabled (mao plugins list).`,
             `$ mao help verify`,
             `error: unknown command "verify"`,
-            `hint: To send it as a prompt: mao -- verify (or quote it: mao "verify"). Run mao --help for every command; a plugin's own commands appear once its plugin is installed and enabled (mao plugins list).`,
+            `hint: To send it as a prompt: mao -p "verify" (one headless turn, prints the answer) or mao chat "verify" (a turn on a new thread); mao repl opens a session. Run mao --help for every command; a plugin's own commands appear once its plugin is installed and enabled (mao plugins list).`,
             `$ mao browser screenshot --help`,
             help.output
               .split('\n')

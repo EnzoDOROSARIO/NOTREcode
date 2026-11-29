@@ -12,6 +12,7 @@ export const chapters: Readonly<Record<string, string>> = {
 
   mao setup                          trust, a login or API key, the default model, approvals (--yes unattended)
   mao                                the REPL: type a message, press Enter
+  mao chat "<prompt>"                one turn on a new thread, streamed here
   mao -p "<prompt>"                 one headless turn, then exit
   mao serve                          the web UI at its address, with a one-use login link (mao web login mints more)
   mao pair                           a phone or another device (needs a relay: relay.url and relay.appUrl)
@@ -26,6 +27,7 @@ and peers all call the same operations. \`mao\` is a thin boundary: it parses ar
 operations and renders what comes back.
 
   mao                     the interactive REPL on a terminal (help otherwise)
+  mao chat "<prompt>"     one turn on a new thread, streamed here
   mao -p "<prompt>"       one headless turn (text, json or stream-json)
   mao <group> <command>   one-shot commands; \`mao guide commands\` lists them all
   mao ops describe <id>   the exact input/output/error schema of any operation
@@ -155,13 +157,15 @@ const commands = (group: string | undefined) =>
     const generated = yield* generatedFor.current
     // The one-letter shorthands, from the same table help and completion read (`mao t l` is `mao threads list`), with this
     // installation's `cli.shortcuts` laid over the declarations so the page names the letters it actually accepts.
-    const config = yield* commandAliases
-      .readConfig()
-      .pipe(
-        Effect.catch(() =>
-          Effect.succeed<ShortcutConfig>({ configured: undefined, problem: 'this home\u2019s config.json cannot be read; the declared aliases run' }),
-        ),
-      )
+    const config = yield* commandAliases.readConfig().pipe(
+      Effect.catch(() =>
+        Effect.succeed<ShortcutConfig>({
+          configured: undefined,
+          barePrompt: 'explicit',
+          problem: 'this home\u2019s config.json cannot be read; the declared aliases run',
+        }),
+      ),
+    )
     const aliases = commandAliases.table({ generated, config })
     const all = [...visibleCommands, ...exposedPlan.entries(generated.commands)]
     // The shorthand each command answers to rides with its row, so `--json` (the docs page) lists it too.

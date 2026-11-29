@@ -51,8 +51,8 @@ $ mao t t --limit 2
 [exit 0]
 
 $ mao z
-error: unknown command z
-hint: Run `mao --help` for the commands, or `mao -p "z"` to send it as a prompt.
+error: unknown command "z"
+hint: Run `mao --help` for the commands. To send it as a prompt: mao -p "z" (one headless turn, prints the answer) or mao chat "z" (a turn on a new thread); mao repl opens a session.
 [exit 2]
 
 # A key that does not fit is refused, with the spelling that would work.
