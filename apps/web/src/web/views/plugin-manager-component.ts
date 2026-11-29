@@ -1052,7 +1052,7 @@ const listView = PluginManagerDef.fragment((h, model: PluginManagerModel) => {
       .class(settingsNote)
       .attr('aria-live', 'polite')
       .children(
-        `${model.plugins.filter(plugin => plugin.status === 'enabled' || plugin.status === 'settings-only').length} of ${model.plugins.length} enabled${visible.length === model.plugins.length ? '' : ` · ${visible.length} shown`}`,
+        `${model.plugins.filter(plugin => plugin.status !== 'disabled').length} of ${model.plugins.length} enabled${model.plugins.some(plugin => plugin.status === 'failed') ? ` · ${model.plugins.filter(plugin => plugin.status === 'failed').length} not serving` : ''}${visible.length === model.plugins.length ? '' : ` · ${visible.length} shown`}`,
       ),
     visible.length === 0 && model.plugins.length > 0
       ? h.p.attr('id', 'plugin-empty').class(settingsNote).children('No plugin matches.')

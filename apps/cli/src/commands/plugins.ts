@@ -154,6 +154,16 @@ const rowLines = (plugin: PluginSummary, columns: RowColumns, frame: number): Re
   return [`${head} ${truncateToWidth(plugin.description, room)}`]
 }
 
+/**
+ * `plugins list` counts what the configuration asked for, not what is serving: a plugin whose file stopped loading is
+ * still configured on, and its row already says `is enabled but not serving`. Summing it out read `0 of 1 enabled`
+ * under a row that said the opposite. The count is the config's; what did not load gets its own clause.
+ */
+const notServing = (plugins: ReadonlyArray<PluginSummary>) => {
+  const failed = plugins.filter(plugin => plugin.status === 'failed').length
+  return failed === 0 ? '' : ` · ${failed} not serving`
+}
+
 const describeGeneration = (generation: GenerationChange) => {
   const parts = [...generation.added.map(id => `+${id}`), ...generation.removed.map(id => `-${id}`), ...generation.changed.map(id => `~${id}`)]
   return `generation ${generation.generation}${parts.length === 0 ? ' (no plugin changed)' : `: ${parts.join(' ')}`}`
@@ -211,12 +221,12 @@ const list = (options: { readonly query: string | undefined; readonly target: Re
             for (const line of plugin.diagnostics) yield* out.line(`    ${line}`)
             if (plugin.onboarding > 0) yield* out.line(`    ${plugin.onboarding} setup step${plugin.onboarding === 1 ? '' : 's'} to go: mao setup`)
           }
-          const serving = plugins.filter(plugin => plugin.status === 'enabled' || plugin.status === 'settings-only').length
+          const configuredOn = plugins.filter(plugin => plugin.status !== 'disabled').length
           const setup = plugins.filter(plugin => plugin.onboarding > 0).length
           const unmet = plugins.filter(plugin => plugin.missing.length > 0).length
           yield* out.status(
             [
-              `${serving} of ${plugins.length} enabled`,
+              `${configuredOn} of ${plugins.length} enabled${notServing(plugins)}`,
               ...(setup === 0 ? [] : [`${setup} with setup steps to go: \`mao setup\``]),
               ...(unmet === 0 ? [] : [`${unmet} missing a requirement: \`mao plugins info <id>\``]),
               '`mao plugins info <id>` for one plugin',

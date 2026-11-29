@@ -278,4 +278,32 @@ describe('a built-in plugin that is off', () => {
       }),
     120_000,
   )
+
+  /**
+   * QA K21, finding 2: a plugin whose file stopped loading answered `✕ greeter` and, two lines below,
+   * `greeter is enabled but not serving` — then summed the list up as `0 of 1 enabled`, while `plugins info` read
+   * `installation config: enabled true`. The count said the opposite of the config it was counting.
+   */
+  live(
+    'a plugin configured on but not serving counts as enabled, and the summary names it (K21)',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const path = yield* Path.Path
+        const source = path.join(dirs.root, 'greeter-source')
+        yield* writeSource(source)
+        const installed = yield* mao(dirs, ['plugins', 'install', source, '--grant', 'trusted', '--yes'])
+        assert.isTrue(installed.success, installed.output)
+
+        const fs = yield* FileSystem.FileSystem
+        yield* fs.writeFileString(path.join(dirs.home, 'plugins', 'greeter', 'greeter.plugin.ts'), 'throw new Error("broken on purpose")\n')
+
+        const listed = yield* mao(dirs, ['plugins', 'list', 'greeter'])
+        assert.isTrue(listed.success, listed.output)
+        assert.include(listed.output, 'greeter is enabled but not serving', 'the row already said it is configured on')
+        assert.include(listed.output, '1 of 1 enabled', 'a configured-on plugin is enabled even when its file does not load')
+        assert.include(listed.output, '1 not serving', 'and the summary names the one that is not')
+      }),
+    120_000,
+  )
 })
