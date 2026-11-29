@@ -179,8 +179,8 @@ const start = async () => {
   }
   if (served) return servedConnection()
   if (new URLSearchParams(globalThis.location.search).has('gallery')) {
-    const { galleryApplication } = await import('./gallery.ts')
-    return Runtime.run(Runtime.makeApplication({ ...galleryApplication, container }))
+    const { mountGallery } = await import('./gallery-page.ts')
+    return mountGallery(container)
   }
   if (globalThis.location.hash.length > 1) {
     const { Pairing } = await import('./pair.ts')
