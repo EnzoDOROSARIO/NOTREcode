@@ -1,6 +1,7 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { contribute, defineOperation, definePlugin, type KernelShape, withInvocation } from '@maocode/kernel'
-import { Effect, Schema } from 'effect'
+import { Effect, FileSystem, Path, Schema } from 'effect'
 import { fsEdit, fsRead, fsWrite } from '../src/contracts.ts'
 import { agentIn, workspace } from './harness.ts'
 
@@ -92,6 +93,30 @@ describe('the file-changed injection', () => {
       assert.isDefined(gone, 'a removed file is a change too')
       assert.include(gone.text, 'removed or moved')
     }),
+  )
+
+  /**
+   * Two modules kept the same per-owner receipt map: the safety ledger, and the mirror `file-changed` wrapped around it
+   * to remember a read time beside each version. Both wrote on every read and both wrote again on every write, and only
+   * agreeing by convention kept a stale write refused. One map, in the ledger, is what both read now.
+   */
+  it.effect('keeps one owner receipt map, in the ledger, and no mirror of it', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = path.resolve(yield* path.fromFileUrl(new URL('../src/', import.meta.url)))
+      const files = yield* fs.glob('**/*.ts', { root })
+      const sources = yield* Effect.forEach(files, file => Effect.map(fs.readFileString(path.join(root, file)), text => ({ file, text })))
+      const owned = sources.flatMap(({ file, text }) => Array.from(text.matchAll(/new Map<string, Map<string, \w+>>/gu), () => file))
+      assert.deepStrictEqual(owned, ['read-ledger.ts'], 'the ledger owns the only per-owner receipt map')
+
+      const used = sources.find(({ file }) => file === 'file-changed.ts')
+      assert.isDefined(used, 'file-changed is the module that reads the ledger')
+      if (used === undefined) return
+      assert.isFalse(used.text.includes('new Map<'), 'a second map is a second truth about the same read')
+      assert.isFalse(used.text.includes('tracking('), 'wrapping the ledger wrote every receipt a second time')
+      assert.isFalse(/\.mtime\s*===|\.size\s*===/u.test(used.text), 'the metadata comparison belongs to the ledger')
+    }).pipe(Effect.provide(NodeServices.layer)),
   )
 
   it.live('is off by default, so a step that never enabled it reads nothing extra', () =>
