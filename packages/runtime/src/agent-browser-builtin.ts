@@ -1,5 +1,6 @@
-import { definePlugin, whenLoaded } from '@maocode/kernel'
+import { contribute, definePlugin, Kernel, whenLoaded } from '@maocode/kernel'
 import { exposeTools, type ToolExposure } from '@maocode/mcp/contracts'
+import { threadsArchive, threadsPurge } from '@maocode/threads/contracts'
 import { Effect, Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { loadPlugin } from './plugin-loaders.gen.ts'
@@ -77,10 +78,21 @@ const browserExposures: ReadonlyArray<ToolExposure> = [
 ]
 
 /**
+ * `browser.*` is only offered when it is asked for: one browser with a URL open costs real coverage. A thread that is
+ * archived or purged has no browser.
+ */
+const closeOn = (threadId: string) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    // A thread with no browser has nothing to close, and an archived thread must still archive: a refusal is the answer.
+    yield* kernel.invokeEncoded('browser.close', { threadId }).pipe(Effect.ignore)
+  })
+
+/**
  * The thread browser (`browser.*`). Off by default: a browser is a process and machine time this installation chooses to
  * spend, and the isolation the plan owes (OS sandbox, egress and portal grants) is not proven yet. `mao plugins enable
  * agent-browser` turns it on, and its eight operations then reach agents, MCP, the CLI and the palette from one
- * declaration.
+ * declaration. Closing, archiving or purging a thread closes that thread's browser and removes its profile.
  */
 export const agentBrowserBuiltin = (): BuiltinPlugin =>
   builtin({
@@ -104,7 +116,23 @@ export const agentBrowserBuiltin = (): BuiltinPlugin =>
           operations: declared.operations ?? [],
           setup: Effect.gen(function* () {
             const contributions = yield* declared.setup
-            return [...contributions, whenLoaded(exposeTools({ name: 'agent-browser', entries: browserExposures }))]
+            return [
+              ...contributions,
+              whenLoaded(exposeTools({ name: 'agent-browser', entries: browserExposures })),
+              // The thread's browser is the thread's: archiving or purging it leaves no Chromium and no profile behind.
+              whenLoaded(
+                contribute(threadsArchive).observe({
+                  name: 'close-thread-browser',
+                  tap: event => (event._tag === 'Succeeded' ? closeOn(event.output.id) : Effect.void),
+                }),
+              ),
+              whenLoaded(
+                contribute(threadsPurge).observe({
+                  name: 'close-purged-thread-browsers',
+                  tap: event => (event._tag === 'Succeeded' ? Effect.forEach(event.input.threads, closeOn, { discard: true }) : Effect.void),
+                }),
+              ),
+            ]
           }),
         }),
       ]
