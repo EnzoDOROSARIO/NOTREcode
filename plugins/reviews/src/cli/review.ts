@@ -1,5 +1,6 @@
-import { Caller, defineCliCommand, Output, render, failure } from '@maocode/cli-plugin'
-import { Effect, Schema } from 'effect'
+import { Caller, CliSettings, defineCliCommand, failure, Output, render } from '@maocode/cli-plugin'
+import { presentation } from '@maocode/cli-plugin/presentation'
+import { Clock, Effect, Schema } from 'effect'
 import { type Envelope, envelopesList, ReviewStatus, reviewsComment, reviewsList, type ReviewSummary } from '../contracts.ts'
 
 /** The `reviews.list` input with writable fields, so a filter is added only when its flag was passed. */
@@ -8,68 +9,89 @@ type ReviewsListInput = { -readonly [Key in keyof typeof reviewsList.input.Type]
 /** The `envelopes.list` input with writable fields, so a thread filter is added only when its flag was passed. */
 type EnvelopesListInput = { -readonly [Key in keyof typeof envelopesList.input.Type]: (typeof envelopesList.input.Type)[Key] }
 
-/** ISO time of epoch millis, the one format these rows print. */
+/** ISO time of epoch millis: a deadline is an absolute instant, not an age. */
 const isoTime = (millis: number): string => new Date(millis).toISOString()
 
 /**
- * A table: every column as wide as its widest cell, the counts right-aligned so two rounds of different sizes compare by
- * eye, the names left so they read as words. Padding is measured over the rows printed, never a fixed width.
+ * The columns a human block may use: what the terminal reported, or `80` when nothing measured one (a pipe, a CI log, a
+ * job that only reads `--json`). Presentation alone — the machine shape is the operation's output, untouched.
  */
-const aligned = (header: ReadonlyArray<string>, rows: ReadonlyArray<ReadonlyArray<string>>, right: ReadonlySet<number>) => {
-  const columns = Math.max(header.length, ...rows.map(cells => cells.length))
-  const fill = (cells: ReadonlyArray<string>) => [...cells, ...Array<string>(columns - cells.length).fill('')]
-  const all = [fill(header), ...rows.map(fill)]
-  const widths = Array.from({ length: columns }, (_, column) => Math.max(...all.map(cells => (cells[column] ?? '').length)))
-  return all.map(cells =>
-    cells
-      .map((cell, column) => (right.has(column) ? cell.padStart(widths[column] ?? 0) : cell.padEnd(widths[column] ?? 0)))
-      .join('\t')
-      .trimEnd(),
-  )
-}
+const humanWidth = (width: number | undefined): number => (width === undefined || width < 20 ? 80 : width)
 
-/** What one review row shows, in the order `reviewHeader` names. */
-const summaryCells = (review: ReviewSummary) => [
+const plural = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`
+
+/**
+ * A list of blocks, one subject each: a blank line between them so two reviews read as two, never as a row of a table
+ * whose columns cannot fit (two 36-cell ids and their counts do not share 80 cells).
+ */
+const blocks = (each: ReadonlyArray<ReadonlyArray<string>>): ReadonlyArray<string> => each.flatMap((lines, index) => (index === 0 ? lines : ['', ...lines]))
+
+/**
+ * One review as a person reads it: the id alone on its first line, whole (it is what `mao review show|accept` takes),
+ * then the fields a decision needs, ages as ages.
+ */
+const reviewBlock = (review: ReviewSummary, now: number, width: number): ReadonlyArray<string> => [
   review.id,
-  review.status,
-  `round ${review.round}`,
-  review.agent,
-  `${review.files} files`,
-  `${review.comments} comments`,
-  isoTime(review.createdAt),
-  review.threadId,
+  ...presentation.keyValues(
+    [
+      { key: 'status', value: `${review.status}, round ${review.round}, agent ${review.agent}` },
+      { key: 'opened', value: presentation.relativeAge({ now, at: review.createdAt }) },
+      { key: 'changes', value: `${plural(review.files, 'file', 'files')}, ${plural(review.comments, 'comment', 'comments')}` },
+      { key: 'thread', value: review.threadId },
+    ],
+    { indent: '  ', width },
+  ),
 ]
-
-const reviewHeader = ['review', 'status', 'round', 'agent', 'files', 'comments', 'created', 'thread']
 
 /**
  * What a person has to do about the reviews listed, said before the record: how many wait in the scope that was asked
- * for, and the command that reads one, integrates it or asks for more. Deciding stays with the reader; `--all` shows
+ * for, and the commands that read one, integrate it or ask for more. Deciding stays with the reader; `--all` shows
  * decided reviews, which have no next step, so it carries no line.
  */
-const pendingLines = (reviews: ReadonlyArray<ReviewSummary>, scope: string) => {
+const pendingBlock = (reviews: ReadonlyArray<ReviewSummary>, scope: string, width: number): ReadonlyArray<string> => {
   const waiting = reviews.filter(review => review.status === 'pending')
   const first = waiting[0]
   if (first === undefined) return []
   return [
-    [
-      `${waiting.length} pending in ${scope}`,
-      `\`mao review show ${first.id}\` reads it, \`mao review accept ${first.id}\` integrates it, \`mao review changes ${first.id} --text …\` asks for more.`,
-    ].join('\t'),
+    `${waiting.length} pending ${scope}`,
+    ...presentation.keyValues(
+      [
+        { key: 'show', value: `mao review show ${first.id}` },
+        { key: 'accept', value: `mao review accept ${first.id}` },
+        { key: 'changes', value: `mao review changes ${first.id} --text …` },
+      ],
+      { indent: '  ', width },
+    ),
+    '',
   ]
 }
 
-const envelopeCells = (envelope: Envelope) => [
+/**
+ * One envelope as a person reads it: the id alone (whole, to revoke or inspect), then what it allows, for how long and
+ * how much of it is spent. A cap it does not carry says so instead of printing a count that reads as a total.
+ */
+const envelopeBlock = (envelope: Envelope, width: number): ReadonlyArray<string> => [
   envelope.id,
-  envelope.revokedAt === null ? `until ${isoTime(envelope.expiresAt)}` : 'revoked',
-  envelope.scope.operations.join(','),
-  envelope.scope.paths === undefined ? 'any path' : envelope.scope.paths.join(','),
-  // A cap the envelope does not carry is unknown: say so instead of printing a count that reads as a total.
-  envelope.scope.maxCalls === undefined ? `${envelope.uses.length} uses (no call limit)` : `${envelope.uses.length}/${envelope.scope.maxCalls} uses`,
-  envelope.runId === null ? `thread ${envelope.threadId}` : `run ${envelope.runId}`,
+  ...presentation.keyValues(
+    [
+      {
+        key: 'state',
+        value: envelope.revokedAt === null ? `active until ${isoTime(envelope.expiresAt)}` : `revoked at ${isoTime(envelope.revokedAt)}`,
+      },
+      { key: 'allows', value: envelope.scope.operations.join(', ') },
+      { key: 'paths', value: envelope.scope.paths === undefined ? 'any path' : envelope.scope.paths.join(', ') },
+      {
+        key: 'uses',
+        value:
+          envelope.scope.maxCalls === undefined
+            ? `${envelope.uses.length} uses (no call limit)`
+            : `${envelope.uses.length} of ${envelope.scope.maxCalls} calls`,
+      },
+      { key: 'scope', value: envelope.runId === null ? `thread ${envelope.threadId}` : `run ${envelope.runId}` },
+    ],
+    { indent: '  ', width },
+  ),
 ]
-
-const envelopeLine = (envelope: Envelope) => envelopeCells(envelope).join('\t')
 
 /**
  * `mao review list`: pending by default and `--all` for every status (the generated command would need an explicit
@@ -86,20 +108,28 @@ export const list = defineCliCommand({
     Effect.gen(function* () {
       const caller = yield* Caller
       const out = yield* Output
+      const width = humanWidth((yield* CliSettings).width)
+      const now = yield* Clock.currentTimeMillis
       const status = flags.status ?? (flags.all === true ? undefined : 'pending')
       const filter: ReviewsListInput = {}
       if (status !== undefined) filter.status = status
       if (flags.thread !== undefined) filter.threadId = flags.thread
       const reviews = yield* caller.invoke(reviewsList, filter)
+      const scope = flags.thread === undefined ? 'in this project' : `in thread ${flags.thread}`
       yield* render(
         reviews,
         reviews.length === 0
-          ? out.line(status === 'pending' ? 'nothing waits for review; `mao review list --all` shows decided ones.' : 'no reviews match.')
+          ? Effect.forEach(
+              presentation.emptyState(
+                status === 'pending'
+                  ? { subject: 'no review waits for a decision', scope, next: { command: 'mao review list --all', why: 'shows decided ones' } }
+                  : { subject: 'no reviews', scope, next: { command: 'mao -p "<task>"', why: 'a turn that changes files opens one' } },
+              ),
+              line => out.line(line),
+              { discard: true },
+            )
           : Effect.forEach(
-              [
-                ...pendingLines(reviews, flags.thread === undefined ? 'this project' : `thread ${flags.thread}`),
-                ...aligned(reviewHeader, reviews.map(summaryCells), new Set([2, 4, 5])),
-              ],
+              [...pendingBlock(reviews, scope, width), ...blocks(reviews.map(review => reviewBlock(review, now, width)))],
               line => out.line(line),
               { discard: true },
             ),
@@ -129,7 +159,14 @@ export const comment = defineCliCommand({
         body: args.body,
         side: flags.old === true ? 'old' : 'new',
       })
-      yield* render(added, out.line(`${added.id}\t${added.file}:${added.line}\tsent with your next message or request for changes`))
+      yield* render(
+        added,
+        Effect.forEach(
+          [added.id, `${added.file}:${added.line}${flags.old === true ? ' (old)' : ''}`, 'queued: it goes with your next message or request for changes'],
+          line => out.line(line),
+          { discard: true },
+        ),
+      )
     }),
 })
 
@@ -144,15 +181,27 @@ export const listEnvelopes = defineCliCommand({
     Effect.gen(function* () {
       const caller = yield* Caller
       const out = yield* Output
+      const width = humanWidth((yield* CliSettings).width)
       const all = flags.all === true
       const filter: EnvelopesListInput = { active: !all }
       if (flags.thread !== undefined) filter.threadId = flags.thread
       const envelopes = yield* caller.invoke(envelopesList, filter)
+      const scope = flags.thread === undefined ? 'in this project' : `in thread ${flags.thread}`
       yield* render(
         envelopes,
         envelopes.length === 0
-          ? out.line(all ? 'no envelopes.' : 'no active envelopes; `mao envelopes list --all` shows ended ones.')
-          : Effect.forEach(envelopes, envelope => out.line(envelopeLine(envelope)), { discard: true }),
+          ? Effect.forEach(
+              all
+                ? presentation.emptyState({
+                    subject: 'no envelopes',
+                    scope,
+                    next: { command: 'mao envelopes create --thread <thread> --op <operation>', why: 'approves one operation for a while' },
+                  })
+                : presentation.emptyState({ subject: 'no active envelopes', scope, next: { command: 'mao envelopes list --all', why: 'shows ended ones' } }),
+              line => out.line(line),
+              { discard: true },
+            )
+          : Effect.forEach(blocks(envelopes.map(envelope => envelopeBlock(envelope, width))), line => out.line(line), { discard: true }),
       )
     }),
 })

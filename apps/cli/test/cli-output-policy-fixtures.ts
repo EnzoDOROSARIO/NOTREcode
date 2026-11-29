@@ -211,9 +211,6 @@ const pendingRows = {
   'agent.delegate': { shows: 'one row per child thread started: its task, the thread it runs as, and how to follow it' },
   'agent.interrupt': { shows: 'which turn stopped, in what state it left the thread, and whether a tool was allowed to finish' },
   'agent.steer': { shows: 'the turn the message joined, and whether it is read now or at that turn’s next step' },
-  'agent.tools': { shows: 'the tools an agent loads eagerly, then the deferred catalog with its size and token cost' },
-  'approvals.getMode': { shows: 'one line: the approval mode in force for this thread or project, and the layer that set it' },
-  'approvals.setMode': { shows: 'one line: the approval mode now in force, and for what scope it applies' },
   'checkpoints.create': { shows: 'the checkpoint id, the message seq it recorded, and the workspace it belongs to' },
   'compositions.blocks': { shows: 'one row per building block plugins offer: what it does and the phases it covers' },
   'compositions.reject': { shows: 'the proposal rejected, its id, and that nothing changed because of it' },
@@ -260,8 +257,6 @@ const pendingRows = {
   'presets.list': { shows: 'one row per named preset: its one-sentence purpose, and the built-in packs it applies' },
   'presets.preview': { shows: 'one row per item the preset would add, change, leave as is or skip, with the reason it skips' },
   'processes.shutdown': { shows: 'how many processes stopped, and that the supervisor answered once it was gone' },
-  'reviews.changes': { shows: 'one row per file the run changed against its base, with the diff on request' },
-  'reviews.mode': { shows: 'one line: the review mode a run that just stopped gets, and the layer that decided it' },
   'reviews.submit': { shows: 'the verdict recorded, the review it closes, and what the reviewer’s comments will change' },
   'runs.get': { shows: 'one run as a report: state, pending approval, input, output, pin, and the activities it committed' },
   'runs.signal': { shows: 'how many parked runs received the event, and which ones are still waiting' },
@@ -288,7 +283,7 @@ export const pendingReports: ReadonlyMap<string, PendingReport> = new Map(Object
  * report deletes its row and lowers this number in the same change; a new verb that needs one pushes the ledger over and
  * fails, so the gap cannot grow by adding a command that prints JSON.
  */
-export const pendingCeiling = 82
+export const pendingCeiling = 77
 
 /** One hand-written command that prints JSON on purpose, with the recording that proves what it prints. */
 export interface HandWrittenRaw {

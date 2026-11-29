@@ -653,13 +653,60 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       ],
     },
   },
-  { _tag: 'Tool', operation: 'agent.tools' },
+  {
+    _tag: 'Tool',
+    operation: 'agent.tools',
+    // Reading a tool set is two questions — what every call carries, and what a search can still find — so it answers
+    // as those two lists with their counts, not as the operation's JSON.
+    cli: { flags: { threadId: 'thread' } },
+    render: {
+      _tag: 'Text',
+      lines: [
+        'agent {agent}  ·  {mode|map:none=no tool catalog,eager=the whole catalog in every call,deferred=deferred catalog (tools.search)}',
+        'offers {offered.tools} tools (~{offered.estimatedTokens} tokens per call)',
+        '',
+        'ALWAYS LOADED ({alwaysLoaded|count})',
+        { each: 'alwaysLoaded', lines: ['  {toolName|pad:22}{operationId}'] },
+        { when: '{mode|map:none=1,*=}', lines: ['', 'no catalog: this agent only ever sees the tools above'] },
+        {
+          when: '{mode|map:deferred=1,*=}',
+          lines: [
+            '',
+            'DEFERRED (search with tools.search)',
+            '{catalog.size} more tools (~{catalog.estimatedTokens} tokens), found one search at a time',
+            { each: 'loaded', lines: ['  loaded  {toolName|pad:22}{operationId}'], empty: '  none found on this thread yet' },
+          ],
+        },
+        { when: '{mode|map:eager=1,*=}', lines: ['', 'CATALOG  {catalog.size} tools (~{catalog.estimatedTokens} tokens) in every call'] },
+      ],
+    },
+  },
   { _tag: 'Tool', operation: 'agent.context' },
   { _tag: 'Tool', operation: 'agent.steer' },
   { _tag: 'Tool', operation: 'agent.interrupt' },
   { _tag: 'Tool', operation: 'context.compact' },
-  { _tag: 'Tool', operation: 'approvals.getMode' },
-  { _tag: 'Tool', operation: 'approvals.setMode' },
+  {
+    _tag: 'Tool',
+    operation: 'approvals.getMode',
+    // Every other thread command takes the thread positionally; a scope with no field of its own falls back to the
+    // thread the command runs in.
+    cli: { positional: [threadArgument('thread')] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{mode} mode, from the {source}{@input.thread|missing:  (every thread of this project)}',
+        '{mode|map:ask=every change asks; widen it with `mao approvals set-mode`,auto-edit=file edits run unasked; shell and network still ask,full-access=nothing asks: tools, processes and MCP writes run unasked,full-auto=nothing asks: tools, processes and MCP writes run unasked}',
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'approvals.setMode',
+    render: {
+      _tag: 'Text',
+      lines: ['{level} {id}  →  {mode|default:no explicit mode: it inherits again}', 'next: `mao config set approvals.mode <mode>` keeps it past this run'],
+    },
+  },
   {
     _tag: 'Tool',
     operation: 'models.list',
@@ -1403,8 +1450,31 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: 'tests.run' },
 
   // Review reads besides the decisions the reviews plugin marks.
-  { _tag: 'Tool', operation: 'reviews.changes' },
-  { _tag: 'Tool', operation: 'reviews.mode' },
+  {
+    _tag: 'Tool',
+    operation: 'reviews.changes',
+    cli: { flags: { threadId: 'thread', runId: 'run' } },
+    render: {
+      _tag: 'Text',
+      lines: [
+        'changes ({source|map:jj=the thread workspace,none=nothing to review,tool-calls=the files its tool calls wrote}): {files|count} {files|count|map:1=file,*=files}{truncated|yes: (truncated)}',
+        { each: 'files', lines: ['{status|map:added=A,modified=M,deleted=D,renamed=R}  [[{oldPath} → ]]{path}  +{additions} -{deletions}'] },
+        { when: '{files|count|map:0=1,*=}', lines: ['no file changed; `mao threads changes <thread>` reads a workspace diff.'] },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'reviews.mode',
+    cli: { flags: { runId: 'run', threadId: 'thread' } },
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{mode|map:off=off: the run ends without a review,human=a person reviews it,agent=a reviewer agent reads it first,agent-then-human=a reviewer agent reads it and a person decides}',
+        'next: `mao config set plugins.builtin.reviews.config.mode <mode>`',
+      ],
+    },
+  },
 
   // Watchtower.
   { _tag: 'Tool', operation: 'watchtower.sources' },

@@ -5,59 +5,111 @@ error: the turn is held for review
 hint: Decide it with `mao review list`, then `mao review accept|changes|reject <review>`; the run continues or ends from there.
 
 $ mao review list
-1 pending in this project	`mao review show <run>-r1` reads it, `mao review accept <run>-r1` integrates it, `mao review changes <run>-r1 --text …` asks for more.
-review                                 	status 	  round	agent  	  files	  comments	created                 	thread
-<run>-r1	pending	round 1	default	1 files	0 comments	<time>	<thread>
+1 pending in this project
+  show    mao review show <run>-r1
+  accept  mao review accept <run>-r1
+  changes mao review changes <run>-r1 --text …
+
+<run>-r1
+  status  pending, round 1, agent default
+  opened  now
+  changes 1 file, 0 comments
+  thread  <thread>
 
 $ mao review show <run>-r1
-review <run>-r1  pending  (human, round 1)
-run <run>  thread <thread>  agent default
+<run>-r1
+status       pending  (human, round 1)
+run          <run>
+thread       <thread>  agent default
 
 Added greeting.txt.
 
-changes (tool-calls): 1 files
-modified	greeting.txt	+0 -0
+changes (tool-calls): 1 file
+modified  greeting.txt  +0 -0
 
-next: mao review accept <run>-r1 [--integrate] | mao review changes <run>-r1 --text … | mao review reject <run>-r1
+next: mao review accept <run>-r1 [--integrate]
+      mao review changes <run>-r1 --text …
+      mao review reject <run>-r1
 
 $ mao review comment <run>-r1 greeting 'no line'
 error: greeting is not file:line
 hint: Name the line as path:line, e.g. `src/a.ts:12` (see `mao review show`).
 
 $ mao review comment <run>-r1 greeting.txt:1 'Capitalize it'
-<comment>	greeting.txt:1	sent with your next message or request for changes
+<comment>
+greeting.txt:1
+queued: it goes with your next message or request for changes
 
 $ mao review changes <run>-r1 --text 'Use title case.'
-<run>-r1	changes-requested
+<run>-r1
+status       changes-requested
 
 $ mao review list
-1 pending in this project	`mao review show <run>-r2` reads it, `mao review accept <run>-r2` integrates it, `mao review changes <run>-r2 --text …` asks for more.
-review                                 	status 	  round	agent  	  files	  comments	created                 	thread
-<run>-r2	pending	round 2	default	1 files	0 comments	<time>	<thread>
+1 pending in this project
+  show    mao review show <run>-r2
+  accept  mao review accept <run>-r2
+  changes mao review changes <run>-r2 --text …
+
+<run>-r2
+  status  pending, round 2, agent default
+  opened  now
+  changes 1 file, 0 comments
+  thread  <thread>
 
 $ mao review accept <run>-r2
-<run>-r2	accepted
+<run>-r2
+status       accepted
 
 $ mao review list --all
-review                                 	status           	  round	agent  	  files	  comments	created                 	thread
-<run>-r2	accepted         	round 2	default	1 files	0 comments	<time>	<thread>
-<run>-r1	changes-requested	round 1	default	1 files	1 comments	<time>	<thread>
+<run>-r2
+  status  accepted, round 2, agent default
+  opened  now
+  changes 1 file, 0 comments
+  thread  <thread>
+
+<run>-r1
+  status  changes-requested, round 1, agent default
+  opened  now
+  changes 1 file, 1 comment
+  thread  <thread>
 
 $ mao envelopes create --thread <thread> --op fs.write --path src/** --command 'pnpm test*' --for '30 minutes'
-<envelope>	until <time>	fs.write	src/**	0 uses	thread <thread>
+<envelope>
+state    active until <time>
+allows   fs.write
+paths    src/**
+uses     0 uses (no call limit)
+scope    thread <thread>
 
 $ mao envelopes create --thread <thread>
 error: mao envelopes create needs --op
 hint: Run `mao envelopes create --op <string>`, or pass the whole input with --input; `mao envelopes create --help` lists every flag.
 
 $ mao envelopes list
-<envelope>	until <time>	fs.write	src/**	0 uses (no call limit)	thread <thread>
+<envelope>
+  state  active until <time>
+  allows fs.write
+  paths  src/**
+  uses   0 uses (no call limit)
+  scope  thread <thread>
 
 $ mao envelopes show <envelope>
-<envelope>	until <time>	fs.write	src/**	0 uses	thread <thread>	approved by local
+<envelope>
+state    active until <time>
+allows   fs.write
+paths    src/**
+uses     0 uses (no call limit)
+scope    thread <thread>
+approved by  local
 
 $ mao envelopes revoke <envelope>
-<envelope>	revoked	fs.write	src/**	0 uses	thread <thread>
+<envelope>
+state    revoked at <time>
+allows   fs.write
+paths    src/**
+uses     0 uses (no call limit)
+scope    thread <thread>
 
 $ mao envelopes list
-no active envelopes; `mao envelopes list --all` shows ended ones.
+no active envelopes in this project
+next: mao envelopes list --all — shows ended ones
