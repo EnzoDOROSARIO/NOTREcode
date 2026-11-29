@@ -4,6 +4,9 @@ const pathMatches = (filename, pattern) => {
   const normalizedFilename = normalizePath(filename);
   const normalizedPattern = normalizePath(pattern);
   if (normalizedFilename.includes(normalizedPattern)) return true;
+  // Only a glob spreads its segments over the path: read as letters, `/db/` matched every file of a checkout whose
+  // directory name spells them (`…-sandbox`), so one workspace failed lint on code that passes everywhere else.
+  if (!normalizedPattern.includes("*")) return false;
 
   const segments = normalizedPattern.split(/[*\\/]+/u).filter(Boolean);
   let offset = 0;
