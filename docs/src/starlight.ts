@@ -119,8 +119,15 @@ const rewriteLinks = (context: LinkContext, markdown: string) => {
 /** The page's own `# Title` line goes: Starlight prints the front-matter title. */
 const withoutTitle = (markdown: string) => markdown.replace(/^\s*#\s+[^\n]*\n/u, '')
 
+/** The Starlight `sidebar` front-matter entry a page contributes, built only from the fields it sets. */
+interface SidebarEntry {
+  order?: number
+  label?: string
+  badge?: SitePage['badge']
+}
+
 const frontMatter = (page: SitePage) => {
-  const sidebar: { order?: number; label?: string; badge?: SitePage['badge'] } = {}
+  const sidebar: SidebarEntry = {}
   if (page.order !== undefined) sidebar.order = page.order
   if (page.label !== undefined) sidebar.label = page.label
   if (page.badge !== undefined) sidebar.badge = page.badge
