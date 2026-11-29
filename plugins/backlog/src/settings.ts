@@ -63,6 +63,16 @@ export const BacklogSettings = Schema.Struct({
   parentWhenChildrenDone: Schema.optionalKey(Schema.Literals(['review', 'done', 'off'])).annotate({
     description: 'What happens to a parent once every child is closed and one is done: `review` (default, a person moves it to done), `done`, or `off`.',
   }),
+  /**
+   * Ask a judge (`decide.ask`) whether an item the rules already call ready is specified enough to start: `decide` adds
+   * an `advisor:` line to the attempt's prompt when the judge reads it as underspecified, `off` never asks. The item
+   * stays startable whatever the verdict: no blocker, child, claim or lease is waived. Default `off`, because it spends
+   * model tokens on every item revision inspected.
+   */
+  readinessAdvice: Schema.optionalKey(Schema.Literals(['off', 'decide'])).annotate({
+    description:
+      'Ask a judge (`decide.ask`) whether an item the rules already call ready is specified enough to start: `decide` adds an `advisor:` line to the attempt’s prompt when the judge reads it as underspecified, `off` never asks. The item stays startable whatever the verdict: no blocker, child, claim or lease is waived. Default `off`, because it spends model tokens on every item revision inspected.',
+  }),
 })
 export type BacklogSettings = typeof BacklogSettings.Type
 

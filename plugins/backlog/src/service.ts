@@ -5,7 +5,7 @@ import { runsGet } from '@maocode/runs'
 import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { type Review, reviewsAccept } from '@maocode/reviews/contracts'
 import { workspacesCreate, workspacesGet, workspacesIntegrate } from '@maocode/workspace-jj/contracts'
-import { Clock, Effect, FileSystem, Option, Path, PubSub, Random, Semaphore } from 'effect'
+import { Clock, Effect, FileSystem, Option, Path, PubSub, Random, Schema, Semaphore } from 'effect'
 import { type BoardShape, BoardRules } from './board.ts'
 
 const { byPriority, hasLink, renderTemplate, withLink, withoutLink, workflowPrompt } = BoardRules
@@ -68,6 +68,10 @@ const asStartError = (error: { readonly _tag: string }) =>
         hint: hintOf(error) ?? 'fix the cause, then run backlog.start again; the claim was released',
       })
 
+/** What a read of `decide.ask`'s encoded output keeps: the verdict and the judge's reason. */
+const ReadinessVerdict = Schema.Struct({ verdict: Schema.Literals(['pass', 'fail']), reason: Schema.String })
+const decodeReadinessVerdict = Schema.decodeUnknownOption(ReadinessVerdict)
+
 export interface BacklogOptions {
   readonly store: Store
   readonly settings: BacklogSettings
@@ -86,6 +90,12 @@ export const makeBacklog = (options: BacklogOptions) =>
     const changes = yield* PubSub.sliding<BacklogChange>(1024)
     const leaseMillis = (settings.leaseMinutes ?? 120) * minute
     const serialized = <A, E, R>(effect: Effect.Effect<A, E, R>) => Semaphore.withPermit(writes)(effect)
+    const readinessAdvice = settings.readinessAdvice ?? 'off'
+    /**
+     * Answers already paid for, keyed by item id and revision: the start that follows an inspection reuses its verdict
+     * instead of asking again, and an edit to the item asks once more.
+     */
+    const adviceAnswered = new Map<string, Option.Option<string>>()
 
     const nextId = Effect.gen(function* () {
       const taken = yield* store.ids()
@@ -112,6 +122,44 @@ export const makeBacklog = (options: BacklogOptions) =>
         if (Option.isNone(found)) return yield* new ItemNotFound({ id, hint: 'the item does not exist (or was removed); backlog.list shows the current items' })
         return found.value
       })
+
+    /**
+     * A second opinion on an item the rules already call ready, through the `decide.ask` seam by id (the backlog depends
+     * on no judge plugin, and a kernel without one still starts items). It returns the judge's reason when it reads the
+     * item as underspecified; a missing implementation, an abstain, a refusal (budget, timeout) or an unreadable answer
+     * returns `None`, and the item starts exactly as before. The verdict never authorizes, waives or blocks anything.
+     */
+    const askReadiness = (item: Item) =>
+      Effect.gen(function* () {
+        if (readinessAdvice !== 'decide') return Option.none<string>()
+        const key = `${item.id}:${item.revision}`
+        const answered = adviceAnswered.get(key)
+        if (answered !== undefined) return answered
+        const kernel = yield* Kernel
+        const answer = yield* kernel
+          .invokeEncoded('decide.ask', {
+            question: 'Is this backlog item specified enough to start?',
+            criteria:
+              'A pass needs a concrete outcome and a way to tell it is done: acceptance criteria, a reproduction, or a linked spec the attempt can read. A title with no described outcome is underspecified.',
+            evidence: `Title: ${item.title}\nBody: ${item.body === '' ? '(empty)' : item.body.slice(0, 2_000)}\nTags: ${item.tags.length === 0 ? '(none)' : item.tags.join(', ')}`,
+          })
+          .pipe(
+            Effect.timeoutOption('30 seconds'),
+            Effect.catchCause(cause => Effect.logDebug(`backlog ${item.id}: the readiness advice abstained`, cause).pipe(Effect.as(Option.none<unknown>()))),
+          )
+        const unspecific = Option.isNone(answer)
+          ? Option.none<string>()
+          : Option.flatMap(decodeReadinessVerdict(answer.value), verdict => (verdict.verdict === 'pass' ? Option.none() : Option.some(verdict.reason)))
+        yield* Effect.sync(() => {
+          // A board seen for a day would otherwise keep every revision it ever showed.
+          if (adviceAnswered.size > 256) adviceAnswered.clear()
+          adviceAnswered.set(key, unspecific)
+        })
+        return unspecific
+      }).pipe(Effect.withSpan('backlog readiness advice', { attributes: { itemId: item.id } }))
+
+    /** The line an attempt reads when the judge found the item underspecified; absent when nothing is advised. */
+    const advised = (reason: string, instructions: string | undefined) => [`advisor: ${reason}`, instructions ?? ''].filter(text => text !== '').join('\n\n')
 
     const record = (
       item: string,
@@ -266,19 +314,25 @@ export const makeBacklog = (options: BacklogOptions) =>
         const at = board.index(all)
         const items = input.id === undefined ? all.filter(item => !board.isClosed(item)) : [yield* load(input.id)]
         const entries = items.map(item => ({ item, reasons: board.readiness(item, at, now) }))
-        return entries
+        const ordered = entries
           .toSorted((left, right) => Number(right.reasons.length === 0) - Number(left.reasons.length === 0) || byPriority(left.item, right.item))
           .slice(0, input.limit ?? 1000)
-          .map(({ item, reasons }) => ({
-            id: item.id,
-            title: item.title,
-            status: item.status,
-            priority: item.priority,
-            ready: reasons.length === 0,
-            reasons,
-            dependsOn: [...(at.blockers.get(item.id) ?? [])].toSorted(),
-            children: at.children.get(item.id) ?? [],
-          }))
+        // One item inspected on its own is what a person or an agent is about to start: the readiness advice asks there,
+        // and never for a whole board, which is a render rather than an inspection.
+        if (input.id !== undefined) {
+          const [entry] = ordered
+          if (entry !== undefined && entry.reasons.length === 0) yield* askReadiness(entry.item)
+        }
+        return ordered.map(({ item, reasons }) => ({
+          id: item.id,
+          title: item.title,
+          status: item.status,
+          priority: item.priority,
+          ready: reasons.length === 0,
+          reasons,
+          dependsOn: [...(at.blockers.get(item.id) ?? [])].toSorted(),
+          children: at.children.get(item.id) ?? [],
+        }))
       })
 
     const get = (raw: string) =>
@@ -713,6 +767,17 @@ export const makeBacklog = (options: BacklogOptions) =>
           })
         const agent = input.agent ?? (actor.kind === 'agent' ? actor.id : 'default')
         const holder: Principal = actor.kind === 'agent' ? actor : { id: agent, kind: 'agent' }
+        // The readiness advice asks about an item the rules already call ready, before the claim (a claimed item is not
+        // ready anymore) and outside the write lock, since it spends model tokens. A refusal to start is decided below.
+        const advice = yield* Effect.gen(function* () {
+          if (readinessAdvice !== 'decide') return Option.none<string>()
+          const now = yield* Clock.currentTimeMillis
+          const item = yield* load(input.id)
+          if (board.readiness(item, board.index(yield* store.all()), now).length > 0) return Option.none<string>()
+          return yield* askReadiness(item)
+        }).pipe(
+          Effect.catchCause(cause => Effect.logDebug(`backlog ${input.id}: the readiness advice was skipped`, cause).pipe(Effect.as(Option.none<string>()))),
+        )
         // Claim first, under the write lock: of two concurrent starts exactly one gets the item.
         const claimed = yield* serialized(
           Effect.gen(function* () {
@@ -765,7 +830,11 @@ export const makeBacklog = (options: BacklogOptions) =>
             })
             const attempt = yield* attemptWorkspace({ thread: thread.id, project: attemptProject, base: input.base, wanted: input.workspace !== false })
             const workspace = attempt.path
-            const prompt = yield* promptFor(claimed, workspace ?? project, input.instructions)
+            const prompt = yield* promptFor(
+              claimed,
+              workspace ?? project,
+              Option.match(advice, { onNone: () => input.instructions, onSome: reason => advised(reason, input.instructions) }),
+            )
             yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: prompt }] })
             const at = yield* Clock.currentTimeMillis
             const linked = yield* serialized(

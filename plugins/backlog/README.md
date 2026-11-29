@@ -95,6 +95,15 @@ with an open child is not ready.
 5. Once every child is closed and at least one is done, the parent rolls up according to `parentWhenChildrenDone`:
    `review` (default: the parent moves to review, attention `review`, with what to do next) or `done`. `off` leaves it
    alone. Children that are all dropped roll nothing up.
+6. `readinessAdvice: 'decide'` (off by default) adds a second opinion on an item the rules already call ready: the
+   judge (`decide.ask`, reached by id, so no judge plugin is required) is asked _"is this item specified enough to
+   start?"_ with the title, body and tags. An underspecified verdict — `fail`, in the seam's words — adds one line to
+   the attempt's prompt, `advisor: no acceptance criteria`, and nothing else: the item keeps `ready: true`, its
+   dependencies are never waived, and a refused, abstaining or missing judge changes nothing. A missing body is what the
+   judge usually objects to; writing acceptance criteria clears it. The question is asked when one item is inspected
+   (`backlog.ready { id }`, which is what a person or an agent is about to start) and again at `backlog.start` if the
+   revision was not inspected; a whole-board render asks nothing, and every verdict is cached per item revision so an
+   edit re-asks and nothing else does.
 
 The done rule has one **attributed branch**, `backlog.done` (internal: not a tool, an MCP tool, a `mao` command or a
 palette action): a plugin that verified the work moves the item to a done column **for the person accountable for it**.
@@ -166,18 +175,19 @@ out of the board until they fire:
 
 ## Configuration (`plugins.builtin.backlog.config`)
 
-| Key                      | Default                                   | Meaning                                                                                                 |
-| ------------------------ | ----------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `columns`                | inbox, todo, doing, review, done, dropped | Board columns with a category; todo, doing, review and done are required.                               |
-| `leaseMinutes`           | 120                                       | Claim length without renewal.                                                                           |
-| `reviewMode`             | `human`                                   | Gate for item runs no other rule gates; `off` lets them complete (reconcile then moves them to review). |
-| `doneWhen`               | `accepted`                                | `integrated`: an accept moves the item to done only after its workspace integrates; else it is flagged. |
-| `promptTemplate`         | built in                                  | Used when the project has no `WORKFLOW.md`.                                                             |
-| `refs`                   | `{ link: true, moveToDoing: true }`       | What a `b:<id>` in a thread message does.                                                               |
-| `sources`                | none                                      | Trackers; configuring one also turns the plugin on.                                                     |
-| `sources[].autoStart`    | off                                       | Start an isolated run for a ready issue carrying `label` (or a comment `mention`); `project` required.  |
-| `pollMinutes`            | off                                       | Scheduled `backlog.reconcile` (tracker API quota and machine time).                                     |
-| `parentWhenChildrenDone` | `review`                                  | What a parent does once every child is closed and one is done: `review`, `done`, or `off`.              |
+| Key                      | Default                                   | Meaning                                                                                                                                          |
+| ------------------------ | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `columns`                | inbox, todo, doing, review, done, dropped | Board columns with a category; todo, doing, review and done are required.                                                                        |
+| `leaseMinutes`           | 120                                       | Claim length without renewal.                                                                                                                    |
+| `reviewMode`             | `human`                                   | Gate for item runs no other rule gates; `off` lets them complete (reconcile then moves them to review).                                          |
+| `doneWhen`               | `accepted`                                | `integrated`: an accept moves the item to done only after its workspace integrates; else it is flagged.                                          |
+| `promptTemplate`         | built in                                  | Used when the project has no `WORKFLOW.md`.                                                                                                      |
+| `refs`                   | `{ link: true, moveToDoing: true }`       | What a `b:<id>` in a thread message does.                                                                                                        |
+| `sources`                | none                                      | Trackers; configuring one also turns the plugin on.                                                                                              |
+| `sources[].autoStart`    | off                                       | Start an isolated run for a ready issue carrying `label` (or a comment `mention`); `project` required.                                           |
+| `pollMinutes`            | off                                       | Scheduled `backlog.reconcile` (tracker API quota and machine time).                                                                              |
+| `parentWhenChildrenDone` | `review`                                  | What a parent does once every child is closed and one is done: `review`, `done`, or `off`.                                                       |
+| `readinessAdvice`        | `off`                                     | `decide` asks `decide.ask` whether an item already ready is specified enough; an `underspecified` verdict adds an `advisor:` line to its prompt. |
 
 The built-in is **off by default** (its setup migrates SQLite tables), like the prompt library: `mao plugins enable
 backlog`, `mao config set backlog.enabled true`, the board's "Turn on" button, or a `sources` entry turns it on.
