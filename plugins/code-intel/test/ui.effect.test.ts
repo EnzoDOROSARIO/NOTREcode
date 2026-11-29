@@ -1,0 +1,237 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { HtmlScene } from '@effect/ui/html/testing'
+import { Locator } from '@effect/ui/testing'
+import { assert, describe, it } from '@effect/vitest'
+import { contribute, defineOperation, definePlugin, makeKernel, withInvocation } from '@maocode/kernel'
+import type { Diagnostic } from '@maocode/tools-core/contracts'
+import { Effect, Schema } from 'effect'
+import { codeIntelPlugin } from '../src/index.ts'
+import { problemsPanel } from '../src/ui-metadata.ts'
+import problemsIsland, { CheckFiles, ListFiles, ProblemsEvents, ProblemsMessage, ProblemsNoDeps, byFile, filesOf } from '../src/ui/problems.ts'
+
+/**
+ * The Problems panel (work order N6): the code-intel plugin's own Effect UI island, so the diagnostics the plugin already
+ * reads after an edit are something a person can look at — the diagnostics of the files a thread changed, grouped by
+ * file, each with its line, its column, the shared severity word and its message, and a Refresh that reads them again.
+ *
+ * The panel reads two operations it does not own, by id: `runs.list` for the thread's last run and `reviews.changes` for
+ * the files that run changed. Those are the app's own calls; the scenes below drive the component, and the browser test
+ * (`apps/web/test/problems-panel.system.test.ts`) drives the whole path on the running app.
+ */
+
+/** A kernel with the plugin and the layout's `ui.contributions` seam, which the plugin selects by id. */
+const uiContributions = defineOperation({
+  id: 'ui.contributions',
+  kind: 'query',
+  input: Schema.Struct({ slot: Schema.optionalKey(Schema.String) }),
+  output: Schema.Array(Schema.Unknown),
+})
+
+const uiSeam = definePlugin({
+  id: 'ui-seam-fixture',
+  version: '1.0.0',
+  operations: [uiContributions],
+  setup: Effect.succeed([contribute(uiContributions).impl({ name: 'empty', strength: 'default', run: () => Effect.succeed([]) })]),
+})
+
+/** A contribution entry as the shell reads it: a panel kind naming the island module it draws. */
+const PanelKind = Schema.Struct({
+  _tag: Schema.Literal('PanelKind'),
+  plugin: Schema.String,
+  id: Schema.String,
+  title: Schema.String,
+  multiple: Schema.optionalKey(Schema.Boolean),
+  source: Schema.Struct({ _tag: Schema.String, module: Schema.optionalKey(Schema.String) }),
+})
+
+/** A caller known to no thread: the panel is a page, and a page reads as the installation. */
+const root = { participant: { id: 'root', kind: 'human' }, scope: {}, correlationId: 'proof-problems-panel' } as const
+
+describe('Problems panel', () => {
+  it.effect('the code-intel plugin contributes one panel kind, drawn by its own Effect UI island', () =>
+    Effect.gen(function* () {
+      // `fileMutations: false`: this kernel holds no file-mutation tool to decorate, so the panel is all it adds.
+      const kernel = yield* makeKernel([codeIntelPlugin({ fileMutations: false }), uiSeam]).pipe(Effect.provide(NodeServices.layer))
+      const entries = yield* kernel.invoke(uiContributions, {}).pipe(withInvocation(root))
+      const panels = entries.flatMap(entry => {
+        const decoded = Schema.decodeUnknownOption(PanelKind)(entry)
+        return decoded._tag === 'Some' && decoded.value.plugin === 'code-intel' ? [decoded.value] : []
+      })
+      assert.deepStrictEqual(
+        panels.map(panel => [
+          panel.id,
+          panel.title,
+          panel.multiple ?? false,
+          panel.source._tag,
+          panel.source._tag === 'Island' ? panel.source.module : panel.source._tag,
+        ]),
+        [['problems', 'Problems', true, 'Island', '@maocode/code-intel/ui/problems']],
+      )
+    }),
+  )
+})
+
+/** One error in `src/a.ts` and one warning in `src/b.ts`: the two files a thread changed, each with its own problem. */
+const boom: Diagnostic = { file: 'src/a.ts', line: 2, col: 1, severity: 'error', message: 'boom here' }
+const warn: Diagnostic = { file: 'src/b.ts', line: 1, col: 3, severity: 'warning', message: 'warning here' }
+
+const listedBoth = (over: Partial<Parameters<typeof ProblemsMessage.Listed>[0]> = {}) =>
+  ProblemsMessage.Listed({ threadId: 'thread-1', root: '/tmp/project', files: ['src/a.ts', 'src/b.ts'], note: '', ...over })
+
+const checked = (diagnostics: ReadonlyArray<Diagnostic>, over: Partial<Parameters<typeof ProblemsMessage.Checked>[0]> = {}) =>
+  ProblemsMessage.Checked({ diagnostics: [...diagnostics], checked: ['src/a.ts', 'src/b.ts'], unchecked: [], truncated: false, ...over })
+
+/**
+ * The panel as it opens: its first read answered with the two files, and `code.diagnostics` answering the two problems.
+ * Resolving both here leaves each scene on a settled panel, driving only the interaction it is about.
+ */
+const opened = (answer: ReturnType<typeof checked> = checked([boom, warn])) =>
+  Effect.gen(function* () {
+    const s = yield* HtmlScene.make(ProblemsNoDeps, {})
+    return s.resolve(ListFiles, listedBoth()).resolve(CheckFiles, answer)
+  })
+
+const inFile = (file: string, locator: Parameters<typeof Locator.inside>[1]) => Locator.inside(Locator.attr('data-problems-file', file), locator)
+
+describe('Problems panel', () => {
+  it.effect('the module the layout loads is the component with its two reads provided, and its events schema', () =>
+    Effect.sync(() => {
+      assert.strictEqual(problemsIsland.events, ProblemsEvents)
+      assert.deepStrictEqual(problemsIsland.urlParams?.fields['threadId'] === undefined ? [] : ['threadId'], ['threadId'])
+      assert.deepStrictEqual(problemsPanel.source, { _tag: 'Island', module: '@maocode/code-intel/ui/problems' })
+    }),
+  )
+
+  it.effect('the files a thread wrote are the paths its writing tool calls named, each one once, reads left out', () =>
+    Effect.sync(() => {
+      assert.deepStrictEqual(
+        filesOf([
+          { parts: [{ _tag: 'Text' }, { _tag: 'ToolCall', tool: 'fs.write', input: { path: 'src/a.ts', content: 'x' } }] },
+          // A read names a path too: it changed nothing, so it is not checked.
+          { parts: [{ _tag: 'ToolCall', tool: 'fs.read', input: { path: 'src/read.ts' } }] },
+          // A patch names its files in its headers, and a file written twice is one file.
+          {
+            parts: [
+              {
+                _tag: 'ToolCall',
+                tool: 'fs.applyPatch',
+                input: { patch: '*** Begin Patch\n*** Add File: src/b.ts\n+x\n*** Update File: src/a.ts\n*** End Patch' },
+              },
+            ],
+          },
+          { parts: [{ _tag: 'ToolCall', tool: 'fs.write', input: { path: 'src/a.ts', content: 'y' } }] },
+        ]),
+        ['src/a.ts', 'src/b.ts'],
+      )
+    }),
+  )
+
+  it.effect('diagnostics group by file, errors first, each with its position, its status word and its message', () =>
+    Effect.sync(() => {
+      // The operation answers errors first; grouping keeps that order, so the file holding the error is drawn first.
+      assert.deepStrictEqual(
+        byFile([boom, warn, { ...warn, line: 4 }]).map(group => [group.file, group.rows.length]),
+        [
+          ['src/a.ts', 1],
+          ['src/b.ts', 2],
+        ],
+      )
+    }),
+  )
+
+  it.effect('scene: one error and one warning in two files draw as two groups, each on its own line', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.expect(Locator.attr('id', 'problems-list'))
+        .toExist()
+        .expect(Locator.attr('data-problems-file-path', 'src/a.ts'))
+        .toExist()
+        .expect(Locator.attr('data-problems-file-path', 'src/b.ts'))
+        .toExist()
+        .expect(inFile('src/a.ts', Locator.attr('data-problem-severity', 'error')))
+        .toHaveText('2:1 error boom here')
+        .expect(inFile('src/b.ts', Locator.attr('data-problem-severity', 'warning')))
+        .toHaveText('1:3 warning warning here')
+        .expect(Locator.attr('data-problems-empty'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: Refresh reads the thread again, once, and the rows it answers replace the ones before', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.click(Locator.attr('data-problems-action', 'refresh'))
+        .expectExact(ListFiles.make({ threadId: 'thread-1' }))
+        .resolve(ListFiles, listedBoth({ files: ['src/a.ts'] }))
+        .expectExact(CheckFiles.make({ paths: ['src/a.ts'] }))
+        .resolve(CheckFiles, checked([boom], { checked: ['src/a.ts'] }))
+        .expect(Locator.attr('data-problems-file-path', 'src/b.ts'))
+        .toBeAbsent()
+        .expect(inFile('src/a.ts', Locator.attr('data-problem-severity', 'error')))
+        .toHaveText('2:1 error boom here')
+    }),
+  )
+
+  it.effect('scene: an empty answer names the files it checked, so a clean change set is not a blank panel', () =>
+    Effect.gen(function* () {
+      const s = yield* opened(checked([], { checked: ['src/a.ts', 'src/b.ts'] }))
+      s.expect(Locator.attr('id', 'problems-empty')).toHaveText(/No diagnostics in 2 of 2 file\(s\) checked/u)
+      s.expect(Locator.attr('id', 'problems-empty')).toHaveText(/src\/a\.ts, src\/b\.ts/u)
+      s.expect(Locator.attr('id', 'problems-list')).toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a file no server answered for is listed with its reason, never dropped as clean', () =>
+    Effect.gen(function* () {
+      const s = yield* opened(checked([boom], { checked: ['src/a.ts'], unchecked: [{ file: 'src/b.ts', reason: 'no language server covers this file' }] }))
+      s.expect(Locator.attr('data-problems-unchecked', 'src/b.ts')).toHaveText('src/b.ts — no answer: no language server covers this file')
+      s.expect(Locator.attr('id', 'problems-empty')).toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a panel opened with no thread says which workspace it would check, and draws no empty list', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ProblemsNoDeps, {})
+      s.resolve(ListFiles, listedBoth({ threadId: '', files: [], note: 'This panel checks the files a thread changed, and it was opened with no thread.' }))
+        .expect(Locator.attr('id', 'problems-note'))
+        .toHaveText(/opened with no thread/u)
+        .expect(Locator.attr('id', 'problems-empty'))
+        .toBeAbsent()
+        .expect(Locator.attr('id', 'problems-list'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a failed read says why and draws no empty state that claims the files are clean', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.click(Locator.attr('data-problems-action', 'refresh'))
+        .resolve(ListFiles, listedBoth())
+        .resolve(CheckFiles, ProblemsMessage.Failed({ message: 'code.diagnostics failed: no typescript language server is configured' }))
+        .expect(Locator.attr('id', 'problems-error'))
+        .toHaveAttribute('role', 'alert')
+        .expect(Locator.attr('id', 'problems-error'))
+        .toHaveText('code.diagnostics failed: no typescript language server is configured')
+        .expect(Locator.attr('id', 'problems-empty'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: two panels keep their own files, so one Refresh does not move the other (writing plugins, rule 7)', () =>
+    Effect.gen(function* () {
+      const one = yield* opened()
+      const two = yield* opened(checked([warn], { checked: ['src/b.ts'] }))
+      one.expect(inFile('src/a.ts', Locator.attr('data-problem-severity', 'error'))).toExist()
+      two.expect(inFile('src/a.ts', Locator.attr('data-problem-severity', 'error'))).toBeAbsent()
+      one
+        .click(Locator.attr('data-problems-action', 'refresh'))
+        .expectExact(ListFiles.make({ threadId: 'thread-1' }))
+        .resolve(ListFiles, listedBoth({ files: ['src/b.ts'] }))
+        .expectExact(CheckFiles.make({ paths: ['src/b.ts'] }))
+        .resolve(CheckFiles, checked([warn], { checked: ['src/b.ts'] }))
+      one.expect(Locator.attr('data-problems-file-path', 'src/b.ts')).toExist()
+      one.expect(inFile('src/b.ts', Locator.attr('data-problem-severity', 'warning'))).toHaveText('1:3 warning warning here')
+      two.expect(Locator.attr('data-problems-file-path', 'src/a.ts')).toBeAbsent()
+    }),
+  )
+})
