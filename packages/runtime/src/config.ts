@@ -17,6 +17,8 @@ import { type DistributionProfile, type ResolvedProfile, ProfileVersionUnsupport
 export { ApprovalMode, ApprovalModes } from '@maocode/runtime-contracts/approvals'
 
 export const PluginLoad = Schema.Literals(['watch', 'once', 'off'])
+/** `plugins.imports`: what one plugin version is made of — its own file, or the file together with everything it imports. */
+const PluginImports = Schema.Literals(['file', 'closure'])
 export type PluginLoad = typeof PluginLoad.Type
 
 /** `secret:ALIAS`: a reference resolved by `Secrets` on the server side. The value never appears in config. */
@@ -59,6 +61,13 @@ const IsolationNetworkFile = Schema.Struct({
 const ProjectPlugins = Schema.Struct({
   directories: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
   load: Schema.optionalKey(PluginLoad),
+  /**
+   * `file` (default) reloads a plugin when its own file changes, and the files it imports stay as they were loaded for
+   * the life of the process. `closure` watches every `.ts` in a plugin source, versions each plugin by its whole relative
+   * import graph and loads it through Vite, so editing a helper file a plugin imports answers on the next call. Needs
+   * Vite (a maocode checkout), and a reverted version restores plugin files only.
+   */
+  imports: Schema.optionalKey(PluginImports),
   builtin: Schema.optionalKey(Schema.Record(Schema.String, BuiltinSettings)),
   /** Plugins installed with `plugins.install` (content under `<home>/plugins/<id>/`): `enabled` and `config` per id. */
   installed: Schema.optionalKey(Schema.Record(Schema.String, BuiltinSettings)),
@@ -326,6 +335,7 @@ export const MaocodeConfig = Schema.Struct({
   planCacheCapacity: Schema.Int,
   plugins: Schema.Struct({
     load: PluginLoad,
+    imports: PluginImports,
     sources: Schema.Array(PluginSourceConfig),
     historyDirectory: Schema.String,
     historyLimit: Schema.optional(Schema.Int),
@@ -443,6 +453,7 @@ export const mergeConfig = (options: {
     planCacheCapacity: installation.planCacheCapacity ?? defaultPlanCacheCapacity,
     plugins: {
       load: project.plugins?.load ?? installation.plugins?.load ?? 'watch',
+      imports: project.plugins?.imports ?? installation.plugins?.imports ?? 'file',
       sources,
       historyDirectory: options.join(dataDir, 'plugin-history'),
       historyLimit: installation.plugins?.historyLimit,

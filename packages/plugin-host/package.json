@@ -13,5 +13,8 @@
     "@maocode/host": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "effect": "catalog:"
+  },
+  "devDependencies": {
+    "vite": "catalog:"
   }
 }

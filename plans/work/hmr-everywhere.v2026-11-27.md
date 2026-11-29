@@ -6,6 +6,28 @@ and the host, we should also have it for the TUI, ideally for MCP too; basically
 architecture rule 6 (hot reload is make-before-break and reversible). Measurements: Apple M4, installed `mao 0.0.1`
 (nix bundle), **load average 22–27** from other agents, scratch `MAOCODE_HOME` per run; scripts in §8.
 
+## Progress
+
+Read from the code on 2026-11-29, not from the chunk list: each row names what proves it in this revision.
+
+| Chunk | Status | What proves it | Where |
+| --- | --- | --- | --- |
+| H1 MCP notifies every catalog change; HTTP sessions survive | LANDED | `tools/list_changed` for additions, removals and surface moves; a session calling a new tool without re-initializing | `plugins/mcp/src/server.ts`, `plugins/mcp/test/http-session.test.ts` |
+| H2 TUI follows generations, keeps its state | LANDED | a generation re-reads the catalogs and leaves the draft, scroll and open thread alone | `apps/tui/src/app/update.ts`, `apps/tui/test/generations.test.ts` |
+| H3 TUI code swap: validate, swap, carry, probation, revert | LANDED | a candidate that cannot draw keeps the running code; a defect within probation reverts and replays | `apps/tui/src/hot/swap.ts`, `apps/tui/test/hot-swap.test.ts` |
+| H4 in-process `mao tui` / `mao repl` watch plugins and config | LANDED | a plugin file written by another process, and a `config.json` edit, apply without a restart | `apps/cli/src/long-lived.ts`, `apps/cli/test/long-lived-reload.test.ts` |
+| H5 `mao server reload` make-before-break | LANDED | the replacement boots while the old runtime serves; a failed boot keeps the old entry registered; the old entry drains | `apps/cli/src/shared-server/projects.ts:reload`, `apps/cli/test/shared-server-reload.test.ts` |
+| H6 `mao tui --hot` module source | LANDED | two saves of a fixture screen each publish a candidate; the bundles carry no Vite code | `apps/tui/src/hot/{entry,channel,vite-source}.ts`, `apps/tui/test/hot-source.test.ts`, `apps/tui/test/bundle.system.test.ts` |
+| H7 plugin-contributed TUI screens | LANDED | a plugin's `maocode.tui` row lists its screen and loads its module on first open | `apps/tui/src/app/screens/index.ts`, `apps/tui/src/app/screens.gen.ts`, `apps/tui/test/screens-registry.test.ts` |
+| H8 multi-file local plugins | LANDED (opt-in) | with `plugins.imports: 'closure'` an edit to a file a plugin imports is a new version that answers the new code; a broken helper keeps the serving generation; a version that throws on probation is reverted | `packages/plugin-host/src/{closure,module-graph}.ts`, `packages/plugin-host/test/{closure,imports}.test.ts` |
+| H9 built-in code HMR in dev | OPEN (`CANDIDATE`) | nothing; §3.5, and it is the one chunk that says "ask before starting" | — |
+| H10 swap latency bench per surface | OPEN | no `bench/.../hmr-surfaces.ts`; `hmr.ts` measures the plugin-file path only | `bench/perf-budgets-2026-11-25/hmr.ts` |
+
+**Resume here: H10**, then H9 only with the user's go-ahead. H8 is landed behind a setting, with two limits recorded in
+[31-deferred.md](../31-deferred.md): a helper imported by two plugins refreshes only in the plugin that reloaded, and
+`plugins.revert` restores plugin files but not their helpers (`imports: 'closure'` writes the plugin files back instead,
+because the loader runs what is on disk).
+
 ## 1. Answer: per-surface status
 
 Three kinds of reload, kept apart on purpose:
@@ -203,11 +225,16 @@ Files: `packages/docklayout/src/contracts.ts` (`TuiScreen` Schema in `ui.contrib
 `apps/tui/src/app/screens/contributed.ts`, `apps/tui/src/app/screens/index.ts`, test. Fails first: a plugin contributing a
 `TuiScreen` appears in the palette after `kernel.reload`, its rows render, an action runs its operation.
 
-### H8 — Multi-file local plugins (measure first)
-Files: `packages/plugin-host/src/plugin-host.ts`, tests, `packages/language-host/bench/reload-rss.ts` pattern. Measure
+### H8 — Multi-file local plugins (measure first) — LANDED 2026-11-29 behind `plugins.imports: 'closure'`
+Files: `packages/plugin-host/src/{closure,module-graph}.ts`, `plugin-host.ts`, `test/{closure,imports}.test.ts`,
+`packages/runtime/src/config.ts` (the setting), `plugins/config/src/registry.ts` (its row). Measure
 RSS over 60 reloads of today's `?v=` imports first; then watch every `.ts` in a source and hash each plugin's relative
 import closure, loading it through one module per version (bundle per plugin or the H6 runner). Fails first: editing a
 helper file a plugin imports changes what the plugin's operation answers.
+Landed as the H6 runner rather than a bundle: Vite's module graph is the only thing here that can drop a module Node
+cached, and the host invalidates it from the hash it computed itself, so no watcher timing decides when a version lands.
+The version stamp and the module cache are keyed by the graph's hash, `files` in the history still holds the plugin
+file's own content (what `restore` writes), and the two limits are in [31-deferred.md](../31-deferred.md).
 
 ### H9 — Built-in code HMR in dev (CANDIDATE, after H6; ask before starting) — §3.5.
 

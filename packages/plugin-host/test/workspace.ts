@@ -23,13 +23,18 @@ export interface Version {
   readonly born?: boolean
   readonly check?: { readonly fail: string } | { readonly gate: string }
   readonly setupFails?: boolean
-  /** Imports `./helper.ts` from its own directory. */
+  /** Imports `./helper.ts` from its own directory, for its side effects. */
   readonly helper?: boolean
+  /**
+   * Greets with the value `./helper.ts` exports, so editing that file alone changes what the plugin answers: the case
+   * `plugins.imports: 'closure'` serves and the plain loader cannot.
+   */
+  readonly fromHelper?: boolean
 }
 
 const pluginSource = (version: Version) => {
   const contributions = [
-    version.greeting === undefined
+    version.greeting === undefined || version.fromHelper === true
       ? ''
       : `contribute(greet).impl({
       name: 'custom',
@@ -41,6 +46,7 @@ const pluginSource = (version: Version) => {
       ? `contribute(explode).around({ name: 'pass', wrap: next => input => next(input) }),
     contribute(crash).around({ name: 'pass', wrap: next => input => next(input) }),`
       : '',
+    version.fromHelper === true ? `contribute(greet).impl({ name: 'helper', run: input => Effect.succeed(helperGreeting + ' ' + input.name) }),` : '',
     version.born ? `contribute(born).impl({ name: 'born', run: () => Effect.succeed(token) }),` : '',
   ].join('\n    ')
   const check =
@@ -54,6 +60,7 @@ import { contribute, definePlugin } from '@maocode/kernel'
 import { Effect } from 'effect'
 import { born, crash, explode, gate, greet, ticker } from '../../../test/fixtures.ts'
 ${version.helper ? "import './helper.ts'" : ''}
+${version.fromHelper === true ? "import { helperGreeting } from './helper.ts'" : ''}
 
 const token = Math.random()
 ${check}

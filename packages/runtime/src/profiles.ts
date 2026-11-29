@@ -533,6 +533,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
             sourceTrust,
             historyDirectory: config.plugins.historyDirectory,
             historyLimit: config.plugins.historyLimit,
+            imports: config.plugins.imports,
             // Isolated plugins reach secrets and their own config only through the host, which checks their grant first.
             isolation: {
               resolveSecret: ref => Effect.map(secrets.resolve(ref), Redacted.value),

@@ -1519,6 +1519,10 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.5
+    devDependencies:
+      vite:
+        specifier: 'catalog:'
+        version: 8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
 
   packages/replay:
     dependencies:

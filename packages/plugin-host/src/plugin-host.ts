@@ -2,6 +2,7 @@ import { contribute, definePlugin, type GenerationInfo, type KernelShape, type P
 import {
   Cause,
   Clock,
+  Exit,
   type Duration,
   Effect,
   FiberMap,
@@ -12,17 +13,21 @@ import {
   PubSub,
   Ref,
   Schema,
+  Scope,
   Semaphore,
   Stream,
   SubscriptionRef,
 } from 'effect'
 import { denyNetworkWrapper, Host, unshareName } from '@maocode/host'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import * as Digest from 'effect/crypto/Digest'
+import { importClosure } from './closure.ts'
 import { type PluginEvent, pluginsForget, pluginsHistory, pluginsOutcomes, pluginsRevert, type ReloadOutcome, RevertUnavailable } from './contracts.ts'
+import { type ModuleGraph, makeModuleGraph, type PluginModuleLike } from './module-graph.ts'
 import { type IsolationSettings, makeIsolatedPlugin, type NetworkDenial } from './isolation/isolated-plugin.ts'
 import { BridgeFault, IsolatedSpec } from './isolation/protocol.ts'
 import { makeDefectMeter } from './defect-meter.ts'
-import { type EntryStatus, type FileHashes, type HistoryEntry, isPluginFile, makePluginHistory, type PluginSource } from './history.ts'
+import { type ClosureOf, type EntryStatus, type FileHashes, type HistoryEntry, isPluginFile, makePluginHistory, type PluginSource } from './history.ts'
 import { type PluginApiChildModule, PluginApiShimFailed } from './plugin-api.ts'
 import { findNearbyFile } from './bundle-files.ts'
 
@@ -47,6 +52,15 @@ export interface PluginHostOptions {
   readonly checkTimeout?: Duration.Input
   /** Coalesces the several events one editor save fires. Default 30 millis. */
   readonly debounce?: Duration.Input
+  /**
+   * Which files a plugin version is made of. `'file'` (default): a `*.plugin.ts` file's own content versions and reloads
+   * it, and the files it imports by relative path stay the modules Node cached for the life of the process, so editing a
+   * helper changes nothing until a restart. `'closure'`: every `.ts` file in a source is watched, a plugin is versioned by
+   * its whole relative import graph, and each version loads through Vite's module runner so a helper edit answers on the
+   * next call. Vite is loaded only when this is `'closure'`, and a revert (`plugins.revert`) still restores plugin files
+   * only: helper files stay as they are on disk.
+   */
+  readonly imports?: 'file' | 'closure' | undefined
   /** How plugin files that export `isolated` (installed, untrusted plugins) run: see the README's isolation section. */
   readonly isolation?: IsolationOptions
   /**
@@ -117,6 +131,8 @@ interface LoadedPlugin {
   /** `<source>/<file name>` */
   readonly key: string
   readonly hash: string
+  /** What its version is named after: the file's own hash, or its import graph's hash with `imports: 'closure'`. */
+  readonly identity: string
   /** Version-stamped and defect-metered. */
   readonly plugin: Plugin<unknown>
   /** `id@version`, the key defects are counted under. */
@@ -182,7 +198,28 @@ export const makePluginHost = (options: PluginHostOptions) =>
       return all.filter((_, index) => flags[index] === true)
     })
     const active = yield* evaluate
-    const history = yield* makePluginHistory({ root: options.historyDirectory, sources: active, limit: options.historyLimit })
+    /** `plugins.imports: 'closure'`: a plugin is its whole relative import graph, loaded through Vite. */
+    const followsImports = options.imports === 'closure'
+    const encoder = new TextEncoder()
+    const closures = followsImports ? yield* Digest.Digest : undefined
+    /**
+     * One plugin file's graph hash. Only `imports: 'closure'` needs one: the plain loader versions a plugin by its own
+     * content, which the history hashes already.
+     */
+    const closureOf: ClosureOf | undefined =
+      closures === undefined
+        ? undefined
+        : file =>
+            importClosure({
+              entry: file,
+              read: candidate => fs.readFileString(candidate),
+              hash: text => closures.digestHex(Digest.sha256, encoder.encode(text)),
+            }).pipe(
+              Effect.map(closure => closure.hash),
+              Effect.provideService(Path.Path, path),
+              Effect.orElseSucceed(() => undefined),
+            )
+    const history = yield* makePluginHistory({ root: options.historyDirectory, sources: active, limit: options.historyLimit, closureOf })
     const kernel = options.kernel
     /** The plugins that never reload; `reconfigure` replaces them (a built-in enabled, disabled or configured). */
     let base = options.base
@@ -193,6 +230,28 @@ export const makePluginHost = (options: PluginHostOptions) =>
     const cache = new Map<string, LoadedPlugin>()
     /** Source directories whose plugin API shims are written, so a reload prepares a directory once. */
     const prepared = new Set<string>()
+    /**
+     * One Vite module graph per source directory, created the first time `imports: 'closure'` loads a plugin there. The
+     * graphs open servers, so they share one scope that closes with the host: a reload, a revert or a probation revert
+     * holds no scope of its own, and a TUI or a serve that exits takes its dev servers with it.
+     */
+    const moduleGraphs = new Map<string, ModuleGraph>()
+    const graphScope = yield* Scope.make()
+    yield* Effect.addFinalizer(() => Scope.close(graphScope, Exit.void))
+    const graphFor = (directory: string): Effect.Effect<ModuleGraph, PluginLoadFailed> =>
+      Effect.gen(function* () {
+        const existing = moduleGraphs.get(directory)
+        if (existing !== undefined) return existing
+        const graph = yield* makeModuleGraph({
+          root: directory,
+          cacheDir: path.join(options.historyDirectory, 'vite', path.basename(directory)),
+        }).pipe(
+          Effect.provideService(Scope.Scope, graphScope),
+          Effect.mapError(error => new PluginLoadFailed({ reason: error.message })),
+        )
+        moduleGraphs.set(directory, graph)
+        return graph
+      })
     /** What an isolated child registers so its plugin resolves the same modules this process runs. */
     let pluginApiChild: ReadonlyArray<PluginApiChildModule> = []
     /** The shim trees written so far: an isolated child may read them, and its plugin resolves through them. */
@@ -320,7 +379,13 @@ export const makePluginHost = (options: PluginHostOptions) =>
       }).pipe(Effect.mapError(error => new PluginLoadFailed({ reason: `the isolation read roots could not be resolved: ${error.message}` })))
 
     /** A shim exporting `isolated`: no plugin code runs here; the plugin runs in its own permission-limited child. */
-    const isolatedModule = (request: { readonly key: string; readonly hash: string; readonly file: string; readonly isolated: unknown }) =>
+    const isolatedModule = (request: {
+      readonly key: string
+      readonly hash: string
+      readonly identity: string
+      readonly file: string
+      readonly isolated: unknown
+    }) =>
       Effect.gen(function* () {
         const spec = yield* Schema.decodeUnknownEffect(IsolatedSpec)(request.isolated).pipe(
           Effect.mapError(error => new PluginLoadFailed({ reason: `${request.key}: the isolated export is invalid: ${error.message}; reinstall the plugin` })),
@@ -334,7 +399,7 @@ export const makePluginHost = (options: PluginHostOptions) =>
         const root = yield* real(path.resolve(path.dirname(request.file), spec.root))
         const grant = { ...spec.grant, read: yield* Effect.forEach(spec.grant.read, real), write: yield* Effect.forEach(spec.grant.write, real) }
         const entryUrl = (yield* Effect.orDie(path.toFileUrl(path.resolve(root, spec.entry)))).href
-        const version = `${spec.version}+${request.hash.slice(0, 12)}`
+        const version = `${spec.version}+${request.identity.slice(0, 12)}`
         const owner = `${spec.id}@${version}`
         const isolated = makeIsolatedPlugin({ spec: { ...spec, grant }, version, entryUrl, root, settings: childSettings, api: pluginApiChild })
         const setup = Effect.map(isolated.setup, contributions => contributions.map(contribution => meter.instrument(owner, contribution)))
@@ -346,13 +411,14 @@ export const makePluginHost = (options: PluginHostOptions) =>
           },
           setup,
         }
-        return { key: request.key, hash: request.hash, plugin: stamped, owner, check: Option.none() } satisfies LoadedPlugin
+        return { key: request.key, hash: request.hash, identity: request.identity, plugin: stamped, owner, check: Option.none() } satisfies LoadedPlugin
       })
 
     /** A file whose export a `ModuleLoader` claims: stamped and metered like any hot plugin. */
     const loadedModule = (request: {
       readonly key: string
       readonly hash: string
+      readonly identity: string
       readonly file: string
       readonly loader: ModuleLoader
       readonly value: unknown
@@ -361,7 +427,7 @@ export const makePluginHost = (options: PluginHostOptions) =>
         const plugin = yield* request.loader
           .load({ key: request.key, file: request.file, hash: request.hash, value: request.value })
           .pipe(Effect.mapError(error => new PluginLoadFailed({ reason: `${request.key}: ${error.reason}` })))
-        const version = `${plugin.version}+${request.hash.slice(0, 12)}`
+        const version = `${plugin.version}+${request.identity.slice(0, 12)}`
         const owner = `${plugin.id}@${version}`
         const setup = Effect.map(plugin.setup, contributions => contributions.map(contribution => meter.instrument(owner, contribution)))
         const stamped: Plugin<unknown> = {
@@ -372,36 +438,47 @@ export const makePluginHost = (options: PluginHostOptions) =>
           },
           setup,
         }
-        return { key: request.key, hash: request.hash, plugin: stamped, owner, check: Option.none() } satisfies LoadedPlugin
+        return { key: request.key, hash: request.hash, identity: request.identity, plugin: stamped, owner, check: Option.none() } satisfies LoadedPlugin
       })
 
-    const importModule = (key: string, hash: string) =>
+    const importModule = (key: string, hash: string, identity: string) =>
       Effect.gen(function* () {
         const file = Option.getOrThrow(history.fileOf(key))
-        // A fresh URL per attempt: Node caches modules by URL, and this host caches them by verified content instead.
-        importCount++
-        const url = `${(yield* Effect.orDie(path.toFileUrl(file))).href}?v=${hash}&n=${importCount}`
-        const module: { readonly default?: unknown; readonly check?: unknown; readonly isolated?: unknown; readonly [name: string]: unknown } =
-          yield* Effect.tryPromise({
-            try: () => import(url),
-            catch: error => new PluginLoadFailed({ reason: `${key}: ${messageOf(error)}` }),
-          })
+        /**
+         * `imports: 'closure'` goes through the source directory's Vite graph, which can drop a helper a plugin imports;
+         * otherwise a fresh URL per attempt, since Node caches modules by URL and this host caches them by content.
+         */
+        const load: Effect.Effect<PluginModuleLike, PluginLoadFailed> = followsImports
+          ? graphFor(path.dirname(file)).pipe(
+              Effect.flatMap(graph => graph.import(file)),
+              Effect.mapError(error => new PluginLoadFailed({ reason: error.message })),
+            )
+          : Effect.gen(function* () {
+              // A fresh URL per attempt: Node caches modules by URL, and this host caches them by verified content.
+              importCount++
+              const url = `${(yield* Effect.orDie(path.toFileUrl(file))).href}?v=${identity}&n=${importCount}`
+              return yield* Effect.tryPromise({
+                try: () => import(url),
+                catch: error => new PluginLoadFailed({ reason: `${key}: ${messageOf(error)}` }),
+              })
+            })
+        const module = yield* load
         // The file can change between hashing and importing; a module is never kept under content it did not come from.
         if ((yield* history.store(file)) !== hash) return yield* new PluginLoadFailed({ reason: `${key} changed while loading; the next file event loads it` })
-        if (module.isolated !== undefined) return yield* isolatedModule({ key, hash, file, isolated: module.isolated })
+        if (module.isolated !== undefined) return yield* isolatedModule({ key, hash, identity, file, isolated: module.isolated })
         const loader = (options.loaders ?? []).find(each => module[each.export] !== undefined)
-        if (loader !== undefined) return yield* loadedModule({ key, hash, file, loader, value: module[loader.export] })
+        if (loader !== undefined) return yield* loadedModule({ key, hash, identity, file, loader, value: module[loader.export] })
         const plugin = module.default
         if (!isPlugin(plugin)) return yield* new PluginLoadFailed({ reason: `${key}: the default export must be a plugin (definePlugin)` })
         if (module.check !== undefined && !isCheck(module.check)) return yield* new PluginLoadFailed({ reason: `${key}: export check must be an Effect` })
         // The kernel's plan identity names plugins by version; an edit that keeps the declared version is still new behavior.
-        const version = `${plugin.version}+${hash.slice(0, 12)}`
+        const version = `${plugin.version}+${identity.slice(0, 12)}`
         const owner = `${plugin.id}@${version}`
         const setup = Effect.map(plugin.setup, contributions => contributions.map(contribution => meter.instrument(owner, contribution)))
         const stamped: Plugin<unknown> = plugin.operations
           ? { id: plugin.id, version, operations: plugin.operations, setup }
           : { id: plugin.id, version, setup }
-        return { key, hash, plugin: stamped, owner, check: Option.fromNullishOr(module.check) } satisfies LoadedPlugin
+        return { key, hash, identity, plugin: stamped, owner, check: Option.fromNullishOr(module.check) } satisfies LoadedPlugin
       }).pipe(Effect.withSpan('plugin import', { attributes: { key } }))
 
     const runCheck = (loaded: LoadedPlugin) =>
@@ -489,23 +566,40 @@ export const makePluginHost = (options: PluginHostOptions) =>
         return kept
       })
 
-    /** Builds and swaps to a generation serving exactly `files`, importing only the ones not already in memory. Holds no lock itself. */
-    const load = (request: { readonly files: FileHashes; readonly settle?: Settle }) =>
+    /**
+     * Builds and swaps to a generation serving exactly `files`, importing only the ones not already in memory. Holds no
+     * lock itself. `imports` is each plugin's import-graph hash when the host follows one (`imports: 'closure'`), so a
+     * helper file's edit is a change even though the plugin file's own content did not move.
+     */
+    const load = (request: { readonly files: FileHashes; readonly settle?: Settle; readonly imports?: FileHashes }) =>
       Effect.gen(function* () {
         const current = yield* Ref.get(serving)
         const before: FileHashes = Option.isSome(current) ? current.value.entry.files : {}
+        const beforeImports: FileHashes = Option.isSome(current) ? (current.value.entry.imports ?? {}) : {}
+        const imports = request.imports ?? (yield* history.importsOf(request.files))
         const keys = Object.keys(request.files).sort()
-        const changed = keys.filter(key => before[key] !== request.files[key])
+        const changed = keys.filter(key => before[key] !== request.files[key] || beforeImports[key] !== imports[key])
         yield* prepareSources(changed.flatMap(key => Option.match(history.fileOf(key), { onNone: () => [], onSome: file => [path.dirname(file)] })))
-        const imported: Array<string> = []
+        const identityOf = (key: string) => imports[key] ?? request.files[key] ?? ''
+        const imported = keys.filter(key => !cache.has(`${key}@${identityOf(key)}`))
+        // A plugin whose content or graph changed must run what is on disk now: its source directory's graph drops what
+        // it read first, so the import below reads the current files. A plugin that is not imported keeps its module.
+        if (followsImports && imported.length > 0)
+          yield* Effect.forEach(
+            imported,
+            key =>
+              Option.match(history.fileOf(key), {
+                onNone: () => Effect.void,
+                onSome: file => graphFor(path.dirname(file)).pipe(Effect.flatMap(graph => graph.invalidate)),
+              }),
+            { concurrency: 1, discard: true },
+          )
         const plugins = yield* Effect.forEach(
           keys,
           key => {
-            const hash = request.files[key] ?? ''
-            const cached = cache.get(`${key}@${hash}`)
-            if (cached) return Effect.succeed(cached)
-            imported.push(key)
-            return importModule(key, hash)
+            const cached = cache.get(`${key}@${identityOf(key)}`)
+            if (cached !== undefined) return Effect.succeed(cached)
+            return importModule(key, request.files[key] ?? '', identityOf(key))
           },
           { concurrency: 'unbounded' },
         )
@@ -532,8 +626,15 @@ export const makePluginHost = (options: PluginHostOptions) =>
           ]
           return yield* new PluginLoadFailed({ reason: reasons.join('; ') })
         }
-        for (const loaded of plugins) cache.set(`${loaded.key}@${loaded.hash}`, loaded)
-        const append = { manifest: yield* history.manifestOf(request.files), files: request.files, status: 'active', generation: info.id, changed } as const
+        for (const loaded of plugins) cache.set(`${loaded.key}@${loaded.identity}`, loaded)
+        const append = {
+          manifest: yield* history.manifestOf(request.files, imports),
+          files: request.files,
+          imports,
+          status: 'active',
+          generation: info.id,
+          changed,
+        } as const
         // A process's first load supersedes the entry the previous process left active; serving the same files again keeps it,
         // so one-shot commands that load plugins on every start do not grow the history.
         const restarted = Option.isSome(current) ? undefined : (yield* history.read).findLast(entry => entry.status === 'active')
@@ -572,6 +673,8 @@ export const makePluginHost = (options: PluginHostOptions) =>
                   return Option.isSome(previous) ? [[key, previous.value]] : []
                 }),
               )
+              // `imports: 'closure'` runs the files on disk, so the version that takes over is written back before it loads.
+              if (followsImports) yield* history.restore(files)
               const attempt = yield* Effect.result(load({ files, settle: { status: 'reverted', reason, refused: { [loaded.key]: loaded.hash } } }))
               const generation = (yield* kernel.generation).id
               if (attempt._tag === 'Failure')
@@ -616,10 +719,17 @@ export const makePluginHost = (options: PluginHostOptions) =>
       return installed._tag === 'Failure' ? [`plugins.history and plugins.revert are unavailable: ${installed.failure.message}`] : []
     })
 
-    /** One source's plugin-file events, reloading the host on each. Merged by `watch`, one stream per active source. */
+    /**
+     * A file whose save can change what serves: a plugin file always, and with `imports: 'closure'` any `.ts` beside one,
+     * since a plugin's helpers are part of its version. The hash decides whether the file is in a plugin's graph at all,
+     * so an edit that matters to no plugin reloads nothing.
+     */
+    const watchedFile = (name: string) => isPluginFile(name) || (followsImports && /\.(?:ts|tsx|mts)$/u.test(name) && !name.startsWith('.'))
+
+    /** One source's file events, reloading the host on each. Merged by `watch`, one stream per active source. */
     const watchSource = (source: PluginSource) =>
       fs.watch(source.directory).pipe(
-        Stream.filter(event => isPluginFile(path.basename(event.path))),
+        Stream.filter(event => watchedFile(path.basename(event.path))),
         Stream.debounce(options.debounce ?? '30 millis'),
         Stream.mapEffect(() => reload),
       )
@@ -644,6 +754,7 @@ export const makePluginHost = (options: PluginHostOptions) =>
       const served: FileHashes = Option.isSome(current) ? current.value.entry.files : {}
       const refusals = yield* history.refusals
       const files: Record<string, string> = {}
+      const imports = { ...disk.imports }
       const refused: Array<string> = []
       for (const [key, hash] of Object.entries(disk.files)) {
         if (!refusals.get(key)?.has(hash)) {
@@ -654,8 +765,12 @@ export const makePluginHost = (options: PluginHostOptions) =>
         refused.push(key)
         const kept = served[key]
         if (kept !== undefined) files[key] = kept
+        // Its graph on disk is the refused version's, so the hash that serves is the one its entry recorded.
+        const servedImports = Option.isSome(current) ? current.value.entry.imports?.[key] : undefined
+        if (servedImports === undefined) delete imports[key]
+        else imports[key] = servedImports
       }
-      const manifest = yield* history.manifestOf(files)
+      const manifest = yield* history.manifestOf(files, imports)
       if (Option.isSome(current) && current.value.entry.manifest === manifest) {
         if (refused.length === 0) return { _tag: 'Unchanged', entry: current.value.entry.id } satisfies ReloadOutcome
         return {
@@ -665,7 +780,7 @@ export const makePluginHost = (options: PluginHostOptions) =>
           reason: `${refused.join(', ')} holds a version that was reverted; edit the file to load it again, or call plugins.revert to serve it on purpose`,
         } satisfies ReloadOutcome
       }
-      const attempt = yield* Effect.result(load({ files }))
+      const attempt = yield* Effect.result(load({ files, imports }))
       if (attempt._tag === 'Failure') {
         const unavailable = Option.isNone(current) ? yield* ensureSystem : []
         const reason = [reasonOf(attempt.failure), ...unavailable].join('; ')
@@ -685,7 +800,7 @@ export const makePluginHost = (options: PluginHostOptions) =>
     })
 
     /** Runs under the reload lock, then reports the outcome and never fails. */
-    const settle = <E>(program: Effect.Effect<ReloadOutcome, E>) =>
+    const settle = <E, R>(program: Effect.Effect<ReloadOutcome, E, R>) =>
       program.pipe(
         Effect.catch(error =>
           Effect.map(kernel.generation, (info): ReloadOutcome => ({
@@ -699,10 +814,10 @@ export const makePluginHost = (options: PluginHostOptions) =>
       )
 
     /** Loads the plugin files as they are on disk now. Never fails: a version that does not load is reported as Kept. */
-    const reload: Effect.Effect<ReloadOutcome> = settle(lock.withPermit(reloadNow))
+    const reload = settle(lock.withPermit(reloadNow))
 
     /** Re-evaluates source trust and reloads, so a grant applies to this host without a restart. */
-    const refreshSources: Effect.Effect<ReloadOutcome> = settle(lock.withPermit(reloadNow))
+    const refreshSources = settle(lock.withPermit(reloadNow))
 
     /** Replaces the sources the host might load from; `refreshSources` then serves the trusted subset. */
     const setSources = (next: ReadonlyArray<PluginSource>) =>
@@ -786,7 +901,7 @@ export const makePluginHost = (options: PluginHostOptions) =>
         const reason = `reverted to version ${input.to} on request`
         if (!input.restoreFiles) {
           const missing = Object.entries(files)
-            .filter(([key, hash]) => !cache.has(`${key}@${hash}`) && disk.files[key] !== hash)
+            .filter(([key, hash]) => ![...cache.values()].some(loaded => loaded.key === key && loaded.hash === hash) && disk.files[key] !== hash)
             .map(([key]) => key)
           if (missing.length > 0)
             return yield* new RevertUnavailable({
@@ -794,6 +909,8 @@ export const makePluginHost = (options: PluginHostOptions) =>
               reason: `${missing.join(', ')} of version ${input.to} is not loaded in this process and differs on disk; pass restoreFiles: true to write it back to disk`,
             })
         }
+        // With `imports: 'closure'` the loader reads the files on disk: a version served from history is written back.
+        if (followsImports) yield* history.restore(files)
         // The edits on disk stay when files are not restored; refusing them keeps the next file event from undoing the revert.
         const refused = Object.fromEntries(Object.entries(disk.files).filter(([key, hash]) => files[key] !== hash))
         const settle: Settle =

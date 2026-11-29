@@ -212,6 +212,7 @@ describe('live configuration', () => {
       'dataDir',
       'participant',
       'planCacheCapacity',
+      'plugins.imports',
       'plugins.isolationNetwork',
       'plugins.load',
       'plugins.probation',

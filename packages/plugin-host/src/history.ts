@@ -24,6 +24,12 @@ export const HistoryEntry = Schema.Struct({
   changed: Schema.optional(Schema.Array(Schema.String)),
   /** File contents that must not load again until the file changes (condemned or reverted away from). */
   refused: Schema.optional(FileHashes),
+  /**
+   * Plugin key → hash of the plugin file together with every file it imports through relative paths. Present only with
+   * `plugins.imports: 'closure'`, where a helper file's edit is a new plugin version; `files` still holds the plugin
+   * file's own content, which is what `restore` writes back.
+   */
+  imports: Schema.optional(FileHashes),
 })
 export type HistoryEntry = typeof HistoryEntry.Type
 
@@ -38,6 +44,7 @@ export interface PluginSource {
 interface Snapshot {
   readonly manifest: string
   readonly files: FileHashes
+  readonly imports: FileHashes
 }
 
 export const isPluginFile = (name: string) => name.endsWith('.plugin.ts') && !name.startsWith('.')
@@ -62,7 +69,16 @@ const retainedEntries = (entries: ReadonlyArray<HistoryEntry>, limit: number): R
  * `limit` bounds it (default 200 entries): a commit past it drops the oldest entries and the blobs no kept entry uses.
  * Callers serialize writes (the plugin host holds its reload lock).
  */
-export const makePluginHistory = (options: { readonly root: string; readonly sources: ReadonlyArray<PluginSource>; readonly limit?: number | undefined }) =>
+/** How a plugin file's import graph is hashed, for a host whose `imports` setting is `closure`. */
+export type ClosureOf = (file: string) => Effect.Effect<string | undefined>
+
+export const makePluginHistory = (options: {
+  readonly root: string
+  readonly sources: ReadonlyArray<PluginSource>
+  readonly limit?: number | undefined
+  /** Off under the plain loader: a plugin file's own content decides its version. */
+  readonly closureOf?: ClosureOf | undefined
+}) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -98,13 +114,36 @@ export const makePluginHistory = (options: { readonly root: string; readonly sou
         Effect.andThen(fs.writeFileString(`${historyPath}.tmp`, json), fs.rename(`${historyPath}.tmp`, historyPath)),
       )
 
-    const manifestOf = (files: FileHashes) =>
+    /**
+     * Content address of a set of plugins: their files' hashes, and each plugin's import-graph hash when the host follows
+     * one. A helper edit changes `imports` alone, and must still be a new manifest.
+     */
+    const manifestOf = (files: FileHashes, imports: FileHashes = {}) =>
       hash(
-        Object.keys(files)
-          .sort()
-          .map(key => `${key}:${files[key]}`)
-          .join('\n'),
+        [
+          ...Object.keys(files)
+            .sort()
+            .map(key => `${key}:${files[key]}`),
+          ...Object.keys(imports)
+            .filter(key => key in files)
+            .sort()
+            .map(key => `${key}~${imports[key]}`),
+        ].join('\n'),
       )
+
+    /** Each plugin file's graph hash, for the keys that have one. */
+    const importsOf = (files: FileHashes) =>
+      Effect.gen(function* () {
+        const closure = options.closureOf
+        if (closure === undefined) return {}
+        const entries = yield* Effect.forEach(Object.keys(files).sort(), key =>
+          Effect.map(
+            Option.match(fileOf(key), { onNone: () => Effect.succeed(undefined), onSome: file => closure(file) }),
+            closureHash => [key, closureHash] as const,
+          ),
+        )
+        return Object.fromEntries(entries.filter((entry): entry is readonly [string, string] => entry[1] !== undefined))
+      })
 
     /** Hashes the content of one plugin file, keeping it as a blob. */
     const store = (file: string) =>
@@ -129,7 +168,8 @@ export const makePluginHistory = (options: { readonly root: string; readonly sou
       const keys = yield* listed()
       const hashes = yield* Effect.forEach(keys, key => store(Option.getOrThrow(fileOf(key))), { concurrency: 'unbounded' })
       const files = Object.fromEntries(keys.map((key, index) => [key, hashes[index] ?? '']))
-      return { manifest: yield* manifestOf(files), files } satisfies Snapshot
+      const imports = yield* importsOf(files)
+      return { manifest: yield* manifestOf(files, imports), files, imports } satisfies Snapshot
     })
 
     /** Makes the source directories hold exactly `files`: writes their blobs back and removes other plugin files. */
@@ -221,5 +261,5 @@ export const makePluginHistory = (options: { readonly root: string; readonly sou
       return refused
     })
 
-    return { read, snapshot, restore, commit, find, forgetRejected, refusals, manifestOf, store, fileOf, setSources, available }
+    return { read, snapshot, restore, commit, find, forgetRejected, refusals, manifestOf, importsOf, store, fileOf, setSources, available }
   })

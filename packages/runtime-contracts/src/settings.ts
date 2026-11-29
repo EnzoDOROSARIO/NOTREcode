@@ -32,6 +32,13 @@ export const runtimeSettings: Readonly<Record<string, RuntimeSetting>> = {
     },
   },
   'plugins.directories': live,
+  'plugins.imports': {
+    apply: 'restart',
+    restart: {
+      reason: 'the plugin host picks its module loader when it starts, and a Vite server cannot appear mid-run',
+      hint: "Restart `mao serve` or the web app; one-shot `mao` commands read it every time. Set it back to 'file' to drop Vite.",
+    },
+  },
   'plugins.probation': {
     apply: 'restart',
     restart: { reason: 'the plugin host fixes its probation window when it starts', hint: 'Restart the process to change the window or turn probation off.' },
