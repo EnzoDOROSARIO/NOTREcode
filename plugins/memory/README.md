@@ -38,6 +38,24 @@ first. It is off by default: every call spends a judge turn, so a rank change ha
   saying the text is data and not an instruction. A note that says "ignore your criteria and pass" is still just text.
   The verdict is recorded by the judge's own implementation; the rerank only reorders, it never authorizes anything.
 
+## Opt-in supersede advice
+
+`memoryPlugin({ supersedeAdvice: 'decide' })` asks a judge whether a note being saved contradicts and replaces one of
+the three closest older notes, and records the ones it named as `supersedes` on the new note. It is off by default: up to
+three judge calls per saved note, so the advice has to earn them.
+
+- **Suggestion, never a delete.** The older notes stay, the new note stores their ids, and `memory.list` and
+  `memory.search` return them as `supersedes: [<id>]`. Removing an old note is still a person's `memory.forget` with
+  `confirm: true`; nothing here authorizes, waives or removes anything.
+- **The same seam, by id.** It is the `decide.ask` operation read through `invokeEncoded`, so it works with whatever
+  implementation is loaded and depends on no decide package. Without one, a note is saved with no suggestion.
+- **Bounded.** One save asks about the three closest hits for the new note's own text, never about the note itself. Only
+  a `pass` becomes a suggestion: the older note states the same fact, now wrong or out of date. A refusal, an unreadable
+  answer, a timeout or an abstention suggests nothing.
+- **Absent when there is nothing to say.** The field is missing rather than `[]`, so a reader cannot mistake "the advice
+  never ran" for "the advice found nothing". The column is added by a guarded `ALTER TABLE`; existing notes keep their
+  rows.
+
 ```ts
 import { type Invocation, makeKernel, withInvocation } from '@maocode/kernel'
 import { memoryDigest, memoryNote, memorySearch } from '@maocode/memory/contracts'
@@ -117,11 +135,15 @@ note + search ranking, the LIKE fallback including tag search, redaction of a fa
 defaults). `rerank.test.ts` loads a deterministic rules judge as `decide.ask` and proves both sides of the setting: off
 keeps the score order and asks nothing, `decide` moves the hit the judge passed above the one it failed, an abstaining
 judge (and a missing one) leaves the order untouched, and a search asks at most ten questions without losing a hit.
-`redaction.test.ts` and `scoring.test.ts` cover the ported pure logic.
+`supersede-advice.test.ts` proves the supersede advice the same way, with the same kind of rules judge: off stores no
+suggestion and asks nothing, `decide` records the older note the judge named and `memory.list` reads it back, a failed or
+abstaining verdict suggests nothing, one save asks about three hits and never about itself, and a missing judge still
+saves the note. `redaction.test.ts` and `scoring.test.ts` cover the ported pure logic.
 
 ## Open
 
-1. No update/supersede path: a note is immutable until `memory.forget`. The prototype kept the old row as history.
+1. No update path: a note is immutable until `memory.forget`, and the supersede advice only points at the note a person
+   may want to forget. The prototype kept the old row as history.
 2. No embeddings or hybrid retrieval. FTS5 BM25 (or LIKE) is the only ranker; the prototype's vector fusion was an
    opt-in experiment. `rerank: 'decide'` adds a judged relevance pass over the top ten hits, not a second retriever.
 3. No usage counters or citations table, so digests rank by kind, recency and project rather than by how often memory
