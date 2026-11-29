@@ -17,7 +17,7 @@ import { activity, type RunControl, RunScope, runKind } from '@maocode/runs/auth
 import { type ActivityTimedOut, runsCancel, runsGet, runsStart, type RunSummary, type SkipRejected } from '@maocode/runs/contracts'
 import { migrate } from '@maocode/storage'
 import { messagesSend, type ParticipantRef } from '@maocode/threads/contracts'
-import { workspacesGet, workspacesStack, workspacesStackDrop, workspacesStackLand } from '@maocode/workspace-jj/contracts'
+import { workspacesGet, workspacesIntegrate, workspacesStack, workspacesStackDrop, workspacesStackLand } from '@maocode/workspace-jj/contracts'
 import { Cause, Clock, Effect, Option, PubSub, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
@@ -91,6 +91,8 @@ type ChecksOutput = typeof ChecksOutput.Type
 /** `workspaces.stack`'s answer, one unit per entry, turned into data. */
 const StackOutput = Schema.Struct({
   error: Schema.NullOr(Schema.String),
+  /** The target cannot hold a stack at all (a git base, a multi-repo project): it lands one entry at a time instead. */
+  unsupported: Schema.Boolean,
   baseCommit: Schema.String,
   units: Schema.Array(
     Schema.Struct({
@@ -115,6 +117,16 @@ const LandOutput = Schema.Struct({
 })
 type LandOutput = typeof LandOutput.Type
 
+/** `workspaces.integrate`'s rebase answer, for a target a stack cannot hold: turned into data the same way. */
+const RebaseOutput = Schema.Struct({
+  upToDate: Schema.Boolean,
+  conflicts: Schema.Array(Schema.String),
+  baseCommits: Schema.Record(Schema.String, Schema.String),
+  note: Schema.NullOr(Schema.String),
+  error: Schema.NullOr(Schema.String),
+})
+type RebaseOutput = typeof RebaseOutput.Type
+
 const ErrorInfo = Schema.Struct({
   _tag: Schema.optionalKey(Schema.String),
   message: Schema.optionalKey(Schema.String),
@@ -131,6 +143,9 @@ const describeFailure = (error: unknown) =>
       return detail === undefined ? (info._tag ?? 'Error') : `${info._tag ?? 'Error'}: ${detail}`
     },
   })
+
+/** Whether the target simply has nowhere to stack (a git base, a multi-repo project): it lands one entry at a time. */
+const isStackUnsupported = (error: unknown) => Option.exists(decodeErrorInfo(error), info => info._tag === 'WorkspaceStackUnsupported')
 
 /** A stored participant as a kernel `Participant`: `installation` is absent when a row has none. */
 const asParticipant = (ref: ParticipantRef): Participant =>
@@ -755,9 +770,16 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
                           units: members.map(unitOf),
                         }),
                       )
-                      if (called._tag === 'Failure') return { error: describeFailure(called.failure), baseCommit: '', units: [] } satisfies StackOutput
+                      if (called._tag === 'Failure')
+                        return {
+                          error: describeFailure(called.failure),
+                          unsupported: isStackUnsupported(called.failure),
+                          baseCommit: '',
+                          units: [],
+                        } satisfies StackOutput
                       return {
                         error: null,
+                        unsupported: false,
                         baseCommit: called.success.baseCommit,
                         units: called.success.units.map(unit => ({
                           entryId: members.find(member => member.thread === unit.thread)?.entryId ?? '',
@@ -811,6 +833,64 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
                     }),
                   { output: LandOutput },
                 ).pipe(Effect.withSpan('integration queue land', { attributes: { depth } }))
+
+              /** One entry landing on its own: the entry it settles, the thread whose workspace it lands. */
+              type Alone = {
+                readonly entry: IntegrationEntry
+                readonly thread: string
+                readonly description?: string | undefined
+              }
+
+              /**
+               * Rebases one entry onto the current base without moving it, for a target no stack can hold: a git branch
+               * has no scratch bookmark to stack on, and a multi-repo project has no single repository.
+               */
+              const rebaseAlone = (unit: Alone, depth: number) =>
+                activity(
+                  key('rebase-alone'),
+                  () =>
+                    Effect.gen(function* () {
+                      const rebaseInput = { thread: unit.thread, land: false }
+                      const called = yield* Effect.result(
+                        kernel.invoke(workspacesIntegrate, unit.description === undefined ? rebaseInput : { ...rebaseInput, description: unit.description }),
+                      )
+                      if (called._tag === 'Failure')
+                        return { upToDate: false, conflicts: [], baseCommits: {}, note: null, error: describeFailure(called.failure) } satisfies RebaseOutput
+                      return {
+                        upToDate: called.success.upToDate,
+                        conflicts: called.success.conflicts.map(conflictLine),
+                        baseCommits: called.success.baseCommits,
+                        note: called.success.note,
+                        error: null,
+                      } satisfies RebaseOutput
+                    }),
+                  { output: RebaseOutput },
+                ).pipe(Effect.withSpan('integration queue rebase alone', { attributes: { depth } }))
+
+              /** Advances the target to one entry's rebased revision, refusing a base that moved since the rebase. */
+              const landAlone = (unit: Alone, baseCommits: Record<string, string>, depth: number) =>
+                activity(
+                  key('land-alone'),
+                  () =>
+                    Effect.gen(function* () {
+                      const landInput = { thread: unit.thread, expectedBaseCommits: baseCommits }
+                      const called = yield* Effect.result(
+                        kernel.invoke(workspacesIntegrate, unit.description === undefined ? landInput : { ...landInput, description: unit.description }),
+                      )
+                      if (called._tag === 'Failure')
+                        return { advanced: false, baseMoved: false, landedCommit: '', note: null, error: describeFailure(called.failure) } satisfies LandOutput
+                      return {
+                        advanced: called.success.baseAdvanced,
+                        baseMoved: called.success.baseMoved,
+                        landedCommit: '',
+                        note: called.success.baseMoved
+                          ? `\`${unit.entry.base}\` moved since the entry was rebased; nothing was landed. Enqueue again so the rebase and the checks see the new base.`
+                          : called.success.note,
+                        error: null,
+                      } satisfies LandOutput
+                    }),
+                  { output: LandOutput },
+                ).pipe(Effect.withSpan('integration queue land alone', { attributes: { depth } }))
 
               /** What a bisected culprit's verdict says: the gate, how big the batch was, and its first failing line. */
               const refusalNote = (gateResult: ChecksOutput, size: number) => {
@@ -870,6 +950,61 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
                       failedChecks: gateResult.flaky,
                     })
                   return true
+                })
+
+              /**
+               * A target no stack can hold lands its claimed entries one at a time: rebase one onto the base, gate it, land
+               * it, then the next, so a git base or a multi-repo project still lands every entry the gate passes.
+               */
+              const landOneAtATime = (members: ReadonlyArray<Alone>, depth: number): BatchStep =>
+                Effect.gen(function* () {
+                  // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one entry lands at a time, in queue order
+                  for (const unit of members) {
+                    const rebase = yield* rebaseAlone(unit, depth)
+                    if (rebase.error !== null) {
+                      yield* record(unit.entry, { status: 'failed', note: `the rebase failed: ${rebase.error}` })
+                      continue
+                    }
+                    if (rebase.upToDate) {
+                      yield* record(unit.entry, { status: 'skipped', note: 'the workspace has no changes above its base' })
+                      continue
+                    }
+                    if (rebase.conflicts.length > 0) {
+                      yield* record(unit.entry, { status: 'conflicted', note: parkedNote(unit.entry, rebase.conflicts), conflicts: rebase.conflicts })
+                      continue
+                    }
+                    // The gate reads the workspace this entry was rebased in: the unit stands in for a stack of one.
+                    const alone: Stacked = { entry: unit.entry, thread: unit.thread, changeId: '', conflicts: [], upToDate: false }
+                    const gateResult = yield* gate([alone], alone, depth)
+                    if (gateResult.verdict === 'refused') {
+                      yield* record(unit.entry, {
+                        status: 'refused',
+                        note: refusalNote(gateResult, 1),
+                        checkRunId: gateResult.checkRunId,
+                        failedChecks: gateResult.failed,
+                      })
+                      continue
+                    }
+                    const landed = yield* landAlone(unit, rebase.baseCommits, depth)
+                    if (landed.error !== null) {
+                      yield* record(unit.entry, { status: 'failed', note: `the landing failed: ${landed.error}` })
+                      continue
+                    }
+                    if (landed.baseMoved) {
+                      yield* stall([alone], landed.note)
+                      continue
+                    }
+                    if (!landed.advanced) {
+                      yield* record(unit.entry, { status: 'failed', note: failedText(unit.entry, landed.note) })
+                      continue
+                    }
+                    yield* record(unit.entry, {
+                      status: 'landed',
+                      note: gateResult.flaky.length > 0 ? flakyText(unit.entry, gateResult.flaky) : gateResult.verdict === 'skipped' ? gateResult.reason : null,
+                      checkRunId: gateResult.checkRunId,
+                      failedChecks: gateResult.flaky,
+                    })
+                  }
                 })
 
               /** Gates one stack, and bisects a red one by prefix so the culprit costs O(log N) runs. */
@@ -962,6 +1097,8 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
                   0,
                 )
                 if (built.error !== null) {
+                  // A target with nowhere to stack is not a failure: it lands its entries one at a time, in queue order.
+                  if (built.unsupported) return yield* landOneAtATime(units, 0)
                   // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each entry settles once, in queue order
                   for (const unit of units) yield* record(unit.entry, { status: 'failed', note: `the rebase failed: ${built.error}` })
                   return
