@@ -45,6 +45,9 @@ export const HealthReportInput = Schema.Struct({
 })
 export type HealthReportInput = typeof HealthReportInput.Type
 
+/** `HealthReportInput` with writable fields, so `error` and `status` are set only when they have a value. */
+type HealthReportFields = { -readonly [Key in keyof HealthReportInput]: HealthReportInput[Key] }
+
 export class HealthStoreError extends Schema.TaggedError<HealthStoreError>()('HealthStoreError', {
   reason: Schema.String,
   hint: Schema.String.pipe(
@@ -93,9 +96,12 @@ const cut = (text: string) => (text.length > 500 ? `${text.slice(0, 497)}...` : 
 
 const TaggedFailure = Schema.Struct({ _tag: Schema.String, reason: Schema.optionalKey(Schema.String), message: Schema.optionalKey(Schema.String) })
 
-/** `UsageStoreError: database is locked` for a tagged error, the text itself for a string, else its string form. */
-const describeFailure = (failure: unknown): string => {
-  if (typeof failure === 'string') return failure
+/**
+ * The boundary where a caught value becomes the one line `health.report` stores: `UsageStoreError: database is locked`
+ * for a tagged error, the text itself for a string, else its string form.
+ */
+const decodeFailureText = (failure: unknown): string => {
+  if (Schema.is(Schema.String)(failure)) return failure
   const tagged = Schema.decodeUnknownOption(TaggedFailure)(failure)
   if (Option.isNone(tagged)) return String(failure)
   const detail = tagged.value.reason ?? tagged.value.message ?? ''
@@ -118,14 +124,15 @@ export const reportHealth = (input: {
   Effect.gen(function* () {
     const kernel = yield* Effect.serviceOption(Kernel)
     if (Option.isNone(kernel)) return
-    const error = input.error !== undefined ? describeFailure(input.error) : input.cause === undefined ? undefined : Cause.pretty(input.cause)
-    yield* kernel.value.invoke(healthReport, {
+    const error = input.error !== undefined ? decodeFailureText(input.error) : input.cause === undefined ? undefined : Cause.pretty(input.cause)
+    const report: HealthReportFields = {
       source: cut(input.source),
       problem: cut(input.problem),
       hint: cut(input.hint),
-      ...(error === undefined ? {} : { error: cut(error) }),
-      ...(input.status === undefined ? {} : { status: input.status }),
-    })
+    }
+    if (error !== undefined) report.error = cut(error)
+    if (input.status !== undefined) report.status = input.status
+    yield* kernel.value.invoke(healthReport, report)
   }).pipe(
     Effect.catchCause(cause =>
       Cause.hasInterruptsOnly(cause) ? Effect.void : Effect.logDebug('health.report is unavailable; the failure stays in the log only', cause),

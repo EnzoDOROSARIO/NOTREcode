@@ -99,9 +99,8 @@ export const makeTracingPlugin = (options: TracingOptions = {}) => {
       }
       if (options.otlp !== undefined) {
         const otlp = options.otlp
-        exporters.push(
-          yield* makeOtlpExporter({ ...otlp, ...(options.http === undefined ? {} : { http: options.http }), onOutcome: otlpHealth(report, otlp.endpoint) }),
-        )
+        const settings = { ...otlp, onOutcome: otlpHealth(report, otlp.endpoint) }
+        exporters.push(yield* makeOtlpExporter(options.http === undefined ? settings : { ...settings, http: options.http }))
       }
       return [spanContribution(exportingTracer(fanOut(exporters, options.includeDatabase === true)), storeReads), ...contributions]
     }),

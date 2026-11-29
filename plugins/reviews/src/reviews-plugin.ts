@@ -9,6 +9,7 @@ import { RunChanges } from './changes.ts'
 import { Humans } from './guards.ts'
 import {
   type GateOutcome,
+  Integration,
   QuoteNotFound,
   type Review,
   ReviewClosed,
@@ -40,7 +41,13 @@ import { reviewExposures } from './exposures.ts'
 import { publishRequestedReview } from './notification.ts'
 import { anchorExists } from './diff.ts'
 import { resolveMode, type ReviewsSettings } from './settings.ts'
-import { makeReviewStore } from './store.ts'
+import { makeReviewStore, type ReviewListFilter } from './store.ts'
+
+/** `ReviewListFilter` with writable fields, so a narrowing is added only when the caller asked for it. */
+type ReviewFilterFields = { -readonly [Key in keyof ReviewListFilter]: ReviewListFilter[Key] }
+
+/** `Integration` with writable fields, so `repos` is added only when the workspace reported member repositories. */
+type IntegrationFields = { -readonly [Key in keyof typeof Integration.Type]: (typeof Integration.Type)[Key] }
 
 const service = (thread: string, correlationId: string): Invocation => ({
   participant: { id: 'service:reviews', kind: 'service' },
@@ -243,22 +250,20 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
               note: `integration failed (${result.failure._tag}); run \`mao workspaces integrate ${review.threadId}\` after fixing it.`,
             }
           const perRepo = result.success.repos
-          return {
+          const integration: IntegrationFields = {
             baseAdvanced: result.success.baseAdvanced,
             upToDate: result.success.upToDate,
             conflicts: result.success.conflicts.length,
             note: result.success.note,
-            ...(perRepo.length === 0
-              ? {}
-              : {
-                  repos: perRepo.map(repo => ({
-                    name: repo.name,
-                    baseAdvanced: repo.baseAdvanced,
-                    upToDate: repo.upToDate,
-                    conflicts: repo.conflicts.length,
-                  })),
-                }),
           }
+          if (perRepo.length > 0)
+            integration.repos = perRepo.map(repo => ({
+              name: repo.name,
+              baseAdvanced: repo.baseAdvanced,
+              upToDate: repo.upToDate,
+              conflicts: repo.conflicts.length,
+            }))
+          return integration
         })
 
       /** Reads a file of the reviewed thread's workspace, refusing paths that leave it. `undefined` when it cannot be read. */
@@ -709,16 +714,13 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
         }),
         contribute(reviewsList).impl({
           name: 'store',
-          run: input =>
-            Effect.map(
-              store.list({
-                limit: input.limit ?? 50,
-                ...(input.status === undefined ? {} : { status: input.status }),
-                ...(input.threadId === undefined ? {} : { threadId: input.threadId }),
-                ...(input.runId === undefined ? {} : { runId: input.runId }),
-              }),
-              reviews => reviews.map(summarize),
-            ),
+          run: input => {
+            const filter: ReviewFilterFields = { limit: input.limit ?? 50 }
+            if (input.status !== undefined) filter.status = input.status
+            if (input.threadId !== undefined) filter.threadId = input.threadId
+            if (input.runId !== undefined) filter.runId = input.runId
+            return Effect.map(store.list(filter), reviews => reviews.map(summarize))
+          },
         }),
         contribute(reviewsGet).impl({ name: 'store', run: input => load(input.reviewId) }),
         contribute(reviewsAccept).impl({ name: 'store', run: accept }),

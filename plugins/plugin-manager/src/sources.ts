@@ -177,14 +177,11 @@ const readManifest = (root: string) =>
             Effect.mapError(error => Store.failed(`${packageFile}: ${error.message}`, 'Fix package.json.')),
           )
           const fields = Schema.is(Schema.Record(Schema.String, Schema.Json))(pkg.maocode) ? pkg.maocode : {}
-          return yield* decodeManifest(
-            {
-              ...(pkg.version === undefined ? {} : { version: pkg.version }),
-              ...(pkg.description === undefined ? {} : { description: pkg.description }),
-              ...fields,
-            },
-            packageFile,
-          )
+          // package.json fills the gaps the `maocode` field leaves; the field itself wins.
+          const gaps: Record<string, Schema.Json> = {}
+          if (pkg.version !== undefined) gaps['version'] = pkg.version
+          if (pkg.description !== undefined) gaps['description'] = pkg.description
+          return yield* decodeManifest({ ...gaps, ...fields }, packageFile)
         })
     if (manifest.entry === undefined)
       return yield* Store.failed(`the manifest of ${manifest.id} names no entry`, 'Set "entry" to the plugin module (its default export is definePlugin(...)).')

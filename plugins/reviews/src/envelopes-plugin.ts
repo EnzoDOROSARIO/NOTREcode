@@ -28,16 +28,23 @@ import {
 import { envelopeExposures } from './exposures.ts'
 import { Humans } from './guards.ts'
 import { EnvelopeScopes } from './scope.ts'
-import { makeEnvelopeStore } from './store.ts'
+import { type EnvelopeListFilter, makeEnvelopeStore } from './store.ts'
+
+/** `EnvelopeListFilter` with writable fields, so a narrowing is added only when the caller asked for it. */
+type EnvelopeFilterFields = { -readonly [Key in keyof EnvelopeListFilter]: EnvelopeListFilter[Key] }
 
 const maxEnvelopeMillis = 24 * 60 * 60 * 1000
-const unitMillis: Readonly<Record<string, number>> = { second: 1_000, minute: 60_000, hour: 3_600_000 }
+/** The units `parseDuration` accepts, and their length in milliseconds. */
+const unitMillis = { second: 1_000, minute: 60_000, hour: 3_600_000 }
+
+const isDurationUnit = (text: string | undefined): text is keyof typeof unitMillis => text !== undefined && text in unitMillis
 
 /** `30 minutes`, `2 hours`, `90 seconds`: whole or decimal counts of seconds, minutes or hours. */
 const parseDuration = (text: string) => {
   const match = /^(\d+(?:\.\d+)?)\s*(second|minute|hour)s?$/.exec(text.trim())
-  const unit = match?.[2] === undefined ? undefined : unitMillis[match[2]]
-  return match === null || unit === undefined ? undefined : Number(match[1]) * unit
+  const amount = match?.[1]
+  const unit = match?.[2]
+  return amount === undefined || !isDurationUnit(unit) ? undefined : Number(amount) * unitMillis[unit]
 }
 const encodeWireError = Schema.encodeUnknownEffect(Schema.toCodecJson(WireError))
 const toJson = Schema.decodeUnknownEffect(Schema.Json)
@@ -47,7 +54,7 @@ const notFound = (envelopeId: string) => new EnvelopeNotFound({ envelopeId, hint
 const isActive = (envelope: Envelope, now: number) => envelope.revokedAt === null && envelope.expiresAt > now
 
 /** The input as the kernel's guard sees it: decoded by the operation's schema, keys in schema order. */
-const decodedInput = (operation: AnyOperation, input: unknown) => Schema.decodeUnknownEffect(Schema.toCodecJson(operation.input))(input)
+const decodedInput = (operation: AnyOperation, input: Schema.Json) => Schema.decodeUnknownEffect(Schema.toCodecJson(operation.input))(input)
 
 /**
  * Approval envelopes: a human approves a scope once for a thread (or one run); `envelopes.invoke` admits an asking call
@@ -182,12 +189,12 @@ export const envelopesPlugin = definePlugin({
       contribute(envelopesList).impl({
         name: 'store',
         run: input =>
-          Effect.flatMap(Clock.currentTimeMillis, now =>
-            store.list({
-              ...(input.threadId === undefined ? {} : { threadId: input.threadId }),
-              ...(input.active === true ? { activeAt: now } : {}),
-            }),
-          ),
+          Effect.flatMap(Clock.currentTimeMillis, now => {
+            const filter: EnvelopeFilterFields = {}
+            if (input.threadId !== undefined) filter.threadId = input.threadId
+            if (input.active === true) filter.activeAt = now
+            return store.list(filter)
+          }),
       }),
       contribute(envelopesRevoke).impl({ name: 'store', run: revoke }),
       contribute(envelopesInvoke).impl({ name: 'issuer', run: admit }),

@@ -23,20 +23,20 @@ const isRecord = Schema.is(JsonRecord)
 const isStringArray = Schema.is(Schema.Array(Schema.String))
 
 /** Claude Code tool names and the maocode operations that do the same. Absent: no equivalent. */
-const toolEquivalents: Readonly<Record<string, string>> = {
-  Read: 'fs.read',
-  Write: 'fs.write',
-  Edit: 'fs.edit',
-  MultiEdit: 'fs.edit',
-  Glob: 'fs.glob',
-  Grep: 'fs.grep',
-  LS: 'fs.glob',
-  Bash: 'shell.run',
-  BashOutput: 'shell.output',
-  KillBash: 'shell.kill',
-  KillShell: 'shell.kill',
-  Task: 'agent.delegate',
-}
+const toolEquivalents: ReadonlyMap<string, string> = new Map([
+  ['Read', 'fs.read'],
+  ['Write', 'fs.write'],
+  ['Edit', 'fs.edit'],
+  ['MultiEdit', 'fs.edit'],
+  ['Glob', 'fs.glob'],
+  ['Grep', 'fs.grep'],
+  ['LS', 'fs.glob'],
+  ['Bash', 'shell.run'],
+  ['BashOutput', 'shell.output'],
+  ['KillBash', 'shell.kill'],
+  ['KillShell', 'shell.kill'],
+  ['Task', 'agent.delegate'],
+])
 
 /** Lower-case letters, digits and `-`, as pack, agent and trigger names need. */
 const slug = (text: string, max = 64) =>
@@ -57,7 +57,7 @@ const mcpTool = (name: string, plugin: string) => {
   return `mcp.${serverName(server)}.${match[2] ?? ''}`
 }
 
-const toolOperation = (name: string, plugin: string) => toolEquivalents[name] ?? mcpTool(name, plugin)
+const toolOperation = (name: string, plugin: string) => toolEquivalents.get(name) ?? mcpTool(name, plugin)
 
 const PluginJson = Schema.Struct({
   name: Schema.optionalKey(Schema.String),
@@ -89,34 +89,42 @@ const describedKeys = new Set([
   'mcpServers',
 ])
 
-const unmappedKeyReasons: Readonly<Record<string, { readonly reason: string; readonly hint: string }>> = {
-  userConfig: {
-    reason: 'plugin settings prompted at install time have no pack equivalent',
-    hint: 'Set the values the plugin reads by hand (environment variables or secret:ALIAS references).',
-  },
-  outputStyles: { reason: 'maocode has no output styles', hint: 'Put the style instructions in AGENTS.md or an agent system prompt.' },
-  lspServers: {
-    reason: 'language servers are configured by the code-intel plugin, not by packs',
-    hint: 'Configure them: mao plugins configure code-intel.',
-  },
-}
+const unmappedKeyReasons: ReadonlyMap<string, { readonly reason: string; readonly hint: string }> = new Map([
+  [
+    'userConfig',
+    {
+      reason: 'plugin settings prompted at install time have no pack equivalent',
+      hint: 'Set the values the plugin reads by hand (environment variables or secret:ALIAS references).',
+    },
+  ],
+  ['outputStyles', { reason: 'maocode has no output styles', hint: 'Put the style instructions in AGENTS.md or an agent system prompt.' }],
+  [
+    'lspServers',
+    {
+      reason: 'language servers are configured by the code-intel plugin, not by packs',
+      hint: 'Configure them: mao plugins configure code-intel.',
+    },
+  ],
+])
 
 /** Hook events with no trigger source, and why. */
 /** Events the external-hooks plugin runs (`@maocode/external-hooks`), for hooks a trigger cannot replace. */
 const externalHookEvents = new Set(['PreToolUse', 'PostToolUse', 'UserPromptSubmit', 'SessionStart'])
 
-const hookReasons: Readonly<Record<string, string>> = {
-  PreToolUse:
+const hookReasons: ReadonlyMap<string, string> = new Map([
+  [
+    'PreToolUse',
     'runs before a tool call and may block or rewrite it: in maocode that is an admit or prepare contribution in a plugin, not a trigger (triggers react after the fact)',
-  UserPromptSubmit: 'may block or extend a prompt before the model sees it: in maocode that is a prepare contribution on agent.run in a plugin',
-  PermissionRequest: 'answers permission prompts: in maocode approvals are guards (approvals.setMode) or an admit contribution',
-  SessionStart: 'no trigger source emits a session start (a maocode thread has no session lifecycle event)',
-  SessionEnd: 'no trigger source emits a session end',
-  PreCompact: 'no trigger source emits compaction events',
-  PostCompact: 'no trigger source emits compaction events',
-  Notification: 'no trigger source emits Claude Code notifications; maocode notifications go to the inbox',
-  SubagentStop: 'no trigger source tells subagent turns apart from other agent turns',
-}
+  ],
+  ['UserPromptSubmit', 'may block or extend a prompt before the model sees it: in maocode that is a prepare contribution on agent.run in a plugin'],
+  ['PermissionRequest', 'answers permission prompts: in maocode approvals are guards (approvals.setMode) or an admit contribution'],
+  ['SessionStart', 'no trigger source emits a session start (a maocode thread has no session lifecycle event)'],
+  ['SessionEnd', 'no trigger source emits a session end'],
+  ['PreCompact', 'no trigger source emits compaction events'],
+  ['PostCompact', 'no trigger source emits compaction events'],
+  ['Notification', 'no trigger source emits Claude Code notifications; maocode notifications go to the inbox'],
+  ['SubagentStop', 'no trigger source tells subagent turns apart from other agent turns'],
+])
 
 interface ClaudePluginRead {
   readonly document: PackDocument
@@ -125,6 +133,16 @@ interface ClaudePluginRead {
   /** Some mapped part runs a file from the plugin folder, so the folder is copied to `filesRoot` on install. */
   readonly needsFiles: boolean
 }
+
+/** `PackAgent` with writable fields, so an absent field stays absent instead of being set to `undefined`. */
+type AgentFields = { -readonly [Key in keyof PackAgent]: PackAgent[Key] }
+
+/** `PackDocument` with writable fields, so an absent field stays absent instead of being set to `undefined`. */
+type DocumentFields = { -readonly [Key in keyof PackDocument]: PackDocument[Key] }
+
+/** The origin the document records, with writable fields. */
+type PackOrigin = NonNullable<PackDocument['origin']>
+type OriginFields = { -readonly [Key in keyof PackOrigin]: PackOrigin[Key] }
 
 const isClaudePlugin = (root: string) =>
   Effect.gen(function* () {
@@ -185,7 +203,7 @@ const readClaudePlugin = (options: { readonly root: string; readonly filesRoot: 
       for (const key of Object.keys(manifestJson)
         .filter(key => !describedKeys.has(key))
         .sort()) {
-        const known = unmappedKeyReasons[key]
+        const known = unmappedKeyReasons.get(key)
         unmapped.push({
           part: `.claude-plugin/plugin.json ${key}`,
           reason: known?.reason ?? 'not a part maocode packs know',
@@ -264,13 +282,11 @@ const readClaudePlugin = (options: { readonly root: string; readonly filesRoot: 
         })
       const description = Frontmatter.text(parsed.fields, 'description')
       const operations = [...new Set((mapped ?? []).flatMap(each => (each.operation === undefined ? [] : [each.operation])))]
-      agents.push({
-        id,
-        ...(description === undefined ? {} : { description }),
-        ...(modelId === undefined ? {} : { model: modelId }),
-        systemPrompt: parsed.body.trim(),
-        ...(tools === undefined ? {} : { tools: operations }),
-      })
+      const agent: AgentFields = { id, systemPrompt: parsed.body.trim() }
+      if (description !== undefined) agent.description = description
+      if (modelId !== undefined) agent.model = modelId
+      if (tools !== undefined) agent.tools = operations
+      agents.push(agent)
     }
 
     // Skills → skill folders.
@@ -332,8 +348,10 @@ const readClaudePlugin = (options: { readonly root: string; readonly filesRoot: 
     const triggers: Array<TriggerSpec> = []
     const externalHooks: Record<string, Array<{ readonly matcher?: string; readonly hooks: ReadonlyArray<Schema.Json> }>> = {}
     const toExternal = (event: string, matcher: string, command: string, timeout: unknown) => {
-      const handler = { type: 'command', command: expandRoot(command), ...(typeof timeout === 'number' ? { timeout } : {}) }
-      externalHooks[event] = [...(externalHooks[event] ?? []), { ...(matcher === '' ? {} : { matcher }), hooks: [handler] }]
+      const expanded = expandRoot(command)
+      const handler = typeof timeout === 'number' ? { type: 'command', command: expanded, timeout } : { type: 'command', command: expanded }
+      const group = matcher === '' ? { hooks: [handler] } : { matcher, hooks: [handler] }
+      externalHooks[event] = [...(externalHooks[event] ?? []), group]
     }
     const hookSources: Array<{ readonly part: string; readonly value: Schema.Json }> = []
     if (isRecord(manifest.hooks)) hookSources.push({ part: '.claude-plugin/plugin.json hooks', value: manifest.hooks })
@@ -370,7 +388,7 @@ const readClaudePlugin = (options: { readonly root: string; readonly filesRoot: 
           const action = {
             _tag: 'Invoke' as const,
             operation: 'shell.run',
-            input: { command: expandRoot(command), ...(typeof timeout === 'number' ? { timeoutMs: Math.round(timeout * 1000) } : {}) },
+            input: typeof timeout === 'number' ? { command: expandRoot(command), timeoutMs: Math.round(timeout * 1000) } : { command: expandRoot(command) },
           }
           const named = (suffix: string) => `${pluginName} ${event} hook ${index + 1}${suffix}`.slice(0, 120)
           if (event === 'Stop') {
@@ -408,7 +426,7 @@ const readClaudePlugin = (options: { readonly root: string; readonly filesRoot: 
           }
           unmapped.push({
             part,
-            reason: hookReasons[event] ?? 'no trigger source emits this event',
+            reason: hookReasons.get(event) ?? 'no trigger source emits this event',
             hint: 'Port it as a maocode plugin contribution, or a trigger on the closest source (mao triggers sources lists them).',
           })
         })
@@ -441,21 +459,23 @@ const readClaudePlugin = (options: { readonly root: string; readonly filesRoot: 
       ...(prompts.length > 0 ? [{ id: 'prompt-stash' }] : []),
       ...(externalCount > 0 ? [{ id: 'external-hooks', config: { hooks: externalHooks } }] : []),
     ]
-    const document: PackDocument = {
+    const origin: OriginFields = { kind: 'claude-code', name: pluginName }
+    if (manifest.version !== undefined) origin.version = manifest.version
+    const document: DocumentFields = {
       format: packFormat,
       schema: packSchema,
       name,
       description: manifest.description ?? `Claude Code plugin ${pluginName}`,
-      ...(manifest.version === undefined ? {} : { version: manifest.version }),
-      ...(readme === undefined ? {} : { readme }),
       plugins,
       agents,
       skills,
       triggers,
       mcpServers,
       prompts,
-      origin: { kind: 'claude-code', name: pluginName, ...(manifest.version === undefined ? {} : { version: manifest.version }) },
+      origin,
     }
+    if (manifest.version !== undefined) document.version = manifest.version
+    if (readme !== undefined) document.readme = readme
     const result: ClaudePluginRead = { document, unmapped, warnings, needsFiles }
     return result
   }).pipe(Store.orFail('Check that the folder is a readable Claude Code plugin (.claude-plugin/plugin.json, commands/, agents/, skills/, hooks/, .mcp.json).'))
@@ -494,12 +514,28 @@ const mapValues = (options: { readonly values: Schema.Json | undefined; readonly
   return out
 }
 
+/** What one entry of `.mcp.json` mapped to, and the parts that could not be carried over. */
+interface McpServerMapping {
+  readonly server: PackMcpServer | undefined
+  readonly unmapped: ReadonlyArray<Unmapped>
+}
+
+type Transport = ServerConfig['transport']
+type StdioTransport = Extract<Transport, { readonly _tag: 'Stdio' }>
+type HttpTransport = Extract<Transport, { readonly _tag: 'Http' }>
+
+/** A stdio transport with writable fields, so `args`, `env` and `cwd` are set only when present. */
+type StdioFields = { -readonly [Key in keyof StdioTransport]: StdioTransport[Key] }
+
+/** An HTTP transport with writable fields, so `headers` is set only when present. */
+type HttpFields = { -readonly [Key in keyof HttpTransport]: HttpTransport[Key] }
+
 const mapMcpServer = (options: {
   readonly name: string
   readonly raw: Schema.Json
   readonly part: string
   readonly expandRoot: (text: string) => string
-}): { readonly server: PackMcpServer | undefined; readonly unmapped: ReadonlyArray<Unmapped> } => {
+}): McpServerMapping => {
   const unmapped: Array<Unmapped> = []
   const raw = options.raw
   if (!isRecord(raw)) return { server: undefined, unmapped: [{ part: options.part, reason: 'not a server object', hint: 'Fix .mcp.json.' }] }
@@ -515,22 +551,22 @@ const mapMcpServer = (options: {
         },
       ],
     }
-  const transport: ServerConfig['transport'] | undefined = (() => {
+  const transport: StdioTransport | HttpTransport | undefined = (() => {
     if (type === 'http' && typeof raw['url'] === 'string') {
       const headers = mapValues({ values: raw['headers'], part: options.part, unmapped })
-      return { _tag: 'Http' as const, url: raw['url'], ...(headers === undefined ? {} : { headers }) }
+      const http: HttpFields = { _tag: 'Http', url: raw['url'] }
+      if (headers !== undefined) http.headers = headers
+      return http
     }
     if (typeof raw['command'] !== 'string') return undefined
     const args = isStringArray(raw['args']) ? raw['args'].map(options.expandRoot) : undefined
     const env = mapValues({ values: raw['env'], part: options.part, unmapped })
     const cwd = typeof raw['cwd'] === 'string' ? options.expandRoot(raw['cwd']) : undefined
-    return {
-      _tag: 'Stdio' as const,
-      command: options.expandRoot(raw['command']),
-      ...(args === undefined ? {} : { args }),
-      ...(env === undefined ? {} : { env }),
-      ...(cwd === undefined ? {} : { cwd }),
-    }
+    const stdio: StdioFields = { _tag: 'Stdio', command: options.expandRoot(raw['command']) }
+    if (args !== undefined) stdio.args = args
+    if (env !== undefined) stdio.env = env
+    if (cwd !== undefined) stdio.cwd = cwd
+    return stdio
   })()
   if (transport === undefined)
     return { server: undefined, unmapped: [...unmapped, { part: options.part, reason: 'neither a command nor a URL', hint: 'Fix .mcp.json.' }] }

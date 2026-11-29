@@ -105,6 +105,21 @@ const Selector = Schema.Struct({
 })
 type Selector = typeof Selector.Type
 
+/** A selector with writable fields, so `plugin` and `path` are set only when present. */
+type SelectorFields = { -readonly [Key in keyof Selector]: Selector[Key] }
+
+/** What `triggers.update` takes, with writable fields. */
+type TriggerUpdateFields = { -readonly [Key in keyof typeof triggersUpdate.input.Type]: (typeof triggersUpdate.input.Type)[Key] }
+
+/** What `skills.add` takes, with writable fields. */
+type SkillAddFields = { -readonly [Key in keyof typeof skillsAdd.input.Type]: (typeof skillsAdd.input.Type)[Key] }
+
+/** A pack plugin with writable fields, so each optional one is set only when present. */
+type PackPluginFields = { -readonly [Key in keyof PackPlugin]: PackPlugin[Key] }
+
+/** A trigger spec with writable fields, so `where` and `dedupKey` are set only when present. */
+type TriggerSpecFields = { -readonly [Key in keyof TriggerSpec]: TriggerSpec[Key] }
+
 const RecordItem = Schema.Struct({
   kind: PackItemKind,
   id: Schema.String,
@@ -373,7 +388,9 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       const skills = [...inline, ...folders.flat()]
       const readmeFile = path.join(root, 'README.md')
       const readme = decoded.readme ?? ((yield* fs.exists(readmeFile)) ? (yield* fs.readFileString(readmeFile)).slice(0, 64 * 1024) : undefined)
-      return yield* Schema.decodeUnknownEffect(PackDocument)({ ...decoded, skills, ...(readme === undefined ? {} : { readme }) }).pipe(
+      const document = { ...decoded, skills }
+      if (readme !== undefined) document.readme = readme
+      return yield* Schema.decodeUnknownEffect(PackDocument)(document).pipe(
         Effect.mapError(error => failed(`the pack in ${root} is invalid: ${error.message}`, 'Fix the skill folders (each needs a SKILL.md, text files only).')),
       )
     })
@@ -385,11 +402,9 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       const path = yield* Path.Path
       const filesRoot = (name: string) => path.join(filesDirectory(path), name)
       const local = path.resolve(deps.cwd, options.source)
-      const selector: Selector = {
-        source: (yield* fs.exists(local)) ? local : options.source,
-        ...(options.plugin === undefined ? {} : { plugin: options.plugin }),
-        ...(options.path === undefined ? {} : { path: options.path }),
-      }
+      const selector: SelectorFields = { source: (yield* fs.exists(local)) ? local : options.source }
+      if (options.plugin !== undefined) selector.plugin = options.plugin
+      if (options.path !== undefined) selector.path = options.path
       const fetchRoot = (source: string, subpath: string | undefined) =>
         Effect.gen(function* () {
           const parsed = yield* deps.parse({ source, path: subpath })
@@ -894,16 +909,17 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
   const applyTrigger = (id: string, trigger: TriggerSpec, exists: boolean) =>
     Effect.gen(function* () {
       if (!exists) return yield* Effect.asVoid(call(triggersCreate, { ...trigger, id }))
-      yield* call(triggersUpdate, {
+      const update: TriggerUpdateFields = {
         id,
         name: trigger.name,
         source: trigger.source,
         where: trigger.where ?? [],
         action: trigger.action,
         dedupKey: trigger.dedupKey ?? null,
-        ...(trigger.rateLimit === undefined ? {} : { rateLimit: trigger.rateLimit }),
-        ...(trigger.once === undefined ? {} : { once: trigger.once }),
-      })
+      }
+      if (trigger.rateLimit !== undefined) update.rateLimit = trigger.rateLimit
+      if (trigger.once !== undefined) update.once = trigger.once
+      yield* call(triggersUpdate, update)
       if (trigger.enabled === false) yield* call(triggersDisable, { id })
       else yield* call(triggersEnable, { id })
     })
@@ -945,12 +961,11 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
             yield* Effect.ignore(call(skillsRemove, { name: item.id, confirm: true }))
             return { outcome: 'removed' as const, reason: null }
           }
-          const restored = yield* Schema.decodeUnknownEffect(skillsAdd.input)({
-            name: item.id,
-            files: previous.value.files,
-            replace: true,
-            ...(previous.value.pack === null ? {} : { pack: previous.value.pack }),
-          }).pipe(Effect.mapError(error => failed(`the previous skill ${item.id} cannot be restored: ${error.message}`, 'Restore it by hand.')))
+          const restore: SkillAddFields = { name: item.id, files: previous.value.files, replace: true }
+          if (previous.value.pack !== null) restore.pack = previous.value.pack
+          const restored = yield* Schema.decodeUnknownEffect(skillsAdd.input)(restore).pipe(
+            Effect.mapError(error => failed(`the previous skill ${item.id} cannot be restored: ${error.message}`, 'Restore it by hand.')),
+          )
           yield* call(skillsAdd, restored)
           return { outcome: 'restored' as const, reason: null }
         }
@@ -1283,8 +1298,9 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
           const preset = contentsOf(resolved.document).plugins.find(plugin => plugin.id === agentLoopId)?.config
           const base = isJsonObject(preset) ? preset : (deps.effectiveConfig(planned.view, planned.agentLoop) ?? {})
           const baseAgents = isJsonObject(base) && isJsonArray(base['agents']) ? base['agents'] : []
+          const basePreset = isJsonObject(base) ? base : {}
           const merged = {
-            ...(isJsonObject(base) ? base : {}),
+            ...basePreset,
             agents: planned.agentValues.reduce((agents, each) => upsert(agents, each.id, each.value), baseAgents),
           }
           yield* deps.validateConfig(planned.agentLoop, merged)
@@ -1476,12 +1492,16 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
             const effective = deps.effectiveConfig(view, each)
             // Agents travel in `agents`, not inside the agent loop's preset.
             const config = each.id === agentLoopId && isJsonObject(effective) ? withoutKey(effective, 'agents') : effective
-            return {
-              id: each.id,
-              ...(each.lock === undefined ? {} : { ...packSource(each.lock), lock: each.lock }),
-              ...(each.configured ? {} : { enabled: false }),
-              ...(config === null || (isJsonObject(config) && Object.keys(config).length === 0) ? {} : { config }),
+            const plugin: PackPluginFields = { id: each.id }
+            if (each.lock !== undefined) {
+              const source = packSource(each.lock)
+              plugin.source = source.source
+              if (source.path !== undefined) plugin.path = source.path
+              plugin.lock = each.lock
             }
+            if (!each.configured) plugin.enabled = false
+            if (config !== null && !(isJsonObject(config) && Object.keys(config).length === 0)) plugin.config = config
+            return plugin
           })
         : []
       const agentLoop = view.known.find(each => each.id === agentLoopId)
@@ -1506,8 +1526,6 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
         schema: packSchema,
         name: input.name,
         description: input.description ?? `Exported from ${control.home}`,
-        ...(input.version === undefined ? {} : { version: input.version }),
-        ...(input.readme === undefined ? {} : { readme: input.readme }),
         plugins,
         agents,
         skills,
@@ -1515,7 +1533,12 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
         mcpServers,
         prompts: [...prompts].reverse(),
       }
-      return yield* Schema.decodeUnknownEffect(PackDocument)(document).pipe(
+      const exported = Object.assign(
+        document,
+        input.version === undefined ? {} : { version: input.version },
+        input.readme === undefined ? {} : { readme: input.readme },
+      )
+      return yield* Schema.decodeUnknownEffect(PackDocument)(exported).pipe(
         Effect.mapError(error =>
           failed(
             `the pack is invalid: ${error.message}`,
@@ -1568,16 +1591,19 @@ const specOf = (trigger: {
   readonly rateLimit: NonNullable<TriggerSpec['rateLimit']>
   readonly once: boolean
   readonly enabled: boolean
-}): TriggerSpec => ({
-  name: trigger.name,
-  source: trigger.source,
-  ...(trigger.where.length === 0 ? {} : { where: trigger.where }),
-  action: trigger.action,
-  ...(trigger.dedupKey === null ? {} : { dedupKey: trigger.dedupKey }),
-  rateLimit: trigger.rateLimit,
-  once: trigger.once,
-  enabled: trigger.enabled,
-})
+}): TriggerSpec => {
+  const spec: TriggerSpecFields = {
+    name: trigger.name,
+    source: trigger.source,
+    action: trigger.action,
+    rateLimit: trigger.rateLimit,
+    once: trigger.once,
+    enabled: trigger.enabled,
+  }
+  if (trigger.where.length > 0) spec.where = trigger.where
+  if (trigger.dedupKey !== null) spec.dedupKey = trigger.dedupKey
+  return spec
+}
 
 /** A stored trigger matches a pack's when every field the pack sets is equal; omitted fields take the stored defaults. */
 const sameTrigger = (stored: TriggerSpec, wanted: TriggerSpec) =>
@@ -1589,8 +1615,9 @@ const sameTrigger = (stored: TriggerSpec, wanted: TriggerSpec) =>
         where: stored.where ?? [],
         action: stored.action,
         dedupKey: stored.dedupKey ?? null,
-        ...(wanted.rateLimit === undefined ? {} : { rateLimit: stored.rateLimit }),
-        ...(wanted.once === undefined ? {} : { once: stored.once }),
+        // A field the pack leaves out is compared on the stored defaults, so it is left out here too.
+        rateLimit: wanted.rateLimit === undefined ? undefined : stored.rateLimit,
+        once: wanted.once === undefined ? undefined : stored.once,
         enabled: stored.enabled ?? true,
       }),
     ),
@@ -1601,21 +1628,33 @@ const sameTrigger = (stored: TriggerSpec, wanted: TriggerSpec) =>
         where: wanted.where ?? [],
         action: wanted.action,
         dedupKey: wanted.dedupKey ?? null,
-        ...(wanted.rateLimit === undefined ? {} : { rateLimit: wanted.rateLimit }),
-        ...(wanted.once === undefined ? {} : { once: wanted.once }),
+        rateLimit: wanted.rateLimit,
+        once: wanted.once,
         enabled: wanted.enabled ?? true,
       }),
     ),
   )
 
+/** Where a pack says its plugin comes from: `packs.install` reads `source` and `path` back. */
+interface PackSource {
+  readonly source: string
+  readonly path?: string
+}
+
+/** A pack source with writable fields, so `path` is set only when present. */
+type SourceFields = { -readonly [Key in keyof PackSource]: PackSource[Key] }
+
 /** The `source` (and `path`) a pack names so `packs.install` fetches the same plugin. */
-const packSource = (entry: LockEntry): { readonly source: string; readonly path?: string } => {
+const packSource = (entry: LockEntry): PackSource => {
   const source = entry.source
   switch (source._tag) {
     case 'Local':
       return { source: source.path }
-    case 'Git':
-      return { source: `git+${source.url}${source.ref === undefined ? '' : `#${source.ref}`}`, ...(source.path === undefined ? {} : { path: source.path }) }
+    case 'Git': {
+      const git: SourceFields = { source: `git+${source.url}${source.ref === undefined ? '' : `#${source.ref}`}` }
+      if (source.path !== undefined) git.path = source.path
+      return git
+    }
     case 'Npm':
       return { source: `npm:${source.spec}` }
   }

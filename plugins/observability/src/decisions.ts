@@ -22,6 +22,9 @@ export interface DecisionRingShape {
 
 export class DecisionRing extends Context.Service<DecisionRing, DecisionRingShape>()('maocode/observability/DecisionRing') {}
 
+/** `DecisionEntry` with writable fields, so `approvedBy` is set only on an `Allow` an approval admitted. */
+type DecisionEntryFields = { -readonly [Key in keyof DecisionEntry]: DecisionEntry[Key] }
+
 const fnv = (value: string) => {
   let hash = 0x811c9dc5
   for (let index = 0; index < value.length; index++) {
@@ -44,15 +47,15 @@ export const makeRing = (capacity: number) =>
     const record = (decision: Decision): DecisionEntry | undefined => {
       if (decision.verdict._tag === 'Allow' && decision.approvedBy === undefined && (allowed === undefined || !sampled(decision, allowed.policy.sampleRate)))
         return undefined
-      const entry: DecisionEntry = {
+      const entry: DecisionEntryFields = {
         sequence,
         at: clock.currentTimeMillisUnsafe(),
         operationId: decision.operationId,
         contribution: decision.contribution,
         verdict: decision.verdict,
         correlationId: decision.correlationId,
-        ...(decision.approvedBy === undefined ? {} : { approvedBy: decision.approvedBy }),
       }
+      if (decision.approvedBy !== undefined) entry.approvedBy = decision.approvedBy
       slots[sequence % capacity] = entry
       sequence++
       return entry

@@ -99,17 +99,17 @@ export const sqlDecisionRing = (options: { readonly capacity?: number } = {}) =>
           return newest(count).pipe(
             Effect.flatMap(rows =>
               Effect.forEach(rows.toReversed(), row =>
-                Effect.flatMap(verdictJson(row.verdict), verdict =>
-                  decodeEntry({
+                Effect.flatMap(verdictJson(row.verdict), verdict => {
+                  const fields = {
                     sequence: row.sequence,
                     at: row.at,
                     operationId: row.operationId,
                     contribution: row.contribution,
                     verdict,
                     correlationId: row.correlationId,
-                    ...(row.approvedBy === null ? {} : { approvedBy: row.approvedBy }),
-                  }),
-                ),
+                  }
+                  return decodeEntry(row.approvedBy === null ? fields : { ...fields, approvedBy: row.approvedBy })
+                }),
               ),
             ),
             // Read-your-writes: this process's verdicts the writer has not stored yet come from its own ring.

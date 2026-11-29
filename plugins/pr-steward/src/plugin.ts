@@ -158,13 +158,15 @@ export const prStewardPlugin = (options: PrStewardOptions = {}) =>
           const base = triggerBase(config)
           const every = config.every ?? options.every ?? '2m'
           const gh = config.gh ?? options.gh
+          const github = { repo: config.repo, number: config.number, every, events: [...prEvents] }
           const specs = [
             {
               id: base,
               name: `pr-steward ${id}`,
               source: {
                 type: 'github.pr',
-                config: { repo: config.repo, number: config.number, every, events: [...prEvents], ...(gh === undefined ? {} : { gh }) },
+                // `gh` is the executable the trigger shell out to: it is set only when a steward or the plugin names one.
+                config: gh === undefined ? github : { ...github, gh },
               },
               action: { _tag: 'Invoke' as const, operation: prStewardCheck.id, input: { id } },
             },

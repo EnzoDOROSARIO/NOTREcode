@@ -2,6 +2,12 @@ import { Caller, defineCliCommand, Output, render, failure } from '@maocode/cli-
 import { Effect, Schema } from 'effect'
 import { type Envelope, envelopesList, ReviewStatus, reviewsComment, reviewsList, type ReviewSummary } from '../contracts.ts'
 
+/** The `reviews.list` input with writable fields, so a filter is added only when its flag was passed. */
+type ReviewsListInput = { -readonly [Key in keyof typeof reviewsList.input.Type]: (typeof reviewsList.input.Type)[Key] }
+
+/** The `envelopes.list` input with writable fields, so a thread filter is added only when its flag was passed. */
+type EnvelopesListInput = { -readonly [Key in keyof typeof envelopesList.input.Type]: (typeof envelopesList.input.Type)[Key] }
+
 /** ISO time of epoch millis, the one format these rows print. */
 const isoTime = (millis: number): string => new Date(millis).toISOString()
 
@@ -81,10 +87,10 @@ export const list = defineCliCommand({
       const caller = yield* Caller
       const out = yield* Output
       const status = flags.status ?? (flags.all === true ? undefined : 'pending')
-      const reviews = yield* caller.invoke(reviewsList, {
-        ...(status === undefined ? {} : { status }),
-        ...(flags.thread === undefined ? {} : { threadId: flags.thread }),
-      })
+      const filter: ReviewsListInput = {}
+      if (status !== undefined) filter.status = status
+      if (flags.thread !== undefined) filter.threadId = flags.thread
+      const reviews = yield* caller.invoke(reviewsList, filter)
       yield* render(
         reviews,
         reviews.length === 0
@@ -139,10 +145,9 @@ export const listEnvelopes = defineCliCommand({
       const caller = yield* Caller
       const out = yield* Output
       const all = flags.all === true
-      const envelopes = yield* caller.invoke(envelopesList, {
-        ...(flags.thread === undefined ? {} : { threadId: flags.thread }),
-        active: !all,
-      })
+      const filter: EnvelopesListInput = { active: !all }
+      if (flags.thread !== undefined) filter.threadId = flags.thread
+      const envelopes = yield* caller.invoke(envelopesList, filter)
       yield* render(
         envelopes,
         envelopes.length === 0

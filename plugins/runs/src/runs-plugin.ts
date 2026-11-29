@@ -87,11 +87,17 @@ const encodeWaitOutcome = Schema.encodeEffect(Schema.fromJsonString(Schema.Struc
 const decisionOfStored = (stored: typeof StoredApproval.Type): ApprovalDecision =>
   'decision' in stored ? stored.decision : { _tag: 'Approved', by: stored.value }
 
+/** `RunSummary` with writable fields, so a field the run does not carry is left out. */
+type SummaryFields = { -readonly [Key in keyof RunSummary]: RunSummary[Key] }
+
+/** `runs.start`'s input with writable fields, so a fork names a thread only when its source had one. */
+type StartInput = { -readonly [Key in keyof typeof runsStart.input.Type]: (typeof runsStart.input.Type)[Key] }
+
 const pinOf = (row: RunRow): PinRef => ({ identity: row.pin_identity, plugins: row.pin_plugins })
 
 const summary = (row: RunRow): RunSummary => {
   const view = RunLifecycle.read(row.snapshot)
-  const base: RunSummary = {
+  const base: SummaryFields = {
     runId: row.run_id,
     kind: row.kind,
     threadId: row.thread_id,
@@ -101,10 +107,11 @@ const summary = (row: RunRow): RunSummary => {
     pendingWait: view.pendingWait,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
-    ...(row.parent_run_id === null ? {} : { parentRunId: row.parent_run_id }),
-    ...(row.compensation === null ? {} : { compensation: { state: row.compensation, error: row.compensation_error } }),
   }
-  return row.timeout_millis === null ? base : { ...base, timeoutMillis: row.timeout_millis }
+  if (row.parent_run_id !== null) base.parentRunId = row.parent_run_id
+  if (row.compensation !== null) base.compensation = { state: row.compensation, error: row.compensation_error }
+  if (row.timeout_millis !== null) base.timeoutMillis = row.timeout_millis
+  return base
 }
 
 const isSettled = (state: RunSummary['state']) => state === 'completed' || state === 'failed' || state === 'cancelled'
@@ -1453,11 +1460,9 @@ const makeEngine = (options: {
         journal.copySteps({ from: row.run_id, to: runId, names: kept.map(step => step.name) }),
         journal.putRecord({ runId, name: 'run:fork', data: { from: row.run_id, through: input.through } }),
       )
-      const run = yield* startSeeded(
-        { kind: row.kind, input: forked.input, runId, ...(forked.threadId === null ? {} : { threadId: forked.threadId }) },
-        seed,
-        row.project,
-      )
+      const startInput: StartInput = { kind: row.kind, input: forked.input, runId }
+      if (forked.threadId !== null) startInput.threadId = forked.threadId
+      const run = yield* startSeeded(startInput, seed, row.project)
       const result: RunForked = { run, from: row.run_id, through: input.through, threadId: forked.threadId }
       return result
     }).pipe(Effect.withSpan('run fork', { attributes: { runId: input.runId, through: input.through } }))

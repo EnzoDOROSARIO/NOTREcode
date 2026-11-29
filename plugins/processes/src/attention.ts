@@ -44,6 +44,9 @@ export interface Attention {
 /** Entries the ledger keeps: the scan stats each one every pass, so a long-lived home must not accumulate them. */
 const maxEntries = 256
 
+/** `notifications.terminal`'s input, with its optional keys writable: each is added only when it is present. */
+type WritableTerminalCall = { -readonly [Key in keyof typeof notificationsTerminal.input.Type]: (typeof notificationsTerminal.input.Type)[Key] }
+
 const bounded = (entries: Record<string, Entry>): Record<string, Entry> => {
   const names = Object.keys(entries)
   if (names.length <= maxEntries) return entries
@@ -125,7 +128,7 @@ export const makeAttention = (options: { readonly home: string }) =>
             const state = yield* read
             let sent = 0
             let changed = false
-            const entries: Record<string, Entry> = { ...state.entries }
+            const entries = { ...state.entries }
             for (const [name, entry] of Object.entries(state.entries)) {
               const size = yield* sizeOrGone(entry.log)
               if (Option.isNone(size)) {
@@ -150,23 +153,20 @@ export const makeAttention = (options: { readonly home: string }) =>
               const kernel = yield* handle.ready
               // Without the inbox there is nowhere to record it; the escape is still stripped from displayed output.
               if (Option.isNone(yield* Effect.option(kernel.operation(notificationsTerminal.id)))) continue
-              yield* kernel
-                .invoke(notificationsTerminal, {
-                  source: { kind: 'process', id: name },
-                  participant: entry.participant,
-                  ...(entry.thread === null ? {} : { thread: entry.thread }),
-                  notifications: [first, ...rest],
-                })
-                .pipe(
-                  Effect.tap(() =>
-                    Effect.sync(() => {
-                      sent += 1 + rest.length
-                    }),
-                  ),
-                  Effect.catchCause(cause =>
-                    Effect.logWarning(`processes: the notification from ${name} could not be recorded`, { cause: Cause.pretty(cause) }),
-                  ),
-                )
+              const call: WritableTerminalCall = {
+                source: { kind: 'process', id: name },
+                participant: entry.participant,
+                notifications: [first, ...rest],
+              }
+              if (entry.thread !== null) call.thread = entry.thread
+              yield* kernel.invoke(notificationsTerminal, call).pipe(
+                Effect.tap(() =>
+                  Effect.sync(() => {
+                    sent += 1 + rest.length
+                  }),
+                ),
+                Effect.catchCause(cause => Effect.logWarning(`processes: the notification from ${name} could not be recorded`, { cause: Cause.pretty(cause) })),
+              )
             }
             if (changed) yield* write({ entries })
             return sent
