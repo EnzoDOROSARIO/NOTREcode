@@ -8,13 +8,24 @@ const disabled = () =>
 /**
  * A disabled plugin explains how to enable it instead of answering "unknown operation": the fleet coordinator rides on
  * the running server, so the server that hosts it decides. A fleet that is off there raises `not_found`, and the address
- * or token this installation is missing raises its own failure first (both name `mao serve`, the fix for either).
+ * or token this installation is missing raises its own failure before the call is made (both end up naming `mao serve`,
+ * the fix for either, and the command the person typed, so the hint is about the fleet and not about a generic server).
  */
 export const onFleet = <A>(call: Effect.Effect<A, CliFailure>): Effect.Effect<A, CliFailure> =>
   call.pipe(
     Effect.catchIf(
       error => error.code === 'not_found',
       () => disabled(),
+    ),
+    // The coordinator is a feature of the running server, so "this installation has no server token" means the fleet
+    // has nowhere to answer from. Say the fleet, not the generic server, or the person looks for a server they do not want.
+    Effect.catchIf(
+      error => error.code === 'operation_failed' && /no server token/u.test(error.message),
+      () =>
+        failure(
+          "the fleet coordinator runs on this installation's server, and this installation has no server token yet",
+          'Run `mao config set fleet.enabled true`, then `mao serve`: it hosts the coordinator and mints its own token. For a coordinator on another machine, pair it with `mao servers add` here first.',
+        ),
     ),
   )
 
