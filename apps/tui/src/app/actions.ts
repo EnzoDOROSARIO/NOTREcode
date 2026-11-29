@@ -3,6 +3,7 @@ import { Option, Result, Schema } from 'effect'
 import { Canvas } from '../render/screen.ts'
 import { Lists } from './lists.ts'
 import type { Model, Msg } from './model.ts'
+import { PromptHistory } from './prompt-history.ts'
 import { ScreenRegistry } from './screens/index.ts'
 import type { Frame } from './view.ts'
 
@@ -240,6 +241,50 @@ const typeInComposer = dispatchAction({
   messages: input => [{ _tag: 'ComposerType', text: input.text }],
 })
 
+/**
+ * The prompt history, as the three commands the composer's keys run: walking back and forward through the prompts this
+ * thread sent, and searching them. Each sends the key press that already does it (`up`, `down`, `Ctrl+R`), so a command and
+ * a keystroke are one path, and none of them types a message or decides anything: what they recall still waits for Enter.
+ */
+/** Why the history commands do not apply to this frame, or `undefined` when the composer has the keys. */
+const historyRefusal = (model: Model): string | undefined => {
+  if (model.focus !== 'composer' || model.overlay._tag !== 'None') return 'the composer takes the history keys only with no overlay open: press esc first'
+  return PromptHistory.prompts(model).length === 0 ? 'this thread has sent no prompt yet: send one, and this walks back through them' : undefined
+}
+
+const historyKey = (id: string): ReadonlyArray<Msg> => [{ _tag: 'Input', event: { _tag: 'Key', key: { id, text: '' } } }]
+
+const historyPreviousCommand = dispatchAction({
+  name: 'tui.composer.history.previous',
+  title: 'Recall the previous prompt',
+  description:
+    'Walks one prompt back through the ones this thread sent, newest first, exactly as `up` does on the composer’s first line, keeping the unsent draft to come back to. Types nothing and sends nothing.',
+  input: Schema.Struct({}),
+  messages: (_input, model) => historyRefusal(model) ?? historyKey('up'),
+})
+
+const historyNextCommand = dispatchAction({
+  name: 'tui.composer.history.next',
+  title: 'Recall the next prompt',
+  description:
+    'Walks one prompt forward, and past the newest one it restores the unsent draft the walk started from, exactly as `down` on the composer’s last line does. Types nothing and sends nothing.',
+  input: Schema.Struct({}),
+  messages: (_input, model) => {
+    const refusal = historyRefusal(model)
+    if (refusal !== undefined) return refusal
+    return PromptHistory.walking(model) ? historyKey('down') : 'no walk through the prompts is running: `tui.composer.history.previous` starts one'
+  },
+})
+
+const historySearchCommand = dispatchAction({
+  name: 'tui.composer.history.search',
+  title: 'Search the prompts this thread sent',
+  description:
+    'Opens the reverse search over the prompts this thread sent, as `Ctrl+R` does: the person types a fuzzy query, the arrows walk the matches, Enter puts one in the composer and Esc restores the draft. The status line shows the query and the match. Types nothing and sends nothing.',
+  input: Schema.Struct({}),
+  messages: (_input, model) => historyRefusal(model) ?? historyKey('ctrl+r'),
+})
+
 /** Runs one palette row by its key, except the rows a person decides with. */
 const runPaletteRow = dispatchAction({
   name: 'tui.palette.run',
@@ -273,6 +318,9 @@ const tuiActions: ReadonlyArray<TuiAction> = [
   restoreThreadCommand,
   readFrame,
   typeInComposer,
+  historyPreviousCommand,
+  historyNextCommand,
+  historySearchCommand,
   runPaletteRow,
   setPanes,
 ]

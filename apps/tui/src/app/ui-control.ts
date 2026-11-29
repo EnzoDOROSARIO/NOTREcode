@@ -122,6 +122,9 @@ const specs = {
   'tui.thread.archive': { affects: [threads] },
   'tui.thread.restore': { affects: [threads] },
   'tui.composer.type': { affects: ['composer.length'], when: opened },
+  'tui.composer.history.previous': { affects: ['composer.length'], when: opened },
+  'tui.composer.history.next': { affects: ['composer.length'], when: opened },
+  'tui.composer.history.search': { affects: ['composer.length'], when: opened },
   'tui.palette.run': { affects: ['place', 'overlays', threads] },
   'tui.panes.set': { affects: ['layout.panes'], when: opened },
 } satisfies { readonly [id: string]: TuiCommandSpec }
