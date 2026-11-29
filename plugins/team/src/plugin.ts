@@ -29,6 +29,7 @@ import {
   teamInvite,
   teamJoin,
   teamLeave,
+  teamLink,
   teamList,
   teamPeerFeed,
   teamPeerJoin,
@@ -45,6 +46,7 @@ import {
   operations,
 } from './contracts.ts'
 import { CommitLinks } from './commit-links.ts'
+import { TeamLink } from './link.ts'
 import {
   TeamAudience,
   teamAudienceLimit,
@@ -273,7 +275,7 @@ export const teamPlugin = definePlugin({
               repoKey,
               repos: [repoKey],
               // A new team takes join requests rather than codes: the safest default that still lets a person ask.
-              joinPolicy: 'request',
+              joinPolicy: input.joinPolicy ?? 'request',
               version: 1,
               issuedAt: at,
               members: [
@@ -328,18 +330,41 @@ export const teamPlugin = definePlugin({
         )
       })
 
+    /**
+     * Where a join goes and what it presents: a team link names the team and the owner's url, while a url with a code names
+     * both itself and the team through the code. A link that names no team is refused before anything is sent.
+     */
+    const joinTargetOf = (input: typeof teamJoin.input.Type) =>
+      Effect.gen(function* () {
+        if (input.link === undefined) {
+          if (input.url === undefined || input.code === undefined)
+            return yield* failure(
+              'invalid',
+              'this join names neither a team link nor an owner url with a code',
+              'Pass a link (`mao team link <team>` prints one), or a url with the code `mao team invite` minted.',
+            )
+          return { url: input.url, code: input.code }
+        }
+        const parsed = TeamLink.parse(input.link)
+        if (Result.isFailure(parsed)) return yield* parsed.failure
+        return { url: parsed.success.url, team: parsed.success.team }
+      })
+
     const join = (input: typeof teamJoin.input.Type) =>
       Effect.gen(function* () {
         yield* requireLocal
         const who = yield* caller()
         const kernel = yield* Kernel
-        // The person this installation acts for, when it names one: omitted means the participant itself.
-        const request = Object.assign(
-          { code: input.code, url: local.url, participant: who.participant, name: input.name ?? who.participant },
+        const target = yield* joinTargetOf(input)
+        // A link presents the team it names; a url with a code lets the code name the team itself. The person this
+        // installation acts for, when it names one: omitted means the participant itself.
+        const joiner = Object.assign(
+          { url: local.url, participant: who.participant, name: input.name ?? who.participant },
           input.person === undefined ? undefined : { person: input.person },
         )
+        const payload = 'code' in target ? { ...joiner, code: target.code } : { ...joiner, team: target.team }
         const answer = yield* kernel
-          .invoke(peersAsk, { url: input.url, operation: teamPeerJoin.id, input: request })
+          .invoke(peersAsk, { url: target.url, operation: teamPeerJoin.id, input: payload })
           .pipe(Effect.mapError(asTeamFailure(teamPeerJoin.id)))
         const signed = yield* decodeRoster(answer)
         const owner = Roster.ownerOfTeam(signed.roster.team)
@@ -384,6 +409,28 @@ export const teamPlugin = definePlugin({
           }),
         )
         return signed
+      })
+
+    /** Where the installation that owns a joined team answers: the roster lists it, and its url is the one peers call. */
+    const ownerUrlOf = (row: TeamRow) =>
+      Effect.gen(function* () {
+        const roster = yield* currentRoster(row)
+        const owner = roster.members.find(member => member.installation === row.owner)
+        if (owner === undefined)
+          return yield* failure(
+            'invalid',
+            `${row.team} names ${row.owner} as its owner, and its roster does not list that installation`,
+            'Refresh the roster with `mao team feed`, or join the team again with its link for a fresh signed copy.',
+          )
+        return owner.url
+      })
+
+    const link = (input: typeof teamLink.input.Type) =>
+      Effect.gen(function* () {
+        const row = yield* teamRow(input.team)
+        // The link names the installation that signs the roster, so a joined installation answers with the owner's url.
+        const url = row.own ? local.url : yield* ownerUrlOf(row)
+        return { team: row.team, link: TeamLink.format({ team: row.team, url }), url }
       })
 
     const list = () =>
@@ -545,12 +592,15 @@ export const teamPlugin = definePlugin({
         )
       })
 
-    const peerJoin = (input: typeof teamPeerJoin.input.Type) =>
-      write(
-        Effect.gen(function* () {
-          const installation = yield* peerInstallation()
-          const at = yield* now
-          const codeHash = yield* hashCode(input.code)
+    /**
+     * What authorizes one join: the invite code the joiner presents, which also names the team, or — with no code — the team
+     * itself, when its policy is open. `claim` consumes a code, and only runs once the roster agrees the join goes ahead, so
+     * a member that retries burns nothing.
+     */
+    const authorizeJoin = (options: { readonly team: string | undefined; readonly code: string | undefined; readonly at: number }) =>
+      Effect.gen(function* () {
+        if (options.code !== undefined) {
+          const codeHash = yield* hashCode(options.code)
           const found = yield* store.invite(codeHash)
           if (Option.isNone(found))
             return yield* failure('invalid', 'no team invitation matches this code', 'Ask the team owner for a fresh code (`mao team invite <team>`).')
@@ -561,9 +611,48 @@ export const teamPlugin = definePlugin({
               'this invitation code was already used',
               'Every code joins one installation once; ask the team owner for a new one.',
             )
-          if (invite.expiresAt <= at)
+          if (invite.expiresAt <= options.at)
             return yield* failure('expired', 'this invitation code expired', 'Ask the team owner for a new one (`mao team invite <team>`).')
-          const row = yield* teamRow(invite.team)
+          const claim = store
+            .useInvite({ codeHash, at: options.at })
+            .pipe(
+              Effect.flatMap(claimed =>
+                claimed
+                  ? Effect.void
+                  : failure('forbidden', 'this invitation code was already used', 'Every code joins one installation once; ask the team owner for a new one.'),
+              ),
+            )
+          return { row: yield* teamRow(invite.team), claim }
+        }
+        if (options.team === undefined)
+          return yield* failure(
+            'invalid',
+            'this join request names neither a team nor an invite code',
+            'Join with a team link (`mao team join <link>`), or with the owner url and a code (`mao team join <url> <code>`).',
+          )
+        const row = yield* teamRow(options.team)
+        if (!row.own)
+          return yield* failure(
+            'forbidden',
+            `${row.team} is owned by ${row.owner}, not this installation`,
+            'Ask the installation that owns the team to print its link (`mao team link <team>`), and join there.',
+          )
+        if (Roster.policyOf(yield* currentRoster(row)) !== 'open')
+          return yield* failure(
+            'forbidden',
+            `${row.team} takes new members with an invite code, and this join presented none`,
+            'Ask an admin for `mao team invite` — it mints a single-use code, which `mao team join <url> <code>` takes.',
+          )
+        return { row, claim: undefined }
+      })
+
+    const peerJoin = (input: typeof teamPeerJoin.input.Type) =>
+      write(
+        Effect.gen(function* () {
+          const installation = yield* peerInstallation()
+          const at = yield* now
+          const authorized = yield* authorizeJoin({ team: input.team, code: input.code, at })
+          const row = authorized.row
           yield* requireCreator(row)
           const roster = yield* currentRoster(row)
           if (roster.members.some(member => member.installation === installation))
@@ -572,13 +661,7 @@ export const teamPlugin = definePlugin({
               `${installation} is already a member of ${row.team}`,
               'List the members with `mao team list` on the owning installation.',
             )
-          const claimed = yield* store.useInvite({ codeHash, at })
-          if (!claimed)
-            return yield* failure(
-              'forbidden',
-              'this invitation code was already used',
-              'Every code joins one installation once; ask the team owner for a new one.',
-            )
+          if (authorized.claim !== undefined) yield* authorized.claim
           const member: TeamMember = {
             installation,
             url: input.url,
@@ -981,6 +1064,7 @@ export const teamPlugin = definePlugin({
       contribute(teamCreate).impl({ name: 'roster', strength: 'default', run: create }),
       contribute(teamInvite).impl({ name: 'roster', strength: 'default', run: invite }),
       contribute(teamJoin).impl({ name: 'roster', strength: 'default', run: join }),
+      contribute(teamLink).impl({ name: 'roster', strength: 'default', run: link }),
       contribute(teamList).impl({ name: 'roster', strength: 'default', run: list }),
       contribute(teamLeave).impl({ name: 'roster', strength: 'default', run: leave }),
       contribute(teamRemove).impl({ name: 'roster', strength: 'default', run: remove }),
@@ -1100,7 +1184,8 @@ export const teamPlugin = definePlugin({
           entries: [
             { _tag: 'Tool', operation: teamCreate.id, cli: { path: ['team', 'create'], positional: ['project'] } },
             { _tag: 'Tool', operation: teamInvite.id, cli: { path: ['team', 'invite'], positional: ['team'] } },
-            { _tag: 'Tool', operation: teamJoin.id, cli: { path: ['team', 'join'], positional: ['url', 'code'] } },
+            { _tag: 'Tool', operation: teamJoin.id, cli: { path: ['team', 'join'], positional: ['link'] } },
+            { _tag: 'Tool', operation: teamLink.id, cli: { path: ['team', 'link'], positional: ['team'] } },
             { _tag: 'Tool', operation: teamList.id, cli: { path: ['team', 'list'] } },
             { _tag: 'Tool', operation: teamLeave.id, cli: { path: ['team', 'leave'], positional: ['team'] } },
             { _tag: 'Tool', operation: teamRemove.id, destructive: true, cli: { path: ['team', 'remove'], positional: ['team', 'member'] } },

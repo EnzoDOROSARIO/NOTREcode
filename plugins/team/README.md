@@ -38,8 +38,7 @@ project whose remote normalises to a key the roster does not name is refused, wi
 `team.policy {team, joinPolicy}` names who may join: `invite` (only a minted code, what a roster written before this
 version reads as), `request` (a signed request an admin answers — the default a new team is signed with) or `open`
 (anyone holding the link). The policy travels inside the signed roster, so every member reads the same one from the owner.
-It is stored and signed only: `team.join` still requires a minted code, so `request` and `open` are enforced once the join
-flows that answer them land.
+`team.join {link}` takes the link `team.link` prints alone on an `open` team; any other team still needs a minted code.
 
 Each member carries a `person` (`Roster.personOf`): the participant did the installation acts for, which is why one
 person's laptop and server are two installations and one person. `team.join {url, code, person?}` declares it, and
@@ -61,7 +60,7 @@ and a new signature. Nothing re-signs an older version behind a person's back.
 | ------------------------------------------------ | --------------------------------------------------------------------------------------- |
 | `team.create {project, name?}`                   | reads the project's remote, signs roster v1; this installation owns it                  |
 | `team.invite {team, ttlMs?}`                     | mints a single-use code (7 days by default), stored hashed                              |
-| `team.join {url, code, name?, person?}`          | calls `team.peer.join` on the owner, verifies and stores the signed roster              |
+| `team.join {link                                 | url+code, name?, person?}`                                                              | calls `team.peer.join` on the owner, verifies and stores the signed roster |
 | `team.list {}`                                   | every team here, with whether its signature verifies, and its members grouped by person |
 | `team.leave {team}`                              | forgets a joined team; the owner ends its own once it is the only member                |
 | `team.remove {team, member, confirm: true}`      | drops a member, bumps the version, re-signs                                             |

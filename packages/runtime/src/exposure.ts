@@ -508,6 +508,7 @@ export const adminOperations: ReadonlyArray<string> = [
   'team.list',
   'team.invite',
   'team.join',
+  'team.link',
   'team.leave',
   'team.remove',
   'team.promote',

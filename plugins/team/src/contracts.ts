@@ -5,9 +5,9 @@ import { Effect, Schema } from 'effect'
 /**
  * A team is a signed roster of installations working on the same repositories, with no central server. The installation
  * that created the team owns the roster and signs every version of it with its Ed25519 installation key; the others store
- * and verify that signature. Joining is an invite code the owner mints and a teammate pastes (a roster also carries the
- * policy the other join flows read), and the roster names the shared repositories as normalised keys, so
- * `git@github.com:Acme/app.git` and `https://github.com/acme/app` are one team.
+ * and verify that signature. Joining is a link the owner's installation prints (`mao://<owner key>/team/<uuid>?at=<url>`),
+ * which an `open` team takes as is and any other team pairs with a single-use code; the roster names the shared
+ * repositories as normalised keys, so `git@github.com:Acme/app.git` and `https://github.com/acme/app` are one team.
  *
  * Schema only: other plugins and clients import this entry without loading the store.
  */
@@ -121,6 +121,18 @@ export class TeamFailure extends Schema.TaggedError<TeamFailure>()('TeamFailure'
   hint: Schema.String,
 }) {}
 
+/** The `mao://…/team/…?at=…` link a teammate pastes into `team.join`: the team, and where its owner answers. */
+export const TeamLinkView = Schema.Struct({
+  team: ResourceId,
+  /**
+   * `mao://<owner key>/team/<uuid>?at=<owner url>`. It carries no secret: the team id is public to whoever may see the
+   * roster, and the url is the owner's federation address.
+   */
+  link: Schema.String,
+  url: Schema.String,
+})
+export type TeamLinkView = typeof TeamLinkView.Type
+
 const team = ResourceId.annotate({ description: 'The team id (`mao://…/team/…`), as team.list shows it.' })
 const member = Did.annotate({ description: "The member installation's did:key, as team.list shows it." })
 const ttl = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 30 * 24 * 60 * 60 * 1_000 }))
@@ -129,8 +141,17 @@ export const teamCreate = defineOperation({
   id: 'team.create',
   kind: 'mutation',
   description:
-    'Creates a team for the repository at `project`: reads its git/jj remote, normalises it into the shared repo key and signs the first roster with this installation’s Ed25519 key. This installation owns the roster. A project without a remote cannot join a team. Runs only when the user asked.',
-  input: Schema.Struct({ project: Schema.NonEmptyString, name: Schema.optionalKey(Name) }),
+    'Creates a team for the repository at `project`: reads its git/jj remote, normalises it into the shared repo key and signs the first roster with this installation’s Ed25519 key. This installation owns the roster. `joinPolicy` says how teammates get in: `invite` mints single-use codes, `request` (the default) files a request an admin answers, `open` lets anyone holding the team link join. A project without a remote cannot join a team. Runs only when the user asked.',
+  input: Schema.Struct({
+    project: Schema.NonEmptyString,
+    name: Schema.optionalKey(Name),
+    joinPolicy: Schema.optionalKey(
+      TeamJoinPolicy.annotate({
+        description:
+          '`invite` takes a single-use code from `mao team invite`; `request` (the default) waits for an admin; `open` takes anyone who has the link `mao team link` prints.',
+      }),
+    ),
+  }),
   output: SignedRoster,
   error: TeamFailure,
 })
@@ -145,12 +166,30 @@ export const teamInvite = defineOperation({
   error: TeamFailure,
 })
 
+const joinTarget = Schema.makeFilter((input: { readonly link?: string | undefined; readonly url?: string | undefined; readonly code?: string | undefined }) =>
+  input.link !== undefined && (input.url !== undefined || input.code !== undefined)
+    ? 'pass a team link, or an owner url with a code, not both'
+    : input.link === undefined && (input.url === undefined || input.code === undefined)
+      ? 'pass a team link (`mao team link <team>`), or an owner url with an invite code (`mao team invite <team>`)'
+      : true,
+)
+
 export const teamJoin = defineOperation({
   id: 'team.join',
   kind: 'mutation',
   description:
-    'Joins the team owned by the installation at `url` with an invite code: the request is signed by this installation, the owner adds the member and answers with the signed roster, which this installation verifies and stores. `person` names the person this installation acts for (default: the participant joining), so one person’s second machine reads as one person. Runs only when the user asked.',
-  input: Schema.Struct({ url: HostUrl, code: Schema.NonEmptyString, name: Schema.optionalKey(Name), person: Schema.optionalKey(Participant) }),
+    'Joins the team a link names (`mao team link <team>` prints it), or the team owned by the installation at `url` with an invite code: the request is signed by this installation, the owner adds the member and answers with the signed roster, which this installation verifies and stores. A team whose policy is `open` takes the link alone; an invite-only team answers with the command that mints a code. `person` names the person this installation acts for (default: the participant joining), so one person’s second machine reads as one person. Pass a link, or a url with a code, never both. Runs only when the user asked.',
+  input: Schema.Struct({
+    link: Schema.optionalKey(
+      Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(2_000)).annotate({
+        description: 'A team link (`mao://<owner key>/team/<id>?at=<url>`): it names the team and where its owner answers.',
+      }),
+    ),
+    url: Schema.optionalKey(HostUrl.annotate({ description: 'The url of the installation that owns the team; pass it with `code`.' })),
+    code: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'The single-use code `mao team invite` minted; pass it with `url`.' })),
+    name: Schema.optionalKey(Name),
+    person: Schema.optionalKey(Participant),
+  }).check(joinTarget),
   output: SignedRoster,
   error: TeamFailure,
 })
@@ -161,6 +200,20 @@ export const teamList = defineOperation({
   description: 'The teams this installation created or joined, each with its signed roster and whether that signature verifies here.',
   input: Schema.Struct({}),
   output: Schema.Array(TeamView),
+  error: TeamFailure,
+})
+
+/**
+ * The link a teammate pastes to join: the team id already names the owner's key, and `?at=` says where that installation
+ * answers. Read-only, and it reveals nothing a member cannot already read from the roster it holds.
+ */
+export const teamLink = defineOperation({
+  id: 'team.link',
+  kind: 'query',
+  description:
+    'Prints the link that joins a team of this installation: `mao://<owner key>/team/<uuid>?at=<owner url>`. It carries no secret — the team id names the owner’s public key and the url is its federation address — so it is safe to share with the colleagues the team is for. Read-only.',
+  input: Schema.Struct({ team }),
+  output: TeamLinkView,
   error: TeamFailure,
 })
 
@@ -234,14 +287,13 @@ export const teamRepos = defineOperation({
 
 /**
  * How a team takes new members. The setting travels in the signed roster, so every member reads the same policy from the
- * owner. Nothing enforces it yet: `team.join` still requires a minted code, so `request` and `open` are stored and signed
- * only, and are enforced once the join flows that answer them land.
+ * owner. `team.join` takes a link alone on an `open` team; any other team still needs a minted code there.
  */
 export const teamPolicy = defineOperation({
   id: 'team.policy',
   kind: 'mutation',
   description:
-    'Sets who may join a team this installation owns: `invite` (only a minted code), `request` (a signed request an admin answers) or `open` (anyone holding the link). Stored and signed only: `team.join` still needs a minted code, so `request` and `open` are enforced once the join flows land. Bumps the roster version and re-signs it. Runs only when the user asked.',
+    'Sets who may join a team this installation owns: `invite` (only a minted code), `request` (a signed request an admin answers) or `open` (anyone holding the link). `team.join` takes a link alone on an `open` team and a minted code on any other. Bumps the roster version and re-signs it. Runs only when the user asked.',
   input: Schema.Struct({ team, joinPolicy: TeamJoinPolicy.annotate({ description: '`invite`, `request` or `open`.' }) }),
   output: SignedRoster,
   error: TeamFailure,
@@ -392,15 +444,22 @@ export const teamPeerFeed = defineOperation({
 })
 
 /**
- * Served to peers: a signed join request from the installation at `url`, carrying the code the owner minted. Resource-free
- * and reachable only through the signed federation channel (`peers.ask`). The owner takes the caller's installation did
- * from the verified request, never from this payload.
+ * Served to peers: a signed join request from the installation at `url`, carrying either the code the owner minted or the
+ * team a link named. Resource-free and reachable only through the signed federation channel (`peers.ask`). The owner takes
+ * the caller's installation did from the verified request, never from this payload.
  */ export const teamPeerJoin = defineOperation({
   id: 'team.peer.join',
   kind: 'mutation',
   description:
-    'Answers a peer joining a team this installation owns: checks the invite code (valid, unexpired, single use), adds the member, bumps the roster version and answers with the signed roster. Internal: people join with team.join, which calls this.',
-  input: Schema.Struct({ code: Schema.NonEmptyString, url: HostUrl, participant: Participant, name: Name, person: Schema.optionalKey(Participant) }),
+    'Answers a peer joining a team this installation owns: checks the invite code (valid, unexpired, single use) or, without one, that the named team is open, then adds the member, bumps the roster version and answers with the signed roster. Internal: people join with team.join, which calls this.',
+  input: Schema.Struct({
+    team: Schema.optionalKey(team).annotate({ description: 'The team a link named; required when no code is presented.' }),
+    code: Schema.optionalKey(Schema.NonEmptyString).annotate({ description: 'The invite code the joiner presents; it also names the team.' }),
+    url: HostUrl,
+    participant: Participant,
+    name: Name,
+    person: Schema.optionalKey(Participant),
+  }),
   output: SignedRoster,
   error: TeamFailure,
 })
@@ -458,6 +517,7 @@ export const operations = [
   teamCreate,
   teamInvite,
   teamJoin,
+  teamLink,
   teamList,
   teamLeave,
   teamRemove,
