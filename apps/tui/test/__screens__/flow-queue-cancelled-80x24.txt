@@ -1,0 +1,24 @@
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/┌─ integrations.cancel ────────────────────────────────────────────────────┐ │
+│ │ cancelled int_2b3c for thread aa11bb22-cc33-4d44-8e55-ff66aa77bb88       │ │
+│ │ acme#main: nothing was landed; queue the thread again to land it later.  │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │ ↑↓ scroll · c copy · [esc] close                                         │─┘
+│ └──────────────────────────────────────────────────────────────────────────┘─┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>    esc back · ↑↓ scroll · pgup pgdn page

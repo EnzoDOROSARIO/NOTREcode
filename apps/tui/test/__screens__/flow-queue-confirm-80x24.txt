@@ -1,0 +1,24 @@
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/ search              ││                                                      │
+│ no threads yet       ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│ ┌─ Landing queue · acme#main · 3 ──────────────────────────────────────────┐ │
+│ │   ✓ 6b1d0f2a landed                     queued 2026-01-01 00:01 · attem… │ │
+│ │ › ◌ aa11bb22 queued                     queued 2026-01-01 00:00          │ │
+│ │   ! d21b3e44 parked: no-bad failed · b… bad.txt is in the stacked tree … │ │
+│ │                                                                          │ │
+│ │ press t again to run it · any other key cancels                          │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ new thread · enter sends ───────────────────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>      any key cancels · t again to run it

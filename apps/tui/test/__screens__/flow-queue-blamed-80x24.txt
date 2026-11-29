@@ -1,0 +1,24 @@
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/ search              ││                                                      │
+│ no threads yet       ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│ ┌─ Landing queue · beta#main · 3 ──────────────────────────────────────────┐ │
+│ │   ✓ 6b1d0f2a landed                     queued 2026-01-01 00:01 · attem… │ │
+│ │   ◌ aa11bb22 queued                     queued 2026-01-01 00:00          │ │
+│ │ › ! d21b3e44 parked: no-bad failed · b… bad.txt is in the stacked tree … │ │
+│ │                                                                          │ │
+│ │ [t] Cancel the entry twice  [esc] close                                  │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ new thread · enter sends ───────────────────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>        esc close · ↑↓ move · tab section
