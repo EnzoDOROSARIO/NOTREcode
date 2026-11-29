@@ -1,3 +1,4 @@
+import { contributeUi } from '@maocode/docklayout/contracts'
 import { contribute, definePlugin, Kernel } from '@maocode/kernel'
 import { modelsInvoke } from '@maocode/models/contracts'
 import { migrate } from '@maocode/storage'
@@ -27,6 +28,7 @@ import { defaultSources, defaultSummaryModel, WatchtowerOptions } from './option
 import { expandHome, readSource } from './read-source.ts'
 import { Comparison } from './render.ts'
 import { makeStore, migrations, type Snapshot } from './store.ts'
+import { watchtowerChip, watchtowerPanel } from './ui-metadata.ts'
 
 const summaryPrompt = (source: Source, scan: SourceScan) =>
   [
@@ -281,6 +283,8 @@ export const watchtowerPlugin = (options: WatchtowerOptions = {}) =>
         }),
         contribute(watchtowerReport).impl({ name: 'markdown', run: report }),
         contribute(watchtowerDiff).impl({ name: 'snapshots', run: () => diff }),
+        // The panel and the status-bar chip (`plans/work/plugin-ui.md`): a kernel without the layout plugin skips them.
+        contributeUi({ plugin: 'watchtower', entries: [watchtowerPanel, watchtowerChip] }),
         ...summary,
       ]
     }),

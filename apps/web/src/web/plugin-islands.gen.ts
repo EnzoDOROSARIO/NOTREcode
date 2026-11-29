@@ -5,4 +5,6 @@ export const pluginIslands = {
   '@maocode/plugin-manager/ui/packs': () => import('@maocode/plugin-manager/ui/packs'),
   '@maocode/processes/ui/processes': () => import('@maocode/processes/ui/processes'),
   '@maocode/runs/ui/runs': () => import('@maocode/runs/ui/runs'),
+  '@maocode/watchtower/ui/chip': () => import('@maocode/watchtower/ui/chip'),
+  '@maocode/watchtower/ui/watchtower': () => import('@maocode/watchtower/ui/watchtower'),
 }
