@@ -1,0 +1,64 @@
+probed answer (Check now)
+<section data-elsewhere-panel>
+  <p data-elsewhere-error>
+  <label>
+    Filter places
+    <input data-elsewhere-filter>
+  <ul data-elsewhere-list>
+    <li data-elsewhere=server:linux>
+      <div>
+        <span>
+          server linux
+        <span>
+          idle
+    <li data-elsewhere=peer:mac-mini>
+      <div>
+        <span>
+          peer mac-mini
+        <span>
+          unreachable
+      <p data-elsewhere-hint=peer:mac-mini>
+        mac-mini did not answer in 2 s: check that its server is running.
+    <li data-elsewhere=thread:abc>
+      <div>
+        <span>
+          thread fix the flaky test
+        <span>
+          running · 1 run
+      <div>
+        <button data-elsewhere-open=thread:abc>
+          Open thread
+  <div>
+    <button data-elsewhere-probe>
+      Check now
+
+local-only answer (the default read, no network)
+<section data-elsewhere-panel>
+  <p data-elsewhere-error>
+  <p data-elsewhere-notice>
+    Checked this installation only: Check now also asks each server and peer. Nothing is dialled until you do.
+  <label>
+    Filter places
+    <input data-elsewhere-filter>
+  <ul data-elsewhere-list>
+    <li data-elsewhere=server:linux>
+      <div>
+        <span>
+          server linux
+        <span>
+          running · 2 runs
+  <div>
+    <button data-elsewhere-probe>
+      Check now
+
+nothing elsewhere
+<section data-elsewhere-panel>
+  <p data-elsewhere-error>
+  <label>
+    Filter places
+    <input data-elsewhere-filter>
+  <p data-elsewhere-empty>
+    Nothing runs elsewhere: `mao status --peers` and Check now ask your servers, paired machines and fleet workers once, and a shared thread shows up here as its peer reports it.
+  <div>
+    <button data-elsewhere-probe>
+      Check now

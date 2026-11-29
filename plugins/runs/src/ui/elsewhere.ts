@@ -1,0 +1,241 @@
+import { Command, Component, UiSchema } from '@effect/ui'
+import { Html } from '@effect/ui/html'
+import { Button } from '@effect/ui-kit'
+import { css } from '@maocode/design/css'
+import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
+import { buttonClasses } from '@maocode/web-plugin/button-classes'
+import { KernelClient } from '@maocode/web-plugin/client'
+import { inlineError, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
+import { describeError } from '@maocode/web-plugin/errors'
+import { Effect, Schema } from 'effect'
+
+/**
+ * The "Running elsewhere" panel (batch T, §2.1 of the team plan): what runs on the servers I reach, the machines I
+ * paired, the fleet workers and the threads I hold a cached view of — the one place a person or an agent asks "what is
+ * running there now" instead of `mao status` on each peer by hand.
+ *
+ * `runs.elsewhere` answers it, and this panel only draws: without `probe` the operation reads this installation alone
+ * and touches no network, and `Check now` asks again with `{ probe: true }`, which is the one moment a peer gets dialled.
+ * Nothing here runs on a timer, for the same reason the operation keeps its network half opt-in.
+ *
+ * An Effect UI island (`apps/web/src/web/effect-ui/island.ts`): it reads through the page's own connection and the
+ * shell gives it a palette row and a panel kind from the plugin's own `ui-metadata.ts` (`contributeUi`), never a line in
+ * `apps/web`.
+ *
+ * The operation is reached by id through `invokeById` and the answer is decoded with the fields this view draws, so the
+ * panel keeps working on a kernel whose runs plugin predates `runs.elsewhere`: what answers nothing is a notice naming
+ * the update, never a broken panel. Navigating to a thread uses the island's one upward event
+ * (`IslandEvents.OpenPanel`) and the thread URL key, never `location`: the shell owns the address bar.
+ */
+
+/**
+ * One place work runs, as `runs.elsewhere` answers it. `kind` names where it is (`server`, `peer`, `worker`, `thread`,
+ * `team`), `state` what the answer can say about it (`running`, `idle`, `unreachable`, `unknown`), and `thread` the
+ * thread a row opens — `null` on a machine nobody can open a thread on.
+ */
+export const ElsewhereRow = Schema.Struct({
+  /** What makes the row one row: a server name, a peer id, a worker id, a thread id. */
+  id: Schema.String,
+  /** What a person calls it: the server's name, the machine's, the thread's title. */
+  title: Schema.String,
+  kind: Schema.String,
+  state: Schema.String,
+  thread: Schema.NullOr(Schema.String),
+  /** How many runs the answer counts there, `0` when nothing runs or nothing was probed. */
+  runs: Schema.Number,
+  /** The one next step when the row is not reachable, or what the row leaves out. */
+  hint: Schema.NullOr(Schema.String),
+})
+export type ElsewhereRow = typeof ElsewhereRow.Type
+
+/** `runs.elsewhere`'s answer: every place it knows about, and whether the peers were actually asked. */
+export const ElsewhereAnswer = Schema.Struct({
+  rows: Schema.Array(ElsewhereRow),
+  /** `true` once a probe ran: `false` is a local read, and the panel says so rather than reading a silence as idle. */
+  probed: Schema.Boolean,
+})
+export type ElsewhereAnswer = typeof ElsewhereAnswer.Type
+
+export const ElsewhereMessage = UiSchema.TaggedEnum({
+  Loaded: { answer: ElsewhereAnswer },
+  Failed: { message: Schema.String },
+  TypedQuery: { value: Schema.String },
+  ClickedCheck: {},
+  ClickedOpen: { thread: Schema.String },
+})
+
+/** `runs.elsewhere`: what runs on the places this installation knows, with `probe` asking each peer once. */
+export class LoadElsewhere extends Command.Service<LoadElsewhere>()('runs-island/LoadElsewhere', {
+  args: { probe: Schema.Boolean },
+  success: ElsewhereMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ probe }: { readonly probe: boolean }) =>
+        client.invokeById('runs.elsewhere', { probe }).pipe(
+          Effect.flatMap(value => Schema.decodeUnknownEffect(ElsewhereAnswer)(value)),
+          Effect.match({
+            onSuccess: answer => ElsewhereMessage.Loaded({ answer }),
+            onFailure: error => ElsewhereMessage.Failed({ message: unmet(describeError(error)) }),
+          }),
+        )
+    }),
+  )
+}
+
+/** A runs plugin that predates the operation is a notice naming the update, not an error with no way out. */
+const unmet = (description: string): string =>
+  description.includes('runs.elsewhere') && (description.startsWith('ResolutionError') || description.startsWith('OperationDenied'))
+    ? 'This installation’s runs plugin does not answer `runs.elsewhere` yet: update it, then Check now.'
+    : description
+
+const styles = {
+  filter: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, fontSize: 'sm', color: 'fg-muted' }),
+  list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
+  row: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1,
+    paddingBlock: 1.25,
+    paddingInline: 1.75,
+    '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
+  }),
+  head: css.class({ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap' }),
+  title: css.class({ fontWeight: 'medium', fontSize: 'sm', overflowWrap: 'anywhere' }),
+  facts: css.class({ color: 'fg-muted', fontSize: 'sm', fontVariantNumeric: 'tabular-nums' }),
+  hint: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
+  actions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1 }),
+}
+
+const ElsewhereModel = Schema.Struct({
+  rows: Schema.Array(ElsewhereRow),
+  /** `false`: the answer came from this installation alone, so a silent peer is not drawn as idle. */
+  probed: Schema.Boolean,
+  /** The filter this instance holds: what narrows the rows, and nothing of the other panels of this kind. */
+  query: Schema.String,
+  notice: Schema.String,
+  error: Schema.String,
+  busy: Schema.Boolean,
+})
+
+type ElsewhereModel = typeof ElsewhereModel.Type
+
+const ElsewhereDef = Html.component({ name: 'Elsewhere', model: ElsewhereModel, message: ElsewhereMessage, events: IslandEvents })
+
+/** “server linux”, “peer mac-mini”: where the row is, then what a person calls it. */
+const heading = (row: ElsewhereRow): string => (row.title.toLowerCase().startsWith(`${row.kind.toLowerCase()} `) ? row.title : `${row.kind} ${row.title}`)
+
+/** What the row says under its title: its state, then how many runs the answer counts there. */
+const facts = (row: ElsewhereRow): string => (row.runs === 0 ? row.state : `${row.state} · ${row.runs} ${row.runs === 1 ? 'run' : 'runs'}`)
+
+/** The rows the filter leaves: a row matches on what it is called, where it is, and its state. */
+const visible = (model: ElsewhereModel): ReadonlyArray<ElsewhereRow> => {
+  const query = model.query.trim().toLowerCase()
+  if (query === '') return model.rows
+  return model.rows.filter(row => `${row.id} ${row.kind} ${row.title} ${row.state}`.toLowerCase().includes(query))
+}
+
+/** One place: where and what it is, its state, the hint that explains it, and the thread it opens when it has one. */
+const rowView = ElsewhereDef.fragment((h, model: ElsewhereModel, row: ElsewhereRow) => {
+  const thread = row.thread
+  return h.li
+    .key(row.id)
+    .attr('data-elsewhere', row.id)
+    .class(styles.row)
+    .children(
+      h.div.class(styles.head).children(h.span.class(styles.title).children(heading(row)), h.span.class(styles.facts).children(facts(row))),
+      row.hint === null ? [] : h.p.attr('data-elsewhere-hint', row.id).class(styles.hint).children(row.hint),
+      // A machine has no thread to open: the row stays one line instead of offering an action that goes nowhere.
+      thread === null
+        ? []
+        : h.div.class(styles.actions).children(
+            Button(h, { props: { type: 'button', disabled: model.busy }, onPress: ElsewhereMessage.ClickedOpen({ thread }) })
+              .attr('data-elsewhere-open', row.id)
+              .attr('aria-label', `Open the thread running on ${heading(row)}`)
+              .class(buttonClasses.secondarySm)
+              .children('Open thread'),
+          ),
+    )
+})
+
+export const ElsewhereNoDeps = ElsewhereDef.make({
+  // One local read at mount, no network: the probe is the only thing that dials a peer, and only a person asks for it.
+  init: $ => $.set({ rows: [], probed: false, query: '', notice: '', error: '', busy: false }).run(LoadElsewhere.make({ probe: false })),
+  update: {
+    Loaded: ($, { answer }) =>
+      $.evolve({
+        rows: answer.rows,
+        probed: answer.probed,
+        busy: false,
+        error: '',
+        notice: answer.probed ? '' : 'Checked this installation only: Check now also asks each server and peer. Nothing is dialled until you do.',
+      }),
+    Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
+    TypedQuery: ($, { value }) => $.evolve({ query: value }),
+    ClickedCheck: $ => $.evolve({ busy: true, error: '' }).run(LoadElsewhere.make({ probe: true })),
+    // One upward event, never a navigation: the shell owns the address bar and the panel that opens.
+    ClickedOpen: ($, { thread }) => $.emit(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: thread } })),
+  },
+  view: (h, model) => {
+    const rows = visible(model)
+    const filtered = model.query.trim() !== ''
+    return h.section
+      .attr('id', 'elsewhere-panel')
+      .attr('data-elsewhere-panel', '')
+      .attr('aria-busy', String(model.busy))
+      .class(settingsPanel)
+      .children(
+        model.error === ''
+          ? h.p.attr('id', 'elsewhere-error').attr('data-elsewhere-error', '')
+          : h.p.attr('id', 'elsewhere-error').attr('data-elsewhere-error', '').attr('role', 'alert').class(inlineError).children(model.error),
+        model.notice === ''
+          ? []
+          : h.p.attr('id', 'elsewhere-notice').attr('data-elsewhere-notice', '').attr('role', 'status').class(settingsNote).children(model.notice),
+        h.label.class(styles.filter).children(
+          'Filter places',
+          h.input
+            .attr('id', 'elsewhere-filter')
+            .attr('data-elsewhere-filter', '')
+            .attr('type', 'search')
+            .attr('aria-label', 'Filter places')
+            .attr('placeholder', 'name, kind or state')
+            .value(model.query)
+            .on('input', ({ value }) => ElsewhereMessage.TypedQuery({ value })),
+        ),
+        filtered ? h.p.class(settingsNote).children(`${rows.length} of ${model.rows.length} places match “${model.query.trim()}”.`) : [],
+        rows.length === 0
+          ? model.error === ''
+            ? filtered
+              ? // An empty answer and an empty filter read differently: the recovery is clearing the filter.
+                h.p.attr('data-elsewhere-empty', '').class(settingsNote).children(`No place matches “${model.query.trim()}”: clear the filter to see them all.`)
+              : h.p
+                  .attr('data-elsewhere-empty', '')
+                  .class(settingsNote)
+                  .children(
+                    'Nothing runs elsewhere: `mao status --peers` and Check now ask your servers, paired machines and fleet workers once, and a shared thread shows up here as its peer reports it.',
+                  )
+            : []
+          : h.ul
+              .attr('id', 'elsewhere-list')
+              .attr('data-elsewhere-list', '')
+              .class(styles.list)
+              .children(...rows.map(row => rowView(h, model, row))),
+        h.div.class(styles.actions).children(
+          Button(h, { props: { type: 'button', disabled: model.busy }, onPress: ElsewhereMessage.ClickedCheck() })
+            .attr('data-elsewhere-probe', '')
+            .class(buttonClasses.secondarySm)
+            .children('Check now'),
+        ),
+      )
+  },
+})
+
+/** What the panel tells the shell: the one upward event an island has (`effect-ui/island.ts`). */
+export const ElsewhereEvents = IslandEvents
+
+/** Running elsewhere on Effect UI: its one read runs through the page's connection, and a row opens a thread. */
+export const Elsewhere = ElsewhereNoDeps.pipe(Component.provide([LoadElsewhere.layer]))
+
+export default { component: Elsewhere, events: ElsewhereEvents } satisfies IslandModule

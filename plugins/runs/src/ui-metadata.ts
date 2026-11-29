@@ -29,3 +29,18 @@ export const runsPanel = {
   multiple: true,
   source: { _tag: 'Island', module: '@maocode/runs/ui/runs' },
 } satisfies RunsPanelKind
+
+/**
+ * The "Running elsewhere" panel: what runs on the servers, peers, workers and shared threads this installation knows
+ * (`runs.elsewhere`), with the probe behind its own Check now button. Its own `./ui/elsewhere` export, so a page that
+ * never opens it never loads it.
+ */
+export const elsewherePanel = {
+  _tag: 'PanelKind',
+  plugin: 'runs',
+  id: 'elsewhere',
+  title: 'Running elsewhere',
+  icon: 'monitor',
+  multiple: true,
+  source: { _tag: 'Island', module: '@maocode/runs/ui/elsewhere' },
+} satisfies RunsPanelKind
