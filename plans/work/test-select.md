@@ -34,10 +34,12 @@ Revision, after the owner pointed at the oxc-based `@astahmer/module-graph`. `0.
 | Selector | Tests selected | Time |
 | --- | --- | --- |
 | `@astahmer/module-graph` 0.14.4 + a 15-line reverse closure | 928 (3 031 modules, 0 unresolved) | 2.0 s graph, 1 ms closure |
-| same, `external.ignore: true` | 169 (drops every `@maocode/*` edge) | 1.3 s |
+| same, `external.ignore: true` | 184 (drops every `@maocode/*` edge; 169 for the busiest single file) | 1.3 s |
 | `vitest related … --run` | 929 | 9 m 13 s (runs them; teardown then failed on other runs' leaked homes) |
 
-The one difference, `plugins/inbox/test/categories.test.ts`, reaches the kernel only through `import { type … } from './contracts.ts'`; module-graph skips type-only edges by default, which is the right answer for a runtime selection. `modviz` carries a fork of the same graph with a worker parse pool, but its package is 12.8 MB of UI dependencies and its `./modgraph` export points at a file the tarball does not ship.
+The one difference, `plugins/inbox/test/categories.test.ts`, reaches the kernel only through `import { type … } from './contracts.ts'`; module-graph skips type-only edges by default, which is the right answer for a runtime selection.
+
+Re-checked after three more test files landed (1 211 entrypoints, the workspace packages resolved with `external.ignore: false` + `exclude: ['**/node_modules/**']` instead of `external.include`): 3 036 modules, 0 unresolved, 3.4 s graph under a loaded machine, 1 ms closure, 930 test files against `vitest related`'s 929 over the same five source files of `98163256`. The symmetric difference is three files: `plugins/observability/test/usage-port.test.ts` and `plugins/secret-stores/test/keychain-live.system.test.ts` selected only by the graph (reason not chased here), `plugins/inbox/test/categories.test.ts` only by `vitest related` (the type-only reach above). Two traps for WO4, both measured: `external.ignore: true` silently drops every `@maocode/*` edge and selects 184 files instead of 930, and `findImportChains(target)` enumerates *chains*, not entrypoints — capped at 5 000 it returned 5 000 chains for one changed file in 8 ms, so selection reads the public `graph` map (or `Module.importedBy`) and never that cap. `modviz` carries a fork of the same graph with a worker parse pool, but its package is 12.8 MB of UI dependencies and its `./modgraph` export points at a file the tarball does not ship.
 
 Three conclusions:
 
