@@ -1,0 +1,587 @@
+import { Command, Component } from '@effect/ui'
+import type { Registry } from '@maocode/docklayout/ui/body'
+import { LayoutMessage } from '@maocode/docklayout/ui/model'
+import { layoutCommands, makeLayoutPart } from '@maocode/docklayout/ui/update'
+import { Effect, Layer, Schema } from 'effect'
+import { EmptyActions } from '../empty-actions.ts'
+import { promptInstall } from '../install.ts'
+import { PageUrl, type PageUrlState } from '../url-state.ts'
+import { Palette, paletteInitial } from '../views/palette.ts'
+import { Picker, pickerInitial } from '../views/picker.ts'
+import { ChromeParts, type IslandHostMessage, type ThreadListMessage } from './chrome-parts.ts'
+import { SettingsSectionsMessage, SettingsSectionsPart } from './settings-sections-part.ts'
+import { type ShellBodyRequirements, ShellLayout, shellKinds } from './shell-layout.ts'
+import { ShellMessage, type ShellMessages, type ShellModel } from './shell-model.ts'
+import { ShellRead } from './shell-read.ts'
+import { ThemePart } from './theme-part.ts'
+import { showThread, type ThreadPanelMessage, type ThreadPanelOut, ThreadPanelPart } from './thread/thread-panel-part.ts'
+
+/**
+ * The Effect UI shell root's update (`plans/work/effect-ui-phase4.md` §6), translated from `main.ts`: every message
+ * branch, the thread panels matched to the layout, the URL the page follows, Settings, the palette and the picker. Each
+ * child's Commands are wrapped into the shell's own messages; the kernel Commands are services the root provides.
+ */
+
+/** The key the per-thread agent choices use for a thread that does not exist yet. */
+const newThreadChoiceKey = 'new'
+
+/** What every shell Command needs, provided once by the root: the page's connection and the layout's store. */
+export const shellCommands = Layer.mergeAll(ThreadPanelPart.layer, ThemePart.layer, ChromeParts.layer, layoutCommands)
+
+type ShellServices = Layer.Success<typeof shellCommands>
+type ShellCommand = Command.Command<ShellMessage | Component.Noop, ShellServices>
+
+export interface ShellStep {
+  readonly model: ShellModel
+  readonly commands: ReadonlyArray<ShellCommand>
+}
+
+/** Who runs a shell action (`shell-actions.ts`): the shell's own message constructors and its newest Model. */
+interface ShellActionCall {
+  readonly m: ShellMessages
+  readonly model: ShellModel
+  readonly correlationId: string
+  readonly input: unknown
+}
+
+/** One shell action as the update runs it: its messages, or why it refused. */
+export interface ShellPageAction {
+  readonly name: string
+  readonly run: (call: ShellActionCall) => ReadonlyArray<ShellMessage> | string
+}
+
+/** The shell actions' chunk, loaded once and read synchronously by the update after the first load. */
+export interface ShellActions {
+  readonly load: Effect.Effect<ReadonlyArray<ShellPageAction>>
+  readonly loaded: () => ReadonlyArray<ShellPageAction> | undefined
+}
+
+export const makeShellActions = (load: Effect.Effect<ReadonlyArray<ShellPageAction>>): ShellActions => {
+  let cached: ReadonlyArray<ShellPageAction> | undefined
+  return {
+    load: Effect.suspend(() =>
+      cached === undefined
+        ? load.pipe(
+            Effect.tap(actions =>
+              Effect.sync(() => {
+                cached = actions
+              }),
+            ),
+          )
+        : Effect.succeed(cached),
+    ),
+    loaded: () => cached,
+  }
+}
+
+/** A child's Commands as the shell's: a Command that tells nothing stays one. */
+const lifted = <A, R>(commands: ReadonlyArray<Command.Command<A | Component.Noop, R>>, wrap: (message: A) => ShellMessage) =>
+  commands.map(command => Command.map(command, message => (Component.isNoop(message) ? message : wrap(message))))
+
+const step = (model: ShellModel, commands: ReadonlyArray<ShellCommand> = []): ShellStep => ({ model, commands })
+
+const PromptInstall = Command.make('PromptInstall', { args: {} }, () => Effect.map(promptInstall, outcome => ShellMessage.AnsweredInstall({ outcome })))
+
+const toPanels = (message: LayoutMessage) => ShellMessage.GotPanelsMessage({ message })
+
+/** Opens a shared draft's panel (the `draft` kind the drafts plugin's UI registers), or focuses it when open. */
+const OpenDraftPanel = Command.make('OpenDraftPanel', { args: { draftId: Schema.String, title: Schema.String } }, ({ draftId, title }) =>
+  Effect.succeed(toPanels(LayoutMessage.OpenedPanel({ kind: 'draft', params: { draftId, title }, title }))),
+)
+
+/** A thread tab to open: the new-thread page or a thread, in the focused tab (`replace`) or a given one (`panel`). */
+interface ThreadPanelOpening {
+  kind: string
+  params: { threadId: string }
+  replace: boolean
+  title?: string
+  panel?: string
+}
+
+const OpenThreadPanel = Command.make(
+  'OpenThreadPanel',
+  { args: { threadId: Schema.String, title: Schema.String, replace: Schema.Boolean, panel: Schema.String } },
+  ({ threadId, title, replace, panel }) => {
+    const opened: ThreadPanelOpening = {
+      kind: shellKinds.thread,
+      params: { threadId },
+      replace,
+    }
+    if (title !== '') opened.title = title
+    if (panel !== '') opened.panel = panel
+    return Effect.succeed(toPanels(LayoutMessage.OpenedPanel(opened)))
+  },
+)
+
+/** Settings reads its sections when it opens, not at boot: an open always shows fresh values. */
+const LoadSettings = Command.make('LoadSettings', { args: {} }, () => Effect.succeed(ShellMessage.GotConfigMessage({ message: { _tag: 'Load' } })))
+const LoadPluginManager = Command.make('LoadPluginManager', { args: {} }, () =>
+  Effect.succeed(ShellMessage.GotPluginManagerMessage({ message: { _tag: 'Load' } })),
+)
+
+/** Closes one tab (its group keeps its other tabs, and the layout's own rule picks the next one). */
+const CloseThreadTab = Command.make('CloseThreadTab', { args: { panel: Schema.String } }, ({ panel }) =>
+  Effect.succeed(toPanels(LayoutMessage.ClosedTab({ panel }))),
+)
+
+/** Shows the tab a URL names when that tab is not a thread: the browser's Back and Forward land on it as it is. */
+const FollowUrlPanel = Command.make('FollowUrlPanel', { args: { panel: Schema.String } }, ({ panel }) =>
+  Effect.succeed(toPanels(LayoutMessage.ActivatedTab({ panel }))),
+)
+
+/** Opens the panel an island asked for: the shell is the only place that knows the layout. */
+const OpenedIslandPanel = Command.make(
+  'OpenedIslandPanel',
+  { args: { kind: Schema.String, params: Schema.Record(Schema.String, Schema.Json) } },
+  ({ kind, params }) => Effect.succeed(toPanels(LayoutMessage.OpenedPanel({ kind, params }))),
+)
+
+/** Settings as a panel (one at most): opened from the dialog's "Open as tab", focused when it is already a tab. */
+const OpenSettingsPanel = Command.make('OpenSettingsPanel', { args: {} }, () =>
+  Effect.succeed(toPanels(LayoutMessage.OpenedPanel({ kind: shellKinds.settings, params: {} }))),
+)
+
+/** The Settings list's filter, as the address bar names it: the shell hands it the child's own message. */
+const SettingsSectionsFiltered = Command.make('SettingsSectionsFiltered', { args: { query: Schema.String } }, ({ query }) =>
+  Effect.succeed(ShellMessage.GotSettingsSectionsMessage({ message: SettingsSectionsMessage.UrlState({ value: query }) })),
+)
+
+const MoveFocus = Command.make('MoveFocus', { args: { selector: Schema.String } }, ({ selector }) =>
+  Effect.sync(() => {
+    const element = document.querySelector(selector)
+    if (element instanceof HTMLElement) element.focus()
+    return ShellMessage.MovedFocus()
+  }),
+)
+
+const loadingSettings = (): ReadonlyArray<ShellCommand> => [LoadSettings.make({}), LoadPluginManager.make({})]
+
+/**
+ * Opens Settings and reads its sections: the dialog, or the Settings tab when it is one already (VS Code's settings
+ * editor: a dialog first, "Open as tab" from there).
+ */
+const openSettings = (model: ShellModel): ShellStep => {
+  if (Object.values(model.panels.layout.panels).some(panel => panel.kind === shellKinds.settings))
+    return step(model, [OpenSettingsPanel.make({}), ...loadingSettings()])
+  return step({ ...model, settings: { ...model.settings, isOpen: true } }, loadingSettings())
+}
+
+const closeSettings = (model: ShellModel): ShellModel => ({ ...model, settings: { ...model.settings, isOpen: false } })
+
+/** Shows a thread in the focused thread tab (`''` is the new-thread page); an unused new-thread model choice is dropped. */
+const openThreadFrom = (model: ShellModel, threadId: string, title: string): ShellModel => {
+  const { [newThreadChoiceKey]: _discarded, ...choices } = model.agentChoices
+  return {
+    ...model,
+    sidebarOpen: false,
+    threadPanelRequest: { threadId, title, newTab: false, panel: '' },
+    palette: paletteInitial,
+    paletteRequest: null,
+    picker: pickerInitial,
+    agentChoices: choices,
+  }
+}
+
+const focusComposer = (model: ShellModel) => MoveFocus.make({ selector: ShellRead.inCurrent(model, '#message-draft') })
+const focusChip = (model: ShellModel) => MoveFocus.make({ selector: ShellRead.inCurrent(model, '#model-chip') })
+
+const closePalette = (model: ShellModel): ShellStep => step({ ...model, palette: paletteInitial }, [focusComposer(model)])
+
+const openPalette = (model: ShellModel): ShellModel => ({ ...model, picker: pickerInitial, palette: Palette.seeded(model.palette, {}) })
+
+/** What a thread panel asked the shell for (`main.ts`'s `onOut` for `threads`). */
+const threadPanelAsked = (model: ShellModel, out: ThreadPanelOut, key: string): ShellModel => {
+  switch (out._tag) {
+    case 'OpenDraft':
+      return { ...model, draftPanelRequest: { draftId: out.draftId, title: out.title } }
+    case 'PaletteAsked':
+      return openPalette(model)
+    case 'Open':
+      return {
+        ...model,
+        threadPanelRequest: { threadId: out.threadId, title: out.title, newTab: false, panel: key },
+        runFollow: out.runId === '' ? model.runFollow : { ...model.runFollow, [out.threadId]: out.runId },
+      }
+    case 'Created': {
+      // The panel created its thread: its tab follows, and the new-thread page's model choice moves to the thread.
+      const request = { threadId: out.threadId, title: out.title, newTab: false, panel: key }
+      const choice = model.agentChoices[newThreadChoiceKey]
+      if (choice === undefined) return { ...model, threadPanelRequest: request }
+      const { [newThreadChoiceKey]: _draft, ...rest } = model.agentChoices
+      return { ...model, threadPanelRequest: request, agentChoices: { ...rest, [out.threadId]: choice } }
+    }
+  }
+}
+
+/** What the thread list told the shell (`main.ts`'s `onOut` for `threadList`). */
+const threadListAsked = (model: ShellModel, message: ThreadListMessage): ShellModel => {
+  // An archived thread's tab closes (QA #13): it is read-only now, so an open tab would only offer dead actions.
+  if (message._tag === 'Archived') return { ...model, closedThread: message.threadId }
+  const threadId = message._tag === 'Selected' ? message.threadId : ''
+  const title = message._tag === 'Selected' ? message.title : ''
+  const { [newThreadChoiceKey]: _draft, ...choices } = model.agentChoices
+  return {
+    ...model,
+    threadPanelRequest: { threadId, title, newTab: message._tag === 'Selected' && message.newTab, panel: '' },
+    sidebarOpen: false,
+    agentChoices: choices,
+  }
+}
+
+const toThreads = (key: string) => (message: ThreadPanelMessage) => ShellMessage.GotThreadsMessage({ key, message })
+
+export interface ShellUpdateOptions {
+  readonly registry: Registry<ShellBodyRequirements>
+  readonly shellActions: ShellActions
+}
+
+export const makeShellUpdate = (options: ShellUpdateOptions) => {
+  const layout = makeLayoutPart({ registry: options.registry, defaultDocument: ShellLayout.defaultDocument, upgrade: ShellLayout.upgrade })
+
+  /**
+   * Matches the live thread panels to the layout's thread tabs: a new tab gets a panel, a closed one loses it, and a
+   * tab retargeted to another thread shows that thread. The focused thread tab becomes the one the chrome acts on.
+   */
+  const syncThreads = (model: ShellModel): ShellStep => {
+    const panels = ShellRead.threadPanelsOf(model.panels.layout)
+    const open = new Set(panels.map(panel => panel.id))
+    const threads = Object.fromEntries(Object.entries(model.threads).filter(([key]) => open.has(key)))
+    const commands: Array<ShellCommand> = []
+    for (const panel of panels) {
+      const threadId = ShellLayout.threadOf(panel)
+      const thread = { threadId, title: ShellRead.panelTitle(model, panel) ?? '', choice: model.agentChoices[threadId], runId: model.runFollow[threadId] ?? '' }
+      const item = threads[panel.id]
+      if (item === undefined) {
+        const opened = ThreadPanelPart.init()
+        threads[panel.id] = showThread(opened.model, thread)
+        commands.push(...lifted(opened.commands, toThreads(panel.id)))
+      } else if (model.threadSync[panel.id] !== threadId && item.threadView.threadId !== threadId) threads[panel.id] = showThread(item, thread)
+    }
+    const focused = ShellRead.focusedPanel(model.panels.layout)
+    const currentPanel = focused?.kind === shellKinds.thread ? focused.id : open.has(model.currentPanel) ? model.currentPanel : (panels[0]?.id ?? '')
+    return step(
+      { ...model, threads, threadSync: Object.fromEntries(panels.map(panel => [panel.id, ShellLayout.threadOf(panel)])), currentPanel, runFollow: {} },
+      commands,
+    )
+  }
+
+  /**
+   * A URL the browser landed on (Back, Forward, a pasted link, a reload) becomes the page's state: the focused thread
+   * and panel through the layout, the Settings section through its dialog or its tab. Nothing here writes the URL back.
+   */
+  const appliedUrl = (previous: ShellModel, state: PageUrlState): ShellStep => {
+    const model = { ...previous, backlog: { ...previous.backlog, open: state.board } }
+    const shown = ShellRead.focusedUrlState(model)
+    const named = state.panel === '' ? undefined : model.panels.layout.panels[state.panel]
+    const commands: Array<ShellCommand> = []
+    // A tab of another kind is shown where it is; a panel id this device has no tab for falls back to the kind the
+    // link carries, or leaves the view alone when this layout has no panel of that kind either.
+    const kindred =
+      named ?? (state.thread === '' && state.view !== '' ? Object.values(model.panels.layout.panels).find(panel => panel.kind === state.view) : undefined)
+    const differs = shown.thread !== state.thread || shown.panel !== state.panel
+    const namesThread = state.thread !== '' || shown.thread !== '' || named !== undefined
+    if (kindred !== undefined && kindred.kind !== shellKinds.thread) {
+      if (shown.panel !== kindred.id) commands.push(FollowUrlPanel.make({ panel: kindred.id }))
+    } else if (differs && namesThread) commands.push(OpenThreadPanel.make({ threadId: state.thread, title: '', replace: true, panel: state.panel }))
+    if (state.settings === '') {
+      if (!ShellRead.settingsShowing(model)) return step({ ...model, settingsTab: 'general' }, commands)
+      return step({ ...closeSettings(model), settingsTab: 'general' }, commands)
+    }
+    if (!ShellRead.settingsShowing(model)) {
+      const opened = openSettings({ ...model, settingsTab: state.settings })
+      return step(opened.model, [...commands, SettingsSectionsFiltered.make({ query: state.settingsQ }), ...opened.commands])
+    }
+    return step({ ...model, settingsTab: state.settings }, [...commands, SettingsSectionsFiltered.make({ query: state.settingsQ })])
+  }
+
+  /** A shell action's messages go through this update as if clicked, then the run is cleared. */
+  const ranPage = (model: ShellModel, actions: ReadonlyArray<ShellPageAction>): ShellStep => {
+    const run = model.pageRun
+    if (run === null) return step(model)
+    const action = actions.find(each => each.name === run.name)
+    const ran =
+      action === undefined
+        ? `${run.name} is not an action of this page; reload it`
+        : action.run({ m: ShellMessage, model, correlationId: '', input: run.input })
+    const messages = typeof ran === 'string' ? [ShellMessage.FinishedPageRun({ error: ran })] : [...ran, ShellMessage.FinishedPageRun({ error: '' })]
+    return messages.reduce<ShellStep>((done, message) => {
+      const next = update(done.model, message)
+      return step(next.model, [...done.commands, ...next.commands])
+    }, step(model))
+  }
+
+  const update = (model: ShellModel, message: ShellMessage): ShellStep => {
+    switch (message._tag) {
+      case 'ReceivedStatus':
+        return message.status === 'connected'
+          ? step({ ...model, status: message.status })
+          : step({ ...model, status: message.status, webmcpRequested: false, webmcpPairing: null })
+      case 'ReceivedThreadTitles':
+        return step({ ...model, threadTitles: message.threads })
+      // The browser landed on another URL: Back, Forward, a reload, a link. The page follows the address bar.
+      case 'ChangedUrl':
+        return appliedUrl(model, PageUrl.decode(message.search))
+      case 'RequestedUrl':
+        return message.external ? step(model) : appliedUrl(model, PageUrl.decode(message.search))
+      case 'WebMcpPairRequested':
+        return step({ ...model, webmcpRequested: true, webmcpError: '' })
+      case 'WebMcpPaired':
+        return step(model.webmcpRequested ? { ...model, webmcpPairing: { id: message.id, origin: message.origin, participant: message.participant } } : model)
+      case 'WebMcpPairEnded':
+        return step({ ...model, webmcpRequested: false, webmcpPairing: null, webmcpError: message.error })
+      case 'ToggledSidebar':
+        return step({ ...model, sidebarOpen: !model.sidebarOpen }, [
+          MoveFocus.make({ selector: model.sidebarOpen ? '#open-sidebar' : '#sidebar button, #new-thread' }),
+        ])
+      case 'ClosedSidebar':
+        return model.sidebarOpen ? step({ ...model, sidebarOpen: false }, [MoveFocus.make({ selector: '#open-sidebar' })]) : step(model)
+      case 'MovedFocus':
+        return step(model)
+      case 'LoadedPluginUi':
+        return step({ ...model, enabledPlugins: message.enabled })
+      case 'RequestedThreadPanel':
+        return step({ ...model, threadPanelRequest: null }, [
+          OpenThreadPanel.make({
+            threadId: message.request.threadId,
+            title: message.request.title,
+            replace: !message.request.newTab,
+            panel: message.request.panel,
+          }),
+        ])
+      case 'ClosedThreadTab': {
+        const panel = Object.values(model.panels.layout.panels).find(
+          candidate => candidate.kind === shellKinds.thread && ShellLayout.threadOf(candidate) === message.thread,
+        )
+        return step({ ...model, closedThread: null }, panel === undefined ? [] : [CloseThreadTab.make({ panel: panel.id })])
+      }
+      case 'SyncedThreadPanels':
+        return syncThreads(model)
+      case 'RequestedDraftPanel':
+        return step({ ...model, draftPanelRequest: null }, [OpenDraftPanel.make(message.request)])
+      case 'ChangedInstall':
+        return step({ ...model, installable: message.event === 'available' })
+      case 'PressedInstall':
+        return step({ ...model, installable: false }, [PromptInstall.make({})])
+      case 'AnsweredInstall':
+        return step({ ...model, installable: message.outcome === 'unavailable' ? false : model.installable })
+      case 'OpenedNotificationInbox':
+        return step({ ...model, sidebarOpen: false }, [OpenedIslandPanel.make({ kind: 'notification-inbox', params: {} })])
+      case 'OpenedSettings':
+        return openSettings({ ...model, sidebarOpen: false })
+      case 'OpenedSettingsTab':
+        return step(closeSettings(model), [OpenSettingsPanel.make({}), ...loadingSettings()])
+      case 'ToggledSettingsSize':
+        return step({ ...model, settingsExpanded: !model.settingsExpanded })
+      case 'ToggledPicker':
+        return model.picker.open
+          ? step({ ...model, picker: pickerInitial }, [focusChip(model)])
+          : step({ ...model, picker: { ...pickerInitial, open: true, loading: true } })
+      case 'ClosedPicker':
+        return step({ ...model, picker: pickerInitial }, [focusChip(model)])
+      case 'PickerTyped':
+        return step({ ...model, picker: { ...model.picker, query: message.value, active: '' } })
+      case 'PickerMoved':
+        return step({ ...model, picker: { ...model.picker, active: message.key } })
+      case 'PickerCatalog':
+        return step({ ...model, picker: { ...model.picker, agents: message.agents, models: message.models, loading: false, error: '' } })
+      case 'PickerFailed':
+        return step({ ...model, picker: { ...model.picker, loading: false, error: message.message } })
+      case 'PickerRan': {
+        const row = Picker.rows(model.picker).find(candidate => candidate.key === message.key)
+        if (row === undefined || !row.available) return step(model)
+        const item = ShellRead.currentThread(model)
+        const picked = Picker.choiceOfRow(row, item?.threadView.agent.id ?? '')
+        const choice = { id: picked.agentId, model: picked.model }
+        const threadId = item?.threadView.threadId ?? ''
+        const choiceKey = threadId === '' ? newThreadChoiceKey : threadId
+        const threads =
+          item === undefined ? model.threads : { ...model.threads, [model.currentPanel]: { ...item, threadView: { ...item.threadView, agent: choice } } }
+        return step({ ...model, picker: pickerInitial, threads, agentChoices: { ...model.agentChoices, [choiceKey]: choice } }, [focusChip(model)])
+      }
+      case 'OpenedPalette':
+        return step(model.palette.open ? model : openPalette(model))
+      case 'ClosedPalette':
+        return closePalette(model)
+      case 'PressedShortcut':
+        return model.palette.open ? closePalette(model) : step(openPalette(model))
+      case 'DismissedOverlays':
+        if (model.palette.open) return closePalette(model)
+        return model.picker.open ? step({ ...model, picker: pickerInitial }, [focusChip(model)]) : step(model)
+      // A command typed into the palette (`page.palette.open`): the body mounts again with the query as its seed.
+      case 'PaletteTyped':
+        return step({ ...model, palette: Palette.seeded(model.palette, { query: message.value }) })
+      case 'PaletteAnswered':
+        return step({ ...model, palette: paletteInitial, paletteRequest: null }, [focusComposer(model)])
+      // A refused approval, rejection, interrupt or resume reopens the palette with the reason.
+      case 'PaletteFailed':
+        return step({ ...model, palette: Palette.seeded(model.palette, { error: message.message }), paletteRequest: null })
+      // A palette open before the chunk arrived lists the actions now; a palette row's action waiting on it runs.
+      case 'LoadedShellActions': {
+        const listed = { ...model, palette: { ...model.palette } }
+        const actions = options.shellActions.loaded()
+        return actions === undefined ? step(listed) : ranPage(listed, actions)
+      }
+      case 'FinishedPageRun':
+        return step({ ...model, pageRun: null, palette: message.error === '' ? model.palette : Palette.seeded(model.palette, { error: message.error }) })
+      case 'PaletteRan':
+        return paletteRan(model, message.action)
+      case 'GotThreadsMessage': {
+        const item = model.threads[message.key]
+        if (item === undefined) return step(model)
+        const next = ThreadPanelPart.update(item, message.message)
+        const threads = { ...model.threads, [message.key]: next.model }
+        const asked = next.model.outbox === null ? { ...model, threads } : threadPanelAsked({ ...model, threads }, next.model.outbox, message.key)
+        return step(asked, lifted(next.commands, toThreads(message.key)))
+      }
+      case 'GotThreadListMessage':
+        return step(threadListAsked(model, message.message))
+      case 'GotConfigMessage':
+      case 'GotAccountsMessage':
+      case 'GotHarnessesMessage':
+        return step(model)
+      case 'GotPluginManagerMessage':
+        return step({ ...model, pluginManager: ChromeParts.pluginManagerUpdate(model.pluginManager, message.message) })
+      case 'GotSettingsMessage':
+        return step({ ...model, settings: { ...model.settings, isOpen: message.message._tag === 'RequestedOpen' } })
+      // Its empty list's "Install a plugin" opens the manager's Install form, which sits in the same Settings tab.
+      case 'GotPluginsMessage':
+        return step(EmptyActions.openPluginInstall(model))
+      case 'GotOnboardingMessage':
+        return step({ ...model, onboarding: ChromeParts.onboardingUpdate(model.onboarding, message.message) })
+      case 'GotShortcutsMessage':
+        return step({ ...model, shortcuts: ChromeParts.shortcutsUpdate(model.shortcuts, message.message) })
+      // Their empty tables' "Start a thread" opens the new-thread page; Settings closes over it instead of covering it.
+      case 'GotUsageMessage':
+      case 'GotTracesMessage':
+        return step(EmptyActions.startThreadPage(model))
+      case 'GotBudgetsMessage': {
+        const next = ChromeParts.budgetsUpdate(model.budgets, message.message)
+        return step(
+          { ...model, budgets: next.model },
+          lifted(next.commands, inner => ShellMessage.GotBudgetsMessage({ message: inner })),
+        )
+      }
+      case 'GotBacklogMessage': {
+        const next = ChromeParts.backlogUpdate(model.backlog, message.message)
+        return step({ ...model, backlog: next.model }, next.commands)
+      }
+      case 'GotThemeMessage': {
+        const next = ThemePart.update(model.theme, message.message)
+        return step(
+          { ...model, theme: next.model },
+          lifted(next.commands, inner => ShellMessage.GotThemeMessage({ message: inner })),
+        )
+      }
+      case 'GotProfilesMessage':
+        return step({ ...model, profiles: ChromeParts.profilesUpdate(model.profiles, message.message) })
+      case 'GotPanelsMessage': {
+        const next = layout.layoutUpdate(model.panels, message.message)
+        return step({ ...model, panels: next.model }, lifted(next.commands, toPanels))
+      }
+      case 'GotIslandHostMessage':
+        return islandAsked(model, message.message)
+      case 'GotSettingsSectionsMessage': {
+        const next = SettingsSectionsPart.update(model.settingsSections, message.message)
+        return step(
+          { ...model, settingsSections: next.model, settingsTab: next.selected ?? model.settingsTab },
+          lifted(next.commands, inner => ShellMessage.GotSettingsSectionsMessage({ message: inner })),
+        )
+      }
+    }
+  }
+
+  const islandAsked = (model: ShellModel, message: IslandHostMessage): ShellStep =>
+    message._tag === 'OpenPanel' ? step(model, [OpenedIslandPanel.make({ kind: message.kind, params: message.params })]) : step(model)
+
+  const paletteRan = (model: ShellModel, action: Extract<ShellMessage, { readonly _tag: 'PaletteRan' }>['action']): ShellStep => {
+    switch (action._tag) {
+      // A command opening a tool's form (`page.palette.tool`): the body mounts on it and runs it itself.
+      case 'OpenTool':
+      case 'RunTool':
+        return step({ ...model, picker: pickerInitial, palette: Palette.seeded(model.palette, { tool: action.operation }) })
+      case 'Page':
+        return step({ ...model, palette: paletteInitial, pageRun: { name: action.name, input: action.input } }, [focusComposer(model)])
+      case 'Approve':
+      case 'Reject':
+      case 'Interrupt':
+      case 'ResumeBudget':
+        return step({ ...model, paletteRequest: action, palette: paletteInitial })
+      // The drawer's own row opens it: the page it opens is behind the drawer, so the drawer closes here too.
+      case 'NewThread':
+        return step({ ...openThreadFrom(model, '', ''), sidebarOpen: false }, [focusComposer(model)])
+      case 'SwitchThread':
+        return step(openThreadFrom(model, action.threadId, action.title), [focusComposer(model)])
+      case 'OpenProfiles':
+        return openSettings({ ...model, sidebarOpen: false, palette: paletteInitial, settingsTab: 'profile' })
+      case 'ChangeModel':
+        return step({ ...model, palette: paletteInitial, picker: { ...pickerInitial, open: true, loading: true } }, [
+          MoveFocus.make({ selector: '#picker-search' }),
+        ])
+    }
+  }
+
+  /**
+   * The page's first state: the shell's seed, then Settings on the section the URL names (the thread and panel a link
+   * carries are applied by the layout store's load).
+   */
+  const init = (search: string): ShellStep => {
+    const state = PageUrl.decode(search)
+    const panels = layout.layoutInit()
+    const theme = ThemePart.init()
+    const model: ShellModel = {
+      status: 'connecting',
+      webmcpRequested: false,
+      webmcpPairing: null,
+      webmcpError: '',
+      sidebarOpen: false,
+      settingsTab: state.settings === '' ? 'general' : state.settings,
+      agentChoices: {},
+      palette: paletteInitial,
+      paletteRequest: null,
+      pageRun: null,
+      picker: pickerInitial,
+      threadPanelRequest: null,
+      draftPanelRequest: null,
+      closedThread: null,
+      threadSync: {},
+      currentPanel: '',
+      runFollow: {},
+      installable: false,
+      enabledPlugins: [],
+      settingsExpanded: false,
+      threadTitles: [],
+      threads: {},
+      threadList: {},
+      config: {},
+      pluginManager: { installOpen: false },
+      settings: { id: 'settings', isOpen: false },
+      plugins: {},
+      onboarding: ChromeParts.onboardingInitial,
+      shortcuts: { open: false },
+      usage: {},
+      traces: {},
+      budgets: { statuses: [] },
+      backlog: { open: PageUrl.read().board },
+      theme: theme.model,
+      profiles: ChromeParts.profilesInitial,
+      accounts: {},
+      harnesses: {},
+      panels: panels.model,
+      islandHost: {},
+      settingsSections: SettingsSectionsPart.init(),
+    }
+    const started: ReadonlyArray<ShellCommand> = [
+      ...lifted([ChromeParts.loadOnboarding({})], message => ShellMessage.GotOnboardingMessage({ message })),
+      ...lifted([ChromeParts.loadBudgets({})], message => ShellMessage.GotBudgetsMessage({ message })),
+      ...lifted(theme.commands, message => ShellMessage.GotThemeMessage({ message })),
+      ...lifted(panels.commands, toPanels),
+    ]
+    if (state.settings === '') return step(model, started)
+    const opened = openSettings(model)
+    return step(opened.model, [...started, ...opened.commands])
+  }
+
+  return { init, update, layout }
+}
+
+export type ShellUpdate = ReturnType<typeof makeShellUpdate>

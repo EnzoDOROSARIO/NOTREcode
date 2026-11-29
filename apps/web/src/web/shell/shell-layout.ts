@@ -1,0 +1,104 @@
+import type { IslandParams } from '@maocode/web-plugin'
+import type { Registry } from '@maocode/docklayout/ui/body'
+import { documentVersion, type Layout, type LayoutDocument, type Panel } from '@maocode/docklayout/tree'
+import { islands } from '../effect-ui/islands.ts'
+import { iconMasks } from '../icons.ts'
+import type { KernelClient } from '../kernel-client.ts'
+
+/**
+ * The shell's layout on Effect UI: the kinds the shell draws itself, the arrangement a device with no saved layout
+ * shows, and the upgrade of a layout saved before the sidebar was a dock (`layout.ts` holds the same for the Foldkit
+ * shell until the cutover).
+ */
+
+/** What a panel body may need: the page's connection and the panel's params. */
+export type ShellBodyRequirements = KernelClient | IslandParams
+
+export type ShellRegistry = Registry<ShellBodyRequirements>
+
+/** The panel kinds the shell draws itself. */
+export const shellKinds = { thread: 'thread', threads: 'threads', usage: 'usage', traces: 'traces', settings: 'settings' } as const
+
+/** The thread a thread tab shows; `''` is the new-thread page. */
+const threadOf = (panel: Pick<Panel, 'params'>): string => {
+  const threadId = panel.params['threadId']
+  return typeof threadId === 'string' ? threadId : ''
+}
+
+/** The named slots the shell draws; a plugin adds items with `contributeUi` (packages/docklayout README, "Slots"). */
+export const shellSlots = {
+  threadHeader: 'thread.header.actions',
+  settings: 'settings.sections',
+  sidebar: 'sidebar.sections',
+  statusbar: 'statusbar.items',
+  composer: 'thread.composer.accessories',
+  palette: 'palette.actions',
+} as const
+
+/**
+ * Registers the shell's kinds and one kind per island that opens as a panel: a parameterized view opens one tab per
+ * param set, a view without params one. Every New thread tab is its own draft; a thread has one tab.
+ */
+const registerShellKinds = (registry: ShellRegistry): void => {
+  registry.registerKind({
+    id: shellKinds.thread,
+    title: 'Thread',
+    icon: iconMasks.chat,
+    instanceKey: params => {
+      const threadId = threadOf({ params })
+      return threadId === '' ? undefined : threadId
+    },
+  })
+  registry.registerKind({ id: shellKinds.usage, title: 'Usage', icon: iconMasks.clock, multiple: false })
+  registry.registerKind({ id: shellKinds.traces, title: 'Traces', icon: iconMasks.search, multiple: false })
+  registry.registerKind({ id: shellKinds.threads, title: 'Threads', icon: iconMasks.threads, multiple: false })
+  registry.registerKind({ id: shellKinds.settings, title: 'Settings', icon: iconMasks.settings, multiple: false })
+  for (const entry of islands) {
+    if (entry.place !== 'panel') continue
+    registry.registerKind({ id: entry.id, title: entry.label, multiple: entry.params !== undefined })
+  }
+}
+
+const leftDock = { collapsed: false, width: 280 } as const
+const rightDock = { group: null, collapsed: false, width: 320 } as const
+
+/** The left sidebar's rail holds Threads, Usage and Traces (the thread list shown), the main area the new-thread page. */
+const defaultLayout: Layout = {
+  root: { _tag: 'Leaf', group: 'g1' },
+  groups: { g1: { id: 'g1', panels: ['p1'], active: 'p1' }, g2: { id: 'g2', panels: ['p2', 'p3', 'p4'], active: 'p2' } },
+  panels: {
+    p1: { id: 'p1', kind: shellKinds.thread, params: { threadId: '' } },
+    p2: { id: 'p2', kind: shellKinds.threads, params: {} },
+    p3: { id: 'p3', kind: shellKinds.usage, params: {} },
+    p4: { id: 'p4', kind: shellKinds.traces, params: {} },
+  },
+  floating: [],
+  active: 'g1',
+  maximized: null,
+  docks: { left: { ...leftDock, group: 'g2' }, right: rightDock },
+  seq: 5,
+}
+
+const defaultDocument = (): LayoutDocument => ({ version: documentVersion, layout: defaultLayout, states: {} })
+
+/** A layout saved before the sidebar was a dock (no `docks`): the thread list goes into the left sidebar. */
+const upgradeLayout = (layout: Layout): Layout => {
+  if (layout.docks !== undefined) return layout
+  const group = `g${layout.seq}`
+  const panel = `p${layout.seq + 1}`
+  return {
+    ...layout,
+    groups: { ...layout.groups, [group]: { id: group, panels: [panel], active: panel } },
+    panels: { ...layout.panels, [panel]: { id: panel, kind: shellKinds.threads, params: {} } },
+    docks: { left: { ...leftDock, group }, right: rightDock },
+    seq: layout.seq + 2,
+  }
+}
+
+/** The shell's layout: its kinds, the thread a tab shows, the arrangement a new device starts from and its upgrade. */
+export class ShellLayout {
+  static readonly threadOf = threadOf
+  static readonly registerKinds = registerShellKinds
+  static readonly defaultDocument = defaultDocument
+  static readonly upgrade = upgradeLayout
+}

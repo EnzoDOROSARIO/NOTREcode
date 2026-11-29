@@ -1,0 +1,172 @@
+import { UiSchema } from '@effect/ui'
+import { AgentInfo } from '@maocode/agent-loop/contracts'
+import { LayoutMessage, LayoutModel } from '@maocode/docklayout/ui/model'
+import { ModelInfo } from '@maocode/models/contracts'
+import { Schema } from 'effect'
+import { ThreadPanelRequest } from '../empty-actions.ts'
+import { PaletteAction, PaletteState } from '../views/palette.ts'
+import { PickerState } from '../views/picker.ts'
+import {
+  AccountsMessage,
+  BacklogMessage,
+  BacklogModel,
+  BudgetsMessage,
+  BudgetsModel,
+  ConfigMessage,
+  EmptyModel,
+  HarnessesMessage,
+  IslandHostMessage,
+  OnboardingMessage,
+  OnboardingModel,
+  PluginManagerMessage,
+  PluginManagerModel,
+  PluginsMessage,
+  ProfilesMessage,
+  ProfilesModel,
+  SettingsDialogMessage,
+  SettingsDialogModel,
+  ShortcutsMessage,
+  ShortcutsModel,
+  ThreadListMessage,
+  TracesMessage,
+  UsageMessage,
+} from './chrome-parts.ts'
+import { SettingsSectionsMessage, SettingsSectionsModel } from './settings-sections-part.ts'
+import { ThemeMessage, ThemeModel } from './theme-part.ts'
+import { ThreadPanelMessage, ThreadPanelModel } from './thread/thread-panel-part.ts'
+
+/**
+ * The Effect UI shell root's Model (`plans/work/effect-ui-phase4.md` §6): the same composed Model as `main.ts`'s Foldkit
+ * `Shell`, because the page's commands (`shell-actions.ts`), the ui-control snapshot and the WebMCP glue read thread,
+ * run, review, picker and palette state from it. Every stateful child is a part whose Model sits under its field.
+ */
+
+export const DraftPanelRequest = Schema.Struct({ draftId: Schema.String, title: Schema.String })
+
+const ThreadTitle = Schema.Struct({ threadId: Schema.String, title: Schema.String })
+const PageRun = Schema.Struct({ name: Schema.String, input: Schema.Json })
+
+export const ShellModel = Schema.Struct({
+  status: Schema.String,
+  webmcpRequested: Schema.Boolean,
+  webmcpPairing: Schema.NullOr(Schema.Struct({ id: Schema.String, origin: Schema.String, participant: Schema.String })),
+  webmcpError: Schema.String,
+  /** The app menu drawer on a phone. */
+  sidebarOpen: Schema.Boolean,
+  settingsTab: Schema.String,
+  /** The agent and model each thread runs with, chosen in the picker; absent means the installation default. */
+  agentChoices: Schema.Record(Schema.String, Schema.Struct({ id: Schema.String, model: Schema.String })),
+  palette: PaletteState,
+  /** The kernel write a palette row asked for; a subscription runs it once and reports back. */
+  paletteRequest: Schema.NullOr(PaletteAction),
+  /** The shell action a palette row ran (`shell-actions.ts`); a subscription dispatches its Messages once. */
+  pageRun: Schema.NullOr(PageRun),
+  picker: PickerState,
+  /** The thread the panels should show, asked for by the update; a subscription hands it to the layout once. */
+  threadPanelRequest: Schema.NullOr(ThreadPanelRequest),
+  /** A shared draft to open in its panel; a subscription hands it to the layout once. */
+  draftPanelRequest: Schema.NullOr(DraftPanelRequest),
+  /** The thread each thread tab showed when the live panels were last matched to the layout, by panel id. */
+  threadSync: Schema.Record(Schema.String, Schema.String),
+  /** The thread tab the shell's chrome (picker, palette, page title) acts on: the focused one, else the last focused. */
+  currentPanel: Schema.String,
+  /** A run the next panel showing that thread follows (a handoff's), by thread id. */
+  runFollow: Schema.Record(Schema.String, Schema.String),
+  installable: Schema.Boolean,
+  /** The enabled plugins (`plugins.list`, read again with every generation): a plugin's launcher shows only while it is on. */
+  enabledPlugins: Schema.Array(Schema.String),
+  settingsExpanded: Schema.Boolean,
+  /** The thread whose tab should close (it was archived): a subscription hands it to the update once. */
+  closedThread: Schema.NullOr(Schema.String),
+  /** The titles the shell names threads by (`threads.list`, kept current with `threads.watch`). */
+  threadTitles: Schema.Array(ThreadTitle),
+  /** Every thread tab's live panel, keyed by the layout's panel id. */
+  threads: Schema.Record(Schema.String, ThreadPanelModel),
+  threadList: EmptyModel,
+  config: EmptyModel,
+  pluginManager: PluginManagerModel,
+  settings: SettingsDialogModel,
+  plugins: EmptyModel,
+  onboarding: OnboardingModel,
+  shortcuts: ShortcutsModel,
+  usage: EmptyModel,
+  traces: EmptyModel,
+  budgets: BudgetsModel,
+  backlog: BacklogModel,
+  theme: ThemeModel,
+  profiles: ProfilesModel,
+  accounts: EmptyModel,
+  harnesses: EmptyModel,
+  panels: LayoutModel,
+  islandHost: EmptyModel,
+  settingsSections: SettingsSectionsModel,
+})
+export type ShellModel = typeof ShellModel.Type
+
+/** The same tags and fields as `main.ts`'s `Shell.Message`: `shell-actions.ts` builds them by name. */
+export const ShellMessage = UiSchema.TaggedEnum({
+  ReceivedStatus: { status: Schema.String },
+  WebMcpPairRequested: {},
+  WebMcpPaired: { id: Schema.String, origin: Schema.String, participant: Schema.String },
+  WebMcpPairEnded: { error: Schema.String },
+  ToggledSidebar: {},
+  ClosedSidebar: {},
+  OpenedNotificationInbox: {},
+  OpenedSettings: {},
+  /** Settings leaves its dialog and becomes a panel (a tab that splits, moves and docks). */
+  OpenedSettingsTab: {},
+  ToggledSettingsSize: {},
+  /** Close the tab showing the thread a subscription names (the archived one). */
+  ClosedThreadTab: { thread: Schema.String },
+  ToggledPicker: {},
+  ClosedPicker: {},
+  PickerTyped: { value: Schema.String },
+  PickerMoved: { key: Schema.String },
+  PickerRan: { key: Schema.String },
+  PickerCatalog: { agents: Schema.Array(AgentInfo), models: Schema.Array(ModelInfo) },
+  PickerFailed: { message: Schema.String },
+  OpenedPalette: {},
+  ClosedPalette: {},
+  PressedShortcut: {},
+  DismissedOverlays: {},
+  PaletteTyped: { value: Schema.String },
+  PaletteRan: { action: PaletteAction },
+  PaletteAnswered: { state: Schema.String },
+  PaletteFailed: { message: Schema.String },
+  LoadedShellActions: {},
+  FinishedPageRun: { error: Schema.String },
+  MovedFocus: {},
+  /** The browser landed on another URL (Back, Forward, a pasted link, a reload): its search. */
+  ChangedUrl: { search: Schema.String },
+  /** A link the page was asked to open: an internal one is a URL the page follows. */
+  RequestedUrl: { external: Schema.Boolean, search: Schema.String },
+  RequestedThreadPanel: { request: ThreadPanelRequest },
+  RequestedDraftPanel: { request: DraftPanelRequest },
+  SyncedThreadPanels: {},
+  ReceivedThreadTitles: { threads: Schema.Array(ThreadTitle) },
+  LoadedPluginUi: { entries: Schema.Int, enabled: Schema.Array(Schema.String) },
+  ChangedInstall: { event: Schema.Literals(['available', 'installed']) },
+  PressedInstall: {},
+  AnsweredInstall: { outcome: Schema.String },
+  GotThreadsMessage: { key: Schema.String, message: ThreadPanelMessage },
+  GotThreadListMessage: { message: ThreadListMessage },
+  GotConfigMessage: { message: ConfigMessage },
+  GotPluginManagerMessage: { message: PluginManagerMessage },
+  GotSettingsMessage: { message: SettingsDialogMessage },
+  GotPluginsMessage: { message: PluginsMessage },
+  GotOnboardingMessage: { message: OnboardingMessage },
+  GotShortcutsMessage: { message: ShortcutsMessage },
+  GotUsageMessage: { message: UsageMessage },
+  GotTracesMessage: { message: TracesMessage },
+  GotBudgetsMessage: { message: BudgetsMessage },
+  GotBacklogMessage: { message: BacklogMessage },
+  GotThemeMessage: { message: ThemeMessage },
+  GotProfilesMessage: { message: ProfilesMessage },
+  GotAccountsMessage: { message: AccountsMessage },
+  GotHarnessesMessage: { message: HarnessesMessage },
+  GotPanelsMessage: { message: LayoutMessage },
+  GotIslandHostMessage: { message: IslandHostMessage },
+  GotSettingsSectionsMessage: { message: SettingsSectionsMessage },
+})
+export type ShellMessage = typeof ShellMessage.Type
+export type ShellMessages = typeof ShellMessage
