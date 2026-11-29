@@ -134,7 +134,8 @@ describe('mao plugins, packs and setup', () => {
 
         const setupArgs = ['setup']
         const setup = yield* mao(...setupArgs)
-        assert.include(setup.stdout, '◻ harness/default-model', 'a pipe gets the one step that blocks, not the whole list')
+        // A pipe gets the state word, its one action and how many block after it — never the glyph-only row.
+        assert.match(setup.stdout, /^blocking +harness\/default-model\b/mu, 'a pipe gets the step that blocks setup first')
         assert.include(setup.stdout, 'next: ')
         assert.notInclude(setup.stdout, 'operation: plugins.configure', 'the operations table is what --json prints')
         yield* record('setup', setupArgs, setup)
