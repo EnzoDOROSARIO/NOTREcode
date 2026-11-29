@@ -1,7 +1,5 @@
-import { AgentInfo, agentInterrupt, agentsList } from '@maocode/agent-loop/contracts'
+import { AgentInfo, agentsList } from '@maocode/agent-loop/contracts'
 import { ModelInfo, modelsList } from '@maocode/models/contracts'
-import { budgetsResume } from '@maocode/budgets/contracts'
-import { runsApprove, runsReject } from '@maocode/runs/contracts'
 import { ThreadSearchHit, threadsList, threadsSearch, threadsWatch } from '@maocode/threads/contracts'
 import * as UiDialog from '@foldkit/ui/dialog'
 import { Duration, Effect, Match, Option, Schema, Stream } from 'effect'
@@ -636,10 +634,6 @@ const MoveFocus = Command.define('MoveFocus', {
 const sameRun = (left: Model['pageRun'], right: Model['pageRun']) =>
   left === right || (left !== null && right !== null && left.name === right.name && JSON.stringify(left.input) === JSON.stringify(right.input))
 
-/** The WebMCP call a palette action came from, for its kernel call; none for the user's own click. */
-const correlated = (request: { readonly correlationId?: string }) =>
-  request.correlationId === undefined ? undefined : { correlationId: request.correlationId }
-
 const ownSubscriptions = Subscription.make<Model, Message, KernelClient>()(entry => ({
   status: Subscription.persistentEntry(
     Stream.unwrap(KernelClient.use(client => Effect.succeed(client.status))).pipe(
@@ -783,45 +777,14 @@ const ownSubscriptions = Subscription.make<Model, Message, KernelClient>()(entry
           : Stream.fromEffect(
               Effect.gen(function* () {
                 const client = yield* KernelClient
-                switch (request._tag) {
-                  case 'Approve': {
-                    const result = yield* client.invoke(runsApprove, { runId: request.runId, approval: request.approval }, correlated(request))
-                    return Shell.Message.PaletteAnswered({ state: result.run.state })
-                  }
-                  case 'Reject': {
-                    const result = yield* client.invoke(
-                      runsReject,
-                      {
-                        runId: request.runId,
-                        approval: request.approval,
-                        reason: 'rejected in the command palette',
-                      },
-                      correlated(request),
-                    )
-                    return Shell.Message.PaletteAnswered({ state: result.run.state })
-                  }
-                  case 'Interrupt': {
-                    const result = yield* client.invoke(agentInterrupt, { runId: request.runId }, correlated(request))
-                    return Shell.Message.PaletteAnswered({ state: result.state })
-                  }
-                  case 'ResumeBudget': {
-                    const outcome = yield* client.invoke(budgetsResume, { id: request.budgetId }, correlated(request))
-                    return Shell.Message.PaletteAnswered({ state: `${outcome.resumed.length} resumed` })
-                  }
-                  case 'RunTool': {
-                    const toolsBody = yield* loadPaletteTools
-                    const tool = (yield* toolsBody.list(client, [request.operation]))[0]
-                    if (tool === undefined) return Shell.Message.PaletteFailed({ message: `${request.operation} is no longer exposed; reopen the palette` })
-                    return Shell.Message.PaletteToolAnswered({ result: yield* toolsBody.run({ client, tool, input: request.input }) })
-                  }
-                  default:
-                    return Shell.Message.PaletteFailed({ message: 'the palette asked for an action this page does not run' })
-                }
-              }).pipe(
-                Effect.catch(error => Effect.succeed(Shell.Message.PaletteFailed({ message: describeError(error) }))),
-                Effect.map((answer): ReadonlyArray<Message> => (Array.isArray(answer) ? answer : [answer])),
-              ),
-            ).pipe(Stream.flatMap(Stream.fromIterable)),
+                const toolsBody = yield* loadPaletteTools
+                const answer = yield* toolsBody.answer(client, request)
+                if (answer._tag === 'Tool') return Shell.Message.PaletteToolAnswered({ result: answer.result })
+                return answer._tag === 'State'
+                  ? Shell.Message.PaletteAnswered({ state: answer.state })
+                  : Shell.Message.PaletteFailed({ message: answer.message })
+              }).pipe(Effect.catch(error => Effect.succeed(Shell.Message.PaletteFailed({ message: describeError(error) })))),
+            ),
     },
   ),
   // The shell actions' chunk, fetched once right after boot: the palette lists them from the first ⌘K.
@@ -994,15 +957,6 @@ const styles = {
     paddingLeft: 2,
   }),
   brand: css.class({ fontSize: 'md', fontWeight: 'semibold', letterSpacing: 'normal' }),
-  sidebarFoot: css.class({
-    display: 'flex',
-    alignItems: 'center',
-    gap: 1,
-    padding: 1,
-    borderTopWidth: '1px',
-    borderTopStyle: 'solid',
-    borderTopColor: 'border',
-  }),
   settingsButton: css.class({ flex: 1, minWidth: 0, justifyContent: 'flex-start' }),
   menuList: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 0.5, padding: 1 }),
   railButton: css.class({ width: '40px', minWidth: '40px', height: '40px', minHeight: '40px', padding: 0, justifyContent: 'center' }),

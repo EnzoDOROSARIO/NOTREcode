@@ -1,3 +1,5 @@
+import { agentInterrupt } from '@maocode/agent-loop/contracts'
+import { budgetsResume } from '@maocode/budgets/contracts'
 import { toolsList } from '@maocode/mcp/contracts'
 import { RenderFormatterOutput, renderedFromFormatter, renderOutput } from '@maocode/mcp/render'
 import { type FieldSpec, fieldsOf } from '@maocode/mcp/schema-fields'
@@ -6,6 +8,8 @@ import { Effect, Option, Schema } from 'effect'
 import type { Html, HtmlBuilder } from 'foldkit/html'
 import { classes, inlineError } from '../design/common.ts'
 import { css } from '../design/css.ts'
+import { runsApprove, runsReject } from '@maocode/runs/contracts'
+import type { PaletteAction } from './palette.ts'
 import type { PaletteTool, ToolForm, ToolResult } from './palette-tools.ts'
 
 /**
@@ -271,4 +275,55 @@ const formView = <Message>(options: ToolFormViewOptions<Message>, h: HtmlBuilder
 }
 
 /** The generated actions: their rows, the input a form stands for, the call, and the form view. */
-export const PaletteTools = { list, inputOf, run, formView, isDestructive }
+/** The WebMCP call a palette action came from, for its kernel call; none for the user's own click. */
+const correlated = (request: { readonly correlationId?: string }) =>
+  request.correlationId === undefined ? undefined : { correlationId: request.correlationId }
+
+/** What a palette request answered: the run's new state, a generated tool's rendered result, or why it did not run. */
+type PaletteAnswer =
+  | { readonly _tag: 'State'; readonly state: string }
+  | { readonly _tag: 'Tool'; readonly result: ToolResult }
+  | { readonly _tag: 'Failed'; readonly message: string }
+
+const answered = (state: string): PaletteAnswer => ({ _tag: 'State', state })
+const failed = (message: string): PaletteAnswer => ({ _tag: 'Failed', message })
+
+/**
+ * A palette approval, rejection, interrupt, budget resume or generated tool call, made once from the Model. It lives
+ * with the palette's other calls, so the first load carries none of them; the shell turns the answer into its Messages.
+ */
+const answer = (client: TransportClient, request: PaletteAction) =>
+  Effect.gen(function* () {
+    switch (request._tag) {
+      case 'Approve': {
+        const result = yield* client.invoke(runsApprove, { runId: request.runId, approval: request.approval }, correlated(request))
+        return answered(result.run.state)
+      }
+      case 'Reject': {
+        const result = yield* client.invoke(
+          runsReject,
+          { runId: request.runId, approval: request.approval, reason: 'rejected in the command palette' },
+          correlated(request),
+        )
+        return answered(result.run.state)
+      }
+      case 'Interrupt': {
+        const result = yield* client.invoke(agentInterrupt, { runId: request.runId }, correlated(request))
+        return answered(result.state)
+      }
+      case 'ResumeBudget': {
+        const outcome = yield* client.invoke(budgetsResume, { id: request.budgetId }, correlated(request))
+        return answered(`${outcome.resumed.length} resumed`)
+      }
+      case 'RunTool': {
+        const tool = (yield* list(client, [request.operation]))[0]
+        if (tool === undefined) return failed(`${request.operation} is no longer exposed; reopen the palette`)
+        const result: PaletteAnswer = { _tag: 'Tool', result: yield* run({ client, tool, input: request.input }) }
+        return result
+      }
+      default:
+        return failed('the palette asked for an action this page does not run')
+    }
+  })
+
+export const PaletteTools = { list, inputOf, run, formView, isDestructive, answer }
