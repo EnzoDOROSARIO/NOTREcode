@@ -6,8 +6,7 @@ import { Effect, Layer, Option, Schema } from 'effect'
 import { Layouts } from '../layout/ops.ts'
 import { type Branch, dockWidthBounds, type DropTarget, type Group, type Panel, type SplitNode } from '../layout/schema.ts'
 import { orderContributions } from '../order.ts'
-import type { Params } from '../registry.ts'
-import { type Body, type Registry, slotItemKey } from './body.ts'
+import { type Body, type Params, type Registry, slotItemKey } from './body.ts'
 import { type GroupAction, LayoutMessage, type LayoutModel } from './model.ts'
 
 const styles = {

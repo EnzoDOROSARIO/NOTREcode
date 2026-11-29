@@ -7,13 +7,12 @@ import type { PluginModuleApiV2, PluginModuleEffectUi } from '@maocode/web-plugi
 import { PluginUrl } from '@maocode/web-plugin/url'
 import { Effect, Layer, Option, Schema, Stream } from 'effect'
 import { type UiContribution, uiModule, UiModuleUnavailable } from '../contracts.ts'
-import type { Body as HostedBody } from '../registry.ts'
-import type { PluginUiApi } from '../sources.ts'
 import type { Invoke } from '../store.ts'
+import type { PluginUiApi, V1Body as HostedBody } from '../v1.ts'
 import type { Body, Registry } from './body.ts'
 
 /**
- * How plugin UI reaches the Effect UI layout (`sources.ts` on Foldkit, `plans/work/effect-ui-phase4.md` §6): a `Builtin`
+ * How plugin UI reaches the layout (`plans/work/effect-ui-phase4.md` §6): a `Builtin`
  * resolves from the page's own lazy imports, a `Module` is read with `ui.module` and imported, an `Island` comes from
  * the page's generated loader, and a `Frame` is a sandboxed iframe that reaches the kernel only through `postMessage`.
  * Every one becomes a v2 `Body` the layout draws as a child component. A `Module` that does not declare `version: 2` is

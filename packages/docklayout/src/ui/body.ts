@@ -1,11 +1,15 @@
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { Option, Schema } from 'effect'
-import { type Params, slotItemKey } from '../registry.ts'
+import { Params, slotItemKey } from './params.ts'
 
 /**
- * The page's registry of panel kinds and slot items for the Effect UI layout (`registry.ts` on Foldkit): a kind or an
- * item is data plus a lazy loader for its body, and a v2 body is an Effect UI component the layout draws as a child.
+ * The page's registry of panel kinds and slot items: a kind or an item is data (id, title, icon, order) plus a lazy
+ * loader for its body, so registering costs nothing until the layout draws it, and a body is an Effect UI component the
+ * layout draws as a child. First-party views register here directly; third-party plugins arrive through
+ * `ui.contributions` (`registerContributions` in `sources.ts`).
  */
+
+export { Params, slotItemKey }
 
 /** Layout navigation a body's event asks for (an island opening a thread). */
 export interface PanelRequest {
@@ -20,8 +24,6 @@ export interface PanelRequest {
 export interface Body<R> extends IslandModule<unknown, R> {
   readonly panelRequest?: (event: Schema.Json) => PanelRequest | undefined
 }
-
-export { slotItemKey }
 
 const decodeIslandEvent = Schema.decodeUnknownOption(IslandEvents)
 
