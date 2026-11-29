@@ -7,7 +7,20 @@ import { builtin, builtinPlugins, local, type Runtime, type RuntimeServices } fr
 import { messagesList, messagesSend, threadsCreate, type Message, type MessagePart } from '@maocode/threads/contracts'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema, type Scope } from 'effect'
-import { agentExternalAccount, claudeCodeRuntime, codexRuntime, copilotRuntime, opencodeRuntime, sessionMarkerKind, vibeRuntime } from '../src/index.ts'
+import { fakeProtocolCli } from '@maocode/agent-runtime-contracts/testing'
+import {
+  agentExternalAccount,
+  claudeCodeRuntime,
+  codexRuntime,
+  copilotRuntime,
+  externalAgentPlugin,
+  opencodeRuntime,
+  sessionMarkerKind,
+  vibeRuntime,
+  withProtocols,
+  type ExternalAgentDefinition,
+  type ExternalProtocol,
+} from '../src/index.ts'
 
 const NoConfig = Schema.Struct({})
 
@@ -59,6 +72,8 @@ export const scratch = Effect.gen(function* () {
     fakeCopilot: yield* path.fromFileUrl(new URL('./fixtures/fake-copilot.mjs', import.meta.url)),
     fakeOpencode: yield* path.fromFileUrl(new URL('./fixtures/fake-opencode.mjs', import.meta.url)),
     fakeVibe: yield* path.fromFileUrl(new URL('./fixtures/fake-vibe.mjs', import.meta.url)),
+    // The executable `fakeProtocol` stands for: the CLI of a provider whose protocol this repository does not ship.
+    protocolCli: yield* path.fromFileUrl(fakeProtocolCli),
   }
 })
 
@@ -89,8 +104,18 @@ export interface SessionOptions {
   readonly fakeCopilot: string
   readonly fakeOpencode: string
   readonly fakeVibe: string
-  readonly mode: RuntimeMode
+  readonly protocolCli: string
+  readonly mode: RuntimeMode | 'protocols'
   readonly vibeAuth?: 'cli' | 'oidc'
+  /**
+   * In `protocols` mode: the providers this boot loads, each with the definition a distribution ships (its agent id, the
+   * protocol id it names, its binary and args) and the protocols its boot resolves, which the harness provides as the
+   * `Protocols` layer instead of passing them to one runtime.
+   */
+  readonly providers?: ReadonlyArray<{
+    readonly definition: ExternalAgentDefinition
+    readonly protocols: ReadonlyArray<ExternalProtocol>
+  }>
   /** Extra plugins next to the runtimes (an account router, …). */
   readonly plugins?: ReadonlyArray<Plugin<RuntimeServices>>
 }
@@ -125,6 +150,11 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
     const vibe = { binary: process.execPath, args: [options.fakeVibe, ...(options.mode === 'vibe-hang' ? ['--fake-hang'] : [])] }
     runtimes.push(withSpawner(vibeRuntime({ ...vibe, auth: options.vibeAuth ?? 'cli' }), NodeServices.layer))
   }
+  // A protocol this repository does not ship: the provider's definition, and the protocols its boot resolves from the
+  // `Protocols` layer rather than from an argument to one runtime.
+  if (options.mode === 'protocols')
+    for (const provider of options.providers ?? [])
+      runtimes.push(withSpawner(externalAgentPlugin(provider.definition), Layer.merge(NodeServices.layer, withProtocols(provider.protocols))))
   const runtime = local({
     project: null,
     pluginLoad: 'off',

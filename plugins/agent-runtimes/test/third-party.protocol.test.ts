@@ -1,11 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { agentRun } from '@maocode/agent-loop'
 import { harnessVersionTargets, protocolRegistry } from '@maocode/agent-runtime-contracts'
 import { fakeProtocol, protocolCases } from '@maocode/agent-runtime-contracts/testing'
 import { contribute, definePlugin, Kernel, type Plugin } from '@maocode/kernel'
-import { Effect, Layer, Option } from 'effect'
-import { builtinProtocols, externalAgentPlugin } from '../src/index.ts'
-import { scratch, session } from './harness.ts'
+import { Effect, Layer, Option, Schema } from 'effect'
+import { builtinProtocols, externalAgentPlugin, withProtocols } from '../src/index.ts'
+import { live, messagesOf, scratch, session, sessionMarkers, spawns, textOf, threadWith, type Scratch } from './harness.ts'
 
 /** Provides a plugin's spawner from the test entry point, as an entry point does at boot. */
 const withSpawner = <R>(plugin: Plugin<R>, services: Layer.Layer<R>): Plugin<never> =>
@@ -29,12 +30,7 @@ const versionTargets = (plugins: ReadonlyArray<Plugin<never>>) =>
   Effect.flatMap(scratch, options =>
     session(
       {
-        home: options.home,
-        workspace: options.workspace,
-        fakeCli: options.fakeCli,
-        fakeCopilot: options.fakeCopilot,
-        fakeOpencode: options.fakeOpencode,
-        fakeVibe: options.fakeVibe,
+        ...options,
         mode: 'claude',
         plugins,
       },
@@ -44,6 +40,41 @@ const versionTargets = (plugins: ReadonlyArray<Plugin<never>>) =>
       }),
     ),
   )
+
+/**
+ * One process lifetime on a scratch home whose only runtimes are the providers' own: each names its protocol by id, and
+ * the harness provides the protocols as the layer, so nothing passes them to one runtime.
+ */
+const providerTurn = <A, E>(use: (dirs: Scratch) => Effect.Effect<A, E, Kernel | NodeServices.NodeServices>) =>
+  Effect.flatMap(scratch, dirs =>
+    session(
+      {
+        ...dirs,
+        mode: 'protocols',
+        providers: [
+          {
+            definition: {
+              id: 'fake-cli',
+              description: 'A CLI this repository does not ship.',
+              protocol: 'fake-cli',
+              binary: process.execPath,
+              args: [dirs.protocolCli],
+            },
+            protocols: [fakeProtocol],
+          },
+        ],
+      },
+      use(dirs),
+    ),
+  )
+
+/** The refusal a boot raises for an id nothing registered, as the fields a message needs. */
+const Refusal = Schema.Struct({
+  _tag: Schema.Literal('UnknownProtocol'),
+  protocol: Schema.String,
+  known: Schema.Array(Schema.String),
+  hint: Schema.String,
+})
 
 describe('a protocol this repository does not ship', () => {
   it.effect('runs as an external agent beside the built-in runtimes', () =>
@@ -60,6 +91,45 @@ describe('a protocol this repository does not ship', () => {
       // The built-ins are still there: a provider adds itself, it does not replace them.
       assert.isTrue(targets.some(target => target.agent === 'claude-code'))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  live(
+    'one turn runs through a third-party protocol: its CLI answers and the reply lands in the thread',
+    () =>
+      providerTurn(() =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* threadWith('hello from a CLI this repository does not ship')
+          const started = yield* kernel.invoke(agentRun, { threadId, agent: 'fake-cli', wait: true })
+          assert.isTrue(started.started)
+          assert.strictEqual(started.state, 'completed')
+
+          const messages = yield* messagesOf(threadId)
+          // The fixture CLI's answer, on the protocol's own line format: it never prints claude's or codex's shapes.
+          assert.include(textOf(messages), 'fake-cli heard: hello from a CLI this repository does not ship')
+          // The session the fixture named is what a follow-up turn would resume.
+          assert.deepStrictEqual(sessionMarkers(messages), ['fake-session'])
+        }),
+      ),
+    spawns(1),
+  )
+
+  it.effect('an id nothing registered is refused at boot, naming the id and the protocols this boot loaded', () =>
+    Effect.gen(function* () {
+      const refused = yield* Effect.flip(
+        Effect.scoped(
+          Effect.flatMap(Layer.build(Layer.merge(NodeServices.layer, withProtocols([fakeProtocol]))), context =>
+            Effect.provide(externalAgentPlugin({ id: 'nope-cli', description: 'Names a protocol nothing registered.', protocol: 'nope' }).setup, context),
+          ),
+        ),
+      )
+      const refusal = Schema.decodeUnknownSync(Refusal)(refused)
+      assert.strictEqual(refusal.protocol, 'nope')
+      assert.include(refusal.known, 'fake-cli')
+      assert.include(refusal.known, 'claude-code')
+      // The hint names what to do instead of leaving the provider with a Schema error or a silent default.
+      assert.include(refusal.hint, 'fake-cli')
+    }),
   )
 
   it.effect('every protocol obeys the same cases, the fake and the five built-ins alike', () =>
