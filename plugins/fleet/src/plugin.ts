@@ -54,6 +54,10 @@ export interface FleetOptions {
   readonly commandTimeoutMs?: number | undefined
   /** Optional file inventory for an isolated coordinator dedicated to one workspace. */
   readonly snapshotFiles?: ReadonlyArray<string> | undefined
+  /** Refuse a workspace snapshot above this many MB before any upload, naming its largest files. Unset carries no cap. */
+  readonly maxSnapshotMb?: number | undefined
+  /** Refuse one file above this many MB the same way. Unset carries no cap. */
+  readonly maxFileMb?: number | undefined
 }
 
 export interface HostedFleetOptions extends Omit<FleetOptions, 'coordinator'> {
@@ -178,6 +182,10 @@ export const fleetPlugin = (options: FleetOptions) =>
       const requiredTool = options.requiredTool ?? 'node'
       const tokenTtlMs = options.tokenTtlMs ?? 60_000
       const commandTimeoutMs = options.commandTimeoutMs ?? 120_000
+      const megabytes = 1024 * 1024
+      // Transfer caps: unset means no cap, so a workspace that ships today keeps shipping.
+      const snapshotCapBytes = options.maxSnapshotMb === undefined ? undefined : Math.round(options.maxSnapshotMb * megabytes)
+      const fileCapBytes = options.maxFileMb === undefined ? undefined : Math.round(options.maxFileMb * megabytes)
       // Planning hashes the workspace; tests.run reuses that snapshot instead of hashing twice.
       const snapshots = new Map<string, Snapshot>()
       const remember = (snapshot: Snapshot) => {
@@ -187,7 +195,7 @@ export const fleetPlugin = (options: FleetOptions) =>
       const rootOf = (input: { readonly workspace?: string | undefined }) =>
         input.workspace === undefined ? Effect.map(invoke(workspaceRoot, {}), result => result.root) : Effect.succeed(input.workspace)
       const snapshotOf = (root: string) =>
-        takeSnapshot(root, { files: options.snapshotFiles }).pipe(
+        takeSnapshot(root, { files: options.snapshotFiles, maxBytes: snapshotCapBytes, maxFileBytes: fileCapBytes }).pipe(
           Effect.provide(services),
           Effect.mapError(error => new PlacementFailed({ message: `${error.path}: ${error.message}`, hint: error.hint })),
           Effect.map(snapshot => {

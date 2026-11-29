@@ -28,6 +28,10 @@ export interface SnapshotOptions {
   readonly maocodeHome?: string | undefined
   /** A VCS inventory can narrow the regular files sent; it cannot override the home guard or deny-list. */
   readonly files?: ReadonlyArray<string> | undefined
+  /** Refuse a snapshot whose files add up to more than this many bytes, before anything is uploaded. Unset carries no cap. */
+  readonly maxBytes?: number | undefined
+  /** Refuse a snapshot holding one file larger than this many bytes. Unset carries no cap. */
+  readonly maxFileBytes?: number | undefined
 }
 
 const ignoredDirectories = new Set(['node_modules'])
@@ -132,6 +136,46 @@ const refuseSharedHome = Effect.fn('snapshot home guard')(function* (root: strin
   })
 })
 
+/** A size as a refusal reads it: whole bytes, whole KB, or one decimal of MB. */
+const sizeLabel = (bytes: number) =>
+  bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`
+
+/** The files that make a snapshot big, largest first, so a refusal names what to shrink or exclude. */
+const largestFirst = (entries: ReadonlyArray<FileEntry>, count: number) => [...entries].sort((left, right) => right.size - left.size).slice(0, count)
+
+const listedSizes = (entries: ReadonlyArray<FileEntry>) => entries.map(entry => `${entry.path} (${sizeLabel(entry.size)})`).join(', ')
+
+/**
+ * Refuses a snapshot the transfer caps allow no room for, before the coordinator asks a worker for any blob: a big
+ * workspace over a slow link spends the upload before anyone notices. Both caps are unset by default, so nothing
+ * changes for a workspace that fits.
+ */
+const refuseOversize = Effect.fn('snapshot transfer caps')(function* (root: string, manifest: ReadonlyArray<FileEntry>, options: SnapshotOptions) {
+  const maxFileBytes = options.maxFileBytes
+  if (maxFileBytes !== undefined) {
+    const over = largestFirst(
+      manifest.filter(entry => entry.size > maxFileBytes),
+      3,
+    )
+    const [worst] = over
+    if (worst !== undefined)
+      return yield* new SnapshotFailed({
+        path: worst.path,
+        message: `${listedSizes(over)} ${over.length === 1 ? 'is' : 'are'} over fleet.maxFileMb (${sizeLabel(maxFileBytes)} per file)`,
+        hint: 'Raise fleet.maxFileMb (the fleet option `maxFileMb`), or run this with `placement: "local"` so the file stays on this machine.',
+      })
+  }
+  const maxBytes = options.maxBytes
+  if (maxBytes === undefined) return
+  const bytes = manifest.reduce((total, entry) => total + entry.size, 0)
+  if (bytes <= maxBytes) return
+  return yield* new SnapshotFailed({
+    path: root,
+    message: `the snapshot of ${root} is ${sizeLabel(bytes)}, over fleet.maxSnapshotMb (${sizeLabel(maxBytes)}); largest: ${listedSizes(largestFirst(manifest, 3))}`,
+    hint: 'Raise fleet.maxSnapshotMb (the fleet option `maxSnapshotMb`), or run this with `placement: "local"` so the workspace stays here.',
+  })
+})
+
 /** Walks `root` without descending into ignored directories; paths are `/`-separated and relative to `root`. */
 const listFiles = Effect.fn('snapshot list-files')(function* (root: string, inventory: ReadonlyArray<string> | undefined) {
   const fs = yield* FileSystem.FileSystem
@@ -183,6 +227,7 @@ export const takeSnapshot = Effect.fn('snapshot take')(function* (root: string, 
   )
   const pathByHash = new Map(manifest.map(entry => [entry.hash, entry.path]))
   yield* Effect.annotateCurrentSpan({ files: manifest.length })
+  yield* refuseOversize(root, manifest, options)
   const snapshot: Snapshot = {
     id: (yield* hash(textEncoder.encode(JSON.stringify(manifest)))).slice(0, 16),
     root,
