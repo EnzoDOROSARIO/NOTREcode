@@ -147,6 +147,71 @@ describe('Accounts on Effect UI', () => {
     }),
   )
 
+  it.effect('scene: says how much credit is left, and until when a spent account is skipped', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(AccountsNoDeps, {})
+      const until = Date.parse('2027-01-01T00:00:00Z')
+      const untilLabel = new Date(until).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+      const window = (used: number, usedPercent: number) => ({
+        id: 'api-credit',
+        label: 'API credit',
+        kind: 'monthly' as const,
+        usedPercent,
+        resetsAt: until,
+        windowMinutes: null,
+        used,
+        limit: 25.5,
+        currency: 'EUR',
+      })
+      const quota: NonNullable<View['quota']> = {
+        account: 'mistral',
+        state: 'known',
+        extraUsage: null,
+        exhausted: true,
+        exhaustedUntil: until,
+        reason: 'plan spent: API credit',
+        checkedAt: 1,
+        remainingPercent: 0,
+        windows: [window(25.5, 100)],
+      }
+      const row = account('mistral', 'api')
+      const mistral = { ...row, account: { ...row.account, provider: 'mistral', secret: 'secret:MISTRAL_KEY' } }
+      s.resolve(LoadAccounts, AccountsMessage.Loaded({ logins: [], accounts: [{ ...mistral, quota }], instructions: [] }))
+        .expect(Locator.text('0.00 EUR left'))
+        .toExist()
+        .expect(Locator.text(`routing skips this account until ${untilLabel}`))
+        .toExist()
+        .expect(Locator.text('top up'))
+        .toExist()
+      // A window with credit left shows the money, and a live account carries no skip note.
+      const live = yield* HtmlScene.make(AccountsNoDeps, {})
+      live
+        .resolve(
+          LoadAccounts,
+          AccountsMessage.Loaded({
+            logins: [],
+            accounts: [
+              {
+                ...mistral,
+                quota: {
+                  ...quota,
+                  exhausted: false,
+                  exhaustedUntil: null,
+                  remainingPercent: 19.8,
+                  windows: [window(20.45, 80.2)],
+                },
+              },
+            ],
+            instructions: [],
+          }),
+        )
+        .expect(Locator.text('5.05 EUR left'))
+        .toExist()
+        .expect(Locator.text('routing skips this account'))
+        .toBeAbsent()
+    }),
+  )
+
   it.effect('scene: nothing detected and nothing added offers one action, Add an account', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(AccountsNoDeps, {})

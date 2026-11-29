@@ -60,8 +60,18 @@ const secretExport = (account: Account): string => `export MAOCODE_SECRET_${(acc
 const loginLine = (account: Account, instructions: LoginInstructions | undefined): string =>
   account.kind === 'api' ? secretExport(account) : (instructions?.shell ?? '')
 
-const resetText = (millis: number): string =>
-  `resets ${new Date(millis).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`
+const momentText = (millis: number): string =>
+  new Date(millis).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+
+const resetText = (millis: number): string => `resets ${momentText(millis)}`
+
+/** What is left of a money window, which is the number a cap is actually about; nothing without an amount. */
+const leftText = (used: number | undefined, limit: number | undefined, currency: string | undefined): string =>
+  used === undefined || limit === undefined || currency === undefined ? '' : `${Math.max(0, limit - used).toFixed(2)} ${currency} left`
+
+/** Why routing skips the account and what lifts it: the reset, a top-up, or another account. */
+const exhaustedText = (until: number | null): string =>
+  `Quota spent, so routing skips this account${until === null ? '' : ` until ${momentText(until)}`}. Wait for the reset, top up, or add another account.`
 
 const styles = {
   kinds: css.class({ display: 'flex', flexDirection: 'column', gap: 2, margin: 0, padding: 0, listStyle: 'none' }),
@@ -115,6 +125,7 @@ const styles = {
   }),
   windows: css.class({ display: 'flex', flexDirection: 'column', gap: 1 }),
   window: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, fontSize: 'xs', color: 'fg-muted' }),
+  left: css.class({ color: 'fg' }),
   meter: css.class({ height: '6px', borderRadius: 'full', backgroundColor: 'bg-muted', overflow: 'hidden' }),
   fill: css.class({
     height: '100%',
@@ -349,8 +360,10 @@ type H = Html.Tags<AccountsMessage>
 
 const windowBar = (h: H, { label, usedPercent, resetsAt, used, limit, currency }: QuotaWindow) => {
   const amounts = used === undefined || limit === undefined || currency === undefined ? '' : ` · ${used.toFixed(2)} / ${limit.toFixed(2)} ${currency}`
+  const left = leftText(used, limit, currency)
   return h.div.class(styles.window).children(
     h.span.children(`${label}${amounts} · ${Math.round(usedPercent)}% used${resetsAt === null ? '' : ` · ${resetText(resetsAt)}`}`),
+    left === '' ? null : h.span.class(styles.left).children(left),
     h.div.class(styles.meter).children(
       h.div
         .class(styles.fill)
@@ -435,6 +448,13 @@ export const AccountsNoDeps = AccountsDef.make({
                   ...windows.map(window => windowBar(h, window)),
                   view.quota?.reason == null ? null : h.p.class(styles.note).children(view.quota.reason),
                 ),
+          view.quota?.exhausted === true
+            ? h.p
+                .attr('id', id(`exhausted-${account.id}`))
+                .attr('data-state', 'exhausted')
+                .class(styles.note)
+                .children(exhaustedText(view.quota.exhaustedUntil))
+            : null,
           line === ''
             ? null
             : h.div
