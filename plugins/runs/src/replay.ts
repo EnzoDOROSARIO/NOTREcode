@@ -171,6 +171,7 @@ export const replayRun = (deps: { readonly journal: Journal; readonly load: (run
       runId,
       mode: 'replay',
       recording: false,
+      progress: () => Effect.void,
       lookup: name => Effect.map(consume(name), Option.some),
       boundary: Effect.void,
       started: () => never('starting an activity'),

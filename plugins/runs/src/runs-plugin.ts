@@ -360,6 +360,7 @@ const makeEngine = (options: {
       let approvals = 0
       let waits = 0
       let children = 0
+      let progressFailed = false
       const boundary = Effect.andThen(
         drain,
         Effect.suspend(() => (view().state === 'running' ? Effect.void : Effect.fail(new RunSuspended()))),
@@ -370,6 +371,15 @@ const makeEngine = (options: {
         runId,
         mode,
         recording: options.records,
+        progress: event => {
+          if (mode !== 'forward' || !/^[A-Za-z0-9_.:-]{1,128}$/.test(event.key)) return Effect.void
+          const label = event.label !== null && /^[A-Za-z0-9_.:-]{1,128}$/.test(event.label) ? event.label : null
+          return Effect.catch(journal.appendProgress(runId, epoch, { _tag: 'Progress', key: event.key, label, phase: event.phase }), error => {
+            if (progressFailed) return Effect.void
+            progressFailed = true
+            return Effect.logWarning(`run ${runId} could not record progress`, error)
+          })
+        },
         // A record is evidence, not state: failing to store one is logged and the run goes on.
         record: (name, data) =>
           Effect.catch(journal.putRecord({ runId, name, data }), error =>

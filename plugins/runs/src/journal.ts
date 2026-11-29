@@ -268,6 +268,16 @@ export const makeJournal = (options: { readonly onEvent: Effect.Effect<void> }) 
       )
 
     return {
+      appendProgress: (runId: string, epoch: number, event: Extract<RunEventBody, { readonly _tag: 'Progress' }>) =>
+        query('appendProgress')(
+          Effect.gen(function* () {
+            const at = yield* now
+            const text = yield* encodeBody(event)
+            const rows =
+              yield* sql`INSERT INTO run_events (run_id, at, body) SELECT run_id, ${at}, ${text} FROM runs WHERE run_id = ${runId} AND epoch = ${epoch} AND state = 'running' RETURNING seq`
+            if (rows.length > 0) yield* options.onEvent
+          }),
+        ),
       /** False when the run already exists: `runs.start` is idempotent on `runId`. */
       createRun: (run: NewRun) =>
         query('createRun')(

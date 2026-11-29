@@ -153,6 +153,7 @@ export const RunEventBody = Schema.Union([
     /** 1 for the first attempt; a `retry` schedule adds attempts. Absent on events journaled before retries existed. */
     attempt: Schema.optionalKey(Schema.Number),
   }),
+  Schema.TaggedStruct('Progress', { key: Schema.String, label: Schema.NullOr(Schema.String), phase: Schema.Literals(['started', 'succeeded', 'failed']) }),
   Schema.TaggedStruct('Compensation', { state: CompensationState, steps: Schema.Number, error: Schema.NullOr(Schema.String) }),
 ])
 export type RunEventBody = typeof RunEventBody.Type

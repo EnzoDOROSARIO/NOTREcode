@@ -86,7 +86,8 @@ export interface TurnDeps {
 export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
-    const runId = (yield* RunScope).runId
+    const scope = yield* RunScope
+    const runId = scope.runId
     const as: Invocation = {
       participant: { id: participantIdOf(input.agent), kind: 'agent', onBehalfOf: input.user },
       scope: { thread: input.threadId },
@@ -103,9 +104,9 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     // Only a full-access thread lets the CLI pass its own auto-approve flag. Without the approvals plugin nothing is
     // approved, so a turn that needs a tool is refused instead of running unasked.
     const approvalsLoaded = Option.isSome(yield* Effect.option(kernel.operation(approvalsGetMode.id)))
-    const fullAccess = approvalsLoaded
-      ? isFullAccess((yield* kernel.invoke(approvalsGetMode, { thread: input.threadId }).pipe(withInvocation(as))).mode)
-      : false
+    const mode = approvalsLoaded ? (yield* kernel.invoke(approvalsGetMode, { thread: input.threadId }).pipe(withInvocation(as))).mode : 'restricted'
+    const fullAccess = mode !== 'restricted' && isFullAccess(mode)
+    if (!fullAccess) yield* Effect.logWarning(`External CLI runs in ${mode} mode; if you intend unrestricted access, use --permission-mode full-access.`)
     const sessionId = yield* Ref.make<string | null>(input.sessionId)
     const model = yield* Ref.make<string | null>(null)
     const failure = yield* Ref.make<string | null>(null)
@@ -212,8 +213,14 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             continue
           }
           const base = { runId, threadId: input.threadId, step: 0 }
-          if (event._tag === 'ToolCall') yield* deps.publish({ _tag: 'ToolCalled', ...base, callId: event.callId, operationId: event.tool, input: event.input })
-          if (event._tag === 'ToolResult') yield* deps.publish({ _tag: 'ToolFinished', ...base, callId: event.callId, isError: event.isError })
+          if (event._tag === 'ToolCall') {
+            yield* scope.progress({ key: event.callId, label: event.tool, phase: 'started' })
+            yield* deps.publish({ _tag: 'ToolCalled', ...base, callId: event.callId, operationId: event.tool, input: event.input })
+          }
+          if (event._tag === 'ToolResult') {
+            yield* scope.progress({ key: event.callId, label: null, phase: event.isError ? 'failed' : 'succeeded' })
+            yield* deps.publish({ _tag: 'ToolFinished', ...base, callId: event.callId, isError: event.isError })
+          }
           const part = partOf(event)
           if (part !== undefined) parts.push(part)
           if (event._tag === 'ToolCall') yield* Ref.update(toolCalls, count => count + 1)

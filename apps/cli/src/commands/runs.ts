@@ -11,6 +11,8 @@ const describeEvent = (event: RunEventBody) => {
   switch (event._tag) {
     case 'Lifecycle':
       return `${event.state}${event.reason === null ? '' : `\t${event.reason}`}`
+    case 'Progress':
+      return `progress ${event.phase} ${event.key}${event.label === null ? '' : ` ${event.label}`}`
     case 'Activity':
       return `activity ${event.name} ${event.status}`
     case 'Compensation':

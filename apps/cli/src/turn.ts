@@ -74,8 +74,10 @@ const fromAgentEvent = (event: AgentEvent): TurnEvent | undefined => {
   }
 }
 
-const fromRunEvent = (entry: RunEvent): TurnEvent => {
+const fromRunEvent = (entry: RunEvent): TurnEvent | undefined => {
   switch (entry.event._tag) {
+    case 'Progress':
+      return undefined
     case 'Lifecycle':
       return { type: 'run', state: entry.event.state, reason: entry.event.reason }
     case 'Activity':
@@ -284,7 +286,8 @@ const runTurn = <R>(options: TurnOptions<R>): Effect.Effect<TurnOutcome, CliFail
     const following = yield* calls.stream(runsWatch, { runId }).pipe(
       Stream.runForEach(entry =>
         Effect.gen(function* () {
-          yield* emit(fromRunEvent(entry))
+          const event = fromRunEvent(entry)
+          if (event !== undefined) yield* emit(event)
           // Offered after the line is rendered, so the driver can tell its renderer caught up with the journal.
           if (entry.event._tag === 'Lifecycle') yield* Queue.offer(restingSeen, entry.event.state)
         }),

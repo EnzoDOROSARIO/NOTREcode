@@ -46,6 +46,13 @@ const writeExport = async exportFields => {
   )
 }
 
+const toolPair = () =>
+  entry('effect', {
+    toolCallId: 'call-1',
+    detail: { kind: 'tool', toolName: 'bash', input: { command: 'ls' } },
+    state: { status: 'completed', output: { stdout: 'README.md' }, outputText: 'README.md', error: null, display: { success: true } },
+  })
+
 const run = async () => {
   if (argv.includes('--fake-exhausted') || profile.endsWith('/exhausted')) {
     await writeExport({
@@ -64,16 +71,13 @@ const run = async () => {
   )
   text(`pwd:${process.env.PWD ?? 'none'} cwd:${process.cwd()} profile:${profile} autoApprove:${argv.includes('--auto-approve')}`)
   entry('reasoning', { text: 'weighing the request' })
-  entry('effect', {
-    toolCallId: 'call-1',
-    detail: { kind: 'tool', toolName: 'bash', input: { command: 'ls' } },
-    state: { status: 'completed', output: { stdout: 'README.md' }, outputText: 'README.md', error: null, display: { success: true } },
-  })
+  toolPair()
   text('done')
   await writeExport({})
 }
 
 if (argv.includes('--fake-hang')) {
+  toolPair()
   text('working')
   // Keep running until the runtime stops the process group, then write the report and exit, as Vibe does on SIGTERM.
   process.on('SIGTERM', async () => {

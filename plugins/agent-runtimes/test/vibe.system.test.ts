@@ -2,10 +2,10 @@ import { assert, describe } from '@effect/vitest'
 import { agentEvents, agentInterrupt, agentRun, agentsList } from '@maocode/agent-loop'
 import { contribute, definePlugin, Kernel } from '@maocode/kernel'
 import { usageReport } from '@maocode/observability'
-import { runsWatch } from '@maocode/runs'
+import { runsGet, runsWatch } from '@maocode/runs'
 import { messagesSend, messagesWatch, type Message } from '@maocode/threads/contracts'
 import { approvalsPlugin } from '@maocode/tools-core'
-import { Deferred, Effect, Fiber, FileSystem, Stream } from 'effect'
+import { Deferred, Effect, Fiber, FileSystem, Logger, Stream } from 'effect'
 import { agentExternalAccountFailed, vibeDefaultModel } from '../src/index.ts'
 import { accountIn, detailOf, findPart, live, messagesOf, partsOf, sessionMarkers, spawns, textOf, threadWith, withSession } from './harness.ts'
 
@@ -87,9 +87,16 @@ describe.concurrent('vibe -p --output streaming', () => {
             const kernel = yield* Kernel
             const fs = yield* FileSystem.FileSystem
             const threadId = yield* threadWith('read the readme')
-            const started = yield* kernel.invoke(agentRun, { threadId, agent: 'vibe', wait: true })
+            const warnings: Array<string> = []
+            const logger = Logger.make<unknown, void>(({ logLevel, message }) => {
+              if (logLevel === 'Warn') warnings.push(String(message))
+            })
+            const started = yield* kernel.invoke(agentRun, { threadId, agent: 'vibe', wait: true }).pipe(Effect.provide(Logger.layer([logger])))
             assert.isTrue(started.started)
             assert.strictEqual(started.state, 'completed')
+            const restrictedWarnings = warnings.filter(message => message.includes('External CLI runs in'))
+            assert.lengthOf(restrictedWarnings, 1)
+            assert.include(restrictedWarnings[0], '--permission-mode full-access')
             assert.strictEqual((yield* detailOf(started.runId)).kind, 'agent.external.vibe')
 
             const messages = yield* messagesOf(threadId)
@@ -174,8 +181,16 @@ describe.concurrent('vibe -p --output streaming', () => {
           Effect.gen(function* () {
             const kernel = yield* Kernel
             const threadId = yield* threadWith('needs-a-tool please')
-            const started = yield* kernel.invoke(agentRun, { threadId, agent: 'vibe', wait: true })
+            const warnings: Array<string> = []
+            const logger = Logger.make<unknown, void>(({ logLevel, message }) => {
+              if (logLevel === 'Warn') warnings.push(String(message))
+            })
+            const started = yield* kernel.invoke(agentRun, { threadId, agent: 'vibe', wait: true }).pipe(Effect.provide(Logger.layer([logger])))
             assert.strictEqual(started.state, 'completed')
+            assert.lengthOf(
+              warnings.filter(message => message.includes('External CLI runs in')),
+              0,
+            )
             assert.include(textOf(yield* messagesOf(threadId)), 'autoApprove:true')
           }),
         { plugins: [approvalsPlugin({ defaultMode: 'full-access' })] },
@@ -208,6 +223,34 @@ describe.concurrent('vibe -p --output streaming', () => {
             { startImmediately: true },
           )
           yield* Deferred.await(working)
+          const progress = yield* kernel.stream(runsWatch, { runId: started.runId }).pipe(
+            Stream.filter(event => String(event.event._tag) === 'Progress'),
+            Stream.take(2),
+            Stream.runCollect,
+            Effect.timeoutOption('5 seconds'),
+          )
+          assert.strictEqual(progress._tag, 'Some', 'tool progress is journaled before the run settles')
+          if (progress._tag === 'Some') {
+            const events = Array.from(progress.value)
+            assert.lengthOf(events, 2)
+            assert.deepStrictEqual(
+              events.map(event => event.event),
+              [
+                { _tag: 'Progress', key: 'call-1', label: 'bash', phase: 'started' },
+                { _tag: 'Progress', key: 'call-1', label: null, phase: 'succeeded' },
+              ],
+            )
+            assert.notInclude(JSON.stringify(events), 'README.md')
+            assert.notInclude(JSON.stringify(events), 'command')
+            assert.strictEqual((yield* kernel.invoke(runsGet, { runId: started.runId })).state, 'running')
+            const resumed = yield* kernel.stream(runsWatch, { runId: started.runId, after: events[0]!.cursor }).pipe(
+              Stream.filter(event => String(event.event._tag) === 'Progress'),
+              Stream.runHead,
+              Effect.timeout('5 seconds'),
+            )
+            assert.strictEqual(resumed._tag, 'Some')
+            if (resumed._tag === 'Some') assert.deepStrictEqual(resumed.value.event, events[1]!.event)
+          }
           yield* Fiber.interrupt(watch)
           yield* kernel.invoke(agentInterrupt, { runId: started.runId })
           const cancelled = yield* kernel.stream(runsWatch, { runId: started.runId }).pipe(

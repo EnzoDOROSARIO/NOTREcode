@@ -3,6 +3,7 @@ import { contribute, definePlugin, Kernel, makeKernel, withInvocation } from '@m
 import { node } from '@maocode/storage-sqlite/node'
 import { Clock, Deferred, Effect, Fiber, Layer, Option, Queue, Ref, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
+import { SqlClient } from 'effect/sql'
 import { migrate } from '@maocode/storage'
 import { human } from '@maocode/kernel-test/invocation'
 import { makeJournal, migrations } from '../src/journal.ts'
@@ -464,7 +465,9 @@ describe.concurrent('runs operations', () => {
                 ? entry.event.state
                 : entry.event._tag === 'Activity'
                   ? `${entry.event.name}:${entry.event.status}`
-                  : entry.event.state,
+                  : entry.event._tag === 'Compensation'
+                    ? entry.event.state
+                    : entry.event.phase,
             )
             assert.deepStrictEqual(describe, ['queued', 'running', 'line:A:started', 'line:A:committed', 'line:B:started', 'line:B:committed', 'completed'])
             const cursor = events[3]?.cursor ?? 0
@@ -544,6 +547,13 @@ describe.concurrent('runs operations', () => {
         const error = yield* Effect.flip(journal.commitActivity({ runId: 'run-1', epoch: stale, name: 'a', idempotencyKey: 'k', result: '{}' }))
         assert.strictEqual(error._tag, 'StaleEpoch')
         yield* journal.commitActivity({ runId: 'run-1', epoch: fresh, name: 'a', idempotencyKey: 'k', result: '{}' })
+        const sql = yield* SqlClient.SqlClient
+        yield* sql`UPDATE runs SET state = 'running' WHERE run_id = 'run-1'`
+        const progress = { _tag: 'Progress' as const, key: 'call-1', label: 'tool', phase: 'started' as const }
+        yield* journal.appendProgress('run-1', stale, progress)
+        yield* journal.appendProgress('run-1', fresh, progress)
+        const events = yield* journal.events({ runId: 'run-1', after: 0, limit: 100 })
+        assert.strictEqual(events.filter(event => event.body._tag === 'Progress').length, 1)
       }).pipe(Effect.provide(node({ filename: db })))
     }).pipe(Effect.provide(platform)),
   )
