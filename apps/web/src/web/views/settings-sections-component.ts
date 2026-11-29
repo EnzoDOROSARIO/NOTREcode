@@ -205,7 +205,11 @@ export const SettingsSections = SettingsSectionsDef.make({
               .class(styles.group)
               .attr('data-settings-group', group.title)
               .children(
-                h.h3.class(styles.groupTitle).attr('aria-hidden', 'true').children(group.title),
+                // A group named after one of its own rows ("Plugins" over the Plugins section) draws no heading: two rows of
+                // the same word read as a duplicate rather than as a group (QA 2026-11-29, mobile web at 390 px).
+                group.sections.some(section => section.label === group.title)
+                  ? null
+                  : h.h3.class(styles.groupTitle).attr('aria-hidden', 'true').children(group.title),
                 ...group.sections.map(section => {
                   const shown = section.value === facts.selected
                   return h.button

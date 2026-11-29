@@ -576,13 +576,21 @@ const styles = {
   name: css.class({ fontSize: 'md', fontWeight: 'medium' }),
   meta: css.class({ color: 'fg-muted', fontSize: 'xs' }),
   switch: css.class({
-    flex: 'none',
     width: '18px',
     height: '18px',
     margin: 0,
     accentColor: 'accent',
     cursor: 'pointer',
     phone: { width: '24px', height: '24px' },
+  }),
+  // The check is 24 px on a phone; the label around it is the 44 px target a thumb hits (DESIGN.md, Phone 2). The
+  // row's own button opens the plugin's details, so without this the switch was a 24 px square in a 60 px row.
+  switchTarget: css.class({
+    display: 'inline-flex',
+    flex: 'none',
+    alignItems: 'center',
+    justifyContent: 'center',
+    phone: { minWidth: '44px', minHeight: '44px' },
   }),
   sheet: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5 }),
   sheetHead: css.class({ display: 'flex', alignItems: 'center', gap: 1 }),
@@ -766,15 +774,17 @@ const PluginManagerDef = Html.component({
 })
 
 const switchView = PluginManagerDef.fragment((h, model: PluginManagerModel, plugin: PluginSummary) =>
-  h.input
-    .attr('type', 'checkbox')
-    .attr('role', 'switch')
-    .attr('id', `plugin-toggle-${plugin.id}`)
-    .attr('aria-label', `${plugin.status === 'disabled' ? 'Enable' : 'Disable'} ${plugin.name}`)
-    .class(styles.switch)
-    .checked(plugin.status !== 'disabled')
-    .disabled(model.busy || !canToggle(plugin))
-    .on('click', () => PluginManagerMessage.Toggled({ id: plugin.id, enabled: plugin.status === 'disabled' })),
+  h.label.class(styles.switchTarget).children(
+    h.input
+      .attr('type', 'checkbox')
+      .attr('role', 'switch')
+      .attr('id', `plugin-toggle-${plugin.id}`)
+      .attr('aria-label', `${plugin.status === 'disabled' ? 'Enable' : 'Disable'} ${plugin.name}`)
+      .class(styles.switch)
+      .checked(plugin.status !== 'disabled')
+      .disabled(model.busy || !canToggle(plugin))
+      .on('click', () => PluginManagerMessage.Toggled({ id: plugin.id, enabled: plugin.status === 'disabled' })),
+  ),
 )
 
 const rowView = PluginManagerDef.fragment((h, model: PluginManagerModel, plugin: PluginSummary) =>
