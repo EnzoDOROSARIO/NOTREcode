@@ -982,7 +982,16 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: 'config.schema' },
   { _tag: 'Tool', operation: 'config.export' },
   { _tag: 'Tool', operation: 'config.import' },
-  { _tag: 'Tool', operation: 'config.location' },
+  {
+    _tag: 'Tool',
+    operation: 'config.location',
+    // Where the scope's settings live and what the file holds: a key/value block a person reads, the document itself
+    // through `--json` (and `mao config export`, whose document is data). The path stays whole on its own line.
+    render: {
+      _tag: 'Text',
+      lines: ['scope  {scope}', 'file   {location}', 'next: mao config get — every setting, its value and where it comes from'],
+    },
+  },
 
   // Workspaces, checkpoints, processes, code.
   {

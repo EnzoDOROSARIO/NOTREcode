@@ -20,6 +20,7 @@ import {
 import { Config, Effect, FileSystem, Option, Path, Schema, Terminal } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Caller, Confirm, type ConfirmOptions, defineCliCommand, failure, Output, readInput, render } from '@maocode/cli-plugin'
+import { presentation } from '@maocode/cli-plugin/presentation'
 
 export interface Where {
   readonly scope?: ConfigScope | undefined
@@ -38,8 +39,15 @@ const parseValue = (text: string): Schema.Json => Option.getOrElse(Schema.decode
 
 const sourceLabel = (setting: EffectiveSetting) => (setting.modified ? setting.source : 'default')
 
-const settingLine = (setting: EffectiveSetting) =>
-  `${setting.modified ? '*' : ' '} ${setting.key} = ${setting.hasDefault || setting.modified ? show(setting.value) : '(plugin default)'}  [${sourceLabel(setting)}]`
+/** The value in effect, in the words a listing uses for a default the plugin computes itself. */
+const settingValue = (setting: EffectiveSetting) => (setting.hasDefault || setting.modified ? show(setting.value) : '(plugin default)')
+
+/**
+ * A description under the row it belongs to: `keyValues` wraps prose under its key column, so an unnamed key hangs the
+ * text two cells in — four, under an indented row — and wraps it there instead of running off the terminal.
+ */
+const detail = (text: string, width: number, indent = ''): ReadonlyArray<string> =>
+  text === '' ? [] : presentation.keyValues([{ key: ' ', value: text }], indent === '' ? { width } : { width, indent })
 
 /** The terminal's width in cells: 80 when it cannot be read (a pipe, a CI job, a terminal reporting 0). */
 const terminalWidth = Effect.gen(function* () {
@@ -91,12 +99,7 @@ const table = (options: {
 const settingsTable = (settings: ReadonlyArray<EffectiveSetting>, width: number) =>
   table({
     headings: [' ', 'KEY', 'VALUE', 'SOURCE'],
-    rows: settings.map(setting => [
-      setting.modified ? '*' : ' ',
-      setting.key,
-      setting.hasDefault || setting.modified ? show(setting.value) : '(plugin default)',
-      sourceLabel(setting),
-    ]),
+    rows: settings.map(setting => [setting.modified ? '*' : ' ', setting.key, settingValue(setting), sourceLabel(setting)]),
     flexible: 2,
     width,
   })
@@ -131,18 +134,34 @@ const appliesText = {
   restart: 'at the next start of a running process',
 } as const
 
-const settingDetail = (setting: EffectiveSetting) =>
+/**
+ * One setting: the value in effect, then the three facts a person checks it against (where it came from, what the plugin
+ * computes, how a running process takes a change), then every layer that sets it and where that layer lives. The block
+ * aligns its keys in one column and wraps a long value — a token list, a location — under its own start, so nothing is
+ * cut and no line needs a wider terminal than the file it came from.
+ */
+const settingDetail = (setting: EffectiveSetting, width: number) =>
   Effect.gen(function* () {
     const out = yield* Output
-    yield* out.line(`${setting.key} = ${setting.hasDefault || setting.modified ? show(setting.value) : '(plugin default)'}`)
-    yield* out.line(`  source   ${setting.source}`)
-    yield* out.line(`  default  ${setting.hasDefault ? show(setting.default) : '(computed by the plugin)'}`)
-    yield* out.line(`  applies  ${appliesText[setting.apply]}; scopes ${setting.scopes.join(', ')}`)
-    for (const layer of setting.layers)
-      yield* out.line(
-        `  ${layer.source.padEnd(12)} ${show(layer.value)}${layer.location === null ? '' : `  (${layer.location})`}${layer.active ? '' : '  [not loaded]'}`,
-      )
-    yield* out.line(`  ${setting.description}`)
+    yield* out.line(`${setting.key} = ${settingValue(setting)}`)
+    const facts = presentation.keyValues(
+      [
+        { key: 'source', value: setting.source },
+        { key: 'default', value: setting.hasDefault ? show(setting.default) : '(computed by the plugin)' },
+        { key: 'applies', value: `${appliesText[setting.apply]}; scopes ${setting.scopes.join(', ')}` },
+      ],
+      { indent: '  ', width },
+    )
+    for (const line of facts) yield* out.line(line)
+    const layers = presentation.keyValues(
+      setting.layers.map(layer => ({
+        key: layer.source,
+        value: `${show(layer.value)}${layer.location === null ? '' : `  (${layer.location})`}${layer.active ? '' : '  [not loaded]'}`,
+      })),
+      { indent: '  ', width },
+    )
+    for (const line of layers) yield* out.line(line)
+    for (const line of detail(setting.description, width)) yield* out.line(line)
     if (setting.note !== null) yield* out.status(setting.note)
   })
 
@@ -160,7 +179,7 @@ const showSettings = (options: { readonly key?: string | undefined; readonly plu
       .pipe(knownKey)
     const only = options.key === undefined ? undefined : found.settings[0]
     const width = yield* terminalWidth
-    yield* render(only ?? found, only !== undefined ? settingDetail(only) : showListing(found.settings, width))
+    yield* render(only ?? found, only !== undefined ? settingDetail(only, width) : showListing(found.settings, width))
   })
 
 /**
@@ -231,10 +250,32 @@ export const deprecationLines = (setting: DiffEntry, stale: { readonly removalPa
   ]
 }
 
+/**
+ * One diff row: the key, the value in effect and the layer that wrote it, with what the plugin would use instead. The row
+ * stays one line while it fits the terminal; a value or a default that does not (a token list, a JSON object) moves under
+ * it, wrapped, so the row is read whole instead of being folded by the terminal at an arbitrary cell.
+ */
+const diffRow = (options: { readonly setting: DiffEntry; readonly unloaded: ReadonlyArray<string>; readonly width: number }): ReadonlyArray<string> => {
+  const setting = options.setting
+  const head = `  ${setting.key} = ${show(setting.value)}  [${setting.source}]`
+  const tail = `default ${setting.hasDefault ? show(setting.default) : '(plugin default)'}`
+  const notes = options.unloaded.length === 0 ? '' : `  (${options.unloaded.join('; ')})`
+  const one = `${head}  ${tail}${notes}`
+  if (presentation.cellWidth(one) <= options.width) return [one]
+  return [
+    ...(presentation.cellWidth(head) <= options.width
+      ? [head]
+      : [`  ${setting.key}`, ...detail(`${show(setting.value)}  [${setting.source}]`, options.width, '  ')]),
+    ...detail(tail, options.width, '  '),
+    ...options.unloaded.flatMap(note => detail(note, options.width, '  ')),
+  ]
+}
+
 const showDiff = (options: { readonly plugins: ReadonlyArray<string>; readonly thread?: string | undefined }) =>
   Effect.gen(function* () {
     const caller = yield* Caller
     const out = yield* Output
+    const width = yield* terminalWidth
     const result = yield* caller.invoke(configDiff, {
       ...(options.plugins.length === 0 ? {} : { plugins: options.plugins }),
       ...(options.thread === undefined ? {} : { thread: options.thread }),
@@ -242,7 +283,13 @@ const showDiff = (options: { readonly plugins: ReadonlyArray<string>; readonly t
     yield* render(
       result,
       result.count === 0
-        ? out.line('everything is at its default.')
+        ? Effect.gen(function* () {
+            const state = presentation.emptyState({
+              subject: 'no setting differs from its default',
+              next: { command: 'mao config get', why: 'lists every setting with the value in effect' },
+            })
+            for (const line of state) yield* out.line(line)
+          })
         : Effect.forEach(
             result.groups,
             group =>
@@ -253,9 +300,7 @@ const showDiff = (options: { readonly plugins: ReadonlyArray<string>; readonly t
                   const unloaded = setting.layers
                     .filter(layer => !layer.active)
                     .map(layer => `${layer.source} sets ${show(layer.value)}, not loaded until \`mao trust\``)
-                  yield* out.line(
-                    `  ${setting.key} = ${show(setting.value)}  [${setting.source}]  default ${setting.hasDefault ? show(setting.default) : '(plugin default)'}${unloaded.length === 0 ? '' : `  (${unloaded.join('; ')})`}`,
-                  )
+                  for (const line of diffRow({ setting, unloaded, width })) yield* out.line(line)
                   for (const line of deprecationLines(setting, stale.get(setting.key))) yield* out.line(line)
                 }
               }),
@@ -264,10 +309,16 @@ const showDiff = (options: { readonly plugins: ReadonlyArray<string>; readonly t
     )
   })
 
+/**
+ * `config search`: one heading row, then each hit under it — its key, the value in effect and the layer that answered —
+ * with the description wrapped beneath the row it belongs to. The description is the reason a person searched, so it is
+ * printed whole (never cut, never beside a row too long to read) instead of trailing the row off the terminal.
+ */
 const findSettings = (options: { readonly words: ReadonlyArray<string>; readonly modified: boolean; readonly limit?: number | undefined }) =>
   Effect.gen(function* () {
     const caller = yield* Caller
     const out = yield* Output
+    const width = yield* terminalWidth
     const result = yield* caller.invoke(configSearch, {
       query: options.words.join(' '),
       modified: options.modified,
@@ -276,17 +327,45 @@ const findSettings = (options: { readonly words: ReadonlyArray<string>; readonly
     yield* render(
       result,
       Effect.gen(function* () {
-        if (result.total === 0) return yield* out.line('no setting matches; `mao config schema` lists them all.')
-        for (const hit of result.hits) yield* out.line(`${settingLine(hit.setting)}  ${hit.setting.description}`)
+        if (result.total === 0) {
+          const state =
+            options.words.length === 0
+              ? presentation.emptyState({
+                  subject: 'no setting is changed from its default',
+                  next: { command: 'mao config get', why: 'lists every setting with the value in effect' },
+                })
+              : presentation.emptyState({
+                  subject: `no setting matches "${options.words.join(' ')}"`,
+                  next: { command: 'mao config schema', why: 'lists every setting and what it takes' },
+                })
+          return yield* Effect.forEach(state, line => out.line(line), { discard: true })
+        }
+        const listing = table({
+          headings: ['KEY', 'VALUE', 'SOURCE'],
+          rows: result.hits.map(hit => [hit.setting.key, settingValue(hit.setting), sourceLabel(hit.setting)]),
+          flexible: 1,
+          width,
+        })
+        yield* out.line(listing.lines[0] ?? '')
+        for (const [index, hit] of result.hits.entries()) {
+          yield* out.line(listing.lines[index + 1] ?? '')
+          for (const line of detail(hit.setting.description, width)) yield* out.line(line)
+        }
         yield* out.status(`${result.total} setting${result.total === 1 ? '' : 's'} found`)
       }),
     )
   })
 
+/**
+ * `config schema`: one group per plugin — its id and what it is for — then one line per setting, the key beside what it
+ * takes (type, scopes, apply mode, default) and its own description wrapped under the key. The key column is as wide as
+ * the group's longest key, so a wall of settings reads as a table rather than as 60-cell sentences cut mid-word.
+ */
 const showSchema = (options: { readonly plugin?: string | undefined; readonly key?: string | undefined }) =>
   Effect.gen(function* () {
     const caller = yield* Caller
     const out = yield* Output
+    const width = yield* terminalWidth
     const result = yield* caller.invoke(configSchema, {
       ...(options.plugin === undefined ? {} : { plugin: options.plugin }),
       ...(options.key === undefined ? {} : { key: options.key }),
@@ -297,12 +376,16 @@ const showSchema = (options: { readonly plugin?: string | undefined; readonly ke
         result.plugins,
         plugin =>
           Effect.gen(function* () {
-            yield* out.line(`${plugin.id}: ${plugin.description}`)
+            for (const line of presentation.keyValues([{ key: `${plugin.id} —`, value: plugin.description }], { width })) yield* out.line(line)
+            const column = plugin.settings.length === 0 ? 0 : Math.max(...plugin.settings.map(setting => presentation.cellWidth(setting.key)))
             for (const setting of plugin.settings) {
               const type = typeof setting.jsonSchema['type'] === 'string' ? setting.jsonSchema['type'] : 'json'
-              yield* out.line(
-                `  ${setting.key} (${type}${setting.secret ? ', secret refs' : ''}; ${setting.scopes.join('/')}; ${setting.apply}) default ${setting.hasDefault ? show(setting.default) : '(plugin default)'}`,
-              )
+              // What the schema declares, so the row stays one line: a plugin that computes its own default declares none
+              // here, and `mao config get <key>` says what the value in effect is.
+              const declared = setting.hasDefault ? `default ${show(setting.default)}` : 'no default'
+              const takes = `${type}${setting.secret ? ', secret refs' : ''}, ${setting.scopes.join('/')}, ${setting.apply}, ${declared}`
+              for (const line of presentation.keyValues([{ key: setting.key, value: takes }], { width, indent: '  ', column })) yield* out.line(line)
+              for (const line of detail(setting.description, width, '  ')) yield* out.line(line)
             }
           }),
         { discard: true },

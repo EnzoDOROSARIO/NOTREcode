@@ -1,5 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { presentation } from '@maocode/cli-plugin/presentation'
 import { UserProfileFile } from '@maocode/runtime'
 import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
 import { type CliResult, recordOutput, runCliIn, scratch } from './harness.ts'
@@ -46,9 +47,9 @@ describe('mao profiles', () => {
 
         const list = yield* mao(['profiles', 'list'])
         assert.isTrue(list.success, list.output)
-        assert.include(list.stdout, 'active: minimal (defaults)')
-        assert.include(list.stdout, 'alex\tproject')
-        assert.include(list.stdout, 'full\tbuiltin')
+        assert.include(list.stdout, 'active: minimal (the defaults)')
+        assert.match(list.stdout, /^ {2}alex +project +/mu)
+        assert.match(list.stdout, /^ {2}full +builtin +\+\d+ plugins$/mu)
 
         const show = yield* mao(['profiles', 'show', 'alex'])
         assert.isTrue(show.success, show.output)
@@ -80,18 +81,18 @@ describe('mao profiles', () => {
 
         const approvals = yield* mao(['--profile', 'alex', 'config', 'get', 'approvals.mode'])
         assert.include(approvals.stdout, 'approvals.mode = full-access')
-        assert.include(approvals.stdout, 'source   profile')
+        assert.include(approvals.stdout, 'source  profile')
         const defaults = yield* mao(['config', 'get', 'approvals.mode'])
-        assert.include(defaults.stdout, 'source   default')
+        assert.include(defaults.stdout, 'source  default')
 
         // A collaborator adds theirs next to it; selecting bob never brings alex's switches.
         const bob = yield* mao(['profiles', 'create', 'bob', '--enable', 'prompt-stash', '--description', 'Bob'])
         assert.isTrue(bob.success, bob.output)
         assert.include(bob.stdout, 'created bob at')
         const asBob = yield* mao(['--profile', 'bob', 'config', 'get', 'backlog.enabled'])
-        assert.include(asBob.stdout, 'source   default')
+        assert.include(asBob.stdout, 'source  default')
         const asAlex = yield* mao(['--profile', 'alex', 'config', 'get', 'backlog.enabled'])
-        assert.include(asAlex.stdout, 'source   profile')
+        assert.include(asAlex.stdout, 'source  profile')
 
         // A composed profile from both: `--use` names each entry, a bracketed one takes only that part.
         const composed = yield* mao(['profiles', 'create', 'composed', '--use', 'full', '--use', 'alex[plugins]', '--place', 'home'])
@@ -126,8 +127,8 @@ describe('mao profiles', () => {
         // `mao profile use` writes the same installation default `mao profiles use` does.
         const aliased = yield* mao(['profile', 'list'])
         assert.include(aliased.stdout, 'active: alex (installation, project)')
-        assert.include(aliased.stdout, '* alex\tproject')
-        assert.include(aliased.stdout, '  full\tbuiltin')
+        assert.match(aliased.stdout, /^✓ alex +project +/mu)
+        assert.match(aliased.stdout, /^ {2}full +builtin +/mu)
         const aliasedUse = yield* mao(['profile', 'use', 'bob'])
         assert.include(aliasedUse.stdout, 'profile.default = bob')
         const backToAlex = yield* mao(['profile', 'use', 'alex'])
@@ -154,6 +155,62 @@ describe('mao profiles', () => {
         })
       }),
     120_000,
+  )
+
+  /**
+   * One row per profile under one heading row: the name, where the document comes from and what it adds, the profile this
+   * installation applies marked `✓`, and the layer underneath said once. Cells, not tabs, and a row never wider than the
+   * 80 cells a pipe, a CI log and a phone terminal give it.
+   */
+  live(
+    'list draws PROFILE, SOURCE and ADDS under one heading, marks the active row, and fits 80 cells',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const env = { MAOCODE_TRUST_ALL: '1' }
+        const mao = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args, env })
+        const within = (text: string) => {
+          for (const line of text.trimEnd().split('\n')) assert.isAtMost(presentation.cellWidth(line), 80, `a row fits 80 cells: ${line}`)
+        }
+
+        const list = yield* mao(['profiles', 'list'])
+        assert.isTrue(list.success, list.output)
+        assert.match(list.stdout, /^PROFILE +SOURCE +ADDS$/mu, 'the profiles print under one heading row')
+        assert.match(list.stdout, /^ {2}full +builtin +\+\d+ plugins$/mu, 'a built-in says where it comes from and what it adds')
+        assert.match(list.stdout, /^ {2}minimal +builtin +no plugin switches$/mu, 'the one that switches nothing on says so')
+        assert.include(list.stdout, 'active: minimal (the defaults)')
+        assert.match(list.stdout, /^base: release — the built-ins every profile and the project set over$/mu)
+        assert.notInclude(list.stdout, '\t', 'columns, never tabs')
+        within(list.stdout)
+
+        const used = yield* mao(['profiles', 'use', 'full'])
+        assert.isTrue(used.success, used.output)
+        const after = yield* mao(['profiles', 'list'])
+        assert.match(after.stdout, /^✓ full +builtin +\+\d+ plugins$/mu, 'the profile in effect carries the marker')
+        assert.match(after.stdout, /^ {2}minimal +builtin +no plugin switches$/mu, 'and the others do not')
+        assert.match(after.stdout, /^active: full \(installation, builtin\)$/mu, 'with how it was chosen')
+        within(after.stdout)
+
+        // `--json` is the contract every other channel reads: the marker and the heading are presentation only.
+        const json = decode(
+          Schema.Struct({
+            active: Schema.NullOr(Schema.Struct({ name: Schema.String })),
+            profiles: Schema.Array(Schema.Struct({ name: Schema.String, source: Schema.String, active: Schema.Boolean, enables: Schema.Array(Schema.String) })),
+          }),
+          (yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['profiles', 'list', '--json'], env })).stdout,
+        )
+        assert.strictEqual(json.active?.name, 'full')
+        assert.deepStrictEqual(
+          json.profiles.map(row => [row.name, row.source, row.active]),
+          [
+            ['full', 'builtin', true],
+            ['minimal', 'builtin', false],
+          ],
+          'the names, sources and the marker as data',
+        )
+      }),
+    // Five one-shot commands, each booting the runtime on a temp home: 60 s covers a loaded runner.
+    60_000,
   )
 
   live(
@@ -193,7 +250,7 @@ describe('mao profiles', () => {
         // Without safe mode the project config and its suggested profile apply.
         const normal = yield* mao(['config', 'get', 'backlog.enabled'])
         assert.isTrue(normal.success, normal.output)
-        assert.include(normal.stdout, 'source   project')
+        assert.include(normal.stdout, 'source  project')
 
         // A broken project config (an unknown approval mode) fails the normal boot; safe mode never reads it.
         yield* fs.writeFileString(
@@ -205,20 +262,20 @@ describe('mao profiles', () => {
 
         const safe = yield* mao(['--safe', 'config', 'get', 'backlog.enabled'])
         assert.isTrue(safe.success, safe.output)
-        assert.include(safe.stdout, 'source   default')
+        assert.include(safe.stdout, 'source  default')
         assert.include(safe.stderr, 'safe mode: core plugins only')
         assert.include(safe.stderr, 'Drop --safe or unset MAOCODE_SAFE')
 
         // The environment variable is the same boot.
         const fromEnv = yield* mao(['config', 'get', 'backlog.enabled'], { MAOCODE_SAFE: '1' })
         assert.isTrue(fromEnv.success, fromEnv.output)
-        assert.include(fromEnv.stdout, 'source   default')
+        assert.include(fromEnv.stdout, 'source  default')
         assert.include(fromEnv.stderr, 'safe mode: core plugins only')
 
         // A global flag: it may sit after the command too (`mao serve --safe`).
         const afterCommand = yield* mao(['config', 'get', 'backlog.enabled', '--safe'])
         assert.isTrue(afterCommand.success, afterCommand.output)
-        assert.include(afterCommand.stdout, 'source   default')
+        assert.include(afterCommand.stdout, 'source  default')
         assert.include(afterCommand.stderr, 'safe mode: core plugins only')
 
         yield* recordOutput({

@@ -1,3 +1,4 @@
 $ mao config search zzzunmatched
-no setting matches; `mao config schema` lists them all.
+no setting matches "zzzunmatched"
+next: mao config schema — lists every setting and what it takes
 

@@ -126,7 +126,6 @@ const designRows = {
     raw: 'document',
     why: 'One stored composition version is the document itself (blocks, phases, options): `compositions.diff` compares two.',
   },
-  'config.location': { raw: 'document', why: 'Where a scope is stored plus its raw document, which is what a person edits and a diff check compares.' },
   'config.resolve': {
     raw: 'machine',
     why: 'One setting as the running runtime applies it: any JSON value, printed unchanged so a script reads what a plugin sees.',

@@ -1,5 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { presentation } from '@maocode/cli-plugin/presentation'
 import { ConfigExport, DiffGroup, ImportResult } from '@maocode/config/contracts'
 import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
 import { type CliResult, recordOutput, runCliIn, runMainIn, scratch } from './harness.ts'
@@ -41,8 +42,8 @@ describe('mao config', () => {
         yield* mao(source, ['config', 'set', 'plugins.load', 'once', '--scope', 'project'])
 
         const get = yield* mao(source, ['config', 'get', 'server.port'])
-        assert.include(get.stdout, 'source   installation')
-        assert.include(get.stdout, 'default  7340')
+        assert.include(get.stdout, 'source  installation')
+        assert.include(get.stdout, 'default 7340')
 
         const invalid = yield* mao(source, ['config', 'set', 'runs.pollIntervalMillis', '1'])
         assert.isFalse(invalid.success)
@@ -56,14 +57,15 @@ describe('mao config', () => {
 
         const diff = yield* mao(source, ['config', 'diff'])
         assert.include(diff.stdout, '  server.port = 8080  [installation]  default 7340')
-        // The project is not trusted, so its value is listed but does not load.
-        assert.include(diff.stdout, '  plugins.load = watch  [default]  default watch  (project sets once, not loaded until `mao trust`)')
+        // The project is not trusted, so its value is listed but does not load: the row keeps the value in effect and the
+        // two facts that do not fit beside it hang under it, wrapped, instead of running off the terminal.
+        assert.include(diff.stdout, '  plugins.load = watch  [default]\n    default watch\n    project sets once, not loaded until `mao trust`\n')
         const diffJson = yield* runCliIn({ home: source.home, project: source.project, args: ['config', 'diff', '--json'] })
         const groups = decode(Schema.Struct({ groups: Schema.Array(DiffGroup), count: Schema.Int }), diffJson.stdout)
         assert.strictEqual(groups.count, 4)
 
         const search = yield* mao(source, ['config', 'search', 'poll', '--modified'])
-        assert.include(search.stdout, '* runs.pollIntervalMillis = 250  [installation]')
+        assert.match(search.stdout, /^runs\.pollIntervalMillis +250 +installation$/mu, 'the hit names the layer that answers')
 
         const exportFile = path.join(source.root, 'maocode-config.json')
         const exported = yield* mao(source, ['config', 'export', '--out', exportFile])
@@ -168,6 +170,77 @@ describe('mao config', () => {
       }),
     // Nine one-shot commands, each booting the runtime on a temp home: 60 s covers a loaded runner.
     60_000,
+  )
+
+  /**
+   * The three reads a person uses to find and check a setting draw the same columns at 80 cells: a heading row, one row
+   * per setting with the key and the source whole, and the prose wrapped under the row it belongs to — nothing a reader
+   * has to scroll sideways for, and no pretty-printed JSON where a sentence belongs.
+   */
+  live(
+    'search, schema, one key and the file location fit 80 cells with the prose wrapped under its row',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const mao = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+        const lines = (text: string) => text.trimEnd().split('\n')
+        /**
+         * No line takes more cells than the 80 a pipe, a CI log and a phone terminal give it. A line the machine writes
+         * is exempt: `~/.maocode/config.json` fits, but the scratch home a test runs in is a `/var/folders/…` path of its
+         * own, and cutting a path to fit loses the one thing a reader copies out of it. `table.ts` draws an id column the
+         * same way.
+         */
+        const within = (text: string, command: string, exempt: ReadonlyArray<string> = []) => {
+          for (const line of lines(text))
+            if (!exempt.some(prefix => line.startsWith(prefix))) assert.isAtMost(presentation.cellWidth(line), 80, `${command} fits 80 cells: ${line}`)
+        }
+
+        const search = yield* mao(['config', 'search', 'poll'])
+        assert.isTrue(search.success, search.output)
+        assert.match(search.stdout, /^KEY +VALUE +SOURCE$/mu, 'the hits print under one heading row')
+        assert.match(search.stdout, /^runs\.pollIntervalMillis +\S.* +default$/mu, 'a hit names its key, its value and the layer that answered')
+        const hits = lines(search.stdout)
+        const poll = hits.findIndex(line => line.startsWith('runs.pollIntervalMillis'))
+        assert.isAtLeast(poll, 0)
+        assert.match(hits[poll + 1] ?? '', /^ {2}How often `runs\.watch` re-reads the journal/u, 'its description hangs under the row, wrapped')
+        assert.include(search.stdout, 'How often `runs.watch` re-reads the journal for events another process wrote.', 'the whole sentence, never cut')
+        assert.include(search.stderr, 'settings found')
+        within(search.stdout, 'config search')
+
+        const none = yield* mao(['config', 'search', 'zzzunmatched'])
+        assert.isTrue(none.success, none.output)
+        assert.match(none.stdout, /^no setting matches "?zzzunmatched"?/mu, 'an empty search names what it looked for')
+        assert.match(none.stdout, /^next: mao config schema/mu, 'and the one command that lists them')
+        assert.notInclude(none.stdout, 'no setting matches; ', 'not the one-line shrug it printed before')
+
+        const schema = yield* mao(['config', 'schema', '--plugin', 'runs'])
+        assert.isTrue(schema.success, schema.output)
+        assert.match(schema.stdout, /^runs — Durable runs: journal, approvals, pins, recovery at boot\.$/mu, 'the plugin heads its own group')
+        assert.match(schema.stdout, /^ {2}runs\.enabled +boolean, installation\/project, live/mu, 'one key per line, then what it takes')
+        const keys = lines(schema.stdout)
+        const enabled = keys.findIndex(line => /^ {2}runs\.enabled /u.test(line))
+        assert.isAtLeast(enabled, 0)
+        assert.match(keys[enabled + 1] ?? '', /^ {4}\S/u, 'its description hangs under the key, wrapped')
+        within(schema.stdout, 'config schema')
+
+        const key = yield* mao(['config', 'get', 'server.port'])
+        assert.match(key.stdout, /^server\.port = 7340$/mu)
+        assert.match(key.stdout, /^ {2}source +default$/mu, 'the block aligns its keys in one column')
+        assert.match(key.stdout, /^ {2}applies +live; clients of the old address reconnect; scopes installation$/mu)
+        within(key.stdout, 'config get <key>')
+
+        const location = yield* mao(['config', 'location'])
+        assert.isTrue(location.success, location.output)
+        assert.match(location.stdout, /^scope +installation$/mu, 'the file location is a key/value block')
+        assert.match(location.stdout, /^file +\S.*config\.json$/mu, 'with the path whole, not nested in JSON')
+        assert.notInclude(location.stdout, '{', 'no pretty-printed document where a person reads where it lives')
+        assert.match(location.stdout, /^next: mao config get/mu, 'and the command that lists what it holds')
+        within(location.stdout, 'config location', ['file  '])
+        const locationJson = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['config', 'location', '--json'] })
+        assert.include(locationJson.stdout, '"document"', '--json still carries the raw document')
+      }),
+    // Twelve one-shot commands, each booting the runtime on a temp home: 90 s covers a loaded runner.
+    90_000,
   )
 
   live('--json failures are one envelope on stderr with a stable code', () =>

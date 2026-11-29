@@ -8,6 +8,27 @@ const diffRow = '  {key} = {value|json}  [was {base|json} · {baseSource}]'
 const diffLines = { each: 'diff', lines: [diffRow], empty: '  (no setting differs from the defaults)' }
 
 /**
+ * `+3 plugins`, `+1 plugin`: the render format has no plural, so the count and its own noun are one group whose noun a
+ * `map` picks, and a `guard` on the list's first element leaves the whole group out when the list is empty.
+ */
+const pluginSwitches = (field: 'enables' | 'disables', sign: '+' | '-') =>
+  `[[{${field}|first|guard}${sign}{${field}|count} {${field}|count|map:1=plugin,*=plugins}]]`
+
+/**
+ * What a row adds over the installation: the composition it is built from, the plugins it switches on or off, the approval
+ * mode it sets and the project base a same-named home profile covers — each only when the row has it. The old row named
+ * every plugin id and the whole description, which is the 176-cell line nobody could read; those live in
+ * `mao profiles show <name>` and in `--json`, and this column answers what a listing is for: which profile, from where,
+ * and how much of a change it is.
+ */
+const adds =
+  `[[from {composition} ]]{enables|count|map:0=no plugin switches,*=}` +
+  pluginSwitches('enables', '+') +
+  pluginSwitches('disables', '-') +
+  '[[ approvals {approvals}]]' +
+  '{shadowed|yes: (under the home profile)}'
+
+/**
  * Every `profiles.*` operation offered as a tool (agents, MCP, `mao profiles …`, the web palette) with how it prints.
  * Writes say they run only when the user asked; `remove` needs its explicit confirm.
  */
@@ -18,18 +39,24 @@ export const profileExposures: ReadonlyArray<Exposure> = [
     // `mao profile list` / `mao profile use` are the everyday spelling: one word, the same read and the same write.
     cli: { ...cli, aliases: [['profile', 'list']] },
     render: {
-      _tag: 'Text',
-      lines: [
-        { when: '{active.name}', lines: ['active: {active.name} ({active.selectedBy}, {active.source})'] },
-        { when: '{active|missing:none}', lines: ['active: minimal (defaults)'] },
-        // The bottom of the stack, under the installation, every profile and the project.
-        'base: {base.name}\t{base.file}\teverything sets over it',
-        {
-          each: 'profiles',
-          lines: [
-            '{active|map:true=*,*= } {name}\t{source}[[\t+{enables|join:,}]][[\t-{disables|join:,}]][[\tapprovals {approvals}]][[\tfrom {composition}]][[\t{shadowed|yes:(base under the home profile)}]]\t{description|head:80}',
-          ],
-        },
+      _tag: 'Table',
+      rows: 'profiles',
+      // `✓` marks the profile this installation applies; the name starts in the same column on every row, so the mark is
+      // a column of its own and never shifts the names.
+      columns: [
+        { label: 'PROFILE', value: '{active|map:true=✓ ,*=  }{name}' },
+        { label: 'SOURCE', value: '{source}' },
+        { label: 'ADDS', value: adds },
+      ],
+      empty: 'no user profile is installed; `mao profiles create <name>` writes one',
+      // What the table cannot hold: how the active profile was chosen, the layer under every profile, and the read that
+      // spells out a row.
+      after: [
+        '[[active: {active.name} ({active.selectedBy}, {active.source})]]',
+        '{active|missing:active: minimal (the defaults)}',
+        'base: {base.name} — the built-ins every profile and the project set over',
+        '  {base.file}',
+        'next: mao profiles show <name> — every setting it changes',
       ],
     },
   },
@@ -45,7 +72,7 @@ export const profileExposures: ReadonlyArray<Exposure> = [
         {
           each: 'contributions',
           sort: 'order',
-          lines: ['  {order}. {profile}\t{source}[[\t{file}]][[\t{parts|join:,}]][[\tvia {via}]]'],
+          lines: ['  {order}. {profile}  {source}[[  {file}]][[  {parts|join:,}]][[  via {via}]]'],
         },
         'differs from the defaults:',
         diffLines,
