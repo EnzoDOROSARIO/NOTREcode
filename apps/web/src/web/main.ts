@@ -43,7 +43,7 @@ import { EmptyActions, ThreadPanelRequest } from './empty-actions.ts'
 import { placeable } from './views/lazy-bundle.ts'
 import { Panels, registry, shellKinds, threadHeaderSlot, threadOf } from './layout.ts'
 import { Message as ThemeMessage, painted, Theme } from './views/theme.ts'
-import { Message as ProfilesMessage, ProfileLook, Profiles } from './views/profiles.ts'
+import { ProfileLook, Profiles } from './views/profiles.ts'
 import { Shortcuts } from './views/shortcuts.ts'
 import { modeLabels, PageTheme } from './theme.ts'
 import { viewer } from './viewer.ts'
@@ -487,11 +487,6 @@ const LoadSettings = Command.define('LoadSettings', {
 const LoadPluginManager = Command.define('LoadPluginManager', {
   messages: [Shell.Message.GotPluginManagerMessage],
   execute: Effect.succeed(Shell.Message.GotPluginManagerMessage({ message: PluginManagerMessage.Load() })),
-})
-
-const LoadProfiles = Command.define('LoadProfiles', {
-  messages: [Shell.Message.GotProfilesMessage],
-  execute: Effect.succeed(Shell.Message.GotProfilesMessage({ message: ProfilesMessage.Load() })),
 })
 
 const presetKey = 'maocode.profile-layout'
@@ -1908,10 +1903,8 @@ export const threadsApplication = placements.runtime({
             }
           case 'SwitchThread':
             return { model: openThreadFrom(model, action.threadId, action.title), commands: [MoveFocus({ selector: inCurrent(model, '#message-draft') })] }
-          case 'OpenProfiles': {
-            const opened = openSettings({ ...model, sidebarOpen: false, palette: paletteInitial, settingsTab: 'profile' })
-            return { model: opened.model, commands: [...opened.commands, LoadProfiles()] }
-          }
+          case 'OpenProfiles':
+            return openSettings({ ...model, sidebarOpen: false, palette: paletteInitial, settingsTab: 'profile' })
           case 'ChangeModel':
             return {
               model: { ...model, palette: paletteInitial, picker: { ...pickerInitial, open: true, loading: true } },

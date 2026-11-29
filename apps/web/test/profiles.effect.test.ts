@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
-import { describe, it } from '@effect/vitest'
+import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { CreateProfile, LoadProfiles, ProfilesEvents, ProfilesMessage, ProfilesNoDeps, UseProfile } from '../src/web/views/profiles-component.ts'
-import type { ProfileList, ProfileLook, ProfileRow } from '../src/web/views/profiles.ts'
+import { body } from '../src/web/views/profiles-body.ts'
+import { Message, type ProfileList, type ProfileLook, type ProfileRow } from '../src/web/views/profiles.ts'
 
 /**
  * Settings › Profile as scenes: one row per profile with the active one marked, `Use` asking for exactly that profile,
@@ -215,4 +216,22 @@ describe('Profiles on Effect UI', () => {
         .toBeDisabled(false)
     }),
   )
+})
+
+/**
+ * The page's side of Settings › Profile is a host and the active profile's look, which its theme and layout
+ * subscriptions apply: the rows, the badge and the switch live in the island, and a read of its own would show a second,
+ * disagreeing answer.
+ */
+describe('Profiles: the page keeps only the look', () => {
+  it('a switch the island reports hands the page the look, and nothing else', () => {
+    const loaded = body.update({ look: lookOf(null) }, Message.Loaded({ look: testersLook }))
+    assert.deepStrictEqual(loaded.model, { look: testersLook })
+    assert.isUndefined(loaded.commands)
+  })
+
+  it('the chunk arriving changes nothing but which view the page draws', () => {
+    const shown = { look: testersLook }
+    assert.strictEqual(body.update(shown, Message.Ready()).model, shown)
+  })
 })
