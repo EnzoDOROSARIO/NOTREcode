@@ -1,5 +1,5 @@
 $ mao identity
 participant local (human)
-federation  off · set "federation": { "enabled": true } in ~/.maocode/config.json to get a did:key
+federation  off · `mao config set federation.enabled true` to get a did:key
 project     <project>
 trust       trusted (nothing-to-load)

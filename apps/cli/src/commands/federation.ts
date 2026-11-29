@@ -98,21 +98,24 @@ const share = (target: RemoteTarget, options: ShareOptions) =>
     }),
   )
 
+/**
+ * One refusal for every way a pasted value is not an invitation: text that is not JSON, JSON of another shape, or a line
+ * a shell cut in two. The bare Schema error would render the generic usage fallback, which names a help page instead of
+ * the command that prints a good invitation.
+ */
+const unreadableInvitation = cliErrors.failure(
+  'the invitation is not readable JSON from another installation',
+  'Pass the whole JSON line `mao share` printed, in quotes, and check both installations run the same version.',
+)
+
 /** Verifies and stores an invitation received from another installation. */
 const accept = (target: RemoteTarget, invitationJson: string) =>
   withCaller(target, { capabilities: ['config'], pluginLoad: 'off' }, caller =>
     Effect.gen(function* () {
       yield* requireFederation(caller)
       const out = yield* Output
-      const raw = yield* formats.parseJsonPayload(invitationJson).pipe(Effect.mapError(cliErrors.renderError))
-      const invitation = yield* Schema.decodeUnknownEffect(Invitation)(raw).pipe(
-        Effect.mapError(() =>
-          cliErrors.failure(
-            'the invitation is not readable JSON from another installation',
-            'Pass the whole JSON line `mao share` printed, in quotes, and check both installations run the same version.',
-          ),
-        ),
-      )
+      const raw = yield* formats.parseJsonPayload(invitationJson).pipe(Effect.mapError(() => unreadableInvitation))
+      const invitation = yield* Schema.decodeUnknownEffect(Invitation)(raw).pipe(Effect.mapError(() => unreadableInvitation))
       yield* caller.invoke(capabilitiesAccept, invitation).pipe(Effect.mapError(cliErrors.renderError))
       yield* render(
         invitation,

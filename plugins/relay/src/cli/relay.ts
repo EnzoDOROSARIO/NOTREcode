@@ -25,7 +25,7 @@ const requireRelay = (caller: CallerShape) =>
       () =>
         failure(
           'the relay is not enabled in this installation',
-          'Run `mao web login` for a one-use link to this installation in a browser on this machine. To pair another device over the internet, run `mao plugins enable relay`, set relay.url (wss://…) and relay.appUrl (https://…), then `mao serve` to hold the connection.',
+          'Run `mao plugins enable relay`, then `mao config set relay.url wss://…` and `mao config set relay.appUrl https://…` to point it at a relay and at the page a phone opens, and `mao serve` to hold the connection. A browser on this machine needs none of that: `mao web login` prints a one-use link.',
         ),
     ),
   )
