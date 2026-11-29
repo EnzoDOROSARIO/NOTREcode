@@ -1,0 +1,108 @@
+import { assert, describe, it } from '@effect/vitest'
+import { contribute, defineOperation, definePlugin, type KernelShape, withInvocation } from '@maocode/kernel'
+import { Effect, Schema } from 'effect'
+import { fsEdit, fsRead, fsWrite } from '../src/contracts.ts'
+import { agentIn, workspace } from './harness.ts'
+
+/**
+ * The agent loop's injection seam, restated: this package loads below the loop, so a finalize contribution selects
+ * `agent.context.inject` by id (`contributeEach`), and the loop's own contract
+ * (`plugins/agent-loop/src/context-injection-contracts.ts`) is what a real generation registers. The shape is all this
+ * plugin appends to: kind, key, text and source.
+ */
+const Injection = Schema.Struct({ kind: Schema.String, key: Schema.String, text: Schema.String, source: Schema.String })
+
+const injectedContext = defineOperation({
+  id: 'agent.context.inject',
+  kind: 'query',
+  description: 'The runtime context of one model step, as the loop collects it.',
+  input: Schema.Struct({ threadId: Schema.String, agent: Schema.String, step: Schema.Int }),
+  output: Schema.Array(Injection),
+})
+
+const collector = definePlugin({
+  id: 'test-collector',
+  version: '1.0.0',
+  operations: [injectedContext],
+  setup: Effect.succeed([contribute(injectedContext).impl({ name: 'empty', strength: 'default', run: () => Effect.succeed([]) })]),
+})
+
+/** What the loop's snapshot of this thread's next step carries. */
+const snapshot = (kernel: KernelShape, thread: string) =>
+  kernel.invoke(injectedContext, { threadId: thread, agent: 'default', step: 1 }).pipe(withInvocation(agentIn(thread)))
+
+describe('the file-changed injection', () => {
+  it.live('reports a file changed outside the agent edits, and stays quiet about the one it edited', () =>
+    Effect.gen(function* () {
+      const { kernel, fs, path, root } = yield* workspace({
+        tools: { fileChanged: { enabled: true } },
+        files: { 'a.txt': 'alpha\n', 'dir/b.txt': 'beta\n' },
+        plugins: [collector],
+      })
+      const as = withInvocation(agentIn('thread-a'))
+      yield* kernel.invoke(fsRead, { path: 'a.txt' }).pipe(as)
+      yield* kernel.invoke(fsRead, { path: 'dir/b.txt' }).pipe(as)
+      assert.deepStrictEqual(yield* snapshot(kernel, 'thread-a'), [], 'a file nobody touched is not a change')
+
+      // The thread's own edit is not somebody else's change: the ledger records the write it made.
+      yield* kernel.invoke(fsEdit, { path: 'dir/b.txt', edits: [{ old: 'beta', new: 'rewritten' }] }).pipe(as)
+      // Someone else (an editor, a build, another agent) writes the other file: no agent tool call saw it happen.
+      yield* fs.writeFileString(path.join(root, 'a.txt'), 'changed outside the agent\n')
+
+      const entries = yield* snapshot(kernel, 'thread-a')
+      assert.lengthOf(entries, 1, 'only the file the agent did not write itself is reported')
+      const [changed] = entries
+      assert.isDefined(changed)
+      assert.strictEqual(changed.kind, 'file-changed')
+      assert.strictEqual(changed.key, 'a.txt')
+      assert.strictEqual(changed.source, '@maocode/tools-core')
+      assert.include(changed.text, 'changed since you read it at')
+      assert.notInclude(changed.text, 'changed outside the agent', 'paths and times, never the contents')
+      yield* fs.writeFileString(path.join(root, 'a.txt'), 'changed twice, outside\n')
+      const again = yield* snapshot(kernel, 'thread-a')
+      assert.lengthOf(again, 1)
+      assert.strictEqual(again[0]?.key, 'a.txt')
+      assert.notStrictEqual(again[0]?.text, changed.text, 'a second change is a new thing to look at')
+      assert.deepStrictEqual(yield* snapshot(kernel, 'thread-b'), [], 'receipts are per thread')
+    }),
+  )
+
+  it.live('reports workspace-relative paths, at most ten of them, and a file that disappeared', () =>
+    Effect.gen(function* () {
+      const files = Object.fromEntries(Array.from({ length: 12 }, (_, index) => [`many/f${index}.txt`, `v${index}\n`]))
+      const { kernel, fs, path, root } = yield* workspace({ tools: { fileChanged: { enabled: true } }, files, plugins: [collector] })
+      const as = withInvocation(agentIn('thread-many'))
+      for (const file of Object.keys(files)) yield* kernel.invoke(fsRead, { path: file }).pipe(as)
+      for (const file of Object.keys(files)) yield* fs.writeFileString(path.join(root, file), `${file}\n`)
+      yield* fs.remove(path.join(root, 'many/f0.txt'))
+
+      const entries = yield* snapshot(kernel, 'thread-many')
+      const changed = entries.filter(entry => entry.key !== 'more')
+      assert.lengthOf(changed, 10, 'a step carries ten changed paths at most')
+      assert.isTrue(
+        changed.every(entry => entry.key.startsWith('many/')),
+        'relative to the workspace, never absolute',
+      )
+      const keys = changed.map(entry => entry.key)
+      assert.deepStrictEqual(keys, keys.toSorted(), 'a stable order, so two steps render the same reminder')
+      const more = entries.find(entry => entry.key === 'more')
+      assert.isDefined(more)
+      assert.include(more.text, '2 more files')
+      const gone = changed.find(entry => entry.key === 'many/f0.txt')
+      assert.isDefined(gone, 'a removed file is a change too')
+      assert.include(gone.text, 'removed or moved')
+    }),
+  )
+
+  it.live('is off by default, so a step that never enabled it reads nothing extra', () =>
+    Effect.gen(function* () {
+      const { kernel, fs, path, root } = yield* workspace({ files: { 'a.txt': 'alpha\n' }, plugins: [collector] })
+      const as = withInvocation(agentIn('thread-off'))
+      yield* kernel.invoke(fsRead, { path: 'a.txt' }).pipe(as)
+      yield* fs.writeFileString(path.join(root, 'a.txt'), 'changed outside\n')
+      assert.deepStrictEqual(yield* snapshot(kernel, 'thread-off'), [])
+      // A write through the tools still works exactly as before: the feature adds no guard.
+      yield* kernel.invoke(fsWrite, { path: 'n.txt', content: 'new\n' }).pipe(as)
+    }),
+  )
+})
