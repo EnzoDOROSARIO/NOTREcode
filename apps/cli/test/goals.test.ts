@@ -10,6 +10,7 @@ const script = JSON.stringify([{ text: ['Release notes outline ready.'] }])
 
 const Threads = Schema.fromJsonString(Schema.Struct({ threads: Schema.Array(Schema.Struct({ id: Schema.String })) }))
 const GoalJson = Schema.fromJsonString(Schema.Struct({ id: Schema.String, phase: Schema.String, triggerId: Schema.String }))
+const Identified = Schema.fromJsonString(Schema.Struct({ id: Schema.String }))
 
 describe('mao goals', () => {
   live(
@@ -83,6 +84,51 @@ describe('mao goals', () => {
         })
       }),
     // Each of the ~12 commands boots a runtime (config, SQLite, scripted model) on a temp home.
+    60_000,
+  )
+})
+
+/**
+ * A goal's phase is the state verb a person acts on, and only some phases leave something to run: a paused goal is one
+ * command from continuing (`goals.resume`), a complete one is finished. An empty, scoped list is not a dead end either:
+ * it names the route that starts one, with the thread the filter already named.
+ */
+describe('mao goals and mao plans: one next step per state', () => {
+  live(
+    'a paused goal names its resume, a completed one names none, and an empty scope names the create and start route',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const env = yield* withScript(dirs, script)
+        const mao = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args, env })
+        const thread = yield* mao(['threads', 'new', 'ship the notes', '--json'])
+        assert.isTrue(thread.success, thread.output)
+        const { id: threadId } = yield* Schema.decodeUnknownEffect(Identified)(thread.stdout)
+        const created = yield* mao(['goals', 'create', threadId, '--objective', 'Ship the release notes.', '--no-start', '--json'])
+        assert.isTrue(created.success, created.output)
+        const goal = yield* Schema.decodeUnknownEffect(Identified)(created.stdout)
+
+        const paused = yield* mao(['goals', 'pause', goal.id, '--reason', 'waiting for the changelog owner'])
+        assert.isTrue(paused.success, paused.output)
+        // A hint is a diagnostic: it goes to stderr, so a script parsing stdout sees the goal and nothing else.
+        assert.include(paused.stderr, '`mao goals resume ' + goal.id + '`', 'a paused goal says how to continue it')
+        assert.notInclude(paused.stdout, 'mao goals resume', 'and never in the result a script reads')
+
+        const completed = yield* mao(['goals', 'complete', goal.id, '--evidence', 'notes merged in docs/releases/0.4.md; links checked'])
+        assert.isTrue(completed.success, completed.output)
+        assert.notInclude(completed.output, 'mao goals resume', 'a complete goal has nothing left to resume')
+
+        // A thread with no goal and no plan: the empty list is the place a person learns what starts one.
+        const empty = yield* mao(['threads', 'new', 'nothing yet', '--json'])
+        assert.isTrue(empty.success, empty.output)
+        const other = (yield* Schema.decodeUnknownEffect(Identified)(empty.stdout)).id
+        const goals = yield* mao(['goals', 'list', '--thread', other])
+        assert.include(goals.stdout, '`mao goals create ' + other + ' --objective', 'the empty scope names the create route for that thread')
+        const plans = yield* mao(['plans', 'list', '--thread', other])
+        assert.isTrue(plans.success, plans.output)
+        assert.include(plans.stdout, '`mao plans start ' + other + '`', 'and so does the plan list')
+      }),
+    // Six CLI boots on one scratch home, all reads and one-off mutations.
     60_000,
   )
 })

@@ -1,7 +1,6 @@
 $ mao goals … (one session: create, show, pause, refusals, complete with evidence, history, list)
 $ mao chat new 'Draft the release notes'
 Release notes outline ready.
-[run completed]
 run <run>: completed
 
 $ mao goals show <thread>
@@ -21,6 +20,7 @@ goal <goal> · paused · round 0/5
 thread <thread> · trigger <trigger>
 Ship the release notes.
 user: waiting for the changelog owner
+next: `mao goals resume <goal>` continues it
 
 $ mao goals extend <goal> --rounds 3 --justification 'a paused goal is resumed, not extended'
 error: goal <goal> is paused

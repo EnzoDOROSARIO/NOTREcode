@@ -34,7 +34,7 @@ export const planExposures: ReadonlyArray<Exposure> = [
     _tag: 'Tool',
     operation: plansList.id,
     cli: { capabilities: [], flags: { threadId: 'thread' } },
-    render: { _tag: 'Text', lines: [{ each: '', lines: [planLine], empty: 'no plans yet; `mao plans start <thread>` starts one.' }] },
+    render: { _tag: 'Text', lines: [{ each: '', lines: [planLine], empty: 'no plans yet; `mao plans start {@input.threadId|default:<thread>}` starts one.' }] },
   },
   {
     _tag: 'Tool',

@@ -3,6 +3,7 @@ import { Effect, Stream } from 'effect'
 import { withCaller } from '../caller.ts'
 import { Output, renderElement } from '../output.ts'
 import type { RemoteTarget } from '../remote-flags.ts'
+import { CliSettings } from '../settings.ts'
 
 const core = { capabilities: [] } as const
 
@@ -21,16 +22,20 @@ const describeEvent = (event: DraftEvent): string => {
   }
 }
 
-/** Follows a shared draft: a snapshot, then one line per co-editing edit, resuming from `--after`. */
+/** Follows a shared draft: a snapshot, then one line per co-editing edit, resuming from `--after`; `--quiet` hides the human rows, `--json` keeps the events. */
 const watch = (options: { readonly draftId: string; readonly after: number | undefined; readonly target: RemoteTarget }) =>
   withCaller(options.target, core, caller =>
     Effect.gen(function* () {
       const out = yield* Output
+      const settings = yield* CliSettings
+      const quietHuman = settings.quiet && !settings.json
       // Failing fast on an unknown id beats a silent stream that waits forever for edits that cannot arrive.
       yield* caller.invoke(draftsGet, { draftId: options.draftId })
       const input: { readonly draftId: string; readonly after?: number } =
         options.after === undefined ? { draftId: options.draftId } : { draftId: options.draftId, after: options.after }
-      yield* caller.stream(draftsWatch, input).pipe(Stream.runForEach(event => renderElement(event, out.line(describeEvent(event)))))
+      yield* caller
+        .stream(draftsWatch, input)
+        .pipe(Stream.runForEach(event => (quietHuman ? Effect.void : renderElement(event, out.line(describeEvent(event))))))
     }),
   )
 

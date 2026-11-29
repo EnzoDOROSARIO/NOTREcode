@@ -51,7 +51,17 @@ export const goalExposures: ReadonlyArray<Exposure> = [
     _tag: 'Tool',
     operation: goalsList.id,
     cli: { capabilities: [], flags: { threadId: 'thread' } },
-    render: { _tag: 'Text', lines: [{ each: '', lines: [goalLine], empty: 'no goals yet; `mao goals create <thread> --objective "…"` starts one.' }] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: '',
+          lines: [goalLine],
+          // An empty scope is where a person learns what starts a goal on the thread they filtered to: the route takes it.
+          empty: 'no goals yet; `mao goals create {@input.threadId|default:<thread>} --objective "…"` starts one.',
+        },
+      ],
+    },
   },
   {
     _tag: 'Tool',
@@ -60,7 +70,13 @@ export const goalExposures: ReadonlyArray<Exposure> = [
     render: { _tag: 'Text', lines: goalDetail },
   },
   { _tag: 'Tool', operation: goalsUpdate.id, cli: { positional: ['id'], capabilities: [] }, render: { _tag: 'Text', lines: goalDetail } },
-  { _tag: 'Tool', operation: goalsPause.id, cli: { positional: ['id'], capabilities: [] }, render: { _tag: 'Text', lines: goalDetail } },
+  // A paused goal is one command from continuing, so it says which; a complete one is finished and names nothing to run.
+  {
+    _tag: 'Tool',
+    operation: goalsPause.id,
+    cli: { positional: ['id'], capabilities: [] },
+    render: { _tag: 'Text', lines: [...goalDetail, { status: 'next: `mao goals resume {id}` continues it' }] },
+  },
   { _tag: 'Tool', operation: goalsResume.id, cli: { positional: ['id'] }, render: { _tag: 'Text', lines: goalDetail } },
   { _tag: 'Tool', operation: goalsComplete.id, cli: { positional: ['id'], capabilities: [] }, render: { _tag: 'Text', lines: goalDetail } },
   {
