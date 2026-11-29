@@ -15,8 +15,10 @@ import type { ExposedOperation } from '../../apps/cli/src/exposed/manifest.ts'
 const target = 'apps/cli/src/exposed/builtin-operations.gen.ts'
 
 /**
- * The fields help reads (the command spelling, the summary, the flags' schemas) plus the boot set the narrowed one-shot
- * reads: a rendering is the call's, not help's, so the rest stays out of the shipped snapshot.
+ * The fields a command needs to *run*: help reads the command spelling, the summary and the flags' schemas, the boot set
+ * is what a narrowed one-shot read boots, and a call reads its rendering and its completion lists. Everything a command
+ * uses ships; nothing is left for a boot to discover, because on an installation whose config names no plugin of its own
+ * this list *is* the command table and a read dispatches on it instead of booting every built-in to write the manifest.
  */
 type Projection = { -readonly [K in keyof ExposedOperation]: ExposedOperation[K] }
 
@@ -32,6 +34,9 @@ const projectedOf = (operation: ExposedOperation): Projection => {
   if (operation.title !== undefined) projected.title = operation.title
   if (operation.cli !== undefined) projected.cli = operation.cli
   if (operation.origin !== undefined) projected.origin = operation.origin
+  // The call's own fields: a dispatched command renders its result with `render` and completes a flag from `complete`.
+  if (operation.render !== undefined) projected.render = operation.render
+  if (operation.complete !== undefined) projected.complete = operation.complete
   // Kept for the one-shot boot: a hand-written command derives the built-ins its operations need from this list
   // (`apps/cli/src/exposed/command-boot.ts`), so that derivation costs no boot and no manifest read.
   if (operation.builtins !== undefined) projected.builtins = operation.builtins

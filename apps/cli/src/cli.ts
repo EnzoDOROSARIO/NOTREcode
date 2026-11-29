@@ -2004,15 +2004,15 @@ const cachedGenerated = Effect.gen(function* () {
 /** What this installation says about one plugin id, read from the files and this build's declarations: no boot. */
 const pluginStateOf = (id: string) =>
   Effect.gen(function* () {
-    const { exposedManifest } = yield* Effect.promise(() => import('./exposed/manifest.ts'))
-    return yield* exposedManifest.pluginState(id)
+    const { pluginState } = yield* Effect.promise(() => import('./exposed/plugin-state.ts'))
+    return yield* pluginState(id)
   }).pipe(Effect.orElseSucceed(() => 'absent' as const))
 
 /** The plugin this installation has off that declares this command line, from the declarations alone: no boot. */
 const offOwnerOf = (words: ReadonlyArray<string>) =>
   Effect.gen(function* () {
-    const { exposedManifest } = yield* Effect.promise(() => import('./exposed/manifest.ts'))
-    return yield* exposedManifest.offOwnerOf(words)
+    const { offOwnerOf } = yield* Effect.promise(() => import('./exposed/plugin-state.ts'))
+    return yield* offOwnerOf(words)
   }).pipe(Effect.orElseSucceed(() => undefined))
 
 /** One plugin this installation has off, the command it would have answered, and why it is off. */
@@ -2093,8 +2093,8 @@ const refuseUnservedGroup = (options: {
 
 /** Whether this installation's config names a plugin of its own, read from the config files: no boot. */
 const configNamesPlugins = Effect.gen(function* () {
-  const { exposedManifest } = yield* Effect.promise(() => import('./exposed/manifest.ts'))
-  return yield* exposedManifest.configNamesPlugins
+  const { configNamesPlugins } = yield* Effect.promise(() => import('./exposed/plugin-state.ts'))
+  return yield* configNamesPlugins
 }).pipe(Effect.orElseSucceed(() => false))
 
 /**

@@ -65,11 +65,19 @@ describe('narrowed query boot from the bundle', () => {
           )
           assert.lengthOf(shareRoutes, 1, 'one chunk holds the server share route; pick a new marker')
 
-          yield* mao(['threads', 'list'])
+          // The first read of an untouched installation: the shipped command table already names this command and the
+          // entries its query boots, so the read dispatches on it and boots nothing else. It used to boot every built-in
+          // first, only to write the manifest it needed to learn a list it already had.
+          const manifests = path.join(home, 'cache', 'cli-commands')
+          const first = yield* loadedBy(['threads', 'list'])
+          assert.include(first.ran.stdout, 'no threads yet')
+          assert.isFalse(first.chunks.has(participants), 'the first read on a fresh installation booted the participants built-in')
+          assert.isFalse(yield* fs.exists(manifests), 'a read wrote the command manifest')
+
           const created = yield* loadedBy(['threads', 'new', 'Narrowed boot', '--json'])
           assert.isTrue(created.chunks.has(participants), 'a write boots every built-in')
 
-          const manifests = path.join(home, 'cache', 'cli-commands')
+          yield* mao(['ops', 'exposed', '--refresh'])
           const manifestFile = path.join(manifests, (yield* fs.readDirectory(manifests))[0] ?? '')
           const manifestBefore = yield* fs.readFileString(manifestFile)
           const listed = yield* loadedBy(['threads', 'list'])
