@@ -41,6 +41,7 @@ import {
   PlanKeys,
 } from './contracts.ts'
 import { planExposures } from './exposures.ts'
+import { planFromTodos } from './from-todos.ts'
 import { PlanRules } from './rules.ts'
 import type { PlanRunInput as PlanRunInputShape } from './contracts.ts'
 import { planRun } from './run-kind.ts'
@@ -401,6 +402,7 @@ export const plansPlugin = () =>
 
       return [
         contribute(plansStart).impl({ name: 'runs', strength: 'default', run: start }),
+        planFromTodos(),
         contribute(plansGet).impl({ name: 'runs', strength: 'default', run: detail }),
         contribute(plansList).impl({ name: 'runs', strength: 'default', run: list }),
         contribute(plansPause).impl({ name: 'runs', strength: 'default', run: paused }),

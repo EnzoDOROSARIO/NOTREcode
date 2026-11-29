@@ -1,5 +1,17 @@
 import type { Exposure } from '@maocode/mcp/contracts'
-import { plansApprove, plansCancel, plansExtend, plansGet, plansList, plansPause, plansReject, plansResume, plansStart, plansWatch } from './contracts.ts'
+import {
+  plansApprove,
+  plansCancel,
+  plansExtend,
+  plansFromTodos,
+  plansGet,
+  plansList,
+  plansPause,
+  plansReject,
+  plansResume,
+  plansStart,
+  plansWatch,
+} from './contracts.ts'
 
 const planLine = '{id|head:8}\t{state}\t{steps} steps\t{title|firstLine|head:60}[[\t{currentStep}]]'
 
@@ -41,6 +53,19 @@ export const planExposures: ReadonlyArray<Exposure> = [
     operation: plansStart.id,
     cli: { positional: threadArgument, capabilities: [] },
     render: { _tag: 'Text', lines: [planLine] },
+  },
+  {
+    _tag: 'Tool',
+    operation: plansFromTodos.id,
+    cli: { positional: threadArgument, capabilities: [] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        'draft · {title} · {steps|count} steps',
+        { each: 'steps', lines: ['  {key}\t{condition._tag}[[\t{title}]]'] },
+        'start it with: mao plans start, passing this draft as the plan',
+      ],
+    },
   },
   { _tag: 'Tool', operation: plansPause.id, cli: { positional: ['id'], capabilities: [] }, render: { _tag: 'Text', lines: [planLine] } },
   { _tag: 'Tool', operation: plansResume.id, cli: { positional: ['id'] }, render: { _tag: 'Text', lines: [planLine] } },

@@ -198,6 +198,16 @@ export const plansStart = defineOperation({
   error: PlansError,
 })
 
+export const plansFromTodos = defineOperation({
+  id: 'plans.fromTodos',
+  kind: 'query',
+  description:
+    'Reads the thread’s todo list as a plan draft: one step per open todo, in the list’s order, each step’s instruction the todo’s own words and each win condition the recorded check the project’s declared checks leave behind. A completed todo is left out. The draft is the `plan` `plans.start` takes, so drafting costs nothing and starting stays the caller’s decision. Read-only.',
+  input: Schema.Struct({ threadId: Target.threadId }),
+  output: PlanDefinition,
+  error: PlansError,
+})
+
 export const plansGet = defineOperation({
   id: 'plans.get',
   kind: 'query',
@@ -330,4 +340,16 @@ export class PlanKeys {
 export const PlanRunInput = Schema.Struct({ planId: Schema.String, threadId: Schema.String, definition: PlanDefinition, runId: Schema.String })
 export type PlanRunInput = typeof PlanRunInput.Type
 
-export const operations = [plansStart, plansGet, plansList, plansPause, plansResume, plansCancel, plansExtend, plansApprove, plansReject, plansWatch]
+export const operations = [
+  plansStart,
+  plansFromTodos,
+  plansGet,
+  plansList,
+  plansPause,
+  plansResume,
+  plansCancel,
+  plansExtend,
+  plansApprove,
+  plansReject,
+  plansWatch,
+]
