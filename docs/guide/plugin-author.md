@@ -93,19 +93,31 @@ Each `Tool` entry may carry ([plugins/mcp/README.md](../../plugins/mcp/README.md
 
 A plugin adds UI as data, next to its operations, and ships the code in its own `ui/` folder. The web app needs no
 change: it lists the declarations (`ui.contributions`), loads each body the first time it is shown (through the
-`ui.module` operation, so it also works over the relay) and draws it. The worked example is
-[`hello-panel/`](hello-panel/) (proved by [docs/test/hello-panel.test.ts](../test/hello-panel.test.ts) and, in a real
-browser, [apps/web/test/workbench.system.test.ts](../../apps/web/test/workbench.system.test.ts)):
+`ui.module` operation, so it also works over the relay) and draws it. The worked example is [`hello-panel/`](hello-panel/),
+two plugin UI API v2 bodies, proved by
+[hello-panel/test/ui-v2.test.ts](hello-panel/test/ui-v2.test.ts) and, in a real browser,
+[apps/web/test/workbench.system.test.ts](../../apps/web/test/workbench.system.test.ts):
 
 ```ts
+import { contributeUi } from '@maocode/docklayout/contracts'
+import { serveUiFolder } from '@maocode/docklayout/serve-ui'
+import { definePlugin } from '@maocode/kernel'
+import { Effect, Path } from 'effect'
+
+/**
+ * A plugin that adds UI and nothing else: a `scratchpad.note` panel kind (open it from any group's menu, as many
+ * times as you like, each with its own text) and a `statusbar.items` entry. Both are prebuilt modules in `ui/`,
+ * served from this folder by `serveUiFolder`; the web app needs no change to show them. Each body declares the plugin
+ * UI API v2, so it draws an Effect UI component and the page mounts it as an island.
+ */
 export default definePlugin({
   id: 'scratchpad',
   version: '1.0.0',
   setup: Effect.gen(function* () {
     const path = yield* Path.Path
-    const root = path.resolve(yield* path.fromFileUrl(new URL('..', import.meta.url)))
+    const root = path.resolve(import.meta.dirname, '..')
     return [
-      yield* serveUiFolder({ plugin: 'scratchpad', root }), // `ui.module` serves <root>/ui/** for this plugin
+      yield* serveUiFolder({ plugin: 'scratchpad', root }),
       contributeUi({
         plugin: 'scratchpad',
         entries: [
@@ -115,9 +127,16 @@ export default definePlugin({
             id: 'scratchpad.note',
             title: 'Scratchpad',
             icon: 'panel',
-            source: { _tag: 'Module', path: 'ui/note.js' },
+            source: { _tag: 'Module', path: 'ui/note.js', version: 2 },
           },
-          { _tag: 'SlotItem', plugin: 'scratchpad', slot: 'statusbar.items', id: 'scratchpad.status', source: { _tag: 'Module', path: 'ui/status.js' } },
+          {
+            _tag: 'SlotItem',
+            plugin: 'scratchpad',
+            slot: 'statusbar.items',
+            id: 'scratchpad.status',
+            title: 'Scratchpad',
+            source: { _tag: 'Module', path: 'ui/status.js', version: 2 },
+          },
         ],
       }),
     ]
@@ -126,42 +145,84 @@ export default definePlugin({
 ```
 
 1. **A panel kind** is a dockable view. The user opens it from any group's menu ("New Scratchpad"), as many times as
-   they like; each instance keeps its own State, saved with the layout and checked against your `State` Schema when it
-   is restored. `multiple: false` makes it a singleton.
+   they like; each instance keeps its own model and shares nothing with another tab of the same kind. `multiple: false`
+   makes it a singleton. A v1 body's `State` is also saved with the layout and checked against its Schema on restore; an
+   Effect UI island keeps its model in the page, so it starts fresh after a reload — keep what must outlive the page in
+   the kernel (an operation of your plugin), not in the model.
 2. **A slot item** goes into a named place the shell draws: `thread.header.actions`, `thread.composer.accessories`,
    `timeline.card:<tool>` (under a tool row of that tool), `sidebar.sections`, `statusbar.items`, `settings.sections`
    (one Settings tab per item, titled by `title`) and `palette.actions`. Order items with `before` / `after` / `rank`.
-3. **The body** (`ui/note.js`) is a prebuilt ES module whose default export receives the plugin UI API (`Schema`,
-   `Effect`, `defineView`, `defineMessageUnion`, `hosted`, `invoke(operationId, input)`) and returns
-   `api.hosted({ State, Message, Input, init, update, render })`. It uses the page's Effect and Foldkit, so it bundles
-   neither. Style with the design tokens as CSS variables (`var(--mao-color-fg)`, `var(--mao-font-mono)`).
-   To load data, the API also carries Foldkit's `Command` and `Mount`: `init` may return `[state, commands]` instead of
-   a State, and those Commands run once, when a fresh instance is first drawn (a restored one keeps its saved State);
-   for work on every mount, put `h.OnMount(MyMount())` in your view. A Command calls the kernel with `api.invoke`:
+3. **The body** (`ui/note.js`) is a prebuilt ES module whose default export receives the plugin UI API and returns what
+   the page draws. The entry declares the version it is written for — `source: { _tag: 'Module', path: 'ui/note.js',
+   version: 2 }` — because the page has to know before it calls the factory whether to load Effect UI. The v2 API hands
+   over the namespaces the module draws with, since the module itself bundles no framework (it arrives over `data:`, so
+   it cannot import one):
+
+   - `api.html` (`@effect/ui/html`): `Html.component({ name, model, message, events }).make({ init, update, view })` —
+     the component, its Schema model, its message union and its events union.
+   - `api.ui` (`@effect/ui`): `UiSchema.TaggedEnum(...)` for those unions, `Component`, and `Command.Service` for the
+     work that calls the kernel.
+   - `api.Schema`, `api.Effect`, `api.invoke(operationId, input)`, `api.toast(...)`: the page's own Effect, so a call is
+     the same kernel call as any client's, checked and granted the same way.
+   - `api.params`: the slot item's input or the panel's params as text (`{ threadId, callId }`), read inside a Command
+     with `api.params.use(params => …)` (`api.params.useSync` outside one).
+
+   Return `{ component, events }` — the component and its events schema, `api.ui.UiSchema.TaggedEnum({})` when it emits
+   none — and the page mounts it as an island: one per panel instance or slot item, each with its own model, and each
+   event typed where it crosses. An event of `{ _tag: 'OpenPanel', kind, params }` opens a panel, which is how the page's
+   own islands move the user between panels. Style with the design tokens as CSS variables in `.style({...})` —
+   `'var(--mao-color-fg)'`, `'var(--mao-font-mono, ui-monospace, monospace)'` — so the module follows the page's theme
+   instead of hard-coding a colour:
 
    ```js
-   const Load = api.Command.define('LoadPresets', {
-     messages: [Message.Loaded],
-     execute: api.Effect.map(api.invoke('docklayout.presets.list', {}), out => Message.Loaded({ count: out.presets.length })),
-   })
-   // … api.hosted({ …, init: () => [{ count: null }, [Load()]], update: (_state, message) => ({ model: { count: message.count } }) })
+// A panel body, written for the plugin UI API v2: the page hands it the namespaces it draws with (`api.ui` for
+// `UiSchema`, `api.html` for `Html`) and it answers an Effect UI component plus the events it emits. The page mounts
+// that component as an island, one per open Scratchpad tab, so each tab keeps its own model in the page (a reload starts
+// empty: what must outlive the page belongs in an operation). The module bundles neither framework.
+export default api => {
+  const Model = api.Schema.Struct({ text: api.Schema.String })
+  const Message = api.ui.UiSchema.TaggedEnum({ Edited: { text: api.Schema.String } })
+  const Events = api.ui.UiSchema.TaggedEnum({})
+  const Note = api.html.Html.component({ name: 'ScratchpadNote', model: Model, message: Message, events: Events }).make({
+    init: () => ({ text: '' }),
+    update: { Edited: ($, { text }) => $.set({ text }) },
+    view: (h, state) =>
+      h.textarea
+        .attr('aria-label', 'Scratchpad')
+        .attr('data-scratchpad', '')
+        .value(state.text)
+        .on('input', ({ value }) => Message.Edited({ text: value }))
+        .style({
+          boxSizing: 'border-box',
+          width: '100%',
+          height: '100%',
+          padding: '16px',
+          border: '0',
+          resize: 'none',
+          background: 'var(--mao-color-bg)',
+          color: 'var(--mao-color-fg)',
+          font: '14px/1.6 var(--mao-font-mono, ui-monospace, monospace)',
+          outline: 'none',
+        }),
+  })
+  return { component: Note, events: Events }
+}
    ```
 
-   **A body can draw with Effect UI instead** (the plugin UI API v2). Declare the version on the entry —
-   `source: { _tag: 'Module', path: 'ui/note.js', version: 2 }` — and the default export receives `api.version === 2`
-   plus the namespaces it draws with, `api.ui` (`@effect/ui`: `Component`, `Command`, `UiSchema`) and `api.html`
-   (`@effect/ui/html`: `Html`), and `api.params`, the tag of the slot item's input or the panel's params as text
-   (`{ threadId, callId }`), which a Command reads with `api.params.useSync(params => …)`. Return
-   `{ component, events }` — an Effect UI component and its events schema — and the page mounts it as an island, one per
-   panel instance or slot item; an event of `{ _tag: 'OpenPanel', kind, params }` opens a panel,
-   which is how the page's own islands move the user between panels. A page without Effect UI has no `api.version`, so a
-   module that supports both hosts asks first and returns `api.hosted({...})` there:
+   A body that reads data writes the read as a Command, as `plugins/presence/ui/watching.js` does: `class Load extends
+   api.ui.Command.Service()('scratchpad/Load', { args: {}, success: Message }) {}`, a `Load.toLayer(...)` whose function
+   calls `api.invoke` or `api.params`, and `Component.provide([…])` on the component the factory returns.
+
+   **v1 is transitional.** A `Module` entry with no `version` still gets the Foldkit API — `api.hosted({ State, Message,
+   Input, init, update, render })`, `api.defineView`, `api.defineMessageUnion`, `api.Command`, `api.Mount` — and the page
+   hosts that body until [plans/30-effect-ui.md](../../plans/30-effect-ui.md) drops `hosted`. A module written for both
+   hosts answers both shapes, and a page without Effect UI has no `api.version`:
 
    ```js
    export default api =>
      api.version === 2
        ? { component: Note(api), events: NoteEvents(api) }
-       : api.hosted({ /* … the v1 body above … */ })
+       : api.hosted({ /* … the same view on the Foldkit API … */ })
    ```
 
 4. **An isolated plugin** cannot run code in the page: it ships a `Frame` (`{ _tag: 'Frame', path: 'ui/settings.html' }`),
