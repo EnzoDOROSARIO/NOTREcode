@@ -1,0 +1,255 @@
+import { Command, Component, UiSchema } from '@effect/ui'
+import { Html } from '@effect/ui/html'
+import { Button } from '@effect/ui-kit'
+import { css } from '@maocode/design/css'
+import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
+import { buttonClasses } from '@maocode/web-plugin/button-classes'
+import { KernelClient } from '@maocode/web-plugin/client'
+import { inlineError, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
+import { describeError } from '@maocode/web-plugin/errors'
+import { Effect, Schema } from 'effect'
+import { RunSummary, runsList } from '../contracts.ts'
+
+/**
+ * The Runs panel (`plans/work/plugin-ui.md` §4, chunk G): the runs `runs.list` holds, newest first, one row each with
+ * its state, its kind, its thread and how long it took, and Enter on a row opening that run's stored trace in
+ * Settings › Traces. Until now a run was inspected only by pasting its id into the Traces inspector.
+ *
+ * An Effect UI island (`effect-ui/island.ts`): it reads through the page's connection and the shell gives it a palette
+ * row and a panel kind from the plugin's own `ui-metadata.ts` (`contributeUi`), never a line in `apps/web`.
+ *
+ * The trace is looked up by operation id through `invokeById` and decoded with the two fields this view needs, so the
+ * tracing plugin stays an optional peer: without it `traces.list` is unexposed and the panel says tracing is off
+ * instead of failing. The panel navigates with the island's one upward event (`IslandEvents.OpenPanel`) and the trace
+ * URL key (`trace`, `apps/web/src/web/url-state.ts`), never through `location`: the shell owns the address bar.
+ */
+
+/** The run's newest stored trace, if the tracing plugin kept one: the `trace` URL key the traces view opens. */
+const TracesOfRun = Schema.Struct({ traces: Schema.Array(Schema.Struct({ traceId: Schema.String })) })
+
+/** How many runs one read asks for: the newest that fit a panel without scrolling for minutes. */
+const runLimit = 50
+
+/** The server answers an operation no loaded plugin serves like an unexposed one, so the tracing plugin is simply off. */
+const tracingOff = (description: string) =>
+  description.startsWith('ResolutionError') || (description.startsWith('OperationDenied') && description.includes('traces.list'))
+
+export const RunsMessage = UiSchema.TaggedEnum({
+  Loaded: { rows: Schema.Array(RunSummary) },
+  Failed: { message: Schema.String },
+  TypedQuery: { value: Schema.String },
+  ClickedOpen: { runId: Schema.String },
+  /** The run has a stored trace: the shell opens it in Settings › Traces. */
+  OpenedTrace: { traceId: Schema.String },
+  /** Tracing was off while the run ran, or the store dropped that trace. */
+  TraceAbsent: { runId: Schema.String },
+  TraceFailed: { message: Schema.String },
+  Refreshed: {},
+})
+
+/** `runs.list`: every run this installation holds, most recently updated first. */
+export class LoadRuns extends Command.Service<LoadRuns>()('runs-island/LoadRuns', {
+  args: {},
+  success: RunsMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return () =>
+        client.invoke(runsList, { limit: runLimit }).pipe(
+          Effect.match({
+            onSuccess: rows => RunsMessage.Loaded({ rows }),
+            onFailure: error => RunsMessage.Failed({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
+/** The trace a run recorded: a run holds several spans but one stored trace per top-level call, newest first. */
+export class LoadRunTrace extends Command.Service<LoadRunTrace>()('runs-island/LoadRunTrace', {
+  args: { runId: Schema.String },
+  success: RunsMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ runId }: { readonly runId: string }) =>
+        client.invokeById('traces.list', { runId, limit: 1 }).pipe(
+          Effect.flatMap(value => Schema.decodeUnknownEffect(TracesOfRun)(value)),
+          Effect.match({
+            onSuccess: result =>
+              result.traces[0] === undefined ? RunsMessage.TraceAbsent({ runId }) : RunsMessage.OpenedTrace({ traceId: result.traces[0].traceId }),
+            onFailure: error => {
+              const description = describeError(error)
+              return tracingOff(description) ? RunsMessage.TraceAbsent({ runId }) : RunsMessage.TraceFailed({ message: description })
+            },
+          }),
+        )
+    }),
+  )
+}
+
+const styles = {
+  filter: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, fontSize: 'sm', color: 'fg-muted' }),
+  list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
+  row: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1,
+    paddingBlock: 1.25,
+    paddingInline: 1.75,
+    '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
+  }),
+  head: css.class({ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap' }),
+  title: css.class({ fontWeight: 'medium', fontSize: 'sm', fontFamily: 'mono', overflowWrap: 'anywhere' }),
+  facts: css.class({ color: 'fg-muted', fontSize: 'sm', fontVariantNumeric: 'tabular-nums' }),
+  reason: css.class({ margin: 0, color: 'danger-ink', fontSize: 'sm', overflowWrap: 'anywhere' }),
+  actions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1 }),
+}
+
+const RunsModel = Schema.Struct({
+  rows: Schema.Array(RunSummary),
+  /** The filter the field holds: what narrows the list, kept in this instance alone. */
+  query: Schema.String,
+  notice: Schema.String,
+  error: Schema.String,
+  busy: Schema.Boolean,
+})
+
+type RunsModel = typeof RunsModel.Type
+type RunRow = typeof RunSummary.Type
+
+const RunsDef = Html.component({ name: 'Runs', model: RunsModel, message: RunsMessage, events: IslandEvents })
+
+/** `2026-11-29 14:02` in UTC: when the run last moved, the same in every reader's browser. */
+const moment = (at: number): string => new Date(at).toISOString().slice(0, 16).replace('T', ' ')
+
+/** How long a run took, from its first write to its last: minutes and seconds once it passes a minute. */
+const duration = (row: RunRow): string => {
+  const ms = Math.max(0, row.updatedAt - row.createdAt)
+  if (ms < 1_000) return `${ms} ms`
+  if (ms < 60_000) return `${(ms / 1_000).toFixed(1)} s`
+  return `${Math.floor(ms / 60_000)}m ${Math.round((ms % 60_000) / 1_000)}s`
+}
+
+/** What the row says under its id: the state and kind, the thread it drives, how long it took, when it last moved. */
+const facts = (row: RunRow): string => {
+  const parts: Array<string> = [row.state, row.kind]
+  if (row.threadId !== null) parts.push(`thread ${row.threadId.slice(0, 8)}`)
+  parts.push(duration(row))
+  parts.push(`updated ${moment(row.updatedAt)}`)
+  return parts.join(' · ')
+}
+
+/** What a waiting or parked run waits for: the decision or the timer the row would otherwise hide. */
+const waitingFor = (row: RunRow): string | undefined => {
+  if (row.pendingApproval !== null) return `Waiting for approval: ${row.pendingApproval.reason}`
+  if (row.pendingWait === null) return undefined
+  const until = row.pendingWait.until === null ? '' : ` until ${moment(row.pendingWait.until)}`
+  return row.pendingWait.kind === 'child' ? `Waiting for child run ${row.pendingWait.event ?? ''}` : `Waiting for ${row.pendingWait.kind}${until}`
+}
+
+/** The rows the filter leaves: a run matches on its id, kind, state or thread, so a pasted id finds its run. */
+const visible = (model: RunsModel): ReadonlyArray<RunRow> => {
+  const query = model.query.trim().toLowerCase()
+  if (query === '') return model.rows
+  return model.rows.filter(row => `${row.runId} ${row.kind} ${row.state} ${row.threadId ?? ''}`.toLowerCase().includes(query))
+}
+
+/** One run: its id and facts, why it failed or what it waits for, and the one action that inspects its trace. */
+const rowView = RunsDef.fragment((h, model: RunsModel, row: RunRow) =>
+  h.li
+    .key(row.runId)
+    .attr('data-run', row.runId)
+    .class(styles.row)
+    .children(
+      h.div.class(styles.head).children(h.span.class(styles.title).children(row.runId), h.span.class(styles.facts).children(facts(row))),
+      row.reason === null ? [] : h.p.class(styles.reason).children(row.reason),
+      waitingFor(row) === undefined ? [] : h.p.class(settingsNote).children(waitingFor(row) ?? ''),
+      h.div.class(styles.actions).children(
+        Button(h, { props: { type: 'button', disabled: model.busy }, onPress: RunsMessage.ClickedOpen({ runId: row.runId }) })
+          .attr('data-run-open', row.runId)
+          .attr('aria-label', `Open the trace of run ${row.runId}`)
+          .class(buttonClasses.secondarySm)
+          // Enter is handled here, with the button's own native activation cancelled, so a keyboard and a click open
+          // the run once, never twice.
+          .on('keydown', ({ key }) => (key === 'Enter' ? RunsMessage.ClickedOpen({ runId: row.runId }) : undefined), { preventDefault: true })
+          .children('Open trace'),
+      ),
+    ),
+)
+
+export const RunsNoDeps = RunsDef.make({
+  init: $ => $.set({ rows: [], query: '', notice: '', error: '', busy: false }).run(LoadRuns.make()),
+  update: {
+    Loaded: ($, { rows }) => $.evolve({ rows, busy: false, error: '' }),
+    Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
+    TypedQuery: ($, { value }) => $.evolve({ query: value }),
+    ClickedOpen: ($, { runId }) => $.evolve({ busy: true, notice: '', error: '' }).run(LoadRunTrace.make({ runId })),
+    OpenedTrace: ($, { traceId }) => $.evolve({ busy: false, notice: '' }).emit(IslandEvents.OpenPanel({ kind: 'traces', params: { trace: traceId } })),
+    TraceAbsent: ($, { runId }) =>
+      $.evolve({
+        busy: false,
+        notice: `Tracing was off while this run ran: Settings › Traces turns it on, and runs after that keep their span. (Run ${runId}.)`,
+      }),
+    TraceFailed: ($, { message }) => $.evolve({ busy: false, error: message }),
+    Refreshed: $ => $.evolve({ busy: true, error: '' }).run(LoadRuns.make()),
+  },
+  view: (h, model) => {
+    const rows = visible(model)
+    const filtered = model.query.trim() !== ''
+    return h.section
+      .attr('id', 'runs-panel')
+      .attr('aria-busy', String(model.busy))
+      .class(settingsPanel)
+      .children(
+        model.error === ''
+          ? h.p.attr('id', 'runs-error').attr('data-runs-error', '')
+          : h.p.attr('id', 'runs-error').attr('data-runs-error', '').attr('role', 'alert').class(inlineError).children(model.error),
+        model.notice === '' ? [] : h.p.attr('id', 'runs-notice').attr('data-runs-notice', '').attr('role', 'status').class(settingsNote).children(model.notice),
+        h.label.class(styles.filter).children(
+          'Filter runs',
+          h.input
+            .attr('id', 'runs-filter')
+            .attr('data-runs-filter', '')
+            .attr('type', 'search')
+            .attr('aria-label', 'Filter runs')
+            .attr('placeholder', 'run id, kind, state or thread')
+            .value(model.query)
+            .on('input', ({ value }) => RunsMessage.TypedQuery({ value })),
+        ),
+        filtered ? h.p.class(settingsNote).children(`${rows.length} of ${model.rows.length} runs match “${model.query.trim()}”.`) : [],
+        rows.length === 0
+          ? model.error === ''
+            ? // An empty list and an empty filter read differently: the recovery is clearing it, not starting a run.
+              filtered
+              ? h.p.attr('data-runs-empty', '').class(settingsNote).children(`No run matches “${model.query.trim()}”: clear the filter to see them all.`)
+              : h.p
+                  .attr('data-runs-empty', '')
+                  .class(settingsNote)
+                  .children('No run recorded yet: a turn in a thread, `mao runs list`, or any durable kind starts one, and it appears here.')
+            : []
+          : h.ul
+              .attr('id', 'runs-list')
+              .attr('data-runs-list', '')
+              .class(styles.list)
+              .children(...rows.map(row => rowView(h, model, row))),
+        h.div.class(styles.actions).children(
+          Button(h, { props: { type: 'button', disabled: model.busy }, onPress: RunsMessage.Refreshed() })
+            .attr('data-runs-refresh', '')
+            .class(buttonClasses.secondarySm)
+            .children('Refresh'),
+        ),
+      )
+  },
+})
+
+/** What the panel tells the shell: the one upward event an island has (`effect-ui/island.ts`). */
+export const RunsEvents = IslandEvents
+
+/** Runs on Effect UI: its two reads and its navigation all run through the page's connection. */
+export const Runs = RunsNoDeps.pipe(Component.provide([LoadRuns.layer, LoadRunTrace.layer]))
+
+export default { component: Runs, events: RunsEvents } satisfies IslandModule

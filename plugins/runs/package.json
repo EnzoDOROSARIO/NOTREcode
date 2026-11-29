@@ -9,17 +9,23 @@
     "./authoring": "./src/authoring.ts",
     "./contracts": "./src/contracts.ts",
     "./scope": "./src/run-scope.ts",
-    "./cli/threads": "./src/cli/threads.ts"
+    "./cli/threads": "./src/cli/threads.ts",
+    "./ui-metadata": "./src/ui-metadata.ts",
+    "./ui/runs": "./src/ui/runs.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
+    "@effect/ui": "catalog:",
+    "@effect/ui-kit": "catalog:",
     "@maocode/activity": "workspace:*",
     "@maocode/cli-plugin": "workspace:*",
+    "@maocode/design": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/leftovers": "workspace:*",
     "@maocode/storage": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
     "@maocode/threads": "workspace:*",
+    "@maocode/web-plugin": "workspace:*",
     "effect": "catalog:",
     "xstate": "catalog:"
   },

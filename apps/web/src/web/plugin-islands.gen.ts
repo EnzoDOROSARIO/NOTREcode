@@ -2,4 +2,5 @@
 export const pluginIslands = {
   '@maocode/goals/ui/goals': () => import('@maocode/goals/ui/goals'),
   '@maocode/processes/ui/processes': () => import('@maocode/processes/ui/processes'),
+  '@maocode/runs/ui/runs': () => import('@maocode/runs/ui/runs'),
 }
