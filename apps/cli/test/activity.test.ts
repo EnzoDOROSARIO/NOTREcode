@@ -73,9 +73,11 @@ describe('mao activity', () => {
 
         const timeline = yield* at(['activity', '--since', '2h', '--kinds', 'plugin'])
         assert.isTrue(timeline.success, timeline.output)
-        // The `→` line is dimmed, so it goes to stderr; a reader sees both streams together.
-        assert.include(timeline.output, '→ mao plugins history')
-        assert.match(timeline.output, /info\s+plugin/u)
+        // The row carries the whole answer: what happened, when, and the command that digs in (no `→` line of its own,
+        // and no level for a row that is not warning or worse).
+        assert.include(timeline.output, 'next: mao plugins history')
+        assert.match(timeline.output, /plugin\s+timekeeper active/u)
+        assert.notInclude(timeline.output, 'info', 'an info row says nothing about its level')
         assert.notInclude(timeline.output, 'No activity in this window.')
 
         const encoded = yield* at(['activity', '--since', '2h', '--kinds', 'plugin', '--json'])

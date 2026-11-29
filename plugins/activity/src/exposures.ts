@@ -32,7 +32,10 @@ export const activityExposureEntries = [
       lines: [
         {
           each: 'entries',
-          lines: ['{at|time} {level|pad:6}{kind|pad:10}{title}', { status: '[[  {detail}]]' }, { status: '  [[→ {inspect}]]' }],
+          // The level prints only when it is louder than `info`, so a normal row reads row-first; the command that digs
+          // in sits at the end of the row, where a reader's eye already is. (The CLI adds the age: a template cannot see
+          // the clock.)
+          lines: ['{at|time}  {kind|pad:10}{level|map:info=,warn=! warn ,error=✗ error }{title}[[  next: {inspect}]]', { status: '[[  {detail}]]' }],
           // An empty window is a scope question, not a dead end: the same read, widened or narrowed, is one command away.
           empty:
             'No activity in this window. Widen it with `mao activity --since 7d`, or narrow it to the sources that matter with `mao activity --kinds run,plugin`.',

@@ -1,14 +1,18 @@
+/* oxlint-disable antislop/no-export-bag -- one timeline module: the cursor, the follow loop and the two renderers are
+   what the command and its test share, and folding them into a class would only rename what both call. */
 import { type ActivityEntry, activityList, type KindReport } from '@maocode/activity/contracts'
-import { activityExposureEntries } from '@maocode/activity/exposures'
-import { Caller, defineCliCommand, failure, Output, render, renderElement } from '@maocode/cli-plugin'
-import { RenderSpec, renderOutput } from '@maocode/runtime-contracts/render'
-import { Effect, Option, Ref, Schema } from 'effect'
+import { presentation } from '@maocode/cli-plugin/presentation'
+import { Caller, CliSettings, defineCliCommand, Output, render, renderElement } from '@maocode/cli-plugin'
+import { Clock, Effect, Ref, Schema } from 'effect'
 
 /**
- * `mao activity`: the one timeline `activity.list` merges, in the exposure's own rendering, with `-f/--follow` adding the
- * entries that appear after the first page. Hand-written for the follow loop only: the flags are the operation's input,
- * the text is the exposure's real render spec (the generated command would print exactly the same lines), and `--json`
- * prints the operation's output.
+ * `mao activity`: the one timeline `activity.list` merges, with `-f/--follow` adding the entries that appear after the
+ * first page. Hand-written for the follow loop and the row: the flags are the operation's input, `--json` prints the
+ * operation's output, and the text is the one presentation vocabulary (`@maocode/cli-plugin/presentation`) every other
+ * command draws with, so a row reads the same here and beside `mao status`.
+ *
+ * The other channels render the declaration in `@maocode/activity/exposures`; it carries the ISO stamp, because a
+ * template cannot look at the clock. A person reads an age instead, which is the one thing the CLI adds.
  *
  * Follow polls the read and keeps a cursor (`at|id` of the newest entry it printed): `activity.list` has no cursor of its
  * own, and re-reading the same window keeps a missed entry from being lost when a kind answers late.
@@ -57,18 +61,69 @@ export const followTimeline = <CallError, CallRequirement, EmitError, EmitRequir
     )
   })
 
-/** The exposure's rendering of `activity.list`, decoded once: one declaration, one text. */
-const renderSpec = Schema.decodeUnknownOption(RenderSpec)(
-  activityExposureEntries.find(entry => entry._tag === 'Tool' && entry.operation === 'activity.list')?.render ?? {},
-)
+/** The age column: `2m ago` and `Nov 22` both fit, so the kind starts in one cell down the whole page. */
+const AgeWidth = 8
 
-/** The exposure's own lines for a page: rows on stdout, the dimmed `→` line and the kind reports on stderr. */
-const writeLines = (spec: RenderSpec, output: Page) =>
+/** The kind column: the longest shipped kind (`decision`) fits, and a plugin's own name keeps its row aligned. */
+const KindWidth = 8
+
+/** Pads to a count of terminal cells, not characters: a CJK or emoji title must not shift the columns. */
+const pad = (text: string, width: number) => `${text}${' '.repeat(Math.max(0, width - presentation.cellWidth(text)))}`
+
+/**
+ * The word a level reads as. `info` is the timeline's normal and prints nothing, so the loud rows are the ones that
+ * stand out; `warn` and `error` are named in a word (`statusLabel`), never in colour alone.
+ */
+const levelOf = (level: string, color: boolean): string =>
+  level === 'warn'
+    ? `${presentation.statusLabel('warning', { color, word: 'warn' })} `
+    : level === 'error'
+      ? `${presentation.statusLabel('error', { color, word: 'error' })} `
+      : ''
+
+/**
+ * One line per entry, in the cells a terminal has: how long ago it happened, which kind it is, then what happened and
+ * the whole command that digs in. The row is a `presentation.keyValues` block of one row whose key is the two fixed
+ * columns, so a title that does not fit wraps under its own start and the command a reader pastes is never cut.
+ */
+export const rowLines = (options: {
+  readonly entries: ReadonlyArray<ActivityEntry>
+  readonly now: number
+  readonly width: number
+  readonly color?: boolean | undefined
+}): ReadonlyArray<string> =>
+  presentation.keyValues(
+    options.entries.map(entry => ({
+      key: `${pad(presentation.relativeAge({ now: options.now, at: entry.at }), AgeWidth)}${pad(entry.kind, KindWidth)}`,
+      value: `${levelOf(entry.level, options.color === true)}${entry.title}${entry.inspect === null ? '' : `  next: ${entry.inspect}`}`,
+    })),
+    { width: options.width },
+  )
+
+/** What an empty window says: which scope is empty, and the one read that widens or narrows it. */
+export const emptyLines = (): ReadonlyArray<string> =>
+  presentation.emptyState({
+    subject: 'No activity in this window.',
+    next: { command: 'mao activity --since 7d', why: 'or narrow it to the sources that matter with `mao activity --kinds run,plugin`' },
+  })
+
+/** The lines beside the rows: an entry's detail and the kinds that could not be read, both diagnostics (stderr). */
+const noteLines = (page: Page): ReadonlyArray<string> => [
+  ...page.entries.flatMap(entry => (entry.detail === null ? [] : [entry.detail])),
+  ...page.kinds.filter(kind => kind.state !== 'ok').map(kind => `${pad(kind.kind, 10)}${pad(kind.state, 12)}${kind.message ?? ''}`),
+]
+
+/** A page as a person reads it: rows on stdout, the details and the unreadable kinds on stderr. */
+const writePage = (page: Page) =>
   Effect.gen(function* () {
     const out = yield* Output
-    const rendered = renderOutput({ spec, output })
-    if (rendered === undefined) return yield* out.line(JSON.stringify(output))
-    for (const line of rendered.lines) yield* line.status ? out.status(line.text) : out.line(line.text)
+    const settings = yield* CliSettings
+    // A terminal that reports no columns (`0`, or nothing measured one) gets the width these screens are drawn at.
+    const width = settings.width === undefined || settings.width <= 0 ? 80 : settings.width
+    const now = yield* Clock.currentTimeMillis
+    const rows = page.entries.length === 0 ? emptyLines() : rowLines({ entries: page.entries, now, width, color: settings.color })
+    for (const line of rows) yield* out.line(line)
+    for (const line of noteLines(page)) yield* out.status(line)
   })
 
 const minimumLevel = (level: string | undefined): 'warn' | 'error' | undefined => (level === 'warn' ? 'warn' : level === 'error' ? 'error' : undefined)
@@ -78,16 +133,6 @@ const optional = <Key extends keyof Schema.Schema.Type<typeof activityList.input
   key: Key,
   value: Schema.Schema.Type<typeof activityList.input>[Key] | undefined,
 ) => (value === undefined ? {} : { [key]: value })
-
-/** The exposure's render spec, or a failure naming what is missing instead of printing nothing. */
-const specOrFail = (spec: Option.Option<RenderSpec>) =>
-  Option.isSome(spec)
-    ? Effect.succeed(spec.value)
-    : failure(
-        'activity.list has no text rendering in this build, so `mao activity` cannot print it.',
-        'Run `mao activity --json` for the operation output, or `mao tool activity.list` to call it directly.',
-        'not_found',
-      )
 
 const list = (options: {
   readonly since: string | undefined
@@ -101,7 +146,6 @@ const list = (options: {
 }) =>
   Effect.gen(function* () {
     const caller = yield* Caller
-    const spec = yield* specOrFail(renderSpec)
     const input = {
       ...optional('since', options.since),
       ...optional('kinds', options.kinds === undefined || options.kinds.length === 0 ? undefined : [...options.kinds]),
@@ -112,11 +156,11 @@ const list = (options: {
     }
     const call = caller.invoke(activityList, input).pipe(Effect.map((page): Page => ({ entries: page.entries, kinds: page.kinds })))
     const first = yield* call
-    yield* render(first, writeLines(spec, first))
+    yield* render(first, writePage(first))
     if (!options.follow) return
     yield* followTimeline({
       call,
-      emit: page => renderElement(page, writeLines(spec, page)),
+      emit: page => renderElement(page, writePage(page)),
       intervalMs: options.intervalMs ?? 1000,
       initial: cursorOf(first.entries),
     })

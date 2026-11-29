@@ -1,8 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { cursorOf, followTimeline } from '@maocode/activity/cli/activity'
+import { cursorOf, emptyLines, followTimeline, rowLines } from '@maocode/activity/cli/activity'
 import type { ActivityEntry } from '@maocode/activity/contracts'
 import { activityExposureEntries } from '@maocode/activity/exposures'
+import { presentation } from '@maocode/cli-plugin/presentation'
 import { RenderSpec, renderOutput } from '@maocode/runtime-contracts/render'
 import { Effect, Fiber, FileSystem, Path, Ref, Schema, type Scope } from 'effect'
 import { TestClock } from 'effect/testing'
@@ -86,6 +87,51 @@ describe('mao activity -f: the cursor', () => {
   )
 })
 
+/**
+ * One timeline row as a person reads it: how long ago, which kind, what happened and the command that digs in. The age
+ * replaces the ISO stamp, the level only prints when it is louder than `info`, and the command is the whole one a reader
+ * pastes — never cut, whatever the terminal.
+ */
+describe('mao activity: one row', () => {
+  const now = 1_700_000_000_000
+
+  it('reads as how long ago, which kind, what happened, then the command that digs in', () => {
+    const lines = rowLines({
+      entries: [row(now - 120_000, { kind: 'run', title: 'agent turn completed', inspect: 'mao runs show 6fa197dc' })],
+      now,
+      width: 80,
+    })
+    assert.deepStrictEqual(lines, ['2m ago  run      agent turn completed  next: mao runs show 6fa197dc'])
+  })
+
+  it('prints the level only when it is warn or error, and then as the word a reader knows', () => {
+    const [quiet] = rowLines({ entries: [row(now - 1_000)], now, width: 80 })
+    assert.notInclude(quiet ?? '', 'info', 'an info row says nothing about its level')
+    const [loud] = rowLines({ entries: [row(now - 1_000, { level: 'warn', title: 'agent retried' })], now, width: 80 })
+    assert.include(loud ?? '', '! warn agent retried', 'a warning is named in a word, with the glyph repeating it')
+    const [bad] = rowLines({ entries: [row(now - 1_000, { level: 'error', title: 'agent turn failed' })], now, width: 80 })
+    assert.include(bad ?? '', '✗ error agent turn failed')
+  })
+
+  it('keeps a long title and the command whole inside 80 cells', () => {
+    const command = 'mao runs show 6fa197dc-0000-4000-8000-000000000000'
+    const lines = rowLines({
+      entries: [row(now - 90_000_000, { kind: 'decision', title: '推奨モデルの切り替えを承認しました 🚀 そのまま続行します', inspect: command })],
+      now,
+      width: 80,
+    })
+    for (const line of lines) assert.isAtMost(presentation.cellWidth(line), 80, `${line} fits 80 cells`)
+    assert.include(lines.join('\n'), command, 'the command a reader pastes is never cut')
+  })
+
+  it('an empty window says what is empty and names the one read that widens it', () => {
+    assert.deepStrictEqual(emptyLines(), [
+      'No activity in this window.',
+      'next: mao activity --since 7d — or narrow it to the sources that matter with `mao activity --kinds run,plugin`',
+    ])
+  })
+})
+
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer)), timeout)
 
@@ -104,6 +150,18 @@ describe('mao activity: the empty window', () => {
       assert.include(text, 'No activity in this window.')
       assert.include(text, 'mao activity --since 7d', 'an empty timeline names how to widen the window')
       assert.include(text, '--kinds', 'and how to narrow it to the sources that matter')
+    }),
+  )
+
+  it.effect('renders a row with the command that digs in, and no level for an info row', () =>
+    Effect.gen(function* () {
+      const declared = activityExposureEntries.find(entry => entry._tag === 'Tool' && entry.operation === 'activity.list')
+      const spec = yield* Schema.decodeUnknownEffect(RenderSpec)(declared === undefined ? {} : declared.render)
+      const rendered = renderOutput({ spec, output: page([row(1_700_000_000_000, { title: 'timekeeper active' })]) })
+      if (rendered === undefined) return yield* Effect.die('activity.list declares no text rendering')
+      const text = rendered.lines.map(line => line.text).join('\n')
+      assert.include(text, 'plugin    timekeeper active  next: mao plugins history', 'the row ends with the command')
+      assert.notInclude(text, 'info', 'an info row says nothing about its level')
     }),
   )
 })
@@ -135,9 +193,10 @@ describe('mao activity -f: the CLI', () => {
         const follow = yield* startCli({ home, project: dirs.project, args: ['activity', '-f', '--interval', '50', '--since', '2h', '--kinds', 'plugin'] })
         const first = yield* follow.nextLine
         assert.include(first, 'timekeeper active', 'the first page is the timeline that already exists')
+        assert.include(first, 'next: mao plugins history', 'the row itself names the command that digs in')
         // Still running: `stop` is what ends it, exactly like Ctrl-C on a tail.
         const stopped = yield* follow.stop
-        assert.include(stopped.stderr, 'mao plugins history', 'the row keeps its dimmed `→` line')
+        assert.strictEqual(stopped.stderr.trim(), '', 'the row is the whole answer, so stderr carries no second hint')
       }),
     // Two CLI boots (the manifest, then the follow), each loading the runtime and its plugin host.
     90_000,

@@ -1,3 +1,2 @@
 $ mao activity --since 2h --kinds plugin
-<time> info  plugin    timekeeper active
-  → mao plugins history
+now     plugin   timekeeper active  next: mao plugins history
