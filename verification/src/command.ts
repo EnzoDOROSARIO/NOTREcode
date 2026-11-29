@@ -38,10 +38,11 @@ export class Commands {
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
         const handle = yield* spawner
           .spawn(
+            // `env` and `cwd` are optional in Effect's own option type: absent and `undefined` mean the same there.
             ChildProcess.make(options.command, options.args, {
-              ...(options.env === undefined ? {} : { env: options.env }),
+              env: options.env,
               extendEnv: true,
-              ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
+              cwd: options.cwd,
               forceKillAfter: '2 seconds',
             }),
           )
@@ -78,14 +79,10 @@ export class Commands {
    * report then says what the check was trying to do, and every check keeps one error type.
    */
   static asCheck<A, E, R>(effect: Effect.Effect<A, E, R>, message: string, hint?: string) {
-    return Effect.mapError(
-      effect,
-      error =>
-        new CheckFailure({
-          message: `${message}: ${error instanceof Error ? error.message : String(error)}`,
-          ...(hint === undefined ? {} : { hint }),
-        }),
-    )
+    return Effect.mapError(effect, error => {
+      const text = `${message}: ${error instanceof Error ? error.message : String(error)}`
+      return hint === undefined ? new CheckFailure({ message: text }) : new CheckFailure({ message: text, hint })
+    })
   }
 
   /** A temp directory for a check, cleaned up when the check's scope closes. */
