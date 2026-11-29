@@ -375,7 +375,15 @@ export const makeConnectionPool = (options: PoolOptions) => {
       const key = `${config.name}\n${JSON.stringify(config)}`
       let entry = entries.get(key)
       if (entry === undefined) {
-        const values = yield* resolveValues(config.transport._tag === 'Stdio' ? config.transport.env : config.transport.headers)
+        // A secret this installation does not hold is this server's failure, like a command that will not start: the
+        // generation still loads, and `mcp.servers.list` names what to fix (fail the setup instead and every plugin
+        // binding to the mcp built-in goes with it).
+        const resolved = yield* Effect.exit(resolveValues(config.transport._tag === 'Stdio' ? config.transport.env : config.transport.headers))
+        if (Exit.isFailure(resolved)) {
+          failures.set(config.name, `${messageOf(Cause.squash(resolved.cause))}; check the command, URL and secrets, then run mcp.servers.refresh`)
+          return { status: statusOf(config, undefined, []), bindings: [] } satisfies Lease
+        }
+        const values = resolved.value
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
         const opened = yield* openGeneration(config, handle, values)
         if (Option.isNone(opened)) return { status: statusOf(config, undefined, []), bindings: [] } satisfies Lease

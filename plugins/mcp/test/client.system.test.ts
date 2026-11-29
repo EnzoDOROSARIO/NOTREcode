@@ -89,4 +89,27 @@ describe('MCP client', () => {
       ).pipe(Effect.provide(services())),
     spawnTimeout,
   )
+
+  // A `secret:ALIAS` nothing holds is this server's failure too: the setup that resolved it inline used to fail, take
+  // the whole mcp plugin with it, and leave every exposure mark targeting an operation the generation no longer had.
+  it.live(
+    'a server whose secret reference this installation does not hold is reported, and the plugin still loads',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const kernel = yield* makeKernel([mcpPlugin()])
+          const status = yield* kernel.invoke(mcpServersAdd, {
+            server: {
+              name: 'unfunded',
+              transport: { _tag: 'Stdio', command: 'node', args: [fixtureServer], env: { FAKE_TOKEN: 'secret:NOT_STORED' } },
+            },
+          })
+          assert.strictEqual(status.state, 'failed')
+          assert.match(status.error ?? '', /secret:NOT_STORED/)
+          assert.match(status.error ?? '', /mcp\.servers\.refresh/)
+          assert.isTrue(hasOperation('tools.exposed')(yield* kernel.operations), 'the generation still has the mcp plugin')
+        }),
+      ).pipe(Effect.provide(services())),
+    spawnTimeout,
+  )
 })
