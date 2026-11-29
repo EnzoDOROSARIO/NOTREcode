@@ -1,4 +1,4 @@
-> Status (2026-12-01): `LANDED` — tracker row A4, the rest of the URL-driven web UI state after the thread list.
+> Status (2026-11-29): `LANDED` — tracker row A4, the rest of the URL-driven web UI state after the thread list.
 > Landed before this plan: the module (`8fe91b8f`), the thread list port (`95bc3164`), the history restore
 > (`163405d7`) and the entry-chunk split (`df9bec81`). This plan holds what is left.
 
@@ -16,7 +16,7 @@ subscribes to `popstate` with one `UrlState` message that re-reads the same fiel
 island (`views/thread-list-component.ts`) and the board (`views/backlog.ts`, `views/backlog-component.ts`) are the two
 patterns to copy; neither is touched by this plan.
 
-## 2. Inventory (read from the tree, 2026-12-01)
+## 2. Inventory (read from the tree, 2026-11-29)
 
 Every surface that holds a shareable choice in local state. `file` is the view, `field` the model field, `shape` the
 kind of choice, and `verdict` what this plan does with it.
@@ -57,14 +57,16 @@ Two shapes are deliberately **not** in the table: a choice a second panel of the
 | 8   | Team: `teamOwner`                                           | ✅    | `url-state-views.test.ts`                                    |
 | 9   | Memory: `memoryQ`                                           | ✅    | `url-state-views.test.ts`                                    |
 | 10  | Activity: `activitySince`, `activityLevel`, `activityKinds`, `activityEntry` | ✅ | `url-state-views.test.ts`                       |
-| 11  | Entry budget: measured and raised to 65 500 B gz            | ✅    | `apps/web/src/bundle-size.ts` note, `bundle-budget.test.ts`   |
+| 11  | Entry budget: measured and raised to 66 000 B gz (65 952)  | ✅    | `apps/web/src/bundle-size.ts` note, `bundle-budget.test.ts`   |
 | 12  | Triggers: `trigger` (the open trigger's history)            | ✅    | `url-state-views.test.ts`, `triggers.effect.test.ts`          |
 
 **Resume here:** nothing in this plan is open. What is left for someone else's chunk, in order:
 
-1. **The entry budget is over on `main` too.** `origin/main` measures 65 247 B gz against the 65 000 the test wanted
-   (the usage chart's wiring); this work adds 208 B and the budget now says 65 500. The cheap fix is splitting the
-   Settings-only parameters into a decoder only the lazy chunks import, which would put both numbers back under 65 000.
+1. **The entry budget is 66 000 B gz, with 48 B of headroom.** The usage charts left `origin/main` at 65 247 B gz
+   (budget 65 300); this work adds 705 B and the budget now says 66 000, measured at 65 952
+   (`apps/web/src/bundle-size.ts`, `node apps/web/src/bundle-size.ts`). The cheap fix is splitting the Settings-only
+   parameters into a decoder only the lazy chunks import, which would put the page back under 65 300; it is recorded as
+   a `DEFERRED` row in `plans/31-deferred.md`.
 2. The three surfaces the inventory keeps out of the URL on purpose (card sheet, review panel, overlay drafts) stay out.
 3. `url-state-views.test.ts` is the check that no new view grows a local filter: a new view adds its line, and
    `url-state-guard.test.ts` keeps every module off `location` and `history` directly.
