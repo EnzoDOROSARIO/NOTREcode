@@ -529,6 +529,13 @@ const CloseThreadTab = Command.define('CloseThreadTab', {
   execute: ({ panel }: { readonly panel: string }) => Effect.succeed(ShellBase.Message.GotPanelsMessage({ message: LayoutMessage.ClosedTab({ panel }) })),
 })
 
+/** Shows the tab a URL names when that tab is not a thread: the browser's Back and Forward land on it as it is. */
+const FollowUrlPanel = Command.define('FollowUrlPanel', {
+  args: { panel: Schema.String },
+  messages: [ShellBase.Message.GotPanelsMessage],
+  execute: ({ panel }: { readonly panel: string }) => Effect.succeed(ShellBase.Message.GotPanelsMessage({ message: LayoutMessage.ActivatedTab({ panel }) })),
+})
+
 /** Opens the panel an island asked for: the shell's members are the only place that knows the layout. */
 const OpenedIslandPanel = Command.define('OpenedIslandPanel', {
   args: { kind: Schema.String, params: Params },
@@ -597,10 +604,17 @@ const writeThreadUrl = (state: Pick<PageUrlState, 'thread' | 'panel'>): void => 
 const appliedUrl = (previous: Model, state: PageUrlState) => {
   const model = { ...previous, backlog: { ...previous.backlog, open: state.board } }
   const shown = focusedUrlState(model)
+  const named = state.panel === '' ? undefined : model.panels.layout.panels[state.panel]
   const commands: Array<Command.Command<Message, never, LayoutStore | KernelClient>> = []
-  // The layout opens the thread the URL names, or retargets the focused tab to the new-thread page when it names none.
-  if (shown.thread !== state.thread || shown.panel !== state.panel)
-    commands.push(OpenThreadPanel({ threadId: state.thread, title: '', replace: true, panel: state.panel }))
+  // The layout follows the URL: the thread it names (opened, focused, or the focused tab retargeted to the new-thread
+  // page when it names none), or the tab it names. A tab of another kind is shown where it is — a Forward onto the
+  // Usage or Traces tab is that tab, not a thread — and a panel id this device has no tab for (a link from another
+  // device, a tab closed since) leaves the view alone instead of opening a blank thread tab for it.
+  const differs = shown.thread !== state.thread || shown.panel !== state.panel
+  const namesThread = state.thread !== '' || shown.thread !== '' || named !== undefined
+  if (named !== undefined && named.kind !== shellKinds.thread) {
+    if (shown.panel !== named.id) commands.push(FollowUrlPanel({ panel: named.id }))
+  } else if (differs && namesThread) commands.push(OpenThreadPanel({ threadId: state.thread, title: '', replace: true, panel: state.panel }))
   if (state.settings === '') {
     if (!settingsShowing(model)) return { model: { ...model, settingsTab: 'general' }, commands }
     const closed = children.settings.helpers.close()(model)
