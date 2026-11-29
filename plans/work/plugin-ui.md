@@ -1,4 +1,6 @@
-> Status (2026-11-27): **In progress**. A (frames) and F-shaped app views (Skills, Memory, Instructions): ryokpnwq, rwqkkxtu, wvotkpxx, nypuvkrv; those views are not proof that the public API or plugin ownership landed.
+> Status (2026-11-29): **In progress**. Landed: A, B, C, D, K and O's Mermaid fences (§7 lists the evidence per chunk).
+> The F-shaped app views (Skills, Memory, Instructions) landed as `apps/web` islands, which is not proof that the public
+> API or plugin ownership landed; D's `Island` source is what F and I now move them behind.
 
 # plugin-ui: plugins contribute visible UI through a public API, without crowding the shell
 
@@ -337,6 +339,38 @@ renderer outside the first load.
 
 `VISION.md`, `plans/14-gap-audit.md` (vision-sync owns them), `apps/web/src/web/main.ts` except the hunks named for the
 lead in J, `packages/docklayout/src/update.ts` while panel-nav chunks A–C are in flight (E waits for them).
+
+## 7. Progress
+
+Checked against the code on 2026-11-29, not against the chunk order: a chunk counts as landed only when the files it
+names exist and their test runs.
+
+| Chunk | Status | Evidence |
+|---|---|---|
+| A. Frames render | landed | `plugins/web-app/src/route.ts:153` (`/ui/frame/<plugin>/<path>`, own URL, no `srcdoc`), `apps/web/test/served-frames.system.test.ts` |
+| B. Panel kinds in the palette + slot budget | landed, `5b9fc7e2d` | `apps/web/src/web/shell-actions.ts:200` (`registry.kinds()` in the palette, `supersededKinds` drops the duplicate rows), `packages/docklayout/src/view.ts:1193` (first three by rank, the rest in `⋯`), tests `apps/web/test/shell-actions.test.ts`, `packages/docklayout/test/slots.test.ts` (5 ranked items), screenshots `apps/web/public/screenshots/*-panel-palette-*` |
+| C. Dead header items | landed | `profiles.list` and `agentPresets.list` in `packages/runtime/src/exposure.ts:475,536`; `plugins/agent-plan/ui/pinned-step.js:85` renders `Plan…` with no plan, the error chip names its retry |
+| D. Public island API + `Island` source | landed | `packages/web-plugin/src/{island,design,params,client}.ts`, `tooling/plugin-islands/main.ts` with generated `apps/web/src/web/plugin-islands.gen.ts`, `packages/docklayout/src/contracts.ts:43` (`Island`); the proof move `plugins/processes/src/ui/processes.ts` left `apps/web/src/web/effect-ui/islands.ts` |
+| E. Rail budget, More list, pin choice | open, blocked on questions 2 and 5 | no `home`/`group`/`badge` on `PanelKind` (`packages/docklayout/src/contracts.ts`), no `pinned` in the layout document |
+| F. Skills + Memory + Instructions, plugin-owned | app islands only | `apps/web/src/web/views/islands/{skills,memory,instructions}-component.ts`; no `plugins/{skills,memory,instructions}/src/ui` |
+| G. Work group: Inbox, Goals, Triggers, Reviews, Runs | not started | no `plugins/{inbox,goals,triggers,reviews,runs}/src/ui` |
+| H. Third-party island modules | not started | no import map in `apps/web/index.html` |
+| I. Move remaining app islands into plugins | not started; D's seam is ready | `islands.ts` still lists workspaces, side-chat, health, backup, activity, invite, checkpoints, approval-mode, review, portals, members |
+| J. Settings vertical groups | not started | no `apps/web/src/web/views/settings-nav.ts` |
+| K. Thread row actions + toast | landed | `apps/web/src/web/ui/toast.ts`, used by `apps/web/src/web/views/thread-list-component.ts`, `apps/web/test/thread-row-actions.system.test.ts` |
+| L. Composer `@` and `/` | not started, blocked on question 7 | no `apps/web/src/web/views/composer-trigger.ts` |
+| M. Changed-files card + diff review | not started | no `plugins/checkpoints/src/ui` |
+| N. Thread list by project + search | not started (K's executor, second revision) | — |
+| O. Markdown tables, links, Mermaid fences | part: Mermaid fences only, `260a41a9d` | `apps/web/src/web/markdown-mermaid.ts`; `apps/web/src/web/markdown.ts` has no table or link block yet |
+| P. Plan card | not started | `plugins/agent-plan/ui/` holds only `pinned-step.js` |
+| Q. Undo turn | not started (after M) | no `plugins/checkpoints/ui` |
+| R. Turn cost + effort | not started | — |
+| S. Viewport mounting | not started, gated on a `bench/` number | — |
+
+**Resume here (2026-11-29):** B is landed and green — `pnpm exec vitest run packages/docklayout/test/slots.test.ts
+apps/web/test/shell-actions.test.ts` passes 9 tests. Do not redo it. The next chunk that needs no owner answer is **G**
+(panels for Inbox, Goals, Triggers, Reviews, Runs), then **F** and **I** as moves behind D's `Island` seam, which change
+no user-visible behavior; G's badges and E wait on the rail and pin questions below.
 
 ## Lead decisions
 
