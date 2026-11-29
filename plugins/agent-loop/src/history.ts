@@ -280,9 +280,33 @@ const toModelMessages = (history: Pick<ThreadHistory, 'entries' | 'summary' | 'p
   return out
 }
 
+/**
+ * The JSON length of a tool spec is fixed by the spec object, which `tools.ts` shares per operation: measuring each one
+ * once keeps a 290-tool catalog out of the per-call stringify (the same trick `deferred.ts` uses for its own estimate).
+ */
+const specLengths = new WeakMap<ToolSpec, number>()
+
+const specLength = (spec: ToolSpec) => {
+  const known = specLengths.get(spec)
+  if (known !== undefined) return known
+  const length = JSON.stringify(spec).length
+  specLengths.set(spec, length)
+  return length
+}
+
+/** The JSON length of a tool array: one pair of brackets, one comma between specs, each spec. */
+const toolsLength = (tools: ReadonlyArray<ToolSpec>) => (tools.length === 0 ? 2 : tools.reduce((total, spec) => total + specLength(spec), 0) + tools.length + 1)
+
+/**
+ * `{"system":S,"messages":M,"tools":T}`, measured without serializing the tools again: 32 characters of keys and
+ * punctuation frame the three values, and each value's own JSON is what `JSON.stringify(prompt)` would write.
+ */
+const promptLength = (prompt: { readonly system: string; readonly messages: ReadonlyArray<ModelMessage>; readonly tools: ReadonlyArray<ToolSpec> }) =>
+  JSON.stringify(prompt.system).length + JSON.stringify(prompt.messages).length + toolsLength(prompt.tools) + 32
+
 /** About four characters per token, as the models plugin estimates unreported usage. */
 const estimateTokens = (prompt: { readonly system: string; readonly messages: ReadonlyArray<ModelMessage>; readonly tools: ReadonlyArray<ToolSpec> }) =>
-  Math.ceil(JSON.stringify(prompt).length / 4)
+  Math.ceil(promptLength(prompt) / 4)
 
 /** User turns (runs of consecutive user entries) start at these entry indexes. */
 const turnStarts = (entries: ReadonlyArray<Entry>) => {
