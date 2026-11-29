@@ -9,6 +9,7 @@
     "typecheck:all": "node tooling/typecheck/main.ts --all",
     "typecheck:tsc": "tsc --noEmit -p tsconfig.json",
     "lint": "node tooling/lint-ratchet/main.ts && node --run lint:cycles && node --run lint:unused",
+    "lint:changed": "node tooling/lint-changed/main.ts",
     "lint:cycles": "node tooling/workspace-cycles/main.ts",
     "lint:unused": "node tooling/knip/main.ts",
     "fmt": "oxfmt packages plugins apps evals verification poc tooling plans deploy README.md AGENTS.md --config .oxfmtrc.json",

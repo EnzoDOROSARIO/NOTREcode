@@ -3,19 +3,24 @@ import { it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import { expect } from 'vitest'
 import { Gates } from '../../land/gates.ts'
-import { selectLintable } from '../main.ts'
+import { addedWarnings, selectLintable } from '../main.ts'
 
 /**
- * `node tooling/lint-changed/main.ts` judges a change on the files it touched, through a real jj workspace and a real
- * oxlint: a warning rule within its cap stays quiet, an error fails by name, a rule above its cap says so, a deleted file
- * is skipped, and an untouched workspace says there is nothing to lint. Real processes because the tool's contract *is*
- * two processes (`jj diff --name-only`, then oxlint over what it printed).
+ * `node --run lint:changed` judges a change on the files it touched, through a real jj workspace and a real oxlint: an
+ * error fails by name, a warning rule may keep what `@-` already held in those files and may not grow by one finding, a
+ * deleted file is skipped, and an untouched workspace says there is nothing to lint. Real processes because the tool's
+ * contract *is* three processes (`jj diff --name-only`, oxlint over what it printed, then oxlint over the same paths at
+ * `@-`).
  */
 
 const tool = new URL('../main.ts', import.meta.url).pathname
 
-/** One finding of `maocode(no-deeply-nested-ternary)`, whose cap is above 1: a changed file may hold it and pass. */
-const cappedFinding = "export const label = (state: string) => (state === 'a' ? 'A' : state === 'b' ? 'B' : state === 'c' ? 'C' : 'other')\n"
+/**
+ * One file holding span-name findings of `maocode(effect-span-name-format)`, whose cap is 1: `LoadThing` breaks the
+ * `<subject> <verb>` spelling, so each statement here is one finding.
+ */
+const spanFile = (names: ReadonlyArray<string>) =>
+  `import { Effect } from 'effect'\n\n${names.map((name, index) => `export const ${name} = Effect.succeed(${index + 1}).pipe(Effect.withSpan('${name}'))`).join('\n')}\n`
 
 /** An uncapped error (`no-unused-vars`, severity `error`): the tool must name the file and line it is on. */
 const uncappedError = 'export const read = (text: string) => {\n  const unused = 1\n  return text\n}\n'
@@ -56,35 +61,59 @@ it('keeps the files oxlint reads and drops the rest, in the order jj printed the
   ).toEqual(['packages/x/src/a.ts', 'apps/web/src/b.tsx', 'tooling/c.mts', 'ui/d.jsx', 'tooling/e.mjs'])
 })
 
+it('judges a rule on the findings a change adds, not on a count that fits under the whole-repo cap', () => {
+  expect(addedWarnings({ now: { 'maocode(effect-span-name-format)': 1 }, before: {} })).toEqual([
+    { rule: 'maocode(effect-span-name-format)', count: 1, before: 0 },
+  ])
+  // The same finding it inherited: the rule may keep it, and one it removed is not a regression.
+  expect(addedWarnings({ now: { 'maocode(effect-span-name-format)': 1 }, before: { 'maocode(effect-span-name-format)': 1 } })).toEqual([])
+  expect(addedWarnings({ now: {}, before: { 'maocode(effect-span-name-format)': 2 } })).toEqual([])
+})
+
 it.live(
-  'fails on an error in a changed file and names its line, while a capped warning stays quiet',
+  'fails on an error in a changed file and names its line',
   () =>
     Effect.gen(function* () {
       const { write, run } = yield* scratch
-      yield* write('packages/x/src/ternary.ts', cappedFinding)
       yield* write('packages/x/src/untyped.ts', uncappedError)
       const result = yield* run()
       expect(result.stderr).toContain('error eslint(no-unused-vars) packages/x/src/untyped.ts:2')
-      expect(result.stderr).not.toContain('over cap')
+      expect(result.stderr).not.toContain('new warning')
       expect(result.code).toBe(1)
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   60_000,
 )
 
 it.live(
-  'fails when a changed file puts a capped warning rule above its cap',
+  'fails when a change adds one warning to a rule that sits at its cap',
   () =>
     Effect.gen(function* () {
       const { write, run } = yield* scratch
-      // Two findings of a rule whose cap is 1: the changed files alone are above it, with no repository-wide slack to hide it.
-      yield* write(
-        'packages/x/src/span.ts',
-        "import { Effect } from 'effect'\n\nexport const first = Effect.succeed(1).pipe(Effect.withSpan('LoadThing'))\nexport const second = Effect.succeed(2).pipe(Effect.withSpan('SaveThing'))\n",
-      )
+      // One finding of a rule capped at 1: the changed file alone fits under the repository-wide cap, so only the parent
+      // baseline says the change added it.
+      yield* write('packages/x/src/span.ts', spanFile(['LoadThing']))
       const result = yield* run()
-      expect(result.stderr).toContain('over cap: maocode(effect-span-name-format) 2 > 1')
+      expect(result.stderr).toContain('new warning: maocode(effect-span-name-format) 1 in the changed files (0 at the parent, cap 1)')
       expect(result.stderr).toContain('packages/x/src/span.ts:3')
       expect(result.code).toBe(1)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  60_000,
+)
+
+it.live(
+  'keeps a warning the change inherited and a removal quiet, because the parent revision holds the same findings',
+  () =>
+    Effect.gen(function* () {
+      const { jj, write, run } = yield* scratch
+      yield* write('packages/x/src/span.ts', spanFile(['LoadThing', 'SaveThing']))
+      yield* jj(['describe', '-m', 'base'])
+      yield* jj(['new'])
+      // Only the second finding goes away: the file still holds one, and the change added none.
+      yield* write('packages/x/src/span.ts', spanFile(['LoadThing']))
+      const result = yield* run()
+      expect(result.stderr).not.toContain('new warning')
+      expect(result.stdout).toContain('0 errors, 1 warning(s) and none of them new')
+      expect(result.code).toBe(0)
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   60_000,
 )

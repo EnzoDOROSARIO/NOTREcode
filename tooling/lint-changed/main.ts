@@ -5,10 +5,13 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { LintRatchet } from '../lint-ratchet/ratchet.ts'
 
 /**
- * `node tooling/lint-changed/main.ts`: oxlint and the warning ratchet of `node --run lint`, over only the files
- * `jj diff --name-only` lists. A change is judged on what it touched: a warning rule is compared against its cap for the
- * findings this change holds, so a file that is clean now passes even while the repository-wide count still sits at its
- * cap, and someone else's slack never decides the verdict. Caps are never raised here (`node --run lint` owns `--write`).
+ * `node --run lint:changed`: oxlint over only the files `jj diff --name-only` lists, judged on what the change adds.
+ *
+ * A cap in `tooling/lint-ratchet/caps.json` counts findings across the whole repository, so comparing a change's own
+ * findings with that cap lets a new warning through whenever somebody else's slack, or the changed files' own small
+ * count, sits below it. The tool therefore counts the same rule over the same paths at the parent revision too: a rule
+ * may keep what `@-` already held there and may not grow, which is the ratchet's rule (warnings only go down) read on
+ * one change. `node --run lint` keeps judging the whole tree and owns `--write`; nothing here ever raises a cap.
  *
  * The oxlint binary and the config come from this checkout (`tooling/lint-ratchet/../..`), while the files come from the
  * jj workspace the command runs in, so the tool lints any workspace with the rules it lives next to. A deleted file stays
@@ -26,12 +29,26 @@ const extensionOf = (entry: string): string => {
 /** The changed paths oxlint can read, in the order `jj` printed them. */
 export const selectLintable = (paths: ReadonlyArray<string>): ReadonlyArray<string> => paths.filter(entry => lintableExtensions.has(extensionOf(entry)))
 
+/** One warning rule a change added findings to: the count over the files it touched, and what those same paths held. */
+interface AddedWarning {
+  readonly rule: string
+  readonly count: number
+  readonly before: number
+}
+
 /**
- * The caps that apply to this change: only the rules its own findings mention. A rule the change never triggers is not
- * judged, so the tool reports neither another file's slack nor a cap nobody here is near.
+ * The warning rules a change added findings to: the count over the files it touched, against the count over the same
+ * paths at the parent revision. A rule may keep what it already held there — renaming a file or refactoring around a
+ * known finding is not a new one — and may not grow by a single finding.
  */
-export const capsOfChanged = (input: { readonly counts: Readonly<Record<string, number>>; readonly caps: Readonly<Record<string, number>> }) =>
-  Object.fromEntries(Object.entries(input.caps).filter(([rule]) => rule in input.counts))
+export const addedWarnings = (input: {
+  readonly now: Readonly<Record<string, number>>
+  readonly before: Readonly<Record<string, number>>
+}): ReadonlyArray<AddedWarning> =>
+  Object.entries(input.now)
+    .map(([rule, count]) => ({ rule, count, before: input.before[rule] ?? 0 }))
+    .filter(row => row.count > row.before)
+    .toSorted((left, right) => left.rule.localeCompare(right.rule))
 
 /** A tool this program needs said no: its own output is above, so only the way forward is left to say. */
 class LintChangedFailed extends Schema.TaggedError<LintChangedFailed>()('LintChangedFailed', { message: Schema.String, hint: Schema.String }) {}
@@ -60,12 +77,26 @@ const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const checkout = path.resolve(import.meta.dirname, '..', '..')
+  const oxlint = path.join(checkout, 'node_modules/.bin/oxlint')
 
   const insideWorkspace = (error: Captured) =>
     new LintChangedFailed({
       message: `\`jj root\` did not name a jj workspace: ${error.stderr.trim() === '' ? `exit ${error.code}` : error.stderr.trim()}`,
       hint: 'Run it inside a jj workspace (`jj git init` there), or `node --run lint` for the whole tree from this checkout.',
     })
+
+  const noReport = (error: Captured) =>
+    new LintChangedFailed({
+      message: `oxlint did not print a JSON report: ${error.stderr.trim() === '' ? `exit ${error.code}` : error.stderr.trim()}`,
+      hint: 'Running `node --run lint` from this checkout shows oxlint’s own error (a broken .oxlintrc.json or JS plugin).',
+    })
+
+  /** oxlint over one directory, the config always this checkout's, decoded into the ratchet's report. */
+  const lint = (input: { readonly dir: string; readonly entries: ReadonlyArray<string>; readonly span: string }) =>
+    capture({ command: oxlint, args: ['--config', path.join(checkout, '.oxlintrc.json'), '--format=json', ...input.entries], cwd: input.dir }).pipe(
+      Effect.flatMap(run => Schema.decodeUnknownEffect(LintRatchet.reportFromJson)(run.stdout).pipe(Effect.mapError(() => noReport(run)))),
+      Effect.withSpan(input.span),
+    )
 
   const rootRun = yield* capture({ command: 'jj', args: ['root'] }).pipe(Effect.withSpan('jj root read'))
   if (rootRun.code !== 0) return yield* insideWorkspace(rootRun)
@@ -87,36 +118,63 @@ const program = Effect.gen(function* () {
     return yield* Console.log(`lint-changed: no changed files to lint (${changed.length} path(s) in \`jj diff --name-only\`, none a file oxlint reads).`)
   }
 
-  const oxlintRun = yield* capture({
-    command: path.join(checkout, 'node_modules/.bin/oxlint'),
-    args: ['--config', path.join(checkout, '.oxlintrc.json'), '--format=json', ...present],
-    cwd: root,
-  }).pipe(Effect.withSpan('oxlint changed run'))
-  const report = yield* Schema.decodeUnknownEffect(LintRatchet.reportFromJson)(oxlintRun.stdout).pipe(
-    Effect.mapError(
-      () =>
-        new LintChangedFailed({
-          message: `oxlint did not print a JSON report: ${oxlintRun.stderr.trim() === '' ? `exit ${oxlintRun.code}` : oxlintRun.stderr.trim()}`,
-          hint: 'Running `node --run lint` from this checkout shows oxlint’s own error (a broken .oxlintrc.json or JS plugin).',
-        }),
-    ),
-  )
-  const caps = yield* Schema.decodeUnknownEffect(LintRatchet.capsFromJson)(yield* fs.readFileString(path.join(checkout, 'tooling/lint-ratchet/caps.json')))
-  const verdict = LintRatchet.judge({ diagnostics: report.diagnostics, caps: capsOfChanged({ counts: LintRatchet.countsOf(report.diagnostics), caps }) })
+  const report = yield* lint({ dir: root, entries: present, span: 'oxlint changed run' })
 
-  for (const error of verdict.errors) yield* Console.error(`error ${error.code} ${error.filename}:${error.labels[0]?.span.line ?? 0} ${error.message}`)
-  for (const overrun of verdict.overruns) {
-    yield* Console.error(`over cap: ${overrun.rule} ${overrun.count} > ${overrun.cap}`)
-    for (const line of LintRatchet.findingsOf({ diagnostics: report.diagnostics, rule: overrun.rule })) yield* Console.error(`  ${line}`)
+  // What those same paths held at `@-`: the only baseline that separates a finding the change added from one it inherited.
+  const parentRun = yield* capture({ command: 'jj', args: ['log', '-r', '@-', '--no-graph', '-T', 'commit_id'], cwd: root }).pipe(
+    Effect.withSpan('jj parent read'),
+  )
+  const parent = parentRun.code === 0 ? parentRun.stdout.split('\n')[0]?.trim() : undefined
+  if (parent === undefined || parent === '') return yield* insideWorkspace(parentRun)
+
+  const inherited = yield* Effect.forEach(
+    present,
+    entry =>
+      capture({ command: 'jj', args: ['file', 'show', '-r', parent, '--', entry], cwd: root }).pipe(
+        Effect.map(run => ({ entry, contents: run.code === 0 ? run.stdout : undefined })),
+      ),
+    // One `jj` per changed path: bounded, so a large change does not land hundreds of processes on one repository lock.
+    { concurrency: 8 },
+  )
+  const before = yield* Effect.scoped(
+    Effect.gen(function* () {
+      const copies = inherited.filter(row => row.contents !== undefined)
+      if (copies.length === 0) return {}
+      // A file the parent revision did not have (or had empty) has nothing to type-check against; only findings count.
+      const scratch = yield* fs.makeTempDirectoryScoped()
+      yield* Effect.forEach(
+        copies,
+        row =>
+          Effect.gen(function* () {
+            const target = path.join(scratch, row.entry)
+            yield* fs.makeDirectory(path.dirname(target), { recursive: true })
+            yield* fs.writeFileString(target, row.contents ?? '')
+          }),
+        { concurrency: 'unbounded' },
+      )
+      const baseline = yield* lint({ dir: scratch, entries: copies.map(row => row.entry), span: 'oxlint parent run' })
+      return LintRatchet.countsOf(baseline.diagnostics)
+    }),
+  )
+
+  const caps = yield* Schema.decodeUnknownEffect(LintRatchet.capsFromJson)(yield* fs.readFileString(path.join(checkout, 'tooling/lint-ratchet/caps.json')))
+  const errors = report.diagnostics.filter(diagnostic => diagnostic.severity === 'error')
+  const counts = LintRatchet.countsOf(report.diagnostics)
+  const added = addedWarnings({ now: counts, before })
+
+  for (const error of errors) yield* Console.error(`error ${error.code} ${error.filename}:${error.labels[0]?.span.line ?? 0} ${error.message}`)
+  for (const row of added) {
+    yield* Console.error(`new warning: ${row.rule} ${row.count} in the changed files (${row.before} at the parent, cap ${caps[row.rule] ?? 0})`)
+    for (const line of LintRatchet.findingsOf({ diagnostics: report.diagnostics, rule: row.rule })) yield* Console.error(`  ${line}`)
   }
-  if (verdict.errors.length > 0 || verdict.overruns.length > 0) {
+  if (errors.length > 0 || added.length > 0) {
     return yield* new LintChangedFailed({
-      message: `${verdict.errors.length} lint error(s), ${verdict.overruns.length} warning rule(s) above their cap in the changed files.`,
-      hint: 'Fix the findings above (each names its file and line). A cap is never raised: `node --run lint` judges the whole tree and, once the findings are gone, lowers the caps it can.',
+      message: `${errors.length} lint error(s), ${added.length} warning rule(s) this change adds findings to.`,
+      hint: 'Fix the findings above (each names its file and line). Warnings only go down: a rule may keep what `@-` already had in the files a change touches, never more, and a cap is never raised.',
     })
   }
-  const warnings = Object.values(verdict.counts).reduce((sum, count) => sum + count, 0)
-  return yield* Console.log(`lint-changed: ${present.length} changed file(s), 0 errors, ${warnings} warning(s) within caps.`)
+  const warnings = Object.values(counts).reduce((sum, count) => sum + count, 0)
+  return yield* Console.log(`lint-changed: ${present.length} changed file(s), 0 errors, ${warnings} warning(s) and none of them new.`)
 })
 
 if (import.meta.main) program.pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain)
