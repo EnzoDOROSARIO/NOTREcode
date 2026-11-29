@@ -18,6 +18,11 @@ export interface WebCredentialsOptions {
   readonly hash: (value: string) => Effect.Effect<string>
   readonly now: Effect.Effect<number>
   /**
+   * Hours a session may go unused before its token is refused (`plugins.builtin.web-app.config.sessionIdleHours`);
+   * `undefined` — the default — means no idle window, so a session lives until it expires however long it sits unused.
+   */
+  readonly idleHours?: number | undefined
+  /**
    * The operations one ceiling name stands for, like `@guest` and its group. A session whose stored ceiling name this
    * does not resolve is refused: a host that wired no ceiling resolver must not turn a capped session into a wide one.
    */
@@ -28,6 +33,8 @@ export interface WebResolverOptions {
   /** The process's SQL client: the plugin's migrations run first, which is idempotent, so a host may call this alone. */
   readonly sql: SqlClient.SqlClient
   readonly now?: Effect.Effect<number> | undefined
+  /** The idle window to enforce, in hours; omitted means no idle window. */
+  readonly idleHours?: number | undefined
   /** Reuse the host's digest instead of building another WebCrypto one. */
   readonly digest?: PlatformCrypto['digest'] | undefined
   /** The ceiling a session's stored name maps to (the `@guest` group), read per call like the exposure it caps. */
@@ -105,6 +112,10 @@ export class WebSessions {
       yield* migrate({ plugin: 'web-app', migrations })
       const digest = options.digest ?? (yield* WebSessions.crypto).digest
       const credentials = { store: makeWebStore(options.sql), hash: WebSessions.hash(digest), now: options.now ?? Clock.currentTimeMillis }
-      return webCredentials(options.ceilingOf === undefined ? credentials : { ...credentials, ceilingOf: options.ceilingOf })
+      return webCredentials({
+        ...credentials,
+        ...(options.idleHours === undefined ? {} : { idleHours: options.idleHours }),
+        ...(options.ceilingOf === undefined ? {} : { ceilingOf: options.ceilingOf }),
+      })
     })
 }

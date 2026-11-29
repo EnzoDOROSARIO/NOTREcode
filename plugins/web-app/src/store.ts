@@ -165,6 +165,14 @@ const corrupt = (cause: { readonly message: string }) =>
 const pruneLimit = 500
 /** How seldom a session's `last_seen_at` is written: one row write per session per minute, at most. */
 export const lastSeenEveryMillis = 60_000
+const hourMillis = 60 * 60 * 1000
+
+/**
+ * When one session goes idle: its last authenticated call (or its creation, while it was never used) plus the configured
+ * window. `null` when this installation configured no idle window, so nothing goes idle for being unused.
+ */
+export const idleAtOf = (session: { readonly createdAt: number; readonly lastSeenAt: number | null }, hours: number | undefined): number | null =>
+  hours === undefined ? null : (session.lastSeenAt ?? session.createdAt) + hours * hourMillis
 
 const sessionOf = (row: SessionRow, participant: WebParticipant): LiveSession => ({
   id: row.id,
@@ -178,14 +186,18 @@ const sessionOf = (row: SessionRow, participant: WebParticipant): LiveSession =>
   ceiling: row.ceiling,
 })
 
-export const makeWebStore = (sql: SqlClient.SqlClient) => {
+export const makeWebStore = (sql: SqlClient.SqlClient, idleHours?: number | undefined) => {
   const sessionColumns = sql.literal('id, participant, ceiling, created_at, last_seen_at, expires_at, revoked_at, user_agent, address')
 
-  /** The public session of one row (never its ceiling name); list and revoke both show this shape. */
+  /**
+   * The public session of one row (never its ceiling name); list and revoke both show this shape. With an idle window
+   * configured the session also carries `idleAt`, the moment it goes idle unless it is used again.
+   */
   const publicSession = (row: SessionRow) =>
     Effect.map(decodeParticipant(row.participant), (participant): WebSession => {
       const { ceiling: _ceiling, ...shown } = sessionOf(row, participant)
-      return shown
+      const idleAt = idleAtOf(shown, idleHours)
+      return idleAt === null ? shown : { ...shown, idleAt }
     }).pipe(Effect.mapError(corrupt))
 
   /** The same row as the resolver needs it, ceiling name included. */

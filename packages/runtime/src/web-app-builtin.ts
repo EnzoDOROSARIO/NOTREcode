@@ -98,6 +98,7 @@ export const webAppBuiltin = (): BuiltinPlugin =>
               Option.some(
                 yield* web.WebSessions.fromSql({
                   sql,
+                  idleHours: config.sessionIdleHours,
                   ceilingOf: name => (name === guestExposure ? new Set(exposureOf([guestExposure])) : undefined),
                 }),
               ),

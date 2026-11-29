@@ -323,7 +323,8 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
       const settings = resolveWebAppOptions(yield* Schema.decodeUnknownEffect(WebAppOptions)(options))
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'web-app', migrations })
-      const store = makeWebStore(sql)
+      // The idle window lives in the store, so the list and the resolver agree on when one session goes idle.
+      const store = makeWebStore(sql, settings.sessionIdleHours)
       const { digest, random } = yield* WebSessions.crypto
       const now = options.now ?? Clock.currentTimeMillis
       const maoCommand = options.maoCommand ?? 'mao'

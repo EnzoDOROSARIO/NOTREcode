@@ -37,6 +37,15 @@ export const WebAppOptions = Schema.Struct({
   sessionMaxDays: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 365 }))).annotate({
     description: 'The longest a browser session may live, and the lifetime `web.extend` may reach without a person’s approval. Default: `sessionDays` (30).',
   }),
+  /**
+   * How long a browser session may go unused before it is signed out, in hours, counted from its last authenticated call
+   * (or its creation while it was never used). Unset — the default — means no idle window at all: a browser left open
+   * over a night keeps its session until it expires. 8 is the usual choice for a laptop that may be lost.
+   */
+  sessionIdleHours: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 720 }))).annotate({
+    description:
+      'How long a browser session may go unused before it is signed out, in hours (1–720), counted from its last authenticated call. Unset means no idle window: a session lives until it expires.',
+  }),
   /** How long an owner-approved sign-in request stays open. Default 300 (five minutes). */
   requestTtlSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3_600 }))).annotate({
     description: 'How long a sign-in request the served page creates stays open before it expires. Default 300 (five minutes).',
@@ -76,6 +85,8 @@ export interface ResolvedWebAppOptions {
   readonly loginTtlSeconds: number
   readonly sessionDays: number
   readonly sessionMaxDays: number
+  /** Hours a session may go unused before it is refused; `undefined` when this installation configured no idle window. */
+  readonly sessionIdleHours: number | undefined
   readonly requestTtlSeconds: number
   readonly requestLimitPerAddress: number
   readonly requestLimit: number
@@ -89,6 +100,8 @@ export const resolveWebAppOptions = (options: WebAppOptions): ResolvedWebAppOpti
   sessionDays: options.sessionDays ?? webAppDefaults.sessionDays,
   // A ceiling nobody configured is today's lifetime: an extension may reach the same 30 days a fresh login link gets.
   sessionMaxDays: options.sessionMaxDays ?? options.sessionDays ?? webAppDefaults.sessionDays,
+  // Deliberately no default: an idle window that nobody configured would sign people out of a page they left open.
+  sessionIdleHours: options.sessionIdleHours,
   requestTtlSeconds: options.requestTtlSeconds ?? webAppDefaults.requestTtlSeconds,
   requestLimitPerAddress: options.requestLimitPerAddress ?? webAppDefaults.requestLimitPerAddress,
   requestLimit: options.requestLimit ?? webAppDefaults.requestLimit,

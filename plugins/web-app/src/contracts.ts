@@ -62,6 +62,11 @@ export const WebSession = Schema.Struct({
   revokedAt: Schema.NullOr(Millis),
   userAgent: Schema.NullOr(Schema.String.check(Schema.isMaxLength(200))),
   address: Schema.NullOr(Schema.String.check(Schema.isMaxLength(100))),
+  /**
+   * When this session goes idle, with `plugins.builtin.web-app.config.sessionIdleHours` set: its last authenticated
+   * call plus the window, after which its token is refused. Absent when the installation configured no idle window.
+   */
+  idleAt: Schema.optionalKey(Millis),
 })
 export type WebSession = typeof WebSession.Type
 
