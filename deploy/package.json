@@ -17,6 +17,7 @@
     "@maocode/kernel": "workspace:*",
     "@maocode/relay": "workspace:*",
     "@maocode/runtime": "workspace:*",
+    "@maocode/runtime-contracts": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
     "@maocode/threads": "workspace:*",
     "@maocode/transport": "workspace:*",

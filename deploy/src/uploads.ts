@@ -2,6 +2,7 @@ import type { R2Bucket } from '@cloudflare/workers-types'
 import { Effect, Layer, Option, Schema } from 'effect'
 import { Digest, Mac, SecureRandom } from 'effect/crypto'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
+import { sameToken } from '@maocode/runtime-contracts/tokens'
 import { presign, verifyPresigned } from '../../plugins/artifacts/src/sigv4.ts'
 
 /**
@@ -98,17 +99,6 @@ export interface UploadsOptions {
 export const uploadsCryptoLayer = Layer.mergeAll(Digest.layerWebCrypto, Mac.layerWebCrypto).pipe(Layer.provideMerge(SecureRandom.layerWebCrypto))
 
 const utf8 = new TextEncoder()
-
-/** Length-checked, accumulate-XOR comparison: a wrong token costs the same as a right one whatever it shares. */
-const sameToken = (presented: string, expected: string) => {
-  if (expected === '') return false
-  const left = utf8.encode(presented)
-  const right = utf8.encode(expected)
-  if (left.length !== right.length) return false
-  let difference = 0
-  for (let index = 0; index < left.length; index++) difference |= (left[index] ?? 0) ^ (right[index] ?? 0)
-  return difference === 0
-}
 
 const bearerOf = (request: HttpServerRequest.HttpServerRequest) => {
   const header = request.headers['authorization'] ?? ''

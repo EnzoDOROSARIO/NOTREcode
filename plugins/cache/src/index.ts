@@ -5,10 +5,8 @@ export {
   CacheStorageFailure,
   cacheDelete,
   cacheGet,
-  cacheKeyPattern,
   cachePut,
   cacheStats,
-  isCacheKey,
   maxEntryCharacters,
   operations,
 } from './contracts.ts'

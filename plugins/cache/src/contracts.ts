@@ -1,4 +1,5 @@
 import { defineOperation } from '@maocode/kernel'
+import { cacheKeyPattern } from '@maocode/runtime-contracts/cache-key'
 import { Schema } from 'effect'
 
 /**
@@ -7,12 +8,6 @@ import { Schema } from 'effect'
  * `/v8/artifacts/:hash` (the server profile mounts it beside the transport), and an entry is the prototype's JSON
  * document (`tooling/cache/store.ts`'s `Entry`) exactly as written: this plugin is a store, not a second protocol.
  */
-
-/** A cache key is a hash, a manifest key or a task name: letters, digits, dot, dash and underscore, never a path. */
-export const cacheKeyPattern = /^[A-Za-z0-9._-]{1,200}$/u
-
-/** Whether a key is one this API serves: the shape, minus the two names that would name a directory. */
-export const isCacheKey = (key: string) => cacheKeyPattern.test(key) && key !== '.' && key !== '..'
 
 /** Entries one installation keeps by default; the oldest is evicted past this. */
 export const defaultMaxEntries = 20_000

@@ -1,4 +1,6 @@
 import type { R2Bucket } from '@cloudflare/workers-types'
+import { isCacheKey } from '@maocode/runtime-contracts/cache-key'
+import { sameToken } from '@maocode/runtime-contracts/tokens'
 
 /**
  * The result cache as a Worker: Turborepo's `/v8/artifacts/:hash` API (GET/HEAD/PUT) in front of one R2 bucket, under a
@@ -14,24 +16,8 @@ import type { R2Bucket } from '@cloudflare/workers-types'
  * rather than accepting anything, and neither value ever appears in a response or a log line.
  */
 
-/** A cache key is a hash, a manifest key or a task name: never a path, so `/`, `.` and `..` cannot escape the prefix. */
-const keyPattern = /^[A-Za-z0-9._-]{1,200}$/u
-
 const artifactPrefix = '/v8/artifacts/'
 const defaultPrefix = 'cache/'
-
-const encoder = new TextEncoder()
-
-/** Length-checked, accumulate-XOR comparison: a wrong token costs the same as a right one whatever it shares. */
-const sameToken = (presented: string, expected: string) => {
-  if (expected === '') return false
-  const left = encoder.encode(presented)
-  const right = encoder.encode(expected)
-  if (left.length !== right.length) return false
-  let difference = 0
-  for (let index = 0; index < left.length; index++) difference |= (left[index] ?? 0) ^ (right[index] ?? 0)
-  return difference === 0
-}
 
 const bearerOf = (request: CacheRequest): string => {
   const header = request.headers.get('authorization') ?? ''
@@ -90,7 +76,7 @@ const objectKeyOf = (input: { readonly prefix: string; readonly request: CacheRe
   const path = new URL(input.request.url).pathname
   if (!path.startsWith(artifactPrefix)) return undefined
   const key = path.slice(artifactPrefix.length)
-  if (!keyPattern.test(key) || key === '.' || key === '..') return undefined
+  if (!isCacheKey(key)) return undefined
   return `${input.prefix}${key}`
 }
 

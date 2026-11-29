@@ -1098,6 +1098,9 @@ importers:
       '@maocode/runtime':
         specifier: workspace:*
         version: link:../packages/runtime
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../packages/runtime-contracts
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../plugins/storage-sqlite
@@ -2888,6 +2891,9 @@ importers:
       '@maocode/mcp':
         specifier: workspace:*
         version: link:../mcp
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       '@maocode/storage':
         specifier: workspace:*
         version: link:../../packages/storage

@@ -1,5 +1,5 @@
 import { defineOperation } from '@maocode/kernel'
-import { ActiveProfile, ProfileConfig, ProfileName, ProfileOverlayIncomplete, UserProfileFile } from '@maocode/runtime'
+import { ActiveProfile, ProfileConfig, ProfileName, ProfileOverlayIncomplete, ProfileParts, UserProfileFile } from '@maocode/runtime'
 import { Schema } from 'effect'
 import { Applied, ConfigConfirmationRequired, ConfigImportInvalid, ConfigScopeRefused, ConfigStoreFailure, ConfigValueInvalid } from './contracts.ts'
 import { ProfileDiff, ProfileDiffRow } from './profile-diff.ts'
@@ -12,15 +12,12 @@ import { ProfileDiff, ProfileDiffRow } from './profile-diff.ts'
 export const ProfileSource = Schema.Literals(['builtin', 'home', 'project', 'distribution'])
 export type ProfileSource = typeof ProfileSource.Type
 
-/** One part of a profile a `use` entry can take (`"full[plugins]"`); the grader of `contributions[].parts`. */
-const ProfilePart = Schema.Literals(['plugins', 'approvals', 'accounts'])
-
 /** One profile document that applied, in order, and what it contributed: what a composition adds over a single `extends`. */
 const ProfileContribution = Schema.Struct({
   profile: Schema.String,
   source: ProfileSource,
   file: Schema.NullOr(Schema.String),
-  parts: Schema.Array(ProfilePart),
+  parts: Schema.Array(ProfileParts),
   /** The `use` entry that asked for it; the profile's own name for its own document. */
   via: Schema.String,
   order: Schema.Int,

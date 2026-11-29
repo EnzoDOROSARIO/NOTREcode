@@ -147,13 +147,7 @@ export const ProfileName = Schema.String.check(
   Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,39}$/, { message: 'expected a profile name: lower-case letters, digits and dashes, at most 40, such as "alex"' }),
 )
 
-/**
- * What one profile contributes, and what a `use` entry can narrow (`"full[plugins]"`): its plugin switches and configs,
- * its approval mode, its declared accounts. Appearance (`layout`, `theme`) and `packs` describe a profile, never its
- * parents, so they are not parts.
- */
-export const ProfileParts = Schema.Literals(['plugins', 'approvals', 'accounts'])
-export type ProfilePart = typeof ProfileParts.Type
+export { ProfileParts, type ProfilePart } from './profile-parts.ts'
 
 /** One `use` entry: a profile name, and the parts in brackets when only those should apply. */
 export const ProfileExtendsEntry = Schema.NonEmptyString

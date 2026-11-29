@@ -6,6 +6,8 @@
  *
  * Pure, so the refusal rules are unit-testable without a socket: the caller passes the clock and a random source.
  */
+import { sameToken } from '@maocode/runtime-contracts/tokens'
+
 const setupCookieName = 'maocode_setup_session'
 const setupCsrfHeader = 'x-maocode-csrf'
 /** Long enough to finish a setup pass, short enough that a forgotten tab stops being a capability. */
@@ -58,14 +60,6 @@ export interface SetupBridge {
 }
 
 const refusal = (status: number, error: string, hint: string): SetupRefusal => ({ status, error, hint })
-
-/** Equal-time comparison, so a token cannot be guessed byte by byte from response times. */
-const sameToken = (left: string, right: string) => {
-  if (left.length !== right.length) return false
-  let difference = 0
-  for (let index = 0; index < left.length; index += 1) difference |= left.charCodeAt(index) ^ right.charCodeAt(index)
-  return difference === 0
-}
 
 const randomToken = (options: { readonly bytes: number }) =>
   [...crypto.getRandomValues(new Uint8Array(options.bytes))].map(byte => byte.toString(16).padStart(2, '0')).join('')

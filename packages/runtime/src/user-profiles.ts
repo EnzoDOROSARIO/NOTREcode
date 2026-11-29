@@ -1,5 +1,6 @@
 import { ApprovalModes, approvalModes, type ApprovalMode } from '@maocode/runtime-contracts/approvals'
 import { Effect, Option, Schema } from 'effect'
+import { ProfileParts } from './profile-parts.ts'
 import type {
   ActiveProfile,
   InstallationConfigFile,
@@ -120,7 +121,7 @@ export interface ProfileContribution {
   readonly profile: string
   readonly source: 'builtin' | 'home' | 'project'
   readonly file: string | null
-  readonly parts: ReadonlyArray<'plugins' | 'approvals' | 'accounts'>
+  readonly parts: ReadonlyArray<ProfilePart>
   readonly via: string
   /** 1-based position in the composition, so a reader can see what applied over what. */
   readonly order: number
@@ -155,7 +156,7 @@ export interface ResolvedProfile {
 }
 
 /** Which settings one `use` entry asked for: all three parts, or the ones in brackets. */
-const allParts: ReadonlyArray<ProfilePart> = ['plugins', 'approvals', 'accounts']
+const allParts: ReadonlyArray<ProfilePart> = [...ProfileParts.literals]
 
 /** One `use` entry, split: the profile it names, and the parts in brackets (`null` means all of them). */
 export interface ProfileExtendsRef {
@@ -185,7 +186,7 @@ export const describeComposition = (document: UserProfileFile): string | null =>
 }
 
 /** Whether a string names a part of a profile: the one narrowing every part filter goes through. */
-const isPart = (value: string): value is ProfilePart => value === 'plugins' || value === 'approvals' || value === 'accounts'
+const isPart = (value: string): value is ProfilePart => allParts.some(part => part === value)
 
 /** Whether one document actually sets that part, which a bracketed entry requires. */
 const setsPart = (options: { readonly document: UserProfileFile; readonly part: ProfilePart }) => {
