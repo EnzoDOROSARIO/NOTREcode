@@ -1,0 +1,24 @@
+┌─ threads 2 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/ search              ││                                                      │
+│  Port the inbox to t…││                                                      │
+│  Fix the flaky watch…││                                                      │
+│                      ││                                                      │
+│ ┌─ Goals · paused · 2 ─────────────────────────────────────────────────────┐ │
+│ │ › ◐ Port the inbox screen to the TUI    paused · 0/20 · user · <id>  │ │
+│ │   ● Make the watcher test deterministic active · 0/20 · <id>         │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │ [p] Pause  [u] Resume  [i] Progress  [esc] close                         │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ new thread · enter sends ───────────────────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>        esc close · ↑↓ move · tab section

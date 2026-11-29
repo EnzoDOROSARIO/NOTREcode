@@ -1,0 +1,24 @@
+┌─ threads 2 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/┌─ goals.get ──────────────────────────────────────────────────────────────┐ │
+│ │ ◐ Port the inbox screen to the TUI                                       │ │
+│ │ paused · round 0/20                                                      │ │
+│ │ user: paused by local                                                    │ │
+│ │ thread <id>                              │ │
+│ │                                                                          │ │
+│ │ created · local · Port the inbox screen to the TUI                       │ │
+│ │ paused · local · paused                                                  │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │ ↑↓ scroll · c copy · [esc] close                                         │─┘
+│ └──────────────────────────────────────────────────────────────────────────┘─┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>    esc back · ↑↓ scroll · pgup pgdn page
