@@ -37,6 +37,8 @@ const failure = (message: string): UiAssetsFailure =>
 
 const readFailure = (plugin: string) => (error: PlatformError.PlatformError) => failure(`cannot read ${plugin}'s ui/ folder: ${error.message}`)
 
+const existsFailure = (target: string) => (error: PlatformError.PlatformError) => failure(`cannot check ${target}: ${error.message}`)
+
 /** Every regular file under one `ui/` folder, keyed `<plugin>/<path under ui/>`. */
 const readUiFolder = (input: {
   readonly plugin: string
@@ -75,7 +77,7 @@ export const readUiFolders = (options: { readonly root: string }): Effect.Effect
     const folders: Array<{ readonly plugin: string; readonly directory: string }> = []
     for (const entry of plugins.sort()) {
       const directory = path.join(options.root, 'plugins', entry)
-      if (!(yield* fs.exists(path.join(directory, 'ui')))) continue
+      if (!(yield* fs.exists(path.join(directory, 'ui')).pipe(Effect.mapError(existsFailure(`plugins/${entry}/ui`))))) continue
       const manifest = yield* fs
         .readFileString(path.join(directory, 'package.json'))
         .pipe(Effect.mapError(error => failure(`cannot read ${entry}'s package.json: ${error.message}`)))
@@ -90,7 +92,7 @@ export const readUiFolders = (options: { readonly root: string }): Effect.Effect
     const map: Record<string, string> = {}
     let bytes = 0
     for (const folder of folders) {
-      if (!(yield* fs.exists(path.join(folder.directory, 'ui')))) continue
+      if (!(yield* fs.exists(path.join(folder.directory, 'ui')).pipe(Effect.mapError(existsFailure(`${folder.plugin}'s ui/ folder`))))) continue
       for (const [key, source] of yield* readUiFolder({ plugin: folder.plugin, directory: path.join(folder.directory, 'ui') })) {
         map[key] = source
         bytes += new TextEncoder().encode(source).byteLength
