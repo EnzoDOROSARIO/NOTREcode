@@ -195,7 +195,7 @@ describe('Settings › Config on Effect UI', () => {
   it.effect('story: export rides one Command, and an import is previewed before it is applied', () =>
     Effect.gen(function* () {
       const s = yield* Story.make(ConfigNoDeps, {})
-      assert.deepStrictEqual(s.subscriptions, ['configChanges'])
+      assert.deepStrictEqual(s.subscriptions, ['configUrl', 'configChanges'])
       s.resolve(LoadConfig, loaded({ infos: [poll], values: [pollValue] }))
         .send(ConfigMessage.Export())
         .expectExact(ExportConfig)

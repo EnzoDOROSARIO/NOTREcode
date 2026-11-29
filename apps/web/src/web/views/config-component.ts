@@ -20,6 +20,7 @@ import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
+import { PageUrl } from '../url-state.ts'
 import { fieldId, shapeControl } from './setting-controls.ts'
 import { type Shape, SettingShape } from './setting-shape.ts'
 
@@ -36,6 +37,8 @@ export const ConfigMessage = UiSchema.TaggedEnum({
   Failed: { message: Schema.String },
   Typed: { value: Schema.String },
   ToggledModified: {},
+  /** The address bar moved (Back or Forward): this search and this filter are the ones it names now. */
+  FilteredByUrl: { query: Schema.String, modifiedOnly: Schema.Boolean },
   Drafted: { key: Schema.String, value: Schema.String },
   Committed: { key: Schema.String, value: Schema.String },
   /** Text typed into the field at `path` inside a setting (an object's field, a list item, a record entry). */
@@ -469,8 +472,8 @@ export const ConfigNoDeps = ConfigDef.make({
     $.set({
       plugins: [],
       settings: [],
-      query: '',
-      modifiedOnly: false,
+      query: PageUrl.read().configQ,
+      modifiedOnly: PageUrl.read().configOnly,
       drafts: {},
       errors: {},
       pending: {},
@@ -489,8 +492,16 @@ export const ConfigNoDeps = ConfigDef.make({
         error: '',
         pending: Object.fromEntries(Object.entries($.model.pending).filter(([key]) => $.model.errors[key] !== undefined)),
       }),
-    Typed: ($, { value }) => $.evolve({ query: value }),
-    ToggledModified: $ => $.evolve({ modifiedOnly: !$.model.modifiedOnly }),
+    Typed: ($, { value }) => {
+      PageUrl.write({ configQ: value.trim() === '' ? null : value })
+      return $.evolve({ query: value })
+    },
+    ToggledModified: $ => {
+      const modifiedOnly = !$.model.modifiedOnly
+      PageUrl.write({ configOnly: modifiedOnly ? '1' : null })
+      return $.evolve({ modifiedOnly })
+    },
+    FilteredByUrl: ($, { query, modifiedOnly }) => $.evolve({ query, modifiedOnly }),
     Drafted: ($, { key, value }) => $.evolve({ drafts: { ...$.model.drafts, [key]: value } }),
     Committed: ($, { key, value }) => step($, commitAt($.model, key, [], value)),
     EditedAt: ($, { key, path, text }) => $.evolve({ drafts: { ...$.model.drafts, [draftKey(key, path)]: text } }),
@@ -520,6 +531,15 @@ export const ConfigNoDeps = ConfigDef.make({
     Failed: ($, { message }) => $.evolve({ error: message }),
   },
   subscriptions: () => [
+    // The search and the modified-only filter are what a link carries, so Back and Forward are those two choices again.
+    Subscription.make(
+      'configUrl',
+      typeof window === 'undefined'
+        ? Stream.empty
+        : Stream.fromEventListener<PopStateEvent>(window, 'popstate').pipe(
+            Stream.map(() => ConfigMessage.FilteredByUrl({ query: PageUrl.read().configQ, modifiedOnly: PageUrl.read().configOnly })),
+          ),
+    ),
     // Another client's write (the CLI over the transport, an agent) reloads the page's view of the settings.
     Subscription.make(
       'configChanges',

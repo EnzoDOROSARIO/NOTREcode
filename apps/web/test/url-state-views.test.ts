@@ -11,6 +11,7 @@ import { LoadUsage, UsageMessage, UsageNoDeps } from '../src/web/views/usage-com
 import { DiscoverMessage, DiscoverNoDeps, LoadCatalog, LoadSteps } from '../src/web/views/discover-component.ts'
 import { LoadPlugins as DiscoverLoadPlugins } from '../src/web/views/discover-component.ts'
 import { LoadPluginDetail, LoadPlugins, PluginManagerMessage, PluginManagerNoDeps } from '../src/web/views/plugin-manager-component.ts'
+import { ConfigMessage, ConfigNoDeps, LoadConfig } from '../src/web/views/config-component.ts'
 
 /**
  * Every view that owns a shareable choice writes it to the address bar, through `PageUrl`: this drives each view's own
@@ -133,6 +134,31 @@ describe('a view writes the choice it owns to the URL', () => {
         .resolve(LoadPluginDetail, PluginManagerMessage.Failed({ message: 'Disconnected: retry' }))
       assert.strictEqual(reloaded.model.query, 'git')
       assert.strictEqual(reloaded.model.selected, 'goals')
+    }),
+  )
+
+  it.effect('the config search and its modified-only filter, and Back moving them', () =>
+    Effect.gen(function* () {
+      const config = yield* Story.make(ConfigNoDeps, {})
+      config.resolve(LoadConfig, ConfigMessage.Loaded({ plugins: [], settings: [] }))
+      config.send(ConfigMessage.Typed({ value: 'memory' }))
+      assert.include(search(), 'configQ=memory')
+      config.send(ConfigMessage.ToggledModified())
+      assert.include(search(), 'configOnly=1')
+      assert.isTrue(config.model.modifiedOnly)
+
+      // Back: the address bar names the search before the filter, and the panel is that search again.
+      globalThis.history.replaceState(null, '', '/?configQ=memory')
+      config.send(ConfigMessage.FilteredByUrl({ query: 'memory', modifiedOnly: false }))
+      assert.isFalse(config.model.modifiedOnly)
+      assert.strictEqual(config.model.query, 'memory')
+
+      // A reload boots on the URL it names.
+      globalThis.history.replaceState(null, '', '/?configQ=memory&configOnly=1')
+      const reloaded = yield* Story.make(ConfigNoDeps, {})
+      reloaded.resolve(LoadConfig, ConfigMessage.Loaded({ plugins: [], settings: [] }))
+      assert.strictEqual(reloaded.model.query, 'memory')
+      assert.isTrue(reloaded.model.modifiedOnly)
     }),
   )
 
