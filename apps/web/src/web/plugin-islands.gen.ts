@@ -6,6 +6,7 @@ export const pluginIslands = {
   '@maocode/backlog/ui/ready': () => import('@maocode/backlog/ui/ready'),
   '@maocode/best-of/ui/best-of': () => import('@maocode/best-of/ui/best-of'),
   '@maocode/code-intel/ui/problems': () => import('@maocode/code-intel/ui/problems'),
+  '@maocode/compositions/ui/compositions': () => import('@maocode/compositions/ui/compositions'),
   '@maocode/delegation/ui/children': () => import('@maocode/delegation/ui/children'),
   '@maocode/drop/ui/drop': () => import('@maocode/drop/ui/drop'),
   '@maocode/goals/ui/goals': () => import('@maocode/goals/ui/goals'),

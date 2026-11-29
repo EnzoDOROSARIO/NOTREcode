@@ -1,0 +1,18 @@
+import type { UiContribution } from '@maocode/docklayout/contracts'
+
+/**
+ * The Compositions panel as data: the palette opens it, and the shell loads its code only then, from the plugin's own
+ * `./ui/compositions` export — nothing of the panel is in the page's entry chunk.
+ *
+ * `multiple: true`: two Compositions panels are two independent views (their own open proposal, their own diff and
+ * confirmation), which is what a second panel of one kind means (writing plugins, rule 7).
+ */
+export const compositionsPanel = {
+  _tag: 'PanelKind',
+  plugin: 'compositions',
+  id: 'compositions',
+  title: 'Compositions',
+  icon: 'plan',
+  multiple: true,
+  source: { _tag: 'Island', module: '@maocode/compositions/ui/compositions' },
+} satisfies UiContribution

@@ -42,6 +42,7 @@ import {
 import { type CompositionDocument, emptyComposition, parseComposition } from './format.ts'
 import { type CompositionLayer, CompositionRules, type CompositionSource, type ResolvedComposition } from './resolve.ts'
 import { makeProposalStore, makeVersionStore, migrations } from './store.ts'
+import { compositionsPanel } from './ui-metadata.ts'
 
 export interface CompositionsPluginOptions<R = never> {
   /** The installation directory: `<home>/compositions/*.{json,yaml,yml}` are installation layers. */
@@ -760,6 +761,8 @@ export const compositionsPlugin = <R = never>(options: CompositionsPluginOptions
               multiple: false,
               source: { _tag: 'Frame', path: 'ui/operations.html' },
             },
+            // Proposals, their diff and a person's decision: an Effect UI island, loaded when the panel is opened.
+            compositionsPanel,
           ],
         }),
       ]

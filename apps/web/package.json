@@ -28,6 +28,7 @@
     "@maocode/capability-builtins": "workspace:*",
     "@maocode/checkpoints": "workspace:*",
     "@maocode/code-intel": "workspace:*",
+    "@maocode/compositions": "workspace:*",
     "@maocode/config": "workspace:*",
     "@maocode/delegation": "workspace:*",
     "@maocode/design": "workspace:*",

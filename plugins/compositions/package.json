@@ -8,14 +8,20 @@
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
     "./blocks": "./src/blocks.ts",
-    "./format": "./src/format.ts"
+    "./format": "./src/format.ts",
+    "./ui-metadata": "./src/ui-metadata.ts",
+    "./ui/compositions": "./src/ui/compositions.ts"
   },
   "dependencies": {
+    "@effect/ui": "catalog:",
+    "@effect/ui-kit": "catalog:",
+    "@maocode/design": "workspace:*",
     "@maocode/docklayout": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/storage": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
+    "@maocode/web-plugin": "workspace:*",
     "effect": "catalog:",
     "yaml": "2.9.1"
   },
