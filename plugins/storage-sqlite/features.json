@@ -1,0 +1,79 @@
+{
+  "plugin": "storage-sqlite",
+  "features": [
+    {
+      "id": "wal-commits",
+      "title": "A write does not wait for a log sync",
+      "summary": "The database opens in WAL mode with `synchronous = NORMAL`, the documented WAL setting: a commit does not fsync the log, a crash or kill of the process loses nothing and cannot corrupt the file, and an OS crash or power loss can roll back the commits since the last checkpoint. An installation that wants every commit synced asks for `storage.sqlite.synchronous: full` and pays one fsync per write. Both modes are one setting, read at boot.",
+      "surfaces": ["server"],
+      "operations": [],
+      "settings": ["storage.sqlite.synchronous"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/storage-sqlite/test/storage.test.ts",
+          "test": "a file database commits in WAL mode without a log sync per commit (synchronous = NORMAL)"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/storage-sqlite/test/storage.test.ts",
+          "test": "synchronous: full syncs every commit (synchronous = FULL)"
+        }
+      ]
+    },
+    {
+      "id": "tables-on-demand",
+      "title": "A table appears when its plugin asks for it",
+      "summary": "Opening the database creates no table of its own: the driver opens the file, turns foreign keys on and leaves the schema to the plugins. Each plugin's own migration creates its tables, applied once, in order, recorded per (plugin, id) so a later start applies nothing, and run in one transaction so a failing migration leaves nothing half applied. Concurrent starts apply each migration exactly once.",
+      "surfaces": ["server"],
+      "operations": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/storage-sqlite/test/storage.test.ts",
+          "test": "migrations apply once, in order, and are recorded per plugin"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/storage-sqlite/test/storage.test.ts",
+          "test": "concurrent migrate calls apply each migration exactly once"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/storage-sqlite/test/storage.test.ts",
+          "test": "a failing migration rolls back with everything before it in the same run"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/storage-sqlite/test/storage.test.ts",
+          "test": "transaction rolls back on failure and foreign keys are enforced"
+        }
+      ]
+    },
+    {
+      "id": "driver-contract",
+      "title": "One contract, any database",
+      "summary": "This package is the `sqlite` driver behind `@maocode/storage`: one `SqlClient` the plugins write SQL against, chosen by `storage.driver` at boot. The same plugin code and the same driver suite run on it and on an in-memory driver, so a third-party engine registers the same port, and an id no loaded driver claims stops the boot naming the ones that were loaded.",
+      "surfaces": ["server"],
+      "operations": [],
+      "settings": ["storage.driver"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "packages/storage/test/substitution.test.ts",
+          "test": "the kernel runs the same read/write paths on the SQLite driver and on an in-memory driver"
+        },
+        {
+          "kind": "unit",
+          "file": "packages/storage/test/substitution.test.ts",
+          "test": "the driver suite observes the same thing on both, so a third party can run it on their own"
+        },
+        {
+          "kind": "unit",
+          "file": "packages/storage/test/substitution.test.ts",
+          "test": "an unknown storage.driver stops the boot, naming the drivers that were loaded"
+        }
+      ]
+    }
+  ]
+}
