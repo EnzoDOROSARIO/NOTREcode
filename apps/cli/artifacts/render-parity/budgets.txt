@@ -1,5 +1,5 @@
 $ mao budgets
-budget 	subject     	    spent / limit	used	state	allowances
-counted	installation	1 calls / 5 calls	 20%	ok   	2 overrides left
-temp   	installation	1 calls / 7 calls	 14%	ok
+BUDGET   SCOPE         METRIC  SPENT  LIMIT  LEFT  RESETS  STATE
+counted  installation  calls       1      5     4          ✓ ok
+temp     installation  calls       1      7     6          ✓ ok
 

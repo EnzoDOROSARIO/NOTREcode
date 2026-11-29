@@ -1,15 +1,21 @@
 $ mao budgets … (one session: enable, set, alert, refusal before the call, override, raise)
 $ mao budgets
-error: no budget is defined, so the budgets plugin is off
-hint: Create one with `mao budgets set <id> --scope installation --metric costMicros --window day --limit 5000000`; that turns budgets on.
+error: no budget defined (budgets are off)
+hint: mao budgets set cap --scope project --metric calls --window day --limit 10
 
 $ mao budgets set daily-calls --scope installation --metric calls --window day --limit 1 --pause 1000
 enabled budgets
-created	daily-calls	on	installation	calls	day	1 calls	alert 80% pause 1000% deny	stored
+created daily-calls
+  state      on
+  scope      installation
+  metric     calls
+  window     day
+  limit      1 calls
+  thresholds alert 80% pause 1000% deny
+  source     stored
 
 $ mao budgets set hourly --scope installation --metric tokens --window rolling --limit 10
 error: invalid input for budgets.set: a rolling window needs rollingMinutes
-  at ["budget"]
 hint: Run `mao budgets set --help` for the flags it takes; `mao ops describe budgets.set` prints the exact input.
 
 $ mao chat new 'count the files'
@@ -17,8 +23,8 @@ Counted.
 run <id-1>: completed
 
 $ mao budgets
-budget     	subject     	    spent / limit	used	state    	forecast
-daily-calls	installation	1 calls / 1 calls	100%	exhausted	forecast 2 calls
+BUDGET       SCOPE         METRIC  SPENT  LIMIT  LEFT  RESETS  STATE
+daily-calls  installation  calls       1      1     0  11h     ✗ exhausted
 
 $ mao chat new 'and now the lines'
 error: agent.run was refused by budgets/spend: budget daily-calls (installation): 1 calls of 1 calls spent in this day. Raise it with `mao budgets set daily-calls --limit <n>` or allow one call with `mao budgets override daily-calls`; held runs continue with `mao budgets resume daily-calls`.
@@ -36,8 +42,8 @@ error: agent.run was refused by budgets/spend: budget daily-calls (installation)
 hint: budgets/spend refused this call: run operations.explain on agent.run to see the guard, then change its configuration or ask a person to allow the call.
 
 $ mao budgets
-budget     	subject     	    spent / limit	used	state    	forecast
-daily-calls	installation	2 calls / 1 calls	200%	exhausted	forecast 4 calls
+BUDGET       SCOPE         METRIC  SPENT  LIMIT  LEFT  RESETS  STATE
+daily-calls  installation  calls       2      1     0  11h     ✗ exhausted
 
 $ mao inbox
 1 needs you, 3 for information.
@@ -48,8 +54,15 @@ $ mao inbox
 `mao inbox read <id…>` marks items read; `mao inbox --all` shows read items too.
 
 $ mao budgets set daily-calls --limit 10
-updated	daily-calls	on	installation	calls	day	10 calls	alert 80% pause 1000% deny	stored
+updated daily-calls
+  state      on
+  scope      installation
+  metric     calls
+  window     day
+  limit      10 calls
+  thresholds alert 80% pause 1000% deny
+  source     stored
 
 $ mao budgets list
-budget     	state	scope       	metric	window	   limit	thresholds                	source
-daily-calls	on   	installation	calls 	day   	10 calls	alert 80% pause 1000% deny	stored
+BUDGET       SCOPE         METRIC  SPENT  LIMIT  LEFT  RESETS
+daily-calls  installation  calls       2     10     8  11h

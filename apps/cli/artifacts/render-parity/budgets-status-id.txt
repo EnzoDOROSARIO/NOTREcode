@@ -1,4 +1,4 @@
 $ mao budgets status --id counted
-budget 	subject     	    spent / limit	used	state	allowances
-counted	installation	1 calls / 5 calls	 20%	ok   	2 overrides left
+BUDGET   SCOPE         METRIC  SPENT  LIMIT  LEFT  RESETS  STATE
+counted  installation  calls       1      5     4          ✓ ok
 

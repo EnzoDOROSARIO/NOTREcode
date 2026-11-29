@@ -1,3 +1,10 @@
 $ mao budgets set daily --limit 9
-updated	daily	on	installation	calls	day	9 calls	alert 80% pause 100% deny	stored
+updated daily
+  state      on
+  scope      installation
+  metric     calls
+  window     day
+  limit      9 calls
+  thresholds alert 80% pause 100% deny
+  source     stored
 

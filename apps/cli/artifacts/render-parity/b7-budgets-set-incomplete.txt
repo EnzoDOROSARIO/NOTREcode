@@ -1,4 +1,3 @@
 $ mao budgets set incomplete
 
 [exit 2] invalid input for budgets.set: Missing key
-  at ["budget"]["scope"]

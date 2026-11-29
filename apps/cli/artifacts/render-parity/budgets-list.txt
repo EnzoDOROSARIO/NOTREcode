@@ -1,5 +1,5 @@
 $ mao budgets list
-budget 	state	scope       	metric	window	  limit	thresholds               	source
-counted	on   	installation	calls 	total 	5 calls	alert 80% pause 100% deny	stored
-temp   	on   	installation	calls 	total 	7 calls	alert 80% pause 100% deny	stored
+BUDGET   SCOPE         METRIC  SPENT  LIMIT  LEFT  RESETS
+counted  installation  calls       1      5     4
+temp     installation  calls       1      7     6
 

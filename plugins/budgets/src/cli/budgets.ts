@@ -3,6 +3,8 @@ import {
   BudgetMetric,
   BudgetScope,
   BudgetWindow,
+  type BudgetEntry,
+  type BudgetState,
   type BudgetStatus,
   budgetMetrics,
   budgetScopes,
@@ -17,8 +19,9 @@ import {
   budgetsStatus,
 } from '../contracts.ts'
 import { runsGet } from '@maocode/runs/contracts'
-import { Effect, Option, Schema } from 'effect'
+import { Clock, Effect, Option, Schema, Terminal } from 'effect'
 import { Caller, type CallerShape, Output, defineCliCommand, failure, render } from '@maocode/cli-plugin'
+import { presentation } from '@maocode/cli-plugin/presentation'
 
 const amounts: Record<BudgetMetric, (value: number) => string> = {
   costMicros: value => `$${(value / 1_000_000).toFixed(value < 10_000_000 ? 4 : 2)}`,
@@ -31,96 +34,219 @@ const amounts: Record<BudgetMetric, (value: number) => string> = {
 const amount = (metric: BudgetMetric, value: number) => amounts[metric](value)
 
 /**
- * A table: every column as wide as its widest cell, the numbers right-aligned so a magnitude compares by eye, the words
- * left so they read as words. A column no row fills is dropped with its header name, so an empty forecast says none
- * without naming a value that is not there, and padding is measured over the rows printed.
+ * The figure a table cell shows, the unit it counts named once by the row's `METRIC`: money keeps its `$` (so a column of
+ * costs reads as money) and time its seconds, while a count is a bare number a column can right-align.
  */
-const aligned = (header: ReadonlyArray<string>, rows: ReadonlyArray<ReadonlyArray<string>>, right: ReadonlySet<number>) => {
-  const columns = Math.max(header.length, ...rows.map(cells => cells.length))
-  const fill = (cells: ReadonlyArray<string>) => [...cells, ...Array<string>(columns - cells.length).fill('')]
-  const grid = rows.map(fill)
-  const kept = Array.from({ length: columns }, (_, column) => column).filter(column => column === 0 || grid.some(cells => (cells[column] ?? '') !== ''))
-  const all = [fill(header), ...grid].map(cells => kept.map(column => cells[column] ?? ''))
-  const widths = kept.map((_, index) => Math.max(...all.map(cells => (cells[index] ?? '').length)))
-  return all.map(cells =>
-    cells
-      .map((cell, index) => (right.has(kept[index] ?? -1) ? cell.padStart(widths[index] ?? 0) : cell.padEnd(widths[index] ?? 0)))
-      .join('\t')
-      .trimEnd(),
-  )
+const figure = (metric: BudgetMetric, value: number) => (metric === 'costMicros' || metric === 'wallMillis' ? amounts[metric](value) : `${value}`)
+
+/** The one command that defines a budget, short enough to fit the hint line of an 80-column terminal. */
+const firstBudget = 'mao budgets set cap --scope project --metric calls --window day --limit 10'
+
+/** The terminal's width in cells: 80 when it cannot be read (a pipe, a CI job, a terminal reporting 0). */
+const terminalWidth = Effect.gen(function* () {
+  const terminal = yield* Terminal.Terminal
+  const columns = yield* terminal.columns.pipe(Effect.orElseSucceed(() => 0))
+  return columns > 0 ? columns : 80
+})
+
+/** One column of a table: its heading, and whether its cells are numbers, which read right-aligned. */
+interface Column {
+  readonly label: string
+  readonly right?: boolean
 }
 
-/** The status table's columns, in the order `statusCells` fills them: a header, so `1 calls / 5 calls` is identified. */
-const statusHeader = ['budget', 'subject', 'spent / limit', 'used', 'state', 'forecast', 'allowances']
+/**
+ * Rows under their headings in the cells a terminal has: every column as wide as its widest cell, two spaces between
+ * columns, a number right-aligned so a magnitude compares by eye, the words left so they read as words.
+ *
+ * A row too wide for the width is never cut — an id, a command and a path have to stay copyable — and stacks instead as
+ * one `label  value` block per row, each value wrapped under its own start. Two tables of this group share the layout, so
+ * `mao budgets` and `mao budgets list` put the same fact in the same column.
+ */
+const grid = (options: {
+  readonly columns: ReadonlyArray<Column>
+  readonly rows: ReadonlyArray<ReadonlyArray<string | undefined>>
+  readonly width: number
+}): ReadonlyArray<string> => {
+  const cells = options.rows.map(row => options.columns.map((_, index) => row[index] ?? ''))
+  if (cells.length === 0) return []
+  const widths = options.columns.map((column, index) =>
+    Math.max(presentation.cellWidth(column.label), ...cells.map(row => presentation.cellWidth(row[index] ?? ''))),
+  )
+  const total = widths.reduce((sum, width) => sum + width, 0) + 2 * (options.columns.length - 1)
+  const line = (row: ReadonlyArray<string>) =>
+    row
+      .map((cell, index) => {
+        const blank = ' '.repeat(Math.max(0, (widths[index] ?? 0) - presentation.cellWidth(cell)))
+        return options.columns[index]?.right === true ? `${blank}${cell}` : `${cell}${blank}`
+      })
+      .join('  ')
+      .trimEnd()
+  if (total <= options.width) return [line(options.columns.map(column => column.label)), ...cells.map(line)]
+  return cells.flatMap((row, index) => [
+    ...(index === 0 ? [] : ['']),
+    ...presentation.keyValues(
+      options.columns.map((column, position) => ({ key: column.label.toLowerCase(), value: row[position] ?? '' })),
+      { indent: '  ', width: Math.max(1, options.width - 2) },
+    ),
+  ])
+}
 
-/** One status row's cells. A total or rolling window has no end, so it has no forecast and the cell stays empty. */
-const statusCells = (status: BudgetStatus) => [
+/**
+ * When a window rolls over, as the row reads it under `RESETS`: `25m`, `6h`, `3d`. A window with no end (run, rolling and
+ * total windows) has no reset, so the cell stays empty rather than naming a moment the read does not have; a window that
+ * ended while the row is read is `due`.
+ */
+const resets = (now: number, windowEnd: number | null): string => {
+  if (windowEnd === null) return ''
+  const seconds = Math.floor((windowEnd - now) / 1_000)
+  if (seconds <= 0) return 'due'
+  if (seconds < 60) return '<1m'
+  const minutes = Math.floor(seconds / 60)
+  if (minutes < 60) return `${minutes}m`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours}h`
+  return `${Math.floor(hours / 24)}d`
+}
+
+/** What a budget covers: the scope alone when it counts each subject on its own, `thread:<id>` when it names one. */
+const scopeCell = (scope: BudgetScope, subject: string | null | undefined) => `${scope}${subject === null || subject === undefined ? '' : `:${subject}`}`
+
+/** How long the window is: a rolling one counts its minutes, a calendar one is its own name, `total` never resets. */
+const windowCell = (budget: Budget) => (budget.window === 'rolling' ? `rolling ${budget.rollingMinutes ?? 0}m` : budget.window)
+
+const thresholdsCell = (budget: Budget) => `alert ${budget.alertPercent ?? 80}% pause ${budget.pausePercent ?? 100}% ${budget.onExceed ?? 'deny'}`
+
+/** The metric, and for a quota budget the account whose windows count. */
+const metricCell = (budget: Budget) => `${budget.metric}${budget.account === undefined ? '' : `@${budget.account}`}`
+
+/** What a state means, in the shared vocabulary's roles: the glyph repeats the word instead of replacing it. */
+const stateRole = (state: BudgetState): 'ok' | 'warning' | 'error' => (state === 'ok' ? 'ok' : state === 'alert' ? 'warning' : 'error')
+
+/**
+ * What each budget counts, what it has spent of it, and when the window rolls over. Both reads of this group draw it, so
+ * `mao budgets list` (the definitions) and `mao budgets` (the spend) put a fact in one column.
+ */
+const spendColumns: ReadonlyArray<Column> = [
+  { label: 'BUDGET' },
+  { label: 'SCOPE' },
+  { label: 'METRIC' },
+  { label: 'SPENT', right: true },
+  { label: 'LIMIT', right: true },
+  { label: 'LEFT', right: true },
+  { label: 'RESETS' },
+]
+
+/** The spend table with the state word on the end: what a status read adds to a definition. */
+const statusColumns: ReadonlyArray<Column> = [...spendColumns, { label: 'STATE' }]
+
+/** One status row, in `statusColumns` order. */
+const statusCells = (status: BudgetStatus, now: number) => [
   status.id,
-  status.subject ?? 'installation',
-  `${amount(status.metric, status.spent)} / ${amount(status.metric, status.limit)}`,
-  `${status.percent}%`,
-  status.state,
-  status.forecast === null ? '' : `forecast ${amount(status.metric, status.forecast)}`,
-  status.overrides === 0 ? '' : `${status.overrides} override${status.overrides === 1 ? '' : 's'} left`,
+  scopeCell(status.scope, status.subject),
+  status.metric,
+  figure(status.metric, status.spent),
+  figure(status.metric, status.limit),
+  figure(status.metric, status.remaining),
+  resets(now, status.windowEnd),
+  presentation.statusLabel(stateRole(status.state), { word: status.state }),
 ]
 
 /** How a held run continues: a paused one resumes, one whose call was refused retries from the call that failed. */
 const resumeHint = (held: HeldRun) => (held.mode === 'paused' ? `mao runs resume ${held.runId}` : `mao runs retry ${held.runId}`)
 
 /**
- * Held runs are what a person has to answer for: they come before the history rows, each naming the budget and scope it
- * counts against and the one command that continues it, so nothing is left as a bare runner id in a cell.
+ * Held runs are what a person has to answer for: they come before the table, each naming the budget it counts against, why
+ * it stopped and the one command that continues it, so nothing is left as a bare runner id in a cell.
  */
-const heldLines = (statuses: ReadonlyArray<BudgetStatus>) => {
+const heldLines = (statuses: ReadonlyArray<BudgetStatus>, width: number) => {
   const held = statuses.flatMap(status => status.held.map(run => ({ status, run })))
   if (held.length === 0) return []
   return [
-    'needs you',
-    ...held.map(({ status, run }) => [`${status.id}`, status.subject ?? 'installation', `run ${run.runId}`, run.mode, run.reason, resumeHint(run)].join('\t')),
+    presentation.statusLabel('warning', { word: 'needs you' }),
+    ...held.flatMap(({ status, run }, index) => [
+      ...(index === 0 ? [] : ['']),
+      ...presentation.keyValues(
+        [
+          { key: 'budget', value: status.id },
+          { key: 'run', value: `${run.runId} (${run.mode})` },
+          { key: 'why', value: run.reason },
+          { key: 'next', value: resumeHint(run) },
+        ],
+        { indent: '  ', width },
+      ),
+    ]),
+    '',
   ]
 }
 
-/** A status block: what needs you first, then the spend each budget holds. */
-const statusLines = (statuses: ReadonlyArray<BudgetStatus>) => [...heldLines(statuses), ...aligned(statusHeader, statuses.map(statusCells), new Set([2, 3]))]
+/** The block a person reads for one budget: what it counts, when it stops, and where the definition came from. */
+const definitionLines = (entry: BudgetEntry, width: number, options: { readonly indent: string; readonly id: boolean }) =>
+  presentation.keyValues(
+    [
+      ...(options.id ? [{ key: 'budget', value: entry.budget.id }] : []),
+      { key: 'state', value: entry.budget.enabled === false ? 'off' : 'on' },
+      { key: 'scope', value: scopeCell(entry.budget.scope, entry.budget.subject) },
+      { key: 'metric', value: metricCell(entry.budget) },
+      { key: 'window', value: windowCell(entry.budget) },
+      { key: 'limit', value: amount(entry.budget.metric, entry.budget.limit) },
+      { key: 'thresholds', value: thresholdsCell(entry.budget) },
+      { key: 'source', value: entry.source },
+    ],
+    { indent: options.indent, width },
+  )
 
-const definitionCells = (budget: Budget, source: string) => [
-  budget.id,
-  budget.enabled === false ? 'off' : 'on',
-  `${budget.scope}${budget.subject === undefined ? '' : `:${budget.subject}`}`,
-  `${budget.metric}${budget.account === undefined ? '' : `@${budget.account}`}`,
-  budget.window === 'rolling' ? `rolling ${budget.rollingMinutes}m` : budget.window,
-  amount(budget.metric, budget.limit),
-  `alert ${budget.alertPercent ?? 80}% pause ${budget.pausePercent ?? 100}% ${budget.onExceed ?? 'deny'}`,
-  source,
-]
+/** One definition, on the status row it has: a budget counts each subject on its own, and one still off has no spend. */
+interface SpendRow {
+  readonly budget: Budget
+  readonly status: BudgetStatus | undefined
+}
 
-/** The list's columns, in the order `definitionCells` fills them. */
-const definitionHeader = ['budget', 'state', 'scope', 'metric', 'window', 'limit', 'thresholds', 'source']
+/** Each definition paired with the status rows it holds, fullest first — the budget nearest its limit is the one read first. */
+const spendRows = (entries: ReadonlyArray<BudgetEntry>, statuses: ReadonlyArray<BudgetStatus>): ReadonlyArray<SpendRow> => {
+  const byId = new Map<string, Array<BudgetStatus>>()
+  for (const status of statuses) byId.set(status.id, [...(byId.get(status.id) ?? []), status])
+  return entries
+    .flatMap((entry): ReadonlyArray<SpendRow> => {
+      const found = byId.get(entry.budget.id) ?? []
+      return found.length === 0 ? [{ budget: entry.budget, status: undefined }] : found.map(status => ({ budget: entry.budget, status }))
+    })
+    .toSorted((left, right) => (right.status?.percent ?? -1) - (left.status?.percent ?? -1))
+}
 
-const definitionLine = (budget: Budget, source: string) => definitionCells(budget, source).join('\t')
+/** One list row: the definition and, when it holds spend, the figures it has reached. */
+const spendRowCells = (row: SpendRow, now: number) =>
+  row.status === undefined
+    ? [row.budget.id, scopeCell(row.budget.scope, row.budget.subject), row.budget.metric, '', figure(row.budget.metric, row.budget.limit), '', '']
+    : [
+        row.budget.id,
+        scopeCell(row.budget.scope, row.status.subject ?? row.budget.subject),
+        row.budget.metric,
+        figure(row.budget.metric, row.status.spent),
+        figure(row.budget.metric, row.status.limit),
+        figure(row.budget.metric, row.status.remaining),
+        resets(now, row.status.windowEnd),
+      ]
 
 /**
- * Budgets are on once one is defined: say how to define one instead of a resolution error. The probe reads the list, so it
- * answers the same on a server that does not serve budgets (`--remote` makes the call there).
+ * Budgets are on once one is defined: a read that finds none says what is missing and names the one command that defines
+ * one, instead of a resolution error. The probe reads the list, so it answers the same on a server that does not serve
+ * budgets (`--remote` makes the call there).
  */
 const requireBudgets = (caller: CallerShape) =>
   caller.invoke(budgetsList, {}).pipe(
     Effect.asVoid,
     Effect.catchIf(
       error => error.code === 'not_found',
-      () =>
-        failure(
-          'no budget is defined, so the budgets plugin is off',
-          'Create one with `mao budgets set <id> --scope installation --metric costMicros --window day --limit 5000000`; that turns budgets on.',
-          'operation_failed',
-        ),
+      () => failure('no budget defined (budgets are off)', firstBudget, 'operation_failed'),
     ),
   )
 
-/** The state each resumed run reached, and why the others could not resume. */
+/** The state each resumed run reached, and why the others could not resume, as one block under aligned keys. */
 const resumedLines = (
   caller: CallerShape,
   outcome: { readonly resumed: ReadonlyArray<string>; readonly failed: ReadonlyArray<{ readonly runId: string; readonly error: string }> },
+  width: number,
 ) =>
   Effect.map(
     Effect.forEach(outcome.resumed, runId =>
@@ -129,26 +255,40 @@ const resumedLines = (
         run => `${runId} ${Option.match(run, { onNone: () => 'unknown', onSome: found => found.state })}`,
       ),
     ),
-    states => [
-      ...(states.length === 0 ? [] : [`resumed\t${states.join(', ')}`]),
-      ...outcome.failed.map(failure => `not resumed\t${failure.runId}: ${failure.error}`),
-    ],
+    states =>
+      presentation.keyValues(
+        [
+          ...(states.length === 0 ? [] : [{ key: 'resumed', value: states.join(', ') }]),
+          ...outcome.failed.map(notResumed => ({ key: 'not resumed', value: `${notResumed.runId}: ${notResumed.error}` })),
+        ],
+        { indent: '  ', width },
+      ),
   )
 
 const showStatus = (options: { readonly id: string | undefined; readonly thread: string | undefined }) =>
   Effect.gen(function* () {
     const caller = yield* Caller
     const out = yield* Output
+    const width = yield* terminalWidth
     yield* requireBudgets(caller)
     const statuses = yield* caller.invoke(budgetsStatus, {
       ...(options.id === undefined ? {} : { id: options.id }),
       ...(options.thread === undefined ? {} : { thread: options.thread }),
     })
+    const now = yield* Clock.currentTimeMillis
+    const lines = [
+      ...heldLines(statuses, width),
+      ...(statuses.length === 0
+        ? presentation.emptyState({
+            subject: 'no budget has spend to report yet',
+            scope: 'on this installation',
+            next: { command: firstBudget, why: 'the first call it counts shows here' },
+          })
+        : grid({ columns: statusColumns, rows: statuses.map(status => statusCells(status, now)), width })),
+    ]
     yield* render(
       statuses,
-      statuses.length === 0
-        ? out.line('no budget has spend to report; create one with `mao budgets set <id> --scope thread --metric costMicros --window day --limit 5000000`.')
-        : Effect.forEach(statusLines(statuses), line => out.line(line), { discard: true }),
+      Effect.forEach(lines, line => out.line(line), { discard: true }),
     )
   })
 
@@ -156,21 +296,19 @@ const listDefinitions = () =>
   Effect.gen(function* () {
     const caller = yield* Caller
     const out = yield* Output
+    const width = yield* terminalWidth
     yield* requireBudgets(caller)
     const entries = yield* caller.invoke(budgetsList, {})
+    const statuses = yield* caller.invoke(budgetsStatus, {})
+    const now = yield* Clock.currentTimeMillis
+    const rows = spendRows(entries, statuses)
+    const lines =
+      rows.length === 0
+        ? presentation.emptyState({ subject: 'no budget defined', scope: 'on this installation', next: { command: firstBudget } })
+        : grid({ columns: spendColumns, rows: rows.map(row => spendRowCells(row, now)), width })
     yield* render(
       entries,
-      entries.length === 0
-        ? out.line('no budgets; create one with `mao budgets set <id> --scope … --metric … --window … --limit …`.')
-        : Effect.forEach(
-            aligned(
-              definitionHeader,
-              entries.map(entry => definitionCells(entry.budget, entry.source)),
-              new Set([5]),
-            ),
-            line => out.line(line),
-            { discard: true },
-          ),
+      Effect.forEach(lines, line => out.line(line), { discard: true }),
     )
   })
 
@@ -178,14 +316,17 @@ const showDefinition = (id: string) =>
   Effect.gen(function* () {
     const caller = yield* Caller
     const out = yield* Output
+    const width = yield* terminalWidth
     yield* requireBudgets(caller)
     const view = yield* caller.invoke(budgetsGet, { id })
+    const now = yield* Clock.currentTimeMillis
+    const lines = [
+      ...definitionLines(view.entry, width, { indent: '', id: true }),
+      ...(view.statuses.length === 0 ? [] : ['', ...grid({ columns: statusColumns, rows: view.statuses.map(status => statusCells(status, now)), width })]),
+    ]
     yield* render(
       view,
-      Effect.gen(function* () {
-        yield* out.line(definitionLine(view.entry.budget, view.entry.source))
-        yield* Effect.forEach(statusLines(view.statuses), line => out.line(line), { discard: true })
-      }),
+      Effect.forEach(lines, line => out.line(line), { discard: true }),
     )
   })
 
@@ -220,13 +361,14 @@ const ensureBudgets = (caller: CallerShape) =>
 
 /**
  * The flags over the current definition, decoded by `budgets.set`'s own input Schema: a call that runs here and one that
- * runs on the server refuse the same value with the same message.
+ * runs on the server refuse the same value with the same message. The issue tree under the Schema's message is the
+ * decoder's bookkeeping (`at ["budget"]`), so the person reads the sentence and not the path into it.
  */
 const setInput = (input: { readonly budget: unknown; readonly resume: boolean }) =>
   Schema.decodeUnknownEffect(Schema.toCodecJson(budgetsSet.input))({ ...input, wait: true }).pipe(
     Effect.mapError(error =>
       failure(
-        `invalid input for ${budgetsSet.id}: ${error.message}`,
+        `invalid input for ${budgetsSet.id}: ${error.message.split('\n')[0] ?? error.message}`,
         'Run `mao budgets set --help` for the flags it takes; `mao ops describe budgets.set` prints the exact input.',
         'invalid_value',
       ),
@@ -238,6 +380,7 @@ const save = (flags: SetFlags) =>
   Effect.gen(function* () {
     const caller = yield* Caller
     const out = yield* Output
+    const width = yield* terminalWidth
     const enabled = yield* ensureBudgets(caller)
     const current = Option.map(yield* Effect.option(caller.invoke(budgetsGet, { id: flags.id })), view => view.entry.budget)
     const given = Object.fromEntries(
@@ -259,13 +402,15 @@ const save = (flags: SetFlags) =>
     )
     const budget = { ...Option.getOrElse(current, () => ({})), ...given, id: flags.id }
     const decoded = yield* caller.invoke(budgetsSet, yield* setInput({ budget, resume: flags.resume }))
+    const lines = [
+      ...(enabled ? ['enabled budgets'] : []),
+      `${decoded.previous === null ? 'created' : 'updated'} ${decoded.entry.budget.id}`,
+      ...definitionLines(decoded.entry, width, { indent: '  ', id: false }),
+      ...(yield* resumedLines(caller, decoded, width)),
+    ]
     yield* render(
       decoded,
-      Effect.gen(function* () {
-        if (enabled) yield* out.line('enabled budgets')
-        yield* out.line(`${decoded.previous === null ? 'created' : 'updated'}\t${definitionLine(decoded.entry.budget, decoded.entry.source)}`)
-        yield* Effect.forEach(yield* resumedLines(caller, decoded), line => out.line(line), { discard: true })
-      }),
+      Effect.forEach(lines, line => out.line(line), { discard: true }),
     )
   })
 
@@ -273,6 +418,7 @@ const removeDefinition = (options: { readonly id: string; readonly confirm: bool
   Effect.gen(function* () {
     const caller = yield* Caller
     const out = yield* Output
+    const width = yield* terminalWidth
     yield* requireBudgets(caller)
     if (!options.confirm)
       return yield* failure(
@@ -282,7 +428,7 @@ const removeDefinition = (options: { readonly id: string; readonly confirm: bool
       )
     // Waits: a one-shot `mao` that forked the resumes would exit before they ran.
     const removed = yield* caller.invoke(budgetsRemove, { id: options.id, confirm: true, wait: true })
-    const lines = [`removed\t${removed.removed.budget.id}`, ...(yield* resumedLines(caller, removed))]
+    const lines = [`removed ${removed.removed.budget.id}`, ...(yield* resumedLines(caller, removed, width))]
     yield* render(
       removed,
       Effect.forEach(lines, line => out.line(line), { discard: true }),
@@ -304,6 +450,7 @@ const grantOverride = (options: {
   Effect.gen(function* () {
     const caller = yield* Caller
     const out = yield* Output
+    const width = yield* terminalWidth
     yield* requireBudgets(caller)
     const granted = yield* caller.invoke(budgetsOverride, {
       id: options.id,
@@ -313,12 +460,10 @@ const grantOverride = (options: {
       ...(options.runId === undefined ? {} : { runId: options.runId }),
       wait: true,
     })
-    const lines = yield* resumedLines(caller, granted)
+    const lines = [grantedLine(options.id, granted), ...(yield* resumedLines(caller, granted, width))]
     yield* render(
       granted,
-      Effect.forEach([grantedLine(options.id, granted), ...lines], line => out.line(line), {
-        discard: true,
-      }),
+      Effect.forEach(lines, line => out.line(line), { discard: true }),
     )
   })
 
@@ -326,19 +471,24 @@ const resumeRuns = (options: { readonly id: string; readonly subject: string | u
   Effect.gen(function* () {
     const caller = yield* Caller
     const out = yield* Output
+    const width = yield* terminalWidth
     yield* requireBudgets(caller)
     const result = yield* caller.invoke(budgetsResume, {
       id: options.id,
       ...(options.subject === undefined ? {} : { subject: options.subject }),
       wait: true,
     })
-    const lines = [
-      ...(yield* resumedLines(caller, result)),
-      ...(result.released.length === 0 ? [] : [`released\t${result.released.join(', ')} (no longer paused or failed)`]),
-    ]
+    const resumed = yield* resumedLines(caller, result, width)
+    const lines =
+      resumed.length === 0 && result.released.length === 0
+        ? presentation.emptyState({
+            subject: `budget ${options.id} holds no run`,
+            next: { command: `mao budgets override ${options.id}`, why: 'lets the next call through' },
+          })
+        : [...resumed, ...(result.released.length === 0 ? [] : [`released ${result.released.join(', ')} (no longer paused or failed)`])]
     yield* render(
       result,
-      Effect.forEach(lines.length === 0 ? [`budget ${options.id} holds no run`] : lines, line => out.line(line), { discard: true }),
+      Effect.forEach(lines, line => out.line(line), { discard: true }),
     )
   })
 

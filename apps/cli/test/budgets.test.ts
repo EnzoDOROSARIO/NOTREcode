@@ -1,10 +1,20 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, type Scope } from 'effect'
+import { cellWidth } from '../../../packages/cli-plugin/src/cell-width.ts'
 import { type CliResult, recordOutput, runCliIn, scratch, withScript } from './harness.ts'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer)), timeout)
+
+/** The cells of one line with where each one starts and ends, so a column's alignment is checked as a position, not a look. */
+const words = (line: string) =>
+  [...line.matchAll(/\S+/gu)].map(match => ({ word: match[0], start: match.index ?? 0, end: (match.index ?? 0) + match[0].length }))
+
+/** Every line of a capture inside `width` cells: what a person with an 80-column terminal actually sees. */
+const assertFits = (text: string, width = 80) => {
+  for (const line of text.split('\n')) assert.isAtMost(cellWidth(line), width, `"${line}" is ${cellWidth(line)} cells`)
+}
 
 /** Every `mao` process gets its own scripted provider; each turn answers once with one model call. */
 const script = JSON.stringify([{ text: ['Counted.'], usage: { inputTokens: 40, outputTokens: 10 } }])
@@ -44,14 +54,18 @@ describe('mao budgets', () => {
           '--pause',
           '1000',
         ])
-        assert.include(created.stdout, 'enabled budgets\ncreated\tdaily-calls\ton\tinstallation\tcalls\tday\t1 calls\talert 80% pause 1000% deny\tstored')
+        // One block under a heading: the keys align, so the limit is read at a glance instead of counted across tabs.
+        assert.include(
+          created.stdout,
+          'enabled budgets\ncreated daily-calls\n  state      on\n  scope      installation\n  metric     calls\n  window     day\n  limit      1 calls\n  thresholds alert 80% pause 1000% deny\n  source     stored',
+        )
         const invalid = yield* mao(['budgets', 'set', 'hourly', '--scope', 'installation', '--metric', 'tokens', '--window', 'rolling', '--limit', '10'])
         assert.include(invalid.failure?.message, 'a rolling window needs rollingMinutes')
 
         const counted = yield* mao(['chat', 'new', 'count the files'])
         assert.isTrue(counted.success, counted.output)
         const spent = yield* mao(['budgets'])
-        assert.include(spent.stdout, 'daily-calls\tinstallation\t1 calls / 1 calls\t100%\texhausted')
+        assert.match(spent.stdout, /^daily-calls {2}installation {2}calls +1 +1 +0 {2,}\S+ {2,}✗ exhausted$/mu)
 
         // Starting the turn is refused before a run exists: nothing was spent and nothing is held.
         const refused = yield* mao(['chat', 'new', 'and now the lines'])
@@ -66,13 +80,16 @@ describe('mao budgets', () => {
         const again = yield* mao(['chat', 'new', 'one more'])
         assert.isFalse(again.success, 'the override was one call')
         const after = yield* mao(['budgets'])
-        assert.include(after.stdout, '2 calls / 1 calls\t200%\texhausted')
+        assert.match(after.stdout, /^daily-calls {2}installation {2}calls +2 +1 +0 {2,}\S+ {2,}✗ exhausted$/mu)
         const inbox = yield* mao(['inbox'])
         assert.include(inbox.stdout, 'Budget daily-calls at 100%')
         assert.include(inbox.stdout, 'Budget daily-calls refused a call')
 
         const raised = yield* mao(['budgets', 'set', 'daily-calls', '--limit', '10'])
-        assert.include(raised.stdout, 'updated\tdaily-calls\ton\tinstallation\tcalls\tday\t10 calls')
+        assert.include(
+          raised.stdout,
+          'updated daily-calls\n  state      on\n  scope      installation\n  metric     calls\n  window     day\n  limit      10 calls',
+        )
         yield* mao(['budgets', 'list'])
 
         yield* recordOutput({
@@ -103,7 +120,7 @@ describe('mao budgets', () => {
         // Dogfooding F11: removing the budget left its run paused, and `mao budgets resume` then failed BudgetNotFound.
         const removed = yield* mao(['budgets', 'remove', 'calls', '--confirm'])
         assert.isTrue(removed.success, removed.output)
-        assert.match(removed.stdout, new RegExp(`^removed\tcalls\nresumed\t${runId} \\w+`, 'u'))
+        assert.match(removed.stdout, new RegExp(`^removed calls\n {2}resumed ${runId} \\w+`, 'u'))
         const run = yield* mao(['runs', 'show', runId, '--json'])
         assert.notInclude(run.stdout, '"state": "paused"')
       }),
@@ -162,11 +179,14 @@ export default definePlugin({ id: 'remove-guard', version: '1.0.0', setup: Effec
 
         const status = yield* mao(['budgets', 'status'])
         assert.isTrue(status.success, status.output)
-        // What needs you leads, then a header, so `1 calls / 1 calls` and `100%` are not numbers a reader has to identify.
-        assert.match(status.stdout, /^budget\s+subject\s+spent \/ limit\s+used\s+state$/mu)
-        // The held run is not a cell of the history row: it is separated, and the line names the scope and the way on.
-        assert.match(status.stdout, /^needs you$/mu)
-        assert.match(status.stdout, new RegExp(`held-calls\\t\\S+\\trun ${runId}\\tpaused\\t[^\\t]+\\tmao runs resume ${runId}`, 'u'))
+        // What needs you leads, in the shared vocabulary, before the table of spend.
+        assert.match(status.stdout, /^! needs you$/mu)
+        // The held run is not a cell of the history row: it is its own block, naming the budget and the way on.
+        assert.match(status.stdout, new RegExp(`^ {2}run {2,}${runId} \\(paused\\)$`, 'mu'))
+        assert.match(status.stdout, new RegExp(`^ {2}next {2,}mao runs resume ${runId}$`, 'mu'))
+        // A thread id is 36 cells, so this row cannot fit 80: it stacks, and every fact carries its own key.
+        assert.match(status.stdout, /^ {2}budget +held-calls$/mu)
+        assert.match(status.stdout, /^ {2}state {2,}✗ exhausted$/mu)
         // A `total` window has no end, so it has no forecast: the row leaves the column out instead of inventing a zero.
         assert.notInclude(status.stdout, 'forecast')
 
@@ -183,6 +203,108 @@ export default definePlugin({ id: 'remove-guard', version: '1.0.0', setup: Effec
         )
       }),
     // A budget, a scripted turn the budget holds, then two status reads.
+    20_000,
+  )
+
+  live(
+    'the list reads as one table in the cells a terminal has: no tabs, numbers right-aligned, the fullest budget first',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const scriptFile = yield* withScript(dirs, script)
+        const mao = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args, env: scriptFile })
+        const weekly = yield* mao(['budgets', 'set', 'spent', '--scope', 'installation', '--metric', 'calls', '--window', 'week', '--limit', '10'])
+        assert.isTrue(weekly.success, weekly.output)
+        const total = yield* mao(['budgets', 'set', 'fresh', '--scope', 'installation', '--metric', 'tokens', '--window', 'total', '--limit', '5000000'])
+        assert.isTrue(total.success, total.output)
+        // One scripted turn, so `spent` has one call of its ten and `fresh` none of its five million tokens.
+        const turn = yield* mao(['chat', 'new', 'count the files'])
+        assert.isTrue(turn.success, turn.output)
+
+        const list = yield* mao(['budgets', 'list'])
+        assert.isTrue(list.success, list.output)
+        // QA cli-output-2: the alignment was `\t`, which lands on the terminal's next stop (8) and not the table's column.
+        assert.notInclude(list.stdout, '\t', 'a tab is not a column')
+        assertFits(list.stdout)
+
+        const [header, ...rows] = list.stdout.split('\n').filter(line => line !== '')
+        assert.deepStrictEqual(
+          words(header ?? '').map(cell => cell.word),
+          ['BUDGET', 'SCOPE', 'METRIC', 'SPENT', 'LIMIT', 'LEFT', 'RESETS'],
+        )
+        // The fullest budget first: one call of ten outranks none of five million.
+        assert.deepStrictEqual(
+          rows.map(row => words(row)[0]?.word),
+          ['spent', 'fresh'],
+        )
+        const headings = words(header ?? '')
+        for (const row of rows) {
+          const cells = words(row)
+          for (const column of [3, 4, 5]) assert.strictEqual(cells[column]?.end, headings[column]?.end, `"${row}" right-aligns column ${column}`)
+        }
+        // A `total` window has no end, so it has no reset: the cell stays empty instead of naming a moment the read lacks.
+        assert.strictEqual(words(rows[1] ?? '').length, 6, rows[1])
+        // The weekly window rolls over at a day boundary; the cell counts down to it rather than printing a stamp.
+        assert.match(words(rows[0] ?? '')[6]?.word ?? '', /^(\d+[mhd]|<1m)$/u)
+
+        // `--json` is the operation's own record, byte for byte: the table is a rendering of it, never its source.
+        const json = yield* mao(['budgets', 'list', '--json'])
+        assert.isTrue(json.success, json.output)
+        assert.strictEqual(`${JSON.stringify(JSON.parse(json.stdout), null, 2)}\n`, json.stdout)
+      }),
+    // Two budget writes, one scripted turn and two reads.
+    20_000,
+  )
+
+  live(
+    'a status read is the same table with the state word, and an id too wide for the line stacks instead of being cut',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const scriptFile = yield* withScript(dirs, script)
+        const mao = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args, env: scriptFile })
+        const created = yield* mao(['budgets', 'set', 'thread-calls', '--scope', 'thread', '--metric', 'calls', '--window', 'total', '--limit', '5'])
+        assert.isTrue(created.success, created.output)
+        // One scripted turn on a new thread: the budget counts that thread, so the row names a 36-cell thread id.
+        const turn = yield* mao(['chat', 'new', 'count the files'])
+        assert.isTrue(turn.success, turn.output)
+
+        const status = yield* mao(['budgets'])
+        assert.isTrue(status.success, status.output)
+        assert.notInclude(status.stdout, '\t', 'a tab is not a column')
+        assertFits(status.stdout)
+        // The state is a word from the shared vocabulary, so the glyph repeats the meaning instead of replacing it.
+        assert.match(status.stdout, /[✓!✗] (ok|alert|exhausted)/u)
+        // A thread id is 36 cells and `installation` is 12: the row cannot fit 80 cells, so it stacks as one block per
+        // budget with the value wrapped under its own start. A cut id is not the id (it cannot be pasted into another `mao`).
+        assert.match(status.stdout, /^ {2}scope {2,}thread:[\w-]{36}$/mu)
+        assert.match(status.stdout, /^ {2}state {2,}[✓!✗] ok$/mu)
+
+        const json = yield* mao(['budgets', '--json'])
+        assert.isTrue(json.success, json.output)
+        assert.strictEqual(`${JSON.stringify(JSON.parse(json.stdout), null, 2)}\n`, json.stdout)
+      }),
+    // One budget write and two reads.
+    20_000,
+  )
+
+  live(
+    'a read with no budget defined names what is missing and the one command that defines it, inside 80 cells',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const mao = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+        for (const args of [['budgets'], ['budgets', 'list'], ['budgets', 'status'], ['budgets', 'show', 'nope']]) {
+          const off = yield* mao(args)
+          assert.isFalse(off.success, `mao ${args.join(' ')}\n${off.output}`)
+          assert.include(off.failure?.message, 'no budget defined (budgets are off)')
+          // QA cli-output-2: the hint was 140 cells at 80 columns, so the command nobody could read was the one to copy.
+          const hint = off.failure?.hint ?? ''
+          assert.include(hint, 'mao budgets set')
+          assertFits(`error: ${off.failure?.message ?? ''}\nhint: ${hint}`)
+        }
+      }),
+    // Four reads on a home with no budget: the plugin is off, so each fails before it boots anything else.
     20_000,
   )
 })

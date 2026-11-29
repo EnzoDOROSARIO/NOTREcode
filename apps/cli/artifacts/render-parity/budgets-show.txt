@@ -1,5 +1,13 @@
 $ mao budgets show counted
-counted	on	installation	calls	total	5 calls	alert 80% pause 100% deny	stored
-budget 	subject     	    spent / limit	used	state	allowances
-counted	installation	1 calls / 5 calls	 20%	ok   	2 overrides left
+budget     counted
+state      on
+scope      installation
+metric     calls
+window     total
+limit      5 calls
+thresholds alert 80% pause 100% deny
+source     stored
+
+BUDGET   SCOPE         METRIC  SPENT  LIMIT  LEFT  RESETS  STATE
+counted  installation  calls       1      5     4          ✓ ok
 
