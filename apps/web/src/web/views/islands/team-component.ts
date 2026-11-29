@@ -1,4 +1,4 @@
-import { Command, Component, UiSchema } from '@effect/ui'
+import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import {
@@ -17,7 +17,7 @@ import {
   teamRemove,
   teamVisibility,
 } from '@maocode/team/contracts'
-import { Effect, Schema } from 'effect'
+import { Effect, Schema, Stream } from 'effect'
 import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '../../design/common.ts'
 import { css } from '../../design/css.ts'
 import { IslandEvents } from '../../effect-ui/island.ts'
@@ -25,6 +25,7 @@ import { describeError } from '../../errors.ts'
 import { KernelClient } from '../../kernel-client.ts'
 import { buttonClasses } from '../../ui/button-classes.ts'
 import { copyText } from '../../clipboard.ts'
+import { PageUrl } from '../../url-state.ts'
 
 /**
  * The Team panel (`plans/team-space.md`, chunk E): the signed roster with its roles, the threads of every teammate this
@@ -67,6 +68,8 @@ export const TeamMessage = UiSchema.TaggedEnum({
   ClickedInvite: { team: Schema.String },
   ClickedCopy: { code: Schema.String },
   ClickedFilter: { owner: Schema.String },
+  /** The address bar moved (Back or Forward): the owner whose rows it names are the ones shown now. */
+  FilteredByUrl: { owner: Schema.String },
   ClickedOpen: { thread: Schema.String },
   ClickedComments: { thread: Schema.String },
   CommentsLoaded: { thread: Schema.String, comments: Schema.Array(TeamComment) },
@@ -506,7 +509,7 @@ export const TeamNoDeps = TeamDef.make({
       commentsOf: '',
       comments: [],
       draft: '',
-      filter: '',
+      filter: PageUrl.read().teamOwner,
       pending: null,
       copied: '',
       notice: '',
@@ -520,7 +523,11 @@ export const TeamNoDeps = TeamDef.make({
     Copied: ($, { code }) => $.evolve({ copied: code, notice: 'Invite code copied.' }),
     ClickedInvite: ($, { team }) => $.evolve({ busy: true, error: '', notice: '' }).run(InviteCode.make({ team })),
     ClickedCopy: ($, { code }) => $.run(CopyCode.make({ code })),
-    ClickedFilter: ($, { owner }) => $.evolve({ filter: owner }),
+    ClickedFilter: ($, { owner }) => {
+      PageUrl.write({ teamOwner: owner === '' ? null : owner })
+      return $.evolve({ filter: owner })
+    },
+    FilteredByUrl: ($, { owner }) => $.evolve({ filter: owner }),
     // The one upward event an island has: the shell opens the row's thread in its own panel.
     ClickedOpen: ($, { thread }) => $.emit(IslandEvents.OpenPanel({ kind: threadKind, params: { threadId: thread } })),
     ClickedComments: ($, { thread }) => {
@@ -551,6 +558,15 @@ export const TeamNoDeps = TeamDef.make({
     Changed: $ => $.evolve({ busy: false, error: '', notice: 'Team updated.' }).run(LoadTeam.make()),
     Failed: ($, { message }) => $.evolve({ busy: false, pending: null, error: message }),
   },
+  subscriptions: () => [
+    // Whose rows the feed shows is what a link carries, so Back and Forward are that choice again.
+    Subscription.make(
+      'teamUrl',
+      typeof window === 'undefined'
+        ? Stream.empty
+        : Stream.fromEventListener<PopStateEvent>(window, 'popstate').pipe(Stream.map(() => TeamMessage.FilteredByUrl({ owner: PageUrl.read().teamOwner }))),
+    ),
+  ],
   view: (h, model) => {
     const teams = model.teams
     const rows = model.filter === '' ? model.rows : model.rows.filter(row => row.owner === model.filter)

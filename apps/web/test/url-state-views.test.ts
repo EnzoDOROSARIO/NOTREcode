@@ -13,6 +13,7 @@ import { LoadPlugins as DiscoverLoadPlugins } from '../src/web/views/discover-co
 import { LoadPluginDetail, LoadPlugins, PluginManagerMessage, PluginManagerNoDeps } from '../src/web/views/plugin-manager-component.ts'
 import { ConfigMessage, ConfigNoDeps, LoadConfig } from '../src/web/views/config-component.ts'
 import { LoadTraces, OpenTrace, TracesMessage, TracesNoDeps } from '../src/web/views/traces-component.ts'
+import { LoadTeam, TeamMessage, TeamNoDeps } from '../src/web/views/islands/team-component.ts'
 
 /**
  * Every view that owns a shareable choice writes it to the address bar, through `PageUrl`: this drives each view's own
@@ -186,6 +187,27 @@ describe('a view writes the choice it owns to the URL', () => {
         .expectExact(OpenTrace.make({ traceId: 'tr-1' }))
         .resolve(OpenTrace, TracesMessage.Failed({ message: 'Disconnected: retry' }))
       assert.isFalse(reloaded.model.busy)
+    }),
+  )
+
+  it.effect('the teammate whose rows Settings › Team shows, and Back widening them again', () =>
+    Effect.gen(function* () {
+      const feed = yield* Story.make(TeamNoDeps, {})
+      feed.resolve(LoadTeam, TeamMessage.Loaded({ teams: [], rows: [], problems: [] }))
+      feed.send(TeamMessage.ClickedFilter({ owner: 'agent:reviewer' }))
+      assert.include(search(), 'teamOwner=agent%3Areviewer')
+      assert.strictEqual(feed.model.filter, 'agent:reviewer')
+
+      // Back: every teammate's rows again.
+      globalThis.history.replaceState(null, '', '/')
+      feed.send(TeamMessage.FilteredByUrl({ owner: '' }))
+      assert.strictEqual(feed.model.filter, '')
+
+      // A reload boots on the owner the URL names.
+      globalThis.history.replaceState(null, '', '/?teamOwner=agent%3Areviewer')
+      const reloaded = yield* Story.make(TeamNoDeps, {})
+      reloaded.resolve(LoadTeam, TeamMessage.Loaded({ teams: [], rows: [], problems: [] }))
+      assert.strictEqual(reloaded.model.filter, 'agent:reviewer')
     }),
   )
 

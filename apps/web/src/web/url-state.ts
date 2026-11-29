@@ -55,6 +55,7 @@ export interface PageUrlState {
   readonly configQ: string
   readonly configOnly: boolean
   readonly trace: string
+  readonly teamOwner: string
   readonly q: string
   readonly sort: ThreadSort
   readonly filter: ThreadFilter
@@ -75,6 +76,7 @@ const initial: PageUrlState = {
   configQ: '',
   configOnly: false,
   trace: '',
+  teamOwner: '',
   q: '',
   sort: 'recent',
   filter: 'all',
@@ -114,6 +116,7 @@ export class PageUrl {
       configQ: raw(params, 'configQ'),
       configOnly: decoded(Flag, raw(params, 'configOnly'), '') === '1',
       trace: raw(params, 'trace'),
+      teamOwner: raw(params, 'teamOwner'),
       q: raw(params, 'q'),
       sort: decoded(ThreadSort, raw(params, 'sort'), initial.sort),
       filter: decoded(ThreadFilter, raw(params, 'filter'), initial.filter),
