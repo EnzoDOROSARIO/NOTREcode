@@ -1,5 +1,5 @@
 import { Host } from '@maocode/host'
-import { Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { cliErrors } from '../errors.ts'
 import { LkgData } from '../lkg/data.ts'
 import { compareVersions, detectInstallation } from '../lkg/install-kind.ts'
@@ -7,6 +7,7 @@ import { capture } from '../lkg/process.ts'
 import { runUpdate } from '../lkg/run-update.ts'
 import { Checkout } from '../lkg/source.ts'
 import { LkgStore, type MigrationRef } from '../lkg/store.ts'
+import { ReleaseSwap } from '../lkg/swap.ts'
 import { Output, render } from '../output.ts'
 import { lkg } from './lkg.ts'
 
@@ -25,6 +26,17 @@ const installation = Effect.gen(function* () {
   // The checkout the running code lives in, not the working directory's: a global install run inside a checkout is still npm.
   const checkout = Option.isSome(here) ? yield* Checkout.find(here) : Option.none<string>()
   return detectInstallation({ script: host.script, execPath: host.execPath, moduleUrl: import.meta.url, checkout: Option.getOrUndefined(checkout) })
+})
+
+/**
+ * Where the release comes from: the repository's own `cli-v*` releases, unless a fork or a mirror names another origin
+ * (`MAOCODE_RELEASE_API` answers the same JSON as `api.github.com`, `MAOCODE_RELEASE_REPO` names the workflow whose
+ * attestation is verified).
+ */
+const releaseOrigin = Effect.gen(function* () {
+  const apiUrl = yield* Config.option(Config.String('MAOCODE_RELEASE_API'))
+  const repository = yield* Config.option(Config.String('MAOCODE_RELEASE_REPO'))
+  return { apiUrl: Option.getOrUndefined(apiUrl), repository: Option.getOrUndefined(repository) }
 })
 
 /** `mao upgrade --run [--yes]`: prints the install kind's update command, and runs it only with `--yes`. */
@@ -132,8 +144,23 @@ const upgrade = (options: {
   /** `--run`: the install kind's update command instead of a build; executed only with `yes`. */
   readonly run?: boolean
   readonly yes?: boolean
+  /** `--rollback`: put back the binary the last release upgrade replaced. */
+  readonly rollback?: boolean
 }) =>
   Effect.gen(function* () {
+    if (options.rollback === true) {
+      const out = yield* Output
+      const paths = yield* LkgStore.paths()
+      const report = yield* ReleaseSwap.rollback({ store: paths.root })
+      return yield* render(
+        report,
+        Effect.gen(function* () {
+          yield* out.line(`rolled back ${report.target} to mao ${report.version}`)
+          yield* out.line(`kept        mao ${report.previous?.version ?? 'unknown'} as ${report.target}.previous`)
+          yield* out.line('next       `mao --version` shows the restored version; `mao upgrade --rollback` again returns to the newer one')
+        }),
+      )
+    }
     if (options.run === true) return yield* runInstallUpdate({ version: options.version, yes: options.yes === true, source: options.source })
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -152,6 +179,41 @@ const upgrade = (options: {
       : install.kind === 'source'
         ? Option.some(install.evidence)
         : Option.none<string>()
+    // A released binary is the one install kind that replaces itself: the newest cli-v* release, verified and swapped in.
+    // `--source`, `--from` and `--run` keep their own paths (a rebuild, a dist you already have, the kind's command).
+    if (Option.isNone(options.from) && Option.isNone(options.source) && install.kind === 'bun-binary') {
+      const host = yield* Host
+      const release = yield* releaseOrigin
+      const report = yield* ReleaseSwap.swap({
+        target: host.execPath,
+        store: paths.root,
+        platform: host.platform,
+        arch: host.arch,
+        apiUrl: release.apiUrl,
+        repository: release.repository,
+        apply: options.mode === 'apply',
+      })
+      const provenance =
+        report.attestation === 'verified'
+          ? 'gh attestation verified'
+          : report.attestation === 'unavailable'
+            ? 'provenance unchecked: `gh` is not on PATH'
+            : 'provenance unchecked: a mirror origin has no attestation to check'
+      return yield* render(
+        report,
+        print([
+          ...header,
+          `release    ${report.action === 'check' ? 'would install' : 'installed'} mao ${report.version} · ${report.asset} · sha256 ${report.digest.slice(0, 12)}…`,
+          `verified   SHA256SUMS · ${provenance}`,
+          ...(report.applied && report.previous !== null
+            ? [`swapped    ${report.target} · mao ${report.previous.version} kept as ${report.target}.previous`]
+            : []),
+          report.applied
+            ? `next       \`mao --version\` shows mao ${report.version}; \`mao upgrade --rollback\` restores ${report.previous === null ? 'nothing (no previous binary)' : `mao ${report.previous.version}`}`
+            : 'next       `mao upgrade` installs it',
+        ]),
+      )
+    }
     if (Option.isNone(options.from) && Option.isNone(checkout))
       return yield* render(
         { installation: install, current: version, candidate: null, applied: false },
