@@ -1,0 +1,38 @@
+{
+  "hosts": [
+    {
+      "name": "alpha",
+      "transport": "local",
+      "repo": "~/dev/example",
+      "worktrees": "~/dev/example-threads",
+      "logs": "~/.local/state/fleet/alpha",
+      "sessions": 6,
+      "roles": ["heavy"]
+    },
+    {
+      "name": "beta",
+      "transport": "ssh",
+      "target": "user@beta",
+      "repo": "~/dev/example",
+      "worktrees": "~/wt",
+      "logs": "~/logs",
+      "sessions": 4,
+      "roles": ["linux"]
+    },
+    {
+      "name": "gamma",
+      "transport": "ssh",
+      "target": "user@gamma",
+      "repo": "~/dev/example",
+      "worktrees": "~/wt",
+      "logs": "~/logs",
+      "sessions": 2,
+      "roles": ["read-only-remote"]
+    }
+  ],
+  "queue": "~/dev/example-threads/land-queue.txt",
+  "gates": ["node --run typecheck", "node --run lint", "node --run fmt:check"],
+  "branchPrefixes": ["agent-", "fix-"],
+  "relaySkip": ["feat/", "_lander"],
+  "maxTurns": 200
+}

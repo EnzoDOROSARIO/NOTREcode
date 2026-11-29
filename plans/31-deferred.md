@@ -103,13 +103,14 @@ on 2026-11-26 15:55 and are in the plan's chunks.
 
 ## Lazy boot and memory
 
-| Item                                                                   | Status    | Why                                                                                         | Source          | Date       |
-| ---------------------------------------------------------------------- | --------- | ------------------------------------------------------------------------------------------- | --------------- | ---------- |
-| V8 startup snapshot (`--build-snapshot`) spike                         | CANDIDATE | whole CLI fails at module eval (`createRequire('node:http')`); row in plans/20, not a chunk | lazy-boot.md    | 2026-11-26 |
-| MCP idle heap: find and cut the ~10–12 MB old space                    | OPEN      | follow-up task `mcp-idle-heap`, planner first, measure retainers                            | lazy-plugins.md | 2026-11-25 |
-| Lazy plugin activation (load a built-in's impl on first invoke)        | REJECTED  | measured: the win is too small; recorded as a plans/17 row                                  | lazy-plugins.md | 2026-11-25 |
-| `mao serve` MCP endpoint: lazy `sync`, drop retained `outputSchema`    | CANDIDATE | measure `mao serve` idle with and without the `mcp` route first                             | mcp-heap.md     | 2026-11-26 |
-| `write`'s discarded output schemas; `toolsetFor` per-call schema build | CANDIDATE | measure a scripted 3-step turn before touching either                                       | mcp-heap.md     | 2026-11-26 |
+| Item                                                                   | Status    | Why                                                                                                                                                    | Source                                               | Date       |
+| ---------------------------------------------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------- | ---------- |
+| V8 startup snapshot (`--build-snapshot`) spike                         | CANDIDATE | whole CLI fails at module eval (`createRequire('node:http')`); row in plans/20, not a chunk                                                            | lazy-boot.md                                         | 2026-11-26 |
+| MCP idle heap: find and cut the ~10–12 MB old space                    | OPEN      | follow-up task `mcp-idle-heap`, planner first, measure retainers                                                                                       | lazy-plugins.md                                      | 2026-11-25 |
+| Lazy plugin activation (load a built-in's impl on first invoke)        | REJECTED  | measured: the win is too small; recorded as a plans/17 row                                                                                             | lazy-plugins.md                                      | 2026-11-25 |
+| `mao serve` MCP endpoint: lazy `sync`, drop retained `outputSchema`    | CANDIDATE | measure `mao serve` idle with and without the `mcp` route first                                                                                        | mcp-heap.md                                          | 2026-11-26 |
+| `write`'s discarded output schemas; `toolsetFor` per-call schema build | CANDIDATE | measure a scripted 3-step turn before touching either                                                                                                  | mcp-heap.md                                          | 2026-11-26 |
+| Forged unified program (one inlined artifact per profile)              | DEFERRED  | no shipped-Bun workload win; early idle memory grew. Reopen only with a parity-correct, material sustained CPU or memory win on Linux over normal boot | [forge-decision](work/forge-decision.v2026-11-29.md) | 2026-11-29 |
 
 The memory options already indexed in [03-harness.md](03-harness.md#performance-budgets) (`--optimize-for-size`, the
 supervisor daemon's own bundle entry, Node SEA) stay there.

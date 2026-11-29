@@ -1,0 +1,294 @@
+import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { Cause, Config, Console, Effect, Exit, FileSystem, Option, Path, Schema, Stdio } from 'effect'
+import { FleetConfig, FleetConfigInvalid, type Fleet } from './config.ts'
+import { FleetQueue } from './queue.ts'
+import { place, type ActiveCount } from './placement.ts'
+import { relayPlan } from './relay.ts'
+
+/**
+ * `node --run fleet -- <command>` is the fleet half of a multi-host landing pipeline: it reads the owner's config, then
+ * answers the four questions the shell scripts hardcoded — which hosts exist and what they may run (`hosts`), what is
+ * waiting to land (`queue`), where the next sessions fit (`place`), and which argv beams a read-only host's branch home
+ * (`relay`). It never lands, never starts an agent and never prints a secret: landing is `node --run land`, sessions are
+ * the owner's agent launch command, and credentials stay in the environment the owner sets.
+ */
+
+const usage = `fleet-lead — the multi-host half of the landing pipeline, driven by a config the owner writes.
+
+Usage:
+  node --run fleet -- hosts [--json] [--config <file>]
+  node --run fleet -- queue list [--queue <file>]
+  node --run fleet -- queue add <workspace> [test paths…] [--queue <file>]
+  node --run fleet -- place [--need <n>] [--role <role>] [--active <host>=<n>…]
+  node --run fleet -- relay <host> <branch…>
+
+The config comes from --config, then MAOCODE_FLEET_CONFIG, then ~/.config/maocode-fleet/fleet.json. Exit codes: 1
+unexpected, 2 usage, 3 config, 4 queue. Landing is not this tool: run \`node --run land -- <workspace> <tests…>\` for each
+queue line it prints, and let your scheduler own the cadence.`
+
+class FleetUsage extends Schema.TaggedError<FleetUsage>()('FleetUsage', {
+  message: Schema.String,
+  hint: Schema.String,
+  code: Schema.Number,
+}) {}
+
+const usageError = (message: string, hint: string) => new FleetUsage({ message, hint, code: 2 })
+
+const valueFlags = new Set(['--config', '--queue', '--need', '--role', '--active'])
+
+/** Positional words, skipping the value of a known `--flag value` pair and every `--flag=value`. */
+const positional = (args: ReadonlyArray<string>) => {
+  const words: Array<string> = []
+  for (let index = 0; index < args.length; index += 1) {
+    const argument = args[index] ?? ''
+    if (!argument.startsWith('--')) {
+      words.push(argument)
+      continue
+    }
+    const [name = ''] = argument.split('=')
+    if (valueFlags.has(name) && !argument.includes('=')) index += 1
+  }
+  return words
+}
+
+const flagValues = (args: ReadonlyArray<string>, name: string) => {
+  const values: Array<string> = []
+  for (let index = 0; index < args.length; index += 1) {
+    const argument = args[index] ?? ''
+    if (argument === name) {
+      const value = args[index + 1]
+      if (value !== undefined) values.push(value)
+      index += 1
+      continue
+    }
+    if (argument.startsWith(`${name}=`)) values.push(argument.slice(name.length + 1))
+  }
+  return values
+}
+
+const flagValue = (args: ReadonlyArray<string>, name: string) => flagValues(args, name)[0]
+
+const configFile = (args: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const path = yield* Path.Path
+    const explicit = flagValue(args, '--config')
+    if (explicit !== undefined) return explicit
+    const fromEnv = yield* Config.String('MAOCODE_FLEET_CONFIG').pipe(Config.withDefault(''))
+    if (fromEnv !== '') return fromEnv
+    const home = yield* Config.String('HOME').pipe(Config.withDefault(''))
+    if (home === '') {
+      yield* Effect.fail(
+        new FleetUsage({
+          message: 'HOME is unset, so there is no default fleet config path.',
+          hint: 'Pass --config <file> or set MAOCODE_FLEET_CONFIG.',
+          code: 3,
+        }),
+      )
+    }
+    return path.join(home, '.config', 'maocode-fleet', 'fleet.json')
+  })
+
+const loadFleet = (args: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const file = yield* configFile(args)
+    const text = yield* fs.readFileString(file).pipe(
+      Effect.catchTag('PlatformError', cause =>
+        Effect.fail(
+          new FleetUsage({
+            message: `No fleet config at ${file}: ${cause.message}`,
+            hint: 'Copy tooling/fleet-lead/fleet.example.json to that path and fill in your hosts, or pass --config <file>.',
+            code: 3,
+          }),
+        ),
+      ),
+    )
+    const fleet = yield* FleetConfig.decode(text)
+    return { fleet, file }
+  })
+
+const readOptional = (file: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const exit = yield* Effect.exit(fs.readFileString(file))
+    return Exit.isSuccess(exit) ? exit.value : ''
+  })
+
+const hostsCommand = (args: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const { fleet, file } = yield* loadFleet(args)
+    if (args.includes('--json')) {
+      yield* Console.log(JSON.stringify(fleet, null, 2))
+      return
+    }
+    yield* Console.log(`fleet: ${fleet.hosts.length} host(s), ${FleetConfig.totalSessions(fleet)} session(s) — ${file}`)
+    if ((fleet.gates ?? []).length > 0) yield* Console.log(`  gates: ${(fleet.gates ?? []).join(' → ')}`)
+    for (const host of fleet.hosts) yield* Console.log(`  ${FleetConfig.describeHost(host)}`)
+  })
+
+const queueFile = (fleet: Fleet, args: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const explicit = flagValue(args, '--queue')
+    if (explicit !== undefined) return explicit
+    if (fleet.queue !== undefined) return fleet.queue
+    yield* Effect.fail(
+      new FleetUsage({
+        message: 'No queue file: neither --queue nor a "queue" field in the config.',
+        hint: 'Add "queue": "<path>" to the fleet config, or pass --queue <file>.',
+        code: 2,
+      }),
+    )
+    return ''
+  })
+
+const queueCommand = (words: ReadonlyArray<string>, args: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const { fleet } = yield* loadFleet(args)
+    const subcommand = words[0] ?? 'list'
+    const file = yield* queueFile(fleet, args)
+    const text = yield* readOptional(file)
+    if (subcommand === 'list') {
+      const { entries, problems } = FleetQueue.parse(text)
+      if (problems.length > 0) {
+        const detail = problems.map(problem => `line ${problem.line}: ${problem.reason}`).join('; ')
+        yield* Effect.fail(
+          new FleetUsage({
+            message: `The queue at ${file} has ${problems.length} problem(s): ${detail}`,
+            hint: 'Fix or remove those lines: each workspace may appear once, as one safe token.',
+            code: 4,
+          }),
+        )
+      }
+      if (entries.length === 0) {
+        yield* Console.log(`queue: empty — ${file}`)
+        return
+      }
+      yield* Console.log(`queue: ${entries.length} workspace(s) — ${file}`)
+      for (const entry of entries) {
+        yield* Console.log(`  ${entry.workspace}${entry.tests.length === 0 ? '' : `  (${entry.tests.join(' ')})`}`)
+      }
+      return
+    }
+    if (subcommand === 'add') {
+      const workspace = words[1]
+      if (workspace === undefined) {
+        yield* Effect.fail(usageError('`queue add` needs a workspace name.', 'For example: node --run fleet -- queue add flash-2 apps/cli/test/chat.test.ts'))
+      }
+      const entry = { workspace: workspace ?? '', tests: words.slice(2) }
+      const fs = yield* FileSystem.FileSystem
+      yield* fs.writeFileString(file, FleetQueue.enqueue(text, entry)).pipe(
+        Effect.catchTag('PlatformError', cause =>
+          Effect.fail(
+            new FleetUsage({
+              message: `Could not write the queue at ${file}: ${cause.message}`,
+              hint: 'Check the path and its permissions, or pass --queue <file>.',
+              code: 4,
+            }),
+          ),
+        ),
+      )
+      yield* Console.log(`queued ${entry.workspace}${entry.tests.length === 0 ? '' : ` (${entry.tests.join(' ')})`}`)
+      return
+    }
+    yield* Effect.fail(usageError(`Unknown queue command "${subcommand}".`, 'Try `queue list` or `queue add <workspace> [tests…]`.'))
+  })
+
+const parseCounts = (raw: ReadonlyArray<string>): ReadonlyArray<ActiveCount> =>
+  raw.map(pair => {
+    const [host = '', count = ''] = pair.split('=')
+    const active = Number.parseInt(count, 10)
+    return { host, active: Number.isSafeInteger(active) && active >= 0 ? active : 0 }
+  })
+
+const placeCommand = (args: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const { fleet } = yield* loadFleet(args)
+    const rawNeed = flagValue(args, '--need') ?? '1'
+    const need = Number.parseInt(rawNeed, 10)
+    if (!Number.isSafeInteger(need) || need < 1) {
+      yield* Effect.fail(usageError(`--need must be a positive whole number, got "${rawNeed}".`, 'For example: --need 6'))
+    }
+    const active = parseCounts(flagValues(args, '--active'))
+    const placement = place({ hosts: fleet.hosts, active, need: need < 1 ? 1 : need, role: flagValue(args, '--role') })
+    for (const [index, host] of placement.assignments.entries()) yield* Console.log(`session ${index + 1} → ${host}`)
+    if (placement.unplaced > 0) yield* Console.log(`unplaced ${placement.unplaced}: every eligible host is at its session cap`)
+    for (const name of placement.unknown) yield* Console.log(`warning: active count names "${name}", which is not in the config`)
+    for (const host of fleet.hosts) {
+      const used = active.find(count => count.host === host.name)?.active ?? 0
+      yield* Console.log(`  ${host.name}: ${used}/${host.sessions}`)
+    }
+  })
+
+const relayCommand = (words: ReadonlyArray<string>, args: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const { fleet } = yield* loadFleet(args)
+    const name = words[0]
+    if (name === undefined) {
+      yield* Effect.fail(usageError('`relay` needs a host and at least one branch.', `Configured hosts: ${FleetConfig.hostNames(fleet).join(', ')}`))
+    }
+    const host = FleetConfig.findHost(fleet, name ?? '')
+    if (host === undefined) {
+      yield* Effect.fail(usageError(`No host named "${name}".`, `Configured hosts: ${FleetConfig.hostNames(fleet).join(', ')}`))
+    }
+    const branches = words.slice(1)
+    if (branches.length === 0) {
+      yield* Effect.fail(usageError('`relay` needs at least one branch to beam home.', 'For example: node --run fleet -- relay alpha flash-2'))
+    }
+    const plan = relayPlan(host, branches, fleet.relaySkip ?? [])
+    for (const argv of plan.run) yield* Console.log(`run: ${argv.join(' ')}`)
+    for (const skipped of plan.skipped) yield* Console.log(`skip ${skipped.branch}: ${skipped.reason}`)
+    if (plan.run.length === 0) yield* Console.log('nothing to relay')
+  })
+
+const program = Effect.gen(function* () {
+  const args = yield* (yield* Stdio.Stdio).args
+  const words = positional(args)
+  const command = words[0]
+  if (command === undefined || args.includes('--help') || args.includes('-h')) {
+    yield* Console.log(usage)
+    return
+  }
+  const rest = words.slice(1)
+  switch (command) {
+    case 'hosts':
+      return yield* hostsCommand(args)
+    case 'queue':
+      return yield* queueCommand(rest, args)
+    case 'place':
+      return yield* placeCommand(args)
+    case 'relay':
+      return yield* relayCommand(rest, args)
+    default:
+      yield* Effect.fail(usageError(`Unknown command "${command}".`, 'Try hosts, queue, place or relay; --help lists every command.'))
+  }
+})
+
+const codeOf = (error: unknown) => {
+  if (error instanceof FleetConfigInvalid) return 3
+  if (error instanceof FleetUsage) return error.code
+  return 1
+}
+
+const explain = (error: unknown) => {
+  if (error instanceof FleetConfigInvalid) return `\nfleet-lead: ${error.message}\nhint: ${error.hint}\n`
+  if (error instanceof FleetUsage) return `\nfleet-lead: ${error.message}\nhint: ${error.hint}\n`
+  return `\nfleet-lead: ${String(error)}\n`
+}
+
+NodeRuntime.runMain(
+  program.pipe(
+    Effect.tapError(error => Console.error(explain(error))),
+    Effect.provide(NodeServices.layer),
+  ),
+  {
+    disableErrorReporting: true,
+    teardown: (exit, onExit) => {
+      if (Exit.isSuccess(exit)) {
+        onExit(0)
+        return
+      }
+      onExit(codeOf(Option.getOrUndefined(Cause.findErrorOption(exit.cause))))
+    },
+  },
+)

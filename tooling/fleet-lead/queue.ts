@@ -1,0 +1,73 @@
+/**
+ * The landing queue is one line per workspace: `<workspace> [test paths…]`. Comments and blank lines are allowed, and a
+ * workspace appears at most once — a workspace queued twice is a double land of the same commits, which is the mistake
+ * the shell queue could make after a crash. Parsing is pure so the CLI and the tests read the same rules.
+ */
+
+interface QueueEntry {
+  readonly workspace: string
+  readonly tests: ReadonlyArray<string>
+}
+
+interface QueueProblem {
+  readonly line: number
+  readonly text: string
+  readonly reason: string
+}
+
+interface ParsedQueue {
+  readonly entries: ReadonlyArray<QueueEntry>
+  readonly problems: ReadonlyArray<QueueProblem>
+}
+
+const workspacePattern = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
+
+const tokensOf = (line: string) => line.split(/\s+/).filter(token => token !== '')
+
+const isComment = (line: string) => line.trimStart().startsWith('#')
+
+const parseQueue = (text: string): ParsedQueue => {
+  const entries: Array<QueueEntry> = []
+  const problems: Array<QueueProblem> = []
+  const lines = text.split('\n')
+  lines.forEach((raw, index) => {
+    const line = raw.trim()
+    if (line === '' || isComment(raw)) return
+    const [workspace = '', ...tests] = tokensOf(line)
+    if (!workspacePattern.test(workspace)) {
+      problems.push({ line: index + 1, text: raw, reason: `"${workspace}" is not a workspace name` })
+      return
+    }
+    if (entries.some(entry => entry.workspace === workspace)) {
+      problems.push({ line: index + 1, text: raw, reason: `"${workspace}" is already queued on an earlier line` })
+      return
+    }
+    entries.push({ workspace, tests })
+  })
+  return { entries, problems }
+}
+
+const renderEntry = (entry: QueueEntry) => [entry.workspace, ...entry.tests].join(' ')
+
+/** Append, moving a re-queued workspace to the end instead of leaving two lines for it. */
+const enqueue = (text: string, entry: QueueEntry) => {
+  const kept = text
+    .split('\n')
+    .filter(raw => {
+      const line = raw.trim()
+      if (line === '' || isComment(raw)) return true
+      const [workspace = ''] = tokensOf(line)
+      return workspace !== entry.workspace
+    })
+    .filter((raw, index, all) => !(index === all.length - 1 && raw.trim() === ''))
+  const body = kept.join('\n')
+  const prefix = body === '' ? '' : `${body}\n`
+  return `${prefix}${renderEntry(entry)}\n`
+}
+
+/** The queue file's one exit: read it, append to it, render the line a scheduler reads back. */
+export const FleetQueue = {
+  parse: parseQueue,
+  enqueue,
+  render: renderEntry,
+}
