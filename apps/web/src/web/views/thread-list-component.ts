@@ -703,6 +703,15 @@ const styles = {
   batchMessage: css.class({ flex: 1, minWidth: 0 }),
 }
 
+/**
+ * The row's `⋯` control. A menu that closes hands focus back to it (`returnFocus`), so a keyboard user who closed the
+ * menu with Escape keeps their place in the list instead of starting again at the top of the page.
+ */
+export const rowActionsRef = (threadId: string) => Html.ref(`thread-row-actions-${threadId}`, 'button')
+
+/** Puts the caret back on the row's own control; a row that left the list answers `found: false` and nothing moves. */
+const returnFocus = (threadId: string) => HtmlCommand.Focus.make({ ref: rowActionsRef(threadId) }).pipe(Command.asNoop)
+
 /** `group` is the marker the row's hover and focus conditions (`_groupHover`, `_groupFocusWithin`) look for. */
 const rowClass = classes('group')
 
@@ -1010,7 +1019,7 @@ export const ThreadListNoDeps = ThreadListDef.make({
     },
     Failed: ($, { message }) => $.evolve({ searching: false, loadingMore: false, menu: '', renaming: null, error: message }),
     ToggledRowMenu: ($, { threadId }) => $.evolve({ menu: $.model.menu === threadId ? '' : threadId, renaming: null }),
-    ClosedRowMenu: $ => $.evolve({ menu: '' }),
+    ClosedRowMenu: $ => ($.model.menu === '' ? $.evolve({}) : $.evolve({ menu: '' }).run(returnFocus($.model.menu))),
     BeganRename: ($, { threadId, title }) => $.evolve({ menu: '', renaming: { threadId, title } }),
     TypedRename: ($, { value }) => ($.model.renaming === null ? $.evolve({}) : $.evolve({ renaming: { ...$.model.renaming, title: value } })),
     CommittedRename: ($, { threadId }) => {
@@ -1078,8 +1087,18 @@ export const ThreadListNoDeps = ThreadListDef.make({
           ]
     }
 
+    /**
+     * One row of the menu. Its own `keydown` runs the item on Enter and Space and cancels the browser's default, so the
+     * keyboard and the pointer reach exactly the same message once.
+     */
     const menuItem = (label: string, message: ThreadListMessage) =>
-      h.button.attr('type', 'button').attr('role', 'menuitem').class(styles.menuItem).on('click', message).children(label)
+      h.button
+        .attr('type', 'button')
+        .attr('role', 'menuitem')
+        .class(styles.menuItem)
+        .on('click', message)
+        .on('keydown', ({ key }) => (key === 'Enter' || key === ' ' ? message : undefined), { preventDefault: true })
+        .children(label)
 
     /** The row's `⋯` menu: Rename (inline), Fork, Archive (Restore on an archived row), Open to the side. */
     const rowMenu = (thread: Thread) =>
@@ -1199,7 +1218,16 @@ export const ThreadListNoDeps = ThreadListDef.make({
                     .attr('aria-haspopup', 'menu')
                     .attr('aria-expanded', model.menu === thread.id ? 'true' : 'false')
                     .attr('data-row-actions', thread.id)
+                    .ref(rowActionsRef(thread.id))
                     .on('click', ThreadListMessage.ToggledRowMenu({ threadId: thread.id }))
+                    // Enter, Space and ↓ open it from the keyboard; the default is cancelled so the browser's own
+                    // activation cannot toggle the menu a second time.
+                    .on(
+                      'keydown',
+                      ({ key }) =>
+                        key === 'Enter' || key === ' ' || key === 'ArrowDown' ? ThreadListMessage.ToggledRowMenu({ threadId: thread.id }) : undefined,
+                      { preventDefault: true },
+                    )
                     .children('⋯'),
                 ]),
           ),

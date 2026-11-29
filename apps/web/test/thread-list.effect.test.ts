@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import type { AttentionItem } from '@maocode/inbox/contracts'
 import type { Thread } from '@maocode/threads/contracts'
+import { HtmlCommand } from '@effect/ui/html'
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
@@ -481,6 +482,44 @@ describe('the thread list archived view', () => {
         .expectExact(ReadClock.make())
         .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
       s.expect(Locator.attr('data-thread', 'gone')).toExist()
+    }),
+  )
+})
+
+/**
+ * The row menu is a menu for a keyboard too: Enter on the row's own control opens it, Enter on an item runs that item, and
+ * Escape closes it and hands focus back to the control that opened it, so a person without a pointer keeps their place.
+ */
+describe('the thread list row menu from the keyboard', () => {
+  it.effect('scene: Enter opens the menu, Enter on Restore runs it once, and Escape returns focus to the row', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([])
+      s.change(Locator.attr('id', 'thread-filter'), 'archived')
+        .expectExact(LoadThreadsPage.make({ append: false, includeArchived: true }))
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('gone', 1, 900)], next: null, append: false }))
+        .expectExact(ReadClock.make())
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      const actions = Locator.attr('data-row-actions', 'gone')
+      // The same control a click opens: Enter and Space are what a keyboard sends.
+      s.expect(HtmlLocator.role('menuitem', { name: 'Restore' })).toBeAbsent()
+      s.keydown(actions, 'Enter')
+      s.expect(HtmlLocator.role('menuitem', { name: 'Restore' })).toExist()
+      // Escape closes the menu and puts focus back on the row's control, not at the top of the page. The row answers it,
+      // as the bubbled key does in a browser wherever the caret sits inside the row.
+      s.keydown(Locator.attr('data-thread', 'gone'), 'Escape')
+      s.expect(HtmlLocator.role('menuitem', { name: 'Restore' })).toBeAbsent()
+      // That the focus lands on this row's own control is what the browser test reads from `document.activeElement`.
+      s.expectHas(HtmlCommand.Focus).resolve(HtmlCommand.Focus, { found: true })
+      // And an item runs from the keyboard exactly as it runs from a click.
+      s.keydown(actions, 'Enter')
+      s.keydown(HtmlLocator.role('menuitem', { name: 'Restore' }), 'Enter')
+        .expectExact(UnarchiveThread.make({ threadId: 'gone' }))
+        .resolve(UnarchiveThread, ThreadListMessage.Unarchived({ threadId: 'gone' }))
+        .expectExact(LoadThreadsPage.make({ append: false, includeArchived: true }))
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [], next: null, append: false }))
+        .expectExact(ReadClock.make())
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      s.expect(Locator.attr('data-thread', 'gone')).toBeAbsent()
     }),
   )
 })
