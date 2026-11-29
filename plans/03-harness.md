@@ -59,6 +59,19 @@ The thread-switch clock stops at the first painted frame after the last message 
 | `mao threads list` peak, phys_footprint                | Node < 65 MB, Bun binary < 90 MB  | 57–58 MB, 80–81 MB                                                               |
 | Mandatory local services                               | 0                                 | 0                                                                                |
 
+**A long thread's bytes are a shape problem, not a codec problem (`CANDIDATE` 2026-11-29).** Measured with
+[`bench/payload`](../bench/payload/README.md) on a generated 10 000-message thread (8 891 240 B in one frame — the
+snapshot an older client still asks for, since it sends no `tail`): compressing the whole frame takes it to 1.20 MB
+(13 %) for +110 to +160 ms of server encode and a **slower** browser decode (18.5 → 22.9–24.0 ms over two runs), so a
+codec buys bytes the browser pays back; below about a megabyte it is pure loss (`page + gzip` 14 kB decodes in 0.4 ms
+against 0.2 ms), and it adds a full copy in flight to the server's peak RSS. A better shape beats a faster codec:
+interned-string columnar is 6.56 MB plain and 837 kB compressed, and leaving the bodies behind (`previews`) is 2.29 MB
+with a 5.4–5.7 ms decode. The paging half of this is no longer a candidate — `messages.watch`'s `tail` landed and is
+measured in [`bench/thread-open`](../bench/thread-open/README.md) — so what stays open is narrower: `perMessageDeflate`
+(or a protocol v3 binary codec) for a frame that must stay large, rejected for today's sizes by these numbers, and
+`previews` for a thread that must arrive whole. The transport has no compression in any form today; enabling
+`perMessageDeflate: true` on the Node host (`packages/transport/src/node-server.ts`) is the one-line seam.
+
 **Event bus wait: one index lookup, not a read (2026-11-29, perf G11).** The `sqlite` backend's follower noticed
 another process's rows by reading `bus_events` every 100 ms: 10 reads and 5 457–5 809 µs of CPU per second for an idle
 home, and up to 100 ms late. `wait` now returns once `MAX(offset)` (one index lookup on an `INTEGER PRIMARY KEY`: no

@@ -15,3 +15,5 @@ docs/reference/config.md
 docs/reference/operations.md
 # The machines `pnpm run test:remote` fans out to belong to whoever runs it, not to the repository.
 .maocode/test-workers.json
+# The payload bench builds its fixture once and caches it: 9 MB of a generated thread, never checked in.
+bench/payload/.cache/
