@@ -120,7 +120,15 @@ export const exposures = exposeTools({
       complete: { org: orgs },
       render: { _tag: 'Text', lines: ['role {name}: {operations|join:, }'] },
     },
-    { _tag: 'Tool', operation: orgsRolesRemove.id, destructive: true, cli: { positional: ['org', 'name'], capabilities: [] }, complete: { org: orgs } },
+    {
+      _tag: 'Tool',
+      operation: orgsRolesRemove.id,
+      destructive: true,
+      cli: { positional: ['org', 'name'], capabilities: [] },
+      complete: { org: orgs },
+      // `removed: false` is an answer, not a failure: the role a member still holds cannot go, and the line says so.
+      render: { _tag: 'Text', lines: ['role {name} {removed|yes:removed from}{removed|no:still in} {org}'] },
+    },
     {
       _tag: 'Tool',
       operation: membersList.id,
@@ -191,7 +199,21 @@ export const exposures = exposeTools({
         empty: 'no invitations',
       },
     },
-    { _tag: 'Tool', operation: membersUninvite.id, destructive: true, cli: { positional: ['id'], capabilities: [] } },
+    {
+      _tag: 'Tool',
+      operation: membersUninvite.id,
+      destructive: true,
+      cli: { positional: ['id'], capabilities: [] },
+      // The invitation comes back as it was, revocation included: what a reader needs is who it was for and that the code
+      // is dead now, then the command that mints a new one.
+      render: {
+        _tag: 'Text',
+        lines: [
+          'revoked the invitation to {org} as {role}[[ (project {project})]]: {id}',
+          { status: 'The code stops working now; `mao members invite <org>` mints a new one.' },
+        ],
+      },
+    },
     { _tag: 'Tool', operation: membersAccept.id, cli: { positional: ['code'], capabilities: [] }, render: { _tag: 'Text', lines: [membership] } },
     {
       _tag: 'Tool',
