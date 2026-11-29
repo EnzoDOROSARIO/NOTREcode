@@ -9,7 +9,17 @@ import { KernelClient } from '@maocode/web-plugin/client'
 import { inlineError, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
 import { describeError } from '@maocode/web-plugin/errors'
 import { Effect, Schema } from 'effect'
-import { BestOfBatch, BestOfComparison, type BestOfEvidence, bestofCompare, bestofGet, bestofList } from '../contracts.ts'
+import {
+  BestOfBatch,
+  BestOfComparison,
+  BestOfDiscard,
+  type BestOfEvidence,
+  bestofCancel,
+  bestofCompare,
+  bestofDiscard,
+  bestofGet,
+  bestofList,
+} from '../contracts.ts'
 
 /**
  * The Best-of panel (work order N2): one task fanned out to N attempts, side by side, so a person can pick one. The
@@ -33,6 +43,16 @@ export const BestOfMessage = UiSchema.TaggedEnum({
   ClickedOpen: { batch: Schema.String },
   Opened: { batch: BestOfBatch, comparison: BestOfComparison },
   Closed: {},
+  /** A person picked the attempt to keep: the confirm that names what goes opens, and nothing is removed yet. */
+  ClickedKeep: { index: Schema.Int },
+  /** The confirm was dismissed: nothing is removed. */
+  ClickedAbort: {},
+  ClickedDiscard: { batch: Schema.String, keep: Schema.Int },
+  Discarded: { batch: Schema.String, discarded: Schema.Array(BestOfDiscard), kept: Schema.Array(Schema.Int) },
+  ClickedCancel: {},
+  ClickedRunOn: {},
+  ClickedStop: { batch: Schema.String },
+  Cancelled: { batch: BestOfBatch, cancelled: Schema.Array(Schema.String) },
   Failed: { message: Schema.String },
 })
 
@@ -83,6 +103,49 @@ export class OpenBatch extends Command.Service<OpenBatch>()('best-of-island/Open
   )
 }
 
+/**
+ * Keep this one: `bestof.discard` keeps the picked attempt's workspace and removes every other, one by one, without
+ * `force` — a workspace still holding an unkept change is refused with the recovery, and that refusal is drawn as it
+ * came. Landing the kept attempt is `workspaces.integrate`, the step the comparison's own note names: this panel does
+ * not merge, so the person runs it knowing what it lands.
+ */
+export class KeepOthers extends Command.Service<KeepOthers>()('best-of-island/KeepOthers', {
+  args: { batch: Schema.String, keep: Schema.Int },
+  success: BestOfMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ batch, keep }: { readonly batch: string; readonly keep: number }) =>
+        client.invoke(bestofDiscard, { batch, keep: [keep], confirm: true }).pipe(
+          Effect.match({
+            onSuccess: answer => BestOfMessage.Discarded({ batch: answer.batch, discarded: answer.discarded, kept: answer.kept }),
+            onFailure: error => BestOfMessage.Failed({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
+/** Cancel: every running attempt of the batch stops (`bestof.cancel`); the threads, runs and workspaces stay. */
+export class CancelBatch extends Command.Service<CancelBatch>()('best-of-island/CancelBatch', {
+  args: { batch: Schema.String },
+  success: BestOfMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ batch }: { readonly batch: string }) =>
+        client.invoke(bestofCancel, { batch }).pipe(
+          Effect.match({
+            onSuccess: answer => BestOfMessage.Cancelled({ batch: answer.batch, cancelled: answer.cancelled }),
+            onFailure: error => BestOfMessage.Failed({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
 const styles = {
   list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
   row: css.class({
@@ -123,6 +186,19 @@ const styles = {
   candidateHead: css.class({ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap' }),
   candidateTitle: css.class({ fontWeight: 'medium', fontSize: 'sm', overflowWrap: 'anywhere' }),
   line: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
+  ranking: css.class({ margin: 0, paddingInline: 1.5, display: 'flex', flexDirection: 'column', gap: 0.5 }),
+  confirm: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1,
+    padding: 1.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'danger',
+    borderRadius: 'md',
+  }),
+  losers: css.class({ margin: 0, paddingInline: 1.5, display: 'flex', flexDirection: 'column', gap: 0.5, listStyle: 'disc' }),
+  warning: css.class({ color: 'danger-ink', fontSize: 'sm', overflowWrap: 'anywhere' }),
   workspace: css.class({ margin: 0, color: 'fg-muted', fontSize: '2xs', fontFamily: 'mono', overflowWrap: 'anywhere' }),
 }
 
@@ -132,6 +208,14 @@ const BestOfModel = Schema.Struct({
   openId: Schema.String,
   opened: Schema.NullOr(BestOfBatch),
   comparison: Schema.NullOr(BestOfComparison),
+  /** The attempt a person picked to keep; `null` until they pick one, so no attempt is ever pre-selected. */
+  pick: Schema.NullOr(Schema.Int),
+  /** The discard confirm is open: the person sees what goes before anything is removed. */
+  confirming: Schema.Boolean,
+  /** The cancel confirm is open. */
+  cancelling: Schema.Boolean,
+  /** What `bestof.discard` answered per attempt: removed, or the refusal with its recovery. */
+  discarded: Schema.Array(BestOfDiscard),
   busy: Schema.Boolean,
   notice: Schema.String,
   error: Schema.String,
@@ -179,6 +263,20 @@ const usageLine = (evidence: BestOfEvidence): string => {
 
 /** How the attempt's run ended, in the run's own words. */
 const stateLine = (evidence: BestOfEvidence): string => (evidence.reason === null ? `run ${evidence.state}` : `run ${evidence.state}: ${evidence.reason}`)
+
+/** The states nothing drives any more: an attempt in one of them is not what cancelling would stop. */
+const settledStates: ReadonlyArray<string> = ['completed', 'failed', 'cancelled']
+
+/** What a candidate holds, for the confirm that lists what goes: its workspace, or the reason it has none. */
+const holdsWhat = (evidence: BestOfEvidence): string => evidence.workspace ?? 'shared workspace: nothing of its own to remove'
+
+/** The attempts a discard would remove when `keep` is the pick. */
+const losersOf = (comparison: BestOfComparison, keep: number): ReadonlyArray<BestOfEvidence> =>
+  comparison.candidates.filter(candidate => candidate.index !== keep)
+
+/** The attempts a cancel would stop: the ones a run still drives. */
+const runningOf = (comparison: BestOfComparison): ReadonlyArray<BestOfEvidence> =>
+  comparison.candidates.filter(candidate => !settledStates.includes(candidate.state))
 
 const BestOfDef = Html.component({ name: 'BestOf', model: BestOfModel, message: BestOfMessage, events: IslandEvents })
 
@@ -230,6 +328,111 @@ const candidateView = BestOfDef.fragment((h, evidence: BestOfEvidence) =>
     ),
 )
 
+/** The comparison's ranking, best first, each step with the evidence that decided it. */
+const rankingView = BestOfDef.fragment((h, comparison: BestOfComparison | null) => {
+  if (comparison === null) return []
+  return h.ol
+    .attr('data-best-of-ranking', '')
+    .class(styles.ranking)
+    .children(
+      ...comparison.ranking.map((entry, position) =>
+        h.li
+          .attr('data-ranking', String(entry.index))
+          .class(styles.line)
+          .children(`${position + 1}. candidate ${entry.index + 1}${entry.index === comparison.recommended ? ' (recommended)' : ''} — ${entry.why}`),
+      ),
+    )
+})
+
+/** The two confirms, each naming what it is about to change before anything changes. */
+const confirmView = BestOfDef.fragment((h, model: BestOfModel, opened: BestOfBatch, comparison: BestOfComparison) => {
+  const pick = model.pick
+  if (model.confirming && pick !== null) {
+    const losers = losersOf(comparison, pick)
+    return h.div
+      .attr('data-best-of-confirm', '')
+      .attr('role', 'group')
+      .attr('aria-label', 'Confirm the discard')
+      .class(styles.confirm)
+      .children(
+        h.p
+          .class(styles.line)
+          .children(
+            `Keeping candidate ${pick + 1}: ${losers.length === 0 ? 'nothing else is removed.' : `${losers.length} workspace${losers.length === 1 ? '' : 's'} go, and cannot be recovered here:`}`,
+          ),
+        h.ul.class(styles.losers).children(
+          ...losers.map(loser =>
+            h.li
+              .attr('data-best-of-loses', String(loser.index))
+              .class(styles.workspace)
+              .children(`${loser.index + 1}. ${holdsWhat(loser)}`),
+          ),
+        ),
+        h.div.class(styles.actions).children(
+          Button(h, { props: { type: 'button', disabled: model.busy }, onPress: BestOfMessage.ClickedDiscard({ batch: opened.id, keep: pick }) })
+            .attr('data-best-of-action', 'discard')
+            .class(buttonClasses.danger)
+            .children('Discard the others'),
+          Button(h, { props: { type: 'button' }, onPress: BestOfMessage.ClickedAbort() })
+            .attr('data-best-of-action', 'abort')
+            .class(buttonClasses.ghostSm)
+            .children('Keep them all'),
+        ),
+      )
+  }
+  if (!model.cancelling) return []
+  const running = runningOf(comparison)
+  return h.div
+    .attr('data-best-of-cancel-confirm', '')
+    .attr('role', 'group')
+    .attr('aria-label', 'Confirm the cancel')
+    .class(styles.confirm)
+    .children(
+      h.p
+        .class(styles.line)
+        .children(`Cancelling stops ${running.length} attempt${running.length === 1 ? '' : 's'} now; their threads, runs and workspaces stay as evidence:`),
+      h.ul.class(styles.losers).children(
+        ...running.map(attempt =>
+          h.li
+            .attr('data-best-of-stops', String(attempt.index))
+            .class(styles.workspace)
+            .children(`${attempt.index + 1}. ${attempt.threadId}`),
+        ),
+      ),
+      h.div.class(styles.actions).children(
+        Button(h, { props: { type: 'button', disabled: model.busy }, onPress: BestOfMessage.ClickedStop({ batch: opened.id }) })
+          .attr('data-best-of-action', 'confirm-cancel')
+          .class(buttonClasses.danger)
+          .children('Cancel the attempts'),
+        Button(h, { props: { type: 'button' }, onPress: BestOfMessage.ClickedRunOn() })
+          .attr('data-best-of-action', 'run-on')
+          .class(buttonClasses.ghostSm)
+          .children('Let it run'),
+      ),
+    )
+})
+
+/** What the discard answered, attempt by attempt: removed, or the refusal with its recovery, drawn as it came. */
+const discardedView = BestOfDef.fragment((h, model: BestOfModel) =>
+  model.discarded.length === 0
+    ? []
+    : h.ul
+        .attr('data-best-of-discards', '')
+        .class(styles.losers)
+        .children(
+          ...model.discarded.map(outcome =>
+            h.li
+              .attr('data-discard', String(outcome.index))
+              .class(outcome.removed ? styles.line : styles.warning)
+              .children(
+                outcome.removed
+                  ? `${outcome.index + 1}. workspace removed`
+                  : `${outcome.index + 1}. kept: ${outcome.reason ?? 'the workspace could not be removed'}`,
+              ),
+          ),
+        ),
+)
+
 /** The open batch, below the list: its task, every attempt side by side, and the way to close it again. */
 const detailView = BestOfDef.fragment((h, model: BestOfModel) => {
   const opened = model.opened
@@ -250,6 +453,38 @@ const detailView = BestOfDef.fragment((h, model: BestOfModel) => {
         .attr('data-best-of-candidates', '')
         .class(styles.candidates)
         .children(...comparison.candidates.map(evidence => candidateView(h, evidence))),
+      // The ranking is evidence, and the note says what it does not decide: nothing is merged here.
+      rankingView(h, comparison),
+      h.p.attr('data-best-of-note', '').class(settingsNote).children(comparison.note),
+      // One button per attempt, so a person chooses; no attempt is picked for them.
+      h.div
+        .attr('data-best-of-keep', '')
+        .class(styles.actions)
+        .children(
+          ...comparison.candidates.map(evidence =>
+            Button(h, { props: { type: 'button', disabled: model.busy }, onPress: BestOfMessage.ClickedKeep({ index: evidence.index }) })
+              .attr('data-best-of-keep-one', String(evidence.index))
+              .class(model.pick === evidence.index ? buttonClasses.secondarySm : buttonClasses.ghostSm)
+              .children(model.pick === evidence.index ? `Keeping candidate ${evidence.index + 1}` : 'Keep this one'),
+          ),
+        ),
+      h.p
+        .attr('data-best-of-merge', '')
+        .class(settingsNote)
+        .children(
+          'Keeping lands nothing by itself: it keeps that attempt’s workspace and removes the others, then `mao workspaces integrate --thread <id>` lands the change.',
+        ),
+      confirmView(h, model, opened, comparison),
+      discardedView(h, model),
+      opened.cancelledAt !== null
+        ? h.p
+            .attr('data-best-of-cancelled', '')
+            .class(styles.line)
+            .children(`Cancelled ${moment(opened.cancelledAt)}: nothing of this batch still runs.`)
+        : Button(h, { props: { type: 'button', disabled: model.busy }, onPress: BestOfMessage.ClickedCancel() })
+            .attr('data-best-of-action', 'cancel')
+            .class(buttonClasses.ghostSm)
+            .children('Cancel this fan-out'),
       h.div.class(styles.actions).children(
         Button(h, { props: { type: 'button' }, onPress: BestOfMessage.Closed() })
           .attr('data-best-of-action', 'close')
@@ -266,6 +501,10 @@ export const BestOfNoDeps = BestOfDef.make({
       openId: '',
       opened: null,
       comparison: null,
+      pick: null,
+      confirming: false,
+      cancelling: false,
+      discarded: [],
       busy: false,
       notice: '',
       error: '',
@@ -273,9 +512,50 @@ export const BestOfNoDeps = BestOfDef.make({
   update: {
     Loaded: ($, { batches }) => $.evolve({ batches: [...batches], busy: false, error: '' }),
     ClickedOpen: ($, { batch }) => $.evolve({ busy: true, notice: '', error: '' }).run(OpenBatch.make({ batch })),
-    Opened: ($, { batch, comparison }) => $.evolve({ busy: false, openId: batch.id, opened: batch, comparison, error: '' }),
-    Closed: $ => $.evolve({ openId: '', opened: null, comparison: null }),
-    Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
+    Opened: ($, { batch, comparison }) =>
+      $.evolve({
+        busy: false,
+        openId: batch.id,
+        opened: batch,
+        comparison,
+        pick: null,
+        confirming: false,
+        cancelling: false,
+        discarded: [],
+        notice: '',
+        error: '',
+      }),
+    Closed: $ => $.evolve({ openId: '', opened: null, comparison: null, pick: null, confirming: false, cancelling: false, discarded: [], notice: '' }),
+    ClickedKeep: ($, { index }) => $.evolve({ pick: index, confirming: true, cancelling: false, notice: '', error: '' }),
+    ClickedAbort: $ => $.evolve({ confirming: false }),
+    // The confirm is the only path to the operation: nothing is discarded until the person read what goes.
+    ClickedDiscard: ($, { batch, keep }) => $.evolve({ busy: true, error: '', notice: '' }).run(KeepOthers.make({ batch, keep })),
+    Discarded: ($, { discarded, kept }) => {
+      const removed = discarded.filter(outcome => outcome.removed).length
+      const refused = discarded.length - removed
+      return $.evolve({
+        busy: false,
+        confirming: false,
+        pick: null,
+        discarded: [...discarded],
+        notice:
+          kept.length === 0
+            ? 'Nothing was kept.'
+            : `Kept candidate ${kept.map(index => index + 1).join(', ')}: ${removed} workspace${removed === 1 ? '' : 's'} removed${refused === 0 ? '' : `, ${refused} refused (see below)`}. Land the kept attempt with \`mao workspaces integrate --thread <id>\`.`,
+      })
+    },
+    ClickedCancel: $ => $.evolve({ cancelling: true, confirming: false, notice: '', error: '' }),
+    ClickedRunOn: $ => $.evolve({ cancelling: false }),
+    ClickedStop: ($, { batch }) => $.evolve({ busy: true, error: '', notice: '' }).run(CancelBatch.make({ batch })),
+    Cancelled: ($, { batch, cancelled }) =>
+      $.evolve({
+        busy: false,
+        cancelling: false,
+        notice: `Cancelled ${cancelled.length} attempt${cancelled.length === 1 ? '' : 's'}: their threads and workspaces stay as evidence.`,
+        opened: batch,
+        batches: $.model.batches.map(row => (row.id === batch.id ? batch : row)),
+      }),
+    Failed: ($, { message }) => $.evolve({ busy: false, confirming: false, cancelling: false, error: message }),
   },
   view: (h, model) =>
     h.section
@@ -284,6 +564,7 @@ export const BestOfNoDeps = BestOfDef.make({
       .class(settingsPanel)
       .children(
         model.error === '' ? h.p.attr('id', 'best-of-error') : h.p.attr('id', 'best-of-error').attr('role', 'alert').class(inlineError).children(model.error),
+        model.notice === '' ? [] : h.p.attr('id', 'best-of-notice').attr('role', 'status').class(settingsNote).children(model.notice),
         model.batches.length === 0
           ? // A failed read knows nothing about the list: the alert says why, and no empty state claims there is none.
             model.error === ''
@@ -303,7 +584,7 @@ export const BestOfNoDeps = BestOfDef.make({
 })
 
 /** Best of on Effect UI: every read goes through the page's own connection. */
-export const BestOf = BestOfNoDeps.pipe(Component.provide([LoadBatches.layer, OpenBatch.layer]))
+export const BestOf = BestOfNoDeps.pipe(Component.provide([LoadBatches.layer, OpenBatch.layer, KeepOthers.layer, CancelBatch.layer]))
 
 export const BestOfEvents = IslandEvents
 

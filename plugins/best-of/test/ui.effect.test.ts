@@ -5,7 +5,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { BestOfBatch, BestOfCandidate, BestOfComparison, BestOfEvidence } from '@maocode/best-of/contracts'
 import { Kernel } from '@maocode/kernel'
 import { Effect, Schema } from 'effect'
-import { BestOfEvents, BestOfMessage, BestOfNoDeps, LoadBatches, OpenBatch } from '../src/ui/best-of.ts'
+import { BestOfEvents, BestOfMessage, BestOfNoDeps, CancelBatch, KeepOthers, LoadBatches, OpenBatch } from '../src/ui/best-of.ts'
 import Island from '../src/ui/best-of.ts'
 import { scratch, session } from './harness.ts'
 
@@ -149,6 +149,18 @@ const opened = (message: typeof BestOfMessage.Type = loaded([])) =>
     return s.resolve(LoadBatches, message)
   })
 
+/** The panel with one batch opened, as a person reaches it from the list. */
+const openedBatchOf = (compared: BestOfComparison) =>
+  Effect.gen(function* () {
+    const s = yield* opened(loaded([batch()]))
+    return s
+      .click(inBatch('b-0001', Locator.attr('data-best-of-action', 'open')))
+      .resolve(OpenBatch, BestOfMessage.Opened({ batch: batch(), comparison: compared }))
+  })
+
+/** The panel with the three-attempt batch open: what every scene below starts from. */
+const openedBatch = () => openedBatchOf(comparison())
+
 describe('Best-of on Effect UI', () => {
   it.effect('scene: the list names each fan-out, and opening one draws its attempts side by side', () =>
     Effect.gen(function* () {
@@ -210,6 +222,125 @@ describe('Best-of on Effect UI', () => {
         .toBeAbsent()
         .expect(Locator.attr('id', 'best-of-list'))
         .toExist()
+    }),
+  )
+
+  it.effect('scene: the ranking puts the attempts in order and says why each step decided what it did', () =>
+    Effect.gen(function* () {
+      const s = yield* openedBatch()
+      s.expect(Locator.attr('data-best-of-ranking', ''))
+        .toExist()
+        .expect(Locator.attr('data-ranking', '0'))
+        .toHaveText('1. candidate 1 (recommended) — checks passed, run completed, 1 file +12/-3, 1240000 micros over 3 calls')
+        .expect(Locator.attr('data-ranking', '1'))
+        .toHaveText('2. candidate 2 — checks not passing (the parser test fails), run completed, 1 file +40/-12, 2050000 micros over 4 calls')
+        .expect(Locator.attr('data-ranking', '2'))
+        .toHaveText('3. candidate 3 — checks not run, run failed (the model stopped), no diffstat, no usage recorded')
+        .expect(Locator.attr('data-best-of-note', ''))
+        .toHaveText(/Nothing is merged: land the chosen attempt with workspaces.integrate, or discard the rest with best-of.discard./)
+        // One control per attempt and nothing picked for the person: no attempt is pre-selected.
+        .expect(Locator.attr('data-best-of-keep-one'))
+        .toHaveCount(3)
+        .expect(Locator.attr('data-best-of-confirm', ''))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: Keep asks first, names the two workspaces that go, and discards only after the confirm', () =>
+    Effect.gen(function* () {
+      const s = yield* openedBatch()
+      const asked = s
+        .click(Locator.attr('data-best-of-keep-one', '0'))
+        .expect(Locator.attr('data-best-of-confirm', ''))
+        .toExist()
+        .expect(Locator.attr('data-best-of-confirm', ''))
+        .toHaveText(/Keeping candidate 1: 2 workspaces go, and cannot be recovered here:/)
+        .expect(Locator.attr('data-best-of-loses', '1'))
+        .toHaveText('2. /repo/.maocode/workspaces/t-attempt-1')
+      asked.expect(Locator.attr('data-best-of-loses', '2')).toHaveText('3. /repo/.maocode/workspaces/t-attempt-2')
+      // Nothing ran yet: the operation is the confirm's own press, and the expectExact below would see anything earlier.
+      asked
+        .click(Locator.attr('data-best-of-action', 'discard'))
+        .expectExact(KeepOthers.make({ batch: 'b-0001', keep: 0 }))
+        .resolve(
+          KeepOthers,
+          BestOfMessage.Discarded({
+            batch: 'b-0001',
+            discarded: [
+              { index: 1, threadId: 't-attempt-1', workspace: '/repo/.maocode/workspaces/t-attempt-1', removed: true, reason: null },
+              { index: 2, threadId: 't-attempt-2', workspace: '/repo/.maocode/workspaces/t-attempt-2', removed: true, reason: null },
+            ],
+            kept: [0],
+          }),
+        )
+        .expect(Locator.attr('id', 'best-of-notice'))
+        .toHaveText(/Kept candidate 1: 2 workspaces removed\. Land the kept attempt with `mao workspaces integrate --thread <id>`\./)
+        .expect(Locator.attr('data-discard', '1'))
+        .toHaveText('2. workspace removed')
+        .expect(Locator.attr('data-discard', '2'))
+        .toHaveText('3. workspace removed')
+        .expect(Locator.attr('data-best-of-confirm', ''))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a refused discard shows the recovery bestof.discard gave, verbatim', () =>
+    Effect.gen(function* () {
+      const reason =
+        'workspaces.remove refused this workspace: it still holds a change nothing else keeps. Keep this attempt with `mao best-of discard b-0001 --keep 0`, or land its change with `mao workspaces integrate` first.'
+      const s = yield* openedBatch()
+      s.click(Locator.attr('data-best-of-keep-one', '0'))
+        .click(Locator.attr('data-best-of-action', 'discard'))
+        .resolve(
+          KeepOthers,
+          BestOfMessage.Discarded({
+            batch: 'b-0001',
+            discarded: [
+              { index: 1, threadId: 't-attempt-1', workspace: '/repo/.maocode/workspaces/t-attempt-1', removed: true, reason: null },
+              { index: 2, threadId: 't-attempt-2', workspace: '/repo/.maocode/workspaces/t-attempt-2', removed: false, reason },
+            ],
+            kept: [0],
+          }),
+        )
+        .expect(Locator.attr('id', 'best-of-notice'))
+        .toHaveText(/Kept candidate 1: 1 workspace removed, 1 refused \(see below\)\./)
+      s.expect(Locator.attr('data-discard', '2')).toHaveText(`3. kept: ${reason}`)
+    }),
+  )
+
+  it.effect('scene: Cancel asks first, names the attempt it would stop, and cancels once', () =>
+    Effect.gen(function* () {
+      const running = comparison({
+        candidates: [evidence(0, { state: 'running', diffstat: null, checks: null, usage: null }), notPassing, failed],
+      })
+      const s = yield* openedBatchOf(running)
+      s.click(Locator.attr('data-best-of-action', 'cancel'))
+        .expect(Locator.attr('data-best-of-cancel-confirm', ''))
+        .toExist()
+        .expect(Locator.attr('data-best-of-cancel-confirm', ''))
+        .toHaveText(/Cancelling stops 1 attempt now; their threads, runs and workspaces stay as evidence:/)
+        .expect(Locator.attr('data-best-of-stops', '0'))
+        .toHaveText('1. t-attempt-0')
+        .click(Locator.attr('data-best-of-action', 'confirm-cancel'))
+        .expectExact(CancelBatch.make({ batch: 'b-0001' }))
+        .resolve(CancelBatch, BestOfMessage.Cancelled({ batch: batch({ cancelledAt: 1_767_229_200_000 }), cancelled: ['r-0'] }))
+        .expect(Locator.attr('id', 'best-of-notice'))
+        .toHaveText('Cancelled 1 attempt: their threads and workspaces stay as evidence.')
+        .expect(Locator.attr('data-best-of-cancelled', ''))
+        .toHaveText('Cancelled 2026-01-01 01:00: nothing of this batch still runs.')
+        .expect(Locator.attr('data-best-of-action', 'cancel'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: two panels keep their own pick, so one chooses without the other (writing plugins, rule 7)', () =>
+    Effect.gen(function* () {
+      const one = yield* openedBatch()
+      const two = yield* openedBatch()
+      one.click(Locator.attr('data-best-of-keep-one', '0')).expect(Locator.attr('data-best-of-confirm', '')).toExist()
+      two.expect(Locator.attr('data-best-of-confirm', '')).toBeAbsent()
+      two.click(Locator.attr('data-best-of-keep-one', '2')).expect(Locator.attr('data-best-of-loses', '2')).toBeAbsent()
+      one.expect(Locator.attr('data-best-of-loses', '2')).toExist()
     }),
   )
 
