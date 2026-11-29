@@ -63,6 +63,7 @@ describe('the terminal action registry', () => {
         'tui.thread.rename',
         'tui.thread.archive',
         'tui.thread.restore',
+        'tui.sidebar.archived',
         'tui.frame.read',
         'tui.composer.type',
         'tui.composer.history.previous',

@@ -211,6 +211,42 @@ describe('a sidebar row’s thread commands', () => {
     )
   })
 
+  it('turns the archived filter on as a typed command, so a restore follows without a key press', () => {
+    // A terminal nobody pressed `v` in: the archive was never read, so the only row restore could name is not there.
+    const fresh = base({ archivedThreads: [], sidebar: { index: 0, searching: false, query: { text: '', caret: 0 }, hits: [], archived: false } })
+    assert.include(String(messagesOf('tui.thread.restore', { thread: 'a1' }, fresh)), 'unknown thread a1')
+    assert.isTrue(
+      Lists.palette(fresh, '').some(row => row.key === 'archived'),
+      'the palette row a person picks and the command an agent calls are the same action',
+    )
+
+    const toggled = applied(fresh, messagesOf('tui.sidebar.archived', { on: true }, fresh))
+    assert.isTrue(toggled.model.sidebar.archived, 'the filter is on, exactly as `v` leaves it')
+    assert.isDefined(
+      toggled.commands.find(command => command._tag === 'LoadThreads'),
+      'the filter reads the archive; the commands were ' + toggled.commands.map(command => command._tag).join(', '),
+    )
+
+    const listed = applied(toggled.model, [{ _tag: 'ThreadsListed', threads: [thread('a1', 'Old spike', 1, 9)] }])
+    assert.deepEqual(
+      Lists.sidebarThreads(listed.model).map(row => row.id),
+      ['a1'],
+      'the archived row is what the sidebar draws',
+    )
+    const restored = applied(listed.model, messagesOf('tui.thread.restore', { thread: 'a1' }, listed.model))
+    assert.deepEqual(invoked(restored.commands, 'threads.unarchive'), { thread: 'a1' })
+
+    // The command says which filter to show, so asking for the one already drawn changes nothing and reads nothing.
+    assert.deepEqual(assertMessages(messagesOf('tui.sidebar.archived', { on: true }, listed.model)), [])
+    const live = applied(listed.model, messagesOf('tui.sidebar.archived', { on: false }, listed.model))
+    assert.isFalse(live.model.sidebar.archived)
+    assert.deepEqual(
+      Lists.sidebarThreads(live.model).map(row => row.id),
+      ['t1', 't2'],
+      'the live rows come back',
+    )
+  })
+
   it('sends the same operations from the typed commands a paired agent calls', () => {
     const model = base()
     const renamed = applied(model, messagesOf('tui.thread.rename', { thread: 't2' }, model))

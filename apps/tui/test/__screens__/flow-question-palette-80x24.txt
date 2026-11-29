@@ -6,6 +6,7 @@
 │ │   Search threads              ctrl+f                                     │ │
 │ │   Find in this thread         /                                          │ │
 │ │   Toggle sidebar              ctrl+b                                     │ │
+│ │   Show archived               v                                          │ │
 │ │   Interrupt run               ctrl+c                                     │ │
 │ │   Revoke the terminal pairing an agent loses access                      │ │
 │ │   Keys                        f1                                         │ │
@@ -15,7 +16,6 @@
 │ │   Open Workspaces             /workspaces · workspaces.list              │ │
 │ │   Open Processes              /processes · processes.list                │ │
 │ │   Open Usage                  /usage · usage.report                      │ │
-│ │   Open Plugins                /plugins · plugins.list                    │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      │└──────────────────────────────────────────────────────┘
 │                      │┌─ steer · enter next step · meta+enter now ───────────┐

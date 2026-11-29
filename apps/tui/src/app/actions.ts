@@ -333,6 +333,16 @@ const setPanes = dispatchAction({
   messages: (input, model) => (model.overlay._tag === 'None' ? [{ _tag: 'PanesSet', mode: input.mode }] : 'Close the overlay before switching panes.'),
 })
 
+/** The sidebar's filter as a command: `v` typed by a caller, so the archived rows restore reaches are reachable. */
+const setArchivedFilter = dispatchAction({
+  name: 'tui.sidebar.archived',
+  title: 'Show the archived threads in the sidebar',
+  description:
+    'Turns the sidebar’s archived filter on (`on: true`) or off, exactly as pressing `v` does: on, the sidebar reads the archived rows and `tui.thread.restore` can name one; off, the live rows come back. Asking for the filter already shown changes nothing. Runs only when the user asked.',
+  input: Schema.Struct({ on: Schema.Boolean }),
+  messages: (input, model) => (model.sidebar.archived === input.on ? [] : [{ _tag: 'PaletteRun', key: 'archived' }]),
+})
+
 /** Every action a paired agent may take, in the order `tui.tools` lists them. */
 const tuiActions: ReadonlyArray<TuiAction> = [
   openScreen,
@@ -342,6 +352,7 @@ const tuiActions: ReadonlyArray<TuiAction> = [
   renameThreadCommand,
   archiveThreadCommand,
   restoreThreadCommand,
+  setArchivedFilter,
   readFrame,
   typeInComposer,
   historyPreviousCommand,

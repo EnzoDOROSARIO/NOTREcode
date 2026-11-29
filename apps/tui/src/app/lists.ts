@@ -10,6 +10,7 @@ export type PaletteAction =
   | { readonly _tag: 'NewThread' }
   | { readonly _tag: 'Picker' }
   | { readonly _tag: 'ToggleSidebar' }
+  | { readonly _tag: 'ToggleArchived' }
   | { readonly _tag: 'Search' }
   | { readonly _tag: 'Find' }
   | { readonly _tag: 'Inbox' }
@@ -50,6 +51,14 @@ const paletteRows = (model: Model, query: string): ReadonlyArray<Row<PaletteActi
     // Find marks the rows of the open thread and hides none of them; thread search (above) filters the sidebar.
     ...(model.selected === null ? [] : [{ key: 'find', label: 'Find in this thread', detail: '/', action: { _tag: 'Find' as const } }]),
     { key: 'sidebar', label: 'Toggle sidebar', detail: 'ctrl+b', action: { _tag: 'ToggleSidebar' } },
+    // The sidebar's filter, on the same row whether it lists the live rows or the archived ones: `v` is its key, and
+    // `tui.sidebar.archived` the typed command an agent calls, so a restore never needs a person to press it.
+    {
+      key: 'archived',
+      label: model.sidebar.archived ? 'Show live threads' : 'Show archived',
+      detail: 'v',
+      action: { _tag: 'ToggleArchived' },
+    },
   ]
   if (!model.unavailable.includes('inbox')) actions.push({ key: 'inbox', label: 'Open inbox', detail: 'ctrl+t', action: { _tag: 'Inbox' } })
   if (model.pending !== null) {

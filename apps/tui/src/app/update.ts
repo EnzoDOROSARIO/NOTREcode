@@ -472,6 +472,15 @@ const updateHistorySearch = (model: Model, key: KeyPress): Next => {
   return stay(model)
 }
 
+/**
+ * The sidebar's rows: the live threads, or the archived ones, which are read with their own `threads.list` and where a
+ * row is restored. One helper behind `v` and `tui.sidebar.archived`, so a key and a typed command cannot drift.
+ */
+const setArchivedFilter = (model: Model, archived: boolean): Next => {
+  const next: Model = { ...model, sidebar: { ...model.sidebar, archived, index: 0, hits: [] } }
+  return archived ? run(next, { _tag: 'LoadThreads' }) : stay(next)
+}
+
 const runPalette = (model: Model, action: PaletteAction): Next => {
   const closed: Model = { ...model, overlay: { _tag: 'None' } }
   switch (action._tag) {
@@ -481,6 +490,8 @@ const runPalette = (model: Model, action: PaletteAction): Next => {
       return openPicker(closed)
     case 'ToggleSidebar':
       return setPanes(closed, 'toggle')
+    case 'ToggleArchived':
+      return setArchivedFilter(closed, !closed.sidebar.archived)
     case 'Search':
       return stay(startSearch(closed))
     case 'Find':
@@ -986,11 +997,7 @@ const updateSidebar = (model: Model, key: KeyPress): Next => {
   if (key.id === 'char' && key.text === '/') return stay(startSearch(model))
   // The keys a row answers: rename asks for the title, archive and restore act on the row, `v` swaps the rows listed.
   if (key.id === 'char' && (key.text === 'r' || key.text === 'a' || key.text === 'u' || key.text === 'v')) {
-    if (key.text === 'v') {
-      const archived = !sidebar.archived
-      const next: Model = { ...model, sidebar: { ...sidebar, archived, index: 0, hits: [] } }
-      return archived ? run(next, { _tag: 'LoadThreads' }) : stay(next)
-    }
+    if (key.text === 'v') return setArchivedFilter(model, !sidebar.archived)
     const row = threads[sidebar.index]
     if (row === undefined) return stay({ ...model, notice: 'no thread under the cursor' })
     if (key.text === 'r') return renameThread(model, row.id)
