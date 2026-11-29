@@ -40,7 +40,14 @@
       "id": "approvals",
       "title": "Approve risky steps from anywhere",
       "summary": "A run parks on an approval and waits as long as it takes; runs.approve or runs.reject from any process resumes it. A rejection the body handles continues the run, one it does not fails the run so runs.retry asks again; the decision is journaled under the wait key, so a replay returns it instead of asking twice.",
-      "surfaces": ["web", "agent", "server"],
+      "surfaces": ["web", "cli", "agent", "server"],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["apps/cli/artifacts/runs-follow.txt"]
+        }
+      },
       "operations": ["runs.approve", "runs.reject"],
       "proof": [
         {
@@ -67,6 +74,15 @@
           "kind": "system",
           "file": "apps/web/test/steer-approval.system.test.ts",
           "test": "a steer into a parked turn, then the approval: the run resumes and draws one footer, with no crash"
+        },
+        {
+          "kind": "system",
+          "file": "apps/cli/test/runs-follow.system.test.ts",
+          "test": "follow streams a parked run and exits 0 when another process approves it"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/runs-follow.txt"
         },
         {
           "kind": "screenshot",
@@ -119,7 +135,14 @@
       "id": "pause-cancel-retry-skip",
       "title": "Pause, cancel, retry, skip",
       "summary": "runs.pause and runs.cancel take effect at the next activity boundary, or at once when the run is parked; runs.retry re-runs a failed run from its journal, skipping the activities already committed; runs.skip lets a failed run continue with a typed value for the failed activity and keeps it failed when the value does not decode.",
-      "surfaces": ["agent", "server"],
+      "surfaces": ["cli", "agent", "server"],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["apps/cli/artifacts/runs-follow.txt"]
+        }
+      },
       "operations": ["runs.pause", "runs.cancel", "runs.retry", "runs.skip"],
       "proof": [
         {
@@ -141,6 +164,15 @@
           "kind": "unit",
           "file": "plugins/runs/test/sagas.test.ts",
           "test": "runs.skip rejects a value of the wrong type and keeps the run failed; a typed value completes it as skipped"
+        },
+        {
+          "kind": "system",
+          "file": "apps/cli/test/runs-follow.system.test.ts",
+          "test": "stop refuses where nobody can be asked, and --yes cancels the run"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/runs-follow.txt"
         }
       ]
     },

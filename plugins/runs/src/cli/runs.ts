@@ -1,10 +1,27 @@
-import { Caller, defineCliCommand, Output, renderElement } from '@maocode/cli-plugin'
+import { Caller, Confirm, defineCliCommand, failure, Output, render, renderElement } from '@maocode/cli-plugin'
 import { presentation, type StatusRole } from '@maocode/cli-plugin/presentation'
 import { Effect, Schema, Stream } from 'effect'
-import { type RunDetail, type RunEvent, type RunEventBody, type RunState, runsGet, runsWatch } from '../contracts.ts'
+import { type RunDetail, type RunEvent, type RunEventBody, type RunState, runsCancel, runsGet, runsWatch } from '../contracts.ts'
 
 /** The states a run never leaves: the journal entry that records one is the run's last, so a followed run ends there. */
 const isTerminal = (state: RunState) => state === 'completed' || state === 'failed' || state === 'cancelled'
+
+/** What each run state means to a reader: settled well, settled badly, stopped on purpose, or still going. */
+const stateRoles = {
+  queued: 'info',
+  running: 'info',
+  waitingApproval: 'info',
+  waiting: 'info',
+  paused: 'info',
+  completed: 'ok',
+  failed: 'error',
+  cancelled: 'idle',
+} satisfies Record<RunState, StatusRole>
+
+const stateRole = (state: RunState): StatusRole => stateRoles[state]
+
+/** A state as a person reads it: its own word, with the glyph the shared vocabulary gives its role. */
+const stateLabel = (state: RunState) => presentation.statusLabel(stateRole(state), { word: state })
 
 /** A stamp as a clock reads it, in this machine's zone: `18:29:27`. An ISO stamp is data, not a line a person reads. */
 const clockTime = (at: number) => {
@@ -42,6 +59,11 @@ interface Followed {
   readonly kind: string
   readonly threadId: string | null
   readonly createdAt: number
+  /**
+   * The state the run is in now, when the caller already read it: `mao runs follow` opens at the state a run is in, so
+   * its header names it. A follow of the journal (`mao runs watch`) passes none: the first entry it prints says it.
+   */
+  readonly state?: RunState
 }
 
 /**
@@ -94,15 +116,23 @@ export const followRun = (subject: Followed) => {
     return closing
   }
 
+  /**
+   * The run's header, once: which run, which kind, and for `runs follow` the state it is in. The first entry's lines
+   * print it, or a caller that already knows where the run stands prints it before any entry arrives.
+   */
+  const open = (): ReadonlyArray<string> => {
+    if (opened) return []
+    opened = true
+    const parts = [`run ${subject.runId.slice(0, 8)}`, subject.kind]
+    if (subject.threadId !== null) parts.push(`thread ${subject.threadId.slice(0, 8)}`)
+    if (subject.state !== undefined) parts.push(stateLabel(subject.state))
+    return [parts.join(' · ')]
+  }
+
   return {
+    open,
     /** The lines one journal entry prints; the first call opens with the run's header, and the text is the same every run. */
-    lines: (entry: RunEvent): ReadonlyArray<string> => {
-      const header = opened
-        ? []
-        : [`run ${subject.runId.slice(0, 8)} · ${subject.kind}${subject.threadId === null ? '' : ` · thread ${subject.threadId.slice(0, 8)}`}`]
-      opened = true
-      return [...header, ...body(entry)]
-    },
+    lines: (entry: RunEvent): ReadonlyArray<string> => [...open(), ...body(entry)],
   }
 }
 
@@ -159,4 +189,90 @@ export const runsWatchCommand = defineCliCommand({
     after: Schema.optionalKey(Schema.Int.annotate({ description: 'Resume after this cursor (the last `cursor` you saw).' })),
   }),
   run: ({ args, flags }) => watch({ runId: args.id, after: flags.after }),
+})
+
+/**
+ * Attaches to a run another process drives: the state it is in now, then one line per change until it settles, and the
+ * state it settled in on stderr (stdout stays the run's own lines, so a pipe reads them and nothing else). Where
+ * `mao runs watch` replays a journal from its first entry — and so prints `running` for a run that has since parked —
+ * this starts where the run is, which is what a person who copied an id out of `mao runs list` is asking for.
+ */
+const follow = (options: { readonly after: number | undefined; readonly runId: string }) =>
+  Effect.gen(function* () {
+    const caller = yield* Caller
+    const out = yield* Output
+    // `runs.get` resolves the 8-character prefix a list prints, and fails fast on an id nothing holds.
+    const detail = yield* caller.invoke(runsGet, { runId: options.runId })
+    const view = followRun({ runId: detail.runId, kind: detail.kind, threadId: detail.threadId, createdAt: detail.createdAt, state: detail.state })
+    const opening = view.open()
+    yield* renderElement(
+      detail,
+      Effect.forEach(opening, line => out.line(line), { discard: true }),
+    )
+    // A run that already ended has no changes left to stream: its header said where it stands, and the follow is over.
+    if (isTerminal(detail.state)) return yield* out.status(`followed ${detail.runId.slice(0, 8)} to ${stateLabel(detail.state)}`)
+    let ended: RunState = detail.state
+    yield* caller.stream(runsWatch, { runId: detail.runId, ...(options.after === undefined ? { fromNow: true } : { after: options.after }) }).pipe(
+      Stream.filter(entry => entry.event._tag === 'Lifecycle'),
+      Stream.takeUntil(entry => entry.event._tag === 'Lifecycle' && isTerminal(entry.event.state)),
+      Stream.runForEach(entry =>
+        Effect.gen(function* () {
+          if (entry.event._tag === 'Lifecycle') ended = entry.event.state
+          const lines = view.lines(entry)
+          yield* renderElement(
+            entry,
+            Effect.forEach(lines, line => out.line(line), { discard: true }),
+          )
+        }),
+      ),
+    )
+    yield* out.status(`followed ${detail.runId.slice(0, 8)} to ${stateLabel(ended)}`)
+  })
+
+export const runsFollowCommand = defineCliCommand({
+  args: Schema.Struct({
+    id: Schema.String.annotate({ description: 'Run id, or the 8-character prefix `mao runs list` prints.' }),
+  }),
+  flags: Schema.Struct({
+    after: Schema.optionalKey(Schema.Int.annotate({ description: 'Resume after this cursor (the last `cursor` you saw).' })),
+  }),
+  run: ({ args, flags }) => follow({ runId: args.id, after: flags.after }),
+})
+
+/**
+ * Stops a run another process drives. `runs.cancel` takes the whole id it is given, so this resolves the prefix a list
+ * prints first, asks (a person on a terminal, `--yes` otherwise), and answers a run that already settled instead of
+ * refusing it: "nothing to stop" is the answer a second run of the same command deserves.
+ */
+const stop = (options: { readonly runId: string; readonly yes: boolean }) =>
+  Effect.gen(function* () {
+    const caller = yield* Caller
+    const ask = yield* Confirm
+    const out = yield* Output
+    const detail = yield* caller.invoke(runsGet, { runId: options.runId })
+    const short = detail.runId.slice(0, 8)
+    const answer = (stopped: boolean) => ({ runId: detail.runId, state: detail.state, stopped })
+    if (isTerminal(detail.state)) return yield* render(answer(false), out.line(`nothing to stop: run ${short} ${stateLabel(detail.state)}`))
+    const accepted = yield* ask({
+      yes: options.yes,
+      question: `Stop run ${short} (${detail.kind}, ${detail.state})?`,
+      unattended: {
+        message: `run ${short} is ${detail.state}, and stopping it ends work another process is driving, but nobody can be asked on a pipe`,
+        hint: `Pass --yes to stop it: mao runs stop ${detail.runId} --yes.`,
+      },
+    })
+    if (!accepted)
+      return yield* failure(`run ${short} was not stopped`, `Nothing changed; it is still ${detail.state}. Run the command again when you want it gone.`)
+    const signalled = yield* caller.invoke(runsCancel, { runId: detail.runId, reason: 'stopped with mao runs stop' })
+    yield* render({ runId: detail.runId, state: signalled.run.state, stopped: true }, out.line(`stopped run ${short} ${stateLabel(signalled.run.state)}`))
+  })
+
+export const runsStopCommand = defineCliCommand({
+  args: Schema.Struct({
+    id: Schema.String.annotate({ description: 'Run id, or the 8-character prefix `mao runs list` prints.' }),
+  }),
+  flags: Schema.Struct({
+    yes: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Stop it without asking (required when nobody can be asked: a pipe, --json).' }),
+  }),
+  run: ({ args, flags }) => stop({ runId: args.id, yes: flags.yes ?? false }),
 })

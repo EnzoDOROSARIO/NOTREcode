@@ -83,7 +83,7 @@ export const commandGroups: CommandGroupDescriptions = {
   'threads remote': 'Threads another installation shared with a participant whose key lives here.',
   agents: 'Agents: the configured presets with their model, approval mode and tools.',
   models: 'Language models the installed providers offer.',
-  runs: 'Durable runs: list, show, timeline, watch, approve, reject, cancel, pause, resume, retry. For runs inspect, enable tracing: mao plugins enable tracing.',
+  runs: 'Durable runs: list, show, timeline, watch, follow, stop, approve, reject, cancel, pause, resume, retry. For runs inspect, enable tracing: mao plugins enable tracing.',
   server: 'The shared terminal server: one daemon per home, build and secret set, hosting one runtime per project. It starts on demand.',
   triggers: 'Triggers: what wakes an agent or starts work (timers, runs, threads, processes, tests, events, webhooks, polls, scripts, PRs) and why each fired.',
   review: 'Review gates: agent work held for your decision (diff, commands, summary); accept, request changes with line comments, or reject.',

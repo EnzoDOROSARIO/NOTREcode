@@ -73,6 +73,40 @@
         "json": "JSONL: RunEvent {cursor, runId, at, event}",
         "complete": "run",
         "repl": false
+      },
+      {
+        "path": [
+          "runs",
+          "follow"
+        ],
+        "summary": "Attach to a run another process started: the state it is in now, then one line per change until it ends.",
+        "module": "./cli/runs",
+        "export": "runsFollowCommand",
+        "operations": [
+          "runs.get",
+          "runs.watch"
+        ],
+        "capabilities": [],
+        "json": "RunDetail (the state it is in now), then JSONL: RunEvent {cursor, runId, at, event}",
+        "complete": "run",
+        "repl": false
+      },
+      {
+        "path": [
+          "runs",
+          "stop"
+        ],
+        "summary": "Stop a run another process drives: asks on a terminal, --yes answers; a run that already ended says so.",
+        "module": "./cli/runs",
+        "export": "runsStopCommand",
+        "operations": [
+          "runs.get",
+          "runs.cancel"
+        ],
+        "capabilities": [],
+        "json": "{runId, state, stopped}",
+        "complete": "run",
+        "repl": false
       }
     ],
     "tui": [
