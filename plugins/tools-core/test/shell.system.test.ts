@@ -1,10 +1,33 @@
 import { assert, describe, it } from '@effect/vitest'
 import { contribute, definePlugin, withInvocation } from '@maocode/kernel'
 import { notifyPublish, PublishReceipt } from '@maocode/runtime-contracts/notifications'
-import { Effect, Queue } from 'effect'
+import { Effect, Queue, Tracer } from 'effect'
 import { fsWrite, shellKill, shellOutput, shellRun } from '../src/contracts.ts'
 import { shellOscDedupeKey, shellOscKind } from '../src/notification.ts'
 import { agentIn, workspace } from './harness.ts'
+
+/** Captures the spans the effect under it opens, so a case can read what the run recorded. */
+const recordingTracer = () => {
+  const spans: Array<Tracer.NativeSpan> = []
+  const tracer = Tracer.make({
+    span: options => {
+      const span = new Tracer.NativeSpan(options)
+      spans.push(span)
+      return span
+    },
+  })
+  return { spans, tracer }
+}
+
+/**
+ * A span's attributes as sorted pairs, minus the `code.*` ones Effect adds to every span: what the code recorded, and
+ * nothing else. Nothing here may hold the command, its output or a path.
+ */
+const annotated = (span: Tracer.NativeSpan) =>
+  [...span.attributes.entries()].filter(([key]) => !key.startsWith('code.')).sort(([left], [right]) => left.localeCompare(right))
+
+/** The `shell run` spans of one case, in the order they opened. */
+const runSpans = (spans: ReadonlyArray<Tracer.NativeSpan>) => spans.filter(span => span.name === 'shell run').map(annotated)
 
 /**
  * These spawn real shells: the claims are about processes, pipes, signals and environments. Starting /bin/sh costs
@@ -20,10 +43,13 @@ describe.concurrent('shell.run', () => {
     () =>
       Effect.gen(function* () {
         const { kernel, fs, path, root } = yield* workspace()
+        const { spans, tracer } = recordingTracer()
         yield* kernel.invoke(fsWrite, { path: 'sub/marker.txt', content: 'm' })
         const sub = yield* fs.realPath(path.join(root, 'sub'))
         // One shell proves the cwd, the exit code and both streams; a second spawn would only re-prove the same wiring.
-        const result = yield* kernel.invoke(shellRun, { command: '/bin/ls; pwd -P; echo oops >&2; exit 3', cwd: 'sub' })
+        const result = yield* kernel
+          .invoke(shellRun, { command: '/bin/ls; pwd -P; echo oops >&2; exit 3', cwd: 'sub' })
+          .pipe(Effect.provideService(Tracer.Tracer, tracer))
         assert.deepStrictEqual(result, {
           _tag: 'Completed',
           status: 'exited',
@@ -33,6 +59,14 @@ describe.concurrent('shell.run', () => {
           stdoutDropped: 0,
           stderrDropped: 0,
         })
+        // The outcome is recorded as data on the run's existing span: a nonzero exit is still a success, so the effect's
+        // own exit cannot say it. No command, output or path joins it.
+        assert.deepStrictEqual(runSpans(spans), [
+          [
+            ['shell.exit_code', 3],
+            ['shell.status', 'exited'],
+          ],
+        ])
         assert.strictEqual((yield* Effect.flip(kernel.invoke(shellRun, { command: 'true', cwd: '..' })))._tag, 'PathOutsideWorkspace')
         assert.isFalse(yield* fs.exists(path.join(root, '..', 'never')))
       }),
@@ -78,11 +112,16 @@ describe.concurrent('shell.run', () => {
     () =>
       Effect.gen(function* () {
         const { kernel } = yield* workspace()
+        const { spans, tracer } = recordingTracer()
         // A grandchild records its pid and outlives the timeout; killing the group must take it down too. The deadline is
         // the command's own run, after the shell booted, so it stays short.
         // Absolute binaries and builtins: exec through a Nix-store PATH can stall for seconds under memory pressure.
-        const result = yield* kernel.invoke(shellRun, { command: '/bin/sleep 30 & echo $! > sleep.pid; echo started; wait', timeoutMs: 2_500 })
+        const result = yield* kernel
+          .invoke(shellRun, { command: '/bin/sleep 30 & echo $! > sleep.pid; echo started; wait', timeoutMs: 2_500 })
+          .pipe(Effect.provideService(Tracer.Tracer, tracer))
         assert.deepInclude(result, { _tag: 'Completed', status: 'timedOut', exitCode: null, stdout: 'started\n' })
+        // A child killed at its deadline has no exit code: the status says it timed out and the exit attribute stays off.
+        assert.deepStrictEqual(runSpans(spans), [[['shell.status', 'timedOut']]])
         const alive = yield* kernel.invoke(shellRun, { command: 'read -r pid < sleep.pid; kill -0 "$pid" 2>/dev/null && echo alive || echo gone' })
         assert.deepInclude(alive, { stdout: 'gone\n' })
       }),
@@ -96,13 +135,27 @@ describe.concurrent('background jobs', () => {
     () =>
       Effect.gen(function* () {
         const { kernel } = yield* workspace()
-        const started = yield* kernel.invoke(shellRun, { command: 'echo hello; echo bye >&2', background: true }).pipe(withInvocation(agentIn('t1')))
+        const { spans, tracer } = recordingTracer()
+        const started = yield* kernel
+          .invoke(shellRun, { command: 'echo hello; echo bye >&2', background: true })
+          .pipe(withInvocation(agentIn('t1')), Effect.provideService(Tracer.Tracer, tracer))
         assert.strictEqual(started._tag, 'Started')
         if (started._tag !== 'Started') return
         const done = yield* kernel.invoke(shellOutput, { jobId: started.jobId, wait: true })
         assert.deepInclude(done, { jobId: started.jobId, status: 'exited', exitCode: 0, stdout: 'hello\n', stderr: 'bye\n' })
-        const badCwd = yield* Effect.flip(kernel.invoke(shellRun, { command: 'true', cwd: 'missing-dir', background: true }))
+        // Zero is an exit, not an absence: the background runner records it on its span like the foreground one.
+        const badCwd = yield* Effect.flip(
+          kernel.invoke(shellRun, { command: 'true', cwd: 'missing-dir', background: true }).pipe(Effect.provideService(Tracer.Tracer, tracer)),
+        )
         assert.isTrue(badCwd._tag === 'ShellFailure' && badCwd.hint.includes('cwd'))
+        // The job's span records its exit; a child that never started has no outcome, so its span carries no status at all.
+        assert.deepStrictEqual(runSpans(spans), [
+          [
+            ['shell.exit_code', 0],
+            ['shell.status', 'exited'],
+          ],
+          [],
+        ])
       }),
     spawns(2),
   )

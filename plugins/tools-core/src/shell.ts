@@ -193,12 +193,19 @@ export const shellContributions = (options: { readonly resolve: Resolver; readon
           const finished = Effect.all([handle.exitCode, drain(handle.stdout, params.stdout), drain(handle.stderr, params.stderr)], {
             concurrency: 'unbounded',
           }).pipe(Effect.map(([exitCode]): Outcome => ({ status: 'exited', exitCode: Number(exitCode) })))
-          if (params.timeoutMs === undefined) return yield* finished
           // On timeout the scope closes, which kills the process group and waits for it.
-          return Option.getOrElse(yield* Effect.timeoutOption(finished, Duration.millis(params.timeoutMs)), (): Outcome => ({
-            status: 'timedOut',
-            exitCode: null,
-          }))
+          const outcome =
+            params.timeoutMs === undefined
+              ? yield* finished
+              : Option.getOrElse(yield* Effect.timeoutOption(finished, Duration.millis(params.timeoutMs)), (): Outcome => ({
+                  status: 'timedOut',
+                  exitCode: null,
+                }))
+          // A command that exits nonzero is still a successful effect, so the outcome is recorded on the span as data: the
+          // status always, the exit code only when the child exited. Nothing else of the call goes with it.
+          yield* Effect.annotateCurrentSpan('shell.status', outcome.status)
+          if (outcome.exitCode !== null) yield* Effect.annotateCurrentSpan('shell.exit_code', outcome.exitCode)
+          return outcome
         }),
       ).pipe(
         Effect.mapError(
