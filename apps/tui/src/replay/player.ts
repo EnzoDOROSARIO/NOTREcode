@@ -56,13 +56,23 @@ const operationOf = (subscription: Subscription): string | undefined => {
 /** A command as the transcript names it: its tag, and the operation when it names one. */
 const nameOf = (command: Command): string => ('operation' in command ? `${command._tag} ${command.operation}` : command._tag)
 
-/** One subscription the fold has open: its puller, the element it read before that element's record arrived, and whether
- * the model stopped wanting it — a dropped subscription keeps delivering until the recording's own `cancel` lands. */
+/**
+ * One subscription the fold has open: its puller, and whether the model stopped wanting it — a dropped subscription
+ * keeps delivering until the recording's own `cancel` lands.
+ */
 interface OpenSubscription {
   readonly key: string
   readonly pull: Effect.Effect<ReadonlyArray<Msg>, Cause.Done<void>, Scope.Scope>
-  readonly held: Array<Msg>
   dropped: boolean
+}
+
+/**
+ * A command the model emitted whose answer the recording holds later: a Ctrl+C asks to interrupt, and the archive
+ * answers that call after the frame the user saw. It runs where its answer sits, never at the input that asked.
+ */
+interface StagedCommand {
+  readonly command: Command
+  readonly emitted: Array<Msg>
 }
 
 type ReplayError = TuiReplayDivergence | ReplayMalformed | ReplayUnsupported
@@ -113,7 +123,10 @@ export interface TuiReplay {
 const replayViewer: Participant = { id: 'replay', kind: 'human' }
 
 const play = (input: {
+  /** The records this run folds: a seek hands it the prefix, and a whole run every record. */
   readonly records: ReadonlyArray<ReplayRecord>
+  /** The whole archive, cut or not: which record declared a delivery does not depend on where the user seeked. */
+  readonly tape: ReadonlyArray<ReplayRecord>
   readonly manifest: ReplayManifest
   readonly operations: ReadonlyArray<AnyOperation>
   readonly participant: Participant
@@ -146,6 +159,16 @@ const play = (input: {
     const produced: Array<string> = []
     const transcript: Array<string> = []
     const opened = new Map<string, OpenSubscription>()
+    /** Messages a pull read before their record, by the seq of the record that declared them: dispatched where they sit. */
+    const parked = new Map<number, Array<Msg>>()
+    /** The item records each call delivers, in tape order: a pull's answer belongs to the last one it read. */
+    const deliveries = new Map<string, ReadonlyArray<number>>()
+    /** How many of a call's deliveries the fold has read: the next pull reads on from there. */
+    const reads = new Map<string, number>()
+    /** Commands the model asked for that the recording answers later, in the order the model asked for them. */
+    const staged: Array<StagedCommand> = []
+    /** Answers a staged command emitted, waiting for the witness record that declared them. */
+    const held: Array<Msg> = []
     /** Subscriptions the recording ended by key: the runtime keeps their finished fiber, so the fold keeps the key too. */
     const finished = new Map<string, string>()
     /** Calls whose stream this fold stopped reading: their stop record is expected, not a surprise. */
@@ -153,6 +176,8 @@ const play = (input: {
     const isWhole = input.until === Number.POSITIVE_INFINITY
     /** Where the recording stopped answering: set once the fold reaches a call the archive holds no answer for. */
     let endedAt: Option.Option<EndedCall> = Option.none()
+    /** The ended call a seek's cut caused on a stream: the cut left its next delivery out, not the session's end. */
+    let cutStream: Option.Option<EndedCall> = Option.none()
 
     /** Stops the fold where the recording stopped: everything from here on belongs to a session nobody recorded. */
     const haltIfEnded = (): Effect.Effect<boolean> =>
@@ -160,6 +185,8 @@ const play = (input: {
         if (Option.isSome(endedAt)) return true
         const reached = yield* archive.ended
         if (Option.isNone(reached)) return false
+        // A stream the cut ended is not a session that ended: the prefix holds every record up to the cut, so they fold.
+        if (Option.isSome(cutStream) && cutStream.value.seq === reached.value.seq && cutStream.value.operation === reached.value.operation) return false
         endedAt = reached
         return true
       })
@@ -195,12 +222,81 @@ const play = (input: {
       Effect.gen(function* () {
         if (yield* haltIfEnded()) return
         transcript.push(nameOf(command))
+        // The interrupt is the one command the recording answers after the frame the user saw: it runs where its
+        // recorded answer sits, so the screen keeps the state the session had while it was in flight.
+        if (command._tag === 'Interrupt') {
+          staged.push({ command, emitted: [] })
+          return
+        }
         const emitted: Array<Msg> = []
         yield* runCommand(cli, command, msg => Effect.sync(() => void emitted.push(msg)))
         // The call had no recorded answer, so its `Failed` message is where the replay stops, not a witness it must match.
         if (yield* haltIfEnded()) return
         yield* failIfDiverged()
         for (const msg of emitted) yield* dispatch(msg, true)
+      })
+
+    /** The operation a recorded answer belongs to: the tape names it on the call, never on the answer. */
+    const operationOfCall = (call: string): string | undefined => {
+      const found = input.records.find(record => record.kind === 'call' && record.call === call)
+      return found?.kind === 'call' ? found.operation : undefined
+    }
+
+    /**
+     * Runs the staged command the recording answered here. A call is matched by the record it belongs to, so the answer
+     * drives the fold at its own seq — a Notice the recording never held would have nothing to run against.
+     */
+    const answerStaged = (call: string): Effect.Effect<void, ReplayError, Scope.Scope> =>
+      Effect.gen(function* () {
+        const [entry] = staged
+        if (entry === undefined) return
+        if (operationOfCall(call) !== 'agent.interrupt') return
+        if ((yield* archive.claimed).has(call)) return
+        staged.shift()
+        yield* runCommand(cli, entry.command, msg => Effect.sync(() => void entry.emitted.push(msg)))
+        if (yield* haltIfEnded()) return
+        yield* failIfDiverged()
+        held.push(...entry.emitted)
+        entry.emitted.length = 0
+      })
+
+    /** The item records this run has not read yet, by seq: a pull's own progress, as the archive counts it. */
+    const unreadSeqs = (): Effect.Effect<ReadonlySet<number>> => Effect.map(archive.unreadItems, items => new Set(items.map(record => record.seq)))
+
+    /** The item records a call delivers, in tape order. Read from the whole archive: a seek never moves a delivery. */
+    const deliveriesOf = (call: string): ReadonlyArray<number> => {
+      const known = deliveries.get(call)
+      if (known !== undefined) return known
+      const seqs = input.tape.flatMap(record => (record.kind === 'item' && record.call === call ? [record.seq] : []))
+      deliveries.set(call, seqs)
+      return seqs
+    }
+
+    /** The messages parked at a record, taken once, as the fold reaches that record. */
+    const takeParked = (seq: number): ReadonlyArray<Msg> => {
+      const found = parked.get(seq) ?? []
+      parked.delete(seq)
+      return found
+    }
+
+    /**
+     * Parks the answer a pull just read at the record that declared it. A stream's own code may drop an element (a run's
+     * activity is not a lifecycle), so one pull can pass several of a call's deliveries: its answer belongs to the last
+     * one it read, and dispatching it anywhere else would show a state the tape had not reached yet. Returns the record
+     * the answer belongs to, so the fold reads it back here when that record is the one it is on.
+     */
+    const parkRead = (call: string, consumed: number, arrived: ReadonlyArray<Msg>): Effect.Effect<number | undefined> =>
+      Effect.suspend(() => {
+        const already = reads.get(call) ?? 0
+        reads.set(call, already + consumed)
+        if (arrived.length === 0) return Effect.succeed(undefined)
+        const at = deliveriesOf(call)[already + consumed - 1]
+        if (at === undefined)
+          return Effect.die(
+            new ReplayDefect({ message: `a stream answered no recorded delivery for ${call}: this fold and the archive disagree on what it read` }),
+          )
+        parked.set(at, [...(parked.get(at) ?? []), ...arrived])
+        return Effect.succeed(at)
       })
 
     /** Opens the subscriptions the model wants and drops the ones it does not, as the runtime does after every batch. */
@@ -222,6 +318,7 @@ const play = (input: {
           if (finished.has(subscription.key)) continue
           if ([...opened.values()].some(entry => entry.key === subscription.key && !entry.dropped)) continue
           const before = yield* archive.claimed
+          const unreadBefore = yield* unreadSeqs()
           const pull = yield* Stream.toPull(subscriptionStream(cli, subscription)).pipe(Effect.result)
           if (pull._tag === 'Failure') {
             yield* failIfDiverged()
@@ -238,12 +335,9 @@ const play = (input: {
           const call = [...after].find(claimedCall => !before.has(claimedCall))
           if (call === undefined)
             return yield* Effect.fail(diverged({ kind: 'unexpected', operation, path: 'call', expected: `a recorded call for ${operation}`, actual: 'none' }))
-          opened.set(call, {
-            key: subscription.key,
-            pull: pull.success,
-            held: first._tag === 'Success' ? [...first.success] : [],
-            dropped: false,
-          })
+          const unreadAfter = yield* unreadSeqs()
+          yield* parkRead(call, [...unreadBefore].filter(seq => !unreadAfter.has(seq)).length, first._tag === 'Success' ? [...first.success] : [])
+          opened.set(call, { key: subscription.key, pull: pull.success, dropped: false })
         }
       })
 
@@ -300,6 +394,13 @@ const play = (input: {
           continue
         }
         if (record.kind === 'item') {
+          // What a pull read before its record waits for it: the tape's order is the one the model sees, so a delivery
+          // the recording declared here is dispatched here and never earlier.
+          const here = takeParked(record.seq)
+          if (here.length > 0) {
+            for (const msg of here) yield* dispatch(msg, true)
+            continue
+          }
           const entry = opened.get(record.call)
           if (entry === undefined) {
             if (retired.has(record.call)) continue
@@ -307,9 +408,27 @@ const play = (input: {
               diverged({ kind: 'unexpected', seq: record.seq, path: 'call', expected: 'a subscription this run opened', actual: record.call }),
             )
           }
-          const held = entry.held.splice(0)
-          const arrived = held.length > 0 ? held : yield* entry.pull.pipe(Effect.catch(() => Effect.succeed<ReadonlyArray<Msg>>([])))
-          for (const msg of arrived) yield* dispatch(msg, true)
+          const unreadBefore = yield* unreadSeqs()
+          // An earlier pull already read this delivery ahead of its record: it was dispatched there, not here.
+          if (!unreadBefore.has(record.seq)) continue
+          const endedBefore = yield* archive.ended
+          const pulled = yield* entry.pull.pipe(Effect.result)
+          const endedAfter = yield* archive.ended
+          // The seek's cut left this stream no next delivery: it stops here, and the frames the prefix holds still fold.
+          // The message the loop turns that cut into is the cut itself, never something the session said.
+          if (!isWhole && Option.isNone(endedBefore) && Option.isSome(endedAfter)) {
+            finished.set(entry.key, record.call)
+            opened.delete(record.call)
+            retired.add(record.call)
+            cutStream = endedAfter
+            continue
+          }
+          if (pulled._tag === 'Failure') continue
+          const unreadAfter = yield* unreadSeqs()
+          const read = [...unreadBefore].filter(seq => !unreadAfter.has(seq)).length
+          const at = yield* parkRead(record.call, read, [...pulled.success])
+          if (at !== record.seq) continue
+          for (const msg of takeParked(record.seq)) yield* dispatch(msg, true)
           continue
         }
         if (record.kind === 'end' || record.kind === 'cancel') {
@@ -318,7 +437,20 @@ const play = (input: {
           opened.delete(record.call)
           retired.add(record.call)
         }
-        // `call`, `result`, `fail` and `witness` records are claimed by the call that made them, in `archive-connection.ts`.
+        // A staged command runs where the recording answered it, never at the input that asked for it.
+        if (record.kind === 'result' || record.kind === 'fail') {
+          yield* answerStaged(record.call)
+          // `call`, `result` and `fail` records are claimed by the call that made them, in `archive-connection.ts`.
+          continue
+        }
+        if (record.kind === 'witness') {
+          // An answer a staged command emitted lands at the witness that declared it, and at no earlier frame.
+          const at = held.findIndex(msg => msg._tag === record.message)
+          if (at === -1) continue
+          const [msg] = held.splice(at, 1)
+          if (msg !== undefined) yield* dispatch(msg, true)
+        }
+        // A `call` record is claimed by the call that makes it, in `archive-connection.ts`.
       }
 
       yield* failIfDiverged()
@@ -384,6 +516,7 @@ export const tuiReplay = (options: TuiReplayOptions): Effect.Effect<TuiReplay, R
         Effect.scoped(
           play({
             records: records.filter(record => record.seq <= (until ?? Number.POSITIVE_INFINITY)),
+            tape: records,
             manifest,
             operations: options.operations,
             participant,

@@ -1,8 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
+import { agentInterrupt } from '@maocode/agent-loop/contracts'
 import { assert, describe, it } from '@effect/vitest'
+import { contribute, definePlugin } from '@maocode/kernel'
 import { Archive, Codec, type ReplayRecord } from '@maocode/replay'
 import { localConnection } from '@maocode/sdk'
-import { Deferred, Effect, FileSystem, Path, Schema, Stream } from 'effect'
+import { Deferred, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { TuiReplayDivergence } from '../src/replay/divergence.ts'
 import { tuiReplay, type TuiReplayRun } from '../src/replay/player.ts'
@@ -123,6 +125,84 @@ const recordSession = Effect.gen(function* () {
   return { bytes: outcome.bytes, gaps: yield* recording.gaps, lastFrame: recorded.at(-1)?.text ?? '' }
 })
 
+/** One Ctrl+C, as the TUI records it: the key that interrupts the turn in flight. */
+const CtrlC = Schema.Struct({
+  _tag: Schema.Literal('Input'),
+  event: Schema.Struct({ _tag: Schema.Literal('Key'), key: Schema.Struct({ id: Schema.Literal('ctrl+c'), text: Schema.String }) }),
+})
+
+/** One resize, as the TUI records it: the frame boundary the interrupt's answer had not reached yet. */
+const Resized = Schema.Struct({ _tag: Schema.Literal('Resized'), width: Schema.Int, height: Schema.Int })
+
+/**
+ * The test's own plugin: it holds `agent.interrupt`'s answer until the test releases it, so a recording has the Ctrl+C
+ * input and its call first, a frame after it, and the answer last. That tape order is what a replay has to fold in.
+ */
+const heldInterrupt = (release: Deferred.Deferred<void>) =>
+  definePlugin({
+    id: 'held-interrupt',
+    version: '1.0.0',
+    setup: Effect.succeed([
+      contribute(agentInterrupt).around({
+        name: 'hold',
+        wrap: next => input => Effect.andThen(Deferred.await(release), next(input)),
+      }),
+    ]),
+  })
+
+/** Whether `record` is the answer the recording holds for the call `call` names. */
+const answers = (record: ReplayRecord, call: string): boolean => (record.kind === 'result' || record.kind === 'fail') && record.call === call
+
+const recordInterruption = Effect.gen(function* () {
+  const home = yield* scratchHome({
+    plugins: { builtin: { 'agent-loop': { config: { agents: [{ id: 'default', tools: ['demo.wait'] }] } } } },
+  })
+  const gate = yield* Deferred.make<void>()
+  const release = yield* Deferred.make<void>()
+  const live = localConnection({
+    home,
+    project: null,
+    capabilities: ['models', 'agent-loop'],
+    plugins: [demoPlugin(gate), heldInterrupt(release)],
+    scripted: [{ toolCalls: [{ name: 'demo_wait', params: {} }] }, { text: ['Gate opened.'] }],
+  })
+  yield* Effect.addFinalizer(() => live.close)
+  const term = yield* makeTestTerminal({ columns: 80, rows: 24 })
+  const frames = yield* makeFrames
+  const recording = yield* startTuiRecording({
+    size: { columns: 80, rows: 24 },
+    projectors,
+    producer: { name: 'mao tui', revision: 'test' },
+    seed: 11,
+  })
+  yield* runTui({
+    connection: recording.connection(live),
+    color: '256',
+    input: Stream.fromQueue(term.rawInput),
+    onMessage: recording.onMessage,
+    onFrame: (frame, model, bytes) => Effect.andThen(recording.onFrame(frame, model, bytes), frames.onFrame(frame, model)),
+  }).pipe(Effect.provideService(Terminal.Terminal, term.terminal), Effect.forkScoped)
+
+  yield* frames.until(seen => seen.model.connection === 'ready' && seen.text.includes('no threads yet'))
+  yield* term.bytes('Wait for the gate')
+  yield* term.bytes('\r')
+  // A gated tool holds the turn open, so the run is in flight when Ctrl+C asks it to stop.
+  yield* frames.until(seen => seen.model.run?.state === 'running' && seen.text.includes('demo.wait'))
+  yield* term.bytes('\u0003')
+  yield* frames.until(seen => seen.model.notice === 'interrupting')
+  // The answer is still held: this boundary is recorded after the Ctrl+C and before it.
+  yield* term.resize(90, 30)
+  yield* frames.until(seen => seen.model.width === 90 && seen.model.notice === 'interrupting')
+  yield* Deferred.succeed(release, undefined)
+  yield* frames.until(seen => seen.model.run === null)
+  yield* recording.settled({ timeoutMs: 15_000 })
+
+  const outcome = yield* recording.finish({ durationMillis: 0 })
+  assert.strictEqual(outcome.kind, 'written', 'the capture finished')
+  if (outcome.kind !== 'written') return yield* Effect.die(new Error('the capture was refused'))
+  return { bytes: outcome.bytes, gaps: yield* recording.gaps }
+})
+
 describe('replay', () => {
   it.layer(NodeServices.layer)(it => {
     it.effect(
@@ -223,6 +303,56 @@ describe('replay', () => {
           assert.deepStrictEqual(again.frames, seeked.frames)
         }),
       30_000,
+    )
+
+    it.effect(
+      'interrupt reply follows its tape position',
+      () =>
+        Effect.gen(function* () {
+          const recorded = yield* recordInterruption
+          assert.deepStrictEqual(
+            recorded.gaps.map(gap => `${gap.operation}.${gap.field}:${gap.reason}`),
+            [],
+            'every operation the session called is recordable',
+          )
+          const tape = Archive.recordsOf(yield* Codec.decodeArchive(recorded.bytes))
+          const ctrlC = tape.find(record => record.kind === 'ui-input' && Schema.is(CtrlC)(record.input))
+          const boundary = tape.find(record => record.kind === 'ui-input' && Schema.is(Resized)(record.input) && record.input.width === 90)
+          const call = tape.find(
+            (record): record is Extract<ReplayRecord, { readonly kind: 'call' }> => record.kind === 'call' && record.operation === 'agent.interrupt',
+          )
+          const answer = call === undefined ? undefined : tape.find(record => answers(record, call.call))
+          const witness = tape.find(record => record.kind === 'witness' && record.message === 'Notice')
+          assert.isDefined(call, 'the capture wrote the interrupt call: the operation has a projector')
+          if (call === undefined || ctrlC === undefined || boundary === undefined || answer === undefined || witness === undefined)
+            return yield* Effect.die(new Error('the tape does not hold the interruption in the order this test recorded it'))
+          // The order the fold has to respect: the key, a frame the answer had not reached, the answer, then its notice.
+          assert.isBelow(ctrlC.seq, boundary.seq, 'the frame boundary follows the Ctrl+C input')
+          assert.isBelow(boundary.seq, answer.seq, 'and precedes the interrupt answer')
+          assert.isBelow(answer.seq, witness.seq, 'the answer precedes the notice it produces')
+
+          const replay = yield* tuiReplay({ archive: recorded.bytes, operations: tuiOperations })
+          const full = yield* replay.run()
+          // The fold draws one frame per recorded input: this is the one it drew before the boundary input.
+          const beforeBoundary = full.frames[replay.records.filter(record => record.kind === 'ui-input' && record.seq < boundary.seq).length]
+          assert.isDefined(beforeBoundary, 'the fold drew the boundary frame')
+          assert.include(beforeBoundary?.text ?? '', 'interrupting', 'the pre-reply frame survives the fold')
+          assert.strictEqual(full.produced.filter(tag => tag === 'Notice').length, 1, 'the interrupted notice lands exactly once')
+          assert.isTrue(Option.isNone(full.endedAt), 'the whole run ended at a boundary, not on a missing answer')
+
+          // A seek up to the boundary must not borrow the answer that sits after it, and must not stop the frames the
+          // recording already holds: the prefix is the full run's own beginning, cut where the user cut it.
+          const seeked = yield* replay.run(boundary.seq - 1)
+          assert.deepStrictEqual(
+            seeked.frames.map(frame => frame.bytes),
+            full.frames.slice(0, seeked.frames.length).map(frame => frame.bytes),
+            'a seek across the boundary equals the frames the full run drew',
+          )
+          assert.include(seeked.frames.at(-1)?.text ?? '', 'interrupting', 'the prefix ends on the pre-reply frame')
+          assert.strictEqual(seeked.produced.filter(tag => tag === 'Notice').length, 0, 'the prefix borrows no future notice')
+          assert.isTrue(Option.isNone(seeked.endedAt), 'the prefix ends where it was cut, not on a call whose answer sits past it')
+        }),
+      60_000,
     )
 
     it.effect(

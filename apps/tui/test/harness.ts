@@ -88,8 +88,12 @@ export interface Seen {
  */
 const realSleep = (milliseconds: number): Effect.Effect<void> => Effect.promise(() => new Promise<void>(resolve => setTimeout(resolve, milliseconds)))
 
-/** How long a wait for a frame lasts before it fails, in real milliseconds; a test can shorten it. */
-const frameWaitMs = 8_000
+/**
+ * How long a wait for a frame lasts before it fails, in real milliseconds; a test can shorten it. Generous because the
+ * landing gate runs six other gates beside the tests: a boot that draws its first frame in a second on an idle machine
+ * missed an 8 s wait on every TUI file of the 2026-11-29 gate run (`w1` took 26–30 s per test there).
+ */
+const frameWaitMs = 20_000
 
 /** The frames the TUI drew, as a ref a test waits on: `until` resolves with the first frame (current included) that matches. */
 export const makeFrames = Effect.gen(function* () {
