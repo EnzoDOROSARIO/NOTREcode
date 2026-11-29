@@ -91,7 +91,10 @@ export class OwnerTokens {
 export interface OwnerAuthority {
   /** The participant the minted owner token speaks for; its browser sessions inherit the same authority. */
   readonly participantId: string
-  /** `@default`, `@ui` and `@admin`, expanded: the installation owner has locally, on this machine, what a local CLI call has. */
+  /**
+   * `@default`, `@ui` and `@admin`, expanded, plus the approval mode the owner's own page sets on a thread: the
+   * installation owner has locally, on this machine, what a local CLI call has.
+   */
   readonly granted: ReadonlySet<string>
 }
 
@@ -103,6 +106,14 @@ export interface OwnerAuthorityConfig {
     readonly tokens: ReadonlyArray<{ readonly token: string; readonly participant: Pick<Participant, 'id'> }>
   }
 }
+
+/**
+ * What the minted owner credential adds beside the three visible groups: the approval mode a thread's tools run under.
+ * Neither id is in `@default`, `@ui`, `@admin` or `@guest` — setting one widens what every agent may do unasked — so
+ * without them the served owner page can neither read the thread's mode nor change it. A guest, an ordinary browser
+ * session and every other credential keep their own ceiling.
+ */
+const ownerOnlyOperations: ReadonlyArray<string> = ['approvals.getMode', 'approvals.setMode']
 
 /**
  * What the owner credential `mao serve` minted gets on top of `server.expose`, or `undefined` when it gets nothing.
@@ -120,5 +131,8 @@ export const ownerAuthorityOf = (config: OwnerAuthorityConfig): OwnerAuthority |
   if (!OwnerTokens.isConnectableHost(config.server.host)) return undefined
   // The built-in default is the zero-config list; an exposure list the owner set stays the ceiling for the owner too.
   if (config.server.expose.length !== 1 || config.server.expose[0] !== defaultExposure) return undefined
-  return { participantId: owner.participant.id, granted: new Set(exposureOf([defaultExposure, uiExposure, adminExposure])) }
+  return {
+    participantId: owner.participant.id,
+    granted: new Set([...exposureOf([defaultExposure, uiExposure, adminExposure]), ...ownerOnlyOperations]),
+  }
 }

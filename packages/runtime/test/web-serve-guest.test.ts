@@ -4,6 +4,7 @@ import { Kernel, OperationDenied, withInvocation } from '@maocode/kernel'
 import { human } from '@maocode/kernel-test/invocation'
 import { threadsShare } from '@maocode/members/contracts'
 import { messagesList, messagesSend, threadsCreate, threadsGet } from '@maocode/threads/contracts'
+import { approvalsPlugin } from '@maocode/tools-core'
 import { connect } from '@maocode/transport/client'
 import { webGuestLogin, webLogin, webRedeem } from '@maocode/web-app/contracts'
 import { Effect, FileSystem, Layer, Option, Path, Result, Schema } from 'effect'
@@ -76,6 +77,10 @@ const redeem = (options: { readonly url: string; readonly code: string }) =>
       return Schema.decodeUnknownSync(Schema.fromJsonString(webRedeem.output))(answer.body)
     }),
   )
+
+/** `approvals.getMode`'s answer: the mode in effect and where it was set. */
+const ModeRead = Schema.fromJsonString(Schema.Struct({ mode: Schema.String, source: Schema.String }))
+const modeOf = (answer: { readonly body: string }) => Schema.decodeUnknownSync(ModeRead)(answer.body)
 
 /**
  * A thread shared with one invitation's guests, and the link it minted: the kernel is in process here because
@@ -247,7 +252,58 @@ describe('a browser guest on a real mao serve', () => {
             })
             assert.strictEqual((yield* postInvoke({ url: running.url, operation: 'ui.contributions', token: ownerSession.token })).status, 200)
             assert.strictEqual((yield* postInvoke({ url: running.url, operation: 'threads.list', token: ownerSession.token })).status, 200)
-          }).pipe(Effect.provide(serverLayer(dirs.home)))
+
+            // Approval mode is the owner's own control: the two ids are in no static group, so only the minted owner's
+            // grant serves them. One thread's mode must move without touching another's, and clearing it inherits again.
+            const a = yield* kernel.invoke(threadsCreate, { title: 'A' }).pipe(withInvocation(owner))
+            const b = yield* kernel.invoke(threadsCreate, { title: 'B' }).pipe(withInvocation(owner))
+            const readMode = (thread: string, token: string) => postInvoke({ url: running.url, operation: 'approvals.getMode', token, body: { thread } })
+            const writeMode = (thread: string, mode: 'auto-edit' | null, token: string) =>
+              postInvoke({ url: running.url, operation: 'approvals.setMode', token, body: { level: 'thread', id: thread, mode } })
+
+            const opened = yield* readMode(b.id, ownerSession.token)
+            assert.strictEqual(opened.status, 200, `approvals.getMode over the owner’s browser session: ${opened.body}`)
+            assert.deepInclude(modeOf(opened), { mode: 'ask', source: 'default' }, 'a fresh thread inherits the default')
+
+            const set = yield* writeMode(b.id, 'auto-edit', ownerSession.token)
+            assert.strictEqual(set.status, 200, `approvals.setMode over the owner’s browser session: ${set.body}`)
+            assert.deepStrictEqual(modeOf(yield* readMode(b.id, ownerSession.token)), { mode: 'auto-edit', source: 'thread' })
+            assert.deepStrictEqual(modeOf(yield* readMode(a.id, ownerSession.token)), { mode: 'ask', source: 'default' }, 'another thread keeps its own mode')
+
+            assert.strictEqual((yield* writeMode(b.id, null, ownerSession.token)).status, 200, 'the owner clears it again')
+            assert.deepStrictEqual(
+              modeOf(yield* readMode(b.id, ownerSession.token)),
+              { mode: 'ask', source: 'default' },
+              'clearing inherits the project, then the default',
+            )
+
+            // A guest invited to one thread stays outside approval mode on it, and an ordinary browser token gets neither.
+            const { invited, minted } = yield* invitation({ origin: running.url })
+            const guestSession = yield* redeem({ url: running.url, code: codeOf(minted.link) })
+            yield* Effect.scoped(
+              Effect.gen(function* () {
+                const guest = yield* connect(running.wsUrl, { token: guestSession.token })
+                assert.strictEqual((yield* guest.invoke(threadsGet, { thread: invited.id })).id, invited.id)
+              }),
+            )
+            for (const [name, answer] of [
+              ['approvals.getMode', yield* readMode(invited.id, guestSession.token)],
+              ['approvals.setMode', yield* writeMode(invited.id, 'auto-edit', guestSession.token)],
+            ] as const)
+              assert.strictEqual(answer.status, 403, `${name} over a guest session: ${answer.body}`)
+            for (const [name, answer] of [
+              ['approvals.getMode', yield* readMode(b.id, aliceToken)],
+              ['approvals.setMode', yield* writeMode(b.id, 'auto-edit', aliceToken)],
+            ] as const)
+              assert.strictEqual(answer.status, 403, `${name} over an ordinary browser token: ${answer.body}`)
+          }).pipe(
+            // The built-in approval policy, so both ids exist in this boot's registry: the mount is not what is missing.
+            Effect.provide(
+              server({ project: null, pluginLoad: 'off', plugins: [approvalsPlugin()] }).pipe(
+                Layer.provide(environment({ MAOCODE_HOME: dirs.home, MAOCODE_SECRET_ALICE: aliceToken })),
+              ),
+            ),
+          )
         }).pipe(Effect.scoped),
       15_000,
     )

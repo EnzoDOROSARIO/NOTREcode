@@ -21,7 +21,8 @@ describe('which addresses may mint an owner token', () => {
 })
 
 /**
- * Pins the credential scope the zero-config serve path relies on: a minted owner token adds the UI and admin groups,
+ * Pins the credential scope the zero-config serve path relies on: a minted owner token adds the UI and admin groups and
+ * the two approval-mode ids — which are in no static group, so the served owner page can read and set a thread's mode —
  * and nothing else widens. `server.expose` stays every other credential's ceiling, and a public bind never gets the
  * owner's groups.
  */
@@ -32,11 +33,12 @@ describe('the exposure the minted owner credential gets', () => {
     tokens: [{ token: 'secret:SERVER_OWNER', participant: owner }],
   }
 
-  it('adds exactly @default, @ui and @admin, only for a minted credential on a reachable-only bind with the built-in exposure', () => {
+  it('adds exactly @default, @ui, @admin and the two approval-mode ids, only for a minted credential on a reachable-only bind with the built-in exposure', () => {
     const authority = ownerAuthorityOf({ server: minted })
     assert.isDefined(authority)
     assert.strictEqual(authority.participantId, 'owner')
-    assert.deepStrictEqual([...authority.granted].sort(), [...exposureOf(['@default', '@ui', '@admin'])].sort())
+    assert.deepStrictEqual([...authority.granted].sort(), [...exposureOf(['@default', '@ui', '@admin']), 'approvals.getMode', 'approvals.setMode'].sort())
+    assert.includeMembers([...authority.granted], ['approvals.getMode', 'approvals.setMode'], 'the owner page reads and sets the thread mode')
 
     for (const host of ['localhost', '::1', '100.64.0.2', 'box.tail1234.ts.net']) assert.isDefined(ownerAuthorityOf({ server: { ...minted, host } }), host)
     for (const host of ['0.0.0.0', '192.168.1.5', '10.0.0.1', 'example.com']) assert.isUndefined(ownerAuthorityOf({ server: { ...minted, host } }), host)
