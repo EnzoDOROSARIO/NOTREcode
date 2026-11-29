@@ -44,18 +44,30 @@ const environment = Layer.mergeAll(database, NodeServices.layer, Socket.layerWeb
 
 const provided = <A, E, R>(effect: Effect.Effect<A, E, R>) => effect.pipe(Effect.scoped, Effect.provide(environment))
 
-/** The owner's real app: the text a browser reads through the portal. */
-const fixturePort = Effect.gen(function* () {
-  const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1' })
-  yield* server.serve(
-    Effect.gen(function* () {
-      const request = yield* HttpServerRequest.HttpServerRequest
-      if ((request.url.split('?')[0] ?? '') === '/hello') return HttpServerResponse.text('hello through the LAN')
-      return HttpServerResponse.text('missing', { status: 404 })
-    }),
-  )
-  return Number(new URL(HttpServer.formatAddress(server.address)).port)
-})
+/**
+ * The owner's real app: the text a browser reads through the portal. `/slow` answers only when the test releases it, so a
+ * request can be held open across the portal while the owner does something else.
+ */
+const fixturePort = (options: { readonly release?: Deferred.Deferred<void> | undefined } = {}) =>
+  Effect.gen(function* () {
+    const release = options.release ?? (yield* Deferred.make<void>())
+    const asked = yield* Deferred.make<void>()
+    const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1' })
+    yield* server.serve(
+      Effect.gen(function* () {
+        const request = yield* HttpServerRequest.HttpServerRequest
+        const path = request.url.split('?')[0] ?? ''
+        if (path === '/hello') return HttpServerResponse.text('hello through the LAN')
+        if (path === '/slow') {
+          yield* Deferred.succeed(asked, undefined)
+          yield* Deferred.await(release)
+          return HttpServerResponse.text('hello slowly')
+        }
+        return HttpServerResponse.text('missing', { status: 404 })
+      }),
+    )
+    return { port: Number(new URL(HttpServer.formatAddress(server.address)).port), asked }
+  })
 
 /** The owner installation: relay, portals, members, threads and the LAN carrier, listening beside the relay. */
 const ownerInstallation = (relay: { readonly wsUrl: string }) =>
@@ -120,6 +132,22 @@ const attach = (kernel: KernelShape, link: string) =>
     )
   })
 
+/** The whole path at once: the owner opens a portal, links it, and the viewer attaches and serves it. */
+const portalAcrossLan = (port: number) =>
+  Effect.gen(function* () {
+    const relay = yield* serveRelay({})
+    const { kernel: owner } = yield* ownerInstallation(relay)
+    const viewerIdentity = yield* pairViewer(owner)
+    const viewer = yield* viewerInstallation(viewerIdentity)
+    const thread = yield* createThread(owner)
+    yield* owner.invoke(threadsShare, { thread: thread.id, with: viewerIdentity.did, rights: ['read'] }).pipe(withInvocation(alice))
+    const portal = yield* owner.invoke(portalsOpen, { thread: thread.id, port }).pipe(withInvocation(alice))
+    const { link } = yield* owner.invoke(portalsLink, { id: portal.id }).pipe(withInvocation(alice))
+    const listening = yield* attach(viewer, link)
+    if (listening === undefined) return yield* Effect.die(new Error('attach printed nowhere to serve the portal'))
+    return { owner, viewerIdentity, thread, portal, listening }
+  })
+
 describe('a portal over the LAN carrier', () => {
   it.live(
     'attaches on the reach the link lists, and the audit names that carrier',
@@ -131,10 +159,10 @@ describe('a portal over the LAN carrier', () => {
           assert.strictEqual((yield* registry.current).length, 1, 'the portals plugin registered its relay server')
           const viewerIdentity = yield* pairViewer(owner)
           const viewer = yield* viewerInstallation(viewerIdentity)
-          const port = yield* fixturePort
+          const app = yield* fixturePort()
           const thread = yield* createThread(owner)
           yield* owner.invoke(threadsShare, { thread: thread.id, with: viewerIdentity.did, rights: ['read'] }).pipe(withInvocation(alice))
-          const portal = yield* owner.invoke(portalsOpen, { thread: thread.id, port }).pipe(withInvocation(alice))
+          const portal = yield* owner.invoke(portalsOpen, { thread: thread.id, port: app.port }).pipe(withInvocation(alice))
           const { link } = yield* owner.invoke(portalsLink, { id: portal.id }).pipe(withInvocation(alice))
 
           const parsed = Option.getOrThrowWith(PortalLinks.parse(link), () => new Error('portals.link printed an unparseable link'))
@@ -163,5 +191,28 @@ describe('a portal over the LAN carrier', () => {
         }),
       ),
     30_000, // a loopback relay, two installations, a real HTTP app and a paired device: cross-process speed
+  )
+
+  it.live(
+    'answers a request waiting on the channel when the owner closes the portal',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const release = yield* Deferred.make<void>()
+          const app = yield* fixturePort({ release })
+          const { owner, portal, listening } = yield* portalAcrossLan(app.port)
+          // A request the local app holds open: its head has not crossed the channel yet, so the viewer is waiting on it.
+          const waiting = yield* Effect.forkChild(Effect.promise(() => fetch(`${listening.address}/slow`, { signal: AbortSignal.timeout(8_000) })))
+          yield* Deferred.await(app.asked)
+          yield* owner.invoke(portalsClose, { id: portal.id, confirm: true }).pipe(withInvocation(alice), Effect.timeout('5 seconds'))
+          const answered = yield* Fiber.await(waiting).pipe(Effect.timeoutOption('4 seconds'), Effect.ensuring(Deferred.succeed(release, undefined)))
+          if (Option.isNone(answered)) return assert.fail('the waiting request fails when the portal closes, instead of hanging until its browser gives up')
+          const page = yield* Exit.isSuccess(answered.value) ? Effect.succeed(answered.value.value) : Effect.die(answered.value)
+          const body = yield* Effect.promise(() => page.text())
+          assert.strictEqual(page.status, 502, 'the viewer reads a refusal page for the request it had in flight')
+          assert.include(body, 'the portal closed', 'the refusal names the closed portal, so the viewer knows to ask for a new link')
+        }),
+      ),
+    30_000,
   )
 })
