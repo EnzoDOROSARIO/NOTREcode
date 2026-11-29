@@ -12,9 +12,9 @@
 │                      ││                                                      │
 │                      ││                                                      │
 │                      ││                                                      │
-│                      ││                                                      │
-│                      │┌─ commands 3 ─────────────────────────────────────────┐
+│                      │┌─ commands 4 ─────────────────────────────────────────┐
 │                      ││› /model         Use a model for the next turns, or p…│
+│                      ││  /memory        Memory · memory.list                 │
 │                      ││  /memory.search Ranked search over durable notes.    │
 │                      ││  /runtime.info  Runtime, generation and plugins.     │
 │                      │└──────────────────────────────────────────────────────┘
