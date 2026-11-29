@@ -57,6 +57,19 @@ const accountRound = (input: {
   return { idle, idleRounds, stalled: idle && idleRounds >= input.threshold }
 }
 
+/** How a stalled goal may ask for a second opinion before pausing: `off`, or `decide` to ask `decide.ask` once per stall. */
+const stallAdviceModes = ['off', 'decide'] as const
+type StallAdvice = (typeof stallAdviceModes)[number]
+
+/**
+ * Whether this round asks a judge whether the goal really stalled. Only the round that first reaches the threshold asks,
+ * so a goal is deferred at most once per stall episode (a resume resets the idle count), and the round after it stalls
+ * even when the judge keeps saying progress: the advice moves a stall by one round, it never lifts it. The hard cap is
+ * untouched — the continuation still blocks a goal whose rounds ran out.
+ */
+const stallAdviceDue = (input: { readonly advice: StallAdvice; readonly idleRounds: number; readonly threshold: number }) =>
+  input.advice === 'decide' && input.idleRounds === input.threshold
+
 /**
  * An agent's block report counts once per round and only in consecutive rounds: a report in round 4 after one in
  * round 2 starts again at 1. The goal blocks once `needed` consecutive rounds reported.
@@ -88,5 +101,7 @@ export class GoalRules {
   static readonly roundPrompt = roundPrompt
   static readonly roundOutput = roundOutput
   static readonly accountRound = accountRound
+  static readonly stallAdviceModes = stallAdviceModes
+  static readonly stallAdviceDue = stallAdviceDue
   static readonly reportBlock = reportBlock
 }

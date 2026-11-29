@@ -49,6 +49,11 @@ export const GoalsOptions = Schema.Struct({
   stallRounds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: 50 }))),
   /** Rounds per hour one goal's trigger may start; a fire over it is recorded as `rateLimited`. Default 120. */
   roundsPerHour: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000 }))),
+  /**
+   * Ask a judge (`decide.ask`) whether a goal about to be paused as stalled really made no progress: `decide` accepts one
+   * deferred round when it sees progress, `off` never asks. Default `off`, because it spends model tokens on every stall.
+   */
+  stallAdvice: Schema.optionalKey(Schema.Literals(GoalRules.stallAdviceModes)),
 })
 export type GoalsOptions = typeof GoalsOptions.Type
 
