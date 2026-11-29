@@ -22,6 +22,15 @@ export const ModelsSettings = Schema.Struct({
   attemptsPerModel: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
     description: 'Tries per model before falling back; 1 means fall back on the first retryable failure.',
   }),
+  /**
+   * Record how long a provider took to send its first text, reasoning or tool call: `model.first_event.kind` and
+   * `model.first_event.elapsed_ms` on the `model call` span, or `model.first_event.outcome` when the answer carried
+   * none. Off by default: the span already names the model, and this costs a monotonic read per call.
+   */
+  firstUsefulEventTiming: Schema.optionalKey(Schema.Boolean).annotate({
+    description:
+      'Record how long a provider took to send its first text, reasoning or tool call: model.first_event.kind and model.first_event.elapsed_ms on the model call span, or model.first_event.outcome when the answer carried none. Off by default.',
+  }),
   /** Where `models.catalog.refresh` reads: the models.dev JSON document. */
   catalog: Schema.optionalKey(Schema.Struct({ url: Schema.optionalKey(Schema.String) })).annotate({
     description: 'Where `models.catalog.refresh` reads: the models.dev JSON document.',

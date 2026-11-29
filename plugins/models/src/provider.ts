@@ -1,5 +1,5 @@
 import { contribute, definePlugin, invoke, type Kernel } from '@maocode/kernel'
-import { Clock, Effect, Option, type Redacted, Result, Schema, Stream } from 'effect'
+import { Cause, Clock, Effect, Exit, Option, type Redacted, Result, Schema, Stream } from 'effect'
 import { type AiError, LanguageModel, type Prompt, type Response, Tool, type Toolkit } from 'effect/ai'
 import { type Account } from './contracts.ts'
 import { currentSettings } from './config.ts'
@@ -145,6 +145,28 @@ const finishReason = (reason: Response.FinishReason): FinishReason => {
 /** Rough token estimate (4 characters per token) for providers that report no usage; marked `measured: false`. */
 const estimateTokens = (characters: number) => Math.ceil(characters / 4)
 
+/**
+ * The output kinds a waiting user can read. A finish, an empty delta or a tool-call fragment is not one: the first
+ * nonempty text or reasoning delta, or a decoded tool call the caller will run, ends the wait.
+ */
+type FirstEventKind = 'text' | 'reasoning' | 'tool'
+
+const firstEventKind = (part: ModelPart): FirstEventKind | undefined => {
+  switch (part._tag) {
+    case 'TextDelta':
+      return part.delta.length > 0 ? 'text' : undefined
+    case 'ReasoningDelta':
+      return part.delta.length > 0 ? 'reasoning' : undefined
+    case 'ToolCall':
+      return 'tool'
+    default:
+      return undefined
+  }
+}
+
+/** Elapsed whole milliseconds on the monotonic clock: the only arithmetic `models.firstUsefulEventTiming` reports. */
+const elapsedMillis = (startedAt: bigint, now: bigint) => Math.round(Number(now - startedAt) / 1_000_000)
+
 const promptCharacters = (request: ModelRequest) =>
   (request.system?.length ?? 0) + request.messages.reduce((total, message) => total + JSON.stringify(message.content).length, 0)
 
@@ -219,6 +241,8 @@ export const defineProvider = <R = never>(spec: ProviderSpec<R>) =>
       const configured = settings.accounts?.some(candidate => candidate.provider === spec.id) === true
       const visionOf = new Map(spec.catalog.map(entry => [`${spec.id}/${entry.name}`, entry.vision ?? spec.vision === true]))
       const spanAttributes = (request: ModelRequest) => ({ 'model.id': request.model, 'model.provider': spec.id })
+      /** Opt-in (`models.firstUsefulEventTiming`): one first-event timestamp per provider attempt. */
+      const timingFirstEvent = settings.firstUsefulEventTiming === true
 
       /** `models.account` decides who pays: the settings by default, an account plugin when one is loaded. */
       const accountFor = (request: ModelRequest) =>
@@ -295,6 +319,10 @@ export const defineProvider = <R = never>(spec: ProviderSpec<R>) =>
             const toolkit = toToolkit(request)
             const converted = toPrompt(request.system, request.messages, { vision: visionOf.get(request.model) ?? spec.vision === true, model: request.model })
             const prompt = spec.preparePrompt === undefined ? converted : spec.preparePrompt(converted, request)
+            // `models.firstUsefulEventTiming` reads a monotonic start next to the request, so the number it reports is the
+            // provider's latency and not prompt conversion. `now` above stays the wall clock a retry-after is measured
+            // against; this is the only other clock read, and only when the setting is on.
+            const startedAt = timingFirstEvent ? yield* Clock.monotonicTimeNanos : undefined
             const parts = toolkit
               ? model.streamText({ prompt, toolkit, disableToolCallResolution: true })
               : model.streamText({ prompt, disableToolCallResolution: true })
@@ -354,11 +382,39 @@ export const defineProvider = <R = never>(spec: ProviderSpec<R>) =>
               }
             }
 
-            return parts.pipe(
+            const emitted = parts.pipe(
               Stream.mapError((error: AiError.AiError) => fromAiError(error, target)),
               Stream.mapEffect(convert),
               Stream.flattenIterable,
             )
+            // Off is the default, so an unset setting adds no tap, no finalizer and no clock read at all.
+            if (startedAt === undefined) return emitted
+            /** Marks the first useful event once per attempt; every later part, and the finish, adds nothing. */
+            let firstKind: FirstEventKind | undefined
+            const markFirstUseful = (part: ModelPart): Effect.Effect<void> =>
+              Effect.suspend(() => {
+                if (firstKind !== undefined) return Effect.void
+                const kind = firstEventKind(part)
+                if (kind === undefined) return Effect.void
+                firstKind = kind
+                return Clock.monotonicTimeNanos.pipe(
+                  // The kind and the time only: model output, arguments and error text stay out of the span.
+                  Effect.flatMap(now =>
+                    Effect.annotateCurrentSpan({
+                      'model.first_event.kind': kind,
+                      'model.first_event.elapsed_ms': elapsedMillis(startedAt, now),
+                    }),
+                  ),
+                )
+              })
+            /** An answer with no readable part is `empty`; a typed failure before one is `error`, never 0 ms. */
+            const noteNoEvent = (exit: Exit.Exit<unknown, ModelError>): Effect.Effect<void> => {
+              if (firstKind !== undefined) return Effect.void
+              if (Exit.isSuccess(exit)) return Effect.annotateCurrentSpan({ 'model.first_event.outcome': 'empty' })
+              // A caller that walked away cut the stream: it saw no answer, but nothing failed.
+              return Cause.hasInterruptsOnly(exit.cause) ? Effect.void : Effect.annotateCurrentSpan({ 'model.first_event.outcome': 'error' })
+            }
+            return emitted.pipe(Stream.tap(markFirstUseful), Stream.onExit(noteNoEvent))
           }),
         ).pipe(Stream.withSpan('model call', { attributes: spanAttributes(request) }))
 
