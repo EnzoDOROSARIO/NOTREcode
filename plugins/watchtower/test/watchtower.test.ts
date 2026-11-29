@@ -251,11 +251,53 @@ describe('watchtower', () => {
         assert.isFalse((yield* weekly({ force: true })).skipped)
         yield* TestClock.adjust('6 days')
         assert.deepStrictEqual(yield* weekly({}), { skipped: true, scanId: null, reportId: null })
+
+        // One source scanned by hand must not defer the others: `opencode` is still a day short of its interval.
+        yield* kernel.invoke(watchtowerScan, { offline: true, sources: ['alpha'] })
+        const handScanned = yield* kernel.invoke(watchtowerSources, {})
+        assert.deepStrictEqual(
+          handScanned.map(entry => entry.source.id),
+          ['alpha', 'opencode'],
+        )
+        assert.isTrue((handScanned[0]?.lastScanAt ?? 0) > (handScanned[1]?.lastScanAt ?? 0), 'only alpha was re-scanned')
         yield* TestClock.adjust('1 day')
-        assert.isFalse((yield* weekly({})).skipped)
+        const staleOne = yield* weekly({})
+        assert.isFalse(staleOne.skipped, 'a source scanned by hand does not hide one that is due')
+        assert.isNotNull(staleOne.reportId)
+        assert.include(
+          yield* fs.readFileString(reportPath),
+          '| Feature | maocode | Alpha | OpenCode |',
+          'the due run scans every source and renders the whole comparison',
+        )
+        const afterBoth = yield* kernel.invoke(watchtowerSources, {})
+        assert.strictEqual(afterBoth[0]?.lastScanAt, afterBoth[1]?.lastScanAt, 'both sources were scanned in one pass')
+        assert.isTrue((afterBoth[1]?.lastScanAt ?? 0) > (handScanned[1]?.lastScanAt ?? 0), 'the stale source was re-read')
+        assert.deepStrictEqual(yield* weekly({}), { skipped: true, scanId: null, reportId: null })
       }).pipe(Effect.provide(database), Effect.provide(NodeServices.layer)),
     // Four durable runs, each an offline scan of the fixture sources over SQLite and the file system: ~0.6 s alone, over 2 s
     // when the full suite saturates the CPU.
+    10_000,
+  )
+
+  it.effect(
+    'runs weekly: with nothing watched it skips instead of scanning an empty catalog',
+    () =>
+      Effect.gen(function* () {
+        const world = yield* fixtureWorld
+        const kernel = yield* makeKernel([
+          runsPlugin({ timerPollInterval: '8 days' }),
+          watchtowerPlugin({ home: world.home, sources: [] }),
+          watchtowerWeeklyPlugin({}),
+        ])
+        const run = yield* kernel.invoke(runsStart, { kind: 'watchtower.weekly', input: { offline: true } })
+        const detail = yield* kernel.invoke(runsGet, { runId: run.runId })
+        assert.strictEqual(detail.state, 'completed', detail.reason ?? '')
+        assert.deepStrictEqual(yield* Schema.decodeUnknownEffect(WeeklyResult)(detail.output), {
+          skipped: true,
+          scanId: null,
+          reportId: null,
+        })
+      }).pipe(Effect.provide(database), Effect.provide(NodeServices.layer)),
     10_000,
   )
 })

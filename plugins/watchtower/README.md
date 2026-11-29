@@ -41,7 +41,14 @@ mao op run watchtower.diff
 node plugins/watchtower/scripts/generate-comparison.ts       # offline regeneration before the runtime registers the plugin
 ```
 
-**Schedule.** There is no schedules plugin yet (plans/14 H17), so the durable weekly run is started from cron or launchd. The run skips when the newest scan is younger than `intervalDays` (default 7), so a daily trigger is cheap; `{"force":true}` scans anyway.
+**Schedule.** There is no schedules plugin yet (plans/14 H17), so the durable weekly run is started from cron or launchd. The run is due when any watched source was never scanned or was scanned longer ago than `intervalDays` (default 7), so one source read by hand never defers the rest and a daily trigger is cheap; an empty catalog skips, and `{"force":true}` scans anyway.
+
+A schedule is only worth installing where the database it writes is the one you read: the recurring job belongs to a persistent runtime's home (`mao serve` on the installation, `MAOCODE_HOME` unchanged), not to a scratch home. `node plugins/watchtower/scripts/generate-comparison.ts` is the other path and is deliberately different: it renders one report from a disposable SQLite database, so it records no receipts and never counts as coverage. Two checks say which happened, without starting a run:
+
+```sh
+mao watchtower sources --json   # per source: lastScanAt and lastHead; null means never scanned in this home
+mao watchtower diff --json      # since the last recorded report: commits and feature-map status changes
+```
 
 ```cron
 # crontab -e: every Monday 08:00
@@ -76,7 +83,7 @@ node plugins/watchtower/scripts/generate-comparison.ts       # offline regenerat
 2. **Curated baseline wins, extractors keep it honest.** `src/catalog.ts` holds the hand-checked status per project (dated `curatedAt`, evidence from plans/14-gap-audit.md, plans/26-tool-context.md, plans/13-cli.md, the checkouts at their tip and `--help`). A cell that names a commit, a changelog version or a date was read at that commit or on that day; a competitor change seen only in a secondary source is `partial` and says so. When extractors strongly see a feature the baseline says is absent, the report lists it under “Needs review”. The first real run found t3code's scheduled tasks and `/goal` support this way; the 2026-11-25 refresh found opencode's built-in browser and automations, t3code's durable workflows, and codex's model-scored approvals.
 3. **Read-only.** A local checkout is read in place, never fetched or pulled; remote sources live in watchtower's own cache (blobless clone, `fetch --prune`, detached checkout of `origin/HEAD`). `GIT_TERMINAL_PROMPT=0` so a scheduled scan cannot hang on credentials. Nothing fails a scan: a missing path, failed clone or absent CLI becomes a warning with the fix.
 4. **Snapshots in SQLite** (`watchtower_scans`, `watchtower_snapshots` with the signals, `watchtower_reports` with the rendered map), so the feature map rebuilds without re-reading and `diff` compares against the last report. An offline scan or a failed docs fetch keeps the last signals for that URL; a successful fetch replaces them.
-5. **The weekly run is a separate plugin**, so `watchtowerPlugin` loads without `@maocode/runs`; each step is a journaled activity, so a crash after the scan resumes at the report.
+5. **The weekly run is a separate plugin**, so `watchtowerPlugin` loads without `@maocode/runs`; each step is a journaled activity, so a crash after the scan resumes at the report. Its due check looks at every source separately, because the date it compares is the latest *attempt* per source, not proof that attempt succeeded: a scan that only warned still counts as read, and the warning stays in the report.
 6. **Spans:** `watchtower scan`, `watchtower source scan`, `watchtower source read`, `watchtower git sync`, `watchtower help read`, `watchtower page fetch`, `watchtower report` (ids and counts only).
 
 ## Tests

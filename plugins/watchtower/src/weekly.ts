@@ -6,7 +6,7 @@ import { WeeklyOptions } from './options.ts'
 
 const dayMillis = 24 * 60 * 60 * 1000
 
-/** What the weekly run did: `skipped` when the newest scan is younger than `intervalDays` and `force` was not set. */
+/** What the weekly run did: `skipped` when every watched source was scanned within `intervalDays` and `force` was not set. */
 export const WeeklyResult = Schema.Struct({
   skipped: Schema.Boolean,
   scanId: Schema.NullOr(Schema.String),
@@ -30,7 +30,7 @@ export const watchtowerWeeklyPlugin = (options: WeeklyOptions = {}) =>
       const intervalMillis = (settings.intervalDays ?? 7) * dayMillis
       return runKind({
         kind: 'watchtower.weekly',
-        description: `Scan the watched harnesses and render the comparison report, unless the newest scan is younger than ${settings.intervalDays ?? 7} days (force: true scans anyway). Runs only when the user or a schedule started it.`,
+        description: `Scan every watched harness and render the comparison report, unless every one was scanned within the last ${settings.intervalDays ?? 7} days (force: true scans anyway). Runs only when the user or a schedule started it.`,
         // The weekly run is `watchtower.scan` then `watchtower.report`, journaled: the scan is what spends (a clone or a
         // fetch per watched source on the owner's machine), so starting it needs the scan capability. Cron and the owner
         // start it locally, where no grant applies.
@@ -44,8 +44,13 @@ export const watchtowerWeeklyPlugin = (options: WeeklyOptions = {}) =>
               'due',
               Effect.gen(function* () {
                 const sources = yield* kernel.invoke(watchtowerSources, {})
-                const newest = Math.max(...sources.map(entry => entry.lastScanAt ?? Number.NEGATIVE_INFINITY))
-                return input.force === true || (yield* Clock.currentTimeMillis) - newest >= intervalMillis
+                const now = yield* Clock.currentTimeMillis
+                // Per source, not the newest one: a manual scan of one source must not defer every stale one. A source with
+                // no scan yet is due, and an empty list is nothing to scan, so it stays skipped unless `force` was set.
+                return (
+                  input.force === true ||
+                  sources.some(entry => entry.lastScanAt === null || now - entry.lastScanAt >= intervalMillis)
+                )
               }),
               { output: Schema.Boolean },
             )
