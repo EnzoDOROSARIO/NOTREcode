@@ -9,13 +9,14 @@ export interface BuilderData {
 
 const element = <K extends keyof HTMLElementTagNameMap>(
   tag: K,
-  options: { readonly className?: string; readonly text?: string; readonly attributes?: Readonly<Record<string, string>> } = {},
+  options: { readonly className?: string; readonly text?: string; readonly attributes?: Readonly<Record<string, string | undefined>> } = {},
   children: ReadonlyArray<Node> = [],
 ) => {
   const node = document.createElement(tag)
   if (options.className !== undefined) node.className = options.className
   if (options.text !== undefined) node.textContent = options.text
-  for (const [name, value] of Object.entries(options.attributes ?? {})) node.setAttribute(name, value)
+  // An attribute a caller leaves `undefined` is an attribute it does not set.
+  for (const [name, value] of Object.entries(options.attributes ?? {})) if (value !== undefined) node.setAttribute(name, value)
   node.append(...children)
   return node
 }
@@ -84,8 +85,8 @@ export const mountBuilder = (root: HTMLElement, data: BuilderData) => {
           id,
           type: control._tag === 'Number' ? 'number' : 'text',
           placeholder: setting.default === null ? 'default' : JSON.stringify(setting.default),
-          ...(control._tag === 'Number' && control.minimum !== null ? { min: String(control.minimum) } : {}),
-          ...(control._tag === 'Number' && control.maximum !== null ? { max: String(control.maximum) } : {}),
+          min: control._tag === 'Number' && control.minimum !== null ? String(control.minimum) : undefined,
+          max: control._tag === 'Number' && control.maximum !== null ? String(control.maximum) : undefined,
         },
       })
       const value = state.values.get(setting.key)
@@ -305,11 +306,14 @@ const SetupSteps = ['Check', 'Preset', 'Review', 'Apply', 'Done'] as const
 type SetupStep = (typeof SetupSteps)[number]
 const stepIndex = (step: string) => SetupSteps.findIndex(each => each === step)
 
-const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null && !Array.isArray(value)
-const recordsOf = (value: unknown): ReadonlyArray<Readonly<Record<string, unknown>>> => (Array.isArray(value) ? value.filter(isRecord) : [])
-const textOf = (value: unknown) => (typeof value === 'string' ? value : JSON.stringify(value ?? null))
+/** A JSON object out of a payload the browser fetched: named, so every reader below works on the decoded shape. */
+type JsonRecord = Readonly<Record<string, JsonValue>>
+
+const isRecord = (value: JsonValue | undefined): value is JsonRecord => typeof value === 'object' && value !== null && !Array.isArray(value)
+const recordsOf = (value: JsonValue | undefined): ReadonlyArray<JsonRecord> => (Array.isArray(value) ? value.filter(isRecord) : [])
+const textOf = (value: JsonValue | undefined): string => (typeof value === 'string' ? value : JSON.stringify(value ?? null))
 /** A preview value: `null` there means the setting is unset, so the default applies. */
-const valueOf = (value: unknown) => (value === null || value === undefined ? 'default' : JSON.stringify(value))
+const valueOf = (value: JsonValue | undefined): string => (value === null || value === undefined ? 'default' : JSON.stringify(value))
 
 /**
  * The apply flow `mao setup --web` adds to the page: Check (the installation answers, start from what it sets) →
@@ -342,7 +346,7 @@ const setupPanel = (options: { readonly bootstrap: string; readonly catalog: Cat
     steps.dataset['current'] = step
   }
   /** The session the exchange answers: the cookie the browser keeps, and the CSRF token every call repeats. */
-  let opened: { readonly status: number; readonly payload: unknown; readonly csrf: string | undefined } | undefined
+  let opened: { readonly status: number; readonly payload: JsonRecord; readonly csrf: string | undefined } | undefined
   const exchange = async () => {
     if (opened !== undefined) return opened
     const response = await fetch('/api/setup/session', {
@@ -351,29 +355,28 @@ const setupPanel = (options: { readonly bootstrap: string; readonly catalog: Cat
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ bootstrap: options.bootstrap }),
     })
-    const payload: unknown = await response.json().catch(() => ({}))
+    const payload: JsonValue = await response.json().catch(() => ({}))
     const record = isRecord(payload) ? payload : {}
     opened = { status: response.status, payload: record, csrf: typeof record['csrf'] === 'string' ? record['csrf'] : undefined }
     return opened
   }
-  const call = async (method: 'GET' | 'POST', route: string, body?: unknown) => {
+  const call = async (method: 'GET' | 'POST', route: string, body?: JsonValue) => {
     const session = await exchange()
     // A refused exchange is the answer: the session it would have created does not exist, and its hint says why.
-    if (session.csrf === undefined) return { status: session.status, payload: isRecord(session.payload) ? session.payload : {} }
-    const response = await fetch(`/api/setup/${route}`, {
-      method,
-      credentials: 'same-origin',
-      headers: { 'x-maocode-csrf': session.csrf, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    })
-    const payload: unknown = await response.json().catch(() => ({}))
+    if (session.csrf === undefined) return { status: session.status, payload: session.payload }
+    const headers = new Headers({ 'x-maocode-csrf': session.csrf })
+    if (body !== undefined) headers.set('content-type', 'application/json')
+    const init: RequestInit = { method, credentials: 'same-origin', headers }
+    if (body !== undefined) init.body = JSON.stringify(body)
+    const response = await fetch(`/api/setup/${route}`, init)
+    const payload: JsonValue = await response.json().catch(() => ({}))
     return { status: response.status, payload: isRecord(payload) ? payload : {} }
   }
-  const fail = (payload: Readonly<Record<string, unknown>>) => {
+  const fail = (payload: JsonRecord) => {
     message.textContent = `${textOf(payload['error'])}. ${textOf(payload['hint'])}`
   }
 
-  const previewRows = (preview: Readonly<Record<string, unknown>>) => {
+  const previewRows = (preview: JsonRecord) => {
     const changes = recordsOf(preview['changes']).filter(change => change['action'] !== 'unchanged')
     if (changes.length > 0 || preview['changes'] !== undefined)
       return changes.map(
