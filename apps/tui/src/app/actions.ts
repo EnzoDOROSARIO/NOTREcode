@@ -38,6 +38,11 @@ interface TuiActionFields {
 /** A call that changes the terminal: the Messages it sends, or the text saying why its input was refused. */
 interface TuiDispatchAction extends TuiActionFields {
   readonly kind: 'dispatch'
+  /**
+   * The Schema `inputSchema` was derived from, so the same declaration can also be a `ui-control` command: a command
+   * needs the Schema its input decodes with, and one declaration has to serve both the tool and the command.
+   */
+  readonly schema: Schema.Top
   readonly messages: (input: Schema.Json, model: Model) => ReadonlyArray<Msg> | string
 }
 
@@ -85,6 +90,7 @@ const dispatchAction = <S extends Schema.Top & Schema.ConstraintDecoder<unknown>
   return {
     kind: 'dispatch',
     name: options.name,
+    schema: options.input,
     title: options.title,
     description: options.description,
     readOnly,

@@ -1,0 +1,204 @@
+import { assert, describe, it } from '@effect/vitest'
+import type { Thread } from '@maocode/threads/contracts'
+import { conformanceChecks, type UiControllerFixture, type UiControllerSignals } from '@maocode/ui-control'
+import { Deferred, Effect, Fiber } from 'effect'
+import { step } from '../src/app/loop.ts'
+import { type Model, type Msg, TuiModel } from '../src/app/model.ts'
+import { makeTuiUiController, TuiItems, tuiCommands, tuiUiSnapshot } from '../src/app/ui-control.ts'
+
+/**
+ * The terminal as a controller: the same nine conformance checks the page passes, the same order (decode, authority,
+ * `when`, Messages, one revision) and the same answers. A paired agent reaches the terminal through `tui.call`, a person
+ * through a key, and both end in the update `step`.
+ */
+
+const human = { id: 'local', kind: 'human' as const, installation: null }
+
+const thread = (id: string, title: string): Thread => ({
+  id,
+  title,
+  project: null,
+  createdBy: human,
+  createdAt: 0,
+  updatedAt: 0,
+  archivedAt: null,
+  forkedFrom: null,
+  importedFrom: null,
+})
+
+/** The terminal, booted on a thread list: no overlay, the composer empty. */
+const boot = (): Model => ({
+  ...TuiModel.initial({ width: 80, height: 24, channel: 'local' }),
+  threads: [thread('t1', 'Fix the flaky watcher test'), thread('t2', 'Port the inbox to the TUI')],
+  selected: 't1',
+})
+
+/** A controller over one terminal: `signals` turns one palette run into work `settled()` has to wait for. */
+const controller = (options: { readonly model?: Model; readonly signals?: UiControllerSignals } = {}) =>
+  Effect.sync(() => {
+    let model = options.model ?? boot()
+    return {
+      model: () => model,
+      dispatch: (messages: ReadonlyArray<Msg>) =>
+        Effect.gen(function* () {
+          for (const message of messages) {
+            // The slow command's work: the screen's palette row is not applied until the gate opens.
+            if (message._tag === 'PaletteRun' && message.key === 'screen:health' && options.signals !== undefined) {
+              yield* Deferred.succeed(options.signals.started, undefined)
+              yield* Deferred.await(options.signals.gate)
+            }
+            model = step(model, message, []).model
+          }
+        }),
+    }
+  }).pipe(
+    Effect.flatMap(shell =>
+      makeTuiUiController({
+        model: shell.model,
+        commands: tuiCommands,
+        dispatch: shell.dispatch,
+      }),
+    ),
+  )
+
+describe('the terminal as a frame', () => {
+  it('names its place, its overlay, the keys and the rows an agent may address', () => {
+    const frame = tuiUiSnapshot(boot(), 4)
+    assert.equal(frame.surface, 'tui')
+    assert.deepEqual(frame.place, { _tag: 'tui', screen: 'thread' })
+    assert.deepEqual(frame.overlays, [])
+    assert.equal(frame.focus, 'composer')
+    assert.deepEqual(
+      frame.items.map(item => `${item.list}:${item.id}:${String(item.selected)}`),
+      ['threads:t1:true', 'threads:t2:false'],
+    )
+    assert.equal(frame.composerLength, 0)
+  })
+
+  it('reports the composer by its length and never by its text', () => {
+    const model = { ...boot(), composer: { text: 'check the watcher', caret: 18 } }
+    const frame = tuiUiSnapshot(model, 0)
+    assert.equal(frame.composerLength, 'check the watcher'.length)
+    assert.notInclude(JSON.stringify(frame), 'check the watcher')
+  })
+
+  it('lists the parked call, the run holding it and the review waiting, not the starters of a thread', () => {
+    const model: Model = {
+      ...boot(),
+      overlay: { _tag: 'Palette', query: { text: '', caret: 0 }, index: 0 },
+      run: { runId: 'run-1', state: 'running', step: 1 },
+      pending: { runId: 'run-1', key: 'a7', reason: 'wants to run the tests' },
+      review: { id: 'r1' } as NonNullable<Model['review']>,
+      pastes: [
+        { id: 'p1', text: 'one' } as NonNullable<Model['pastes']>[number],
+      ],
+    }
+    const frame = tuiUiSnapshot(model, 1)
+    assert.deepEqual(frame.overlays, [{ id: 'palette', kind: 'Palette' }])
+    assert.deepEqual(
+      frame.items.map(item => `${item.list}:${item.id}`),
+      ['threads:t1', 'threads:t2', 'runs:run-1', 'approvals:a7', 'reviews:r1', 'pastes:0'],
+    )
+    assert.isTrue(frame.items.some(item => item.list === TuiItems.approvals))
+  })
+})
+
+describe('the terminal as a controller', () => {
+  const fixture: UiControllerFixture = {
+    name: 'tui',
+    make: signals =>
+      controller({
+        signals,
+        // Booted with an overlay open and a turn running: the palette is what the guarded command needs closed, and the
+        // run is what a person may end.
+        model: { ...boot(), overlay: { _tag: 'Palette', query: { text: '', caret: 0 }, index: 0 }, run: { runId: 'run-1', state: 'running', step: 1 } },
+      }),
+    // Choosing a thread: any caller, and the frame shows the new row selected.
+    open: { id: 'tui.thread.select', input: { thread: 't2' }, decoded: { thread: 't2' }, rejected: { thread: 5 } },
+    // Ending a turn: a person answers it, and the frame this boots on runs none, so the action itself refuses the id.
+    human: { id: 'tui.interrupt', input: { runId: 'run-1' }, decoded: { runId: 'run-1' }, rejected: { runId: '' } },
+    // Nothing is parked on this terminal, so approving applies to no frame it can reach.
+    guarded: { id: 'tui.approve', input: { runId: 'run-1', approval: 'a7' }, decoded: { runId: 'run-1', approval: 'a7' }, rejected: { runId: 'run-1', approval: '' } },
+    // A palette run: the row opens the health screen, which is work `settled()` must see finish.
+    slow: { id: 'tui.palette.run', input: { action: 'screen:health' }, decoded: { action: 'screen:health' }, rejected: { action: '' } },
+  }
+
+  // One test per check: a controller that fails one names it, instead of hiding behind a list.
+  for (const check of conformanceChecks(fixture)) it.effect(check.name, () => check.run)
+
+  it.effect('drives the update a key press drives: typing lands in the composer and in no frame', () =>
+    Effect.gen(function* () {
+      const terminal = yield* controller()
+      const typed = yield* terminal.run('tui.composer.type', { text: 'run the tests' }, { _tag: 'agent', name: 'paired' })
+      yield* terminal.settled()
+      assert.equal(typed.snapshot.composerLength, 'run the tests'.length)
+      assert.notInclude(JSON.stringify(typed.snapshot), 'run the tests')
+      assert.deepEqual(typed.record, {
+        seq: 0,
+        id: 'tui.composer.type',
+        caller: { _tag: 'agent', name: 'paired' },
+        input: { text: 'run the tests' },
+        outcome: 'applied',
+        revisionBefore: 0,
+        revisionAfter: 1,
+      })
+    }),
+  )
+
+  it.effect('refuses an agent the decision a person makes, and records why', () =>
+    Effect.gen(function* () {
+      const terminal = yield* controller()
+      const refused = yield* terminal.run('tui.interrupt', { runId: 'run-1' }, { _tag: 'agent', name: 'paired' }).pipe(Effect.flip)
+      assert.equal(refused.code, 'authority')
+      assert.match(refused.hint, /Ask the user to press/u)
+      const records = yield* terminal.records()
+      assert.deepEqual(
+        records.map(record => `${record.seq}:${record.id}:${record.outcome}:${record.refused}`),
+        ['0:tui.interrupt:refused:authority'],
+      )
+    }),
+  )
+
+  it.effect('refuses a palette row this terminal does not offer, naming the rows it does', () =>
+    Effect.gen(function* () {
+      const terminal = yield* controller()
+      const refused = yield* terminal.run('tui.palette.run', { action: 'no-such-row' }, { _tag: 'human' }).pipe(Effect.flip)
+      assert.equal(refused.code, 'precondition')
+      assert.match(refused.message, /unknown palette row no-such-row/u)
+    }),
+  )
+
+  it.effect('answers with a signal only after the frame the work reached', () =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>()
+      const gate = yield* Deferred.make<void>()
+      let model = boot()
+      const terminal = yield* makeTuiUiController({
+        model: () => model,
+        commands: tuiCommands,
+        dispatch: messages =>
+          Effect.gen(function* () {
+            for (const message of messages) {
+              if (message._tag === 'ThreadSelect') {
+                yield* Deferred.succeed(started, undefined)
+                yield* Deferred.await(gate)
+              }
+              model = step(model, message, []).model
+            }
+          }),
+      })
+      const call = yield* terminal.run('tui.thread.select', { thread: 't2' }, { _tag: 'human' }).pipe(Effect.forkChild)
+      yield* Deferred.await(started)
+      let settledYet = false
+      const settling = yield* terminal.settled().pipe(Effect.andThen(Effect.sync(() => (settledYet = true))), Effect.forkChild)
+      yield* Effect.yieldNow
+      assert.isFalse(settledYet, 'settled resolved while the update still ran')
+      yield* Deferred.succeed(gate, undefined)
+      const done = yield* Fiber.join(call)
+      yield* Fiber.join(settling)
+      assert.isTrue(settledYet)
+      assert.equal(done.snapshot.revision, 1)
+      assert.isTrue(done.snapshot.items.some(item => item.list === TuiItems.threads && item.id === 't2' && item.selected === true))
+    }),
+  )
+})

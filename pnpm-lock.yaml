@@ -718,6 +718,9 @@ importers:
       '@maocode/tui-mcp':
         specifier: workspace:*
         version: link:../../plugins/tui-mcp
+      '@maocode/ui-control':
+        specifier: workspace:*
+        version: link:../../packages/ui-control
       effect:
         specifier: 'catalog:'
         version: 4.1.5
