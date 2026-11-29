@@ -2,11 +2,13 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@maocode/kernel'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { Effect, FileSystem, Stream } from 'effect'
-import { createServer } from 'vite'
+import { Cause, Effect, Exit, FileSystem, Option, Schema, Stream } from 'effect'
+import { createServer, type Plugin } from 'vite'
 import { BrowserRefused, browserSnapshot } from '../src/contracts.ts'
 import { makeSidecarDriver } from '../src/driver.ts'
 import { browserPlugin } from '../src/plugin.ts'
+import { SidecarSnapshot } from '../src/protocol.ts'
+import { makeBrowserSupervisor } from '../src/supervisor.ts'
 
 /**
  * The claim these tests make: a thread's browser is a real Chromium, in a process this installation started and a
@@ -29,12 +31,41 @@ const alive = (pid: number) =>
     return Number(code) === 0 && out.includes(String(pid))
   })
 
+const slowPage = '<!doctype html><html lang="en"><head><title>Slow fixture</title></head><body><h1>Slow fixture</h1></body></html>'
+
+/**
+ * The fixture's slow route holds its answer until the test releases it, so a call to it runs past the supervisor's
+ * bound and the sidecar answers it anyway. A hold rather than a delay: the test waits on the refusal it is testing,
+ * never on a timer of its own.
+ */
+const slowHold = { open: true, waiting: Array<() => void>() }
+
+const releaseSlowRoute = () => {
+  slowHold.open = false
+  for (const answer of slowHold.waiting.splice(0)) answer()
+}
+
+const slowRoute: Plugin = {
+  name: 'slow-fixture-route',
+  configureServer: server => {
+    server.middlewares.use('/slow', (_request, response) => {
+      const answer = () => {
+        response.setHeader('content-type', 'text/html; charset=utf-8')
+        response.end(slowPage)
+      }
+      if (slowHold.open) slowHold.waiting.push(answer)
+      else answer()
+    })
+  },
+}
+
 const fixtureServer = Effect.acquireRelease(
   Effect.promise(async () => {
     const server = await createServer({
       root: `${import.meta.dirname}/fixture`,
       configFile: false,
       logLevel: 'silent',
+      plugins: [slowRoute],
       server: { host: '127.0.0.1', port: 0 },
     })
     await server.listen()
@@ -138,5 +169,50 @@ describe('thread browser', () => {
         assert.include(refused.hint, 'agent-browser.enabled', 'the hint names the setting to turn on')
       }).pipe(Effect.provide(NodeServices.layer)),
     { timeout: 30_000 },
+  )
+
+  // `it.live`: the bound these calls pass is wall-clock time the frozen test clock would never reach.
+  it.live(
+    'a call that runs past its timeout does not shift every later answer: the next call reads its own reply',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fixture = yield* fixtureServer
+          const supervisor = yield* makeBrowserSupervisor({ callTimeout: '3 seconds' })
+          const threadId = 'thread-e'
+          try {
+            // A warm browser, so the bound below measures the slow route rather than the first Chromium launch.
+            const warmed = yield* supervisor.call({ threadId, body: { method: 'console' } })
+            assert.deepStrictEqual(warmed, [], 'the browser is up and answers an empty console')
+
+            // The route holds its answer, so this call is refused at its bound and the sidecar answers it afterwards.
+            const outcome = yield* supervisor.call({ threadId, body: { method: 'navigate', url: `${new URL(fixture.url).origin}/slow` } }).pipe(Effect.exit)
+            const refusedNow = Exit.isFailure(outcome) ? Cause.findErrorOption(outcome.cause) : Option.none()
+            assert.isTrue(Option.isSome(refusedNow), 'the call ran past its 3 s bound and was refused')
+            if (Option.isNone(refusedNow)) return yield* Effect.die('the call answered although it ran past its bound')
+            const timedOut = refusedNow.value
+            assert.instanceOf(timedOut, BrowserRefused)
+            assert.include(timedOut.message, 'did not answer within 3s', 'the refusal names the bound it passed')
+            assert.include(timedOut.hint, 'browser.close', 'the hint names the next step')
+
+            // Let the refused call's page answer: its reply reaches the wire first, and the next call must drop it.
+            yield* Effect.sync(releaseSlowRoute)
+            const answered = yield* supervisor.call({ threadId, body: { method: 'snapshot' } })
+            const snapshot = Schema.decodeUnknownOption(SidecarSnapshot)(answered)
+            assert.isTrue(Option.isSome(snapshot), `the snapshot call got a snapshot, not the refused call's answer: ${JSON.stringify(answered)}`)
+            if (Option.isNone(snapshot)) return yield* Effect.die('the snapshot call did not answer a snapshot')
+            assert.strictEqual(snapshot.value.title, 'Slow fixture', 'the page the slow route served, as this call saw it')
+
+            const again = yield* supervisor.call({ threadId, body: { method: 'snapshot' } })
+            const second = Schema.decodeUnknownOption(SidecarSnapshot)(again)
+            assert.isTrue(Option.isSome(second), 'the calls after it stay in step')
+            if (Option.isNone(second)) return yield* Effect.die('the second snapshot call did not answer a snapshot')
+            assert.isAbove(second.value.generation, snapshot.value.generation, 'each call is answered once, in order')
+          } finally {
+            yield* supervisor.closeAll
+          }
+        }),
+      ).pipe(Effect.provide(NodeServices.layer)),
+    { timeout: 120_000 },
   )
 })

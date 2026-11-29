@@ -1,6 +1,6 @@
 import { Host } from '@maocode/host'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { Effect, Exit, FileSystem, Option, Path, Queue, Ref, Schema, Scope, Semaphore, Stream } from 'effect'
+import { Duration, Effect, Exit, FileSystem, Option, Path, Queue, Ref, Schema, Scope, Semaphore, Stream } from 'effect'
 import { BrowserRefused } from './contracts.ts'
 import { type SidecarBody, SidecarReply } from './protocol.ts'
 
@@ -57,12 +57,22 @@ const decodeReply = Schema.decodeUnknownOption(Schema.fromJsonString(SidecarRepl
 
 const readHint = 'Take a new snapshot: refs belong to the page as one snapshot saw it.'
 
+export interface BrowserSupervisorOptions {
+  readonly profileRoot?: string | undefined
+  /**
+   * How long one call waits for the sidecar's answer before it is refused: a page stuck on load answers nothing, so
+   * the bound is what keeps a tool call from hanging for the turn. A caller that drives slow pages raises it.
+   */
+  readonly callTimeout?: Duration.Input | undefined
+}
+
 /**
  * The supervisor. It captures the platform services once, so a caller never threads them through: the plugin setup is
  * the only place that provides them.
  */
-export const makeBrowserSupervisor = (options: { readonly profileRoot?: string | undefined } = {}) =>
+export const makeBrowserSupervisor = (options: BrowserSupervisorOptions = {}) =>
   Effect.gen(function* () {
+    const callTimeout = Duration.fromInputUnsafe(options.callTimeout ?? '60 seconds')
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -182,6 +192,23 @@ export const makeBrowserSupervisor = (options: { readonly profileRoot?: string |
         yield* Scope.close(known.scope, Exit.void)
       })
 
+    /**
+     * The answer to request `id`. The wire carries every answer, including the ones a call already gave up on: a reply
+     * to an earlier request is dropped here, or each later call would read the previous call's answer and the two would
+     * stay one behind for the life of the sidecar.
+     */
+    const answerTo = (session: Session, id: number): Effect.Effect<SidecarReply, BrowserRefused> =>
+      Effect.gen(function* () {
+        const reply = decodeReply(yield* Queue.take(session.lines))
+        if (Option.isNone(reply))
+          return yield* refused(
+            'the browser sidecar answered something that is not a reply',
+            'Update the agent-browser plugin and restart it: a sidecar from another version talks a different wire.',
+          )
+        if (reply.value.id !== 0 && reply.value.id < id) return yield* answerTo(session, id)
+        return reply.value
+      })
+
     const supervisor: BrowserSupervisor = {
       call: input =>
         Effect.gen(function* () {
@@ -190,25 +217,20 @@ export const makeBrowserSupervisor = (options: { readonly profileRoot?: string |
             Effect.gen(function* () {
               const id = yield* Ref.updateAndGet(session.nextId, current => current + 1)
               yield* Queue.offer(session.outbox, JSON.stringify({ id, ...input.body }))
-              const answered = yield* Queue.take(session.lines).pipe(Effect.timeoutOption('60 seconds'))
+              const answered = yield* answerTo(session, id).pipe(Effect.timeoutOption(callTimeout))
               if (Option.isNone(answered))
                 return yield* refused(
-                  `the browser for thread ${input.threadId} did not answer within 60 s`,
+                  `the browser for thread ${input.threadId} did not answer within ${Duration.format(callTimeout)}`,
                   "Close this thread's browser with `browser.close` and navigate again: a page stuck on load is the usual cause.",
                 )
-              const reply = decodeReply(answered.value)
-              if (Option.isNone(reply))
+              const reply = answered.value
+              if (reply.id !== 0 && reply.id !== id)
                 return yield* refused(
-                  'the browser sidecar answered something that is not a reply',
-                  'Update the agent-browser plugin and restart it: a sidecar from another version talks a different wire.',
-                )
-              if (reply.value.id !== 0 && reply.value.id !== id)
-                return yield* refused(
-                  `the browser sidecar answered request ${reply.value.id} while waiting for ${id}`,
+                  `the browser sidecar answered request ${reply.id} while waiting for ${id}`,
                   "Close this thread's browser with `browser.close` and retry: the sidecar lost its place.",
                 )
-              if (!reply.value.ok) return yield* refused(reply.value.error, readHint)
-              return reply.value.value
+              if (!reply.ok) return yield* refused(reply.error, readHint)
+              return reply.value
             }),
           )
         }),
