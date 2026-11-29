@@ -218,6 +218,30 @@ const unwrap = (text: string): ReadonlyArray<string> => {
 
 const namespaceOf = (id: string) => id.split('.')[0] ?? id
 
+/** Which of the two lines a table opens with: its header row and the separator under it, or neither. */
+const headerKind = (line: string): 'header' | 'rule' | 'none' => (/^\|\s*Feature\s*\|/u.test(line) ? 'header' : /^\|\s*-/u.test(line) ? 'rule' : 'none')
+
+/**
+ * One header and one separator under `## Map`. A conflict that split the whole table keeps both sides' copy, and the
+ * union hands the second copy back where the section ended.
+ */
+const oneHeader = (lines: ReadonlyArray<string>): ReadonlyArray<string> => {
+  const start = lines.findIndex(line => line.trim() === '## Map')
+  if (start === -1) return lines
+  const end = lines.findIndex((line, index) => index > start && line.startsWith('## '))
+  const stop = end === -1 ? lines.length : end
+  const kept = new Set<string>()
+  return lines.filter((line, index) => {
+    if (index <= start || index >= stop) return true
+    const kind = headerKind(line)
+    if (kind === 'none' || !kept.has(kind)) {
+      if (kind !== 'none') kept.add(kind)
+      return true
+    }
+    return false
+  })
+}
+
 /** One row's operations cell, holding the padding the file already uses so a rewrite is a one-cell diff. */
 const withOperations = (line: string, operations: ReadonlyArray<string>) => {
   const parts = line.split('|')
@@ -239,7 +263,7 @@ const stagedRow = (namespace: string, operations: ReadonlyArray<string>) =>
  * left the registry; `--check` reports both.
  */
 const fix = (options: { readonly text: string; readonly operations: ReadonlyArray<string> }): MapFix => {
-  const lines = [...unwrap(options.text)]
+  const lines = [...oneHeader(unwrap(options.text))]
   const parsed = parse(lines.join('\n'))
   if (parsed.findings.length > 0) return { text: lines.join('\n'), rewritten: [], appended: [] }
   const claimed = new Map<string, { readonly lines: ReadonlyArray<number>; readonly namespaces: ReadonlySet<string> }>()

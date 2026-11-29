@@ -181,6 +181,43 @@ describe('feature map fix', () => {
 `)
   })
 
+  it('keeps one header and one separator when a whole-table conflict carried both sides copy', () => {
+    const wholeTable = `# Feature map
+
+## Map
+
+<<<<<<< HEAD
+| Feature | Defined in | Operations | CLI | Evidence |
+| ------- | ---------- | ---------- | --- | -------- |
+| goals | \`plugins/goals\` | \`goals.create\` | \`mao goals\` | none |
+| threads | \`plugins/threads\` | \`threads.archive\` \`threads.create\` \`threads.list\` | \`mao threads new\` | \`apps/cli/artifacts/threads-*\` |
+=======
+| Feature | Defined in | Operations | CLI | Evidence |
+| ------- | ---------- | ---------- | --- | -------- |
+| threads | \`plugins/threads\` | \`threads.create\` \`threads.list\` | \`mao threads new\` | \`apps/cli/artifacts/threads-*\` |
+| usage | \`plugins/observability\` | \`usage.record\` \`usage.report\` | \`mao usage\` | none |
+>>>>>>> stack b
+
+## After
+| not | a | row | of | the map |
+`
+    const fixed = FeatureMap.fix({ text: wholeTable, operations: conflictRegistry })
+    expect(fixed.text).toBe(`# Feature map
+
+## Map
+
+| Feature | Defined in | Operations | CLI | Evidence |
+| ------- | ---------- | ---------- | --- | -------- |
+| goals | \`plugins/goals\` | \`goals.create\` | \`mao goals\` | none |
+| lanterns | TODO | \`lanterns.light\` | TODO | TODO |
+| threads | \`plugins/threads\` | \`threads.archive\` \`threads.create\` \`threads.list\` | \`mao threads new\` | \`apps/cli/artifacts/threads-*\` |
+| usage | \`plugins/observability\` | \`usage.record\` \`usage.report\` | \`mao usage\` | none |
+
+## After
+| not | a | row | of | the map |
+`)
+  })
+
   it('leaves a map that already agrees with the registry byte for byte, and is idempotent on a conflict', () => {
     expect(FeatureMap.fix({ text: map, operations: ['threads.create', 'threads.list', 'usage.report'] })).toEqual({
       text: map,
