@@ -37,6 +37,7 @@
     "@maocode/inbox": "workspace:*",
     "@maocode/instructions": "workspace:*",
     "@maocode/invites": "workspace:*",
+    "@maocode/keep-awake": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/members": "workspace:*",

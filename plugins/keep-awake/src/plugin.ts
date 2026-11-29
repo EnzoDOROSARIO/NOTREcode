@@ -1,8 +1,10 @@
 import { contribute, contributeEach, definePlugin, type EachContribution } from '@maocode/kernel'
+import { contributeUi } from '@maocode/docklayout/contracts'
 import { Context, Effect, Layer, Option, Schema } from 'effect'
 import { keepAwakeStatus } from './contracts.ts'
 import { type KeepAwakeShape, makeKeepAwake } from './counter.ts'
 import { type InhibitorCommands, SleepInhibitor, systemInhibitorLayer } from './inhibitor.ts'
+import { keepAwakeChip } from './ui-metadata.ts'
 
 /** One operation whose call means this machine is doing work, and the words the status uses for it. */
 interface KeepAwakeWatch {
@@ -114,6 +116,8 @@ export const keepAwakePlugin = (options: KeepAwakeOptions = {}) =>
 
       return [
         contribute(keepAwakeStatus).impl({ name: 'status', run: () => keepAwake.status }),
+        // The status-bar chip (`statusbar.items`): a kernel without the layout plugin skips the declaration and still loads.
+        contributeUi({ plugin: 'keep-awake', entries: [keepAwakeChip] }),
         ...(options.watched ?? defaultWatched).map(watch => observe({ watch, keepAwake })),
         // The doctor is another plugin: `contributeEach` selects it by id, so this plugin loads without it (no cycle).
         contributeEach({

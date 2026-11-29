@@ -6,11 +6,18 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./exposures": "./src/exposures.ts"
+    "./exposures": "./src/exposures.ts",
+    "./ui-metadata": "./src/ui-metadata.ts",
+    "./ui/chip": "./src/ui/chip.ts"
   },
   "dependencies": {
+    "@effect/ui": "catalog:",
+    "@maocode/design": "workspace:*",
+    "@maocode/docklayout": "workspace:*",
     "@maocode/host": "workspace:*",
     "@maocode/kernel": "workspace:*",
+    "@maocode/runs": "workspace:*",
+    "@maocode/web-plugin": "workspace:*",
     "effect": "catalog:"
   }
 }
