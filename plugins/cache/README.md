@@ -18,13 +18,21 @@ space.
 
 ## Tokens
 
-| What  | Where                                | Default                                  |
-| ----- | ------------------------------------ | ---------------------------------------- |
-| Write | `cache.writeToken`, a `secret:ALIAS` | `secret:SERVER_OWNER`: the owner's token |
-| Read  | `cache.readToken`, a `secret:ALIAS`  | unset: reads are open                    |
+| What  | Where                                | Default                       |
+| ----- | ------------------------------------ | ----------------------------- |
+| Write | `cache.writeToken`, a `secret:ALIAS` | unset: every write is refused |
+| Read  | `cache.readToken`, a `secret:ALIAS`  | unset: reads are open         |
 
-Neither value ever appears in a response, a log line or an error: the route compares them and names the alias only. An
-installation with no write token refuses every write (`500`) rather than accepting an anonymous one.
+Neither value ever appears in a response, a log line or an error: the route compares them and names the alias only.
+
+A writer's key belongs to the installation, never to the owner. `secret:SERVER_OWNER` is the credential `mao serve` mints
+for the owner and it carries `@ui` and `@admin`, so a machine that only fills the cache has no business holding it, and
+this route never accepts it. With no `cache.writeToken` every `PUT` is refused (`500`) with the two commands that fix it:
+
+```sh
+mao secrets set CACHE_WRITE_TOKEN                          # paste or pipe a long random key: it stays on this machine
+mao config set cache.writeToken 'secret:CACHE_WRITE_TOKEN'  # point the cache at it; a running mao serve re-reads it
+```
 
 ## Operations
 
@@ -48,7 +56,7 @@ token can fill the cache with garbage, but it cannot plant a green.
 | -------------------- | --------- | --------------------------------------------------------------------- |
 | `maxEntries`         | `20 000`  | Entries kept; the oldest is evicted past it.                          |
 | `maxEntryCharacters` | `524 288` | Characters one entry may hold: a verdict and a log tail, no artifact. |
-| `writeToken`         | none      | `secret:ALIAS` for `PUT`; unset uses `secret:SERVER_OWNER`.           |
+| `writeToken`         | none      | `secret:ALIAS` for `PUT`; unset refuses every write.                  |
 | `readToken`          | none      | `secret:ALIAS` for `GET`/`HEAD`; unset leaves reads open.             |
 
 ## R2 instead of the coordinator

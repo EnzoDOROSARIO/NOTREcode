@@ -1,4 +1,5 @@
 import type { KernelShape } from '@maocode/kernel'
+import { cacheWriteTokenMissing } from '@maocode/cache/tokens'
 import { Effect, type Schema } from 'effect'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 import type { MountedRoute } from './server.ts'
@@ -89,8 +90,8 @@ export const cacheRoute = (options: CacheRouteOptions): MountedRoute => ({
         return request.method === 'HEAD' ? HttpServerResponse.empty({ status: 200, headers }) : HttpServerResponse.text(body, { status: 200, headers })
       }
       case 'PUT': {
-        if (options.writeToken === undefined)
-          return json(500, { error: 'this installation configures no cache write token (cache.writeToken), so nothing can be cached' })
+        // No fallback to the owner credential: an installation with no write token refuses writes and names the fix.
+        if (options.writeToken === undefined) return json(500, cacheWriteTokenMissing)
         if (!sameToken({ presented, expected: options.writeToken }))
           return json(401, { error: 'a bearer write token is required (Authorization: Bearer <write token>)' })
         const body = yield* request.text.pipe(Effect.orElseSucceed(() => ''))

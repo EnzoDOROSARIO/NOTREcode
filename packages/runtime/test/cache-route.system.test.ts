@@ -9,10 +9,12 @@ import { environment, platform, scratch } from './harness.ts'
  * `GET`/`HEAD`/`PUT /v8/artifacts/:key` served by the server profile out of the installation's own cache, the way a fleet
  * machine with no R2 credentials reads a pass another machine earned: the same wire API the R2 Worker answers, so the one
  * `tooling/cache` client speaks to both. The tokens are the split the plan asks for: a read is open unless a read token is
- * configured, and a write needs the owner's credential.
+ * configured, and a write needs a cache write token of the installation's own — never the owner credential, so a fleet
+ * writer holds nothing that reaches `@ui` or `@admin`.
  */
 
 const ownerToken = 'owner-token-8a3f'
+const writeToken = 'writer-token-6d90'
 const readToken = 'reader-token-2b7c'
 const key = 'c'.repeat(64)
 
@@ -31,13 +33,18 @@ const call = (options: { readonly url: string; readonly method: 'GET' | 'HEAD' |
     return { status: response.status, body: yield* response.text }
   }).pipe(Effect.orDie)
 
-/** The secrets a boot resolves: the owner token the cache write needs, and the read alias a test configures. */
-const secrets = { MAOCODE_SECRET_ALICE: ownerToken, MAOCODE_SECRET_SERVER_OWNER: ownerToken, MAOCODE_SECRET_CACHE_READ: readToken }
+/** The secrets a boot resolves: the owner credential the write must not accept, and the writer's own alias. */
+const secrets = {
+  MAOCODE_SECRET_ALICE: ownerToken,
+  MAOCODE_SECRET_SERVER_OWNER: ownerToken,
+  MAOCODE_SECRET_CACHE_WRITE: writeToken,
+  MAOCODE_SECRET_CACHE_READ: readToken,
+}
 
 describe('the fleet cache over the server profile', () => {
   it.layer(Layer.mergeAll(FetchHttpClient.layer, platform), { excludeTestServices: true })(it => {
     it.effect(
-      'serves a PUT entry back on GET and HEAD, refuses a write without the owner token, and 404s a miss',
+      'refuses every write, the owner credential included, until a cache write token is configured',
       () =>
         Effect.gen(function* () {
           const dirs = yield* scratch
@@ -49,11 +56,45 @@ describe('the fleet cache over the server profile', () => {
               status: 404,
               body: '{"error":"no cached entry for this key; run the task to earn one"}',
             })
+            // The owner credential is not a cache write token: an installation with no `cache.writeToken` refuses writes
+            // and names the two commands that give a writer a key of its own.
+            const owner = yield* call({ url: running.url, method: 'PUT', token: ownerToken, body: entry })
+            assert.strictEqual(owner.status, 500, 'the owner token does not write to the cache')
+            assert.include(owner.body, 'mao secrets set CACHE_WRITE_TOKEN', 'the refusal names the command that issues a key')
+            assert.include(owner.body, "mao config set cache.writeToken 'secret:CACHE_WRITE_TOKEN'", 'and the one that points the cache at it')
             const anonymous = yield* call({ url: running.url, method: 'PUT', body: entry })
-            assert.strictEqual(anonymous.status, 401, 'a write needs the owner token')
+            assert.strictEqual(anonymous.status, 500, 'nor does an anonymous writer')
+            assert.isNull(
+              yield* Effect.gen(function* () {
+                const kernel = yield* Kernel
+                return yield* kernel.invokeEncoded('cache.get', { key })
+              }),
+              'and nothing was stored by the refused writes',
+            )
+          }).pipe(Effect.provide(server({ project: null, pluginLoad: 'off' }).pipe(Layer.provide(environment({ MAOCODE_HOME: dirs.home, ...secrets })))))
+        }).pipe(Effect.scoped),
+      60_000,
+    )
+
+    it.effect(
+      'serves a PUT entry back on GET and HEAD once a writer key is configured, and 404s a miss',
+      () =>
+        Effect.gen(function* () {
+          const dirs = yield* scratch
+          yield* dirs.writeJson(dirs.installationFile, {
+            ...alice,
+            plugins: { builtin: { cache: { enabled: true, config: { writeToken: 'secret:CACHE_WRITE' } } } },
+          })
+          yield* Effect.gen(function* () {
+            const runtime = yield* Runtime
+            const running = Option.getOrThrow(runtime.server)
+            const anonymous = yield* call({ url: running.url, method: 'PUT', body: entry })
+            assert.strictEqual(anonymous.status, 401, 'a write needs the configured writer key')
             const wrong = yield* call({ url: running.url, method: 'PUT', token: readToken, body: entry })
             assert.strictEqual(wrong.status, 401)
-            const written = yield* call({ url: running.url, method: 'PUT', token: ownerToken, body: entry })
+            const owner = yield* call({ url: running.url, method: 'PUT', token: ownerToken, body: entry })
+            assert.strictEqual(owner.status, 401, 'the owner credential is not the writer key')
+            const written = yield* call({ url: running.url, method: 'PUT', token: writeToken, body: entry })
             assert.deepStrictEqual(written, { status: 200, body: `{"key":"${key}"}` })
             const read = yield* call({ url: running.url, method: 'GET' })
             assert.deepStrictEqual(read, { status: 200, body: entry }, 'the document is served byte for byte: a signature covers it')
@@ -78,15 +119,15 @@ describe('the fleet cache over the server profile', () => {
           const dirs = yield* scratch
           yield* dirs.writeJson(dirs.installationFile, {
             ...alice,
-            plugins: { builtin: { cache: { enabled: true, config: { readToken: 'secret:CACHE_READ' } } } },
+            plugins: { builtin: { cache: { enabled: true, config: { readToken: 'secret:CACHE_READ', writeToken: 'secret:CACHE_WRITE' } } } },
           })
           yield* Effect.gen(function* () {
             const runtime = yield* Runtime
             const running = Option.getOrThrow(runtime.server)
-            yield* call({ url: running.url, method: 'PUT', token: ownerToken, body: entry })
+            yield* call({ url: running.url, method: 'PUT', token: writeToken, body: entry })
             assert.strictEqual((yield* call({ url: running.url, method: 'GET' })).status, 401, 'a configured read token closes reads')
             assert.strictEqual((yield* call({ url: running.url, method: 'GET', token: readToken })).status, 200)
-            assert.strictEqual((yield* call({ url: running.url, method: 'GET', token: ownerToken })).status, 200, 'a writer reads back what it wrote')
+            assert.strictEqual((yield* call({ url: running.url, method: 'GET', token: writeToken })).status, 200, 'a writer reads back what it wrote')
           }).pipe(Effect.provide(server({ project: null, pluginLoad: 'off' }).pipe(Layer.provide(environment({ MAOCODE_HOME: dirs.home, ...secrets })))))
         }).pipe(Effect.scoped),
       60_000,

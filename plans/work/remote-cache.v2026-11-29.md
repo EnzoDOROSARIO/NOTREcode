@@ -248,3 +248,12 @@ Resume here: chunk 1 review of `cache/v1` (`a73e7333`); owner decisions in the s
 2. Trust model: Ed25519 per writer + keys in the repo, `--trust signed` for gates, local unsigned only for the inner
    loop. Alternative (Turborepo HMAC shared secret) rejected: every verifier could forge.
 3. Platform stays in the key (a linux pass does not prove darwin). Could relax for lint/fmt/regen later.
+4. **DECIDED 2026-11-29**: the `/v8/artifacts` write token is the installation's own `secret:` alias and never its owner
+   credential. The route used to fall back to `secret:SERVER_OWNER` when `cache.writeToken` was unset, so every fleet
+   writer had to hold the credential `mao serve` mints for the owner — the one that carries `@ui` and `@admin` — while the
+   setting's own description said an unset token refuses every write. The fallback is gone: with no `cache.writeToken`
+   every `PUT` is refused (`500`) and the refusal names the two commands that give a writer a key of its own
+   (`mao secrets set CACHE_WRITE_TOKEN`, then `mao config set cache.writeToken 'secret:CACHE_WRITE_TOKEN'`). The cost is
+   the "no extra step" setup: a serving installation enrols one writer key per writer machine, which is what chunk 3
+   already asks each machine for its signing key. Proved by `packages/runtime/test/cache-route.system.test.ts` (the owner
+   token no longer writes) and `plugins/cache/test/tokens.test.ts` (the rule and the hint are the plugin's).

@@ -24,9 +24,14 @@ export const CacheOptions = Schema.Struct({
   maxEntryCharacters: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_024, maximum: 8 * 1024 * 1024 }))).annotate({
     description: 'Characters one entry may hold. Default 524 288: a verdict plus the tail of a log, never an artifact.',
   }),
-  /** The write token `PUT /v8/artifacts` requires, as a `secret:ALIAS` reference. Unset: every write is refused. */
+  /**
+   * The write token `PUT /v8/artifacts` requires, as a `secret:ALIAS` reference. Unset: every write is refused, and the
+   * owner credential (`secret:SERVER_OWNER`) is never accepted in its place. A key of the installation's own:
+   * `mao secrets set CACHE_WRITE_TOKEN`, then point this at `secret:CACHE_WRITE_TOKEN`.
+   */
   writeToken: Schema.optionalKey(SecretRef).annotate({
-    description: 'The write token `PUT /v8/artifacts` requires, as a `secret:ALIAS` reference. Unset: every write is refused.',
+    description:
+      'The write token `PUT /v8/artifacts` requires, as a `secret:ALIAS` reference. Unset: every write is refused, and the owner credential (secret:SERVER_OWNER) is never accepted in its place: store a key with `mao secrets set CACHE_WRITE_TOKEN` and point this at secret:CACHE_WRITE_TOKEN.',
   }),
   /** The read token `GET`/`HEAD /v8/artifacts` requires, as a `secret:ALIAS` reference. Unset: reads are open. */
   readToken: Schema.optionalKey(SecretRef).annotate({

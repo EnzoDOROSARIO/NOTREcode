@@ -17,4 +17,6 @@ read by every machine on the fleet. Off by default.
 ## Key settings
 
 1. `cache.maxEntries`: how many entries the installation keeps before evicting the oldest.
-2. `cache.writeToken`: the `secret:ALIAS` a `PUT` needs; unset falls back to the owner token.
+2. `cache.writeToken`: the `secret:ALIAS` a `PUT` needs; unset refuses every write. A writer's key is its own
+   (`mao secrets set CACHE_WRITE_TOKEN`, then `mao config set cache.writeToken 'secret:CACHE_WRITE_TOKEN'`), never this
+   installation's owner credential, so a machine that only fills the cache holds no `@ui` or `@admin` authority.
