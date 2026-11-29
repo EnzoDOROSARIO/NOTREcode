@@ -291,6 +291,28 @@ describe('the bounded first page', () => {
     )
   })
 
+  it('a bounded snapshot after a reopen drops cached rows a gap separates from its page', () => {
+    const away = openThread(
+      withMessages(
+        't1',
+        Array.from({ length: 100 }, (_, index) => index + 1),
+      ),
+      't2',
+      't2',
+      undefined,
+    )
+    const back = openThread(away, 't1', 't1', undefined)
+    const page = Array.from({ length: 10 }, (_, index) => message(250 + index))
+    const opened = ThreadView.update(back, received({ _tag: 'Snapshot', thread: 't1', messages: page, cursor: 259, earlier: 250 }), undefined)
+    assert.deepStrictEqual(
+      opened.model.messages.map(item => item.seq),
+      page.map(item => item.seq),
+      'seq 101–249 are missing, so the cached rows below them would read as one continuous transcript',
+    )
+    const adjacent = ThreadView.update(back, received({ _tag: 'Snapshot', thread: 't1', messages: [message(101)], cursor: 101, earlier: 101 }), undefined)
+    assert.strictEqual(adjacent.model.messages.length, 101, 'a page that continues the cached rows keeps them')
+  })
+
   it('an unbounded snapshot clears the cursor: the whole history is loaded, nothing is left to ask for', () => {
     const model = openedOnPage(41)
     const whole = ThreadView.update(model, received({ _tag: 'Snapshot', thread: 't1', messages: [message(1)], cursor: 1 }), undefined)

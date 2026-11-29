@@ -497,9 +497,13 @@ const update = (model: Model, message: Message) =>
     SteerFailed: ({ message: error }) => ({ model: { ...model, error } }),
     ReceivedMessages: ({ event }) => {
       const arrived = event._tag === 'Snapshot' ? event.messages : [event.message]
+      // A bounded snapshot after a reopen can start past the cached rows: keep them only when they reach its page.
+      const pageStart = event._tag === 'Snapshot' ? event.earlier : undefined
+      const reaches = pageStart === undefined || pageStart === null || model.messages.some(item => item.seq >= pageStart - 1)
+      const kept = reaches ? model.messages : model.messages.filter(item => item.seq >= pageStart)
       // A resumed watch snapshots only the messages after its cursor, so merge by id instead of replacing.
       const loaded = withThumbs(
-        { ...model, messages: upsertAll(model.messages, arrived), error: '', earlier: event._tag === 'Snapshot' ? (event.earlier ?? null) : model.earlier },
+        { ...model, messages: upsertAll(kept, arrived), error: '', earlier: event._tag === 'Snapshot' ? (event.earlier ?? null) : model.earlier },
         arrived,
       )
       // A playback has no participants service to ask, and its archive holds no answer: it keeps the participant ids
