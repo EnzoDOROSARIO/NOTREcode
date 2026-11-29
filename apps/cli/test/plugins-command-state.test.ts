@@ -106,3 +106,131 @@ describe('a plugin command whose plugin is not serving', () => {
     120_000,
   )
 })
+
+/**
+ * QA M4, the same dead end for the built-ins this build ships off (`tracing`, `codemode`, `spaces`…) and for a switch a
+ * config records (`plugins disable ai-accounts`). None of these words is a misspelling: each is a command a person
+ * expected, whose plugin this installation has off. The refusal names the plugin, says it is off and gives the one
+ * command that turns it on — before the typo guess, the parser's `UnknownSubcommand` or an operation's near-miss list.
+ */
+describe('a built-in plugin that is off', () => {
+  live(
+    'a config switch that turned a built-in off answers as that plugin, not as a phantom group (M4)',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const disabled = yield* mao(dirs, ['plugins', 'disable', 'ai-accounts'])
+        assert.isTrue(disabled.success, disabled.output)
+
+        // `accounts` is not a plugin id: `ai-accounts` is. The word is the group its operations are exposed under.
+        const refused = yield* mao(dirs, ['accounts', 'list'])
+        assert.isFalse(refused.success, refused.output)
+        assert.strictEqual(refused.exitCode, 2, 'a usage failure, as every unknown command is')
+        assert.strictEqual(refused.failure?.code, 'unknown_command')
+        assert.include(refused.failure?.message ?? '', 'the ai-accounts plugin is built in and disabled')
+        assert.include(refused.failure?.message ?? '', 'mao accounts list is not a command')
+        assert.include(refused.failure?.hint ?? '', 'mao plugins enable ai-accounts')
+        assert.notInclude(refused.failure?.message ?? '', 'Did you mean', 'a command a person turned off is not a typo')
+      }),
+    120_000,
+  )
+
+  live(
+    'a group whose plugin ships off names it, and `mao help <group>` answers the same way (M4)',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        // `traces` is a declared group summary whose commands belong to the `tracing` plugin, off by default.
+        for (const args of [
+          ['traces', 'list'],
+          ['help', 'traces'],
+        ]) {
+          const refused = yield* mao(dirs, args)
+          assert.isFalse(refused.success, refused.output)
+          assert.strictEqual(refused.exitCode, 2, `mao ${args.join(' ')} is a usage failure`)
+          assert.strictEqual(refused.failure?.code, 'unknown_command')
+          assert.include(refused.failure?.message ?? '', 'the tracing plugin is built in and disabled')
+          assert.include(refused.failure?.message ?? '', 'mao traces is not a command')
+          assert.include(refused.failure?.hint ?? '', 'mao plugins enable tracing')
+          assert.notInclude(refused.stderr, 'USAGE', 'the root help is not an answer about a group')
+        }
+      }),
+    120_000,
+  )
+
+  live(
+    "an off plugin's verb below another plugin's group names the plugin that serves it (M4)",
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        // `code` is code-intel's group and stays a real command; `code.run` is codemode's, off by default.
+        const served = yield* mao(dirs, ['code', '--help'])
+        assert.isTrue(served.success, served.output)
+        assert.include(served.stdout, 'mao code', 'the group another plugin serves keeps its help')
+
+        const refused = yield* mao(dirs, ['code', 'run', '--json', '{"source":"1+1"}'])
+        assert.isFalse(refused.success, refused.output)
+        assert.strictEqual(refused.exitCode, 2, 'a usage failure, as every unknown command is')
+        assert.strictEqual(refused.failure?.code, 'unknown_command')
+        assert.include(refused.failure?.message ?? '', 'the codemode plugin is built in and disabled')
+        assert.include(refused.failure?.message ?? '', 'mao code run is not a command')
+        assert.include(refused.failure?.hint ?? '', 'mao plugins enable codemode')
+        assert.notInclude(refused.failure?.message ?? '', 'Unknown subcommand')
+      }),
+    120_000,
+  )
+
+  live(
+    'an off plugin operation is described as that plugin, not only as a near-miss id (M4)',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const refused = yield* mao(dirs, ['ops', 'describe', 'code.run'])
+        assert.isFalse(refused.success, refused.output)
+        assert.strictEqual(refused.exitCode, 4, 'a missing operation, as every unknown target is')
+        assert.strictEqual(refused.failure?.code, 'not_found')
+        const said = `${refused.failure?.message ?? ''}\n${refused.failure?.hint ?? ''}`
+        assert.include(said, 'codemode')
+        assert.include(said, 'mao plugins enable codemode')
+        assert.include(said, 'mao ops list', 'and where to read the operations this installation does provide')
+      }),
+    120_000,
+  )
+
+  live(
+    'a group word nothing serves names the next step, never the root help (M4)',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        // `layout` is a declared group summary with no operation behind it: no plugin owns the word, so no plugin is named.
+        const refused = yield* mao(dirs, ['layout'])
+        assert.isFalse(refused.success, refused.output)
+        assert.strictEqual(refused.exitCode, 2)
+        assert.include(refused.failure?.message ?? '', 'nothing in this build serves the layout group')
+        assert.include(refused.failure?.hint ?? '', 'mao --help --all')
+        assert.notInclude(refused.failure?.hint ?? '', 'mao plugins enable', 'no plugin claims the word, so none is named')
+        assert.notInclude(refused.stderr, 'USAGE', 'the root help is not an answer about a group')
+      }),
+    120_000,
+  )
+
+  live(
+    'a served command and a misspelt one keep what they say (M4)',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const typo = yield* mao(dirs, ['thraeds'])
+        assert.isFalse(typo.success, typo.output)
+        assert.strictEqual(typo.exitCode, 2)
+        assert.include(typo.failure?.hint ?? '', 'Did you mean threads?')
+        const grouped = yield* mao(dirs, ['runs', 'inspect', 'x'])
+        assert.isFalse(grouped.success, grouped.output)
+        assert.include(
+          `${grouped.failure?.message ?? ''} ${grouped.failure?.hint ?? ''}`,
+          'inspect',
+          "a verb below a hand-written group stays that group's own answer",
+        )
+      }),
+    120_000,
+  )
+})

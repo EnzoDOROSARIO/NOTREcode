@@ -1,4 +1,5 @@
 import { type AnyOperation, makeKernel } from '@maocode/kernel'
+import { kebab } from '@maocode/mcp/kebab'
 import { operationsExplain } from '@maocode/runtime'
 import { Effect, Schema, Stream } from 'effect'
 import { withCaller } from '../caller.ts'
@@ -73,11 +74,29 @@ export const closestIds = (wanted: string, ids: ReadonlyArray<string>, limit = 3
   return [...new Set([...sameGroup, ...containing])].slice(0, limit)
 }
 
+/**
+ * The plugin this installation has off that serves an operation id, read from the build's declarations the same way the
+ * command guard reads them (`exposedManifest.offOwnerOf`): `code.run` is codemode's, though `code` is code-intel's group.
+ */
+const offOwnerOf = (id: string) =>
+  Effect.gen(function* () {
+    const { exposedManifest } = yield* Effect.promise(() => import('../exposed/manifest.ts'))
+    return yield* exposedManifest.offOwnerOf(id.split('.').map(kebab))
+  }).pipe(Effect.orElseSucceed(() => undefined))
+
 const findOperation = (id: string) =>
   Effect.gen(function* () {
     const operations = yield* registry
     const found = operations.find(operation => operation.id === id)
     if (found !== undefined) return found
+    // A near-miss id cannot name a plugin that is off: its operations are not in this registry at all (`code.run`).
+    const off = yield* offOwnerOf(id)
+    if (off !== undefined)
+      return yield* cliErrors.failure(
+        `no operation named ${id}`,
+        `The ${off.plugin} plugin serves ${id} and is disabled: turn it on with \`mao plugins enable ${off.plugin}\`. \`mao ops list\` shows every operation this installation provides.`,
+        'not_found',
+      )
     const close = closestIds(
       id,
       operations.map(operation => operation.id),

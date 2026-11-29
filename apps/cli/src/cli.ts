@@ -2,7 +2,7 @@ import { Argument, CliConfig, CliError, CliOutput, Command, Flag, GlobalFlag } f
 import { Cause, Config, ConfigProvider, Effect, FileSystem, Layer, Logger, Option, Path, References, Stdio } from 'effect'
 import { CliVersion } from '@maocode/cli-plugin'
 import { type AliasTable, type CommandAlias, commandAliases } from './command-aliases.ts'
-import { commandEntry, commandGroups, describeCommand, visibleCommands } from './command-table.ts'
+import { commandEntry, commandGroups, commandTable, describeCommand, visibleCommands } from './command-table.ts'
 import { contributedRoots } from './contributed-index.ts'
 import { contributedTree } from './contributed.ts'
 import { type Generated, generatedCommands } from './exposed/commands.ts'
@@ -1952,12 +1952,95 @@ const cachedGenerated = Effect.gen(function* () {
   }
 }).pipe(Effect.orElseSucceed(() => ({ paths: [], aliases: [], current: false, fromSnapshot: true, manifest: undefined })))
 
-/** What an install recorded about one plugin id, read from the config files: no boot, and nothing at all when no file names it. */
-const installedPluginState = (id: string) =>
+/** What this installation says about one plugin id, read from the files and this build's declarations: no boot. */
+const pluginStateOf = (id: string) =>
   Effect.gen(function* () {
     const { exposedManifest } = yield* Effect.promise(() => import('./exposed/manifest.ts'))
     return yield* exposedManifest.pluginState(id)
   }).pipe(Effect.orElseSucceed(() => 'absent' as const))
+
+/** The plugin this installation has off that declares this command line, from the declarations alone: no boot. */
+const offOwnerOf = (words: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const { exposedManifest } = yield* Effect.promise(() => import('./exposed/manifest.ts'))
+    return yield* exposedManifest.offOwnerOf(words)
+  }).pipe(Effect.orElseSucceed(() => undefined))
+
+/** One plugin this installation has off, the command it would have answered, and why it is off. */
+interface OffPlugin {
+  readonly id: string
+  /** The command a person typed, spelled as the tree spells it (`mao code run`), never an argument. */
+  readonly command: string
+  readonly state: 'disabled' | 'builtin-off'
+}
+
+/** The refusal for a command whose plugin is off: which plugin, that it is off, and the one command that turns it on. */
+const offPluginFailure = (off: OffPlugin) =>
+  cliErrors.failure(
+    off.state === 'builtin-off'
+      ? `the ${off.id} plugin is built in and disabled, so ${off.command} is not a command`
+      : `the ${off.id} plugin is disabled, so ${off.command} is not a command`,
+    off.state === 'builtin-off'
+      ? `Enable it: mao plugins enable ${off.id}. See what it does: mao plugins info ${off.id}.`
+      : `Enable it: mao plugins enable ${off.id}. If it will not load, mao plugins history says what its file did, and mao plugins update ${off.id} reinstalls it.`,
+    'unknown_command',
+  )
+
+/**
+ * The plugin a typed command line belongs to while it is off. A word that names a plugin of this installation is that
+ * plugin (`mao watchtower`); otherwise it is the built-in whose declaration spells the line — `mao traces` is the tracing
+ * plugin's group, `mao code run` codemode's `code.run` under a `code` group code-intel serves too. Every answer comes from
+ * the declarations (`./exposed/manifest.ts`), never from a group's spelling: `accounts` is `ai-accounts`.
+ */
+const offPluginFor = (words: ReadonlyArray<string>): Effect.Effect<OffPlugin | undefined, never, FileSystem.FileSystem | Path.Path> =>
+  Effect.gen(function* () {
+    const [word = ''] = words
+    const named = yield* pluginStateOf(word)
+    if (named === 'disabled' || named === 'builtin-off') return { id: word, command: `mao ${word}`, state: named }
+    const owner = yield* offOwnerOf(words)
+    return owner === undefined ? undefined : { id: owner.plugin, command: `mao ${words.join(' ')}`, state: owner.state }
+  })
+
+/**
+ * A typed line the tables know. A group word alone (`mao watchtower`) is not one: the paths carry a group so a word below
+ * it is not refused (`mao threads export`), yet a group runs only through its commands, or through its own command when it
+ * has one (`mao threads`). With nothing left behind it — a plugin turned off — the word is judged like any other.
+ */
+const isKnownLine = (words: ReadonlyArray<string>, paths: ReadonlyArray<ReadonlyArray<string>>) =>
+  isKnownCommand(words, paths) && !(words.length === 1 && commandEntry(words[0] ?? '') === undefined && commandGroups[words[0] ?? ''] !== undefined)
+
+/**
+ * A group the command table declares and no command serves is not a command (QA M4: `mao traces`, `mao layout`): the
+ * plugin that owns the word is off in this installation, so the refusal names that plugin and the one command that turns
+ * it on instead of printing the root's REPL help or offering to spend a model turn on the word. A declared word no plugin
+ * claims (`layout`, a summary with nothing behind it) names the whole command list: never a dead end, never the root help.
+ */
+const refuseUnservedGroup = (options: {
+  readonly args: ReadonlyArray<string>
+  readonly generated: Generated
+}): Effect.Effect<void, CliFailure, CliRequirements> =>
+  Effect.gen(function* () {
+    const words = typedCommandWords(options.args)
+    const [word = ''] = words ?? []
+    if (word === '') return
+    if (!helpTiers.unservedGroups({ entries: commandTable, groups: commandGroups, generated: options.generated }).has(word)) return
+    const owner = yield* offOwnerOf([word])
+    if (owner === undefined) {
+      // Nothing declares the word: a summary somebody wrote for commands no plugin here contributes.
+      const state = yield* pluginStateOf(word)
+      return yield* Effect.fail(
+        state === 'disabled' || state === 'builtin-off'
+          ? offPluginFailure({ id: word, command: `mao ${word}`, state })
+          : cliErrors.failure(
+              `mao ${word} is not a command: nothing in this build serves the ${word} group`,
+              `mao --help --all lists every command this build has, and mao plugins list shows which plugins are on: one that contributes the group appears there once it is enabled.`,
+              'unknown_command',
+            ),
+      )
+    }
+    // Declared and off: the plugin, and the command that turns it on (the same answer or refuseMistypedCommand gives).
+    return yield* Effect.fail(offPluginFailure({ id: owner.plugin, command: `mao ${word}`, state: owner.state }))
+  })
 
 /** Whether this installation's config names a plugin of its own, read from the config files: no boot. */
 const configNamesPlugins = Effect.gen(function* () {
@@ -1982,13 +2065,12 @@ const refuseMistypedCommand = <Known extends GeneratedCommandsKnown, R>(options:
   Effect.gen(function* () {
     const words = typedCommandWords(options.args)
     if (words === undefined || words.length === 0) return
-    if (words[0] !== undefined && isKnownCommand(words, handWrittenPaths)) return
     const generated = yield* options.generated
     const asksForACommand = words.length > 1 || options.args.some(arg => arg === '--help' || arg === '-h')
     const paths = [...handWrittenPaths, ...generated.paths]
     // A command the whole table knows (`mao hello greet Ada`, a generated command) is not judged at all; the boot's table
     // is what knows it, and it is the one that answers.
-    if (isKnownCommand(words, paths)) return generated
+    if (isKnownLine(words, paths)) return generated
     const mistyped = mistypedCommand({ words, paths })
     /**
      * A root word one keystroke from a command (or a prefix of one) is a typo whether or not this process has read the
@@ -1996,6 +2078,16 @@ const refuseMistypedCommand = <Known extends GeneratedCommandsKnown, R>(options:
      * group waits too, unless the table is current: that is where generated verbs live (`mao threads export`).
      */
     const certainTypo = mistyped !== undefined && mistyped.certain && (mistyped.index === 0 || generated.current)
+    const [word = ''] = words
+    const namesAGroup = isKnownCommand([word], paths)
+    // A command line this installation turned off is the command the person expected: name the plugin and the command
+    // that turns it on, before the word is guessed as a typo and before the parser or the root answers in its own words.
+    // A misspelt verb below a hand-written group (`mao drop lsit`) stays that group's business: its parser knows the verbs
+    // and suggests one. A prompt takes one argv (`mao "explain this"`) and is no command path, so it pays for no lookup.
+    const mayBeACommand = word !== '' && !/\s/u.test(word)
+    const off = mayBeACommand ? yield* offPluginFor(words) : undefined
+    const parserJudgesBelow = handWrittenPaths.some(path => path.length > 1 && path[0] === word)
+    if (off !== undefined && !parserJudgesBelow) return yield* Effect.fail(offPluginFailure(off))
     if (certainTypo) {
       const asPrompt = `${words.join(' ')}`
       return yield* Effect.fail(
@@ -2012,20 +2104,15 @@ const refuseMistypedCommand = <Known extends GeneratedCommandsKnown, R>(options:
     // (`mao context <threadId>`, `mao mode <thread> plan`), never command words the table has to list. A group's own
     // verbs (`mao threads list`) are the parser's business for the same reason: the table lists the operations a
     // command calls, not every subcommand a group builds.
-    const [word = ''] = words
-    if (!generated.current || !asksForACommand || isKnownCommand([word], paths)) return generated
-    // A word the installation's config names as a plugin is a command the person expected: say which plugin and how to
-    // get it back, instead of the generic line about plugins a first-run reader has no plugin in yet.
-    const plugin = yield* installedPluginState(word)
-    if (plugin !== 'absent')
+    if (!generated.current || !asksForACommand || namesAGroup) return generated
+    // A word the installation's config names as an installed plugin whose commands are missing from a current table: say
+    // which plugin and how to get it back, instead of the generic line about plugins a first-run reader has no plugin in.
+    const plugin = yield* pluginStateOf(word)
+    if (plugin === 'enabled')
       return yield* Effect.fail(
         cliErrors.failure(
-          plugin === 'disabled'
-            ? `the ${word} plugin is disabled, so mao ${word} is not a command`
-            : `the ${word} plugin is installed, but its commands are not loaded`,
-          plugin === 'disabled'
-            ? `Enable it: mao plugins enable ${word}. If it will not load, mao plugins history says what its file did, and mao plugins update ${word} reinstalls it.`
-            : `mao plugins history says what its file did; fix that file, or reinstall it with mao plugins update ${word}.`,
+          `the ${word} plugin is installed, but its commands are not loaded`,
+          `mao plugins history says what its file did; fix that file, or reinstall it with mao plugins update ${word}.`,
           'unknown_command',
         ),
       )
@@ -2076,6 +2163,10 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
       args,
       generated: Effect.succeed({ paths: fromSnapshot ? [] : generatedPathsOf(generated), current: true, fromSnapshot }),
     })
+    // A group whose plugin is off has no command behind it: say so (and how to turn the plugin on) before the parser reads
+    // the word as a prompt or prints the root help. The table this process holds decides, so a served group never reaches
+    // this refusal.
+    yield* refuseUnservedGroup({ args, generated })
     const words = typedCommandWords(args)
     const paths = [...handWrittenPaths, ...generatedPathsOf(generated)]
     const unknownBelowACommand = words !== undefined && words.length > 1 && isKnownCommand([words[0] ?? ''], paths) && !isKnownCommand(words, paths)

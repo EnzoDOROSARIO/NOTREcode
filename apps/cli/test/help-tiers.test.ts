@@ -86,15 +86,26 @@ describe('the tier a command belongs to is declared where the command is declare
     assert.deepStrictEqual(tiers.groups, ['skills'])
   })
 
-  it('nothing featured leaves every group in the GROUPS block, sorted, with no duplicates', () => {
+  it('nothing featured leaves every served group in the GROUPS block, sorted, with no duplicates, and no dead word', () => {
     const tiers = tiersOf({
       entries: [entry('status'), entry('ops'), entry('threads list')],
+      // `runs` is a summary with no command behind it (`traces` while its plugin is off): the help does not name it.
       groups: { threads: 'Threads and their messages.', runs: 'Durable runs.' },
       everydayGroups: [],
       generated: { commands: exposedPlan.commands({ operations: [exposed('accounts.list'), exposed('threads.tail')] }) },
     })
     assert.deepStrictEqual(tiers.everyday, [])
-    assert.deepStrictEqual(tiers.groups, ['accounts', 'ops', 'runs', 'status', 'threads'])
+    assert.deepStrictEqual(tiers.groups, ['accounts', 'ops', 'status', 'threads'])
+  })
+
+  it('a declared group summary names no word when no command answers to it', () => {
+    const tiers = tiersOf({
+      entries: [entry('threads list')],
+      groups: { threads: 'Threads and their messages.', traces: 'Traces the tracing plugin kept locally.', spaces: 'Spaces.' },
+      everydayGroups: [],
+      generated: { commands: [] },
+    })
+    assert.deepStrictEqual(tiers.groups, ['threads'])
   })
 
   it('renders the everyday list with summaries, then the groups, then how to reach the rest', () => {
@@ -200,5 +211,67 @@ describe('mao --help on a fresh home', () => {
         assert.notInclude(helped.stderr, 'not loaded', `mao ${args.join(' ')} boots nothing`)
       }
     }),
+  )
+})
+
+/** The words under the `GROUPS` heading: the block wraps, so one line can carry several names. */
+const groupNames = (help: string): ReadonlyArray<string> => {
+  const lines = help.split('\n')
+  const start = lines.findIndex(line => line.trim().startsWith('GROUPS'))
+  if (start === -1) return []
+  const names: Array<string> = []
+  for (const line of lines.slice(start + 1)) {
+    if (line.trim() === '') break
+    names.push(
+      ...line
+        .trim()
+        .split(/\s+/u)
+        .map(word => word.replace(/\([a-z]\)$/u, ''))
+        .filter(word => word !== ''),
+    )
+  }
+  return names
+}
+
+/**
+ * QA M4 (web #3): the root help named 99 group words, five of which no command answered — `traces`, `hooks`, `spaces`,
+ * `discovery` and `layout`. Each is a declared group summary whose commands exist only while its plugin is loaded, so
+ * every one of them was a dead end: `mao help traces` printed the root REPL help. A group summary describes a command
+ * that exists; it is no evidence that one does.
+ */
+describe('mao --help names only the groups a command serves', () => {
+  live('offers no group word no command answers, and keeps the ones that are served', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const help = yield* mao(dirs, ['--help'])
+      assert.isTrue(help.success, help.output)
+      const named = groupNames(help.stdout)
+      for (const word of ['traces', 'hooks', 'spaces', 'discovery', 'layout']) {
+        assert.isFalse(named.includes(word), `mao --help does not offer ${word}`)
+      }
+      for (const word of ['budgets', 'harness', 'runs', 'webmcp']) {
+        assert.isTrue(named.includes(word), `mao --help still offers ${word}`)
+      }
+    }),
+  )
+
+  live(
+    'enabling the plugin puts its group back, with the help it has',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const off = yield* mao(dirs, ['traces', 'list'])
+        assert.isFalse(off.success, off.output)
+        assert.include(off.failure?.hint ?? '', 'mao plugins enable tracing')
+        const enabled = yield* mao(dirs, ['plugins', 'enable', 'tracing'])
+        assert.isTrue(enabled.success, enabled.output)
+        // One command rebuilds the table (the switch made it stale); the help then reads a table that serves the group.
+        yield* mao(dirs, ['traces', 'list', '--json'])
+        const helped = yield* mao(dirs, ['help', 'traces'])
+        assert.isTrue(helped.success, helped.output)
+        assert.include(helped.stdout, 'mao traces')
+        yield* mao(dirs, ['plugins', 'disable', 'tracing'])
+      }),
+    120_000,
   )
 })

@@ -35,6 +35,34 @@ export interface HelpTiers {
 /** The root word of a command path: `threads list` → `threads`, `approve` → `approve`. */
 const rootOf = (path: string) => path.split(' ')[0] ?? ''
 
+/** Every root word a command answers to, from the declarations alone: the static entries and the generated plan. */
+const servedRoots = (options: { readonly entries: ReadonlyArray<CommandEntry>; readonly generated: Generated }): ReadonlySet<string> => {
+  const served = new Set<string>()
+  for (const entry of options.entries) if (entry.hidden !== true) served.add(rootOf(entry.path))
+  for (const command of options.generated.commands) served.add(rootOf(command.path.join(' ')))
+  served.delete('')
+  return served
+}
+
+/**
+ * The group words the command table declares that no command answers to: a plugin that is off contributes none of its
+ * commands, so its group is a summary with nothing behind it (`traces` while the tracing plugin is disabled, `layout`
+ * with no operation behind its summary at all). A summary describes a command; it is no evidence that one exists, so
+ * `mao --help` names only the served ones and `runCli` answers these words with the plugin that declares them.
+ */
+const unservedGroupsOf = (options: {
+  readonly entries: ReadonlyArray<CommandEntry>
+  readonly groups: Readonly<Record<string, string>>
+  readonly generated: Generated
+}): ReadonlySet<string> => {
+  const served = servedRoots(options)
+  return new Set(
+    Object.keys(options.groups)
+      .map(rootOf)
+      .filter(root => root !== '' && !served.has(root)),
+  )
+}
+
 /** The terminal width the tiered screen wraps at: help is piped as often as it is read, so this is fixed, not measured. */
 const width = 100
 
@@ -98,7 +126,9 @@ export const tiersOf = (options: {
 
   const known = new Set<string>()
   for (const entry of options.entries) if (entry.hidden !== true) known.add(rootOf(entry.path))
-  for (const path of Object.keys(options.groups)) known.add(rootOf(path))
+  // A group summary names commands: without one, the word is not a group a reader can reach.
+  const unserved = unservedGroupsOf(options)
+  for (const path of Object.keys(options.groups)) if (!unserved.has(rootOf(path))) known.add(rootOf(path))
   for (const command of options.generated.commands) known.add(rootOf(command.path.join(' ')))
   for (const name of declared.keys()) known.delete(name)
   known.delete('')
@@ -143,6 +173,12 @@ export const helpTiers = {
     const words = args.filter(arg => !leadingSettings.has(arg))
     return words.length === 1 && helpFlags.has(words[0] ?? '') ? { kind: 'everyday' } : undefined
   },
+  /**
+   * The group words the command table declares that no command answers to: a plugin that is off contributes none of its
+   * commands, so its group is a summary with nothing behind it (`traces` while the tracing plugin is disabled, `layout`
+   * with no operation behind its summary at all).
+   */
+  unservedGroups: unservedGroupsOf,
   /** The tiered `mao --help`, from the tables the CLI ships plus the generated plan help already loaded. */
   render: (options: {
     readonly generated: Generated
