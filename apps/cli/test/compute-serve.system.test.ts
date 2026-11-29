@@ -1,0 +1,86 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { Deferred, Effect, FileSystem, Path, Stream } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+
+const main = new URL('../src/main.ts', import.meta.url)
+
+/** The recorded session the five commands print: rewritten by `plugins/compute/test/render.test.ts` with `MAOCODE_SCREENSHOTS=1`. */
+const artifact = new URL('../artifacts/compute-session.txt', import.meta.url)
+
+/** One `$ command` block of the session: the command line, then the lines its process printed. */
+const block = (command: string, printed: string) => `$ ${command}\n${printed}`
+
+/**
+ * plans/17 CP4: the five `mao compute` commands against a running `mao serve` — a real server process, one HTTP/WebSocket
+ * call per command, instead of the operations' render specs in-process. Each command's output must equal the block
+ * `apps/cli/artifacts/compute-session.txt` records, status lines (stderr, marked `!`) included.
+ */
+describe('mao compute over mao serve', () => {
+  it.live(
+    'providers, provision, list, show and release print the recorded session against a running server',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+        const entry = yield* path.fromFileUrl(main)
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-cp4-' })
+        yield* fs.writeFileString(
+          path.join(home, 'config.json'),
+          JSON.stringify({
+            // The on-demand workers these commands drive; the local adapter is billed one dollar an hour, so the session
+            // reads in dollars.
+            fleet: { enabled: true, compute: { enabled: true, local: { enabled: true, costMicrosPerHour: 1_000_000 } } },
+            server: { tokens: [{ token: 'secret:T', participant: { id: 'cp4', kind: 'human' } }] },
+          }),
+        )
+        const env = { MAOCODE_HOME: home, MAOCODE_PROJECT: home, MAOCODE_SECRET_T: 'token' }
+        const child = (args: ReadonlyArray<string>) => spawner.spawn(ChildProcess.make(process.execPath, [entry, ...args], { cwd: home, env, extendEnv: true }))
+        /** One `mao` run: its stdout, then its stderr lines marked `!`, the way the render spec prints a status line. */
+        const mao = (args: ReadonlyArray<string>) =>
+          Effect.gen(function* () {
+            const running = yield* child(args)
+            const [stdout, stderr, code] = yield* Effect.all(
+              [Stream.mkString(Stream.decodeText(running.stdout)), Stream.mkString(Stream.decodeText(running.stderr)), running.exitCode],
+              { concurrency: 'unbounded' },
+            )
+            if (Number(code) !== 0) return yield* Effect.die(new Error(`mao ${args.join(' ')} exited ${code}: ${stderr}`))
+            const lines = [...stdout.split('\n'), ...stderr.split('\n').map(line => `! ${line}`)]
+            return lines.filter(line => line !== '' && line !== '! ').join('\n')
+          })
+
+        const serve = yield* child(['serve', '--port', '0'])
+        // Its log goes nowhere: drain both pipes so a full one never stops the server mid-session.
+        yield* Effect.forkScoped(Stream.runDrain(serve.stderr))
+        const bound = yield* Deferred.make<string>()
+        yield* Effect.forkScoped(
+          serve.stdout.pipe(
+            Stream.decodeText(),
+            Stream.splitLines,
+            Stream.runForEach(line => (line.startsWith('http://') ? Deferred.succeed(bound, line) : Effect.void)),
+          ),
+        )
+        // `--port 0` picks a port, so every command names the server it is not configured with (`server.host:server.port`).
+        const url = yield* Deferred.await(bound)
+        const at = (args: ReadonlyArray<string>) => mao([...args, '--url', url])
+
+        const printed: ReadonlyArray<readonly [string, string]> = [
+          ['mao compute providers', yield* at(['compute', 'providers'])],
+          [
+            'mao compute provision --provider local --id gpu-1 --labels gpu --cpu 2 --idle-ttl-ms 600000',
+            yield* at(['compute', 'provision', '--provider', 'local', '--id', 'gpu-1', '--labels', 'gpu', '--cpu', '2', '--idle-ttl-ms', '600000']),
+          ],
+          ['mao compute list', yield* at(['compute', 'list'])],
+          ['mao compute show gpu-1', yield* at(['compute', 'show', 'gpu-1'])],
+          ['mao compute release gpu-1 --confirm', yield* at(['compute', 'release', 'gpu-1', '--confirm'])],
+        ]
+
+        const recorded = yield* fs.readFileString(yield* path.fromFileUrl(artifact))
+        assert.strictEqual(`${printed.map(([command, output]) => block(command, output)).join('\n\n')}\n`, recorded)
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // 120 s: one `mao serve` boots the server profile (fleet, compute, runs, sqlite, one worker per machine) and five `mao`
+    // processes start, one per command.
+    120_000,
+  )
+})
