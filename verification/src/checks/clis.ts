@@ -54,8 +54,14 @@ export const codexProbe: Check = {
 }
 
 /**
+ * The repository path of the opt-in script this check spawns, named once so the check, `plans/17` and
+ * `verification/test/periodic-scripts.system.test.ts` cannot drift from the file it points at.
+ */
+export const claudeTurnScript = 'plugins/agent-runtimes/test/smoke.ts'
+
+/**
  * The integration, not just the binary: a whole turn through `@maocode/agent-runtimes` on the real CLI, which is what
- * `plugins/agent-runtimes/smoke.ts` writes (the tool path and the stored session included).
+ * that script writes (the tool path and the stored session included).
  */
 export const claudeRuntimeTurn: Check = {
   id: 'agent-runtimes/claude-turn',
@@ -68,7 +74,7 @@ export const claudeRuntimeTurn: Check = {
       const directory = yield* Commands.tempDirectory('maocode-verify-claude-turn-')
       const result = yield* Commands.run({
         command: (yield* Host).execPath,
-        args: ['plugins/agent-runtimes/smoke.ts'],
+        args: [claudeTurnScript],
         cwd: context.repoRoot,
         env: { MAOCODE_SMOKE_CLAUDE: '1', MAOCODE_SMOKE_WORKSPACE: directory },
         timeoutMs: 180_000,

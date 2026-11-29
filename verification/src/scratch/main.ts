@@ -99,6 +99,32 @@ interface SmokeRun {
   teardown: string
 }
 
+/**
+ * The turns the smoke scripts for the sealed model: a `shell_run` tool call, the reply after its result, and one spare
+ * turn so an extra model call is not "script exhausted". The default replies are text only, so a turn that draws a tool
+ * row is what proves the tool path runs on a scratch home. Every `mao` process reads the script from its first turn, so
+ * the resumed turn replays the tool call: `fs.write` would refuse the second pass (the run never read the file), a shell
+ * command just runs again.
+ */
+const smokeTurns = [
+  { toolCalls: [{ id: 'c1', name: 'shell_run', params: { command: "printf 'written by the scripted tool turn\\n' > tool.txt" } }] },
+  { text: ['The scripted tool wrote tool.txt.'] },
+  { text: ['Nothing left for the scripted model to do.'] },
+]
+
+/** The path a scripted tool call leaves in the scratch project, and its content: the tool path's one observable. */
+const smokeFile = { name: 'tool.txt', content: 'written by the scripted tool turn\n' } as const
+
+/** Installs the smoke's own script where the sealed model reads it, before any turn starts. */
+const writeSmokeTurns = (state: Pick<ScratchState, 'scriptFile'>) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    yield* fs.writeFileString(state.scriptFile, `${JSON.stringify(smokeTurns, null, 2)}\n`)
+  })
+
+/** The `threadId` a `--json` CLI result carries, whatever the printer's spacing. */
+const threadIdOf = (output: string) => /"threadId": ?"([^"]+)"/u.exec(output)?.[1]
+
 /** The skill's own proof: one instance through its whole life, each step asserted, the transcript kept with the evidence. */
 const smoke = (parsed: Parsed) => {
   const transcript: Array<string> = []
@@ -109,6 +135,7 @@ const smoke = (parsed: Parsed) => {
       ? Effect.void
       : Effect.fail(new ScratchFailure({ message, hint: recording === undefined ? 'Read the transcript above.' : `Output:\n${recording.output}` }))
   const body = Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const state = yield* Effect.acquireRelease(
       Scratch.up({ evidence: parsed.flags.get('--evidence'), readyTimeoutMs: readyTimeoutOf(parsed), turns: parsed.flags.get('--turns') }),
@@ -121,6 +148,8 @@ const smoke = (parsed: Parsed) => {
         ),
     )
     run.evidence = state.evidence
+    // After `up` (which owns the script file) and before any turn: `--turns` still wins, so a caller can script its own.
+    if (parsed.flags.get('--turns') === undefined) yield* writeSmokeTurns(state)
     yield* step(scrub(state, `✓ up: web ${state.url}, transport ${state.wsUrl}, home ${state.home} (scripted model)`))
     const health = yield* Scratch.doctor(state.dir)
     for (const line of health.lines) yield* step(`${line.ok ? '✓' : '✗'} doctor: ${scrub(state, line.what).replace(/group \d+/u, 'group <pid>')}`)
@@ -133,13 +162,25 @@ const smoke = (parsed: Parsed) => {
     const created = yield* mao({ state, args: ['threads', 'new', title] })
     yield* require(created.exitCode === 0 && created.output.includes(title), '`mao threads new` did not create the thread', created)
     yield* step(`✓ cli: \`mao threads new "${title}"\` created a thread`)
-    const turn = yield* mao({ state, args: ['-p', 'Say hello from the scratch instance'] })
-    yield* require(turn.exitCode === 0 &&
-      turn.output.includes('the scripted model answered without spending a token'), '`mao -p` did not get the scripted reply', turn)
-    yield* step('✓ cli: `mao -p` ran a whole agent turn on the scripted model (0 provider calls)')
+    const tool = yield* mao({ state, args: ['chat', 'new', 'scratch turn: write tool.txt', '--yes', '--json'] })
+    yield* require(tool.exitCode === 0, '`mao chat new` did not finish the scripted tool turn', tool)
+    const threadId = threadIdOf(tool.output) ?? ''
+    yield* require(threadId !== '', '`mao chat new --json` did not name the thread it ran on', tool)
+    const written = yield* fs.readFileString(path.join(state.project, smokeFile.name)).pipe(Effect.option)
+    yield* require(Option.isSome(written) &&
+      written.value === smokeFile.content, `the scripted tool call did not write ${smokeFile.name} in the scratch project: the tool path did not run`, tool)
+    yield* step(`✓ cli: \`mao chat new\` ran one turn whose \`shell_run\` tool call wrote ${smokeFile.name} (scripted model, 0 provider calls)`)
+    // A second process, which reads the script and the thread from disk: the turn resumes the same thread, not a new one.
+    // `-p` takes everything after its prompt as the prompt, so its flags come first, and its result is JSON only with
+    // `--output-format` (the global `--json` leaves its one-shot turn on the text renderer).
+    const resumed = yield* mao({ state, args: ['-p', '--resume', threadId, '--yes', '--output-format', 'json', 'scratch turn: continue'] })
+    yield* require(resumed.exitCode === 0 &&
+      threadIdOf(resumed.output) === threadId &&
+      /"state": ?"completed"/u.test(resumed.output), 'the second `mao` process did not resume that thread to a completed turn', resumed)
+    yield* step('✓ cli: a second `mao -p --resume` process resumed the thread and completed another turn')
     const listed = yield* mao({ state, args: ['threads', 'list'] })
     yield* require(listed.exitCode === 0 && listed.output.includes(title), '`mao threads list` does not list the new thread', listed)
-    yield* step('✓ cli: `mao threads list` lists both threads')
+    yield* step('✓ cli: `mao threads list` lists every thread the smoke made')
 
     const files = yield* shoot({
       url: state.url,

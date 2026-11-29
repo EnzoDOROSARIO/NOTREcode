@@ -41,7 +41,8 @@ export const featureMap: Check = {
 
 export const smoke: Check = {
   id: 'scratch/smoke',
-  title: 'One scratch instance: up, doctor, CLI turn on the scripted model, web desktop + phone shots, clean teardown',
+  title:
+    'One scratch instance: up, doctor, a scripted turn whose tool call writes a file, the same thread resumed in a second `mao` process, web desktop + phone shots, clean teardown',
   cost: 'none',
   slow: true,
   ledger: 'X-14',
@@ -50,6 +51,6 @@ export const smoke: Check = {
     // A cold Vite start plus Chromium: 90 s here, up to the 180 s ready bound on a loaded machine.
     Effect.map(scratchCommand({ context, args: ['smoke'], timeoutMs: 420_000 }), result => {
       const evidence = /evidence: (\S+)/u.exec(result.stdout)?.[1] ?? 'verification/results/scratch/'
-      return Checks.passed(`11 steps and teardown passed; evidence in ${evidence}`, Checks.tail(result.stdout, '', 4))
+      return Checks.passed(`every step and the teardown passed; evidence in ${evidence}`, Checks.tail(result.stdout, '', 4))
     }),
 }
