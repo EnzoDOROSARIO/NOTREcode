@@ -5,6 +5,7 @@ import type { SetupLogin, SetupLogins } from './bridge-client.ts'
 import type { CatalogData, DiscoverEntry, JsonValue } from '@maocode/discover-ui/catalog'
 import { CatalogView, type GuidedStep, type ViewElement } from '@maocode/discover-ui/view'
 import { Schema } from 'effect'
+import { providerMissingRow } from './steps/provider-missing.ts'
 
 /**
  * The setup flow as one explicit state and one reducer: welcome, pick built-ins, optionally paste a key, review the exact
@@ -458,6 +459,9 @@ const loginsPanel = (state: WizardState): ViewElement => {
         })
       : CatalogView.el('p', { className: styles.note }, [waiting === 1 ? '1 login is waiting to be adopted' : waiting + ' logins are waiting to be adopted']),
     CatalogView.el('div', { className: styles.changes }, (state.logins?.logins ?? []).map(loginRow)),
+    providerMissingRow(),
+    // The picker ends by naming the way out when the CLI a reader wants is not among the detected ones: a provider is a
+    // plugin, and the row names the command that writes one instead of a form this page cannot fill.
     CatalogView.el('div', { className: styles.controls }, [button({ 'data-action': 'review' }, 'continue', true), button({ 'data-action': 'back' }, 'back')]),
   ])
 }

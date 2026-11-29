@@ -252,4 +252,13 @@ describe('the setup flow', () => {
     expect(actions(SetupFlow.render(adopted, data())).filter(action => action === 'adopt')).toHaveLength(0)
     expect(texts(SetupFlow.render(adopted, data())).join(' ')).toContain('every login detected here already backs an account')
   })
+
+  it('ends the account picker with the command that writes a provider for a CLI it does not list', () => {
+    const onLogins = SetupFlow.reduce(SetupFlow.reduce(SetupFlow.initialState(), { _tag: 'Detected', logins: detected(1) }), { _tag: 'SkipKey' })
+    const page = SetupFlow.render(onLogins, data())
+    expect(texts(page).join(' ')).toContain("My provider isn't listed")
+    expect(texts(page).join(' ')).toContain('mao plugins create my-provider --template provider')
+    // A row, not an action: nothing is written from this page, so there is no button to press by mistake.
+    expect(actions(page)).not.toContain('create-provider')
+  })
 })
