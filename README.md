@@ -142,6 +142,13 @@ job** for docs-only, and **up to 7.8 minutes plus change detection** on ordinary
 changes. The top of that range already includes unit setup and running the full unit suite. The estimates use GitHub runner
 measurements, not measured Blacksmith performance.
 
+#### Switch CI providers
+
+CircleCI's free plan can run the same [ci.yml](.github/workflows/ci.yml) as its pipeline. The one word in
+[.github/ci-provider](.github/ci-provider) (`github` or `circleci`) picks the provider that runs a push; the other skips
+every job after `changes`. [plans/work/ci-providers.md](plans/work/ci-providers.md) has the CircleCI dashboard setup,
+the credits per run and what CircleCI does not honour.
+
 #### Switch CI runners
 
 1. In the [Blacksmith console](https://app.blacksmith.sh/), sign in with GitHub and install the Blacksmith GitHub App for

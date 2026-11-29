@@ -1,5 +1,8 @@
 # Run the static checks for every change. The test jobs run separately so a failure names the suite that broke.
 #
+# Two providers run this same file: GitHub Actions and CircleCI (which reads it as its pipeline). `.github/ci-provider`
+# picks the one that runs a push; on the other every job after `changes` skips (plans/work/ci-providers.md).
+#
 # Toolchain pins: Node from `.node-version`, pnpm from `packageManager` (so pnpm 12 and the lockfile cannot drift apart),
 # Bun from `apps/cli/build.ts`'s compile target, jj from the release the `workspace-jj` and `checkpoints` tests drive.
 name: ci
@@ -21,7 +24,8 @@ permissions:
 # A newer push supersedes an in-flight run on a branch. On main an in-flight run finishes: the land queue pushes main
 # every few minutes, and cancelling there meant no run on main completed for a night while five tests went red on it.
 # GitHub keeps one pending run per group, so the newest push still runs next. Full-run triggers stay in their own group
-# so a routine push cannot cancel the nightly or a maintainer's explicit dispatch.
+# so a routine push cannot cancel the nightly or a maintainer's explicit dispatch. CircleCI ignores `concurrency`; its
+# project setting "Auto-cancel redundant workflows" does the same off the default branch.
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
@@ -32,6 +36,8 @@ jobs:
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     outputs:
+      provider: ${{ steps.provider.outputs.provider }}
+      selected: ${{ steps.provider.outputs.selected }}
       docs-only: ${{ steps.paths.outputs.docs-only }}
       full-ci: ${{ steps.paths.outputs.full-ci }}
       unit-base: ${{ steps.paths.outputs.unit-base }}
@@ -45,17 +51,45 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Select the CI provider that runs this push
+        id: provider
+        run: bash .github/scripts/ci-provider.sh
+
       - name: Classify changes
         id: paths
+        if: steps.provider.outputs.selected == 'true'
         shell: bash
         env:
           BEFORE: ${{ github.event.before }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PROVIDER: ${{ steps.provider.outputs.provider }}
+          GH_TOKEN: ${{ github.token }}
           FULL_CI: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[full-ci]')) }}
         run: |
+          # CircleCI's push payload carries no `head_commit`, so read the tip's message from git.
+          if [[ "$FULL_CI" != true && "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main ]] && git log -1 --format=%B "$GITHUB_SHA" | grep -qF '[full-ci]'; then
+            FULL_CI=true
+          fi
           base=
           case "$GITHUB_EVENT_NAME" in
-            push) base=$BEFORE ;;
-            pull_request) base=$(git rev-parse "$GITHUB_SHA^1") ;;
+            push)
+              base=$BEFORE
+              # CircleCI's push payload has no `before` either: GitHub's push activity names the tip this push replaced.
+              # No answer leaves the base empty, which runs everything.
+              if [[ -z "$base" ]]; then
+                base=$(curl -fsS --max-time 20 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+                  "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/activity?ref=$GITHUB_REF&activity_type=push&per_page=30" |
+                  jq -r --arg sha "$GITHUB_SHA" 'first(.[] | select(.after == $sha) | .before) // empty' || true)
+              fi
+              ;;
+            # CircleCI checks out the pull request's head, not GitHub's merge commit, so its first parent is not the base.
+            pull_request)
+              if [[ "$PROVIDER" == circleci ]]; then
+                base=$(git merge-base "$PR_BASE" "$GITHUB_SHA" 2>/dev/null || true)
+              else
+                base=$(git rev-parse "$GITHUB_SHA^1")
+              fi
+              ;;
           esac
 
           # A new ref or a rewritten history may not have a usable previous commit. In doubt, skip no tests.
@@ -109,10 +143,11 @@ jobs:
 
   # One red job is the whole answer for this run: cancel the siblings still running instead of letting each spend its
   # own minutes on the same tree. It runs after the job's own steps, so a failure still uploads its report first.
+  # `gh run cancel` names a GitHub run; on CircleCI `github.run_id` is a pipeline UUID, so the job would only spend credits.
   cancel-siblings:
     name: cancel the other jobs
-    needs: [checks, unit, secret-service, system, acceptance]
-    if: failure()
+    needs: [changes, checks, unit, secret-service, system, acceptance]
+    if: failure() && needs.changes.outputs.provider == 'github'
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 2
     steps:
@@ -125,6 +160,7 @@ jobs:
   checks:
     name: checks
     needs: changes
+    if: needs.changes.outputs.selected == 'true'
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     # Measured on the Sengi runner: 167 s green (run 45993495457). A 30 % margin over the slowest observed pass, so a
     # regression that hangs fails the job in this time instead of holding a runner for the old 20 minutes.
@@ -135,17 +171,12 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Set up pnpm from packageManager
-        uses: pnpm/action-setup@v4
-
-      - name: Set up Node from .node-version and cache the pnpm store
-        uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-          cache: pnpm
-
+      # Every selected run has a `checks` job, so it alone writes the CircleCI store cache.
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        uses: ./.github/actions/install-deps
+        with:
+          provider: ${{ needs.changes.outputs.provider }}
+          save-cache: 'true'
 
       # The tool compares against the event's base; on a workflow_dispatch or a schedule, where the event names none, it
       # compares against the parent of the tip, so a run never passes without looking at a history.
@@ -186,7 +217,7 @@ jobs:
   unit:
     name: unit (${{ matrix.shard }}/3)
     needs: changes
-    if: needs.changes.outputs.full-ci == 'true' || needs.changes.outputs.docs-only != 'true'
+    if: needs.changes.outputs.selected == 'true' && (needs.changes.outputs.full-ci == 'true' || needs.changes.outputs.docs-only != 'true')
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     # Measured: 446 s on the Sengi runner (run 45993495457, red) against 1031 s at `--maxWorkers=2` on a 10-core M4 with
     # the suite green. 12 min is that 1031 s plus the 30 % margin; a 2-core runner that overruns it fails fast instead of
@@ -207,15 +238,6 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Set up pnpm from packageManager
-        uses: pnpm/action-setup@v4
-
-      - name: Set up Node from .node-version and cache the pnpm store
-        uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-          cache: pnpm
-
       # The unit project still drives the real `jj` binary in the workspace and checkpoint tests; git is on the runner.
       - name: Install jj
         env:
@@ -231,7 +253,9 @@ jobs:
           jj --version
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        uses: ./.github/actions/install-deps
+        with:
+          provider: ${{ needs.changes.outputs.provider }}
 
       # The GitHub runner forbids unprivileged user namespaces, so `unshare` exists there and cannot create one: an
       # untrusted plugin not granted `net` is refused rather than loaded unwrapped. State that verdict for the suite only
@@ -282,7 +306,7 @@ jobs:
   quarantine:
     name: quarantine
     needs: changes
-    if: needs.changes.outputs.full-ci == 'true' || needs.changes.outputs.docs-only != 'true'
+    if: needs.changes.outputs.selected == 'true' && (needs.changes.outputs.full-ci == 'true' || needs.changes.outputs.docs-only != 'true')
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     continue-on-error: true
     timeout-minutes: 15
@@ -292,15 +316,6 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-
-      - name: Set up pnpm from packageManager
-        uses: pnpm/action-setup@v4
-
-      - name: Set up Node from .node-version and cache the pnpm store
-        uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-          cache: pnpm
 
       # The quarantined files drive the real `jj` binary in the workspace tests; git is on the runner.
       - name: Install jj
@@ -317,7 +332,9 @@ jobs:
           jj --version
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        uses: ./.github/actions/install-deps
+        with:
+          provider: ${{ needs.changes.outputs.provider }}
 
       - name: Report the quarantine list, and fail on an entry with no owner or past its budget
         run: node tooling/quarantine/main.ts
@@ -340,7 +357,7 @@ jobs:
   secret-service:
     name: secret-service
     needs: changes
-    if: needs.changes.outputs.full-ci == 'true' || (needs.changes.outputs.docs-only != 'true' && needs.changes.outputs.secret-service == 'true')
+    if: needs.changes.outputs.selected == 'true' && (needs.changes.outputs.full-ci == 'true' || (needs.changes.outputs.docs-only != 'true' && needs.changes.outputs.secret-service == 'true'))
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     # Measured: 107 s on the Sengi runner (run 45984452145). 4 min covers apt, the keyring daemon and one test file.
     timeout-minutes: 4
@@ -348,17 +365,10 @@ jobs:
       - name: Check out the commit
         uses: actions/checkout@v5
 
-      - name: Set up pnpm from packageManager
-        uses: pnpm/action-setup@v4
-
-      - name: Set up Node from .node-version and cache the pnpm store
-        uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-          cache: pnpm
-
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        uses: ./.github/actions/install-deps
+        with:
+          provider: ${{ needs.changes.outputs.provider }}
 
       # The Linux keyring backend is a real `secret-tool` against a real Secret Service: a session bus from dbus-x11, a
       # gnome-keyring daemon holding an unlocked login collection, and the opt-in test naming only `maocode-test-<random>`
@@ -382,7 +392,7 @@ jobs:
   system:
     name: system (${{ matrix.shard }}/3)
     needs: changes
-    if: needs.changes.outputs.full-ci == 'true' || (needs.changes.outputs.docs-only != 'true' && needs.changes.outputs.system == 'true')
+    if: needs.changes.outputs.selected == 'true' && (needs.changes.outputs.full-ci == 'true' || (needs.changes.outputs.docs-only != 'true' && needs.changes.outputs.system == 'true'))
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     # Measured: 26.5 min on the Sengi runner with 81 files red (run 45984452145); 35 min keeps the 30 % margin over the
     # longest real run and ends a hang before the old 45. Three shards divide the files, not the setup: each still pays
@@ -396,15 +406,6 @@ jobs:
     steps:
       - name: Check out the commit
         uses: actions/checkout@v5
-
-      - name: Set up pnpm from packageManager
-        uses: pnpm/action-setup@v4
-
-      - name: Set up Node from .node-version and cache the pnpm store
-        uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-          cache: pnpm
 
       # The system suite drives real Bun bytecode binaries (`apps/cli/test/bundle-serve.system.test.ts`); the version
       # matches the one the release workflow compiles with.
@@ -428,7 +429,9 @@ jobs:
           jj --version
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        uses: ./.github/actions/install-deps
+        with:
+          provider: ${{ needs.changes.outputs.provider }}
 
       # The GitHub runner forbids unprivileged user namespaces, so `unshare` exists there and cannot create one: an
       # untrusted plugin not granted `net` is refused rather than loaded unwrapped. State that verdict for the suite only
@@ -482,7 +485,7 @@ jobs:
   acceptance:
     name: acceptance
     needs: changes
-    if: needs.changes.outputs.full-ci == 'true' || (needs.changes.outputs.docs-only != 'true' && needs.changes.outputs.acceptance == 'true')
+    if: needs.changes.outputs.selected == 'true' && (needs.changes.outputs.full-ci == 'true' || (needs.changes.outputs.docs-only != 'true' && needs.changes.outputs.acceptance == 'true'))
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     # Measured with the bundle built once per run: 152-190 s of test files on an M4 laptop, against the 45 min this job
     # used when every file built its own copy. 6 min is that plus the 30 % margin.
@@ -490,15 +493,6 @@ jobs:
     steps:
       - name: Check out the commit
         uses: actions/checkout@v5
-
-      - name: Set up pnpm from packageManager
-        uses: pnpm/action-setup@v4
-
-      - name: Set up Node from .node-version and cache the pnpm store
-        uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-          cache: pnpm
 
       # Every acceptance test builds the CLI bundle; milestone 7 and 12 replay days of work through real jj repositories.
       - name: Install jj
@@ -515,7 +509,9 @@ jobs:
           jj --version
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        uses: ./.github/actions/install-deps
+        with:
+          provider: ${{ needs.changes.outputs.provider }}
 
       - name: Give git and jj an identity for the tests that spawn them
         run: |
