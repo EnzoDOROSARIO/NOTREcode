@@ -26,6 +26,12 @@ For a plugin's runtime code it also splits the two shapes apart, because only on
 level: a **static** import is an edge its importer always evaluates, a **dynamic** one is a row of a loader table and a
 lazy chunk. Both scopes print their static edges, which is the list a distribution has to shrink.
 
+It also classifies every direct dependency of `apps/cli/package.json` and `packages/runtime/package.json` from the
+imports those packages write, `src/` read apart from the tests and build scripts (`dependencies.ts`): `runtime` (a value
+import under `src/`, so a `dependency`), `built-in registry` (only a `/builtin` subpath), `type-only` (erased, so a
+`devDependency`), `test kit` (nothing under `src/` names it) and `unused` (nothing names it). The table says what each
+declaration is for; the removals it justified are in `plans/work/composition.md` ("Dependency classification").
+
 Then it bundles `apps/cli/src/main.ts` exactly as `apps/cli/build.ts` does (same externals, same module split) and reports
 the entry chunk, what the entry imports statically, and the whole release. The classification says what the source
 imports; the bundle says what the binary ships. They differ on purpose: a dynamic import is one row of a loader table and
@@ -39,6 +45,11 @@ pays for before any plugin loads. An
 entry names the file, the specifier (`@maocode/mcp/render`), and the reason it stays; omitting the specifier reviews every
 specifier of that file, which is how the generated command loader table is covered. An entry matching nothing fails too,
 so a moved import does not leave a stale decision behind.
+
+It also fails when either manifest declares a direct dependency the package's own imports do not name (`unused`), and
+when the section disagrees with the verdict: a package `src/` loads belongs in `dependencies`, one `src/` only erases, or
+only the tests and build scripts name, belongs in `devDependencies`. That is what keeps a removed plugin package from
+coming back as a direct dependency of the CLI.
 
 `allow.json` also names the distribution (`packages/runtime/distribution.json`), and the test loads it.
 

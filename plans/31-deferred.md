@@ -260,6 +260,12 @@ Items the night put off, recorded here so they outlive the thread folder (`wave5
 | Usage chart machine dimension | DEFERRED | tokitoki has `machine`; a maocode usage row carries no host, so this is a new recorder field (a remote-origin column), not a chart change. | [usage charts](work/usage-charts.md#5-deferred-with-the-reason) | 2026-11-29 |
 | Each account's live quota on the usage chart | DEFERRED | `accounts.list` reads quota through each provider CLI (seconds per read, `unknown` for Vibe); the chart stays on recorded calls, and a quota gauge belongs with the account, not the spend. | [usage charts](work/usage-charts.md#5-deferred-with-the-reason) | 2026-11-29 |
 
+## Composition: manifests and the loader tables
+
+| Item                                                                              | Status   | Why                                                                                                                                                                                                                                                                                                                  | Source                                                       | Date       |
+| --------------------------------------------------------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ | ---------- |
+| Split the scripted-model script Schema into `plugins/models`' `contracts` subpath | DEFERRED | `apps/cli/src/scripted.ts` reads `ScriptFile`, `SerializedTurn` and `toTurn` as plugin runtime code, which `tooling/composition/allow.json` reviews with a reason; `plugins/models/src/scripted.ts` also holds the provider, so moving the pure half into `contracts` is a models-plugin change, not a manifest one. | [composition](work/composition.md#dependency-classification) | 2026-11-29 |
+
 ## Already recorded in a topic plan
 
 | Topic                          | Where the rows are                                                                   | Rows |

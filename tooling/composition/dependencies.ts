@@ -1,0 +1,122 @@
+import { CompositionImports, type DeclaredImport, type SourceFile } from './imports.ts'
+
+/**
+ * What one direct dependency of a package manifest is for, decided from the imports the package writes — never from the
+ * declaration itself. `plans/work/composition.md` ("Dependency classification") holds the table this produces.
+ *
+ * 1. `runtime`: a value import under `src/`, so the package's own code loads it: it stays in `dependencies`. A `/builtin`
+ *    or `/builtins` subpath is its own verdict (`built-in registry`) because it is a registry entry, not an
+ *    implementation, but it is still a module the code evaluates.
+ * 2. `type-only`: `src/` names it in an erased clause only, so nothing loads: a `devDependency`.
+ * 3. `test kit`: nothing under `src/` names it; the tests and the build scripts do: a `devDependency`.
+ * 4. `unused`: nothing names it. Nothing keeps it.
+ */
+export type DependencyVerdict = 'runtime' | 'built-in registry' | 'type-only' | 'test kit' | 'unused'
+
+/** The section of the manifest a dependency is declared in. */
+type DependencySection = 'dependencies' | 'devDependencies'
+
+/** One direct dependency, and the imports that decide what it is for. */
+export interface DependencyClass {
+  readonly name: string
+  readonly section: DependencySection
+  readonly verdict: DependencyVerdict
+  /** The imports behind the verdict, `<file>:<line> <specifier>`, the first few: the evidence a removal is argued on. */
+  readonly evidence: ReadonlyArray<string>
+  /** How many imports of it the package's `src/` binds as a value, erases as a type, and loads dynamically. */
+  readonly srcValue: number
+  readonly srcTypeOnly: number
+  readonly srcDynamic: number
+  /** How many imports of it the package's tests and build scripts write. */
+  readonly other: number
+}
+
+/** A package manifest as this check reads it: the two sections a direct dependency can be declared in. */
+export interface DependencyManifest {
+  readonly dependencies?: Readonly<Record<string, string>> | undefined
+  readonly devDependencies?: Readonly<Record<string, string>> | undefined
+}
+
+/** Every import of a package the sources write, split by which side of `src/` writes it. */
+interface Usage {
+  readonly srcValue: Array<DeclaredImport>
+  readonly srcTypeOnly: Array<DeclaredImport>
+  readonly other: Array<DeclaredImport>
+}
+
+const empty = (): Usage => ({ srcValue: [], srcTypeOnly: [], other: [] })
+
+/** Every import the package writes, once, indexed by the package it names: the sources are parsed one time. */
+const usageByPackage = (options: { readonly src: ReadonlyArray<SourceFile>; readonly other: ReadonlyArray<SourceFile> }): ReadonlyMap<string, Usage> => {
+  const usage = new Map<string, Usage>()
+  const add = (entry: DeclaredImport, inSrc: boolean) => {
+    const found = usage.get(entry.packageName) ?? empty()
+    if (!inSrc) found.other.push(entry)
+    else if (entry.typeOnly) found.srcTypeOnly.push(entry)
+    else found.srcValue.push(entry)
+    usage.set(entry.packageName, found)
+  }
+  for (const file of options.src) for (const entry of CompositionImports.declarations(file)) add(entry, true)
+  for (const file of options.other) for (const entry of CompositionImports.declarations(file)) add(entry, false)
+  return usage
+}
+
+/** The registry subpaths of `imports.ts`: a package reached only through one of them is a registry entry, not code. */
+const registrySubpath = (entry: DeclaredImport): boolean => entry.subpath === 'builtin' || entry.subpath === 'builtins'
+
+const verdictOf = (usage: Usage): DependencyVerdict => {
+  if (usage.srcValue.length > 0) return usage.srcValue.every(registrySubpath) ? 'built-in registry' : 'runtime'
+  if (usage.srcTypeOnly.length > 0) return 'type-only'
+  if (usage.other.length > 0) return 'test kit'
+  return 'unused'
+}
+
+const describe = (entry: DeclaredImport): string => `${entry.from}:${entry.line} ${entry.specifier}`
+
+/**
+ * Every direct dependency of one package, classified from its imports.
+ *
+ * `src` is the package's `src/` and `other` everything else it compiles: its tests, its build scripts. The split is what
+ * makes `test kit` different from `runtime` — a package only `src/` erases is a `devDependency`, and a package `src/`
+ * loads is not.
+ */
+export const classifyDependencies = (options: {
+  readonly manifest: DependencyManifest
+  readonly src: ReadonlyArray<SourceFile>
+  readonly other: ReadonlyArray<SourceFile>
+}): ReadonlyArray<DependencyClass> => {
+  const declared: ReadonlyArray<readonly [string, DependencySection]> = [
+    ...Object.keys(options.manifest.dependencies ?? {}).map(name => [name, 'dependencies'] as const),
+    ...Object.keys(options.manifest.devDependencies ?? {}).map(name => [name, 'devDependencies'] as const),
+  ]
+  const usage = usageByPackage({ src: options.src, other: options.other })
+  return declared
+    .map(([name, section]) => {
+      const found = usage.get(name) ?? empty()
+      const imports = [...found.srcValue, ...found.srcTypeOnly, ...found.other]
+      return {
+        name,
+        section,
+        verdict: verdictOf(found),
+        evidence: imports.slice(0, 3).map(describe),
+        srcValue: found.srcValue.length,
+        srcTypeOnly: found.srcTypeOnly.length,
+        srcDynamic: found.srcValue.filter(entry => entry.dynamic).length,
+        other: found.other.length,
+      } satisfies DependencyClass
+    })
+    .sort((left, right) => left.name.localeCompare(right.name))
+}
+
+/** The order a table reads them in: what `src/` loads first, then what it erases, then the dev side, then nothing. */
+export const dependencyVerdicts: ReadonlyArray<DependencyVerdict> = ['runtime', 'built-in registry', 'type-only', 'test kit', 'unused']
+
+/** One dependency class as the table row the plan shows. */
+export const dependencyRow = (entry: DependencyClass): ReadonlyArray<string> => [
+  entry.name,
+  entry.section,
+  entry.verdict,
+  `${entry.srcValue}${entry.srcDynamic > 0 ? ` (${entry.srcDynamic} dynamic)` : ''}`,
+  String(entry.srcTypeOnly),
+  String(entry.other),
+]

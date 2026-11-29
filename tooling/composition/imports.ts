@@ -49,8 +49,8 @@ const contractSubpaths: ReadonlySet<string> = new Set([
 /** The subpaths that list built-in registry entries: data and lazy loaders, not an implementation anything imports. */
 const registrySubpaths: ReadonlySet<string> = new Set(['builtin', 'builtins'])
 
-/** One `@maocode` import a file writes, with the line it sits on. */
-interface DeclaredImport {
+/** One import of a bare package a file writes, with the line it sits on. */
+export interface DeclaredImport {
   /** The importing file, repository-relative. */
   readonly from: string
   readonly line: number
@@ -122,8 +122,15 @@ const lineAt = (starts: ReadonlyArray<number>, offset: number): number => {
   return low + 1
 }
 
-/** The package a specifier names: `@maocode/threads` for `@maocode/threads/cli/threads`. */
-const packageOf = (specifier: string): string => specifier.split('/').slice(0, 2).join('/')
+/** The package a specifier names: `@maocode/threads` for `@maocode/threads/cli/threads`, `effect` for `effect/Schema`. */
+const packageOf = (specifier: string): string => {
+  const segments = specifier.split('/')
+  return specifier.startsWith('@') ? segments.slice(0, 2).join('/') : (segments[0] ?? specifier)
+}
+
+/** A relative, absolute, subpath-import or runtime-builtin specifier names no dependency of a manifest. */
+const isBareSpecifier = (specifier: string): boolean =>
+  !specifier.startsWith('.') && !specifier.startsWith('/') && !specifier.startsWith('#') && !/^[a-z][a-z0-9+.-]*:/u.test(specifier)
 
 /** The specifier's subpath, `cli/threads`, or `''` when it names the package root. */
 const subpathOf = (specifier: string): string => specifier.slice(packageOf(specifier).length).replace(/^\//u, '')
@@ -139,10 +146,13 @@ interface ClauseSpecifier {
 const bindsTypesOnly = (specifiers: ReadonlyArray<ClauseSpecifier>): boolean =>
   specifiers.length > 0 && specifiers.every(specifier => (specifier.importKind ?? specifier.exportKind) === 'type')
 
-/** Every `@maocode` import one file writes: static, re-exported and dynamic, with whether its clause binds a value. */
-const importsIn = (file: SourceFile): ReadonlyArray<DeclaredImport> => {
-  // A file naming none of the workspace packages cannot import one: the prefilter keeps the scan to real parses.
-  if (!file.text.includes('@maocode/')) return []
+/**
+ * Every import of a bare package one file writes: static, re-exported and dynamic, with whether its clause binds a value.
+ * A relative specifier is a module of the same package, so it is not a dependency of the manifest.
+ */
+const declarationsIn = (file: SourceFile): ReadonlyArray<DeclaredImport> => {
+  // A file importing nothing cannot declare a dependency: the prefilter keeps the scan to real parses.
+  if (!/from\s*['"]|import\s*\(|import\s*['"]/u.test(file.text)) return []
   const starts = lineStarts(file.text)
   const found: Array<DeclaredImport> = []
   const record = (options: { readonly at: number; readonly specifier: string; readonly typeOnly: boolean; readonly dynamic: boolean }) =>
@@ -171,8 +181,11 @@ const importsIn = (file: SourceFile): ReadonlyArray<DeclaredImport> => {
       record({ at: node.start, specifier: node.source.value, typeOnly: false, dynamic: true })
     },
   }).visit(parsed.program)
-  return found.filter(found => found.packageName.startsWith('@maocode/'))
+  return found.filter(found => isBareSpecifier(found.specifier))
 }
+
+/** Every `@maocode` import one file writes: the composition scan that `allow.json` and the boundary test judge. */
+const importsIn = (file: SourceFile): ReadonlyArray<DeclaredImport> => declarationsIn(file).filter(entry => entry.packageName.startsWith('@maocode/'))
 
 /** The plugin a specifier belongs to, longest name first so `@maocode/x-y` never matches `@maocode/x`. */
 const pluginOf = (specifier: string, plugins: ReadonlyArray<PluginPackage>): PluginPackage | undefined =>
@@ -214,6 +227,8 @@ const describe = (crossing: RuntimeCrossing): string =>
 /** Reading the CLI's imports, and judging which of them reach into a plugin's runtime code. Pure: the caller reads. */
 export class CompositionImports {
   static readonly of = importsIn
+  /** Every package one file imports, `@maocode` or not: what a manifest's `dependencies` are classified from. */
+  static readonly declarations = declarationsIn
   static readonly classified = classified
   static readonly cross = crossingsIn
   static readonly allowed = isAllowed

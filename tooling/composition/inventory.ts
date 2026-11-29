@@ -4,6 +4,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Console, Effect, FileSystem, Path, Schema, Stdio } from 'effect'
 import { build } from 'rolldown'
 import { bundleExternals } from '../build-externals.ts'
+import { classifyDependencies, type DependencyClass, dependencyRow, dependencyVerdicts } from './dependencies.ts'
 import { type ClassifiedImport, CompositionImports, type ImportKind } from './imports.ts'
 import { CompositionWorkspace } from './workspace.ts'
 
@@ -163,8 +164,26 @@ const scopes = [
   { directory: 'packages/runtime/src', sources: CompositionWorkspace.runtimeSources },
 ]
 
+/** A package manifest as a dependency classification reads it: the two sections a direct dependency can sit in. */
+const DirectDependencies = Schema.Struct({
+  dependencies: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  devDependencies: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+})
+
+/** The two packages whose direct dependencies a distribution has to shrink. */
+const manifests = ['apps/cli', 'packages/runtime']
+
+/** One row per direct dependency of a package, with the counts that decide its verdict. */
+const dependencyTable = (options: { readonly classes: ReadonlyArray<DependencyClass>; readonly markdown: boolean }): string =>
+  table({
+    markdown: options.markdown,
+    head: ['package', 'section', 'verdict', 'src value', 'src type-only', 'tests/scripts'],
+    rows: options.classes.map(dependencyRow),
+  })
+
 const program = Effect.gen(function* () {
   const path = yield* Path.Path
+  const fs = yield* FileSystem.FileSystem
   const root = path.resolve(import.meta.dirname, '../..')
   const argv = (yield* (yield* Stdio.Stdio).args).filter(argument => argument !== '')
   const options = parse(argv)
@@ -194,6 +213,23 @@ const program = Effect.gen(function* () {
       `${runtime.length} imports of a plugin's runtime code: ${staticEdges.length} static module edges, ${runtime.length - staticEdges.length} dynamic loads.`,
     )
     yield* Effect.forEach(staticEdges, edge => Console.log(`  ${edge.from}:${edge.line} ${edge.specifier}`))
+  }
+
+  // What each manifest declares, judged by the imports its own package writes: a dependency nothing names is one the
+  // declaration kept for a reason that no longer holds.
+  for (const directory of manifests) {
+    const manifest = yield* fs
+      .readFileString(path.join(root, directory, 'package.json'))
+      .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(DirectDependencies))))
+    const sources = yield* CompositionWorkspace.packageSources(root, directory)
+    const classes = classifyDependencies({ manifest, src: sources.src, other: sources.other })
+    yield* Console.log(heading(`Direct dependencies (${directory})`))
+    yield* Console.log(
+      `${classes.length} direct dependencies, from ${sources.src.length} src files and ${sources.other.length} tests and build scripts: ${dependencyVerdicts
+        .map(verdict => `${classes.filter(entry => entry.verdict === verdict).length} ${verdict}`)
+        .join(', ')}.`,
+    )
+    yield* Console.log(`\n${dependencyTable({ classes, markdown: options.markdown })}`)
   }
 
   const crossings = CompositionImports.cross({ files: yield* CompositionWorkspace.sources(root), context })

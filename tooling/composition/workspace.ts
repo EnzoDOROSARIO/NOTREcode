@@ -29,6 +29,19 @@ const cliSources = (root: string) => sourcesIn(root, 'apps/cli/src')
 /** Every source of `packages/runtime/src`: the core that assembles the built-ins. */
 const runtimeSources = (root: string) => sourcesIn(root, 'packages/runtime/src')
 
+/** One package's sources, split by the question a dependency classification asks: is it `src/` that names it, or the dev side. */
+interface PackageSources {
+  readonly src: ReadonlyArray<SourceFile>
+  readonly other: ReadonlyArray<SourceFile>
+}
+
+/** Every `.ts` file of one package directory (`apps/cli`, `packages/runtime`), `src/` kept apart from the rest. */
+const packageSources = (root: string, directory: string): Effect.Effect<PackageSources, unknown, FileSystem.FileSystem | Path.Path> =>
+  Effect.map(sourcesIn(root, directory), files => ({
+    src: files.filter(file => file.path.startsWith(`${directory}/src/`)),
+    other: files.filter(file => !file.path.startsWith(`${directory}/src/`)),
+  }))
+
 /** Every plugin package of the workspace: `plugins/*`, by package name. A directory without a manifest is not a package. */
 const pluginPackages = (root: string): Effect.Effect<ReadonlyArray<PluginPackage>, unknown, FileSystem.FileSystem | Path.Path> =>
   Effect.gen(function* () {
@@ -76,6 +89,8 @@ const allowlist = (root: string): Effect.Effect<RuntimeAllowlist, unknown, FileS
 export class CompositionWorkspace {
   static readonly sources = cliSources
   static readonly runtimeSources = runtimeSources
+  /** One package's whole source tree, `src/` apart from its tests and build scripts: what a dependency classification reads. */
+  static readonly packageSources = packageSources
   static readonly packages = pluginPackages
   static readonly context = context
   static readonly allowlist = allowlist
