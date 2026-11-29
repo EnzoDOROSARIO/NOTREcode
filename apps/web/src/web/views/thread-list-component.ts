@@ -512,6 +512,26 @@ const styles = {
     '&::-webkit-search-cancel-button': { appearance: 'none' },
     phone: { height: '44px' },
   }),
+  /** The sort and the filter side by side, each half the head: two rows of a native select ate the list on a phone. */
+  controls: css.class({ display: 'flex', flex: 'none', gap: 1, marginBottom: 1 }),
+  /** The app's own select: browser chrome is a different height, border and font on every platform. */
+  control: css.class({
+    flex: '1 1 0',
+    minWidth: 0,
+    height: '32px',
+    paddingBlock: 0,
+    paddingInline: 1,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+    backgroundColor: 'bg',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'sm',
+    cursor: 'pointer',
+    phone: { height: '44px' },
+  }),
   empty: css.class({ marginBlock: 1, marginInline: 1.25, color: 'fg-subtle', fontSize: 'sm' }),
   newThread: css.class({ justifyContent: 'flex-start', width: '100%', marginBottom: 1, fontWeight: 'medium' }),
   groups: css.class({ display: 'flex', flexDirection: 'column', gap: 'px', margin: 0, padding: 0, listStyle: 'none' }),
@@ -691,7 +711,17 @@ const styles = {
     phone: { minHeight: '44px' },
   }),
   selectionCount: css.class({ flex: 1, minWidth: 0 }),
-  /** The per-row control, a real checkbox: 18 px apart from the title, 44 px high next to it on a phone. */
+  /** The label a thumb hits to pick a row: the checkbox inside stays a checkbox, the target around it is 44 px. */
+  pickTarget: css.class({
+    flex: 'none',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '24px',
+    minHeight: '32px',
+    cursor: 'pointer',
+    phone: { width: '44px', minHeight: '44px' },
+  }),
   pick: css.class({
     flex: 'none',
     width: '18px',
@@ -1213,16 +1243,22 @@ export const ThreadListNoDeps = ThreadListDef.make({
         .on('keydown', ({ key }) => (key === 'Escape' && model.menu === thread.id ? ThreadListMessage.ClosedRowMenu() : undefined), { preventDefault: true })
         .children(
           h.div.class(styles.rowMain).children(
-            // The batch's own control: a real checkbox, so a keyboard and a screen reader reach it, named by the row.
+            // The batch's own control: a real checkbox, so a keyboard and a screen reader reach it, named by the row, and
+            // inside a label so the whole square beside the title picks the row instead of the 22 px box alone.
             ...(model.selecting && model.renaming?.threadId !== thread.id && thread.archivedAt === null
               ? [
-                  h.input
-                    .attr('type', 'checkbox')
-                    .attr('id', `pick-${thread.id}`)
-                    .class(styles.pick)
-                    .attr('aria-label', `Select ${thread.title}`)
-                    .checked(model.selected.includes(thread.id))
-                    .on('click', ThreadListMessage.ToggledSelection({ threadId: thread.id })),
+                  h.label
+                    .attr('data-pick', thread.id)
+                    .class(styles.pickTarget)
+                    .children(
+                      h.input
+                        .attr('type', 'checkbox')
+                        .attr('id', `pick-${thread.id}`)
+                        .class(styles.pick)
+                        .attr('aria-label', `Select ${thread.title}`)
+                        .checked(model.selected.includes(thread.id))
+                        .on('click', ThreadListMessage.ToggledSelection({ threadId: thread.id })),
+                    ),
                 ]
               : []),
             ...rowBody(thread),
@@ -1459,26 +1495,30 @@ export const ThreadListNoDeps = ThreadListDef.make({
             .on('input', ({ value }) => ThreadListMessage.TypedQuery({ value }))
             .on('keydown', ({ key }) => (key === 'Escape' ? ThreadListMessage.ClearedQuery() : undefined), { preventDefault: true }),
         ),
-        h.select
-          .attr('id', 'thread-sort')
-          .attr('aria-label', 'Sort threads')
-          .value(model.sort)
-          .on('change', ({ value }) => ThreadListMessage.ChoseSort({ sort: value === 'oldest' ? 'oldest' : value === 'title' ? 'title' : 'recent' }))
-          .children(
-            h.option.attr('value', 'recent').children('Newest'),
-            h.option.attr('value', 'oldest').children('Oldest'),
-            h.option.attr('value', 'title').children('Title'),
-          ),
-        h.select
-          .attr('id', 'thread-filter')
-          .attr('aria-label', 'Show threads')
-          .value(model.filter)
-          .on('change', ({ value }) => ThreadListMessage.ChoseFilter({ filter: value === 'unread' ? 'unread' : value === 'archived' ? 'archived' : 'all' }))
-          .children(
-            h.option.attr('value', 'all').children('All'),
-            h.option.attr('value', 'unread').children('Unread'),
-            h.option.attr('value', 'archived').children('Archived'),
-          ),
+        h.div.class(styles.controls).children(
+          h.select
+            .attr('id', 'thread-sort')
+            .attr('aria-label', 'Sort threads')
+            .class(styles.control)
+            .value(model.sort)
+            .on('change', ({ value }) => ThreadListMessage.ChoseSort({ sort: value === 'oldest' ? 'oldest' : value === 'title' ? 'title' : 'recent' }))
+            .children(
+              h.option.attr('value', 'recent').children('Newest'),
+              h.option.attr('value', 'oldest').children('Oldest'),
+              h.option.attr('value', 'title').children('Title'),
+            ),
+          h.select
+            .attr('id', 'thread-filter')
+            .attr('aria-label', 'Show threads')
+            .class(styles.control)
+            .value(model.filter)
+            .on('change', ({ value }) => ThreadListMessage.ChoseFilter({ filter: value === 'unread' ? 'unread' : value === 'archived' ? 'archived' : 'all' }))
+            .children(
+              h.option.attr('value', 'all').children('All'),
+              h.option.attr('value', 'unread').children('Unread'),
+              h.option.attr('value', 'archived').children('Archived'),
+            ),
+        ),
         Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.StartedNew() })
           .attr('id', 'new-thread')
           .class(classes(buttonClasses.ghost, styles.newThread))

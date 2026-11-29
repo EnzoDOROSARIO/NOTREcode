@@ -172,8 +172,9 @@ describe('archiving a selection of threads', () => {
           yield* Effect.promise(() => mobile.locator('#thread-select').click())
           const box = mobile.getByRole('checkbox', { name: 'Select Batch gamma', exact: true })
           yield* Effect.promise(() => box.waitFor({ state: 'visible', timeout: 0 }))
-          const height = yield* Effect.promise(() => box.evaluate(node => node.getBoundingClientRect().height))
-          assert.isAtLeast(height, 22, 'the checkbox is a touch target, not a strand')
+          // The label around the box is the target a thumb hits; the box itself stays a checkbox, not a slab.
+          const height = yield* Effect.promise(() => box.evaluate(node => node.closest('label')?.getBoundingClientRect().height ?? 0))
+          assert.isAtLeast(height, 44, 'the pick control is a 44 px target, not a strand')
           yield* Effect.promise(() => box.click())
           yield* seeText(mobile, '#selection-count', '1 selected')
           yield* paths.shoot(mobile, 'thread-archive-selected-phone-01-selection.png')
@@ -183,6 +184,63 @@ describe('archiving a selection of threads', () => {
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),
       // Justified: one dev process, Chromium, three scripted turns and two viewports.
+      180_000,
+    )
+  })
+})
+
+/**
+ * The list's own controls on a phone (golden rule 5: 390 px, 44 px touch targets). The sort and the filter were native
+ * selects left to the browser: browser chrome inside the list's head, at whatever height and width it chose. The batch's
+ * pick box was 22 px, under the thumb the mode exists for.
+ *
+ * Red-first: with no class on either select and no label around the pick box, this failed at 390×844 — the selects on
+ * the `class` assertion, the pick control on `waitFor` (no `[data-pick]` was drawn).
+ */
+describe('the thread list controls on a phone', () => {
+  const phone: Viewport = { name: 'phone', width: 390, height: 844, colorScheme: 'light', touch: true }
+
+  it.layer(platform, { excludeTestServices: true })(it => {
+    it.effect(
+      'draws the sort, the filter and the pick control as 44 px targets at 390 px',
+      () =>
+        Effect.gen(function* () {
+          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]))
+          // One thread, from the wide page: the phone's landing draws no list until one exists.
+          const page = yield* open(desktop)
+          yield* ready(page)
+          yield* Effect.promise(() => page.locator('#message-draft').fill(title))
+          yield* Effect.promise(() => page.locator('#message-draft').press('Enter'))
+          yield* seeText(page, '#threads [data-thread]', title)
+          yield* Effect.promise(() => page.setViewportSize({ width: phone.width, height: phone.height }))
+          yield* Effect.promise(() => page.locator('[data-wb-root][data-phone]').waitFor({ timeout: 0 }))
+          yield* openThreads(page, phone)
+          yield* seeVisible(page, '#threads')
+
+          // The two scope controls in the list's head: drawn by the app, not the browser, and a finger picks them.
+          for (const control of ['#thread-sort', '#thread-filter']) {
+            yield* seeVisible(page, control)
+            const drawn = yield* Effect.promise(() => page.locator(control).getAttribute('class'))
+            assert.isAbove((drawn ?? '').length, 0, `${control} is drawn by the app, not left a native control`)
+            const box = yield* Effect.promise(() => page.locator(control).boundingBox())
+            assert.isAtLeast(Math.round(box?.height ?? 0), 44, `${control} is a 44 px tall target on a phone`)
+          }
+          yield* paths.shoot(page, 'thread-list-controls-phone-01-sort-filter.png')
+
+          // The batch's pick control: the label around the box is what a thumb hits, and it holds the named checkbox.
+          yield* Effect.promise(() => page.locator('#thread-select').click())
+          const pick = page.locator('#threads [data-pick]').first()
+          yield* seeVisible(page, '#threads [data-pick]')
+          const target = yield* Effect.promise(() => pick.boundingBox())
+          assert.isAtLeast(Math.round(target?.height ?? 0), 44, 'the pick target is 44 px tall on a phone')
+          assert.isAtLeast(Math.round(target?.width ?? 0), 44, 'the pick target is 44 px wide on a phone')
+          assert.strictEqual(yield* Effect.promise(() => pick.getByRole('checkbox').count()), 1, 'the target owns the checkbox')
+          yield* paths.shoot(page, 'thread-list-controls-phone-02-pick.png')
+
+          yield* Effect.promise(() => page.close())
+          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+        }),
+      // Justified: one dev process and Chromium, one scripted turn and one phone viewport.
       180_000,
     )
   })
