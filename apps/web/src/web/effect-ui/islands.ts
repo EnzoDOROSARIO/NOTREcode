@@ -2,6 +2,7 @@ import type { DropTarget } from '@maocode/docklayout'
 import type { Html, HtmlBuilder } from 'foldkit/html'
 import { icon, type IconName } from '../icons.ts'
 import type { IslandEvents, IslandModule, IslandParams } from './island.ts'
+import type { IslandId } from './island-loaders.ts'
 import type { KernelClient } from '../kernel-client.ts'
 
 /** A panel's header glyph: every entry draws the same 20 px icon, so the size stays in one place. */
@@ -9,6 +10,13 @@ const sm =
   (name: IconName) =>
   <Message>(h: HtmlBuilder<Message>) =>
     icon(name, h, 'sm')
+
+/**
+ * One island's load: the specifier table (`effect-ui/island-loaders.ts`) is a chunk of its own, fetched with the first
+ * island a page opens, so the page carries each entry's id, label, icon and place but none of the twenty `import()`s.
+ */
+const islandLoader = (id: IslandId) => (): Promise<IslandModule<IslandEvents, KernelClient | IslandParams>> =>
+  import('./island-loaders.ts').then(module => module.loadIsland(id))
 
 /**
  * The web views that are an Effect UI island (`effect-ui/island.ts`) without their own Foldkit `Bundle.lazy`: a view
@@ -39,9 +47,9 @@ export interface IslandEntry {
 }
 
 /**
- * Every registered island. Adding a view is one line here: the layout registers its panel kind
- * (`registerIslandKinds`), the palette lists its row (`islandActions`), and the host mounts it with its panel's params.
- * Empty until the first view lands (W1–W5).
+ * Every registered island. Adding a view is one entry here and one line in `effect-ui/island-loaders.ts`: the layout
+ * registers its panel kind (`registerIslandKinds`), the palette lists its row (`islandActions`), and the host mounts it
+ * with its panel's params.
  */
 export const islands: ReadonlyArray<IslandEntry> = [
   {
@@ -49,7 +57,7 @@ export const islands: ReadonlyArray<IslandEntry> = [
     label: 'Workspaces',
     icon: sm('panel'),
     place: 'panel',
-    load: () => import('../views/islands/workspaces-component.ts').then(module => ({ component: module.Workspaces, events: module.WorkspacesEvents })),
+    load: islandLoader('workspaces'),
   },
   {
     id: 'side-chat',
@@ -60,7 +68,7 @@ export const islands: ReadonlyArray<IslandEntry> = [
     // One side chat per thread, in the right dock: the thread's own panel stays visible next to it.
     params: ['threadId'],
     to: { _tag: 'Dock', side: 'right', index: 0 },
-    load: () => import('../views/islands/side-chat-component.ts').then(module => ({ component: module.SideChat, events: module.SideChatEvents })),
+    load: islandLoader('side-chat'),
   },
   {
     id: 'health',
@@ -69,21 +77,21 @@ export const islands: ReadonlyArray<IslandEntry> = [
     // Things you configure, so a Settings tab: each island gets its own host slot (`island:<id>`), or two Settings tabs in
     // one dialog collide on Foldkit's `h.submodel` slotId.
     place: 'settings',
-    load: () => import('../views/islands/health-component.ts').then(module => ({ component: module.Health, events: module.HealthEvents })),
+    load: islandLoader('health'),
   },
   {
     id: 'backup',
     label: 'Backup',
     icon: sm('install'),
     place: 'settings',
-    load: () => import('../views/islands/backup-component.ts').then(module => ({ component: module.Backup, events: module.BackupEvents })),
+    load: islandLoader('backup'),
   },
   {
     id: 'activity',
     label: 'Activity',
     icon: sm('clock'),
     place: 'panel',
-    load: () => import('../views/islands/activity-component.ts').then(module => ({ component: module.Activity, events: module.ActivityEvents })),
+    load: islandLoader('activity'),
   },
   {
     id: 'invite',
@@ -93,7 +101,7 @@ export const islands: ReadonlyArray<IslandEntry> = [
     place: 'panel',
     // One invitation list per thread: the panel reads its thread from `IslandParams`, so two threads' panels stay apart.
     params: ['threadId'],
-    load: () => import('../views/invite-component.ts').then(module => ({ component: module.Invite, events: module.InviteEvents })),
+    load: islandLoader('invite'),
   },
   {
     id: 'checkpoints',
@@ -102,7 +110,7 @@ export const islands: ReadonlyArray<IslandEntry> = [
     place: 'panel',
     // One checkpoint list per thread: the panel reads its thread from `IslandParams`, so two threads' panels stay apart.
     params: ['threadId'],
-    load: () => import('../views/islands/checkpoints-component.ts').then(module => ({ component: module.Checkpoints, events: module.CheckpointsEvents })),
+    load: islandLoader('checkpoints'),
   },
   {
     id: 'approval-mode',
@@ -111,7 +119,7 @@ export const islands: ReadonlyArray<IslandEntry> = [
     place: 'panel',
     // One mode control per thread: the panel reads its thread from `IslandParams`, so two threads' panels stay apart.
     params: ['threadId'],
-    load: () => import('../views/islands/approval-mode-component.ts'),
+    load: islandLoader('approval-mode'),
   },
   {
     id: 'review',
@@ -120,7 +128,7 @@ export const islands: ReadonlyArray<IslandEntry> = [
     place: 'panel',
     // One change set per thread: the panel reads its thread from `IslandParams`, so two threads' panels stay apart.
     params: ['threadId'],
-    load: () => import('../views/islands/review-component.ts'),
+    load: islandLoader('review'),
   },
   {
     id: 'portals',
@@ -129,14 +137,14 @@ export const islands: ReadonlyArray<IslandEntry> = [
     place: 'panel',
     // One portal list per thread: the panel reads its thread from `IslandParams`, so two threads' panels stay apart.
     params: ['threadId'],
-    load: () => import('../views/islands/portals-component.ts').then(module => ({ component: module.Portals, events: module.PortalsEvents })),
+    load: islandLoader('portals'),
   },
   {
     id: 'members',
     label: 'Members',
     icon: sm('users'),
     place: 'settings',
-    load: () => import('../views/islands/members-component.ts').then(module => ({ component: module.Members, events: module.MembersEvents })),
+    load: islandLoader('members'),
   },
   {
     id: 'team',
@@ -144,43 +152,50 @@ export const islands: ReadonlyArray<IslandEntry> = [
     icon: sm('users'),
     place: 'panel',
     // One roster and one feed for the installation: the panel needs no param, and two panels keep their own owner filter.
-    load: () => import('../views/islands/team-component.ts').then(module => ({ component: module.Team, events: module.TeamEvents })),
+    load: islandLoader('team'),
   },
   {
     id: 'skills',
     label: 'Skills',
     icon: sm('check'),
     place: 'settings',
-    load: () => import('../views/islands/skills-component.ts').then(module => ({ component: module.Skills, events: module.SkillsEvents })),
+    load: islandLoader('skills'),
   },
   {
     id: 'memory',
     label: 'Memory',
     icon: sm('chat'),
     place: 'settings',
-    load: () => import('../views/islands/memory-component.ts').then(module => ({ component: module.Memory, events: module.MemoryEvents })),
+    load: islandLoader('memory'),
   },
   {
     id: 'instructions',
     label: 'Instructions',
     icon: sm('plan'),
     place: 'settings',
-    load: () => import('../views/islands/instructions-component.ts').then(module => ({ component: module.Instructions, events: module.InstructionsEvents })),
+    load: islandLoader('instructions'),
   },
   {
     id: 'notification-inbox',
     label: 'Notifications',
     icon: sm('bell'),
     place: 'panel',
-    load: () =>
-      import('../views/islands/notification-inbox.ts').then(module => ({ component: module.NotificationInbox, events: module.NotificationInboxEvents })),
+    load: islandLoader('notification-inbox'),
   },
   {
     id: 'access-requests',
     label: 'Access requests',
     icon: sm('users'),
     place: 'panel',
-    load: () => import('../views/islands/access-component.ts').then(module => ({ component: module.AccessRequests, events: module.AccessRequestsEvents })),
+    load: islandLoader('access-requests'),
+  },
+  {
+    id: 'triggers',
+    label: 'Triggers',
+    icon: sm('clock'),
+    // Every trigger this installation has, not one thread's: the wake menu in the header is the thread-scoped one.
+    place: 'settings',
+    load: islandLoader('triggers'),
   },
   {
     id: 'discover',
@@ -188,6 +203,6 @@ export const islands: ReadonlyArray<IslandEntry> = [
     icon: sm('search'),
     place: 'panel',
     // The catalog is one per installation, so the panel needs no param; two panels still keep their own selected plugin.
-    load: () => import('../views/discover-component.ts').then(module => ({ component: module.Discover, events: module.DiscoverEvents })),
+    load: islandLoader('discover'),
   },
 ]

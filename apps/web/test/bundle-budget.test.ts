@@ -73,6 +73,13 @@ describe('web bundle budget', () => {
           [],
           'an island component module loads with the page: keep every registry `load` a dynamic import()',
         )
+        // The registry's load half — twenty `import()` specifiers and their `.then` shapes — is a chunk of its own: the
+        // page keeps each entry's id, label, icon and place, and the table arrives with the first island opened.
+        const loaders = measured.chunks.filter(chunk => chunk.modules.some(module => module.id.endsWith('/web/effect-ui/island-loaders.ts')))
+        assert.isTrue(
+          loaders.length === 1 && loaders[0]!.isDynamicEntry && !loaders[0]!.initial,
+          'the island specifier table must be a lazy dynamic entry: `effect-ui/islands.ts` may not import it statically',
+        )
         // Rich markdown is lazy from the thread view; Pele is lazy again, only after a closed fence mounts.
         const peleModule = /\/node_modules\/pele\//u
         assert.deepStrictEqual(

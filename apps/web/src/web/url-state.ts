@@ -61,6 +61,8 @@ export interface PageUrlState {
   readonly activityLevel: string
   readonly activityKinds: ReadonlyArray<string>
   readonly activityEntry: string
+  /** Settings › Triggers: the trigger whose history is open. */
+  readonly trigger: string
   readonly q: string
   readonly sort: ThreadSort
   readonly filter: ThreadFilter
@@ -88,6 +90,7 @@ const initial: PageUrlState = {
   activityLevel: '',
   activityKinds: [],
   activityEntry: '',
+  trigger: '',
   q: '',
   sort: 'recent',
   filter: 'all',
@@ -134,6 +137,7 @@ export class PageUrl {
       activityLevel: raw(params, 'activityLevel'),
       activityKinds: raw(params, 'activityKinds') === '' ? [] : raw(params, 'activityKinds').split(','),
       activityEntry: raw(params, 'activityEntry'),
+      trigger: raw(params, 'trigger'),
       q: raw(params, 'q'),
       sort: decoded(ThreadSort, raw(params, 'sort'), initial.sort),
       filter: decoded(ThreadFilter, raw(params, 'filter'), initial.filter),

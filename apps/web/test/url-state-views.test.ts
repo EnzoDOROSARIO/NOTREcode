@@ -18,6 +18,7 @@ import { LoadTraces, OpenTrace, TracesMessage, TracesNoDeps } from '../src/web/v
 import { LoadTeam, TeamMessage, TeamNoDeps } from '../src/web/views/islands/team-component.ts'
 import { LoadNotes, MemoryMessage, MemoryNoDeps, Search as SearchNotes } from '../src/web/views/islands/memory-component.ts'
 import { ActivityMessage, ActivityNoDeps, LoadActivity } from '../src/web/views/islands/activity-component.ts'
+import { LoadHistory, LoadTriggers, TriggersMessage, TriggersNoDeps } from '../src/web/views/islands/triggers-component.ts'
 
 /**
  * Every view that owns a shareable choice writes it to the address bar, through `PageUrl`: this drives each view's own
@@ -269,6 +270,32 @@ describe('a view writes the choice it owns to the URL', () => {
       assert.strictEqual(reloaded.model.level, 'warn')
       assert.deepStrictEqual(reloaded.model.kindsFilter, ['run', 'health'])
       assert.strictEqual(reloaded.model.expanded, 'run:r1')
+    }),
+  )
+
+  it.effect('the trigger whose history is open, and Back closing it', () =>
+    Effect.gen(function* () {
+      const panel = yield* Story.make(TriggersNoDeps, {})
+      panel.resolve(LoadTriggers, TriggersMessage.Loaded({ triggers: [] }))
+      panel.send(TriggersMessage.ClickedHistory({ id: 't-wait' })).expectExact(LoadHistory.make({ id: 't-wait' }))
+      assert.include(search(), 'trigger=t-wait')
+      panel.resolve(LoadHistory, TriggersMessage.LoadedHistory({ id: 't-wait', fires: [] }))
+      // The same row again closes it, and the address bar names no trigger.
+      panel.send(TriggersMessage.ClickedHistory({ id: 't-wait' }))
+      assert.isFalse(search().includes('trigger='))
+
+      // Back: the address bar names the trigger it named before, and that history is read again.
+      panel.send(TriggersMessage.OpenedByUrl({ id: 't-nightly' })).expectExact(LoadHistory.make({ id: 't-nightly' }))
+      panel.resolve(LoadHistory, TriggersMessage.LoadedHistory({ id: 't-nightly', fires: [] }))
+      panel.send(TriggersMessage.OpenedByUrl({ id: '' }))
+      assert.strictEqual(panel.model.open, '')
+
+      // A reload boots on the trigger the URL names, and reads its history with the list.
+      globalThis.history.replaceState(null, '', '/?trigger=t-wait')
+      const reloaded = yield* Story.make(TriggersNoDeps, {})
+      reloaded.resolve(LoadTriggers, TriggersMessage.Loaded({ triggers: [] })).expectExact(LoadHistory.make({ id: 't-wait' }))
+      reloaded.resolve(LoadHistory, TriggersMessage.LoadedHistory({ id: 't-wait', fires: [] }))
+      assert.strictEqual(reloaded.model.open, 't-wait')
     }),
   )
 

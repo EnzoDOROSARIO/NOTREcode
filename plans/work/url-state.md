@@ -32,6 +32,7 @@ kind of choice, and `verdict` what this plan does with it.
 | Settings › Team island       | `views/islands/team-component.ts`         | `filter` (owner)                | filter            | ✅ URL `teamOwner`                                                                          |
 | Settings › Memory island     | `views/islands/memory-component.ts`       | `query`; `scope`, `kind`        | search; drafts    | ✅ URL `memoryQ`; `scope`/`kind` are what the new note is saved as, so they stay drafts      |
 | Settings › Activity island   | `views/islands/activity-component.ts`     | `since`, `level`, `kindsFilter`, `expanded` | filters, selection | ✅ URL `activitySince`, `activityLevel`, `activityKinds`, `activityEntry`           |
+| Settings › Triggers island    | `views/islands/triggers-component.ts`     | `open`                          | selection         | ✅ URL `trigger`                                                                            |
 | Backlog board card sheet     | `views/backlog-component.ts`              | `selected`                      | selection         | out: a card sheet is transient (closing it is not a place to come back to)                  |
 | Review panel file/hunk       | `views/islands/review-component.ts`       | `file`, `hunk`, editor          | selection         | out: per-panel presentation state (`AGENTS.md` writing-plugins rule 7)                      |
 | Palette, mention picker      | `views/palette.ts`, `views/picker.ts`     | `query`, highlighted row        | draft             | out: a draft in a transient overlay                                                        |
@@ -57,6 +58,7 @@ Two shapes are deliberately **not** in the table: a choice a second panel of the
 | 9   | Memory: `memoryQ`                                           | ✅    | `url-state-views.test.ts`                                    |
 | 10  | Activity: `activitySince`, `activityLevel`, `activityKinds`, `activityEntry` | ✅ | `url-state-views.test.ts`                       |
 | 11  | Entry budget: measured and raised to 65 500 B gz            | ✅    | `apps/web/src/bundle-size.ts` note, `bundle-budget.test.ts`   |
+| 12  | Triggers: `trigger` (the open trigger's history)            | ✅    | `url-state-views.test.ts`, `triggers.effect.test.ts`          |
 
 **Resume here:** nothing in this plan is open. What is left for someone else's chunk, in order:
 

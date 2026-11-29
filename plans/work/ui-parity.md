@@ -50,7 +50,7 @@ Value: H/M/L (frequency × importance). Effort: S (≤1 file+test) / M (2–3 fi
 | 8  | Todos / plan steps (`todos.get`, `agent.plan.approve`)                      | V   | P   | M   | S   |                                   |
 | 9  | Goals pause/resume/complete                                                 | V   | ◐   | M   | S   | TUI: `/goal pause\|resume`; no complete |
 | 10 | Inbox (`inbox`, `inbox read`)                                               | V   | V   | H   | —   | covered                           |
-| 11 | Wake / triggers (`wake`, `triggers.*`, `triggers run`)                      | ◐   | P   | M   | M   | web: wake menu creates; no manager |
+| 11 | Wake / triggers (`wake`, `triggers.*`, `triggers run`)                      | ◐   | P   | M   | M   | web: wake menu creates; Settings › Triggers lists, switches, history; Fire/Remove open |
 | 12 | Checkpoints / rewind (`checkpoints rewind`)                                 | P   | P   | H   | M   |                                   |
 | 13 | Agent & model pick; agent presets                                           | V   | ◐   | H   | S   | TUI: presets P                    |
 | 14 | Approval mode ask/auto (`approvals.setMode`)                                | P   | P   | H   | S   | REPL has it                       |
@@ -119,7 +119,9 @@ the operation's hint, phone 390 px, 44 px targets, keyboard only. No new operati
 6. **Memory** — Settings › Memory: search box (`memory.search`), `memory.list`, Note form, Forget (confirm).
 7. **MCP servers** — Settings › MCP: `mcp.servers.list`, Add form (`mcp.servers.add`), Refresh, Remove.
 8. **Health** — Settings › Health: `health.list` with Dismiss; "Run doctor" button → `installation.doctor` checks.
-9. **Triggers** panel — `triggers.list`; Enable/Disable, History (`triggers.history`), Fire, Remove (confirm).
+9. **Triggers** — Settings › Triggers — `triggers.list` with a confirmed Enable/Disable (`triggers.enable` /
+   `triggers.disable`) and History (`triggers.history`, the open trigger is URL state); Fire and Remove are still open
+   (2026-11-29, rank 6 of the channel parity order).
 10. **Models** — Settings › Agent: `models.list` + `models.limits`, Refresh catalog, "Recommend" (`models.recommend`).
 11. **Instructions** — Settings › Agent: `instructions.resolve` for the project: files applied, in order, with size.
 12. **Backup** — Settings › General › Backup: Backup now (`installation.backup`), Restore (`restorePreview` → `restore`, confirm).

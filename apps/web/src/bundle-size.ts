@@ -86,6 +86,16 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * parameters read without their own Schema and the unused Schema dropped (65 916, 36 B, kept), and the per-surface
  * decoders moved behind the lazy views (their parameter names still have to be written before the first render, so the
  * saving was under 10 B). The real seam is the Settings-only codec split recorded below, not a second rewrite.
+ *
+ * Not raised on 2026-11-29 (c8-wake-manager, `node apps/web/src/bundle-size.ts`, same M-series Mac) when Settings ›
+ * Triggers landed: the page was 66 003 B gz before the change, 3 B over the budget and with no headroom to lend a new
+ * island's registry entry (+86 B) and its URL parameter (+9 B). The seam is the registry's load half: every entry's
+ * `import()` and its `.then` shape moved to `effect-ui/island-loaders.ts`, a chunk fetched with the first island a page
+ * opens, so the entry keeps each id, label, icon and place and the component still loads on open (the budget test pins
+ * that no island component rides along with the page). 66 098 with the new view, 65 135 after: 963 B gz back, under both
+ * numbers, and the initial 318 166 stays. Tried first, measured: the new module exporting its island shape for the
+ * registry (`.then(module => module.TriggersIsland)`, 66 095) — the shape the loader table now uses — and the
+ * component's own chunk untouched (it was already lazy).
  */
 export const webBudgets = { entryGzipBytes: 66_000, initialGzipBytes: 320_000 } as const
 
