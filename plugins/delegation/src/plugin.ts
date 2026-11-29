@@ -6,6 +6,7 @@ import { type Message, messagesList, messagesSend, threadsCreate, threadsGet, th
 import { triggersCreate, triggersDisable, triggersUpdate } from '@maocode/triggers/contracts'
 import { Clock, Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
+import { childSettled } from './child-settled.ts'
 import { agentChildren, agentDelegate, type Child, type ChildStatus, DelegationFailure, DelegationRefused, delegationReport, operations } from './contracts.ts'
 
 export interface DelegationOptions {
@@ -21,6 +22,13 @@ export interface DelegationOptions {
    * `maxChildren`), and the children already started keep their trigger and report.
    */
   readonly staggerMillis?: number
+  /**
+   * Describe every child that settled to its coordinator as a `child-settled` entry on `agent.context.inject`, so the
+   * coordinator's next model step reads that the child finished without polling `agent.children`. Default false: it adds
+   * bytes to the prompt at the moment the coordinator wakes, and the cache measurement must pay for them first
+   * (plans/work/kv-batch.v2026-11-27.md). `delegation.report` already carries the same results, so this is a second copy.
+   */
+  readonly injectSettled?: boolean
 }
 
 const migrations: ReadonlyArray<Migration> = [
@@ -107,6 +115,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
       const maxDepth = options.maxDepth ?? 2
       const maxChildren = options.maxChildren ?? 6
       const staggerMillis = Math.max(0, options.staggerMillis ?? 3_000)
+      const injectSettled = options.injectSettled ?? false
       const storage = (what: string) => (cause: unknown) =>
         new DelegationFailure({ message: `${what}: ${String(cause)}`, hint: 'Check the installation database, then retry.' })
 
@@ -392,6 +401,8 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         contribute(agentDelegate).impl({ name: 'threads', run: delegate }),
         contribute(delegationReport).impl({ name: 'threads', run: report }),
         contribute(agentChildren).impl({ name: 'threads', run: children }),
+        // Off by default: it adds prompt bytes where `delegation.report` already carries the same results.
+        ...(injectSettled ? [childSettled({ sql, result: lastResult })] : []),
         ...[
           exposeTools({
             name: 'delegation',
