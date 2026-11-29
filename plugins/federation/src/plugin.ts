@@ -15,6 +15,7 @@ import {
   type Message,
   type MessagesEvent,
   ThreadNotFound,
+  type ThreadSearchHit,
   ThreadsStorageFailure,
   messagesList,
   messagesSend,
@@ -23,6 +24,7 @@ import {
   threadsCreate,
   threadsGet,
   threadsList,
+  threadsSearch,
 } from '@maocode/threads/contracts'
 import { migrate } from '@maocode/storage'
 import { Clock, Effect, FileSystem, Option, Path, PubSub, Schema, Stream } from 'effect'
@@ -86,7 +88,7 @@ import {
   workersShare,
 } from './sharing-contracts.ts'
 import { Records } from './records.ts'
-import { mergeThreadPages } from './remote-thread-list.ts'
+import { SharedThread, mergeThreadPages } from './remote-thread-list.ts'
 import { ResourceIds } from './resources.ts'
 import { type FederationDeps, RemoteThreads } from './remote.ts'
 import { FederationEvents, LocalInstallation } from './services.ts'
@@ -106,6 +108,12 @@ const encodeThread = Schema.encodeSync(Schema.toCodecJson(Thread))
 
 /** `@maocode/threads` `defaultPageSize`: the page size `threads.list` uses when the caller names none. */
 const defaultThreadPageSize = 50
+
+/** `@maocode/threads` `defaultSearchLimit`: the hit count `threads.search` uses when the caller names none. */
+const defaultSearchLimit = 20
+
+/** How many of a shared thread's newest messages one remote search reads: a bound per thread, never on a local one. */
+const remoteSearchMessageLimit = 200
 
 /** `plugins.builtin.federation` / `federation.*` in the installation file: what leaves this installation, and how. */
 export interface FederationOptions {
@@ -459,6 +467,37 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
         }).pipe(
           Effect.catchCause(cause => Effect.map(Effect.logWarning('remote threads left out of threads.list', { cause }), (): ReadonlyArray<Thread> => [])),
         )
+
+      /** The text of a message's `Text` parts: what the owner's index would have matched on this side. */
+      const messageText = (message: Message): string => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join(' ')
+
+      /**
+       * Hits for `threads.search` from the threads another owner shared with the caller: the newest messages of each are
+       * read over the same `messages.list` grant `threads.list` merges on, and matched here, because the owner's index is
+       * its own. A thread whose owner cannot answer contributes nothing, so a peer that is down never fails a local search.
+       */
+      const remoteSearchHits = (
+        participant: Participant,
+        input: { readonly query: string; readonly includeArchived: boolean },
+      ): Effect.Effect<ReadonlyArray<ThreadSearchHit>, never, Kernel> =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threads = (yield* remoteThreadsFor(participant)).filter(thread => input.includeArchived || thread.archivedAt === null)
+          const hits = yield* Effect.forEach(
+            threads,
+            thread =>
+              Effect.gen(function* () {
+                const page = yield* kernel.invoke(messagesList, { thread: thread.id, order: 'desc', limit: remoteSearchMessageLimit })
+                const matched = SharedThread.match({ title: thread.title, messages: page.messages.map(messageText), query: input.query })
+                return matched === undefined ? undefined : { thread, snippet: matched.snippet, matches: matched.matches }
+              }).pipe(
+                Effect.withSpan('federation remote-threads search', { attributes: { thread: thread.id } }),
+                Effect.catchCause(cause => Effect.as(Effect.logDebug(`federation remote-threads search of ${thread.id} failed`, { cause }), undefined)),
+              ),
+            { concurrency: 4 },
+          )
+          return hits.filter((hit): hit is ThreadSearchHit => hit !== undefined)
+        })
 
       return [
         contribute(identitiesEnsure).impl({
@@ -848,6 +887,23 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                 includeArchived: input.includeArchived === true,
               })
             }).pipe(Effect.catchCause(cause => Effect.as(Effect.logWarning('remote threads left out of threads.list', { cause }), output))),
+        }),
+
+        contribute(threadsSearch).finalize({
+          name: 'remote-threads',
+          band: 'outermost',
+          map: (output, input) =>
+            Effect.gen(function* () {
+              // A project filter is a local one: a remote thread carries no project of this installation's.
+              if (options.remoteThreads?.enabled === false || input.project !== undefined) return output
+              if (Option.isSome(yield* Effect.serviceOption(FederatedRequest))) return output
+              const invocation = yield* CurrentInvocation
+              const remote = yield* remoteSearchHits(invocation.participant, { query: input.query, includeArchived: input.includeArchived === true })
+              if (remote.length === 0) return output
+              const known = new Set(output.hits.map(hit => hit.thread.id))
+              const hits = [...output.hits, ...remote.filter(hit => !known.has(hit.thread.id))]
+              return { hits: hits.slice(0, input.limit ?? defaultSearchLimit) }
+            }).pipe(Effect.catchCause(cause => Effect.as(Effect.logWarning('remote threads left out of threads.search', { cause }), output))),
         }),
 
         contribute(messagesSend).admit({ name: 'capability', guard: capabilityGuard('messages.send') }),
