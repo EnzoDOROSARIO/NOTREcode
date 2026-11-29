@@ -161,6 +161,12 @@ export const maocodePreset = define.preset(
       phone: '@media (max-width: 767px)',
       /** Everything wider than a phone: the sidebar is a column and rows reveal their actions on hover. */
       wide: '@media (min-width: 768px)',
+      /**
+       * A pane is not the viewport: two dock panels of the same app sit side by side in a 1280 px window, and one of
+       * them is 360 px wide on a desk. These ask the nearest inline-size container instead of the window (W1).
+       */
+      paneNarrow: '@container (inline-size < 28rem)',
+      paneCompact: '@container (inline-size < 42rem)',
       /** A pointer that cannot hover: hover-revealed controls stay visible. */
       touch: '@media (hover: none)',
     },

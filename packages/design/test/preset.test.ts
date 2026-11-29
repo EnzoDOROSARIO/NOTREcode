@@ -2,7 +2,9 @@ import { describe, expect, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { FileSystem } from 'effect/FileSystem'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { semanticColors, themeNames, type ThemeName } from '../src/preset.ts'
+import { createStylesheet } from 'yumcss/css/create-stylesheet'
+import { css } from '../src/css.ts'
+import { maocodePreset, semanticColors, themeNames, type ThemeName } from '../src/preset.ts'
 
 type Scheme = 'light' | 'dark'
 
@@ -30,6 +32,43 @@ const color = (scheme: Scheme, name: string, theme: ThemeName = 'default') => {
   const value = painted[name]
   if (value === undefined) throw new Error(`no semantic color ${name}`)
   return value
+}
+
+interface Rgba {
+  readonly r: number
+  readonly g: number
+  readonly b: number
+  readonly alpha: number
+}
+
+/**
+ * A token value as its channels. The semantic table paints opaque hex for every color a border, a field edge or a
+ * control fill uses; `bg-active` is the one translucent value these checks composite, and it carries its alpha.
+ */
+const rgba = (value: string): Rgba => {
+  const hex = /^#([0-9a-f]{6})$/i.exec(value)
+  if (hex !== null) {
+    const [r, g, b] = channels(value)
+    return { r, g, b, alpha: 1 }
+  }
+  const fn = /^rgb\(\s*(\d+)\s*[\s,]\s*(\d+)\s*[\s,]\s*(\d+)\s*(?:\/\s*([\d.]+)\s*)?\)$/i.exec(value)
+  if (fn === null) throw new Error(`${value} is neither #rrggbb nor rgb(r g b / a)`)
+  return { r: Number(fn[1]), g: Number(fn[2]), b: Number(fn[3]), alpha: fn[4] === undefined ? 1 : Number(fn[4]) }
+}
+
+const hexOf = (rgb: Rgba) => `#${[rgb.r, rgb.g, rgb.b].map(channel => Math.round(channel).toString(16).padStart(2, '0')).join('')}`
+
+/** A translucent wash painted over an opaque surface, which is what the browser shows a reader selecting a row. */
+const over = (wash: string, surface: string): string => {
+  const top = rgba(wash)
+  const bottom = rgba(surface)
+  if (bottom.alpha !== 1) throw new Error(`${surface} must be opaque to composite onto`)
+  return hexOf({
+    r: top.alpha * top.r + (1 - top.alpha) * bottom.r,
+    g: top.alpha * top.g + (1 - top.alpha) * bottom.g,
+    b: top.alpha * top.b + (1 - top.alpha) * bottom.b,
+    alpha: 1,
+  })
 }
 
 const surfaces = ['bg', 'bg-sidebar', 'bg-raised', 'bg-muted', 'bg-code']
@@ -81,6 +120,63 @@ describe('@maocode/design preset', () => {
       }),
     )
     expect(low).toEqual([])
+  })
+
+  it('paints a field edge, a selection edge and an on-control pair in every theme, light and dark', () => {
+    const missing = variants.flatMap(({ theme, scheme }) =>
+      ['field-edge', 'selected-edge', 'control-on', 'control-on-fg'].flatMap(name =>
+        /^#[0-9a-f]{6}$/iu.test(color(scheme, name, theme)) ? [] : [`${theme} ${scheme} ${name}`],
+      ),
+    )
+    expect(missing).toEqual([])
+  })
+
+  it('the field and selection edges reach 3:1 against what they outline (WCAG 1.4.11)', () => {
+    // A field edge outlines the surface it sits on; a selected edge outlines the wash `bg-active` paints on it.
+    const low = variants.flatMap(({ theme, scheme }) =>
+      surfaces.flatMap(surface => {
+        const wash = over(color(scheme, 'bg-active', theme), color(scheme, surface, theme))
+        return (
+          [
+            ['field-edge', color(scheme, surface, theme)],
+            ['selected-edge', wash],
+          ] as const
+        ).flatMap(([edge, background]) => {
+          const ratio = contrast(color(scheme, edge, theme), background)
+          return ratio >= 3 ? [] : [`${theme} ${scheme} ${edge} on ${surface}: ${ratio.toFixed(2)}`]
+        })
+      }),
+    )
+    expect(low).toEqual([])
+  })
+
+  it('a control turned on keeps its label at 4.5:1, in every theme', () => {
+    const low = variants.flatMap(({ theme, scheme }) => {
+      const ratio = contrast(color(scheme, 'control-on-fg', theme), color(scheme, 'control-on', theme))
+      return ratio >= 4.5 ? [] : [`${theme} ${scheme} control-on-fg on control-on: ${ratio.toFixed(2)}`]
+    })
+    expect(low).toEqual([])
+  })
+
+  it('the pane conditions ask a container for its inline size, never the viewport', () => {
+    /** Each pane role and the inline size it breaks at, from the design contract's narrow pane. */
+    const thresholds = [
+      ['paneNarrow', 28],
+      ['paneCompact', 42],
+    ] as const
+    const generated = (name: (typeof thresholds)[number][0]) =>
+      createStylesheet(maocodePreset, { tokenVariableNames: 'authored' }).generate([css.raw({ [name]: { padding: '8px' } })])
+    const wrong = thresholds.flatMap(([name, rem]) => {
+      const atRule = maocodePreset.conditions[name]
+      const query = /^@container \(inline-size < ([\d.]+)rem\)$/u.exec(atRule)
+      if (query === null) return [`${name} is ${atRule}, not an inline-size container query`]
+      const found: Array<string> = []
+      if (Number(query[1]) !== rem) found.push(`${name} breaks at ${query[1]}rem, not ${rem}rem`)
+      // A viewport query on a pane is the bug this role exists to stop: a 1280 px window still holds an 360 px pane.
+      if (!generated(name).includes(atRule)) found.push(`${name} does not compile to ${atRule}`)
+      return found
+    })
+    expect(wrong).toEqual([])
   })
 
   it.effect('apps/web/DESIGN.md names the colors the preset paints', () =>
