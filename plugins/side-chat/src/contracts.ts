@@ -34,7 +34,9 @@ export type SideChat = typeof SideChat.Type
 
 const ParentThread = Schema.String.annotate({ description: 'The thread the side chat is about, as `mao threads list` prints it.' })
 
-const Question = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(4_000))
+const Question = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(4_000)).annotate({
+  description: 'The question for the side chat, up to 4 000 characters; it never posts into the parent thread.',
+})
 
 /** The three side-chat operations, in the order the panel and the CLI show them. */
 export const threadsSideOpen = defineOperation({
@@ -52,7 +54,11 @@ export const threadsSideAsk = defineOperation({
   kind: 'mutation',
   description:
     'Ask a question in a thread’s side chat: the question enters the side thread with the parent’s transcript as read-only context, and the side thread’s agent turn answers there. It never posts into the parent. Spends model tokens: runs only when the user asked.',
-  input: Schema.Struct({ thread: ParentThread, text: Question, wait: Schema.optionalKey(Schema.Boolean) }),
+  input: Schema.Struct({
+    thread: ParentThread,
+    text: Question,
+    wait: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Wait for the side thread’s answer before returning.' })),
+  }),
   output: Schema.Struct({
     sideChat: SideChat,
     /** The side thread’s message holding the question and the context it carried. */

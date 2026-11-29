@@ -304,7 +304,7 @@ export const webSessions = defineOperation({
   id: 'web.sessions',
   kind: 'query',
   description: 'The browser sessions minted from login links: who, from where, when last seen, revoked or not. Never returns a token. Read-only.',
-  input: Schema.Struct({ includeRevoked: Schema.optionalKey(Schema.Boolean) }),
+  input: Schema.Struct({ includeRevoked: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Also list the sessions already revoked.' })) }),
   output: Schema.Struct({ sessions: Schema.Array(WebSession) }),
   error: WebFailure,
 })

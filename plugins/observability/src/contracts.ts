@@ -7,19 +7,19 @@ export const UsageRecordInput = Schema.Struct({
   provider: Schema.String,
   model: Schema.String,
   /** Defaults to the calling participant. */
-  participant: Schema.optionalKey(Schema.String),
+  participant: Schema.optionalKey(Schema.String.annotate({ description: 'Only calls made by this participant id.' })),
   /** Defaults to the caller's thread scope, when it has one. */
-  thread: Schema.optionalKey(Schema.String),
+  thread: Schema.optionalKey(Schema.String.annotate({ description: 'Only calls made in this thread (`mao threads list`).' })),
   /**
    * The configured account that paid, as `models.account` answered it; omitted groups under `null` (a provider billed
    * directly, or a recorder that never knew).
    */
-  account: Schema.optionalKey(Schema.String),
+  account: Schema.optionalKey(Schema.String.annotate({ description: 'Only calls this account paid for (`mao accounts list`).' })),
   /**
    * The project the work belongs to; omitted reads the caller's project scope, then the thread's own project. A thread
    * started without one groups under `null`.
    */
-  project: Schema.optionalKey(Schema.String),
+  project: Schema.optionalKey(Schema.String.annotate({ description: 'Only calls made from this project path.' })),
   /** The whole prompt, cache reads and cache writes included: a hit rate is `cachedTokens` over this. */
   inputTokens: Count,
   outputTokens: Count,
@@ -61,15 +61,15 @@ export const UsageGroupBy = Schema.Literals(['participant', 'thread', 'model', '
 export type UsageGroupBy = typeof UsageGroupBy.Type
 
 export const UsageQuery = Schema.Struct({
-  groupBy: UsageGroupBy,
+  groupBy: UsageGroupBy.annotate({ description: 'What one row totals: participant, thread, model, provider, account or project.' }),
   /** Inclusive lower bound, epoch milliseconds. */
   from: Schema.optionalKey(Count),
   /** Exclusive upper bound, epoch milliseconds. */
   to: Schema.optionalKey(Count),
   participant: Schema.optionalKey(Schema.String),
   thread: Schema.optionalKey(Schema.String),
-  model: Schema.optionalKey(Schema.String),
-  provider: Schema.optionalKey(Schema.String),
+  model: Schema.optionalKey(Schema.String.annotate({ description: 'Only calls to this model, as provider/model.' })),
+  provider: Schema.optionalKey(Schema.String.annotate({ description: 'Only calls served by this provider.' })),
   account: Schema.optionalKey(Schema.String),
   project: Schema.optionalKey(Schema.String),
 })

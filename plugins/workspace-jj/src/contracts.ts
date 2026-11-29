@@ -278,7 +278,7 @@ export const workspacesList = defineOperation({
   id: 'workspaces.list',
   kind: 'query',
   description: 'Every recorded thread workspace, oldest first, optionally only those of one project.',
-  input: Schema.Struct({ project: Schema.optionalKey(Schema.String) }),
+  input: Schema.Struct({ project: Schema.optionalKey(Schema.String.annotate({ description: 'Only the workspaces of this project path.' })) }),
   output: Schema.Array(Workspace),
   error: WorkspaceStorageFailure,
 })
@@ -399,7 +399,9 @@ export const workspacesIntegrate = defineOperation({
      * Given to each revision being integrated that has no description yet, so the base never advances to
      * `(no description set)`. The backlog fills it with `b:<id> <title>` for an item's attempt.
      */
-    description: Schema.optionalKey(Schema.NonEmptyString.check(Schema.isMaxLength(2_000))),
+    description: Schema.optionalKey(
+      Schema.NonEmptyString.check(Schema.isMaxLength(2_000)).annotate({ description: 'Description given to each integrated revision that has none yet.' }),
+    ),
     land: Schema.optionalKey(Schema.Boolean).annotate({
       description: 'false: rebase onto the base and stop, leaving the base where it is (the integration queue runs the checks in between). Default true.',
     }),

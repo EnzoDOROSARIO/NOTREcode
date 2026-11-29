@@ -173,7 +173,9 @@ export const webmcpPage = defineOperation({
   kind: 'query',
   description:
     'What the web UI served from `origin` registers as WebMCP tools: whether that origin is allowed (`webmcp.origins`, plus loopback and the origins this installation serves), whether the exposed operations and the page actions are on, and every pattern in effect. The page asks once when it finds `document.modelContext`. Read-only.',
-  input: Schema.Struct({ origin: Schema.String.check(Schema.isMaxLength(512)) }),
+  input: Schema.Struct({
+    origin: Schema.String.check(Schema.isMaxLength(512)).annotate({ description: 'The page origin to check, e.g. http://127.0.0.1:7340.' }),
+  }),
   output: PageAccess,
 })
 
