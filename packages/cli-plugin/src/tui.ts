@@ -41,6 +41,10 @@ export interface ScreenRow {
 
 /** What a row's key does: one operation, an optional second press, and what follows its answer. */
 interface ScreenAction {
+  /**
+   * The key that runs it: one printable character, or `'return'` for Enter (the usual key for showing the picked row's
+   * own detail). A screen that lists threads uses `open` for Enter instead, and that wins on a row naming one.
+   */
   readonly key: string
   readonly label: string
   readonly operation: string
@@ -131,4 +135,7 @@ export class ScreenSpecs {
     const start = rows.findIndex(row => sectionOf(row) === titles[section])
     return { index: start === -1 ? index : start, section }
   }
+
+  /** An action's key as a footer or a hint prints it: Enter's key name is too long for one row. */
+  static readonly keyLabel = (key: string): string => (key === 'return' ? '⏎' : key)
 }

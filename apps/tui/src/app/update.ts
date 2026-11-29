@@ -281,6 +281,10 @@ const openInbox = (model: Model): Next =>
 /** The keys, on the page of what is happening now (the same key opens it again, from anywhere). */
 const openHelp = (model: Model): Next => stay({ ...model, overlay: { _tag: 'Help', page: 'current', scroll: 0 } })
 
+/** The action a key runs on the picked row: one printable character, or Enter for the action a screen declares as `return`. */
+const screenActionOf = (spec: ScreenSpec | undefined, key: KeyPress) =>
+  spec?.actions.find(entry => (key.id === 'return' ? entry.key === 'return' : key.id === 'char' && key.text.length === 1 && entry.key === key.text))
+
 /** The one or two reads a screen names, with the open thread filled in; a reload after an action reuses it. */
 const screenLoad = (spec: ScreenSpec, model: Model): Command => {
   const context = { thread: model.selected }
@@ -701,7 +705,7 @@ const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>
     }
     case 'Screen': {
       const rows = overlay.rows
-      const delta = key.id === 'up' || key.id === 'k' ? -1 : key.id === 'down' || key.id === 'j' ? 1 : 0
+      const delta = key.id === 'up' || key.text === 'k' ? -1 : key.id === 'down' || key.text === 'j' ? 1 : 0
       const moved = (index: number, section = overlay.section) => ({
         ...model,
         overlay: { ...overlay, index, section, rowKey: rows[index]?.key ?? null, confirming: null },
@@ -718,7 +722,7 @@ const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>
         const thread = spec.open(row)
         if (thread !== null) return openThread(model, thread)
       }
-      const action = key.id === 'char' && key.text.length === 1 ? spec?.actions.find(entry => entry.key === key.text) : undefined
+      const action = screenActionOf(spec, key)
       // Any other key cancels an armed action, as the footer says; an action key re-arms on the row under it.
       if (spec === undefined || row === undefined || action === undefined)
         return overlay.confirming === null ? stay(model) : stay({ ...model, overlay: { ...overlay, confirming: null } })

@@ -174,13 +174,13 @@ const screenActionHints = (model: Model, id: string): ReadonlyArray<KeyHint> => 
   const overlay = model.overlay
   if (overlay._tag !== 'Screen' || overlay.id !== id || overlay.rows.length === 0) return []
   const spec = ScreenRegistry.of(id)
-  return (spec?.actions ?? []).map(action => hint(action.key, action.confirm ? `${action.label} twice` : action.label))
+  return (spec?.actions ?? []).map(action => hint(ScreenSpecs.keyLabel(action.key), action.confirm ? `${action.label} twice` : action.label))
 }
 
 const screenHints = (model: Model): ReadonlyArray<KeyHint> => {
   const overlay = model.overlay
   if (overlay._tag !== 'Screen') return []
-  if (overlay.confirming !== null) return [hint('any key', 'cancels'), hint(overlay.confirming.action, 'again to run it')]
+  if (overlay.confirming !== null) return [hint('any key', 'cancels'), hint(ScreenSpecs.keyLabel(overlay.confirming.action), 'again to run it')]
   if (overlay.loading) return [hint(keys.escape, 'close')]
   const spec = ScreenRegistry.of(overlay.id)
   const navigation: ReadonlyArray<KeyHint> =

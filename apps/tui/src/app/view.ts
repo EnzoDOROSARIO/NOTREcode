@@ -460,7 +460,7 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit
       const rows: ReadonlyArray<Row<number>> = overlay.rows.map((row, index) => ({ key: row.key, label: row.label, detail: row.detail, action: index }))
       drawList(screen, inner, rows, overlay.index, theme, hits, 'overlay', overlay.loading ? 'loading…' : 'nothing yet')
       const footer = rect.y + rect.height - 2
-      const actions = (spec?.actions ?? []).map(action => `[${action.key}] ${action.label}${action.confirm ? ' twice' : ''}`).join('  ')
+      const actions = (spec?.actions ?? []).map(action => `[${ScreenSpecs.keyLabel(action.key)}] ${action.label}${action.confirm ? ' twice' : ''}`).join('  ')
       Canvas.put(
         screen,
         inner.x,
