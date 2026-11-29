@@ -28,7 +28,7 @@ Everything we want it to do, one line per capability with its status: [VISION.md
 2. Operations compose in fixed phases (`admit → prepare → around → impl → finalize → observe`). Order comes from declared constraints, never load order; conflicting replacements are errors; `explain` shows why a plan looks the way it does. An operation nobody extends compiles to its implementation: measured 783 ns/call against a 106 ns direct Effect call (`packages/kernel/bench/invoke.ts 50000`), cheap but not free.
 3. Plugins reload as whole generations: the new one is built and validated before the old one is closed, and durable runs keep the behavior they started with.
 4. Per-resource authority with self-certifying identities instead of a central server: a thread, an agent or a fleet worker is shared with another installation by a signed, revocable, audited capability; the owner runs the work and what leaves it is redacted ([federation](plugins/federation/README.md#sharing-an-agent-or-a-worker)).
-5. Foldkit for the web UI; the best parts of [dshfiles](https://github.com/astahmer/dshfiles) are reused; best-effort DSH compatibility plus a migration skill.
+5. The web UI is a Foldkit shell being replaced one view at a time with Effect UI, transitional until phase 4 ([plans/30-effect-ui.md](plans/30-effect-ui.md)); the best parts of [dshfiles](https://github.com/astahmer/dshfiles) are reused; best-effort DSH compatibility plus a migration skill.
 
 Details, statuses and open questions live in [plans/](plans/README.md). The first-milestone proofs live in [acceptance/](acceptance/README.md).
 
@@ -57,7 +57,7 @@ pnpm install
 node apps/cli/src/main.ts                 # status and help (`mao`)
 node apps/cli/src/main.ts chat new "…"    # an agent turn in this project (configure a model in ~/.maocode/config.json)
 node apps/cli/src/main.ts serve           # authenticated server for the web UI, other users and peers
-pnpm --filter @maocode/web run dev        # Foldkit web UI against a local server
+pnpm --filter @maocode/web run dev        # web UI (Foldkit shell, Effect UI views) against a local server
 node apps/cli/build.ts                    # bundle (dist/mao.mjs) and bun binaries
 ```
 
@@ -113,7 +113,7 @@ or the CLI requires the bucket, so it can go away once the repository is public.
 | `packages/sdk`         | TypeScript SDK, one more channel beside CLI/MCP/web/agent tools: `connectLocal()` in-process or `connect(url, { token })` remote, same typed client                               |
 | `packages/plugin-host` | Hot plugin directories with versioned history and revert                                                                                                                          |
 | `plugins/*`            | Every capability: storage, threads, runs, models, tools, agent loop, external agent runtimes, instructions, memory, JJ workspaces, observability, federation, fleet, prompt stash |
-| `apps/cli`, `apps/web` | `mao` CLI and the Foldkit web UI                                                                                                                                                  |
+| `apps/cli`, `apps/web` | `mao` CLI and the web UI (a Foldkit shell migrating to Effect UI)                                                                                                                 |
 | `deploy/`              | Cloudflare Durable Object and VPS entries with Alchemy stacks                                                                                                                     |
 | `acceptance/`          | One end-to-end test per first-milestone criterion                                                                                                                                 |
 
