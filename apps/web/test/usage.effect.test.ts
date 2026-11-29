@@ -201,7 +201,8 @@ describe('Usage charts over the real aggregation', () => {
     Effect.gen(function* () {
       const kernel = yield* realKernel
       const s = yield* Story.make(UsageNoDeps, {})
-      assert.deepStrictEqual(s.subscriptions, ['turns'])
+      // The chart also watches the address bar, so Back and Forward are the same two choices again.
+      assert.deepStrictEqual(s.subscriptions, ['usageUrl', 'turns'])
       // The init's own read comes first; a turn finishing while it is in flight is one switched read, not a queue.
       s.resolve(LoadUsage, yield* screenOf(kernel, 'provider'))
       s.send(UsageMessage.TurnFinished()).expectExact(LoadUsage.make({ by: 'provider', range: '7d' }))
