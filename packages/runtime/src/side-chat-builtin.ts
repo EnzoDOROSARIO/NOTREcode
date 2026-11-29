@@ -1,5 +1,6 @@
 import { Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
+import { loadPlugin } from './plugin-loaders.gen.ts'
 
 /** What `plugins.builtin.side-chat.config` holds. */
 const SideChatConfig = Schema.Struct({
@@ -27,5 +28,5 @@ export const sideChatBuiltin = (): BuiltinPlugin =>
     enabledByDefault: true,
     config: SideChatConfig,
     manifest: { requires: { plugins: ['threads', 'agent-loop'] }, capabilities: { operations: ['threads.side.*'] } },
-    load: async config => [(await import('@maocode/side-chat')).sideChatPlugin(config)],
+    load: async config => [(await loadPlugin('@maocode/side-chat')).sideChatPlugin(config)],
   })
