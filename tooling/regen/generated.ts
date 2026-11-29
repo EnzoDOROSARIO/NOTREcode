@@ -87,6 +87,14 @@ export const generated: ReadonlyArray<Generated> = [
     regenerate: root => ['node', 'tooling/composition/loaders.ts', root],
     verify: root => ['node', 'tooling/composition/loaders.ts', root, '--check'],
   },
+  {
+    // The copy of `ci.yml` CircleCI validates and runs: literal `runs-on`, no GitHub-only job (tooling/ci-circleci).
+    name: 'ci-circleci',
+    paths: ['.circleci/github-actions-ci.yml'],
+    inputs: ['.github/workflows/ci.yml', '.github/actions/**'],
+    regenerate: root => ['node', 'tooling/ci-circleci/main.ts', root],
+    verify: root => ['node', 'tooling/ci-circleci/main.ts', root, '--check'],
+  },
 ]
 
 /** Every generated path, for a tool that restores them (the land script) or lints them. */

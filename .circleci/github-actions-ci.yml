@@ -1,0 +1,532 @@
+# Generated from .github/workflows/ci.yml by tooling/ci-circleci for CircleCI's GitHub Actions pipeline. Do not edit:
+# change ci.yml, then run `node --run regen`. plans/work/ci-providers.md says why this copy exists.
+# Run the static checks for every change. The test jobs run separately so a failure names the suite that broke.
+#
+# Two providers run this same file: GitHub Actions and CircleCI (which reads it as its pipeline). `.github/ci-provider`
+# picks the one that runs a push; on the other every job after `changes` skips (plans/work/ci-providers.md).
+#
+# Toolchain pins: Node from `.node-version`, pnpm from `packageManager` (so pnpm 12 and the lockfile cannot drift apart),
+# Bun from `apps/cli/build.ts`'s compile target, jj from the release the `workspace-jj` and `checkpoints` tests drive.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '37 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  # A job that fails cancels its still-running siblings (`gh run cancel` names the run, not a job): the free minutes are
+  # spent once, and one run answers the whole question instead of four jobs each burning their budget on a known-red tree.
+  actions: write
+
+jobs:
+  # The one label that never waits: GitHub-hosted runs it, or refuses it at once when the month's minutes are spent. The
+  # lane it picks gives every later job its `runs-on` (`ci-provider.sh`).
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      provider: ${{ steps.provider.outputs.provider }}
+      selected: ${{ steps.provider.outputs.selected }}
+      lane: ${{ steps.provider.outputs.lane }}
+      runner: ${{ steps.provider.outputs.runner }}
+      docs-only: ${{ steps.paths.outputs.docs-only }}
+      full-ci: ${{ steps.paths.outputs.full-ci }}
+      unit-base: ${{ steps.paths.outputs.unit-base }}
+      system: ${{ steps.paths.outputs.system }}
+      acceptance: ${{ steps.paths.outputs.acceptance }}
+      secret-service: ${{ steps.paths.outputs.secret-service }}
+    steps:
+      - name: Check out the commit and its history
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Select the CI provider that runs this push
+        id: provider
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_RUNNER: ${{ vars.CI_RUNNER }}
+          CI_LANE_GITHUB_TOKEN: ${{ secrets.CI_LANE_GITHUB_TOKEN }}
+          CI_GITHUB_FREE_MINUTES: ${{ vars.CI_GITHUB_FREE_MINUTES }}
+          CI_QUEUE_LIMIT_MINUTES: ${{ vars.CI_QUEUE_LIMIT_MINUTES }}
+        run: bash .github/scripts/ci-provider.sh
+
+      - name: Classify changes
+        id: paths
+        if: steps.provider.outputs.selected == 'true'
+        shell: bash
+        env:
+          BEFORE: ${{ github.event.before }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PROVIDER: ${{ steps.provider.outputs.provider }}
+          GH_TOKEN: ${{ github.token }}
+          FULL_CI: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[full-ci]')) }}
+        run: |
+          # CircleCI's push payload carries no `head_commit`, so read the tip's message from git.
+          if [[ "$FULL_CI" != true && "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main ]] && git log -1 --format=%B "$GITHUB_SHA" | grep -qF '[full-ci]'; then
+            FULL_CI=true
+          fi
+          base=
+          case "$GITHUB_EVENT_NAME" in
+            push)
+              base=$BEFORE
+              # CircleCI's push payload has no `before` either: GitHub's push activity names the tip this push replaced.
+              # No answer leaves the base empty, which runs everything.
+              if [[ -z "$base" ]]; then
+                base=$(curl -fsS --max-time 20 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+                  "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/activity?ref=$GITHUB_REF&activity_type=push&per_page=30" |
+                  jq -r --arg sha "$GITHUB_SHA" 'first(.[] | select(.after == $sha) | .before) // empty' || true)
+              fi
+              ;;
+            # CircleCI checks out the pull request's head, not GitHub's merge commit, so its first parent is not the base.
+            pull_request)
+              if [[ "$PROVIDER" == circleci ]]; then
+                base=$(git merge-base "$PR_BASE" "$GITHUB_SHA" 2>/dev/null || true)
+              else
+                base=$(git rev-parse "$GITHUB_SHA^1")
+              fi
+              ;;
+          esac
+
+          # A new ref or a rewritten history may not have a usable previous commit. In doubt, skip no tests.
+          docs_only=false
+          system=true
+          acceptance=true
+          secret_service=true
+          unit_base=
+          if [[ -n "$base" ]] && git cat-file -e "$base^{commit}" 2>/dev/null; then
+            changed="$RUNNER_TEMP/ci-changed-paths"
+            git diff --no-renames --name-only -z "$base" "$GITHUB_SHA" -- > "$changed"
+            system=false
+            acceptance=false
+            secret_service=false
+            # Vitest diffs from the merge base; on a force-push that is not necessarily the previous tip.
+            if [[ "$FULL_CI" != true ]] && git merge-base --is-ancestor "$base" "$GITHUB_SHA"; then
+              unit_base=$base
+            fi
+            if [[ -s "$changed" ]]; then
+              docs_only=true
+            fi
+            while IFS= read -r -d '' path; do
+              case "$path" in
+                docs/*|plans/*|*.md|.agents/*) ;;
+                *) docs_only=false ;;
+              esac
+              case "$path" in
+                *.system.test.ts|*/test/system/*|*/test/fixtures/*|poc/interop/test/*) system=true ;;
+              esac
+              case "$path" in
+                acceptance/*) acceptance=true ;;
+              esac
+              case "$path" in
+                plugins/secret-stores/*) secret_service=true ;;
+              esac
+              case "$path" in
+                pnpm-lock.yaml|pnpm-workspace.yaml|.npmrc|.node-version|package.json|*/package.json|\
+                vitest.config.*|*/vitest.config.*|tsconfig*.json|*/tsconfig*.json|*vite.config.*|\
+                flake.nix|flake.lock|.github/workflows/ci.yml|tooling/test-leaks/*) unit_base= ;;
+              esac
+            done < "$changed"
+          fi
+          {
+            echo "docs-only=$docs_only"
+            echo "full-ci=$FULL_CI"
+            echo "unit-base=$unit_base"
+            echo "system=$system"
+            echo "acceptance=$acceptance"
+            echo "secret-service=$secret_service"
+          } >> "$GITHUB_OUTPUT"
+
+  checks:
+    name: checks
+    needs: changes
+    if: needs.changes.outputs.selected == 'true'
+    runs-on: ubuntu-latest
+    # Measured on the Sengi runner: 167 s green (run 45993495457). A 30 % margin over the slowest observed pass, so a
+    # regression that hangs fails the job in this time instead of holding a runner for the old 20 minutes.
+    timeout-minutes: 6
+    steps:
+      - name: Check out the commit
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      # Every selected run has a `checks` job, so it alone writes the CircleCI store cache.
+      - name: Install dependencies
+        uses: ./.github/actions/install-deps
+        with:
+          provider: ${{ needs.changes.outputs.provider }}
+          save-cache: 'true'
+
+      # The tool compares against the event's base; on a workflow_dispatch or a schedule, where the event names none, it
+      # compares against the parent of the tip, so a run never passes without looking at a history.
+      - name: Reject unjustified budget and cap increases
+        env:
+          BUDGET_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BUDGET_TIP: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: node tooling/caps-ratchet/main.ts "$BUDGET_BASE" "$BUDGET_TIP"
+
+      - name: Typecheck
+        if: needs.changes.outputs.full-ci == 'true' || needs.changes.outputs.docs-only != 'true'
+        run: node --run typecheck:all
+
+      - name: Lint (ratchet, workspace cycles, unused code)
+        if: needs.changes.outputs.full-ci == 'true' || needs.changes.outputs.docs-only != 'true'
+        run: node --run lint
+
+      - name: Check formatting
+        run: node --run fmt:check
+
+      # The reference pages are generated output, gitignored in git (hundreds of KB of Markdown): nothing commits them, so
+      # the site, the setup app and every later step read them only if this writes them first. `node --run docs:build`
+      # does the same for a person, with the Astro build after it; this is the pages alone, in seconds.
+      - name: Generate the reference pages the docs site and the setup app read
+        run: node docs/src/main.ts reference
+
+      - name: Check every generated file is current (docs reference, SDK operations, lockfile)
+        run: node --run docs:check
+
+      - name: Check the feature map against the operation registry
+        if: needs.changes.outputs.full-ci == 'true' || needs.changes.outputs.docs-only != 'true'
+        run: node verification/src/scratch/main.ts map --check
+
+      - name: Check the feature map and its proof screenshots
+        if: needs.changes.outputs.full-ci == 'true' || needs.changes.outputs.docs-only != 'true'
+        run: node --run features:check
+
+  unit:
+    name: unit (${{ matrix.shard }}/3)
+    needs: changes
+    if: needs.changes.outputs.selected == 'true' && (needs.changes.outputs.full-ci == 'true' || needs.changes.outputs.docs-only != 'true')
+    runs-on: ubuntu-latest
+    # Measured: 446 s on the Sengi runner (run 45993495457, red) against 1031 s at `--maxWorkers=2` on a 10-core M4 with
+    # the suite green. 12 min is that 1031 s plus the 30 % margin; a 2-core runner that overruns it fails fast instead of
+    # holding the job for the old 20. Each of the three shards now owns a third of the files, so the wall clock drops to
+    # the slowest third plus the job setup every shard repeats (checkout, jj, `pnpm install`).
+    timeout-minutes: 12
+    # Three shards keeps the fixed per-job cost (checkout, jj, `pnpm install`) smaller than the third each shard runs.
+    # `fail-fast` cancels the siblings a red shard disproves, the same verdict the suite's `--bail=1` reaches one file at
+    # a time.
+    strategy:
+      fail-fast: true
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - name: Check out the commit and its history
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The unit project still drives the real `jj` binary in the workspace and checkpoint tests; git is on the runner.
+      - name: Install jj
+        env:
+          JJ_VERSION: 0.46.0
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          work=$(mktemp -d)
+          curl -fsSL -o "$work/jj.tar.gz" "https://github.com/jj-vcs/jj/releases/download/v${JJ_VERSION}/jj-v${JJ_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+          tar -xzf "$work/jj.tar.gz" -C "$work"
+          install -m 755 "$work/jj" "$HOME/.local/bin/jj"
+          rm -rf "$work"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          jj --version
+
+      - name: Install dependencies
+        uses: ./.github/actions/install-deps
+        with:
+          provider: ${{ needs.changes.outputs.provider }}
+
+      # The GitHub runner forbids unprivileged user namespaces, so `unshare` exists there and cannot create one: an
+      # untrusted plugin not granted `net` is refused rather than loaded unwrapped. State that verdict for the suite only
+      # where the probe fails, so a laptop and Linux keep the real sandbox and the isolation tests keep both branches.
+      - name: State whether this host can run the network sandbox
+        run: |
+          if unshare --user --map-root-user --net true 2>/dev/null; then
+            echo "the network sandbox runs here"
+          else
+            echo "MAOCODE_TEST_NETWORK_SANDBOX=refused" >> "$GITHUB_ENV"
+          fi
+
+      # Two workers for the two cores of an ubuntu-24.04 runner, against `vitest.config.ts`'s 6 for a many-core laptop.
+      # Several unit files boot the whole runtime in-process (8-15 s each) and spawn children; a runner oversubscribed past
+      # its cores is slower, not faster, and pushes those boots into their per-test timeouts (run 45951056963: 32 files
+      # red at 6). Lowering the worker count is the fix for a slower machine, never a longer timeout: a test that needs
+      # longer still says why. The timeout stays 20 minutes: `test:unit -- --maxWorkers=2` on a 10-core M-series laptop
+      # measured 461 s against 112 s at 6 (2026-11-27), so a 2-core runner needs a few times that.
+      # `--shard` keeps a third of the files per job and `--passWithNoTests` keeps a shard green when `--changed` filters
+      # its third empty, so a docs-adjacent change does not fail on a shard that owns no changed file.
+      - name: Run the unit suite
+        timeout-minutes: 11
+        shell: bash
+        env:
+          UNIT_BASE: ${{ needs.changes.outputs.unit-base }}
+          SHARD: ${{ matrix.shard }}
+        run: |
+          set -o pipefail
+          mkdir -p test-reports
+          args=()
+          if [[ -n "$UNIT_BASE" ]]; then
+            args+=(--changed="$UNIT_BASE")
+          fi
+          node --run test:unit -- "${args[@]}" --shard="$SHARD/3" --passWithNoTests --maxWorkers=2 --bail=1 --reporter=default --reporter=junit --outputFile.junit="test-reports/unit-$SHARD.xml" 2>&1 | tee "test-reports/unit-$SHARD.log"
+
+      - name: Upload this shard's unit report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-reports-${{ matrix.shard }}
+          path: test-reports/
+          if-no-files-found: ignore
+
+  # A quarantined test (`tooling/quarantine/quarantine.json`) reports instead of blocking a landing, so this job is
+  # allowed to fail. The budget is enforced elsewhere: `tooling/quarantine/test/quarantine.test.ts` runs in the unit
+  # suite, so an entry with no owner or older than 14 days still turns the tree red. This job says what the listed tests
+  # do today, and keeps their logs for the owner who fixes one.
+  quarantine:
+    name: quarantine
+    needs: changes
+    if: needs.changes.outputs.selected == 'true' && (needs.changes.outputs.full-ci == 'true' || needs.changes.outputs.docs-only != 'true')
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 15
+    steps:
+      - name: Check out the commit and its history
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The quarantined files drive the real `jj` binary in the workspace tests; git is on the runner.
+      - name: Install jj
+        env:
+          JJ_VERSION: 0.46.0
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          work=$(mktemp -d)
+          curl -fsSL -o "$work/jj.tar.gz" "https://github.com/jj-vcs/jj/releases/download/v${JJ_VERSION}/jj-v${JJ_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+          tar -xzf "$work/jj.tar.gz" -C "$work"
+          install -m 755 "$work/jj" "$HOME/.local/bin/jj"
+          rm -rf "$work"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          jj --version
+
+      - name: Install dependencies
+        uses: ./.github/actions/install-deps
+        with:
+          provider: ${{ needs.changes.outputs.provider }}
+
+      - name: Report the quarantine list, and fail on an entry with no owner or past its budget
+        run: node tooling/quarantine/main.ts
+
+      - name: Run the quarantined tests
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p test-reports
+          node --run test:quarantine -- --maxWorkers=2 --reporter=default --reporter=junit --outputFile.junit="test-reports/quarantine.xml" 2>&1 | tee test-reports/quarantine.log
+
+      - name: Upload the quarantine report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quarantine-test-reports
+          path: test-reports/
+          if-no-files-found: ignore
+
+  secret-service:
+    name: secret-service
+    needs: changes
+    if: needs.changes.outputs.selected == 'true' && (needs.changes.outputs.full-ci == 'true' || (needs.changes.outputs.docs-only != 'true' && needs.changes.outputs.secret-service == 'true'))
+    runs-on: ubuntu-latest
+    # Measured: 107 s on the Sengi runner (run 45984452145). 4 min covers apt, the keyring daemon and one test file.
+    timeout-minutes: 4
+    steps:
+      - name: Check out the commit
+        uses: actions/checkout@v5
+
+      - name: Install dependencies
+        uses: ./.github/actions/install-deps
+        with:
+          provider: ${{ needs.changes.outputs.provider }}
+
+      # The Linux keyring backend is a real `secret-tool` against a real Secret Service: a session bus from dbus-x11, a
+      # gnome-keyring daemon holding an unlocked login collection, and the opt-in test naming only `maocode-test-<random>`
+      # items, which it clears afterwards. The daemon needs `--daemonize`: without it it stays a child of this shell, which
+      # is gone the moment it returns (and without `--unlock` it creates a locked default collection nobody unlocks), so
+      # the test would reach a bus that no process owns org.freedesktop.secrets on. The macOS keychain test stays
+      # local-only (no macOS runner): plans/17 records it.
+      - name: Run the Secret Service backend test against a real keyring
+        env:
+          CI_RUNNER: ${{ needs.changes.outputs.runner }}
+        run: |
+          if [ "$CI_RUNNER" != self-hosted ]; then
+            sudo apt-get update
+            sudo apt-get install -y libsecret-tools gnome-keyring dbus-x11
+          fi
+          # The job exists to test the real keyring: a session bus from dbus-x11, a gnome-keyring daemon that owns
+          # org.freedesktop.secrets on it (started and proved by the script, so a missing daemon fails with its reason
+          # instead of the test's puzzling `unsupported`), then the opt-in test.
+          dbus-run-session -- bash -euo pipefail -c 'bash .github/scripts/secret-service-keyring.sh && MAOCODE_TEST_SECRET_TOOL=1 pnpm exec vitest run plugins/secret-stores/test/secret-service.test.ts'
+
+  system:
+    name: system (${{ matrix.shard }}/3)
+    needs: changes
+    if: needs.changes.outputs.selected == 'true' && (needs.changes.outputs.full-ci == 'true' || (needs.changes.outputs.docs-only != 'true' && needs.changes.outputs.system == 'true'))
+    runs-on: ubuntu-latest
+    # Measured: 26.5 min on the Sengi runner with 81 files red (run 45984452145); 35 min keeps the 30 % margin over the
+    # longest real run and ends a hang before the old 45. Three shards divide the files, not the setup: each still pays
+    # Bun, jj, Chromium and `pnpm install` before its third starts.
+    timeout-minutes: 35
+    # A red shard answers the run for the whole suite, as its own `--bail=1` answers it for its third of the files.
+    strategy:
+      fail-fast: true
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - name: Check out the commit
+        uses: actions/checkout@v5
+
+      # The system suite drives real Bun bytecode binaries (`apps/cli/test/bundle-serve.system.test.ts`); the version
+      # matches the one the release workflow compiles with.
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+
+      # The workspace, checkpoint, reviews and integration-queue system tests drive the real `jj` binary.
+      - name: Install jj
+        env:
+          JJ_VERSION: 0.46.0
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          work=$(mktemp -d)
+          curl -fsSL -o "$work/jj.tar.gz" "https://github.com/jj-vcs/jj/releases/download/v${JJ_VERSION}/jj-v${JJ_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+          tar -xzf "$work/jj.tar.gz" -C "$work"
+          install -m 755 "$work/jj" "$HOME/.local/bin/jj"
+          rm -rf "$work"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          jj --version
+
+      - name: Install dependencies
+        uses: ./.github/actions/install-deps
+        with:
+          provider: ${{ needs.changes.outputs.provider }}
+
+      # The GitHub runner forbids unprivileged user namespaces, so `unshare` exists there and cannot create one: an
+      # untrusted plugin not granted `net` is refused rather than loaded unwrapped. State that verdict for the suite only
+      # where the probe fails, so a laptop and Linux keep the real sandbox and the isolation tests keep both branches.
+      - name: State whether this host can run the network sandbox
+        run: |
+          if unshare --user --map-root-user --net true 2>/dev/null; then
+            echo "the network sandbox runs here"
+          else
+            echo "MAOCODE_TEST_NETWORK_SANDBOX=refused" >> "$GITHUB_ENV"
+          fi
+
+      # The web, docs and dock-layout system tests launch Chromium through Playwright; the browser is not on the image.
+      - name: Install Playwright Chromium
+        env:
+          CI_RUNNER: ${{ needs.changes.outputs.runner }}
+        run: |
+          if [ "$CI_RUNNER" = self-hosted ]; then
+            pnpm exec playwright install chromium
+          else
+            pnpm exec playwright install --with-deps chromium
+          fi
+
+      - name: Give git and jj an identity for the tests that spawn them
+        run: |
+          git config --global user.name "maocode CI"
+          git config --global user.email "ci@maocode.invalid"
+          git config --global init.defaultBranch main
+          git config --global commit.gpgsign false
+          echo "JJ_USER=maocode CI" >> "$GITHUB_ENV"
+          echo "JJ_EMAIL=ci@maocode.invalid" >> "$GITHUB_ENV"
+
+      # `--bail=1`: a red suite reports its first failing file in minutes instead of paying for the other 190. `--shard`
+      # gives this job its third of the files; `--passWithNoTests` keeps a shard green if its third came out empty.
+      - name: Run the system suite
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          set -o pipefail
+          mkdir -p test-reports
+          node --run test:system -- --shard="$SHARD/3" --passWithNoTests --bail=1 --reporter=default --reporter=junit --outputFile.junit="test-reports/system-$SHARD.xml" 2>&1 | tee "test-reports/system-$SHARD.log"
+
+      - name: Upload this shard's system report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: system-test-reports-${{ matrix.shard }}
+          path: test-reports/
+          if-no-files-found: ignore
+
+  acceptance:
+    name: acceptance
+    needs: changes
+    if: needs.changes.outputs.selected == 'true' && (needs.changes.outputs.full-ci == 'true' || (needs.changes.outputs.docs-only != 'true' && needs.changes.outputs.acceptance == 'true'))
+    runs-on: ubuntu-latest
+    # Measured with the bundle built once per run: 152-190 s of test files on an M4 laptop, against the 45 min this job
+    # used when every file built its own copy. 6 min is that plus the 30 % margin.
+    timeout-minutes: 6
+    steps:
+      - name: Check out the commit
+        uses: actions/checkout@v5
+
+      # Every acceptance test builds the CLI bundle; milestone 7 and 12 replay days of work through real jj repositories.
+      - name: Install jj
+        env:
+          JJ_VERSION: 0.46.0
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          work=$(mktemp -d)
+          curl -fsSL -o "$work/jj.tar.gz" "https://github.com/jj-vcs/jj/releases/download/v${JJ_VERSION}/jj-v${JJ_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+          tar -xzf "$work/jj.tar.gz" -C "$work"
+          install -m 755 "$work/jj" "$HOME/.local/bin/jj"
+          rm -rf "$work"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          jj --version
+
+      - name: Install dependencies
+        uses: ./.github/actions/install-deps
+        with:
+          provider: ${{ needs.changes.outputs.provider }}
+
+      - name: Give git and jj an identity for the tests that spawn them
+        run: |
+          git config --global user.name "maocode CI"
+          git config --global user.email "ci@maocode.invalid"
+          git config --global init.defaultBranch main
+          git config --global commit.gpgsign false
+          echo "JJ_USER=maocode CI" >> "$GITHUB_ENV"
+          echo "JJ_EMAIL=ci@maocode.invalid" >> "$GITHUB_ENV"
+
+      # Six parallel test files each spawn several Node processes (a build, a server, two workers, a CLI call): on a
+      # 4-vCPU runner that oversubscribed the box and the heavyweight files hit their per-test timeouts (02, 09, 10 and 11
+      # in run 45801832094). Serially, the same suite measured 80 s on a 4-vCPU Linux box against 100-134 s at 6/2
+      # workers, so CI runs one file at a time; `vitest.config.ts` keeps the 6-worker default for a many-core laptop.
+      # The 200 ms cold-boot budget (criterion 1) is a developer-hardware claim the shared runner cannot meet: the test
+      # keeps its functional checks and logs the samples instead (acceptance/README.md, plans/17 T14).
+      - name: Run the acceptance suite
+        env:
+          MAOCODE_BOOT_BUDGET: off
+        run: |
+          set -o pipefail
+          mkdir -p test-reports
+          node --run test:acceptance -- --maxWorkers=1 --bail=1 --reporter=default --reporter=junit --outputFile.junit=test-reports/acceptance.xml 2>&1 | tee test-reports/acceptance.log
+
+      - name: Upload the acceptance report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: acceptance-test-reports
+          path: test-reports/
+          if-no-files-found: ignore

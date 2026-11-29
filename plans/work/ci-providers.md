@@ -44,6 +44,7 @@ App's permissions (`gh api /apps/circleci-app`: contents, issues, metadata, pull
 | L6  | Both providers compute the same lane from the same Actions history; CircleCI reads it with `CI_LANE_GITHUB_TOKEN`, because its own token cannot. Without it CircleCI never selects itself in `auto` and warns. At a transition one push may run on two lanes or none; the next push corrects it.                                                                | `DECIDED` |
 | L7  | Each `main` run has its own concurrency group, so a stuck run no longer holds every later push; the superseded-head rule (decision 9) does the collapsing instead.                                                                                                                                                                                              | `DECIDED` |
 | L8  | When GitHub refuses `changes`, Sengi is unreachable too (GitHub schedules it through that job), so the rest of the month runs on CircleCI. Putting `changes` on Sengi would make it wait forever on a spent Sengi instead.                                                                                                                                       | `DECIDED` |
+| L9  | CircleCI validates the file before any job runs and rejects an expression-valued `runs-on` (every pipeline failed with `job cancel-siblings: invalid workflow: runs-on label "${{ … }}" is not supported`). It reads `.circleci/github-actions-ci.yml` instead, generated from `ci.yml` by `tooling/ci-circleci`: literal `ubuntu-latest`, GitHub-only jobs and `concurrency` dropped, and every construct the feature table marks rejected refused at generation. `node --run regen -- --check` (CI's `checks` job) fails while it is stale; it sits outside `.github/workflows/` so GitHub never runs it. | `DECIDED` |
 
 Flip it: write one of `auto`, `sengi`, `github`, `circleci` as the only content of `.github/ci-provider` and land it;
 the commit that flips it already runs on the new lane. A forced `sengi` needs `vars.CI_RUNNER`. While another lane runs,
@@ -51,6 +52,10 @@ GitHub's `changes` still costs 1 GitHub minute a push (or is refused for free wh
 about 10 credits; pause the CircleCI trigger if it stays unused for long.
 
 Owner setup for `auto`:
+
+0. Point the CircleCI pipeline at the generated file: **CircleCI → Project Settings → Project Setup → pipeline
+   `build-and-test` → edit (pencil) → Config filepath** → `.circleci/github-actions-ci.yml`, keep the **GitHub Actions
+   workflow file** box ticked, **Save**.
 
 1. Create a fine-grained token at **GitHub → Settings → Developer settings → Fine-grained tokens**: resource owner
    `astahmer`, repository `astahmer/maocode` only, repository permission **Actions: Read and write**, account
@@ -70,7 +75,7 @@ Nothing here can be done from the repository; none of it needs a card or a paid 
    Free, credits at 0 stop jobs instead of billing.
 2. **Create Project** → name `maocode` → pipeline name `github-actions-ci` → **GitHub Cloud**: install the CircleCI GitHub
    App on the `astahmer` account with **Only select repositories** → `astahmer/maocode`.
-3. **Select your config source** → **Use existing GitHub Actions workflow file** → `.github/workflows/ci.yml`. Checkout
+3. **Select your config source** → **Use existing GitHub Actions workflow file** → `.circleci/github-actions-ci.yml`. Checkout
    source: the same repository. (CLI equivalent: `circleci pipeline create … --config-file .github/workflows/ci.yml --config-file-type github-actions`;
    the flag matters, without it CircleCI reads the file as CircleCI syntax.)
 4. Trigger: **Pushes to default branch** only. Not "All pushes" (CircleCI ignores `on.push.branches`), not a PR preset
@@ -147,7 +152,7 @@ save is about 0.71 × 15 = 10.7 GB-days:
 | `setup-node` `cache:` (needs `ACTIONS_RUNTIME_TOKEN`) | Silently skipped                              | `actions/cache/restore` + `save` in `install-deps`, CircleCI only.                                                      |
 | `actions/cache` `cache-hit`                         | Always `false`                                  | A step checks whether the store directory came back before saving.                                                      |
 | `upload-artifact` `retention-days`                  | Ignored (15 days, Free)                         | Reports upload on failure only, so they stay small.                                                                     |
-| `runs-on` labels                                    | Only `ubuntu-*` and `self-hosted`               | Never set `CI_RUNNER` in CircleCI; the expression falls back to `ubuntu-latest`.                                        |
+| `runs-on` labels | Only `ubuntu-*` and `self-hosted`, checked before any job runs, so no expression | The generated `.circleci/github-actions-ci.yml` has literal `ubuntu-latest` everywhere (L9). |
 | `gh run cancel` with `github.run_id`                | Run id is a UUID                                | `cancel-siblings` is GitHub-only.                                                                                       |
 | Releases, attestations                              | Not emulated                                    | `release-cli.yml` stays on GitHub.                                                                                      |
 
