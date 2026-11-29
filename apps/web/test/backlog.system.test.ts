@@ -8,6 +8,7 @@ import {
   openSettings,
   platform,
   press,
+  pressKey,
   seeAttached,
   seeText,
   seeVisible,
@@ -132,6 +133,45 @@ describe('web: backlog board', () => {
               yield* press(page, '#backlog-sheet-close', 'Escape')
               yield* Effect.promise(() => page.locator('#backlog-sheet').waitFor({ state: 'detached', timeout: 0 }))
             }
+
+            // Keyboard: ↑ / ↓ move the caret between the cards of one column, and Enter opens the one it reached. No
+            // card changes column — → and ← are the keys that do that, and the ends of a column are boundaries. Both
+            // viewports share the session, so the pass counts the cards it finds and adds its own on top.
+            const cardsIn = () => Promise.all(['todo', 'doing', 'done'].map(column => page.locator(`#backlog-column-${column} button`).count()))
+            const [beforeTodo = 0, beforeDoing = 0, beforeDone = 0] = yield* Effect.promise(cardsIn)
+            const names = [`Caret one (${viewport.name})`, `Caret two (${viewport.name})`]
+            for (const name of names) {
+              yield* fill(page, '#backlog-new', name)
+              yield* press(page, '#backlog-new', 'Enter')
+              yield* seeAttached(page, cardIn('todo', name))
+            }
+            const todo = page.locator('#backlog-column-todo button')
+            // The board's order is its own (newest first): the column names the row, and the keys walk it.
+            const row = yield* Effect.promise(() => todo.evaluateAll(cards => cards.map(card => card.getAttribute('aria-label') ?? '')))
+            const [firstCard = '', nextCard = ''] = row
+            assert.deepStrictEqual(
+              [firstCard, nextCard].map(label => names.some(name => label.includes(name))),
+              [true, true],
+              'this pass’s two cards sit next to each other at the top of the column',
+            )
+            const focusedCard = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? '')
+            yield* Effect.promise(() => todo.first().focus())
+            // The first card of a column is its boundary: ↑ moves nothing and takes nothing out of the column.
+            yield* pressKey(page, 'ArrowUp')
+            assert.strictEqual(yield* Effect.promise(focusedCard), firstCard, '↑ at the top of a column stays on the card')
+            yield* pressKey(page, 'ArrowDown')
+            assert.strictEqual(yield* Effect.promise(focusedCard), nextCard, '↓ moves the caret to the next card of its column')
+            yield* pressKey(page, 'Enter')
+            const reached = names.find(name => nextCard.includes(name))
+            assert.isDefined(reached, 'the card the caret reached is one of the two new ones')
+            yield* seeText(page, '#backlog-sheet', reached)
+            yield* Effect.promise(() => page.locator('#backlog-sheet-close').click())
+            yield* Effect.promise(() => page.locator('#backlog-sheet').waitFor({ state: 'detached', timeout: 0 }))
+            assert.deepStrictEqual(
+              yield* Effect.promise(cardsIn),
+              [beforeTodo + 2, beforeDoing, beforeDone],
+              'the arrows that move the caret leave every card in the column it was in',
+            )
             yield* press(page, '#backlog-close', 'Escape')
             // Escape closes the open sheet, then the board.
             yield* Effect.promise(() => page.locator('#backlog').waitFor({ state: 'detached', timeout: 0 }))

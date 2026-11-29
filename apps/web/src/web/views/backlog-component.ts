@@ -57,6 +57,11 @@ export const BacklogMessage = UiSchema.TaggedEnum({
   /** The empty board's "Add an item": the caret goes to the new-item field in the header. */
   AddAsked: {},
   AddFocused: {},
+  /**
+   * ↑ or ↓ on a card: the caret moves to the neighbouring visible card of the same column. `id` is the card the person
+   * was on, and the update names the neighbour from the board it holds, so a hidden card is never a stop.
+   */
+  FocusAsked: { id: Schema.String, direction: Schema.Literals(['up', 'down']) },
 })
 export type BacklogMessage = typeof BacklogMessage.Type
 
@@ -377,6 +382,25 @@ const neighbour = (board: BacklogModel, status: string, step: number) => {
   return index === -1 ? undefined : board.columns[index + step]?.id
 }
 
+/** The cards one column draws: the board's filter decides, so a card it hides is not a stop for ↑ / ↓. */
+const visibleCards = (board: BacklogModel, status: string) =>
+  board.items.filter(item => item.status === status && (board.filter === 'all' || item.attention !== 'none'))
+
+/** ↑ / ↓ move the caret to the neighbouring visible card of the same column; the ends of a column are boundaries. */
+const neighbourCard = (board: BacklogModel, id: string, step: number) => {
+  const item = board.items.find(each => each.id === id)
+  if (item === undefined) return undefined
+  const row = visibleCards(board, item.status)
+  const index = row.findIndex(each => each.id === id)
+  return index === -1 ? undefined : row[index + step]?.id
+}
+
+/**
+ * The button that carries one card, named after its item: the view puts it on the row it draws and the update focuses
+ * the neighbour's, so the caret moves through the refs of this board instance and never a document selector.
+ */
+const cardRef = (id: string) => Html.ref(`BacklogCard-${id}`, 'button')
+
 /** The empty board's one action: the caret goes to the new-item field, so typing adds the first item. */
 const NewItemField = Html.ref('NewItemField', 'input')
 
@@ -407,6 +431,7 @@ const card = ({ h, model }: Board, item: Item) =>
     h.button
       .attr('id', `backlog-card-${item.id}`)
       .class(styles.card)
+      .ref(cardRef(item.id))
       .draggable({ [dragType]: item.id }, { effectAllowed: 'move' })
       .on('dragstart', () => BacklogMessage.Dragged({ id: item.id }))
       .on('dragend', ({ dropped }) => BacklogMessage.Dropped({ completed: dropped }))
@@ -414,14 +439,19 @@ const card = ({ h, model }: Board, item: Item) =>
       .on(
         'keydown',
         ({ key }) => {
+          if (key === 'ArrowUp' || key === 'ArrowDown') return BacklogMessage.FocusAsked({ id: item.id, direction: key === 'ArrowUp' ? 'up' : 'down' })
           const status = key === 'ArrowRight' ? neighbour(model, item.status, 1) : key === 'ArrowLeft' ? neighbour(model, item.status, -1) : undefined
           return status === undefined ? undefined : BacklogMessage.Moved({ id: item.id, status })
         },
+        // Only the arrows the handler answers are cancelled: Enter and Space keep activating the card.
         { preventDefault: true },
       )
       .attr('data-selected', String(item.id === model.selected))
       .attr('data-attention', String(item.attention !== 'none'))
-      .attr('aria-label', `b:${item.id} ${item.title}, ${item.status}${item.attention === 'none' ? '' : `, needs ${item.attention}`}. Arrow keys move it.`)
+      .attr(
+        'aria-label',
+        `b:${item.id} ${item.title}, ${item.status}${item.attention === 'none' ? '' : `, needs ${item.attention}`}. Up and down move between cards; left and right move this one to another column.`,
+      )
       .children(
         h.span.class(truncate).children(item.title),
         h.span
@@ -436,7 +466,7 @@ const card = ({ h, model }: Board, item: Item) =>
   )
 
 const column = (board: Board, shown: Column) => {
-  const items = board.model.items.filter(item => item.status === shown.id && (board.model.filter === 'all' || item.attention !== 'none'))
+  const items = visibleCards(board.model, shown.id)
   return board.h.section
     .key(shown.id)
     .attr('id', `backlog-column-${shown.id}`)
@@ -733,6 +763,11 @@ export const BacklogNoDeps = BacklogDef.make({
     Close: $ => $.emit(BacklogEvents.Closed()),
     AddAsked: $ => $.run(HtmlCommand.focus(NewItemField, () => BacklogMessage.AddFocused())),
     AddFocused: $ => $,
+    // The caret moves and nothing else does: a boundary sends no focus, so ↑ / ↓ never wraps or changes the filter.
+    FocusAsked: ($, { id, direction }) => {
+      const next = neighbourCard($.model, id, direction === 'up' ? -1 : 1)
+      return next === undefined ? $ : $.run(HtmlCommand.Focus.make({ ref: cardRef(next) }).pipe(Command.asNoop))
+    },
   },
   subscriptions: () => [
     Subscription.make(

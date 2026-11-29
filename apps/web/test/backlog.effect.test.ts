@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { HtmlCommand } from '@effect/ui/html'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
@@ -79,6 +80,14 @@ const loadedOf = (scene: string) => {
 
 const board = Locator.attr('id', 'backlog')
 
+/** One card, by the item it draws. */
+const cardAt = (id: string) => Locator.attr('id', `backlog-card-${id}`)
+
+/** The refs the pending Commands name, so a case proves which card an arrow key aimed the caret at. */
+const refsAsked = (scene: { readonly pending: ReadonlyArray<{ readonly command: { readonly args: unknown } }> }) =>
+  // SAFETY: a scene erases a pending Command's args to `unknown`, and the only one these cases issue is a ref.
+  scene.pending.map(entry => (entry.command.args as { readonly ref: { readonly key: string } }).ref.key)
+
 describe('the backlog board on Effect UI', () => {
   it.effect('scene: the plugin off offers its switch, and turning it on adds the board', () =>
     Effect.gen(function* () {
@@ -119,9 +128,15 @@ describe('the backlog board on Effect UI', () => {
         .expect(Locator.attr('id', 'backlog-column-doing'))
         .toHaveAttribute('aria-label', 'In progress, 1 items')
         .expect(Locator.attr('id', 'backlog-card-k3f9'))
-        .toHaveAttribute('aria-label', 'b:k3f9 Open a scene by its URL in the viewer, doing. Arrow keys move it.')
+        .toHaveAttribute(
+          'aria-label',
+          'b:k3f9 Open a scene by its URL in the viewer, doing. Up and down move between cards; left and right move this one to another column.',
+        )
         .expect(Locator.attr('id', 'backlog-card-m7p2'))
-        .toHaveAttribute('aria-label', 'b:m7p2 Price the fixture before the capture runs, todo, needs blocked. Arrow keys move it.')
+        .toHaveAttribute(
+          'aria-label',
+          'b:m7p2 Price the fixture before the capture runs, todo, needs blocked. Up and down move between cards; left and right move this one to another column.',
+        )
         // A mirrored item carries the tracker's key, and the sheet opens on the item the board holds.
         .expect(Locator.text('MAO-142'))
         .toExist()
@@ -161,6 +176,32 @@ describe('the backlog board on Effect UI', () => {
         .resolve(MoveItem, loaded({ columns: [todo, doing, done], items: [{ ...held, status: 'done' }] }))
         .expect(Locator.attr('id', 'backlog-card-x2ct'))
         .toExist()
+    }),
+  )
+
+  it.effect('scene: ↓ moves the caret to the next visible card of its column, ↑ back, and neither moves an item', () =>
+    Effect.gen(function* () {
+      const first = item({ id: 'a1', title: 'First', status: 'todo', attention: 'blocked' })
+      const third = item({ id: 'c3', title: 'Third', status: 'todo', attention: 'blocked' })
+      // A card with nothing to answer sits between them, and another column's card is no neighbour either.
+      const hidden = item({ id: 'h4', title: 'Hidden', status: 'todo' })
+      const elsewhere = item({ id: 'e5', title: 'Elsewhere', status: 'doing' })
+      const s = yield* HtmlScene.make(BacklogNoDeps, {})
+      s.resolve(LoadBoard, loaded({ columns: [todo, doing], items: [first, hidden, third, elsewhere] }))
+      // Every card drawn: ↓ asks for the next card's own ref, and sends no move.
+      s.keydown(cardAt('a1'), 'ArrowDown').check(scene => assert.deepStrictEqual(refsAsked(scene), ['BacklogCard-h4']))
+      s.resolve(HtmlCommand.Focus, { found: true }).expectNone()
+      s.keydown(cardAt('h4'), 'ArrowDown').check(scene => assert.deepStrictEqual(refsAsked(scene), ['BacklogCard-c3']))
+      s.resolve(HtmlCommand.Focus, { found: true }).expectNone()
+      // The ends of the row are boundaries: no wrap to the other end, and no item moves.
+      s.keydown(cardAt('a1'), 'ArrowUp').expectNone()
+      s.keydown(cardAt('c3'), 'ArrowDown').expectNone()
+      // A filtered-out card is skipped: with only the cards a person has to answer shown, c3 follows a1.
+      s.change(Locator.attr('id', 'backlog-filter'), 'attention')
+        .keydown(cardAt('a1'), 'ArrowDown')
+        .check(scene => assert.deepStrictEqual(refsAsked(scene), ['BacklogCard-c3']))
+        .resolve(HtmlCommand.Focus, { found: true })
+        .expectNone()
     }),
   )
 
