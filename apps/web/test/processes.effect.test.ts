@@ -9,7 +9,8 @@ import { LoadLogs, LoadProcesses, ProcessesMessage, ProcessesNoDeps, Restart, St
 /**
  * The Processes panel (`plans/ui-parity.md` §4.3): every process `processes.list` records, Start/Stop/Restart
  * (`processes.start`, `processes.stop`, `processes.restart`), and the log `processes.logs` returns, refreshed by a
- * Subscription that polls while a log pane is open. Nothing here starts or stops anything without a click.
+ * Subscription that polls while a log pane is open. Nothing here starts or stops anything without a click, and the
+ * panel makes no claim about the list until it has read one (`plans/ui-parity.md` §4.3).
  */
 
 const process = (name: string, over: Partial<Process> = {}): Process => ({
@@ -36,13 +37,26 @@ const button = (name: string) => HtmlLocator.role('button', { name })
 
 const inProcess = (name: string, locator: Parameters<typeof Locator.inside>[1]) => Locator.inside(Locator.attr('data-process', name), locator)
 
+/** One Details row: its label and the value beside it, matched by the value's own text. */
+const detail = (label: string, value: string) => Locator.inside(Locator.attr('data-process-detail', label), Locator.text(value))
+
 const loaded = (rows: ReadonlyArray<Process>) => ProcessesMessage.Loaded({ rows: [...rows] })
 
 describe('Processes on Effect UI', () => {
-  it.effect('scene: with no process started it says how one is started', () =>
+  it.effect('scene: the first read is a skeleton, and only a loaded empty list says there is none', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ProcessesNoDeps, {})
-      s.resolve(LoadProcesses, loaded([])).expect(Locator.text('No process started from here yet')).toExist()
+      // Before `processes.list` answers the panel knows nothing: a placeholder, and no sentence pretending it read.
+      s.expect(Locator.attr('data-processes-loading', 'true'))
+        .toExist()
+        .expect(Locator.text('No process started from here yet'))
+        .toBeAbsent()
+        .resolve(LoadProcesses, loaded([]))
+        .expect(Locator.attr('data-processes-loading', 'true'))
+        .toBeAbsent()
+        // One line, once: the Start form below is the one action it points at.
+        .expect(Locator.attr('id', 'processes-empty'))
+        .toHaveText('No process started from here yet. Start one below.')
     }),
   )
 
@@ -61,11 +75,15 @@ describe('Processes on Effect UI', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ProcessesNoDeps, {})
       s.resolve(LoadProcesses, loaded([process('dev')]))
+        // The row's whole head: the name, and one status the eye can read without parsing a line of facts.
         .expect(inProcess('dev', Locator.attr('data-status', 'running')))
+        .toHaveText('running')
+        .expect(inProcess('dev', Locator.text('dev')))
         .toExist()
-        .expect(inProcess('dev', Locator.text('vite --port 5173')))
+        // The command and the pid it names are folded into Details, one press away.
+        .expect(inProcess('dev', detail('Command', 'vite --port 5173')))
         .toExist()
-        .expect(inProcess('dev', Locator.text('pid 4242')))
+        .expect(inProcess('dev', detail('PID', '4242')))
         .toExist()
         .click(inProcess('dev', button('Stop')))
         .expectExact(Stop.make({ name: 'dev' }))
@@ -75,6 +93,27 @@ describe('Processes on Effect UI', () => {
         .expectExact(LoadProcesses)
         .resolve(LoadProcesses, loaded([process('dev', { status: 'stopped', pid: null, exitCode: 0 })]))
         .expect(inProcess('dev', Locator.attr('data-status', 'stopped')))
+        .toHaveText('stopped')
+    }),
+  )
+
+  it.effect('scene: pid, command, directory, log path and policy sit in one Details, not in the row', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ProcessesNoDeps, {})
+      s.resolve(LoadProcesses, loaded([process('dev', { command: 'pnpm exec vite --port 5173 --strictPort', cwd: '/p/maocode/apps/web' })]))
+        .expect(inProcess('dev', Locator.attr('data-process-details', 'true')))
+        .toExist()
+        .expect(inProcess('dev', Locator.text('Details')))
+        .toExist()
+        .expect(inProcess('dev', detail('PID', '4242')))
+        .toExist()
+        .expect(inProcess('dev', detail('Command', 'pnpm exec vite --port 5173 --strictPort')))
+        .toExist()
+        .expect(inProcess('dev', detail('Directory', '/p/maocode/apps/web')))
+        .toExist()
+        .expect(inProcess('dev', detail('Log', '/p/home/processes/dev.log')))
+        .toExist()
+        .expect(inProcess('dev', detail('Restart', 'No restart')))
         .toExist()
     }),
   )
@@ -127,6 +166,21 @@ describe('Processes on Effect UI', () => {
         .toExist()
         .expectExact(LoadProcesses)
         .resolve(LoadProcesses, loaded([process('watcher', { command: 'pnpm run watch' })]))
+    }),
+  )
+
+  it.effect('story: Logs on a failed process is the recovery, and reading its output changes nothing about it', () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(ProcessesNoDeps, {})
+      const failed = process('dev', { status: 'failed', pid: null, exitCode: 1, note: 'Exited with code 1.' })
+      s.resolve(LoadProcesses, loaded([failed]))
+      s.send(ProcessesMessage.ClickedLogs({ name: 'dev' })).resolve(LoadLogs, ProcessesMessage.LoadedLogs(logs('dev', 'Error: port 5173 already in use')))
+      // A read, not a write: the record it read is exactly the record the view still holds.
+      assert.deepStrictEqual(s.model.rows, [failed])
+      assert.strictEqual(s.model.logsOf, 'dev')
+      assert.strictEqual(s.model.logs, 'Error: port 5173 already in use')
+      assert.strictEqual(s.model.busy, false)
+      assert.strictEqual(s.model.error, '')
     }),
   )
 

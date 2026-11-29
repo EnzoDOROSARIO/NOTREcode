@@ -16,6 +16,11 @@ import { Process, processesList, processesLogs, processesRestart, processesStart
  * returns in a pane that refreshes while it is open. An Effect UI island (`effect-ui/island.ts`): it reads through the
  * page's connection and the shell gives it a palette row and a panel kind (`effect-ui/islands.ts`).
  *
+ * Quiet until action is needed: the list is a skeleton until the first read answers, a row leads with its name and one
+ * status mark, and the pid, command, directory, log path and restart policy sit behind one Details. Logs is the direct
+ * recovery a failed process needs, and it only reads. Every action is a native `button` whose press is registered once,
+ * so a row that is busy for a moment never loses the handler its next press needs.
+ *
  * The pane polls a unary read instead of following: `processes.follow` is a subscription and the palette only carries
  * unary calls (`plans/ui-parity.md` §8.2). `processes.logs` takes a `tail`, not a `from` offset, so each poll replaces
  * the tail it shows rather than appending to a cursor.
@@ -143,17 +148,23 @@ const styles = {
     display: 'flex',
     flexDirection: 'column',
     gap: 1,
+    minWidth: 0,
     paddingBlock: 1.25,
     paddingInline: 1.75,
     '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
   }),
-  head: css.class({ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap' }),
-  title: css.class({ fontWeight: 'medium', fontSize: 'md', overflowWrap: 'anywhere' }),
-  facts: css.class({ color: 'fg-muted', fontSize: 'sm', fontVariantNumeric: 'tabular-nums' }),
-  command: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', fontFamily: 'mono', overflowWrap: 'anywhere' }),
-  note: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm' }),
-  actions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1 }),
-  form: css.class({
+  head: css.class({ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1.5, minWidth: 0, flexWrap: 'wrap' }),
+  title: css.class({ fontWeight: 'medium', fontSize: 'md', minWidth: 0, overflowWrap: 'anywhere' }),
+  status: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.75, color: 'fg-muted', fontSize: 'sm', whiteSpace: 'nowrap' }),
+  mark: css.class({ width: '8px', height: '8px', borderRadius: 'full', flexShrink: 0 }),
+  note: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
+  details: css.class({ minWidth: 0, maxHeight: '240px', overflowY: 'auto', overflowX: 'hidden', fontSize: 'sm', color: 'fg-muted' }),
+  summary: css.class({ cursor: 'pointer', color: 'fg-muted', fontSize: 'sm', width: 'fit-content' }),
+  detailsList: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, margin: 0, marginTop: 1, minWidth: 0 }),
+  detail: css.class({ display: 'flex', gap: 1, minWidth: 0, alignItems: 'baseline' }),
+  detailLabel: css.class({ flexShrink: 0, width: '72px', color: 'fg-subtle', fontSize: 'xs' }),
+  detailValue: css.class({ margin: 0, minWidth: 0, flex: '1 1 auto', fontFamily: 'mono', fontSize: 'xs', overflowWrap: 'anywhere' }),
+  skeleton: css.class({
     display: 'flex',
     flexDirection: 'column',
     gap: 1.5,
@@ -164,9 +175,25 @@ const styles = {
     borderColor: 'border',
     borderRadius: 'lg',
   }),
-  fields: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1.5 }),
-  field: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, flex: '1 1 200px', fontSize: 'sm', color: 'fg-muted' }),
-  logs: css.class({ display: 'flex', flexDirection: 'column', gap: 1 }),
+  skeletonRow: css.class({ height: '16px', borderRadius: 'sm', backgroundColor: 'bg-muted' }),
+  actions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center' }),
+  // Stop and Restart travel together, a tighter gap apart; Logs stands on its own as the quiet read.
+  control: css.class({ display: 'flex', flexWrap: 'wrap', gap: 0.5, alignItems: 'center' }),
+  form: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1.5,
+    minWidth: 0,
+    paddingBlock: 1.25,
+    paddingInline: 1.75,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+  }),
+  fields: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1.5, minWidth: 0 }),
+  field: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, flex: '1 1 200px', minWidth: 0, fontSize: 'sm', color: 'fg-muted' }),
+  logs: css.class({ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }),
   log: css.class({
     margin: 0,
     padding: 1.5,
@@ -182,8 +209,19 @@ const styles = {
   }),
 }
 
+/** The status mark's tone: one dot per state, so a row says how it is before it says anything else. */
+const marks = {
+  running: css.class({ backgroundColor: 'success' }),
+  failed: css.class({ backgroundColor: 'danger' }),
+  orphaned: css.class({ backgroundColor: 'warning' }),
+  exited: css.class({ backgroundColor: 'fg-subtle' }),
+  stopped: css.class({ backgroundColor: 'fg-subtle' }),
+} as const
+
 const ProcessesModel = Schema.Struct({
   rows: Schema.Array(Process),
+  /** Whether `processes.list` has answered once: until it has, the list is a skeleton, never an empty claim. */
+  loaded: Schema.Boolean,
   /** The process whose output the pane shows; `''` when the pane is closed. */
   logsOf: Schema.String,
   logs: Schema.String,
@@ -204,15 +242,8 @@ const ProcessesDef = Html.component({ name: 'Processes', model: ProcessesModel, 
 /** `2026-11-26 18:02` in UTC: when the last write touched the record, the same in every reader's browser. */
 const moment = (at: number): string => new Date(at).toISOString().slice(0, 16).replace('T', ' ')
 
-/** What the row says under its name: the state, how to reach it, and why it is not running when it is not. */
-const facts = (row: ProcessRow): string => {
-  const parts: Array<string> = [row.status]
-  if (row.pid !== null) parts.push(`pid ${row.pid}`)
-  if (row.exitCode !== null) parts.push(`exit ${row.exitCode}`)
-  if (row.restarts > 0) parts.push(`${row.restarts} restart(s)`)
-  parts.push(`since ${moment(row.startedAt)}`)
-  return parts.join(' · ')
-}
+/** The restart policy in the user's words: what happens when this process exits. */
+const policy = (row: ProcessRow): string => (row.restart.policy === 'never' ? 'No restart' : `Restart ${row.restart.policy}, up to ${row.restart.maxRestarts}`)
 
 /** The output pane: the tail `processes.logs` returned, refreshed by the `logs` Subscription while it is open. */
 const logsView = ProcessesDef.fragment((h, model: ProcessesModel) =>
@@ -231,40 +262,76 @@ const logsView = ProcessesDef.fragment((h, model: ProcessesModel) =>
   ),
 )
 
-/** One process: its state, the command it runs, its restart policy, and the three actions plus its logs. */
-const rowView = ProcessesDef.fragment((h, model: ProcessesModel, row: ProcessRow) =>
-  h.li
+/**
+ * One process: its name and one status mark, the output it wrote (the recovery a failed process needs), Stop and
+ * Restart as one control, and everything else — pid, command, directory, log path, policy — behind one Details.
+ */
+const rowView = ProcessesDef.fragment((h, model: ProcessesModel, row: ProcessRow) => {
+  const detail = (label: string, value: string) =>
+    h.div
+      .attr('data-process-detail', label)
+      .class(styles.detail)
+      .children(h.dt.class(styles.detailLabel).children(label), h.dd.class(styles.detailValue).children(value))
+  // Stop and Restart come and go with `busy`, so they are native buttons: a kit button that starts disabled would keep
+  // the no-op press it was mounted with, and never take the press the next state needs.
+  const action = (label: string, marker: string, tone: string, disabled: boolean, message: typeof ProcessesMessage.Type) =>
+    h.button
+      .attr('type', 'button')
+      .attr('data-process-action', marker)
+      .class(tone)
+      .disabled(disabled)
+      .on('click', () => message)
+      .children(label)
+  return h.li
     .key(row.name)
     .class(styles.row)
     .attr('data-process', row.name)
     .children(
       h.div
         .class(styles.head)
-        .children(h.span.class(styles.title).children(row.name), h.span.attr('data-status', row.status).class(styles.facts).children(facts(row))),
-      h.p.class(styles.command).children(row.command),
+        .children(
+          h.span.class(styles.title).children(row.name),
+          h.span
+            .attr('data-status', row.status)
+            .class(styles.status)
+            .children(h.span.attr('aria-hidden', 'true').class(styles.mark, marks[row.status]), row.status),
+        ),
       row.note === null ? [] : h.p.class(styles.note).children(row.note),
-      h.p
-        .class(settingsNote)
-        .children(`${row.restart.policy === 'never' ? 'No restart' : `Restart ${row.restart.policy}, up to ${row.restart.maxRestarts}`} · ${row.log}`),
       h.div.class(styles.actions).children(
-        Button(h, { props: { type: 'button', disabled: model.busy }, onPress: ProcessesMessage.ClickedStop({ name: row.name }) })
-          .attr('data-process-action', 'stop')
-          .class(buttonClasses.danger)
-          .children('Stop'),
-        Button(h, { props: { type: 'button', disabled: model.busy || row.command === '' }, onPress: ProcessesMessage.ClickedRestart({ name: row.name }) })
-          .attr('data-process-action', 'restart')
-          .class(buttonClasses.primarySm)
-          .children('Restart'),
+        h.div
+          .attr('data-process-control', '')
+          .class(styles.control)
+          .children(
+            action('Stop', 'stop', buttonClasses.danger, model.busy, ProcessesMessage.ClickedStop({ name: row.name })),
+            action('Restart', 'restart', buttonClasses.primarySm, model.busy || row.command === '', ProcessesMessage.ClickedRestart({ name: row.name })),
+          ),
+        // The recovery a failed process needs, and it only reads: never disabled, so its press always reaches the island.
         Button(h, { props: { type: 'button' }, onPress: ProcessesMessage.ClickedLogs({ name: row.name }) })
           .attr('data-process-action', 'logs')
           .class(buttonClasses.secondarySm)
           .children('Logs'),
       ),
+      h.details
+        .attr('data-process-details', 'true')
+        .class(styles.details)
+        .children(
+          h.summary.class(styles.summary).children('Details'),
+          h.dl
+            .class(styles.detailsList)
+            .children(
+              detail('Command', row.command),
+              detail('Directory', row.cwd),
+              detail('PID', row.pid === null ? '—' : String(row.pid)),
+              detail('Log', row.log),
+              detail('Restart', policy(row)),
+              detail('Since', moment(row.startedAt)),
+            ),
+        ),
       model.logsOf === row.name ? logsView(h, model) : [],
-    ),
-)
+    )
+})
 
-/** The Start form: both fields are needed, so Start stays disabled until they are filled. */
+/** The Start form: both fields are needed, and the Start action sits below the one line that says what it does. */
 const startForm = ProcessesDef.fragment((h, model: ProcessesModel) =>
   h.div
     .attr('data-start-form', '')
@@ -294,21 +361,31 @@ const startForm = ProcessesDef.fragment((h, model: ProcessesModel) =>
       ),
       h.p.class(settingsNote).children('Runs under this installation’s supervisor, so it outlives a page reload and a harness restart.'),
       h.div.class(styles.actions).children(
-        Button(h, {
-          props: { type: 'button', disabled: model.busy || model.name.trim() === '' || model.command.trim() === '' },
-          onPress: ProcessesMessage.ClickedStart(),
-        })
+        h.button
+          .attr('type', 'button')
           .attr('data-action', 'start')
           .class(buttonClasses.primarySm)
+          .disabled(model.busy || model.name.trim() === '' || model.command.trim() === '')
+          .on('click', () => ProcessesMessage.ClickedStart())
           .children('Start'),
       ),
     ),
+)
+
+/** What the panel says while the first read is in flight: three quiet rows, and no claim about what it has not read. */
+const skeleton = ProcessesDef.fragment((h, _model: ProcessesModel) =>
+  h.div
+    .attr('data-processes-loading', 'true')
+    .attr('aria-hidden', 'true')
+    .class(styles.skeleton)
+    .children(h.div.class(styles.skeletonRow), h.div.class(styles.skeletonRow), h.div.class(styles.skeletonRow)),
 )
 
 export const ProcessesNoDeps = ProcessesDef.make({
   init: $ =>
     $.set({
       rows: [],
+      loaded: false,
       logsOf: '',
       logs: '',
       logsTruncated: false,
@@ -319,17 +396,21 @@ export const ProcessesNoDeps = ProcessesDef.make({
       busy: false,
     }).run(LoadProcesses.make()),
   update: {
-    Loaded: ($, { rows }) => $.evolve({ rows, busy: false, error: '' }),
-    LoadedLogs: ($, { name, text, truncated }) => $.evolve({ logsOf: name, logs: text, logsTruncated: truncated }),
+    Loaded: ($, { rows }) => $.evolve({ rows, loaded: true, busy: false, error: '' }),
+    // A poll answers for the process whose pane is open: a tail that arrives after the pane moved is not this pane's.
+    LoadedLogs: ($, { name, text, truncated }) => ($.model.logsOf === name ? $.evolve({ logs: text, logsTruncated: truncated }) : $),
     ClickedLogs: ($, { name }) => $.evolve({ logsOf: name, logs: '', logsTruncated: false, error: '' }).run(LoadLogs.make({ name })),
     ClosedLogs: $ => $.evolve({ logsOf: '', logs: '', logsTruncated: false }),
     TypedName: ($, { value }) => $.evolve({ name: value }),
     TypedCommand: ($, { value }) => $.evolve({ command: value }),
-    ClickedStart: $ => $.evolve({ busy: true, notice: '', error: '' }).run(Start.make({ name: $.model.name.trim(), command: $.model.command.trim() })),
+    ClickedStart: $ =>
+      $.model.busy || $.model.name.trim() === '' || $.model.command.trim() === ''
+        ? $
+        : $.evolve({ busy: true, notice: '', error: '' }).run(Start.make({ name: $.model.name.trim(), command: $.model.command.trim() })),
     Started: ($, { name }) => $.evolve({ busy: false, name: '', command: '', notice: `Started ${name}.` }).run(LoadProcesses.make()),
-    ClickedStop: ($, { name }) => $.evolve({ busy: true, notice: '', error: '' }).run(Stop.make({ name })),
+    ClickedStop: ($, { name }) => ($.model.busy ? $ : $.evolve({ busy: true, notice: '', error: '' }).run(Stop.make({ name }))),
     Stopped: ($, { name }) => $.evolve({ busy: false, notice: `Stopped ${name}.` }).run(LoadProcesses.make()),
-    ClickedRestart: ($, { name }) => $.evolve({ busy: true, notice: '', error: '' }).run(Restart.make({ name })),
+    ClickedRestart: ($, { name }) => ($.model.busy ? $ : $.evolve({ busy: true, notice: '', error: '' }).run(Restart.make({ name }))),
     Restarted: ($, { name }) => $.evolve({ busy: false, notice: `Restarted ${name}.` }).run(LoadProcesses.make()),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
   },
@@ -355,25 +436,24 @@ export const ProcessesNoDeps = ProcessesDef.make({
   view: (h, model) =>
     h.section
       .attr('id', 'processes-panel')
-      .attr('aria-busy', String(model.busy))
+      .attr('aria-busy', String(model.busy || !model.loaded))
       .class(settingsPanel)
       .children(
         model.error === ''
           ? h.p.attr('id', 'processes-error')
           : h.p.attr('id', 'processes-error').attr('role', 'alert').class(inlineError).children(model.error),
         model.notice === '' ? [] : h.p.attr('id', 'processes-notice').attr('role', 'status').class(settingsNote).children(model.notice),
-        model.rows.length === 0
-          ? // A failed read knows nothing about the list: the alert says why, and no empty state claims there is none.
-            model.error === ''
-            ? h.p
-                .attr('id', 'processes-empty')
-                .class(settingsNote)
-                .children('No process started from here yet: name a command below and Start it, or run `mao processes start <name> -- <command>`.')
-            : []
-          : h.ul
-              .attr('id', 'processes-list')
-              .class(styles.list)
-              .children(...model.rows.map(row => rowView(h, model, row))),
+        // A failed read knows nothing about the list: the alert says why, and no empty state claims there is none.
+        !model.loaded && model.error === ''
+          ? skeleton(h, model)
+          : model.rows.length === 0
+            ? model.error === ''
+              ? h.p.attr('id', 'processes-empty').class(settingsNote).children('No process started from here yet. Start one below.')
+              : []
+            : h.ul
+                .attr('id', 'processes-list')
+                .class(styles.list)
+                .children(...model.rows.map(row => rowView(h, model, row))),
         startForm(h, model),
       ),
 })
