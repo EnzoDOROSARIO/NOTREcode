@@ -22,6 +22,7 @@
     "@maocode/config": "workspace:*",
     "@maocode/design": "workspace:*",
     "@maocode/docklayout": "workspace:*",
+    "@maocode/federation": "workspace:*",
     "@maocode/goals": "workspace:*",
     "@maocode/host": "workspace:*",
     "@maocode/inbox": "workspace:*",

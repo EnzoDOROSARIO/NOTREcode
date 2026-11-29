@@ -10,6 +10,7 @@
     "./identity": "./src/identity.ts",
     "./node": "./src/node.ts",
     "./redaction": "./src/redaction.ts",
+    "./tui/federation": "./src/tui/federation.ts",
     "./cli/threads": "./src/cli/threads.ts"
   },
   "dependencies": {
@@ -42,6 +43,19 @@
         ],
         "capabilities": [],
         "json": "HeldCapability[]"
+      }
+    ],
+    "tui": [
+      {
+        "screen": "federation",
+        "title": "Federation",
+        "slash": "federation",
+        "module": "./tui/federation",
+        "operations": [
+          "shares.list",
+          "capabilities.list",
+          "capabilities.revoke"
+        ]
       }
     ]
   }

@@ -673,6 +673,9 @@ importers:
       '@maocode/docklayout':
         specifier: workspace:*
         version: link:../../packages/docklayout
+      '@maocode/federation':
+        specifier: workspace:*
+        version: link:../../plugins/federation
       '@maocode/goals':
         specifier: workspace:*
         version: link:../../plugins/goals
