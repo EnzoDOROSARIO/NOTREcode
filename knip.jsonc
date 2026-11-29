@@ -45,6 +45,11 @@
       // `node <pkg>/bench/<name>.ts`: speed claims live in bench scripts (AGENTS.md "Performance").
       "entry": ["bench/*.ts"],
     },
+    "packages/*/test": {
+      // `test/fixtures/*.mjs` are programs a test spawns by path (the fake protocol CLI a third-party provider copies),
+      // so no module imports them.
+      "entry": ["fixtures/*.mjs"],
+    },
     "packages/docklayout": {
       // `node packages/docklayout/test/demo/serve.ts` serves the demo; the bundle-size script and budget test bundle
       // test/bundle-entry.ts by path.

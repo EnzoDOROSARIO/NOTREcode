@@ -1,5 +1,5 @@
 import { Option, Schema } from 'effect'
-import type { ExternalEvent, ExternalProtocol } from './contracts.ts'
+import { type ExternalEvent, type ExternalProtocol, UnknownProtocol } from './contracts.ts'
 import { protocolRegistry } from './protocols.ts'
 
 /**
@@ -24,6 +24,12 @@ export const fakeProtocol: ExternalProtocol = {
     ),
 }
 
+/**
+ * The executable `fakeProtocol` stands for, so a test outside this package can spawn the very protocol a provider
+ * copies instead of describing it. A test that only checks the cases reads it from here and spawns nothing.
+ */
+export const fakeProtocolCli = new URL('../test/fixtures/fake-protocol-cli.mjs', import.meta.url)
+
 /** One thing every protocol must do for the runtime that drives it: `ok`, and what it observed. */
 export interface ProtocolCase {
   readonly name: string
@@ -31,9 +37,10 @@ export interface ProtocolCase {
 }
 
 /**
- * What any `ExternalProtocol` must satisfy, whatever CLI it speaks: a registry resolves it by id, one turn carries the
- * prompt in its arguments or on stdin, and a line it does not know is not an event. A third-party adapter runs these
- * before wiring its CLI in; `@maocode/agent-runtimes` is the runtime that then drives it.
+ * What any `ExternalProtocol` must satisfy, whatever CLI it speaks: a registry resolves it by id and refuses an id
+ * nothing registered by name, one turn carries the prompt in its arguments or on stdin, and a line it does not know is
+ * not an event. A third-party adapter runs these before wiring its CLI in; `@maocode/agent-runtimes` is the runtime
+ * that then drives it.
  */
 export const protocolCases: ReadonlyArray<ProtocolCase> = [
   {
@@ -54,6 +61,29 @@ export const protocolCases: ReadonlyArray<ProtocolCase> = [
       return {
         ok: args.includes('hello') || (stdin !== null && stdin.includes('hello')),
         observed: { args, stdin },
+      }
+    },
+  },
+  {
+    name: 'an id nothing registered is refused by name, with the ids it did load',
+    verify: protocol => {
+      const registry = protocolRegistry([protocol])
+      const missing = 'not-a-protocol'
+      // What a boot raises instead of a silent `None`: the id it could not resolve and the ids it did load, so the
+      // message names the alternatives.
+      const refused = new UnknownProtocol({
+        protocol: missing,
+        known: registry.known(),
+        hint: `No protocol is registered under "${missing}"; this boot loaded ${registry.known().join(', ')}.`,
+      })
+      return {
+        ok:
+          Option.isNone(registry.of(missing)) &&
+          refused._tag === 'UnknownProtocol' &&
+          refused.protocol === missing &&
+          refused.known.includes(protocol.id) &&
+          !refused.known.includes(missing),
+        observed: { id: protocol.id, refused: { protocol: refused.protocol, tag: refused._tag } },
       }
     },
   },

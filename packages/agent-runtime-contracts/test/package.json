@@ -1,0 +1,13 @@
+{
+  "name": "@maocode/agent-runtime-contracts-test",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@maocode/agent-runtime-contracts": "workspace:*",
+    "effect": "catalog:"
+  }
+}
