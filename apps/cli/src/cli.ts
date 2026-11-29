@@ -2061,7 +2061,11 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
     // The declared aliases first: they are plain data, so `mao t l` is `mao threads list` before the guard, the manifest's
     // group choice or the parser reads a word. A generated verb's own letter arrives with the cached manifest, which is a
     // file read, not a boot.
-    const cached = yield* cachedGenerated
+    const bare = bareCommand(typed)
+    const knownBare = bare?.length === 1 && visibleCommands.some(entry => entry.path === bare[0])
+    const cached = knownBare
+      ? { paths: [], aliases: [], current: false, fromSnapshot: true, manifest: undefined }
+      : yield* cachedGenerated
     const known = expandAliases(typed, commandAliases.build({ derived: cached.aliases ?? [], paths: cached.paths }))
     yield* refuseMistypedCommand({ args: known, generated: Effect.succeed(cached) })
     const generated = yield* generatedFor.args(known, cached.manifest)
