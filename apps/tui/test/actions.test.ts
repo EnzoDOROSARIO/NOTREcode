@@ -54,7 +54,17 @@ describe('the terminal action registry', () => {
   it('declares the actions an agent may take, one of them a read', () => {
     assert.deepEqual(
       TuiActions.describe().map(tool => tool.name),
-      ['tui.screen.open', 'tui.thread.select', 'tui.frame.read', 'tui.composer.type', 'tui.palette.run', 'tui.panes.set'],
+      [
+        'tui.screen.open',
+        'tui.thread.select',
+        'tui.thread.rename',
+        'tui.thread.archive',
+        'tui.thread.restore',
+        'tui.frame.read',
+        'tui.composer.type',
+        'tui.palette.run',
+        'tui.panes.set',
+      ],
     )
     const read = TuiActions.describe().filter(tool => tool.readOnly)
     assert.deepEqual(

@@ -105,7 +105,17 @@ describe('an agent driving the paired terminal', () => {
           const listed = yield* connection.invoke(tuiToolsOp, { pairing: lease.id })
           assert.deepStrictEqual(
             listed.tools.map(tool => tool.name),
-            ['tui.screen.open', 'tui.thread.select', 'tui.frame.read', 'tui.composer.type', 'tui.palette.run', 'tui.panes.set'],
+            [
+              'tui.screen.open',
+              'tui.thread.select',
+              'tui.thread.rename',
+              'tui.thread.archive',
+              'tui.thread.restore',
+              'tui.frame.read',
+              'tui.composer.type',
+              'tui.palette.run',
+              'tui.panes.set',
+            ],
           )
           assert.isTrue(listed.tools.every(tool => typeof tool.inputSchema === 'object'))
 

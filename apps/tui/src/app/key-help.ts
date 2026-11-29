@@ -152,10 +152,22 @@ const composerHints = (model: Model): ReadonlyArray<KeyHint> => {
   ]
 }
 
+/**
+ * The threads list: the way out and what a row does, in priority order, since the footer has one line. Moving between
+ * rows is what a list is for; renaming, archiving, restoring and swapping the rows listed are not obvious, so they are
+ * named here. `v` swaps the list for the archived rows, where the same key restores what the cursor is on.
+ */
 const sidebarHints = (model: Model): ReadonlyArray<KeyHint> =>
   model.sidebar.searching
-    ? [hint(keys.enter, 'open'), hint(keys.escape, 'clear search'), hint(keys.tab, 'focus')]
-    : [hint(keys.upDown, 'thread'), hint(keys.enter, 'open'), hint('/', 'search'), hint(keys.escape, 'composer')]
+    ? [hint(keys.escape, 'clear search'), hint(keys.enter, 'open'), hint(keys.tab, 'focus')]
+    : [
+        hint(keys.escape, 'composer'),
+        hint(keys.enter, 'open'),
+        hint('/', 'search'),
+        hint('r', 'rename'),
+        hint(model.sidebar.archived ? 'u' : 'a', model.sidebar.archived ? 'restore' : 'archive'),
+        hint('v', model.sidebar.archived ? 'live' : 'archived'),
+      ]
 
 /** What a screen's keys do on the row the user is on; empty while it has no rows, so no key is advertised without one. */
 const screenActionHints = (model: Model, id: string): ReadonlyArray<KeyHint> => {
@@ -304,6 +316,7 @@ const contextHelp: ReadonlyArray<HelpRow> = [
   { keys: '/', what: 'composer: commands; sidebar: thread search' },
   { keys: '?', what: 'the keys, with an empty composer (a draft keeps the ?)' },
   { keys: 'a r c x', what: 'the approval card (a r) and the review card (a c x); a screen uses its own keys' },
+  { keys: 'r a u v', what: 'a sidebar row: rename, archive, restore, and the filter that lists the archived threads' },
   { keys: keys.enter, what: 'composer sends; a list runs its row; the timeline folds a tool; a screen opens its thread' },
 ]
 

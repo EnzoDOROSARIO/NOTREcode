@@ -130,11 +130,16 @@ const pickerRows = (model: Model, query: string): ReadonlyArray<Row<PickerAction
   return fuzzyRank([...agents, ...models, reset], query, row => `${row.label} ${row.detail}`)
 }
 
-/** The sidebar list: every thread, or, while searching, fuzzy title matches followed by full-text hits not already listed. */
+/**
+ * The sidebar list: every thread, or, while searching, fuzzy title matches followed by full-text hits not already
+ * listed. A filter asking for the archived rows draws those instead, from their own read, so restore has a way in.
+ */
 const sidebarThreads = (model: Model): ReadonlyArray<Thread> => {
+  const pool = model.sidebar.archived ? model.archivedThreads : model.threads
   const query = model.sidebar.query.text
-  if (!model.sidebar.searching || query.trim() === '') return model.threads
-  const byTitle = fuzzyRank(model.threads, query, thread => thread.title)
+  if (!model.sidebar.searching || query.trim() === '') return pool
+  const byTitle = fuzzyRank(pool, query, thread => thread.title)
+  if (model.sidebar.archived) return byTitle
   const listed = new Set(byTitle.map(thread => thread.id))
   return [...byTitle, ...model.sidebar.hits.map(hit => hit.thread).filter(thread => !listed.has(thread.id))]
 }

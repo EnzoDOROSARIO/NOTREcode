@@ -152,7 +152,19 @@ export interface Model {
   readonly pairing: { readonly id: string; readonly expiresAt: number } | null
   readonly me: string
   readonly threads: ReadonlyArray<Thread>
-  readonly sidebar: { readonly index: number; readonly searching: boolean; readonly query: Field; readonly hits: ReadonlyArray<ThreadSearchHit> }
+  /**
+   * The archived rows the sidebar's filter asked for (`threads.list { includeArchived: true }`): the watch above lists
+   * live threads only, so restore needs a read of its own.
+   */
+  readonly archivedThreads: ReadonlyArray<Thread>
+  readonly sidebar: {
+    readonly index: number
+    readonly searching: boolean
+    readonly query: Field
+    readonly hits: ReadonlyArray<ThreadSearchHit>
+    /** The row filter: false lists the live threads, true the archived ones, where a row is restored with `u`. */
+    readonly archived: boolean
+  }
   /** Which panes the size allows and which one the user widened (`pane-policy.ts`); `auto` follows the width. */
   readonly panes: { readonly intent: PaneIntent }
   /** The open thread; null is a new-thread draft. */
@@ -218,7 +230,8 @@ const initialModel = (options: { readonly width: number; readonly height: number
   pairing: null,
   me: '',
   threads: [],
-  sidebar: { index: 0, searching: false, query: emptyField, hits: [] },
+  archivedThreads: [],
+  sidebar: { index: 0, searching: false, query: emptyField, hits: [], archived: false },
   panes: { intent: 'auto' },
   selected: null,
   messages: [],
@@ -325,6 +338,12 @@ export type Msg =
   | { readonly _tag: 'ComposerType'; readonly text: string }
   /** A paired agent ran one palette row by its key, the same as choosing it. */
   | { readonly _tag: 'PaletteRun'; readonly key: string }
+  /** A sidebar row's own command, on the row the cursor is on rather than the thread the transcript holds. */
+  | { readonly _tag: 'ThreadRename'; readonly thread: string }
+  | { readonly _tag: 'ThreadArchive'; readonly thread: string }
+  | { readonly _tag: 'ThreadRestore'; readonly thread: string }
+  /** The archived rows a filter asked for; only the archived ones are kept, the live list is the watch's. */
+  | { readonly _tag: 'ThreadsListed'; readonly threads: ReadonlyArray<Thread> }
   | { readonly _tag: 'PanesSet'; readonly mode: Exclude<PaneIntent, 'split'> | 'toggle' }
   /** The terminal channel answered with a lease: the status line shows its id until it ends. */
   | { readonly _tag: 'Paired'; readonly pairing: string; readonly expiresAt: number }
@@ -347,6 +366,8 @@ export type Command =
   | { readonly _tag: 'LoadModels' }
   | { readonly _tag: 'LoadTools' }
   | { readonly _tag: 'LoadStarters' }
+  /** Every thread, archived included, for the sidebar's archived filter: the watch lists the live ones only. */
+  | { readonly _tag: 'LoadThreads' }
   /** The workspace paths a composer's `@` menu offers for one query. */
   | { readonly _tag: 'LoadMentions'; readonly thread: string | null; readonly query: string }
   | { readonly _tag: 'LoadInbox' }

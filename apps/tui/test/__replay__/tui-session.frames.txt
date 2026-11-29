@@ -418,7 +418,7 @@
 │                              │┌─ message · enter sends · ctrl+j newline ─────────────────────────────────────────────┐
 │                              ││                                                                                      │
 └──────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────────┘
- remote  ✓ done  default  ✉ 1  pair 11111111            ↑↓ thread · ctrl+t inbox · enter open · / search · esc composer
+ remote  ✓ done  default  ✉ 1  pair 11111111             esc composer · ctrl+t inbox · enter open · / search · r rename
 
 --- frame 15 120x40
 ┌─ threads 1 ──────────────────┐┌─ new thread ─────────────────────────────────────────────────────────────────────────┐

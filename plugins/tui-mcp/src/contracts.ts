@@ -95,7 +95,7 @@ export const tuiCallOp = defineOperation({
   id: 'tui.call',
   kind: 'mutation',
   description:
-    'Runs one action of a paired terminal: `tui.screen.open`, `tui.thread.select`, `tui.frame.read`, `tui.composer.type` or `tui.palette.run` (`tui.tools` lists them with their input Schema). It runs exactly as the person’s own key would, and a decision — approve, reject, the send, the interrupt, quitting — is refused: a person answers those. Runs only when the user asked.',
+    'Runs one action of a paired terminal — a screen, a thread row’s commands (`tui.thread.select`, `tui.thread.rename`, `tui.thread.archive`, `tui.thread.restore`), the composer, a palette row or the panes (`tui.tools` lists them all with their input Schema). It runs exactly as the person’s own key would, and a decision — approve, reject, the send, the interrupt, quitting — is refused: a person answers those. Runs only when the user asked.',
   input: Schema.Struct({
     pairing: PairingId,
     action: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(128)).annotate({ description: 'The action name, as `tui.tools` lists it.' }),

@@ -213,7 +213,10 @@ describe('screens', () => {
     ))
 
   it('sidebar search', () =>
-    snapshot('search', ready(80, 24, { focus: 'sidebar', sidebar: { index: 0, searching: true, query: { text: 'inb', caret: 3 }, hits: [] } })))
+    snapshot(
+      'search',
+      ready(80, 24, { focus: 'sidebar', sidebar: { index: 0, searching: true, query: { text: 'inb', caret: 3 }, hits: [], archived: false } }),
+    ))
 
   it('an attached file shows as a chip under the message', () =>
     snapshot(

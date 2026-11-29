@@ -113,17 +113,17 @@ const drawTimeline = (screen: Screen, rect: Rect, model: Model, theme: Theme, hi
 const drawSidebar = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits: Array<Hit>) => {
   hits.push({ rect, target: { _tag: 'Region', focus: 'sidebar' } })
   const focused = model.focus === 'sidebar'
-  Canvas.box(screen, rect, focused ? theme.focusBorder : theme.border, `threads ${model.threads.length}`)
+  const threads = Lists.sidebarThreads(model)
+  Canvas.box(screen, rect, focused ? theme.focusBorder : theme.border, `${model.sidebar.archived ? 'archived' : 'threads'} ${threads.length}`)
   const x = rect.x + 1
   const width = rect.width - 2
   const searching = model.sidebar.searching
   const query = model.sidebar.query.text
   Canvas.put(screen, x, rect.y + 1, Text.fit(searching ? `/ ${query}` : '/ search', width), searching ? theme.text : theme.faint)
-  const threads = Lists.sidebarThreads(model)
   const start = Update.sidebarStart(model)
   const rows = rect.height - 3
   if (threads.length === 0 && model.connection === 'ready')
-    Canvas.put(screen, x, rect.y + 2, Text.fit(searching ? ' no match' : ' no threads yet', width), theme.faint)
+    Canvas.put(screen, x, rect.y + 2, Text.fit(searching ? ' no match' : model.sidebar.archived ? ' nothing archived' : ' no threads yet', width), theme.faint)
   threads.slice(start, start + rows).forEach((thread, offset) => {
     const index = start + offset
     const current = thread.id === model.selected

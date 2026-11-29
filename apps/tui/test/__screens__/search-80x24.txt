@@ -1,4 +1,4 @@
-┌─ threads 4 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+┌─ threads 1 ──────────┐┌─ new thread ─────────────────────────────────────────┐
 │/ inb                 ││                                                      │
 │› Port the inbox to t…││                                                      │
 │                      ││                                                      │
@@ -21,4 +21,4 @@
 │                      │┌─ new thread · enter sends ───────────────────────────┐
 │                      ││                                                      │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- local  ● idle  default               enter open · esc clear search · tab focus
+ local  ● idle  default               esc clear search · enter open · tab focus

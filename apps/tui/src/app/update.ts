@@ -468,7 +468,9 @@ type SkeletonValue = string | number | boolean | ReadonlyArray<never> | Record<s
 
 /**
  * The operation's input as JSON to edit, prefilled from its schema with the fields the CLI flags and the web form come
- * from (`@maocode/mcp/schema-fields`): each required field with an empty value of its type, the destructive opt-in set.
+ * from (`@maocode/mcp/schema-fields`): each required field with an empty value of its type, the destructive opt-in set,
+ * and the thread in hand in the field that names it (`thread`, `threadId`) — a form never asks for an id the sidebar
+ * already shows.
  */
 const inputSkeleton = (tool: ToolDescriptor, thread: string | null) => {
   const empty = (field: FieldSpec): SkeletonValue =>
@@ -483,15 +485,48 @@ const inputSkeleton = (tool: ToolDescriptor, thread: string | null) => {
             : field.type === 'json'
               ? {}
               : ''
+  const threads = (key: string | undefined) => key === 'thread' || key === 'threadId'
   const skeleton = fieldsOf(tool.inputSchema)
     .filter(field => field.required && field.key.length === 1)
     .reduce<Record<string, SkeletonValue>>(
-      (input, field) => ({ ...input, [field.key[0] ?? '']: field.key[0] === 'threadId' && thread !== null ? thread : empty(field) }),
+      (input, field) => ({ ...input, [field.key[0] ?? '']: threads(field.key[0]) && thread !== null ? thread : empty(field) }),
       {},
     )
   const text = JSON.stringify(skeleton)
   return { text, caret: text === '{}' ? 1 : Math.max(1, text.indexOf('""') + 1 || text.length - 1) }
 }
+
+/** The notice a row command answers with when this connection does not expose the operation it runs. */
+const notExposed = (operation: string) => `${operation} is not exposed on this connection: run it from the CLI, or open the palette`
+
+/** `r` on a row: the rename form, opened on that row, waiting for the new title. */
+const renameThread = (model: Model, thread: string): Next => {
+  const tool = toolNamed(model, 'threads.rename')
+  return tool === undefined ? stay({ ...model, notice: notExposed('threads.rename') }) : openOperationForm(model, tool, thread)
+}
+
+/** Why a row command does not apply to the row under the cursor, or null when it does. */
+const rowRefusal = (row: Thread, restore: boolean): string | null => {
+  if (restore) return row.archivedAt === null ? `${row.title} is not archived: there is nothing to restore` : null
+  return row.archivedAt === null ? null : `${row.title} is archived: press u to restore it first`
+}
+
+/**
+ * A row command that takes nothing but the thread: archive on a live row, restore on an archived one. It runs at once,
+ * as choosing the operation from the palette would, and its result is the view every operation's result opens.
+ */
+const runThreadOperation = (model: Model, operation: string, thread: string, restore: boolean): Next => {
+  const row = rowThreadOf(model, thread)
+  const refusal = row === null ? `unknown thread ${thread}` : rowRefusal(row, restore)
+  if (refusal !== null) return stay({ ...model, notice: refusal })
+  const tool = toolNamed(model, operation)
+  if (tool === undefined) return stay({ ...model, notice: notExposed(operation) })
+  return run({ ...model, notice: `running ${operation}` }, { _tag: 'Invoke', operation, input: JSON.stringify({ thread }), render: tool.render })
+}
+
+/** The row the model lists under an id, archived or live: a command never invents a thread. */
+const rowThreadOf = (model: Model, thread: string): Thread | null =>
+  model.threads.find(row => row.id === thread) ?? model.archivedThreads.find(row => row.id === thread) ?? null
 
 const runPicker = (model: Model, action: PickerAction): Next => {
   const closed: Model = { ...model, overlay: { _tag: 'None' } }
@@ -717,6 +752,18 @@ const updateSidebar = (model: Model, key: KeyPress): Next => {
     return query.text.trim().length >= 2 && !model.unavailable.includes('search') ? run(next, { _tag: 'SearchThreads', query: query.text.trim() }) : stay(next)
   }
   if (key.id === 'char' && key.text === '/') return stay(startSearch(model))
+  // The keys a row answers: rename asks for the title, archive and restore act on the row, `v` swaps the rows listed.
+  if (key.id === 'char' && (key.text === 'r' || key.text === 'a' || key.text === 'u' || key.text === 'v')) {
+    if (key.text === 'v') {
+      const archived = !sidebar.archived
+      const next: Model = { ...model, sidebar: { ...sidebar, archived, index: 0, hits: [] } }
+      return archived ? run(next, { _tag: 'LoadThreads' }) : stay(next)
+    }
+    const row = threads[sidebar.index]
+    if (row === undefined) return stay({ ...model, notice: 'no thread under the cursor' })
+    if (key.text === 'r') return renameThread(model, row.id)
+    return runThreadOperation(model, key.text === 'a' ? 'threads.archive' : 'threads.unarchive', row.id, key.text === 'u')
+  }
   if (key.id === 'escape') return stay({ ...model, focus: 'composer' })
   return stay(model)
 }
@@ -964,8 +1011,8 @@ const inSidebar = (target: Target | null) => target !== null && (target._tag ===
 const toolNamed = (model: Model, operation: string) => (model.tools ?? []).find(tool => tool.operation === operation)
 
 /** The operation's own form, prefilled from its schema, so a chip that switches something shows what it changes. */
-const openOperationForm = (model: Model, tool: ToolDescriptor): Next =>
-  stay({ ...model, notice: '', overlay: { _tag: 'OpForm', tool, input: inputSkeleton(tool, model.selected), confirming: false, error: '' } })
+const openOperationForm = (model: Model, tool: ToolDescriptor, thread: string | null = model.selected): Next =>
+  stay({ ...model, notice: '', overlay: { _tag: 'OpForm', tool, input: inputSkeleton(tool, thread), confirming: false, error: '' } })
 
 /**
  * The operation a chip names, run the way the palette runs it (`form` opens its input first). Without the catalog yet,
@@ -1161,6 +1208,18 @@ const update = (model: Model, msg: Msg): Next => {
     case 'PaletteRun': {
       const row = Lists.palette(model, '').find(entry => entry.key === msg.key)
       return row === undefined ? stay({ ...model, notice: `unknown palette row ${msg.key}` }) : runPalette(model, row.action)
+    }
+    case 'ThreadRename':
+      return renameThread(model, msg.thread)
+    case 'ThreadArchive':
+      return runThreadOperation(model, 'threads.archive', msg.thread, false)
+    case 'ThreadRestore':
+      return runThreadOperation(model, 'threads.unarchive', msg.thread, true)
+    case 'ThreadsListed': {
+      // Only the archived rows are kept: a live thread is the watch's own list, and holding it twice would draw it twice.
+      const archivedThreads = msg.threads.filter(thread => thread.archivedAt !== null)
+      const index = Math.min(model.sidebar.index, Math.max(0, archivedThreads.length - 1))
+      return stay({ ...model, archivedThreads, sidebar: { ...model.sidebar, index } })
     }
     case 'Paired':
       return stay({ ...model, pairing: { id: msg.pairing, expiresAt: msg.expiresAt } })
@@ -1402,8 +1461,8 @@ const update = (model: Model, msg: Msg): Next => {
       if (spec === undefined) return stay({ ...model, overlay: { ...overlay, confirming: null, error: msg.text } })
       return run({ ...model, overlay: { ...overlay, confirming: null, error: '' } }, screenLoad(spec, model))
     }
-    case 'Invoked':
-      return stay({
+    case 'Invoked': {
+      const next: Model = {
         ...model,
         notice: '',
         overlay: {
@@ -1419,7 +1478,11 @@ const update = (model: Model, msg: Msg): Next => {
           follow: false,
           patch: false,
         },
-      })
+      }
+      // The archived rows are a read of their own, so a row that just moved in or out of the archive is read again.
+      const moved = msg.operation === 'threads.archive' || msg.operation === 'threads.unarchive'
+      return !msg.isError && model.sidebar.archived && moved ? run(next, { _tag: 'LoadThreads' }) : stay(next)
+    }
     case 'Notice':
       return stay({ ...model, notice: msg.text })
   }

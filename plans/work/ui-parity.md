@@ -42,7 +42,7 @@ Value: H/M/L (frequency × importance). Effort: S (≤1 file+test) / M (2–3 fi
 | -- | --------------------------------------------------------------------------- | --- | --- | --- | --- | --------------------------------- |
 | 1  | Turn: send, steer, interrupt, approve/reject (`chat`, `threads send/steer`) | V   | V   | H   | —   | covered                           |
 | 2  | Threads list/search/new/open/tail                                           | V   | V   | H   | —   | covered                           |
-| 3  | Thread archive/unarchive/rename/purge (`threads.*`, sessions archive)       | ◐   | P   | H   | S   | web: archive only                 |
+| 3  | Thread archive/unarchive/rename/purge (`threads.*`, sessions archive)       | ◐   | ◐   | H   | S   | web: archive + undo toast; TUI: `r`/`a`/`u` on the cursor row, `v` lists the archived ones; purge stays a palette row |
 | 4  | Branches: tree/fork/diff/handoff                                            | V   | P   | M   | M   | TUI `/tree` → raw result          |
 | 5  | Context, compact, plan mode (`agent.context/mode`, `context.compact`)       | V   | ◐   | M   | S   | TUI status line only              |
 | 6  | Review gate (`review list/comment`, `reviews.*`)                            | V   | V   | H   | —   | covered                           |
@@ -249,3 +249,24 @@ Later (after T0 lands, touches update/view): T3 thread actions (2) + `/mode` `/g
 2. Settings island tab focusing General first: acceptable until the vertical section list (deferred, main.ts).
 3. `IslandEvents.OpenPanel` is the only upward event for now; a view needing another raises it in its report.
 4. `runs.inspect` stays @default.
+
+## T3 thread actions, TUI half — landed 2026-11-29 (`c5-thread-restore`)
+
+The TUI renames, archives and restores the sidebar row under the cursor, and the archived rows are reachable at all.
+
+1. **The row, not the transcript.** `r` opens the `threads.rename` form, `a` runs `threads.archive`, `u` runs
+   `threads.unarchive` — each seeded with the row's id, never `model.selected`. The three are also typed commands
+   (`tui.thread.rename` / `.archive` / `.restore`, `apps/tui/src/app/actions.ts`), so a paired agent drives the same
+   Messages the keys send, and a thread the sidebar does not list is refused by name.
+2. **The form seeds `thread` too.** `inputSkeleton` prefills the field that names the thread (`thread`, not only
+   `threadId`), so the form opened from a row carries its id and the caret lands in the title's quotes.
+3. **The archived rows have a way in.** `v` swaps the sidebar for `threads.list { includeArchived: true }` (one page of
+   200, narrowed to `archivedAt !== null`), the panel title says `archived N`, and restore is `u` there; a successful
+   archive or restore reads that page again so a row that moved never lingers. The live list stays `threads.watch`.
+4. **Proof.** `apps/tui/test/thread-actions.test.ts` drives the keys and the typed commands and asserts the operation
+   inputs (`{"thread":"t2"}`, `{"thread":"t2","title":"…"}`); `search-80x24.txt` and `__replay__/tui-session.frames.txt`
+   were re-recorded after reading both diffs (the panel counts the rows it lists, and the sidebar footer now leads with
+   `esc composer` and names the row keys).
+
+Still open: the web half (the thread list's own rename/archive/restore and an archived filter) lands elsewhere; purge
+stays a palette row on both UIs.

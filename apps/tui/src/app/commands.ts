@@ -9,7 +9,7 @@ import { modelsList } from '@maocode/models/contracts'
 import { reviewsAccept, reviewsList, reviewsReject, reviewsRequestChanges } from '@maocode/reviews/contracts'
 import { runsApprove, runsGet, runsList, runsReject, runsWatch } from '@maocode/runs/contracts'
 import { type Connection, errorHint, OperationDenied, ResolutionError } from '@maocode/sdk/client'
-import { messagesSend, messagesWatch, threadsCreate, threadsSearch, threadsWatch } from '@maocode/threads/contracts'
+import { messagesSend, messagesWatch, threadsCreate, threadsList, threadsSearch, threadsWatch } from '@maocode/threads/contracts'
 import { fsMentions } from '@maocode/tools-core/contracts'
 import { tuiPairOp } from '@maocode/tui-mcp/contracts'
 import { Cause, Effect, Option, Schema, Stream } from 'effect'
@@ -155,6 +155,11 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
       return Effect.flatMap(connection.invoke(modelsList, {}), models => emit({ _tag: 'ModelsLoaded', models }))
     case 'LoadTools':
       return Effect.flatMap(connection.invoke(toolsList, {}), result => emit({ _tag: 'ToolsLoaded', tools: result.tools }))
+    case 'LoadThreads':
+      // One page of every project, archived included: the sidebar's filter narrows it to the archived rows it draws.
+      return Effect.flatMap(connection.invoke(threadsList, { includeArchived: true, limit: 200 }), page =>
+        emit({ _tag: 'ThreadsListed', threads: page.threads }),
+      )
     case 'LoadStarters':
       return Effect.gen(function* () {
         const result = yield* connection.invokeEncoded('starters.list', {}).pipe(Effect.result)

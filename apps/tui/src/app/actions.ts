@@ -1,3 +1,4 @@
+import type { Thread } from '@maocode/threads/contracts'
 import { Option, Result, Schema } from 'effect'
 import { Canvas } from '../render/screen.ts'
 import { Lists } from './lists.ts'
@@ -143,6 +144,55 @@ const selectThread = dispatchAction({
   },
 })
 
+/**
+ * The three thread commands on one sidebar row: rename, archive, restore. Each names the row it acts on, so a caller
+ * never falls back on the thread the transcript happens to hold, and a thread the sidebar does not list is refused.
+ */
+const rowThreads = (model: Model): ReadonlyArray<Thread> => [...model.threads, ...model.archivedThreads]
+
+const rowThreadRefusal = (model: Model, thread: string): string | null => {
+  const listed = rowThreads(model)
+  if (listed.some(row => row.id === thread)) return null
+  const named = listed.slice(0, 5).map(row => row.id)
+  return `unknown thread ${thread}: the sidebar lists ${listed.length} threads, ${named.join(', ')}${listed.length > named.length ? ', …' : ''}`
+}
+
+const renameThreadCommand = dispatchAction({
+  name: 'tui.thread.rename',
+  title: 'Rename a thread',
+  description:
+    'Opens `threads.rename` for one thread the sidebar lists, its id taken from that row; the person types the new title and presses Enter, so nothing is renamed here. Runs only when the user asked.',
+  input: Schema.Struct({ thread: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(128)) }),
+  messages: (input, model) => {
+    const refusal = rowThreadRefusal(model, input.thread)
+    return refusal ?? [{ _tag: 'ThreadRename', thread: input.thread }]
+  },
+})
+
+const archiveThreadCommand = dispatchAction({
+  name: 'tui.thread.archive',
+  title: 'Archive a thread',
+  description:
+    'Archives one live thread the sidebar lists, exactly as pressing `a` on its row does: hidden from the lists, read-only, nothing deleted, and `tui.thread.restore` reverses it. Runs only when the user asked.',
+  input: Schema.Struct({ thread: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(128)) }),
+  messages: (input, model) => {
+    const refusal = rowThreadRefusal(model, input.thread)
+    return refusal ?? [{ _tag: 'ThreadArchive', thread: input.thread }]
+  },
+})
+
+const restoreThreadCommand = dispatchAction({
+  name: 'tui.thread.restore',
+  title: 'Restore an archived thread',
+  description:
+    'Restores one archived thread the sidebar lists (the `v` filter shows those rows), as pressing `u` on its row does. Runs only when the user asked.',
+  input: Schema.Struct({ thread: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(128)) }),
+  messages: (input, model) => {
+    const refusal = rowThreadRefusal(model, input.thread)
+    return refusal ?? [{ _tag: 'ThreadRestore', thread: input.thread }]
+  },
+})
+
 /** The frame as the person sees it: the one read action, and no draft or model field behind it. */
 const readFrame = readAction({
   name: 'tui.frame.read',
@@ -185,7 +235,17 @@ const setPanes = dispatchAction({
 })
 
 /** Every action a paired agent may take, in the order `tui.tools` lists them. */
-const tuiActions: ReadonlyArray<TuiAction> = [openScreen, selectThread, readFrame, typeInComposer, runPaletteRow, setPanes]
+const tuiActions: ReadonlyArray<TuiAction> = [
+  openScreen,
+  selectThread,
+  renameThreadCommand,
+  archiveThreadCommand,
+  restoreThreadCommand,
+  readFrame,
+  typeInComposer,
+  runPaletteRow,
+  setPanes,
+]
 
 /** The registry the channel asks: what exists, and what one action is. */
 export class TuiActions {
