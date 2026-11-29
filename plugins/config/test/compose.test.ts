@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { builtinPlugins, ConfigLayers, distributionProfile, UserProfiles } from '@maocode/runtime'
-import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
+import { builtinPlugins, ConfigLayers, distributionProfile, UserProfileFile, UserProfiles } from '@maocode/runtime'
+import { Effect, FileSystem, Option, Path, Schema, type Scope } from 'effect'
 import { withConfigBuiltin } from '../src/builtin.ts'
 import { ConfigStores, makeConfigService } from '../src/index.ts'
 import { makeProfileService } from '../src/profiles.ts'
@@ -259,6 +259,54 @@ describe('config composition: named failures', () => {
       const problem = problemOf(yield* Effect.flip(disk.resolve('mine')))
       assert.strictEqual(problem._tag, 'ProfileOverlayIncomplete')
       assert.include(problem.hint ?? '', 'extends')
+    }),
+  )
+})
+
+/** The guide page a person follows to compose profiles: its own snippets must be documents this build reads. */
+const guidePage = (path: Path.Path) => path.resolve(import.meta.dirname, '..', '..', '..', 'docs', 'guide', 'profiles.md')
+
+/** Every ```json block of a page, in the order the page shows it. */
+const jsonBlocks = (markdown: string) => [...markdown.matchAll(/^```json\n([\s\S]*?)^```$/gmu)].map(match => match[1] ?? '')
+
+describe('the composition guide: the page shows what this build does', () => {
+  live('every snippet decodes as a profile, and the page’s example resolves the way it says', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const page = guidePage(path)
+      assert.isTrue(yield* fs.exists(page), 'docs/guide/profiles.md exists: the page the config README and What you can do link to')
+      const blocks = jsonBlocks(yield* fs.readFileString(page))
+      assert.isAtLeast(blocks.length, 2, 'the page shows the documents it composes as JSON, one block each')
+      const documents = new Map<string, UserProfileFile>()
+      for (const block of blocks) {
+        const document = Schema.decodeUnknownSync(UserProfileFile)(JSON.parse(block))
+        const shown = documents.get(document.name)
+        assert.isTrue(
+          shown === undefined || JSON.stringify(shown) === JSON.stringify(document),
+          `the page shows \`${document.name}\` once: two blocks for one profile would teach two different documents`,
+        )
+        documents.set(document.name, document)
+      }
+      // The page's own example, resolved by the boot's resolver with the page as its only source of profiles: a snippet
+      // it could not compose is a page that teaches a shape this build refuses.
+      const composed = documents.get('mine')
+      assert.isDefined(composed, 'the page walks one composed profile named `mine` through its own `use`')
+      if (composed === undefined) return
+      const resolved = yield* UserProfiles.resolve({
+        name: composed.name,
+        selectedBy: 'invocation',
+        read: (_where, name) => {
+          const document = documents.get(name)
+          return Effect.succeed(document === undefined ? Option.none() : Option.some({ document, file: `profiles/${name}.json` }))
+        },
+        available: Effect.succeed(['full', ...documents.keys()]),
+        distributionFile: distributionProfile.file,
+      })
+      assert.deepStrictEqual(resolved.active.chain, ['web', 'full'], 'the page says the nearest entry is the last one it lists')
+      assert.isTrue(enabled(resolved.config, 'tracing'), '`[plugins]` brought the parent’s switches, as the page says')
+      assert.isTrue(enabled(resolved.config, 'backlog'), 'the whole profile listed after it applied')
+      assert.strictEqual(resolved.config.approvals?.mode, 'auto-edit', 'the whole profile’s approval mode applied, the narrowed one’s did not')
     }),
   )
 })

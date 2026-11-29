@@ -1,0 +1,34 @@
+$ mao … (one installation, two profiles in ~/.maocode/profiles: web.json and mine.json, no project)
+$ mao profiles show web
+web · home · <home>/profiles/web.json
+The plugins I keep on while working on the web app, and edits without asking.
+  1. web	home	<home>/profiles/web.json	plugins,approvals,accounts	via web
+differs from the defaults:
+  approvals.mode = "auto-edit"  [was "ask" · default]
+  backlog.enabled = true  [was false · default]
+
+$ mao profiles show mine
+mine · home · <home>/profiles/mine.json · extends web → full
+Every first-party plugin, my web switches and edits without asking.
+  1. full	builtin	plugins	via full[plugins]
+  2. web	home	<home>/profiles/web.json	plugins,approvals,accounts	via web
+  3. mine	home	<home>/profiles/mine.json	plugins,approvals,accounts	via mine
+differs from the defaults:
+  approvals.mode = "auto-edit"  [was "ask" · default]
+  tracing.enabled = true  [was false · default]
+  budgets.enabled = true  [was false · default]
+  backlog.enabled = true  [was false · default]
+  task-collab.enabled = true  [was false · default]
+  prompt-stash.enabled = true  [was false · default]
+  policies.enabled = true  [was false · default]
+  references.enabled = true  [was false · default]
+
+$ mao profiles diff mine --against web
+mine vs web: 6 setting(s)
+  tracing.enabled = true  [was false · default]
+  budgets.enabled = true  [was false · default]
+  task-collab.enabled = true  [was false · default]
+  prompt-stash.enabled = true  [was false · default]
+  policies.enabled = true  [was false · default]
+  references.enabled = true  [was false · default]
+

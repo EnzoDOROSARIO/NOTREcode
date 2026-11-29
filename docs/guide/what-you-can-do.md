@@ -93,11 +93,13 @@ with its switches, operations and settings; [Commands](../reference/commands.md)
 
 1. `mao profiles list` shows the named user profiles (the built-in `minimal` and `full`, yours in the home and
    in the project); `mao profiles diff` says what one changes against the defaults, and `mao profiles use` selects one.
-2. The [profile builder](/builder/) in these docs starts from the defaults or a built-in profile, toggles plugins and
+2. [Compose profiles](profiles.md) puts one profile together out of several: all of `full`, the plugins of one and the
+   approvals of another, then your own values on top, and `mao profiles show` says what each document gave.
+3. The [profile builder](/builder/) in these docs starts from the defaults or a built-in profile, toggles plugins and
    key settings, shows the diff, and copies a `mao config import` / `mao profiles import` string; `mao setup --web`
    serves the same page with an apply flow against the local installation, and `--page builder|app` picks it when the
    checkout also has the setup app.
-3. Layout presets save a named workbench: name one in the web layout menu, and `mao docklayout presets list` shows the
+4. Layout presets save a named workbench: name one in the web layout menu, and `mao docklayout presets list` shows the
    layouts saved across your devices (`docklayout.presets.save` writes one from a script from a layout document).
    Details: [docklayout](../catalog/docklayout.md).
 

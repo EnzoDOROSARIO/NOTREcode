@@ -131,7 +131,8 @@ them too (`listProfiles`, `remove`). The document (`UserProfileFile` in `@maocod
 
 A profile can start from more than one: `use` names the profiles it is composed from, in the order they apply, and its own
 values still win over all of them. `extends` keeps its one-parent meaning and reads as `use: ["full"]`; a document that
-sets both is refused rather than guessed at.
+sets both is refused rather than guessed at. The walk-through, one shape at a time with each one's resolved output, is
+[Compose profiles](../../docs/guide/profiles.md):
 
 | Shape                             | What it applies                                                                    |
 | --------------------------------- | ---------------------------------------------------------------------------------- |
