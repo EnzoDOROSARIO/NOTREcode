@@ -1,4 +1,4 @@
-import { Command, Subscription, UiSchema } from '@effect/ui'
+import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { messagesWatch } from '@maocode/threads/contracts'
 import {
@@ -16,8 +16,11 @@ import { describeError } from '../../errors.ts'
 import { scopedId } from '../../id-scope.ts'
 import { KernelClient } from '../../kernel-client.ts'
 import { makeKeptStreams } from '../../kept-streams.ts'
-import { ReviewCard, ReviewCardEvents } from '../../views/review-card-component.ts'
+import type { ReviewCardEvents } from '../../views/review-card-component.ts'
 import { Decision, Draft, reviewCardChannels, Side } from '../../views/review-card-facts.ts'
+
+/** Loaded with the first panel that draws it, as the islands were: the page's entry carries none of them. */
+const ReviewCard = Component.lazy('ReviewCard', () => import('../../views/review-card-component.ts').then(module => module.ReviewCard))
 
 /**
  * The review card as a part of the Effect UI shell (`plans/work/effect-ui-phase4.md` §6): the thread's newest review,

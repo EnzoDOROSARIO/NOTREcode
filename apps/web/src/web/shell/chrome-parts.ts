@@ -216,7 +216,9 @@ const onboardingUpdate = (model: OnboardingModel, message: OnboardingMessage): O
 }
 
 /** What the active profile asks of the page; `null` fields ask nothing. */
-const ProfileLook = Schema.Struct({ profile: Schema.NullOr(Schema.String), theme: Schema.NullOr(Schema.String), layout: Schema.NullOr(Schema.String) })
+/** What the active profile asks of the page; `null` fields ask nothing. */
+export const ProfileLook = Schema.Struct({ profile: Schema.NullOr(Schema.String), theme: Schema.NullOr(Schema.String), layout: Schema.NullOr(Schema.String) })
+export type ProfileLook = typeof ProfileLook.Type
 
 /** The active profile's look, which the shell's theme and layout subscriptions apply; the panel reads the rest itself. */
 export const ProfilesModel = Schema.Struct({ look: ProfileLook })

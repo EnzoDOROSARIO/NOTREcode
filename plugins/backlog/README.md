@@ -198,8 +198,9 @@ One `exposeTools` declaration makes `backlog.list/get/ready/split/create/update/
 agent tools and MCP tools, and `backlog.remove` a destructive one (needs `confirm: true`). The web runtime serves them to
 clients ([packages/runtime/src/exposure.ts](../../packages/runtime/src/exposure.ts)); `backlog.tracker.*` and
 `backlog.done` stay internal (the done rule's attributed branch is called by a plugin, never by an agent directly).
-The web board is [apps/web/src/web/views/backlog.ts](../../apps/web/src/web/views/backlog.ts) (declaration, launcher,
-watch subscription) and [backlog-body.ts](../../apps/web/src/web/views/backlog-body.ts) (lazy: update and view): columns,
+The web board is [apps/web/src/web/views/backlog-component.ts](../../apps/web/src/web/views/backlog-component.ts) (a lazy
+child of the shell root, opened by its launcher; the shell keeps only whether it is open,
+[shell/chrome-parts.ts](../../apps/web/src/web/shell/chrome-parts.ts)): columns,
 drag a card or focus it and press ← / →, an item sheet with status, links, spend, comments and activity, "Start agent"
 and "Reconcile". `backlog.watch` starts with `Subscribed` so a reader never misses a change between its read and its
 subscription. A `Ready work` panel (a sandboxed frame reading `backlog.ready`, [ui/ready.html](ui/ready.html)) lists what

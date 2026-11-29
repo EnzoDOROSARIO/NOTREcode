@@ -11,7 +11,7 @@ import {
   uiSnapshotFindings,
 } from '@maocode/ui-control'
 import { Deferred, Effect, Schema } from 'effect'
-import type { ShellMessage, ShellMessages, ShellModel } from '../main.ts'
+import type { ShellMessage, ShellMessages, ShellModel } from '../shell/shell-model.ts'
 import type { ShellAction } from '../shell-actions.ts'
 import { webPlaceOf, webUiSnapshot } from './snapshot.ts'
 

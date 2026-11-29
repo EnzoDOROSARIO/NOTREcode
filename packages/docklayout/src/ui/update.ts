@@ -682,22 +682,32 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
     apply: (model: LayoutModel, document: LayoutDocument) => layoutUpdate(model, LayoutMessage.AppliedDocument({ document })),
   }
 
-  const layoutSubscriptions = <M>(model: LayoutModel, wrap: (message: LayoutMessage) => M): ReadonlyArray<Subscription.Subscription<M>> => [
-    Subscription.make('docklayout-viewport', mediaChanges(phoneQuery).pipe(Stream.map(phone => wrap(LayoutMessage.ChangedViewport({ phone }))))),
-    Subscription.make(
-      'docklayout-kinds',
-      callbackStream<number>(emit => registry.subscribe(() => emit(registry.version()))).pipe(
-        Stream.map(version => wrap(LayoutMessage.ChangedKinds({ version }))),
+  /**
+   * What the key listener reads at each press: the newest Model's menu and zen. The listener itself never restarts, so a
+   * key pressed right after a menu closed is not lost while a new listener loads its key table.
+   */
+  const keyState = { menuOpen: false, zen: false }
+
+  const layoutSubscriptions = <M>(model: LayoutModel, wrap: (message: LayoutMessage) => M): ReadonlyArray<Subscription.Subscription<M>> => {
+    keyState.menuOpen = model.menu !== null
+    keyState.zen = model.zen !== null
+    return [
+      Subscription.make('docklayout-viewport', mediaChanges(phoneQuery).pipe(Stream.map(phone => wrap(LayoutMessage.ChangedViewport({ phone }))))),
+      Subscription.make(
+        'docklayout-kinds',
+        callbackStream<number>(emit => registry.subscribe(() => emit(registry.version()))).pipe(
+          Stream.map(version => wrap(LayoutMessage.ChangedKinds({ version }))),
+        ),
       ),
-    ),
-    Subscription.make('docklayout-keys', [model.menu !== null, model.zen !== null], ([menuOpen, zen]) => keyCommands({ menuOpen, zen }).pipe(Stream.map(wrap))),
-    Subscription.make('docklayout-gesture', [model.gesture.value, model.gesture.context.path.join('.')], ([value, path]) =>
-      pointerMessages({ value, path }).pipe(Stream.map(wrap)),
-    ),
-    Subscription.make('docklayout-save', [model.revision, model.restored && model.revision > model.saved], ([revision, due]) =>
-      due ? Stream.fromEffect(Effect.as(Effect.sleep(saveDelay), wrap(LayoutMessage.SaveDue({ revision })))) : Stream.empty,
-    ),
-  ]
+      Subscription.make('docklayout-keys', keyCommands(keyState).pipe(Stream.map(wrap))),
+      Subscription.make('docklayout-gesture', [model.gesture.value, model.gesture.context.path.join('.')], ([value, path]) =>
+        pointerMessages({ value, path }).pipe(Stream.map(wrap)),
+      ),
+      Subscription.make('docklayout-save', [model.revision, model.restored && model.revision > model.saved], ([revision, due]) =>
+        due ? Stream.fromEffect(Effect.as(Effect.sleep(saveDelay), wrap(LayoutMessage.SaveDue({ revision })))) : Stream.empty,
+      ),
+    ]
+  }
 
   return { layoutInit, layoutUpdate, layoutSubscriptions, helpers, registry }
 }

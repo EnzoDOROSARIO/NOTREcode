@@ -131,12 +131,21 @@ describe('the shell as docklayout areas', () => {
           yield* wait(page.locator('#palette', { hasText: 'Theme: warm' }))
           yield* Effect.promise(() => page.press('#palette-input', 'Enter'))
           yield* Effect.promise(() => page.waitForFunction(() => document.documentElement.dataset['theme'] === 'warm'))
-          // The widgets repaint with the theme, not only the views: the dialog, tab and switch knobs are the warm theme's
-          // clay accent, under the same `data-theme` the preset reads (plans/17 WB10, retired).
-          const widgetHue = yield* Effect.promise(() =>
-            page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--fk-knob-accent-h').trim()),
+          // The widgets repaint with the theme, not only the views: the dialog, tab and switch controls read the preset's
+          // accent token, which is the warm theme's clay under the same `data-theme` (plans/17 WB10, retired).
+          const accents = yield* Effect.promise(() =>
+            page.evaluate(() => {
+              const root = document.documentElement
+              const read = () => getComputedStyle(root).getPropertyValue('--mao-color-accent').trim()
+              const warm = read()
+              root.dataset['theme'] = 'default'
+              const plain = read()
+              root.dataset['theme'] = 'warm'
+              return { warm, plain }
+            }),
           )
-          assert.strictEqual(widgetHue, '45', 'the Foldkit widgets take the warm accent')
+          assert.notStrictEqual(accents.warm, '', 'the page paints an accent token')
+          assert.notStrictEqual(accents.warm, accents.plain, 'the widgets take the warm accent, not the default one')
           yield* shoot('07-warm-dark')
 
           // The choice is the installation's `web.theme`: a reload paints it again.

@@ -152,9 +152,14 @@ export interface ShellSubscriptionOptions {
 export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
   const write = makePlaceWriter()
   let latest: ShellModel | undefined
+  /** What the key listener reads at each press; the listener never restarts, so a key right after a close is kept. */
+  const overlays = { palette: false, picker: false, sidebar: false }
 
   return (model: ShellModel): ReadonlyArray<Subscription.Subscription<ShellMessage, KernelClient>> => {
     latest = model
+    overlays.palette = model.palette.open
+    overlays.picker = model.picker.open
+    overlays.sidebar = model.sidebarOpen
     const connected = model.status === 'connected'
     const place = ShellRead.placeOf(model)
     const pageAgentOn = model.enabledPlugins.includes('webmcp') && connected && model.webmcpRequested
@@ -168,7 +173,7 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       ),
       Subscription.make('url', urlChanges),
       Subscription.make('thread-titles', connected, on => (on ? threadTitles : Stream.empty)),
-      Subscription.make('keys', [model.palette.open, model.picker.open, model.sidebarOpen], ([palette, picker, sidebar]) => keys({ palette, picker, sidebar })),
+      Subscription.make('keys', keys(overlays)),
       // Plugin UI registers once connected, after a reconnect and with every generation (a plugin turned on or off).
       Subscription.make('plugin-ui', connected, on =>
         on

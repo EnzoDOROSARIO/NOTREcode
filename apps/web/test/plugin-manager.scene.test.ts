@@ -1,48 +1,36 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Schema, Stream } from 'effect'
-import { Mount } from 'foldkit'
-import { Scene, Story } from 'foldkit/test'
-import { body as pluginManagerBody } from '../src/web/views/plugin-manager-body.ts'
-import { Message as PluginManagerMessage } from '../src/web/views/plugin-manager.ts'
+import { Effect } from 'effect'
+import { PluginManagerMessage, PluginsMessage } from '../src/web/shell/chrome-parts.ts'
+import { ShellMessage } from '../src/web/shell/shell-model.ts'
+import { appeared } from './fixtures/appeared.ts'
+import { bootModel, bootShell, commandMessages, shellUpdate } from './fixtures/shell-root.ts'
+// @vitest-environment happy-dom
 
 /**
- * The shell's half of Settings › Plugins (`views/plugin-manager-body.ts`): the Plugins panel's empty list asks the
- * manager's install form to open, and the island's `InstallClosed` event takes that request back so a later mount does
- * not open the form again. The island's own half is `plugin-manager.effect.test.ts`.
+ * The shell's half of Settings › Plugins: the Plugins panel's empty list asks the manager's install form to open, and the
+ * manager's `InstallClosed` event takes that request back so a later mount does not open the form again. The manager's
+ * own half is `plugin-manager.effect.test.ts`.
  */
 
-/** The plugin-manager island's Mount, by name: its own definition lives in the module the island loads lazily. */
-const pluginManagerIsland = Mount.defineStream('PluginManagerIsland', {
-  args: { openInstall: Schema.optionalKey(Schema.Boolean) },
-  messages: [PluginManagerMessage.Load, PluginManagerMessage.InstallClosed],
-  execute: () => Stream.never,
-})
-
-const view = pluginManagerBody.view
-if (view === undefined) throw new Error('the plugin-manager body has no view')
-
 describe('Settings › Plugins in the shell', () => {
-  it('the island reports the install form closed: the shell drops the request the Plugins panel made', () => {
-    Story.story(
-      pluginManagerBody.update,
-      Story.given({ installOpen: true }),
-      Story.message(PluginManagerMessage.InstallClosed()),
-      Story.model(model => assert.isFalse(model.installOpen, 'a revisit must not reopen the install form')),
-    )
+  it('the manager reports the install form closed: the shell drops the request the Plugins panel made', () => {
+    const shell = shellUpdate()
+    const asked = shell.update(bootModel(), ShellMessage.GotPluginsMessage({ message: PluginsMessage.Install() })).model
+    assert.isTrue(asked.pluginManager.installOpen)
+    const closed = shell.update(asked, ShellMessage.GotPluginManagerMessage({ message: PluginManagerMessage.InstallClosed() })).model
+    assert.isFalse(closed.pluginManager.installOpen, 'a revisit must not reopen the install form')
   })
 
-  it('a request mounts the install form open, and a revisit after it closed mounts the form closed', () => {
-    Scene.scene(
-      { update: pluginManagerBody.update, view },
-      Scene.given({ installOpen: true }),
-      Scene.Mount.expectHas(pluginManagerIsland({ openInstall: true })),
-      Scene.Mount.resolve(pluginManagerIsland, PluginManagerMessage.InstallClosed()),
-    )
-    Scene.scene(
-      { update: pluginManagerBody.update, view },
-      Scene.given({ installOpen: false }),
-      Scene.Mount.expectHas(pluginManagerIsland({ openInstall: false })),
-      Scene.Mount.resolve(pluginManagerIsland, PluginManagerMessage.InstallClosed()),
-    )
-  })
+  it.effect('a request mounts the install form open, and a revisit after it closed mounts the form closed', () =>
+    Effect.gen(function* () {
+      const page = yield* bootShell()
+      yield* appeared(page.element, '#thread-title')
+      page.root.send(ShellMessage.GotPluginsMessage({ message: PluginsMessage.Install() }))
+      for (const message of commandMessages('settings.section', page.model(), { section: 'plugins' })) page.root.send(message)
+      yield* appeared(page.element, '#plugin-manager-island #plugin-install:not([hidden])')
+      page.root.send(ShellMessage.GotPluginManagerMessage({ message: PluginManagerMessage.InstallClosed() }))
+      yield* appeared(page.element, '#plugin-manager-island #plugin-install[hidden]')
+      assert.isFalse(page.model().pluginManager.installOpen)
+    }).pipe(Effect.scoped),
+  )
 })

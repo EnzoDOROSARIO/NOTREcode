@@ -1,20 +1,18 @@
 // @vitest-environment happy-dom
 import { Command, Component, UiSchema } from '@effect/ui'
-import { pageUrl } from './fixtures/url.ts'
 import { Html } from '@effect/ui/html'
 import { assert, describe, it } from '@effect/vitest'
-import { Message as LayoutMessage } from '@maocode/docklayout'
+import { LayoutMessage } from '@maocode/docklayout'
 import { Effect, Layer, Queue, Schema } from 'effect'
-import type { Html as HtmlNode, HtmlBuilder } from 'foldkit/html'
 import { IslandEvents, IslandParams, mountIsland } from '../src/web/effect-ui/island.ts'
 import type { IslandEntry } from '../src/web/effect-ui/islands.ts'
 import { islands } from '../src/web/effect-ui/islands.ts'
-import { registerIslandKinds, registry } from '../src/web/layout.ts'
-import { App, threadsApplication } from '../src/web/main.ts'
 import { islandActions } from '../src/web/shell-actions.ts'
-import { ThreadPanel } from '../src/web/thread-panel.ts'
-import { IslandHost, islandHost, Message, OpenedPanel } from '../src/web/views/island-host.ts'
-import { body } from '../src/web/views/island-host-body.ts'
+import { IslandHostMessage } from '../src/web/shell/chrome-parts.ts'
+import { islandChild } from '../src/web/shell/children.ts'
+import { ShellMessage } from '../src/web/shell/shell-model.ts'
+import { ThreadPanelPart } from '../src/web/shell/thread/thread-panel-part.ts'
+import { bootModel, shellRegistry, shellUpdate } from './fixtures/shell-root.ts'
 
 /**
  * The registry every web view lands in (plans/ui-parity.md W0): one entry gives a palette row, a panel kind and a host
@@ -42,10 +40,17 @@ const FakeIsland = Html.component({ name: 'FakeIsland', model: Schema.Struct({ t
   })
   .pipe(Component.provide([ReadParams.layer]))
 
-const icon = <Message>(h: HtmlBuilder<Message>): HtmlNode => h.span([], [])
-
-const entry = (id: string, label: string, place: IslandEntry['place'], params?: ReadonlyArray<string>): IslandEntry => {
-  const base = { id, label, icon, place, load: () => Promise.resolve({ component: FakeIsland, events: IslandEvents }) }
+const entry = (id: string, label: string, place: IslandEntry['place'], params?: ReadonlyArray<string>, onLoad: () => void = () => undefined): IslandEntry => {
+  const base = {
+    id,
+    label,
+    icon: '',
+    place,
+    load: () => {
+      onLoad()
+      return Promise.resolve({ component: FakeIsland, events: IslandEvents })
+    },
+  }
   return params === undefined ? base : { ...base, params }
 }
 
@@ -65,8 +70,8 @@ const everything = {
 
 /** The shell with one thread tab focused on `threadId`. */
 const withThread = (threadId: string) => {
-  const shell = threadsApplication.init(pageUrl()).model
-  const panel = ThreadPanel.init().model
+  const shell = bootModel()
+  const panel = ThreadPanelPart.init().model
   return { ...shell, currentPanel: 'p1', threads: { p1: { ...panel, threadView: { ...panel.threadView, threadId } } } }
 }
 
@@ -79,8 +84,8 @@ describe('islands registry', () => {
       panelRow.palette(everything).map(row => row.label),
       ['Open Fake panel'],
     )
-    assert.deepStrictEqual(panelRow.run({ m: App.Message, model: withThread('t1'), correlationId: '', input: {} }), [
-      App.Message.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: 'fake-panel', params: { threadId: 't1' } }) }),
+    assert.deepStrictEqual(panelRow.run({ m: ShellMessage, model: withThread('t1'), correlationId: '', input: {} }), [
+      ShellMessage.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: 'fake-panel', params: { threadId: 't1' } }) }),
     ])
   })
 
@@ -92,9 +97,9 @@ describe('islands registry', () => {
       settingsRow.palette(everything).map(row => row.label),
       ['Settings: Fake settings'],
     )
-    assert.deepStrictEqual(settingsRow.run({ m: App.Message, model: withThread('t1'), correlationId: '', input: {} }), [
-      App.Message.OpenedSettings(),
-      App.Message.GotSettingsSectionsMessage({ message: { _tag: 'Opened', value: 'island:fake-settings', push: false } }),
+    assert.deepStrictEqual(settingsRow.run({ m: ShellMessage, model: withThread('t1'), correlationId: '', input: {} }), [
+      ShellMessage.OpenedSettings(),
+      ShellMessage.GotSettingsSectionsMessage({ message: { _tag: 'Opened', value: 'island:fake-settings', push: false } }),
     ])
   })
 
@@ -107,30 +112,27 @@ describe('islands registry', () => {
       ['Open Approval mode'],
     )
     // The panel's `threadId` param is the thread tab in focus, so two threads' panels never share one mode control.
-    assert.deepStrictEqual(approval.run({ m: App.Message, model: withThread('t1'), correlationId: '', input: {} }), [
-      App.Message.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: 'approval-mode', params: { threadId: 't1' } }) }),
+    assert.deepStrictEqual(approval.run({ m: ShellMessage, model: withThread('t1'), correlationId: '', input: {} }), [
+      ShellMessage.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: 'approval-mode', params: { threadId: 't1' } }) }),
     ])
   })
 
   it('registers a panel kind per panel island: a parameterized one allows several instances, a settings one none', () => {
-    registerIslandKinds([
-      entry('fake-panel', 'Fake panel', 'panel', ['threadId']),
-      entry('fake-plain', 'Plain', 'panel'),
-      entry('fake-settings', 'Fake settings', 'settings'),
-    ])
-    assert.strictEqual(registry.kind('fake-panel')?.title, 'Fake panel')
-    assert.strictEqual(registry.kind('fake-panel')?.multiple, true)
-    assert.strictEqual(registry.kind('fake-plain')?.multiple, false)
-    assert.isUndefined(registry.kind('fake-settings'))
+    const registry = shellRegistry()
+    assert.strictEqual(registry.kind('side-chat')?.title, 'Side chat')
+    assert.strictEqual(registry.kind('side-chat')?.multiple, true, 'a view of one thread opens once per thread')
+    assert.strictEqual(registry.kind('workspaces')?.multiple, false, 'a view without params opens once')
+    assert.isUndefined(registry.kind('health'), 'a Settings island is a tab, not a kind')
   })
 
-  it('loads the host chunk on demand, not at boot', () =>
-    Effect.gen(function* () {
-      assert.isFalse(islandHost.isLoaded())
-      yield* Effect.promise(() => islandHost.load())
-      assert.isTrue(islandHost.isLoaded())
-      assert.strictEqual(IslandHost.name, 'IslandHost')
-    }))
+  it('loads an island’s component on its first draw, not when the shell names it', () => {
+    let loads = 0
+    const fake = entry('fake-panel', 'Fake panel', 'panel', ['threadId'], () => loads++)
+    const first = islandChild(fake, { threadId: 't1' })
+    assert.strictEqual(loads, 0, 'naming the child loads nothing')
+    assert.strictEqual(islandChild(fake, { threadId: 't1' }), first, 'one child per entry and params, kept between draws')
+    assert.notStrictEqual(islandChild(fake, { threadId: 't2' }), first, 'another thread is another child')
+  })
 
   it.effect('mounts two panels of one view into their own elements, each reading its own params', () =>
     Effect.scoped(
@@ -173,10 +175,15 @@ describe('islands registry', () => {
 })
 
 describe('islands in the shell', () => {
-  it('turns an island’s OpenPanel event into the host’s out message', () => {
-    // The shell half (`OpenedIslandPanel`) maps this out message to the layout's open; that command is exercised by the
-    // browser test, which needs the host's lazy chunk loaded before an event can reach it.
-    const out = body.update({}, Message.OpenPanel({ kind: 'thread', params: { threadId: 't2' } }))
-    assert.deepStrictEqual(out.outMessage, OpenedPanel.make({ kind: 'thread', params: { threadId: 't2' } }))
+  it('turns an island’s OpenPanel event into the layout’s open', () => {
+    // `OpenedIslandPanel` opens the kind in the layout; the browser test drives it from a mounted island.
+    const next = shellUpdate().update(
+      bootModel(),
+      ShellMessage.GotIslandHostMessage({ message: IslandHostMessage.OpenPanel({ kind: 'thread', params: { threadId: 't2' } }) }),
+    )
+    assert.deepStrictEqual(
+      next.commands.map(command => (command._tag === 'Interrupt' ? command.name : { name: command.name, args: command.args })),
+      [{ name: 'OpenedIslandPanel', args: { kind: 'thread', params: { threadId: 't2' } } }],
+    )
   })
 })

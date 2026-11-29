@@ -2,12 +2,13 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { createRegistry } from '@maocode/docklayout'
+import { panelRequestOf } from '@maocode/docklayout/ui/body'
 import { contributeUi, uiContributions } from '@maocode/docklayout/contracts'
 import { layoutPlugin } from '@maocode/docklayout/plugin'
 import { PluginUi } from '@maocode/docklayout/sources'
 import { definePlugin, makeKernel } from '@maocode/kernel'
 import { temporaryDatabase } from '@maocode/kernel-test/database'
-import { Effect, FileSystem, Layer, Option, Path } from 'effect'
+import { Effect, FileSystem, Layer, Path } from 'effect'
 import { IslandParams } from '@maocode/web-plugin'
 import { mountIsland } from '../src/web/effect-ui/island.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'
@@ -18,8 +19,8 @@ import { pluginEffectUi } from '../src/web/effect-ui/plugin-module.ts'
 /**
  * The plugin UI API v2 (`plans/work/effect-ui-module-v2.md`): one module source, written for both hosts, served from a
  * plugin's real `ui/` folder over a real kernel. Declared `version: 2` the module draws an Effect UI component and the
- * page hosts it as an island; declared without a version the same module gets the v1 API and answers with a Foldkit
- * `hosted` body, so a plugin moves one module at a time instead of at once.
+ * page draws it as a child; declared without a version the same module gets the v1 API and answers with a Foldkit
+ * `hosted` body the page's v1 host draws, so a plugin moves one module at a time instead of at once.
  *
  * The module really draws with `@effect/ui`: its factory reads `api.version`, builds its component with `api.html` and
  * its events with `api.ui`, and fails on the first missing field, so neither the version nor the namespaces can be
@@ -78,23 +79,41 @@ describe('plugin UI API v2', () => {
       })
       const kernel = yield* makeKernel([layoutPlugin({ uiRoots: { graph: root } }), graph])
       const entries = yield* kernel.invoke(uiContributions, {})
-      const registry = createRegistry()
+      const registry = createRegistry<IslandParams>()
       PluginUi.registerContributions({ registry, entries, builtins: {}, invoke: kernel.invoke, effectUi: pluginEffectUi })
 
       const island = yield* Effect.promise(() => registry.load('graph.view'))
-      assert.isTrue(island !== undefined && Option.isSome(island.init({})), 'the v2 module loads as a body the layout keeps')
+      assert.isDefined(island, 'the v2 module loads as a body the layout keeps')
+      if (island === undefined) return
       // What the component emits reaches the layout as the panel request the page's own islands send.
-      assert.deepStrictEqual(island?.panelRequest?.({ _tag: 'OpenPanel', kind: 'thread', params: { threadId: 't1' } }), {
+      assert.deepStrictEqual(panelRequestOf(island, { _tag: 'OpenPanel', kind: 'thread', params: { threadId: 't1' } }), {
         kind: 'thread',
         params: { threadId: 't1' },
       })
 
-      const legacy = yield* Effect.promise(() => registry.load('graph.legacy'))
-      assert.deepStrictEqual(Option.getOrThrow(legacy?.init({}) ?? Option.none()).state, { label: 'v1' }, 'the v1 host still gets a hosted body')
+      /** Draws a loaded body on its own element, and resolves with the text its v1 body painted. */
+      const drawn = (key: string) =>
+        Effect.gen(function* () {
+          const body = yield* Effect.promise(() => registry.load(key))
+          assert.isDefined(body, `${key} loads`)
+          if (body === undefined) return ''
+          const element = document.createElement('div')
+          document.body.append(element)
+          yield* Effect.addFinalizer(() => Effect.sync(() => element.remove()))
+          yield* mountIsland({
+            component: body.component,
+            events: body.events,
+            props: {},
+            element,
+            layer: Layer.succeed(IslandParams, IslandParams.of({})),
+            onEvent: () => undefined,
+          })
+          return (yield* appeared(element, '[data-v1-body] p')).textContent
+        })
+      assert.strictEqual(yield* drawn('graph.legacy'), 'v1', 'the v1 host still draws a hosted body')
       // A version this page does not know is hosted as v1 too: one newer module does not cost the page its plugin UI.
-      const future = yield* Effect.promise(() => registry.load('graph.future'))
-      assert.deepStrictEqual(Option.getOrThrow(future?.init({}) ?? Option.none()).state, { label: 'v1' }, 'a newer version degrades to v1')
-    }).pipe(Effect.provide(services)),
+      assert.strictEqual(yield* drawn('graph.future'), 'v1', 'a newer version degrades to v1')
+    }).pipe(Effect.scoped, Effect.provide(services)),
   )
 
   it.effect('hands a v2 slot module its input through api.params, as text', () =>
@@ -141,17 +160,9 @@ describe('plugin UI API v2', () => {
       })
       const kernel = yield* makeKernel([layoutPlugin({ uiRoots: { graph: root } }), graph])
       const entries = yield* kernel.invoke(uiContributions, {})
-      const registry = createRegistry()
-      const hosted: Array<Parameters<typeof pluginEffectUi.host>[0]['island']> = []
-      PluginUi.registerContributions({
-        registry,
-        entries,
-        builtins: {},
-        invoke: kernel.invoke,
-        effectUi: { load: pluginEffectUi.load, host: options => (hosted.push(options.island), pluginEffectUi.host(options)) },
-      })
-      yield* Effect.promise(() => registry.load('slot:timeline.turn.footer/graph.footer'))
-      const island = hosted[0]
+      const registry = createRegistry<IslandParams>()
+      PluginUi.registerContributions({ registry, entries, builtins: {}, invoke: kernel.invoke, effectUi: pluginEffectUi })
+      const island = yield* Effect.promise(() => registry.load('slot:timeline.turn.footer/graph.footer'))
       assert.isDefined(island, 'the v2 slot module answered with an island')
       if (island === undefined) return
       const element = document.createElement('div')
@@ -171,7 +182,7 @@ describe('plugin UI API v2', () => {
     }).pipe(Effect.scoped, Effect.provide(services)),
   )
 
-  it("loads Effect UI's namespaces lazily, and hosts the island it is handed", async () => {
+  it("loads Effect UI's namespaces lazily", async () => {
     const namespaces = await pluginEffectUi.load()
     assert.strictEqual(typeof namespaces.ui.UiSchema.TaggedEnum, 'function')
     assert.strictEqual(typeof namespaces.html.Html.component, 'function')

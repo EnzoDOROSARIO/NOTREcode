@@ -1,14 +1,15 @@
+// @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { islands } from '../src/web/effect-ui/islands.ts'
-import { App, threadsApplication } from '../src/web/main.ts'
+import { ShellMessage } from '../src/web/shell/shell-model.ts'
 import { shellPageActions } from '../src/web/page-actions.ts'
 import { pageActions, paletteless } from '../src/web/shell-actions.ts'
-import { ThreadPanel } from '../src/web/thread-panel.ts'
+import { ThreadPanelPart } from '../src/web/shell/thread/thread-panel-part.ts'
 import { loadShellActions } from '../src/web/views/palette.ts'
 import { WebCommands } from '../src/web/ui-control/commands.ts'
 import { webPlaceOf, webUiSnapshot } from '../src/web/ui-control/snapshot.ts'
-import { pageUrl } from './fixtures/url.ts'
+import { bootModel } from './fixtures/shell-root.ts'
 
 /**
  * The page's commands, as data (golden rule 12): every action the palette lists, every generated island row and every key
@@ -20,8 +21,8 @@ const place = webPlaceOf('http://127.0.0.1:7340/')
 
 /** The shell with one thread tab focused, its message box holding `draft`, a gate parked at `approval`. */
 const frame = (options: { readonly draft?: string; readonly busy?: boolean; readonly approval?: string | null; readonly review?: boolean } = {}) => {
-  const shell = threadsApplication.init(pageUrl()).model
-  const panel = ThreadPanel.init().model
+  const shell = bootModel()
+  const panel = ThreadPanelPart.init().model
   const tab = {
     ...panel,
     threadView: { ...panel.threadView, threadId: 't1', draft: options.draft ?? '', busy: options.busy ?? false },
@@ -128,7 +129,7 @@ describe('the web command catalog', () => {
   })
 
   it('registers a page tool exactly for the commands an agent may run', () => {
-    const tools = shellPageActions(App.Message, () => threadsApplication.init(pageUrl()).model)
+    const tools = shellPageActions(ShellMessage, () => bootModel())
     // Both lists are written out here on purpose: the tools an agent may drive are a decision a person reviews, so a new
     // one fails this case until it is named, and a tool that loses its command cannot slip out of the comparison.
     const shellTools = [

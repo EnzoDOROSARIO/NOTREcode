@@ -1,99 +1,32 @@
-import { BrowserHost } from '@effect/ui/html'
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { UiSchema } from '@effect/ui'
+import { Html } from '@effect/ui/html'
 import { assert, describe, it } from '@effect/vitest'
-import { LayoutStore } from '@maocode/docklayout'
-import { createRegistry } from '@maocode/docklayout/ui/body'
-import { Effect, Layer, Schema } from 'effect'
-import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
-import { KernelClient } from '../src/web/kernel-client.ts'
-import { App, threadsApplication } from '../src/web/main.ts'
-import { pageActions } from '../src/web/shell-actions.ts'
+import { LayoutMessage } from '@maocode/docklayout'
+import { contributeUi, uiContributions } from '@maocode/docklayout/contracts'
+import { layoutPlugin } from '@maocode/docklayout/plugin'
+import { PluginUi } from '@maocode/docklayout/sources'
+import type { Body } from '@maocode/docklayout/ui/body'
+import { definePlugin, makeKernel } from '@maocode/kernel'
+import { temporaryDatabase } from '@maocode/kernel-test/database'
+import { IslandEvents } from '@maocode/web-plugin'
+import { Deferred, Effect, FileSystem, Layer, Path, Schema } from 'effect'
+import { pluginEffectUi } from '../src/web/effect-ui/plugin-module.ts'
+import type { ShellBodyRequirements } from '../src/web/shell/shell-layout.ts'
 import { ThreadPanelMessage } from '../src/web/shell/thread/thread-panel-part.ts'
 import { ThreadViewMessage } from '../src/web/shell/thread/thread-view-part.ts'
-import { makeShellRoot } from '../src/web/shell/root.ts'
-import { type ShellBodyRequirements, ShellLayout } from '../src/web/shell/shell-layout.ts'
-import { ShellMessage, type ShellModel } from '../src/web/shell/shell-model.ts'
+import { ShellMessage } from '../src/web/shell/shell-model.ts'
 import { appeared } from './fixtures/appeared.ts'
-import { pageUrl } from './fixtures/url.ts'
+import { bootShell, commandMessages, shellRegistry, until } from './fixtures/shell-root.ts'
 // @vitest-environment happy-dom
 
 /**
  * The shell as one Effect UI root (`plans/work/effect-ui-phase4.md` §6), booted on a scene kernel that answers nothing
  * and a layout store that holds nothing yet: the default layout draws the sidebar's thread list and an empty new-thread
- * panel, the palette opens from its own control, and the page commands of `shell-actions.ts` — the messages the Foldkit
- * shell answers today, decoded as the new root's — reach the same branches.
+ * panel, the palette opens from its own control, and the page commands of `shell-actions.ts` reach their branches.
  */
 
-const memoryStore = Layer.succeed(LayoutStore, { load: Effect.succeed(null), save: () => Effect.void })
-
-/**
- * happy-dom has no Popover API, which the ui-kit dialog shows its top layer with: the shim keeps the element's own
- * open state, as a browser's top layer does, and nothing else.
- */
-if (!('showPopover' in HTMLElement.prototype)) {
-  Object.defineProperties(HTMLElement.prototype, {
-    showPopover: {
-      value: function (this: HTMLElement) {
-        this.setAttribute('data-popover-open', '')
-      },
-    },
-    hidePopover: {
-      value: function (this: HTMLElement) {
-        this.removeAttribute('data-popover-open')
-      },
-    },
-  })
-}
-
-/** Resolves once `holds` is true, checked again on every change the root draws. */
-const until = (element: Element, holds: () => boolean) =>
-  Effect.callback<void>(resume => {
-    if (holds()) return resume(Effect.void)
-    const observer = new MutationObserver(() => {
-      if (!holds()) return
-      observer.disconnect()
-      resume(Effect.void)
-    })
-    observer.observe(element, { subtree: true, childList: true, attributes: true, characterData: true })
-    return Effect.sync(() => observer.disconnect())
-  })
-
-const decodeMessage = Schema.decodeUnknownSync(ShellMessage)
-
-/** A page command, run as the Foldkit page runs it today, and its messages as the new root's own. */
-const commandMessages = (name: string): ReadonlyArray<ShellMessage> => {
-  const action = pageActions.find(candidate => candidate.name === name)
-  if (action === undefined) throw new Error(`${name} is not a page command`)
-  const ran = action.run({ m: App.Message, model: threadsApplication.init(pageUrl()).model, correlationId: '', input: {} })
-  if (typeof ran === 'string') throw new Error(ran)
-  return ran.map(message => decodeMessage(message))
-}
-
-const booted = Effect.gen(function* () {
-  const scene = yield* SceneKernel.make({ scene: 'shell-root', fixtures: [] })
-  const registry = createRegistry<ShellBodyRequirements>()
-  ShellLayout.registerKinds(registry)
-  const { ShellRoot } = makeShellRoot({
-    registry,
-    loadShellActions: Effect.succeed([]),
-  })
-  const element = yield* Effect.acquireRelease(
-    Effect.sync(() => {
-      const created = document.createElement('div')
-      document.body.append(created)
-      return created
-    }),
-    created => Effect.sync(() => created.remove()),
-  )
-  const root = yield* BrowserHost.mountEffect(ShellRoot, {}, element, { head: false }).pipe(
-    Effect.provide(Layer.mergeAll(memoryStore, Layer.succeed(KernelClient, KernelClient.of(scene.client)))),
-  )
-  const model = (): ShellModel => {
-    const current = root.model()
-    if (current === undefined) throw new Error('the shell root has no Model')
-    return current
-  }
-  return { element, root, model }
-})
+const booted = bootShell()
 
 describe('the shell as an Effect UI root', () => {
   it.effect('boots on the default layout: the sidebar thread list, an empty new-thread panel and the app controls', () =>
@@ -120,7 +53,7 @@ describe('the shell as an Effect UI root', () => {
     }).pipe(Effect.scoped),
   )
 
-  it.effect("answers shell-actions' page commands in the branches the Foldkit shell answered", () =>
+  it.effect("answers shell-actions' page commands in their branches", () =>
     Effect.gen(function* () {
       const page = yield* booted
       yield* appeared(page.element, '#thread-title')
@@ -165,4 +98,99 @@ describe('the shell as an Effect UI root', () => {
       assert.strictEqual(page.model().threads[second]?.threadView.draft, 'second draft', 'editing one tab leaves the other alone')
     }).pipe(Effect.scoped),
   )
+
+  it.effect('a plugin reload keeps its panel drawn until the next body loaded, and keeps it when the next one fails', () =>
+    Effect.gen(function* () {
+      const registry = shellRegistry()
+      registry.registerKind({ id: 'probe', title: 'Probe', body: () => Promise.resolve(labelBody('old')) })
+      const page = yield* bootShell({ registry })
+      yield* appeared(page.element, '#thread-title')
+      page.root.send(ShellMessage.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: 'probe', params: {} }) }))
+      yield* appeared(page.element, '[data-probe]', 'old')
+
+      // The plugin reloads: its kind is registered again with a next body that has not loaded yet.
+      const next = Promise.withResolvers<Body<ShellBodyRequirements>>()
+      const asked = yield* Deferred.make<void>()
+      registry.registerKind({
+        id: 'probe',
+        title: 'Probe',
+        body: () => {
+          Deferred.doneUnsafe(asked, Effect.void)
+          return next.promise
+        },
+      })
+      yield* Deferred.await(asked)
+      assert.strictEqual(page.element.querySelector('[data-probe]')?.textContent, 'old', 'the previous body stays while the next one loads')
+      next.resolve(labelBody('new'))
+      yield* appeared(page.element, '[data-probe]', 'new')
+
+      registry.registerKind({ id: 'probe', title: 'Probe', body: () => Promise.reject(new Error('the build is broken')) })
+      const failure = yield* appeared(page.element, '[data-wb-reload-failed="probe"]')
+      assert.include(failure.textContent, 'the build is broken')
+      assert.strictEqual(page.element.querySelector('[data-probe]')?.textContent, 'new', 'a next body that fails keeps the previous one')
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('draws a third-party v1-only module inside the root through the lazily loaded v1 host', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const folder = yield* fs.makeTempDirectoryScoped()
+      yield* fs.makeDirectory(path.join(folder, 'ui'), { recursive: true })
+      yield* fs.writeFileString(path.join(folder, 'ui', 'legacy.js'), legacyModule)
+      const legacy = definePlugin({
+        id: 'legacy',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contributeUi({
+            plugin: 'legacy',
+            entries: [{ _tag: 'PanelKind', plugin: 'legacy', id: 'legacy.counter', title: 'Legacy', source: { _tag: 'Module', path: 'ui/legacy.js' } }],
+          }),
+        ]),
+      })
+      const kernel = yield* makeKernel([layoutPlugin({ uiRoots: { legacy: folder } }), legacy])
+      const registry = shellRegistry()
+      // What the page does with `ui.contributions` (`shell/plugin-contributions.ts`), with the page's own plugin UI half.
+      PluginUi.registerContributions({
+        registry,
+        entries: yield* kernel.invoke(uiContributions, {}),
+        builtins: {},
+        invoke: kernel.invoke,
+        effectUi: pluginEffectUi,
+      })
+      const page = yield* bootShell({ registry })
+      yield* appeared(page.element, '#thread-title')
+      page.root.send(ShellMessage.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: 'legacy.counter', params: { topic: 'notes' } }) }))
+      const button = yield* appeared(page.element, '[data-v1-body] [data-legacy]', 'notes 0')
+      button.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      yield* appeared(page.element, '[data-v1-body] [data-legacy]', 'notes 1')
+    }).pipe(Effect.scoped, Effect.provide(Layer.provideMerge(temporaryDatabase('shell-root-v1.db'), NodeServices.layer))),
+  )
 })
+
+const ProbeMessage = UiSchema.TaggedEnum({ Drew: {} })
+
+/** A panel body that draws one fixed text, as a plugin's v2 module does. */
+const labelBody = (text: string): Body<ShellBodyRequirements> => ({
+  component: Html.component({ name: 'Probe', model: Schema.Struct({}), message: ProbeMessage, events: IslandEvents }).make({
+    init: () => ({}),
+    update: { Drew: $ => $ },
+    view: h => h.p.attr('data-probe', '').children(text),
+  }),
+  events: IslandEvents,
+})
+
+/** A v1-only module as a third-party plugin built before the plugin UI API v2 wrote it: no `api.version`, no Effect UI. */
+const legacyModule = `export default api => {
+  const State = api.Schema.Struct({ count: api.Schema.Number })
+  const Message = api.defineMessageUnion({ Pressed: {} })
+  const Input = api.Schema.Struct({ topic: api.Schema.String })
+  const view = api.defineView((state, input, h) => h.button([h.DataAttribute('legacy', ''), h.OnClick(Message.Pressed())], [input.topic + ' ' + state.count]))
+  return api.hosted({
+    State, Message, Input,
+    init: () => ({ count: 0 }),
+    update: state => ({ model: { count: state.count + 1 } }),
+    render: o => o.h.submodel({ slotId: o.slotId, view, model: o.state, viewInputs: o.input, toParentMessage: o.wrap }),
+  })
+}
+`

@@ -1,9 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { createRegistry, slotItemKey } from '@maocode/docklayout'
 import { type UiContribution, uiContributions } from '@maocode/docklayout/contracts'
 import { layoutPlugin } from '@maocode/docklayout/plugin'
-import { PluginUi } from '@maocode/docklayout/sources'
+import { PluginUiV1 } from '@maocode/docklayout/v1'
 import { contribute, CurrentInvocation, defineOperation, definePlugin, type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
 import { agent as agentCaller } from '@maocode/kernel-test/invocation'
 import { toolsExposed } from '@maocode/mcp/contracts'
@@ -437,18 +436,15 @@ describe('watching chip (Foldkit module in the thread header)', () => {
           stale: false,
         })),
       }
-      const registry = createRegistry()
-      PluginUi.registerContributions({
-        registry,
+      const body = yield* PluginUiV1.load({
+        id: 'presence.watching',
         entries: asRolledBack(entries),
-        builtins: {},
         invoke: (operation, input) => kernel.invoke(operation, input),
         invokeById: (operation, input) => {
           calls.push({ operation, input })
           return Effect.succeed(fakeView)
         },
-      })
-      const body = yield* Effect.promise(() => registry.load(slotItemKey({ slot: 'thread.header.actions', id: 'presence.watching' })))
+      }).pipe(Effect.orDie)
       assert.isDefined(body)
       const started = Option.getOrThrow(body?.init({ threadId: 't1' }) ?? Option.none())
       assert.deepInclude(started.state, { open: false, view: null, error: null })
@@ -461,14 +457,11 @@ describe('watching chip (Foldkit module in the thread header)', () => {
       assert.strictEqual(shown.commands[0]?.name, 'PresenceWatch')
       assert.isTrue(Option.isNone(body?.update(shown.state, { _tag: 'Seen', view: 3 }, { threadId: 't1' }) ?? Option.none()), 'a foreign message is refused')
 
-      const broken = createRegistry()
-      PluginUi.registerContributions({
-        registry: broken,
+      const offline = yield* PluginUiV1.load({
+        id: 'presence.watching',
         entries: asRolledBack(entries),
-        builtins: {},
         invoke: (operation, input) => (operation.id === 'ui.module' ? kernel.invoke(operation, input) : Effect.fail(new Error('connection lost'))),
-      })
-      const offline = yield* Effect.promise(() => broken.load(slotItemKey({ slot: 'thread.header.actions', id: 'presence.watching' })))
+      }).pipe(Effect.orDie)
       const first = Option.getOrThrow(offline?.init({ threadId: 't1' }) ?? Option.none())
       const failed = yield* runCommand(first.commands[0])
       assert.deepStrictEqual(failed, { _tag: 'Failed', error: 'connection lost. Reopen the thread to retry.' })
@@ -480,19 +473,16 @@ describe('watching chip (Foldkit module in the thread header)', () => {
       const kernel = yield* makeKernel([exposureBase, layoutPlugin(), makePresencePlugin()])
       const entries = yield* kernel.invoke(uiContributions, {})
       const calls: Array<{ readonly operation: string; readonly input: unknown }> = []
-      const registry = createRegistry()
-      PluginUi.registerContributions({
-        registry,
+      const body = yield* PluginUiV1.load({
+        id: 'presence.watching',
         entries: asRolledBack(entries),
-        builtins: {},
         invoke: (operation, input) => kernel.invoke(operation, input),
         // The real plugin answers through its operations, as the page would over the transport.
         invokeById: (operation, input) => {
           calls.push({ operation, input })
           return kernel.invokeEncoded(operation, input).pipe(withInvocation(alice))
         },
-      })
-      const body = yield* Effect.promise(() => registry.load(slotItemKey({ slot: 'thread.header.actions', id: 'presence.watching' })))
+      }).pipe(Effect.orDie)
       const input = { threadId: 't1' }
       const started = Option.getOrThrow(body?.init(input) ?? Option.none())
       assert.deepStrictEqual(

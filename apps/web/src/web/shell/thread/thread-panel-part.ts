@@ -1,18 +1,20 @@
-import { Command, type Subscription, UiSchema, type View } from '@effect/ui'
+import { Command, Component, type Subscription, UiSchema, type View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { Layer, Schema } from 'effect'
 import { classes, phoneTargets, srOnly, truncate } from '../../design/common.ts'
 import { css } from '../../design/css.ts'
 import { scopedId } from '../../id-scope.ts'
 import type { KernelClient } from '../../kernel-client.ts'
-import { GoalChip } from '../../views/goal-chip-component.ts'
-import { ThreadBranches } from '../../views/thread-branches-component.ts'
-import { ThreadContext } from '../../views/thread-context-component.ts'
 import { threadHeaderChannels } from '../../views/thread-header-facts.ts'
 import { ReviewCardMessage, ReviewCardModel, ReviewCardPart } from './review-card-part.ts'
 import { RunControlMessage, RunControlModel, RunControlPart } from './run-control-part.ts'
 import { openThread, pendingCall, type ThreadViewOut, ThreadViewMessage, ThreadViewModel, ThreadViewPart, type ThreadViewStep } from './thread-view-part.ts'
 import { WakeMenuMessage, WakeMenuModel, WakeMenuPart } from './wake-menu-part.ts'
+
+/** Loaded with the first panel that draws it, as the islands were: the page's entry carries none of them. */
+const GoalChip = Component.lazy('GoalChip', () => import('../../views/goal-chip-component.ts').then(module => module.GoalChip))
+const ThreadBranches = Component.lazy('ThreadBranches', () => import('../../views/thread-branches-component.ts').then(module => module.ThreadBranches))
+const ThreadContext = Component.lazy('ThreadContext', () => import('../../views/thread-context-component.ts').then(module => module.ThreadContext))
 
 /**
  * One live thread as a part of the Effect UI shell (`plans/work/effect-ui-phase4.md` §6): its view, run, review and wake

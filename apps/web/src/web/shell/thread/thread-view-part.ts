@@ -1,4 +1,4 @@
-import { Command, Subscription, UiSchema, type View } from '@effect/ui'
+import { Command, Component, Subscription, UiSchema, type View } from '@effect/ui'
 import { type Html, HtmlFiles } from '@effect/ui/html'
 import { AgentEvent, agentEvents, agentInterrupt, agentRun, agentSteer, agentsList, isAgentProgress } from '@maocode/agent-loop/contracts'
 import { runsList } from '@maocode/runs/contracts'
@@ -20,11 +20,15 @@ import { KernelClient } from '../../kernel-client.ts'
 import { directStreams, makeKeptStreams } from '../../kept-streams.ts'
 import { type Item, type SteerStatus, timelineItems, timelinePage, windowItems, type ToolRow } from '../../timeline.ts'
 import { Attachments, maxPending, Pending, PickedFile } from '../../views/attachments.ts'
-import { Composer, ComposerEvents } from '../../views/composer-component.ts'
+import type { ComposerEvents } from '../../views/composer-component.ts'
 import { composerChannels } from '../../views/composer-facts.ts'
 import { RecentThread, remember } from '../../views/recent-threads.ts'
-import { Timeline, TimelineEvents } from '../../views/timeline-component.ts'
+import type { TimelineEvents } from '../../views/timeline-component.ts'
 import { type TimelineFacts, timelineChannels } from '../../views/timeline-facts.ts'
+
+/** Loaded with the first panel that draws it, as the islands were: the page's entry carries none of them. */
+const Composer = Component.lazy('Composer', () => import('../../views/composer-component.ts').then(module => module.Composer))
+const Timeline = Component.lazy('Timeline', () => import('../../views/timeline-component.ts').then(module => module.Timeline))
 
 /**
  * The thread view as a part of the Effect UI shell (`plans/work/effect-ui-phase4.md` §6): the thread's messages, the

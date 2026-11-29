@@ -1,14 +1,15 @@
+// @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
 import { processesPanel } from '@maocode/processes/ui-metadata'
-import { pageUrl } from './fixtures/url.ts'
 import { WebMcpBridge } from '@maocode/webmcp/bridge'
 import { Effect } from 'effect'
-import { App, threadsApplication } from '../src/web/main.ts'
-import { registry } from '../src/web/layout.ts'
+import { pageRegistry as registry } from '../src/web/shell/page-registry.ts'
+import { ShellMessage } from '../src/web/shell/shell-model.ts'
 import { loadShellActions, Palette } from '../src/web/views/palette.ts'
 import { shellPageActions } from '../src/web/page-actions.ts'
 import { paletteless, type PaletteQuery, shellActions } from '../src/web/shell-actions.ts'
-import { ThreadPanel, ThreadPanelMessage } from '../src/web/thread-panel.ts'
+import { ThreadPanelMessage, ThreadPanelPart } from '../src/web/shell/thread/thread-panel-part.ts'
+import { bootModel } from './fixtures/shell-root.ts'
 
 const everything: PaletteQuery = {
   query: '',
@@ -26,15 +27,15 @@ const everything: PaletteQuery = {
 
 /** The shell with one thread tab focused, its message box holding `draft`. */
 const withThread = (draft: string) => {
-  const shell = threadsApplication.init(pageUrl()).model
-  const panel = ThreadPanel.init().model
+  const shell = bootModel()
+  const panel = ThreadPanelPart.init().model
   return { ...shell, currentPanel: 'p1', threads: { p1: { ...panel, threadView: { ...panel.threadView, threadId: 't1', draft } } } }
 }
 
 const tools = (model: () => ReturnType<typeof withThread>) => {
   const dispatched: Array<unknown> = []
   const page = { dispatch: (messages: ReadonlyArray<unknown>) => Effect.sync(() => void dispatched.push(...messages)), state: () => ({}) }
-  const list = shellPageActions(App.Message, model).map(action => WebMcpBridge.pageTool({ action, page }))
+  const list = shellPageActions(ShellMessage, model).map(action => WebMcpBridge.pageTool({ action, page }))
   return { list, dispatched, byName: (name: string) => list.find(tool => tool.name === name) }
 }
 
@@ -52,15 +53,15 @@ describe('shell actions: one list for the palette and WebMCP', () => {
       const row = rows.find(row => row.label === 'Open Tasks')
       assert.deepStrictEqual(row?.action, { _tag: 'Page', name: 'panel.open', input: { kind: 'test.tasks' } })
       const opener = actions.find(action => action.name === 'panel.open')
-      assert.deepStrictEqual(opener?.run({ m: App.Message, model: withThread(''), input: { kind: 'test.tasks' }, correlationId: '' }), [
-        App.Message.GotPanelsMessage({ message: { _tag: 'OpenedPanel', kind: 'test.tasks', params: {} } }),
+      assert.deepStrictEqual(opener?.run({ m: ShellMessage, model: withThread(''), input: { kind: 'test.tasks' }, correlationId: '' }), [
+        ShellMessage.GotPanelsMessage({ message: { _tag: 'OpenedPanel', kind: 'test.tasks', params: {} } }),
       ])
       remove()
       assert.notInclude(
         Palette.rows({ query: 'tasks', context: everything, hits: [], actions }).map(row => row.label),
         'Open Tasks',
       )
-      const refused = opener?.run({ m: App.Message, model: withThread(''), input: { kind: 'test.tasks' }, correlationId: '' })
+      const refused = opener?.run({ m: ShellMessage, model: withThread(''), input: { kind: 'test.tasks' }, correlationId: '' })
       assert.isString(refused)
     } finally {
       remove()
@@ -141,7 +142,7 @@ describe('shell actions: one list for the palette and WebMCP', () => {
     const { byName, dispatched } = tools(() => model)
     await byName('page.composer.starter')?.execute({ id: 'one' })
     assert.deepStrictEqual(dispatched, [
-      App.Message.GotThreadsMessage({ key: 'p1', message: ThreadPanelMessage.GotThreadViewMessage({ message: { _tag: 'SelectedStarter', id: 'one' } }) }),
+      ShellMessage.GotThreadsMessage({ key: 'p1', message: ThreadPanelMessage.GotThreadViewMessage({ message: { _tag: 'SelectedStarter', id: 'one' } }) }),
     ])
     const refused = await byName('page.composer.starter')?.execute({ id: 'missing' })
     assert.isTrue(refused?.isError)
@@ -153,7 +154,7 @@ describe('shell actions: one list for the palette and WebMCP', () => {
     await byName('page.composer.type')?.execute({ text: 'hello' })
     assert.isUndefined(byName('page.composer.send'))
     assert.deepStrictEqual(dispatched, [
-      App.Message.GotThreadsMessage({
+      ShellMessage.GotThreadsMessage({
         key: 'p1',
         message: ThreadPanelMessage.GotThreadViewMessage({ message: { _tag: 'UpdatedDraft', value: 'hello' } }),
       }),

@@ -1,9 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { createRegistry, slotItemKey } from '@maocode/docklayout'
 import { type UiContribution, uiContributions } from '@maocode/docklayout/contracts'
 import { layoutPlugin } from '@maocode/docklayout/plugin'
-import { PluginUi } from '@maocode/docklayout/sources'
+import { PluginUiV1 } from '@maocode/docklayout/v1'
 import { type KernelShape, withInvocation } from '@maocode/kernel'
 import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { Effect, Option } from 'effect'
@@ -54,14 +53,11 @@ describe('page and diagram cards (artifacts.put tool rows)', () => {
           entries.map(entry => entry.id),
           ['artifacts.render-card'],
         )
-        const registry = createRegistry()
-        PluginUi.registerContributions({
-          registry,
+        const body = yield* PluginUiV1.load({
+          id: 'artifacts.render-card',
           entries: asRolledBack(entries),
-          builtins: {},
           invoke: (operation, input) => kernel.invoke(operation, input).pipe(withInvocation(alice)),
-        })
-        const body = yield* Effect.promise(() => registry.load(slotItemKey({ slot: 'timeline.card:artifacts.put', id: 'artifacts.render-card' })))
+        }).pipe(Effect.orDie)
         const load = (callId: string) =>
           Effect.gen(function* () {
             const started = Option.getOrThrow(body?.init({ threadId: thread.id, callId }) ?? Option.none())

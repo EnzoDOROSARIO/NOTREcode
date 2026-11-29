@@ -1,9 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { createRegistry, slotItemKey } from '@maocode/docklayout'
 import { type UiContribution, uiContributions } from '@maocode/docklayout/contracts'
 import { layoutPlugin } from '@maocode/docklayout/plugin'
-import { PluginUi } from '@maocode/docklayout/sources'
+import { PluginUiV1 } from '@maocode/docklayout/v1'
 import { contribute, definePlugin, makeKernel } from '@maocode/kernel'
 import { toolsExposed } from '@maocode/mcp/contracts'
 import { portalsPlugin } from '@maocode/portals'
@@ -92,19 +91,16 @@ describe('the portals status item', () => {
       const kernel = yield* makeKernel([exposureBase, layoutPlugin(), portalsPlugin({ owner, gateway: false })])
       const entries = yield* kernel.invoke(uiContributions, {})
       const calls: Array<{ readonly operation: string; readonly input: unknown }> = []
-      const registry = createRegistry()
-      PluginUi.registerContributions({
-        registry,
+      const body = yield* PluginUiV1.load({
+        id: 'portals.status',
         entries: asRolledBack(entries),
-        builtins: {},
         // The page reads the chip's module through `ui.module`; only the portal read is answered below.
         invoke: (operation, input) => kernel.invoke(operation, input),
         invokeById: (operation, input) => {
           calls.push({ operation, input })
           return Effect.succeed([portal('ptl_a'), portal('ptl_b', { title: 'Storybook', port: 6006 }), portal('ptl_c', { status: 'closed' })])
         },
-      })
-      const body = yield* Effect.promise(() => registry.load(slotItemKey({ slot: 'statusbar.items', id: 'portals.status' })))
+      }).pipe(Effect.orDie)
       assert.isDefined(body)
       // The slot hands its input to the view and starts the chip from a mount keyed by the thread, so `init` only sets
       // the hidden state; the thread the shell passed starts the timer.

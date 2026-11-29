@@ -2,14 +2,12 @@
 import { assert, afterEach, describe, it } from '@effect/vitest'
 import { Story } from '@effect/ui/testing'
 import { Effect, type Scope } from 'effect'
-import { pageUrl } from './fixtures/url.ts'
-import { threadsApplication } from '../src/web/main.ts'
+import { bootModel } from './fixtures/shell-root.ts'
 import { PageUrl } from '../src/web/url-state.ts'
 import { LoadThreadsPage, ReadClock, ThreadListMessage, ThreadListNoDeps } from '../src/web/views/thread-list-component.ts'
 import { BacklogMessage, BacklogNoDeps, LoadBoard } from '../src/web/views/backlog-component.ts'
 import { LoadUsage, UsageMessage, UsageNoDeps } from '../src/web/views/usage-component.ts'
-import { body as settingsSectionsBody } from '../src/web/views/settings-sections-body.ts'
-import { type Model as SettingsSectionsModel, Message as SettingsSectionsMessage } from '../src/web/views/settings-sections.ts'
+import { SettingsSectionsMessage, type SettingsSectionsModel, SettingsSectionsPart } from '../src/web/shell/settings-sections-part.ts'
 import { ConfigMessage, ConfigNoDeps, LoadConfig } from '../src/web/views/config-component.ts'
 import { LoadPlugins, PluginManagerMessage, PluginManagerNoDeps } from '../src/web/views/plugin-manager-component.ts'
 import { DiscoverMessage, DiscoverNoDeps, LoadCatalog, LoadSteps, LoadPlugins as DiscoverLoadPlugins } from '../src/web/views/discover-component.ts'
@@ -180,16 +178,19 @@ const settingsSections = (): Surface => {
     placement: { _tag: 'section', value: 'usage' },
     open: () =>
       Effect.sync(() => {
-        // A reload: the list reads `settingsQ` when it mounts (`init` in `settings-sections.ts`).
+        // A reload: the list reads `settingsQ` when it mounts (`init` in `shell/settings-sections-part.ts`).
         live = { query: PageUrl.read().settingsQ, focused: '', pushed: false }
       }),
     choose: () =>
       Effect.sync(() => {
-        live = settingsSectionsBody.update(live, SettingsSectionsMessage.Filtered({ value: 'usage' }), undefined).model
+        const next = SettingsSectionsPart.update(live, SettingsSectionsMessage.Filtered({ value: 'usage' }))
+        // The part writes the filter through its own Command, as the root runs it.
+        for (const command of next.commands) if (command._tag === 'Effect') Effect.runSync(command.effect)
+        live = next.model
       }),
     readUrl: () =>
       Effect.sync(() => {
-        live = settingsSectionsBody.update(live, SettingsSectionsMessage.UrlState({ value: PageUrl.read().settingsQ }), undefined).model
+        live = SettingsSectionsPart.update(live, SettingsSectionsMessage.UrlState({ value: PageUrl.read().settingsQ })).model
       }),
     chosen: () => live.query,
   }
@@ -417,7 +418,7 @@ const lands = (placement: Placement): boolean => {
   const link = placement._tag === 'section' ? `?settings=${encodeURIComponent(placement.value)}` : placement._tag === 'board' ? '?board=1' : ''
   // A reload: the browser is at that URL, and the shell and the child it places read it there.
   goTo(link)
-  const booted = threadsApplication.init(pageUrl(link.slice(1))).model
+  const booted = bootModel(link.slice(1))
   if (placement._tag === 'section') return booted.settingsTab === placement.value
   if (placement._tag === 'board') return booted.backlog.open
   return booted.settingsTab === 'general'

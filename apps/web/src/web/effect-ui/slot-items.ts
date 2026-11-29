@@ -3,19 +3,17 @@ import type { Html } from '@effect/ui/html'
 import { orderContributions, slotItemKey } from '@maocode/docklayout'
 import { IslandParams } from '@maocode/web-plugin'
 import { Layer } from 'effect'
-import { registry } from '../layout.ts'
-import { pluginIslands } from './plugin-module.ts'
+import { pageRegistry as registry } from '../shell/page-registry.ts'
 
 /**
  * A named slot drawn by an Effect UI view (`timeline.card:<tool>`, `timeline.tool.meta`, `timeline.turn.footer`): each
- * contributed item, in its declared order, is the Effect UI component its v2 module answered with, drawn as a child of
- * the view (a second root inside the first would never get its clicks), with the slot input handed over as
- * `IslandParams`. A v1 Foldkit body has no Effect UI component, so it says how to get it back instead of leaving a gap
- * (`plans/30-effect-ui.md`, phase 2b moved the first-party ones).
+ * contributed item, in its declared order, is the body the page's registry loaded for it (a v1 module's through the v1
+ * host), drawn as a child of the view (a second root inside the first would never get its clicks), with the slot input
+ * handed over as `IslandParams`.
  */
 
-class V1SlotBody extends Error {
-  override readonly name = 'V1SlotBody'
+class SlotItemGone extends Error {
+  override readonly name = 'SlotItemGone'
 }
 
 /** One lazy child per item and input: the component loads once, and its input is its own. */
@@ -23,10 +21,9 @@ const children = new Map<string, ReturnType<typeof childOf>>()
 
 const childOf = (slot: string, id: string, params: Readonly<Record<string, string>>) =>
   Component.lazy(`Slot:${id}`, () =>
-    registry.load(slotItemKey({ slot, id })).then(() => {
-      const island = pluginIslands.of(id)
-      if (island === undefined) throw new V1SlotBody(id)
-      return island.component.pipe(Component.provide([Layer.succeed(IslandParams, IslandParams.of(params))]))
+    registry.load(slotItemKey({ slot, id })).then(body => {
+      if (body === undefined) throw new SlotItemGone(id)
+      return body.component.pipe(Component.provide([Layer.succeed(IslandParams, IslandParams.of(params))]))
     }),
   )
 
@@ -53,8 +50,7 @@ export const slotItems = <Msg>(h: Html.H<Msg>, options: { readonly slot: string;
         )(h, {
           key: `${options.key}:${item.id}`,
           props: {},
-          fallback: result =>
-            result._tag === 'Failure' ? h.span.children(`${item.id} still draws with the plugin UI API v1: update the plugin to show it here.`) : h.span,
+          fallback: result => (result._tag === 'Failure' ? h.span.children(`${item.id} could not load: reload the page, or update the plugin.`) : h.span),
         }),
       ),
   )

@@ -65,7 +65,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/thread-view.test.ts",
+          "file": "apps/web/test/thread-view-part.test.ts",
           "test": "the next run uses the model the picker set for the thread"
         },
         { "kind": "cli", "recording": "apps/cli/artifacts/models-providers.txt" },

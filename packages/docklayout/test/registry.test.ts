@@ -1,14 +1,25 @@
 import { describe, expect, it } from '@effect/vitest'
 import { definePlugin, makeKernel } from '@maocode/kernel'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
-import { contributeUi, uiContributions, UiContribution } from '../src/contracts.ts'
+import { contributeUi, uiContributions } from '../src/contracts.ts'
 import { orderContributions } from '../src/order.ts'
 import { layoutPlugin } from '../src/plugin.ts'
-import { createRegistry, slotItemKey } from '../src/registry.ts'
-import { PluginUi } from '../src/sources.ts'
 import type { Invoke } from '../src/store.ts'
-import { notesBody } from './demo/panels.ts'
+import type { IslandParams } from '@maocode/web-plugin'
+import { createRegistry, slotItemKey } from '../src/ui/body.ts'
+import { PluginUiV1 } from '../src/v1.ts'
 import { exposureBase, services } from './harness.ts'
+import { labelBody } from './ui-host.ts'
+
+/** A v1 Notes body: its text is its State, its topic its Input. */
+const notesBody = PluginUiV1.hosted({
+  State: Schema.Struct({ text: Schema.String }),
+  Message: Schema.TaggedUnion({ Edited: { text: Schema.String } }),
+  Input: Schema.Struct({ topic: Schema.String }),
+  init: () => ({ text: '' }),
+  update: (_state, message) => ({ model: { text: message.text } }),
+  render: options => options.h.p([], [options.state.text]),
+})
 
 describe('contribution order', () => {
   it('honours before/after, breaks ties by rank then id, ignores unknown ids', () => {
@@ -31,7 +42,8 @@ describe('contribution order', () => {
 
 describe('registry', () => {
   it('loads a body once for concurrent callers, retries after a failure, forgets it on unregister', async () => {
-    const registry = createRegistry()
+    const notes = labelBody('notes')
+    const registry = createRegistry<IslandParams>()
     let calls = 0
     let fail = true
     const unregister = registry.registerKind({
@@ -39,16 +51,16 @@ describe('registry', () => {
       title: 'Notes',
       body: () => {
         calls++
-        return fail ? Promise.reject(new Error('chunk 404')) : Promise.resolve(notesBody)
+        return fail ? Promise.reject(new Error('chunk 404')) : Promise.resolve(notes)
       },
     })
     await expect(registry.load('notes')).rejects.toThrow('chunk 404')
     fail = false
     const [first, second] = await Promise.all([registry.load('notes'), registry.load('notes')])
-    expect(first).toBe(notesBody)
-    expect(second).toBe(notesBody)
+    expect(first).toBe(notes)
+    expect(second).toBe(notes)
     expect(calls).toBe(2)
-    expect(registry.loaded('notes')).toBe(notesBody)
+    expect(registry.loaded('notes')).toBe(notes)
     const version = registry.version()
     unregister()
     expect(registry.version()).toBe(version + 1)
@@ -57,8 +69,8 @@ describe('registry', () => {
   })
 
   it('lists a slot in declared order, and keeps slot keys apart from kind ids', () => {
-    const registry = createRegistry()
-    const body = () => Promise.resolve(notesBody)
+    const registry = createRegistry<IslandParams>()
+    const body = () => Promise.resolve(labelBody('item'))
     registry.registerSlotItem({ slot: 'statusbar.items', id: 'b', after: ['a'], body })
     registry.registerSlotItem({ slot: 'statusbar.items', id: 'a', body })
     registry.registerSlotItem({ slot: 'sidebar.sections', id: 'a', body })
@@ -66,11 +78,11 @@ describe('registry', () => {
     expect(slotItemKey({ slot: 'statusbar.items', id: 'a' })).toBe('slot:statusbar.items/a')
   })
 
-  it('checks every value crossing into a hosted body', () => {
+  it('checks every value crossing into a v1 hosted body', () => {
     expect(Option.isNone(notesBody.init({ topic: 4 }))).toBe(true)
     expect(Option.getOrThrow(notesBody.init({ topic: 'x' })).state).toEqual({ text: '' })
     expect(Option.isNone(notesBody.decodeState({ text: 1 }))).toBe(true)
-    expect(Option.isNone(notesBody.update({ text: '' }, { _tag: 'Unknown' }, {}))).toBe(true)
+    expect(Option.isNone(notesBody.update({ text: '' }, { _tag: 'Unknown' }, { topic: 'x' }))).toBe(true)
     expect(Option.getOrThrow(notesBody.encodeState({ text: 'hi' }))).toEqual({ text: 'hi' })
   })
 })
@@ -107,76 +119,8 @@ const loaderModule = `export default api => {
 }
 `
 
-describe('plugin UI sources', () => {
-  it('grants exact ids and prefix wildcards only', () => {
-    expect(PluginUi.granted(['threads.list', 'backlog.*'], 'threads.list')).toBe(true)
-    expect(PluginUi.granted(['threads.list', 'backlog.*'], 'backlog.create')).toBe(true)
-    expect(PluginUi.granted(['threads.list', 'backlog.*'], 'threads.create')).toBe(false)
-    expect(PluginUi.granted(['backlog.*'], 'backlogs.list')).toBe(false)
-    expect(PluginUi.granted([], 'threads.list')).toBe(false)
-  })
-
-  it('grants a frame what its plugin serves plus the cross-plugin operations it declares it calls', () => {
-    const table = PluginUi.grantTable([
-      { id: 'compositions', exposes: ['compositions.get'], calls: ['operations.explain', 'operations.list'] },
-      { id: 'backlog', exposes: ['backlog.*'], calls: [] },
-    ])
-    expect(table['compositions']).toEqual(['compositions.get', 'operations.explain', 'operations.list'])
-    expect(table['backlog']).toEqual(['backlog.*'])
-    // A plugin declaring nothing extra gets nothing extra: the panel it ships cannot read another plugin's registry.
-    expect(PluginUi.granted(table['backlog'] ?? [], 'operations.list')).toBe(false)
-  })
-
-  it('names an operation once when a plugin both serves and declares it', () => {
-    const table = PluginUi.grantTable([{ id: 'graph', exposes: ['graph.list'], calls: ['graph.list', 'threads.list'] }])
-    expect(table['graph']).toEqual(['graph.list', 'threads.list'])
-  })
-
-  it('refuses a module without the plugin UI factory', async () => {
-    const api = PluginUi.pluginUiApi(() => Effect.die('unused'))
-    await expect(PluginUi.importModuleBody({ source: 'export const body = 1', api, name: 'graph/ui/a.js' })).rejects.toMatchObject({
-      _tag: 'UiModuleUnavailable',
-      message: expect.stringContaining('has no default export'),
-    })
-    await expect(PluginUi.importModuleBody({ source: 'export default () => ({})', api, name: 'graph/ui/a.js' })).rejects.toMatchObject({
-      _tag: 'UiModuleUnavailable',
-      message: expect.stringContaining('did not return a hosted body'),
-    })
-  })
-
-  it('carries a module’s API version on the wire, and reads a version it does not know as no version at all', () => {
-    const entry: UiContribution = {
-      _tag: 'PanelKind',
-      plugin: 'graph',
-      id: 'graph.view',
-      title: 'View',
-      source: { _tag: 'Module', path: 'ui/view.js', version: 2 },
-    }
-    expect(Schema.encodeSync(UiContribution)(entry)).toEqual(entry)
-    const versionless: UiContribution = { ...entry, source: { _tag: 'Module', path: 'ui/view.js' } }
-    expect(Schema.encodeSync(UiContribution)(versionless)).toEqual(versionless)
-    // A version this page does not know still decodes: the module is hosted as v1, so one newer entry does not cost the
-    // page every plugin's UI.
-    expect(Schema.decodeUnknownSync(UiContribution)({ ...entry, source: { _tag: 'Module', path: 'ui/view.js', version: 3 } })).toMatchObject({
-      source: { _tag: 'Module', version: 3 },
-    })
-  })
-
-  it('refuses a version 2 module when the page has no Effect UI, before it reads the file', async () => {
-    const registry = createRegistry()
-    const entries: ReadonlyArray<UiContribution> = [
-      { _tag: 'PanelKind', plugin: 'graph', id: 'graph.view', title: 'View', source: { _tag: 'Module', path: 'ui/view.js', version: 2 } },
-    ]
-    PluginUi.registerContributions({
-      registry,
-      entries,
-      builtins: {},
-      invoke: () => Effect.die('the page never reads a module it cannot host'),
-    })
-    await expect(registry.load('graph.view')).rejects.toThrow(/version 2 module .*graph\/ui\/view\.js.*update the web app/iu)
-  })
-
-  it.effect("registers ui.contributions entries and loads a plugin's module through ui.module", () =>
+describe('v1 plugin modules', () => {
+  it.effect("loads a plugin's v1 module through ui.module, with the Commands it starts with", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
@@ -192,7 +136,6 @@ describe('plugin UI sources', () => {
             plugin: 'graph',
             entries: [
               { _tag: 'PanelKind', plugin: 'graph', id: 'graph.clicks', title: 'Clicks', multiple: false, source: { _tag: 'Module', path: 'ui/clicks.js' } },
-              { _tag: 'SlotItem', plugin: 'graph', slot: 'statusbar.items', id: 'graph.status', source: { _tag: 'Builtin', id: 'notes' } },
               { _tag: 'PanelKind', plugin: 'graph', id: 'graph.loader', title: 'Loader', source: { _tag: 'Module', path: 'ui/loader.js' } },
             ],
           }),
@@ -200,26 +143,20 @@ describe('plugin UI sources', () => {
       })
       const kernel = yield* makeKernel([exposureBase, layoutPlugin({ uiRoots: { graph: root } }), graph])
       const invoke: Invoke = (operation, input) => kernel.invoke(operation, input)
-      const registry = createRegistry()
       const entries = yield* kernel.invoke(uiContributions, {})
-      const dispose = PluginUi.registerContributions({ registry, entries, invoke, builtins: { notes: () => Promise.resolve(notesBody) } })
-      expect(registry.kind('graph.clicks')).toMatchObject({ title: 'Clicks', multiple: false, plugin: 'graph' })
-      const body = yield* Effect.promise(() => registry.load('graph.clicks'))
+      const body = yield* PluginUiV1.load({ entries, id: 'graph.clicks', invoke })
       const state = Option.getOrThrow(body?.init({}) ?? Option.none()).state
       expect(state).toEqual({ clicks: 0 })
       expect(Option.getOrThrow(body?.update(state, { _tag: 'Clicked' }, {}) ?? Option.none()).state).toEqual({ clicks: 1 })
-      expect(yield* Effect.promise(() => registry.load(slotItemKey({ slot: 'statusbar.items', id: 'graph.status' })))).toBe(notesBody)
 
       // A module loads its data when it starts: init's Command calls the kernel through the API, its Message fills the State.
-      const loader = yield* Effect.promise(() => registry.load('graph.loader'))
+      const loader = yield* PluginUiV1.load({ entries, id: 'graph.loader', invoke })
       const started = Option.getOrThrow(loader?.init({}) ?? Option.none())
       expect(started.state).toEqual({ presets: null })
       expect(started.commands).toHaveLength(1)
       const loaded = yield* Effect.forEach(started.commands, command => command.effect)
       expect(loaded).toEqual([{ _tag: 'Loaded', presets: 0 }])
       expect(Option.getOrThrow(loader?.update(started.state, loaded[0], {}) ?? Option.none()).state).toEqual({ presets: 0 })
-      dispose()
-      expect(registry.kinds()).toEqual([])
     }).pipe(Effect.provide(services)),
   )
 })

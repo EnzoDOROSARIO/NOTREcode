@@ -18,6 +18,8 @@ export const ThemeModel = Schema.Struct({
   queued: Schema.NullOr(WebTheme),
   /** What the active profile asks (`theme` in its document); it wins over `web.theme` until the person picks one. */
   profile: Schema.Struct({ mode: Schema.optionalKey(Schema.Literals(themeModes)), name: Schema.optionalKey(Schema.Literals(themeNames)) }),
+  /** The theme the page has painted: the switch shows it, so the switch and the page never disagree for a frame. */
+  shown: WebTheme,
 })
 export type ThemeModel = typeof ThemeModel.Type
 
@@ -26,7 +28,7 @@ export const ThemeMessage = UiSchema.TaggedEnum({
   Chose: { mode: Schema.optionalKey(Schema.Literals(themeModes)), name: Schema.optionalKey(Schema.Literals(themeNames)) },
   ProfileAsked: { theme: Schema.NullOr(Schema.String) },
   SystemChanged: {},
-  Painted: {},
+  Painted: { theme: WebTheme },
   Saved: { theme: WebTheme },
   Failed: { message: Schema.String },
 })
@@ -37,7 +39,7 @@ const themeKey = 'web.theme'
 const PaintTheme = Command.make('PaintTheme', { args: { theme: WebTheme } }, ({ theme }) =>
   Effect.sync(() => {
     PageTheme.apply(theme)
-    return ThemeMessage.Painted()
+    return ThemeMessage.Painted({ theme })
   }),
 )
 
@@ -67,13 +69,13 @@ interface ThemeStep {
 }
 
 /** The theme the page paints: the profile's asks over the installation's choice. */
-export const painted = (model: ThemeModel): WebTheme => ({ mode: model.profile.mode ?? model.theme.mode, name: model.profile.name ?? model.theme.name })
+const painted = (model: ThemeModel): WebTheme => ({ mode: model.profile.mode ?? model.theme.mode, name: model.profile.name ?? model.theme.name })
 
 const same = (a: WebTheme, b: WebTheme) => a.mode === b.mode && a.name === b.name
 
 const init = (): ThemeStep => {
   const theme = PageTheme.stored()
-  return { model: { theme, notice: '', saving: false, queued: null, profile: {} }, commands: [PaintTheme.make({ theme })] }
+  return { model: { theme, notice: '', saving: false, queued: null, profile: {}, shown: theme }, commands: [PaintTheme.make({ theme })] }
 }
 
 /** The save in flight finished: the choice made meanwhile goes next, if any. */
@@ -101,7 +103,7 @@ const update = (model: ThemeModel, message: ThemeMessage): ThemeStep => {
     case 'SystemChanged':
       return { model, commands: [PaintTheme.make({ theme: painted(model) })] }
     case 'Painted':
-      return { model, commands: [] }
+      return { model: { ...model, shown: message.theme }, commands: [] }
     case 'Saved':
       return saveNext(model)
     case 'Failed':

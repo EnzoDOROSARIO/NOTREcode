@@ -7,7 +7,26 @@ import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
-import { ProfileList, ProfileLook, type ProfileRow } from './profiles.ts'
+import { ProfileLook } from '../shell/chrome-parts.ts'
+
+/**
+ * The user profiles (`profiles.*`, plugins/config): which one applies here and why, the others to switch to. Called by
+ * id with the fields it reads decoded here, so the page does not carry the profile contracts (they import the runtime's
+ * config module).
+ */
+export const ProfileRow = Schema.Struct({
+  name: Schema.String,
+  description: Schema.String,
+  source: Schema.String,
+  active: Schema.Boolean,
+  shadowed: Schema.Boolean,
+})
+export type ProfileRow = typeof ProfileRow.Type
+
+const ActiveProfile = Schema.Struct({ name: Schema.String, selectedBy: Schema.String, source: Schema.String })
+
+export const ProfileList = Schema.Struct({ active: Schema.NullOr(ActiveProfile), chosen: Schema.Boolean, profiles: Schema.Array(ProfileRow) })
+export type ProfileList = typeof ProfileList.Type
 
 /**
  * Settings › Profile as an Effect UI island (`effect-ui/island.ts`): the active profile with where it came from, one row

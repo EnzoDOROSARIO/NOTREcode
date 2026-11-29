@@ -1,11 +1,14 @@
-import { Command, UiSchema } from '@effect/ui'
+import { Command, Component, UiSchema } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { Effect, Layer, Schema } from 'effect'
 import { describeError } from '../../errors.ts'
 import { scopedId } from '../../id-scope.ts'
 import { KernelClient } from '../../kernel-client.ts'
-import { WakeMenu, WakeMenuEvents } from '../../views/wake-menu-component.ts'
+import type { WakeMenuEvents } from '../../views/wake-menu-component.ts'
 import { Choice, Wake, wakeMenuChannels } from '../../views/wake-menu-facts.ts'
+
+/** Loaded with the first panel that draws it, as the islands were: the page's entry carries none of them. */
+const WakeMenu = Component.lazy('WakeMenu', () => import('../../views/wake-menu-component.ts').then(module => module.WakeMenu))
 
 /**
  * "Wake me when…" as a part of the Effect UI shell (`plans/work/effect-ui-phase4.md` §6): open, the thread it was

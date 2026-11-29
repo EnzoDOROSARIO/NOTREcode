@@ -1,8 +1,8 @@
 import { Result, Schema } from 'effect'
 import { keyBindings } from './keys.ts'
 import { DropTarget } from './layout/schema.ts'
-import { GroupAction, KeyCommand, Message } from './model.ts'
-import { Params } from './registry.ts'
+import { Params } from './ui/body.ts'
+import { GroupAction, KeyCommand, LayoutMessage as Message } from './ui/model.ts'
 
 /**
  * What a user can do to the layout, as data: each action is a name, a Schema input and the layout Messages it sends,

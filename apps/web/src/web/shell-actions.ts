@@ -1,19 +1,20 @@
-import { Message as LayoutMessage } from '@maocode/docklayout'
+import { LayoutMessage } from '@maocode/docklayout/ui/model'
+import { processesPanel } from '@maocode/processes/ui-metadata'
 import { Result, Schema } from 'effect'
 import type { IslandEntry } from './effect-ui/islands.ts'
 import { islands } from './effect-ui/islands.ts'
-import { registry, shellKinds } from './layout.ts'
-import type { ShellMessage, ShellMessages, ShellModel } from './main.ts'
-import { Message as SettingsSectionsMessage } from './views/settings-sections.ts'
+import { ShortcutsMessage } from './shell/chrome-parts.ts'
+import { pageRegistry as registry } from './shell/page-registry.ts'
+import { SettingsSectionsMessage } from './shell/settings-sections-part.ts'
+import { shellKinds } from './shell/shell-layout.ts'
+import type { ShellMessage, ShellMessages, ShellModel } from './shell/shell-model.ts'
+import { ThemeMessage } from './shell/theme-part.ts'
+import { ReviewCardMessage as ReviewMessage } from './shell/thread/review-card-part.ts'
+import { ThreadPanelMessage, type ThreadPanelModel } from './shell/thread/thread-panel-part.ts'
+import { ThreadViewMessage } from './shell/thread/thread-view-part.ts'
+import { WakeMenuMessage } from './shell/thread/wake-menu-part.ts'
 import { themeModes, themeNames } from './theme.ts'
-import { ThreadPanelMessage, type ThreadPanelModel } from './thread-panel.ts'
-import { processesPanel } from '@maocode/processes/ui-metadata'
 import type { PaletteContext } from './views/palette.ts'
-import { Message as ReviewMessage } from './views/review-card.ts'
-import { Message as ShortcutsMessage } from './views/shortcuts.ts'
-import { Message as ThemeMessage } from './views/theme.ts'
-import { ThreadViewMessage } from './views/thread-view.ts'
-import { openWakeMenu } from './views/wake-menu.ts'
 
 /**
  * The shell's UI actions, declared once: the command palette lists them (its resting rows, the theme and profile rows
@@ -94,7 +95,7 @@ const empty = {}
 const currentThread = (model: ShellModel): ThreadPanelModel | string =>
   model.threads[model.currentPanel] ?? 'No thread tab is open: run page.thread.new or page.thread.open first.'
 
-const toThreadView = (call: ActionCall, messages: ReadonlyArray<typeof ThreadViewMessage.Type>): ReadonlyArray<ShellMessage> =>
+const toThreadView = (call: ActionCall, messages: ReadonlyArray<ThreadViewMessage>): ReadonlyArray<ShellMessage> =>
   messages.map(message => call.m.GotThreadsMessage({ key: call.model.currentPanel, message: ThreadPanelMessage.GotThreadViewMessage({ message }) }))
 
 const correlation = (call: ActionCall) => (call.correlationId === '' ? {} : { correlationId: call.correlationId })
@@ -410,7 +411,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       return [
         call.m.GotThreadsMessage({
           key: call.model.currentPanel,
-          message: ThreadPanelMessage.GotWakeMenuMessage({ message: openWakeMenu(thread.threadView.threadId) }),
+          message: ThreadPanelMessage.GotWakeMenuMessage({ message: WakeMenuMessage.Opened({ threadId: thread.threadView.threadId }) }),
         }),
       ]
     },

@@ -193,7 +193,7 @@ export const makeShellView = (options: ShellViewOptions) => {
           .attr('aria-haspopup', 'dialog')
           .attr('aria-controls', 'model-picker')
           .on('click', ShellMessage.ToggledPicker())
-          .children(h.span.class(iconMasks.model).attr('aria-hidden', 'true'), h.span.class(shellStyles.chipLabel).children(chipLabel)),
+          .children(h.i.class(iconMasks.model).attr('aria-hidden', 'true'), h.span.class(shellStyles.chipLabel).children(chipLabel)),
       budget: (): Content => ShellChrome.budgetIndicator(h, model.budgets, threadId),
       // Plugin header actions (`thread.header.actions`), ordered by their before/after; slot keys name the panel too.
       headerSlot: (): Content | null =>
@@ -202,10 +202,9 @@ export const makeShellView = (options: ShellViewOptions) => {
         ShellChrome.button(h, {
           label: 'Commands',
           icon: 'search',
-          variant: 'icon',
+          variant: 'iconHeader',
           onClick: ShellMessage.OpenedPalette(),
           id: scopedId('open-palette'),
-          className: shellStyles.headerButton,
         }),
       // The first-run checklist sits on the empty page of the current New thread tab only; a served page never draws it.
       onboarding: (): Content | null => {

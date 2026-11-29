@@ -98,19 +98,17 @@ interface ThreadPanelOpening {
   panel?: string
 }
 
+const openingOf = (request: { readonly threadId: string; readonly title: string; readonly newTab: boolean; readonly panel: string }) => {
+  const opened: ThreadPanelOpening = { kind: shellKinds.thread, params: { threadId: request.threadId }, replace: !request.newTab }
+  if (request.title !== '') opened.title = request.title
+  if (request.panel !== '') opened.panel = request.panel
+  return opened
+}
+
 const OpenThreadPanel = Command.make(
   'OpenThreadPanel',
   { args: { threadId: Schema.String, title: Schema.String, replace: Schema.Boolean, panel: Schema.String } },
-  ({ threadId, title, replace, panel }) => {
-    const opened: ThreadPanelOpening = {
-      kind: shellKinds.thread,
-      params: { threadId },
-      replace,
-    }
-    if (title !== '') opened.title = title
-    if (panel !== '') opened.panel = panel
-    return Effect.succeed(toPanels(LayoutMessage.OpenedPanel(opened)))
-  },
+  ({ threadId, title, replace, panel }) => Effect.succeed(toPanels(LayoutMessage.OpenedPanel(openingOf({ threadId, title, newTab: !replace, panel })))),
 )
 
 /** Settings reads its sections when it opens, not at boot: an open always shows fresh values. */
@@ -581,7 +579,21 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
     return step(opened.model, [...started, ...opened.commands])
   }
 
-  return { init, update, layout }
+  /**
+   * A thread a message asked to show is shown by the same update: the tab is retargeted and its panel reset before the
+   * next key, so a draft typed right after New thread lands in the new thread, not in the tab's previous one.
+   */
+  const shownNow = (result: ShellStep): ShellStep => {
+    const request = result.model.threadPanelRequest
+    if (request === null) return result
+    const opened = update(result.model, ShellMessage.RequestedThreadPanel({ request }))
+    const rest = opened.commands.filter(command => command.name !== 'OpenThreadPanel')
+    const moved = update(opened.model, toPanels(LayoutMessage.OpenedPanel(openingOf(request))))
+    const synced = syncThreads(moved.model)
+    return step(synced.model, [...result.commands, ...rest, ...moved.commands, ...synced.commands])
+  }
+
+  return { init, update: (model: ShellModel, message: ShellMessage) => shownNow(update(model, message)), layout }
 }
 
 export type ShellUpdate = ReturnType<typeof makeShellUpdate>

@@ -1,11 +1,10 @@
+// @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
 import { createRegistry } from '@maocode/docklayout/ui/body'
 import { decodeUiSnapshot, uiSnapshotFindings } from '@maocode/ui-control'
 import { Effect } from 'effect'
-import { threadsApplication } from '../src/web/main.ts'
-import { ThreadPanel } from '../src/web/thread-panel.ts'
 import { WebItems, WebOverlays, webPlaceOf, webUiSnapshot } from '../src/web/ui-control/snapshot.ts'
-import { pageUrl } from './fixtures/url.ts'
+import { bootModel } from './fixtures/shell-root.ts'
 import { showThread, ThreadPanelPart } from '../src/web/shell/thread/thread-panel-part.ts'
 import type { ShellBodyRequirements } from '../src/web/shell/shell-layout.ts'
 import { makeShellActions, makeShellUpdate } from '../src/web/shell/shell-update.ts'
@@ -20,8 +19,8 @@ import { makeShellActions, makeShellUpdate } from '../src/web/shell/shell-update
 const withThread = (
   options: { readonly draft: string; readonly busy: boolean; readonly approval: string | null } = { draft: '', busy: false, approval: null },
 ) => {
-  const shell = threadsApplication.init(pageUrl()).model
-  const panel = ThreadPanel.init().model
+  const shell = bootModel()
+  const panel = ThreadPanelPart.init().model
   const tab = {
     ...panel,
     threadView: { ...panel.threadView, threadId: 't1', title: 'Fix the watcher', draft: options.draft, busy: options.busy },
@@ -87,8 +86,8 @@ describe('the web surface as a snapshot', () => {
   })
 
   it('lists the starter tasks of the new-thread page, and no thread row, before a thread exists', () => {
-    const shell = threadsApplication.init(pageUrl()).model
-    const panel = ThreadPanel.init().model
+    const shell = bootModel()
+    const panel = ThreadPanelPart.init().model
     const frame = webUiSnapshot(
       {
         ...shell,
@@ -108,7 +107,7 @@ describe('the web surface as a snapshot', () => {
   })
 
   it('names no place of its own until the shell says where it is', () => {
-    const shell = threadsApplication.init(pageUrl()).model
+    const shell = bootModel()
     const frame = webUiSnapshot({ ...shell, currentPanel: '' }, webPlaceOf('http://127.0.0.1:7340/'), 0)
     assert.equal(frame.focus, null)
     assert.deepEqual(frame.items, [])

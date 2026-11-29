@@ -4,7 +4,7 @@ import { contributeUi, uiContributions } from '@maocode/docklayout/contracts'
 import { layoutPlugin } from '@maocode/docklayout/plugin'
 import { PluginUi } from '@maocode/docklayout/sources'
 import { definePlugin, makeKernel } from '@maocode/kernel'
-import { IslandParams, type IslandModule } from '@maocode/web-plugin'
+import { IslandParams } from '@maocode/web-plugin'
 import { Effect, Layer, Path } from 'effect'
 import type { SceneFixtureEntry, SceneReply } from '../../../../tooling/ui-scenes/contracts.ts'
 import { SceneKernel } from '../../../../tooling/ui-scenes/kernel.ts'
@@ -57,21 +57,19 @@ export const pluginSlots = (options: {
     const kernel = yield* makeKernel([layoutPlugin({ uiRoots: { [options.plugin]: path.resolve(options.folder) } }), producer])
     const entries = yield* kernel.invoke(uiContributions, {})
     const scene = yield* SceneKernel.make({ scene: `${options.plugin}-slots`, fixtures: options.fixtures, call: options.call })
-    const islands = new Map<string, IslandModule>()
-    const registry = createRegistry()
+    const registry = createRegistry<IslandParams>()
     PluginUi.registerContributions({
       registry,
       entries,
       builtins: {},
       invoke: kernel.invoke,
       invokeById: scene.client.invokeById,
-      effectUi: { load: pluginEffectUi.load, host: hosting => (islands.set(hosting.id, hosting.island), pluginEffectUi.host(hosting)) },
+      effectUi: pluginEffectUi,
     })
     /** Loads the slot item as the page does, and mounts the island it answered with on `params`. */
     const mount = (module: SlotModule, params: Readonly<Record<string, string>>) =>
       Effect.gen(function* () {
-        yield* Effect.promise(() => registry.load(slotItemKey(module)))
-        const island = islands.get(module.id)
+        const island = yield* Effect.promise(() => registry.load(slotItemKey(module)))
         assert.isDefined(island, `${module.id} answered with an Effect UI island`)
         const element = document.createElement('div')
         document.body.append(element)

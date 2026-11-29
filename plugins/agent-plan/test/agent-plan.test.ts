@@ -1,9 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { createRegistry, slotItemKey } from '@maocode/docklayout'
 import { type UiContribution, uiContributions } from '@maocode/docklayout/contracts'
 import { layoutPlugin } from '@maocode/docklayout/plugin'
-import { PluginUi } from '@maocode/docklayout/sources'
+import { PluginUiV1 } from '@maocode/docklayout/v1'
 import { contribute, definePlugin, type Invocation, makeKernel, withInvocation } from '@maocode/kernel'
 import { toolsExposed } from '@maocode/mcp/contracts'
 import { node } from '@maocode/storage-sqlite/node'
@@ -159,14 +158,11 @@ describe('pinned step (Foldkit module in the thread header)', () => {
           entries.map(entry => ({ id: entry.id, plugin: entry.plugin })),
           { id: 'agent-plan.pinned-step', plugin: 'agent-plan' },
         )
-        const registry = createRegistry()
-        PluginUi.registerContributions({
-          registry,
+        const body = yield* PluginUiV1.load({
+          id: 'agent-plan.pinned-step',
           entries: asRolledBack(entries),
-          builtins: {},
           invoke: (operation, input) => kernel.invoke(operation, input),
-        })
-        const body = yield* Effect.promise(() => registry.load(slotItemKey({ slot: 'thread.header.actions', id: 'agent-plan.pinned-step' })))
+        }).pipe(Effect.orDie)
         assert.isDefined(body)
         const started = Option.getOrThrow(body?.init({ threadId: 't1' }) ?? Option.none())
         assert.deepStrictEqual(started.state, { open: false, plan: null, error: null })
@@ -187,15 +183,12 @@ describe('pinned step (Foldkit module in the thread header)', () => {
         const other = Option.getOrThrow(body?.init({ threadId: 't2' }) ?? Option.none())
         const [none] = yield* Effect.forEach(other.commands, command => command.effect)
         assert.deepInclude(none, { _tag: 'Loaded' })
-        const offline = createRegistry()
-        PluginUi.registerContributions({
-          registry: offline,
+        const offlineBody = yield* PluginUiV1.load({
+          id: 'agent-plan.pinned-step',
           entries: asRolledBack(entries),
-          builtins: {},
           // The page lost its server: ui.module still answers (cached here), every other call fails.
           invoke: (operation, input) => (operation.id === 'ui.module' ? kernel.invoke(operation, input) : Effect.fail(new Error('connection lost'))),
-        })
-        const offlineBody = yield* Effect.promise(() => offline.load(slotItemKey({ slot: 'thread.header.actions', id: 'agent-plan.pinned-step' })))
+        }).pipe(Effect.orDie)
         const broken = Option.getOrThrow(offlineBody?.init({ threadId: 't1' }) ?? Option.none())
         const [failed] = yield* Effect.forEach(broken.commands, command => command.effect)
         assert.deepStrictEqual(failed, { _tag: 'Failed', error: 'connection lost. Retry by opening the plan again.' })

@@ -1,7 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { createRegistry, slotItemKey } from '@maocode/docklayout'
 import { type UiContribution, uiContributions, uiModule } from '@maocode/docklayout/contracts'
-import { PluginUi } from '@maocode/docklayout/sources'
+import { PluginUiV1 } from '@maocode/docklayout/v1'
 import { Kernel } from '@maocode/kernel'
 import { toolsExposed } from '@maocode/mcp/contracts'
 import { Effect, Layer, Option } from 'effect'
@@ -57,14 +56,11 @@ describe('the leftovers built-in', () => {
             assert.strictEqual(page.contentType, 'text/javascript')
             assert.include(page.source, 'export default')
 
-            const registry = createRegistry()
-            PluginUi.registerContributions({
-              registry,
+            const body = yield* PluginUiV1.load({
+              id: 'leftovers.settings',
               entries: sections.filter(entry => entry.id === 'leftovers.settings').map(asRolledBack),
-              builtins: {},
               invoke: (operation, input) => kernel.invoke(operation, input),
-            })
-            const body = yield* Effect.promise(() => registry.load(slotItemKey({ slot: 'settings.sections', id: 'leftovers.settings' })))
+            }).pipe(Effect.orDie)
             const started = Option.getOrThrow(body?.init({}) ?? Option.none())
             const [loaded] = yield* Effect.forEach(started.commands, command => command.effect)
             assert.deepInclude(loaded, { _tag: 'Loaded' })

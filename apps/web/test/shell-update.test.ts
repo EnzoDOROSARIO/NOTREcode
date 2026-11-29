@@ -1,5 +1,6 @@
 import { Component } from '@effect/ui'
-import { assert, describe, it } from '@effect/vitest'
+import { Story } from '@effect/ui/testing'
+import { afterEach, assert, describe, it, vi } from '@effect/vitest'
 import { browserStore, LayoutStore } from '@maocode/docklayout'
 import { createRegistry } from '@maocode/docklayout/ui/body'
 import { LayoutMessage } from '@maocode/docklayout/ui/model'
@@ -12,10 +13,11 @@ import { ShellMessage, type ShellModel } from '../src/web/shell/shell-model.ts'
 import { ShellRead } from '../src/web/shell/shell-read.ts'
 import { makePlaceWriter } from '../src/web/shell/shell-subscriptions.ts'
 import { makeShellActions, makeShellUpdate, shellCommands } from '../src/web/shell/shell-update.ts'
+import { LoadThreadsPage, ReadClock, SearchThreads, ThreadListMessage, ThreadListNoDeps } from '../src/web/views/thread-list-component.ts'
 // @vitest-environment happy-dom
 
 /**
- * The URL half of the Effect UI shell's update, ported from `url-back.test.ts`: the page writes one history entry per
+ * The URL half of the shell's update: the page writes one history entry per
  * place the person opens, closes or switches to, and follows the entry the browser lands on. The update, the Commands it
  * issues (run through their real layers over a browser layout store), and the place writer the subscription calls are
  * the real ones; only the thread panels' first read of the kernel (`LoadContext`) is left out.
@@ -219,5 +221,35 @@ describe('the Effect UI shell writes one entry per place, and Back returns to it
       const unchanged = yield* page.step(elsewhere, ShellMessage.ChangedUrl({ search: 'panel=p9&view=nope' }))
       assert.strictEqual(shownPanel(unchanged)?.id, shownPanel(elsewhere)?.id)
     }).pipe(Effect.scoped),
+  )
+})
+
+afterEach(() => vi.useRealTimers())
+
+describe('the thread list: a keystroke refines the entry it types into, a sort is a place', () => {
+  it.effect('typing the search adds no entry, and a sort toggle adds one', () =>
+    Effect.gen(function* () {
+      fresh()
+      const list = yield* Story.make(ThreadListNoDeps, {})
+      list.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [], next: null, append: false }))
+      list.resolve(ReadClock, ThreadListMessage.Ticked({ now: 0 }))
+      list.resolve(ReadClock, ThreadListMessage.Ticked({ now: 0 }))
+      const mark = entries()
+
+      // A keystroke is not a place: it refines the entry the page is on, so a search does not fill the history with its
+      // own letters and Back still leaves the list in one step.
+      vi.useFakeTimers()
+      list.send(ThreadListMessage.TypedQuery({ value: 'release notes' }))
+      vi.advanceTimersByTime(400)
+      list.resolve(SearchThreads, ThreadListMessage.FoundHits({ hits: [] }))
+      assert.include(search(), 'q=release+notes', 'the search is in the address bar')
+      assert.strictEqual(entries(), mark, 'and typing added no entry')
+
+      // A sort is a view of the list the person chose: `VISION.md` §10.22 promises sort and filter walk with Back and
+      // Forward, and `url-restore.system.test.ts` drives that in a browser, so a sort toggle is one entry.
+      list.send(ThreadListMessage.ChoseSort({ sort: 'title' }))
+      assert.include(search(), 'sort=title', 'the sort is in the address bar')
+      assert.strictEqual(entries(), mark + 1, 'and the sort is one entry')
+    }),
   )
 })

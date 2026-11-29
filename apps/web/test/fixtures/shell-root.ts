@@ -1,0 +1,97 @@
+import { BrowserHost } from '@effect/ui/html'
+import { LayoutStore } from '@maocode/docklayout'
+import { createRegistry } from '@maocode/docklayout/ui/body'
+import { Effect, Layer } from 'effect'
+import { SceneKernel } from '../../../../tooling/ui-scenes/kernel.ts'
+import { KernelClient } from '../../src/web/kernel-client.ts'
+import { pageActions } from '../../src/web/shell-actions.ts'
+import { makeShellRoot, type ShellRootOptions } from '../../src/web/shell/root.ts'
+import { type ShellBodyRequirements, ShellLayout, type ShellRegistry } from '../../src/web/shell/shell-layout.ts'
+import { ShellMessage, type ShellModel } from '../../src/web/shell/shell-model.ts'
+import { makeShellActions, makeShellUpdate } from '../../src/web/shell/shell-update.ts'
+
+/**
+ * The shell root (`shell/root.ts`) as a test boots it: a registry with the shell's kinds, a scene kernel that answers
+ * nothing, and a layout store that holds nothing yet, mounted into a fresh element for the test's Scope.
+ */
+
+export const memoryStore = Layer.succeed(LayoutStore, { load: Effect.succeed(null), save: () => Effect.void })
+
+/**
+ * happy-dom has no Popover API, which the ui-kit dialog shows its top layer with: the shim keeps the element's own open
+ * state, as a browser's top layer does, and nothing else.
+ */
+if (!('showPopover' in HTMLElement.prototype)) {
+  Object.defineProperties(HTMLElement.prototype, {
+    showPopover: {
+      value: function (this: HTMLElement) {
+        this.setAttribute('data-popover-open', '')
+      },
+    },
+    hidePopover: {
+      value: function (this: HTMLElement) {
+        this.removeAttribute('data-popover-open')
+      },
+    },
+  })
+}
+
+/** A registry with the shell's own kinds and its islands' panel kinds, as the page's. */
+export const shellRegistry = (): ShellRegistry => {
+  const registry = createRegistry<ShellBodyRequirements>()
+  ShellLayout.registerKinds(registry)
+  return registry
+}
+
+/** Resolves once `holds` is true, checked again on every change the root draws. */
+export const until = (element: Element, holds: () => boolean) =>
+  Effect.callback<void>(resume => {
+    if (holds()) return resume(Effect.void)
+    const observer = new MutationObserver(() => {
+      if (!holds()) return
+      observer.disconnect()
+      resume(Effect.void)
+    })
+    observer.observe(element, { subtree: true, childList: true, attributes: true, characterData: true })
+    return Effect.sync(() => observer.disconnect())
+  })
+
+/** Boots the root on its own element; `registry` and the shell actions are the page's unless a test passes its own. */
+export const bootShell = (options: Partial<ShellRootOptions> = {}) =>
+  Effect.gen(function* () {
+    const scene = yield* SceneKernel.make({ scene: 'shell-root', fixtures: [] })
+    const registry = options.registry ?? shellRegistry()
+    const { ShellRoot } = makeShellRoot({ registry, loadShellActions: options.loadShellActions ?? Effect.succeed(pageActions), pageAgent: options.pageAgent })
+    const element = yield* Effect.acquireRelease(
+      Effect.sync(() => {
+        const created = document.createElement('div')
+        document.body.append(created)
+        return created
+      }),
+      created => Effect.sync(() => created.remove()),
+    )
+    const root = yield* BrowserHost.mountEffect(ShellRoot, {}, element, { head: false }).pipe(
+      Effect.provide(Layer.mergeAll(memoryStore, Layer.succeed(KernelClient, KernelClient.of(scene.client)))),
+    )
+    const model = (): ShellModel => {
+      const current = root.model()
+      if (current === undefined) throw new Error('the shell root has no Model')
+      return current
+    }
+    return { element, root, model, registry }
+  })
+
+/** The shell's update without a page: its init for an address bar query, and its update, on a fresh registry. */
+export const shellUpdate = () => makeShellUpdate({ registry: shellRegistry(), shellActions: makeShellActions(Effect.succeed(pageActions)) })
+
+/** A shell's Model as the page boots on `search` (`thread=t1&panel=p1`, no `?`). */
+export const bootModel = (search = ''): ShellModel => shellUpdate().init(search).model
+
+/** A page command (`shell-actions.ts`) as the palette or WebMCP runs it: its messages, or why it refused. */
+export const commandMessages = (name: string, model: ShellModel = bootModel(), input: unknown = {}): ReadonlyArray<ShellMessage> => {
+  const action = pageActions.find(candidate => candidate.name === name)
+  if (action === undefined) throw new Error(`${name} is not a page command`)
+  const ran = action.run({ m: ShellMessage, model, correlationId: '', input })
+  if (typeof ran === 'string') throw new Error(ran)
+  return ran
+}

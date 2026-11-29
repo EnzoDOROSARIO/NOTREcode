@@ -1,9 +1,6 @@
 import type { ThreadSearchHit } from '@maocode/threads/contracts'
 import { Effect, Schema } from 'effect'
-import type { Html, HtmlBuilder } from 'foldkit/html'
-import { css } from '../design/css.ts'
 import { fuzzyRank } from '../fuzzy.ts'
-import { overlayStyles } from './overlay-styles.ts'
 import type { PaletteTool } from './palette-tools.ts'
 import type { PaletteQuery, ShellAction } from '../shell-actions.ts'
 
@@ -203,46 +200,4 @@ export class Palette {
     const index = current === -1 ? (delta > 0 ? 0 : rows.length - 1) : (current + delta + rows.length) % rows.length
     return rows[index]?.key ?? ''
   }
-}
-
-export interface PaletteViewOptions<Message> {
-  readonly model: PaletteState
-  /** The Effect UI body's host (`palette-component.ts`), keyed by the model's revision so a reseed mounts afresh. */
-  readonly body: Html
-  readonly onClose: Message
-  /** Plugin controls (`palette.actions`), drawn under the rows by the shell; omitted when nothing is contributed. */
-  readonly pluginActions?: Html
-}
-
-const styles = {
-  panel: css.class({
-    position: 'absolute',
-    top: '11dvh',
-    left: '50%',
-    display: 'flex',
-    flexDirection: 'column',
-    width: 'min(560px, calc(100vw - 32px))',
-    maxHeight: 'min(440px, calc(100dvh - 120px))',
-    overflow: 'hidden',
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border-strong',
-    borderRadius: 'lg',
-    backgroundColor: 'bg-raised',
-    boxShadow: 'palette',
-    transform: 'translateX(-50%)',
-    phone: { top: '8px', right: '8px', left: '8px', width: 'auto', maxHeight: '82dvh', transform: 'none' },
-  }),
-}
-
-/** The palette's frame, drawn by the shell: the backdrop, the dialog, the body's host and the plugin slot under it. */
-export const paletteView = <Message>(options: PaletteViewOptions<Message>, h: HtmlBuilder<Message>): Html => {
-  if (!options.model.open) return h.div([h.Hidden(true)], [])
-  return h.div(
-    [h.Id('palette-layer'), h.Class(overlayStyles.layer)],
-    [
-      h.div([h.Class(overlayStyles.dimmedBackdrop), h.AriaHidden(true), h.OnClick(options.onClose)], []),
-      h.div([h.Id('palette'), h.Class(styles.panel), h.Role('dialog'), h.AriaLabel('Commands')], [options.body, options.pluginActions ?? null]),
-    ],
-  )
 }

@@ -6,15 +6,15 @@ import { Effect, FileSystem, Path, Schema } from 'effect'
 import { contributeUi, uiContributions, UiContribution } from '../src/contracts.ts'
 import { documentVersion, emptyLayout, type Layout, Layouts } from '../src/layout/index.ts'
 import { layoutPlugin } from '../src/plugin.ts'
-import { PluginUi as FoldkitPluginUi } from '../src/sources.ts'
 import type { Invoke } from '../src/store.ts'
 import { createRegistry, slotItemKey } from '../src/ui/body.ts'
 import { type PluginEffectUi, PluginUi } from '../src/ui/sources.ts'
+import { PluginUiV1 } from '../src/v1.ts'
 import { exposureBase, services } from './harness.ts'
 import { appeared, labelBody, mounted } from './ui-host.ts'
 
 /**
- * `registry.test.ts`'s plugin UI sources on the Effect UI registry (`src/ui/sources.ts`): the same grants, refusals and
+ * Plugin UI sources on the registry (`src/ui/sources.ts`): the grants, refusals and
  * version handling, and every kind of contribution served from a real `ui/` folder over a real kernel, drawn by the
  * layout part as a child component.
  */
@@ -86,7 +86,11 @@ describe('plugin UI sources on the Effect UI registry', () => {
   it('refuses a module without the plugin UI factory, or answering neither body shape', async () => {
     const shared = PluginUi.sharedApi({ invoke: () => Effect.die('unused') })
     const v2 = { ...shared, version: 2 as const, ...(await effectUi.load()) }
-    const v1 = { version: 1 as const, api: FoldkitPluginUi.pluginUiApi(() => Effect.die('unused')), host: () => expect.unreachable('nothing to host') }
+    const v1 = {
+      version: 1 as const,
+      api: PluginUiV1.api(PluginUi.sharedApi({ invoke: () => Effect.die('unused') })),
+      host: () => expect.unreachable('nothing to host'),
+    }
     await expect(PluginUi.importModuleBody({ source: 'export const body = 1', name: 'graph/ui/a.js', version: 2, api: v2 })).rejects.toMatchObject({
       _tag: 'UiModuleUnavailable',
       message: expect.stringContaining('has no default export'),

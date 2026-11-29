@@ -1,6 +1,6 @@
 ---
 readme: packages/docklayout/README.md
-screenshots: packages/docklayout/artifacts/desktop-02-split.png, packages/docklayout/artifacts/desktop-03-dragged-resized.png, packages/docklayout/artifacts/phone-01-switcher.png
+screenshots: apps/web/artifacts/shell-desktop-02-thread-in-sidebar.png, apps/web/artifacts/shell-desktop-04-right-sidebar.png, apps/web/artifacts/phone-tabs-01-usage.png
 recordings: apps/cli/artifacts/docklayout-presets.txt
 ---
 

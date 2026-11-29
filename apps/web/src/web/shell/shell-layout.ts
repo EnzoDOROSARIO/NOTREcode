@@ -6,9 +6,8 @@ import { iconMasks } from '../icons.ts'
 import type { KernelClient } from '../kernel-client.ts'
 
 /**
- * The shell's layout on Effect UI: the kinds the shell draws itself, the arrangement a device with no saved layout
- * shows, and the upgrade of a layout saved before the sidebar was a dock (`layout.ts` holds the same for the Foldkit
- * shell until the cutover).
+ * The shell's layout: the kinds the shell draws itself, the arrangement a device with no saved layout shows, and the
+ * upgrade of a layout saved before the sidebar was a dock.
  */
 
 /** What a panel body may need: the page's connection and the panel's params. */
@@ -55,7 +54,7 @@ const registerShellKinds = (registry: ShellRegistry): void => {
   registry.registerKind({ id: shellKinds.settings, title: 'Settings', icon: iconMasks.settings, multiple: false })
   for (const entry of islands) {
     if (entry.place !== 'panel') continue
-    registry.registerKind({ id: entry.id, title: entry.label, multiple: entry.params !== undefined })
+    registry.registerKind({ id: entry.id, title: entry.label, icon: entry.icon, multiple: entry.params !== undefined })
   }
 }
 

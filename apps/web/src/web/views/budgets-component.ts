@@ -21,7 +21,7 @@ import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
-import { amount } from './budgets.ts'
+import { amount } from '../shell/chrome.ts'
 
 /** The form's draft, and the field a `Drafted` message moves; the shell has no copy of it. */
 const Draft = Schema.Struct({ id: Schema.String, scope: BudgetScope, metric: BudgetMetric, window: BudgetWindow, limit: Schema.String })

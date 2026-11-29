@@ -1,14 +1,12 @@
 // @vitest-environment happy-dom
 import { assert, afterEach, describe, it, vi } from '@effect/vitest'
-import { pageUrl } from './fixtures/url.ts'
-import { threadsApplication } from '../src/web/main.ts'
-import { body as backlogBody } from '../src/web/views/backlog-body.ts'
-import { body as settingsSectionsBody } from '../src/web/views/settings-sections-body.ts'
-import { Message as SettingsSectionsMessage } from '../src/web/views/settings-sections.ts'
+import type { Command, Component } from '@effect/ui'
+import { BacklogMessage, ChromeParts } from '../src/web/shell/chrome-parts.ts'
+import { SettingsSectionsMessage, SettingsSectionsPart } from '../src/web/shell/settings-sections-part.ts'
+import { bootModel } from './fixtures/shell-root.ts'
 import { Story } from '@effect/ui/testing'
 import { Effect } from 'effect'
 import { LoadThreadsPage, ReadClock, SearchThreads, ThreadListMessage, ThreadListNoDeps } from '../src/web/views/thread-list-component.ts'
-import { Message as BacklogMessage } from '../src/web/views/backlog.ts'
 import { LoadUsage, UsageMessage, UsageNoDeps } from '../src/web/views/usage-component.ts'
 import { DiscoverMessage, DiscoverNoDeps, LoadCatalog, LoadSteps } from '../src/web/views/discover-component.ts'
 import { LoadPlugins as DiscoverLoadPlugins } from '../src/web/views/discover-component.ts'
@@ -42,6 +40,12 @@ const pastSession = (): SessionSummary => ({
   messages: 12,
   path: '/home/me/.claude/projects/project/abc.jsonl',
 })
+
+/** Runs the Commands a shell part returned, as the root does: the URL writes are theirs. */
+const ran = <M, Step extends { readonly commands: ReadonlyArray<Command.Command<M | Component.Noop>> }>(step: Step): Step => {
+  for (const command of step.commands) if (command._tag === 'Effect') Effect.runSync(command.effect)
+  return step
+}
 
 afterEach(() => {
   vi.useRealTimers()
@@ -348,26 +352,26 @@ describe('a view writes the choice it owns to the URL', () => {
 
   it('the Settings list filter, the section it narrows to, and the same filter from the address bar', () => {
     const open = { query: '', focused: '', pushed: false }
-    const filtered = settingsSectionsBody.update(open, SettingsSectionsMessage.Filtered({ value: 'usage' }), undefined)
+    const filtered = ran(SettingsSectionsPart.update(open, SettingsSectionsMessage.Filtered({ value: 'usage' })))
     assert.strictEqual(filtered.model.query, 'usage')
     assert.include(search(), 'settingsQ=usage')
     // Back: the address bar names the whole list again, and the list is that filter again.
     globalThis.history.replaceState(null, '', '/')
-    const restored = settingsSectionsBody.update(filtered.model, SettingsSectionsMessage.UrlState({ value: '' }), undefined)
+    const restored = ran(SettingsSectionsPart.update(filtered.model, SettingsSectionsMessage.UrlState({ value: '' })))
     assert.strictEqual(restored.model.query, '')
     assert.isFalse(search().includes('settingsQ='))
   })
 
   it('the board being open, and its close', () => {
-    backlogBody.update({ open: false }, BacklogMessage.Opened(), undefined)
+    ran(ChromeParts.backlogUpdate({ open: false }, BacklogMessage.Opened()))
     assert.include(search(), 'board=1')
-    backlogBody.update({ open: true }, BacklogMessage.Closed(), undefined)
+    ran(ChromeParts.backlogUpdate({ open: true }, BacklogMessage.Closed()))
     assert.isFalse(search().includes('board='))
   })
 
   it('the Settings section a link names, restored when the page boots on that URL', () => {
-    assert.strictEqual(threadsApplication.init(pageUrl('settings=usage')).model.settingsTab, 'usage')
-    assert.strictEqual(threadsApplication.init(pageUrl('settings=island%3Ahealth')).model.settingsTab, 'island:health')
-    assert.strictEqual(threadsApplication.init(pageUrl()).model.settingsTab, 'general', 'no parameter, the default section')
+    assert.strictEqual(bootModel('settings=usage').settingsTab, 'usage')
+    assert.strictEqual(bootModel('settings=island%3Ahealth').settingsTab, 'island:health')
+    assert.strictEqual(bootModel().settingsTab, 'general', 'no parameter, the default section')
   })
 })

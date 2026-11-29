@@ -1,8 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { createRegistry, slotItemKey } from '@maocode/docklayout'
 import { type UiContribution, uiContributions } from '@maocode/docklayout/contracts'
-import { PluginUi } from '@maocode/docklayout/sources'
+import { PluginUiV1 } from '@maocode/docklayout/v1'
 import { Kernel } from '@maocode/kernel'
 import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { Effect, Option } from 'effect'
@@ -122,21 +121,22 @@ describe('turn summary and tool timing', () => {
             assert.strictEqual(again.turns[0]?.source, 'model', 'the line is cached: the script has no answer left for a second model call')
             assert.deepStrictEqual(yield* kernel.invoke(turnsSummary, { threadId: 'no-such-thread' }), { turns: [] })
 
-            // The two web views, loaded through the real docklayout registry as the shell loads them.
+            // The two web views' v1 bodies, read over `ui.module` and imported on the v1 API as the page's v1 host does.
             const entries = yield* kernel.invoke(uiContributions, {})
-            const registry = createRegistry()
-            PluginUi.registerContributions({
-              registry,
+            const footer = yield* PluginUiV1.load({
+              id: 'turn-summary.footer',
               entries: asRolledBack(entries),
-              builtins: {},
               invoke: (operation, input) => kernel.invoke(operation, input),
-            })
-            const footer = yield* Effect.promise(() => registry.load(slotItemKey({ slot: 'timeline.turn.footer', id: 'turn-summary.footer' })))
+            }).pipe(Effect.orDie)
             const footerInput = { threadId: thread.id, runId: turn?.runId ?? '' }
             const footerStart = Option.getOrThrow(footer?.init(footerInput) ?? Option.none())
             const [footerLoaded] = yield* Effect.forEach(footerStart.commands, command => command.effect)
             assert.deepNestedInclude(footerLoaded, { 'turn.line': turn?.line })
-            const meta = yield* Effect.promise(() => registry.load(slotItemKey({ slot: 'timeline.tool.meta', id: 'turn-summary.tool-meta' })))
+            const meta = yield* PluginUiV1.load({
+              id: 'turn-summary.tool-meta',
+              entries: asRolledBack(entries),
+              invoke: (operation, input) => kernel.invoke(operation, input),
+            }).pipe(Effect.orDie)
             const metaInput = { threadId: thread.id, callId: calls[2]?.callId ?? '' }
             const metaStart = Option.getOrThrow(meta?.init(metaInput) ?? Option.none())
             const [metaLoaded] = yield* Effect.forEach(metaStart.commands, command => command.effect)

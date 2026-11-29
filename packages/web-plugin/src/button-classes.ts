@@ -50,6 +50,17 @@ const sizeMd = { minHeight: '36px', paddingInline: 1.5, gap: 1, fontSize: 'md' }
 /** The icon forms hide their words past the box; the accessible name stays on the control (`aria-label`). */
 const squareMd = { width: '36px', minWidth: '36px', height: '36px', padding: 0, gap: 0, $raw: { fontSize: '0' } } as const
 const squareSm = { width: '28px', minWidth: '28px', height: '28px', padding: 0, gap: 0, $raw: { fontSize: '0' } } as const
+/** A header's dense square: 30 px under a hovering pointer, a 44 px target where a finger presses it. */
+const squareHeader = {
+  width: '30px',
+  minWidth: '30px',
+  height: '30px',
+  minHeight: '30px',
+  padding: 0,
+  gap: 0,
+  $raw: { fontSize: '0' },
+  touch: { minWidth: '44px', minHeight: '44px' },
+} as const
 
 /**
  * A filled button's hover moves its fill away from the page: the inverse fill (the page's ink, inverted) blends toward
@@ -90,6 +101,7 @@ export const buttonClasses = {
   /** An icon alone in a transparent square; the words stay the accessible name, so pass `aria-label`. */
   icon: css.class(base, press, squareMd, { color: 'fg-muted', _hover: { backgroundColor: 'bg-hover', color: 'fg' } }),
   iconSm: css.class(base, press, squareSm, { color: 'fg-muted', _hover: { backgroundColor: 'bg-hover', color: 'fg' } }),
+  iconHeader: css.class(base, press, squareHeader, { color: 'fg-muted', _hover: { backgroundColor: 'bg-hover', color: 'fg' } }),
   /** A square with a face, for a toolbar's icon button that must show its edge. */
   iconSquare: css.class(base, press, squareMd, raisedEdge, {
     backgroundColor: 'bg-raised',

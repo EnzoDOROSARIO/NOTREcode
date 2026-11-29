@@ -65,6 +65,8 @@ const styles = {
   title: css.class({ margin: 0, fontSize: 'lg', fontWeight: 'semibold' }),
 }
 
+const settingsTitleId = 'settings-title'
+
 export const settingsDialog = <M, R>(
   h: Html.H<M>,
   model: ShellModel,
@@ -81,37 +83,48 @@ export const settingsDialog = <M, R>(
     },
     view: dialog =>
       h.div.attr('data-settings-dialog', '').children(
-        dialog.portal(h.dialog)?.children(
+        // The portal is a zero-size top-layer box; the popup is what a person (and an assistive tool) sees as the dialog,
+        // so the popup carries the role and the title, and the portal none (a title part would label the portal).
+        dialog.portal(h.dialog.attr('role', 'presentation'))?.children(
           dialog.backdrop(h.div.class(styles.backdrop)),
           dialog.viewport(h.div.class(styles.viewport)).children(
-            dialog.popup(h.div.class(styles.popup).attr('data-expanded', String(expanded))).children(
-              h.div
-                .class(classes(styles.sheet, phoneTargets))
-                .attr('data-settings-expanded', String(expanded))
-                .children(
-                  h.div.class(styles.head).children(
-                    dialog.title(h.h2.class(styles.title)).children('Settings'),
-                    h.div.class(shellStyles.settingsActions).children(
-                      ShellChrome.button(h, {
-                        label: expanded ? 'Restore size' : 'Expand',
-                        icon: expanded ? 'collapse' : 'expand',
-                        variant: 'icon',
-                        onClick: wrap(ShellMessage.ToggledSettingsSize()),
-                        id: 'settings-expand',
-                      }).attr('title', expanded ? 'Restore size' : 'Expand'),
-                      ShellChrome.button(h, {
-                        label: 'Open as tab',
-                        icon: 'tab',
-                        variant: 'icon',
-                        onClick: wrap(ShellMessage.OpenedSettingsTab()),
-                        id: 'settings-as-tab',
-                      }).attr('title', 'Open as tab'),
-                      dialog.close(h.button.attr('aria-label', 'Close settings')).children(h.span.class(iconMasks.close).attr('aria-hidden', 'true')),
+            dialog
+              .popup(
+                h.div
+                  .class(styles.popup)
+                  .attr('role', 'dialog')
+                  .attr('aria-modal', 'true')
+                  .attr('aria-labelledby', settingsTitleId)
+                  .attr('data-expanded', String(expanded)),
+              )
+              .children(
+                h.div
+                  .class(classes(styles.sheet, phoneTargets))
+                  .attr('data-settings-expanded', String(expanded))
+                  .children(
+                    h.div.class(styles.head).children(
+                      h.h2.class(styles.title).attr('id', settingsTitleId).children('Settings'),
+                      h.div.class(shellStyles.settingsActions).children(
+                        ShellChrome.button(h, {
+                          label: expanded ? 'Restore size' : 'Expand',
+                          icon: expanded ? 'collapse' : 'expand',
+                          variant: 'icon',
+                          onClick: wrap(ShellMessage.ToggledSettingsSize()),
+                          id: 'settings-expand',
+                        }).attr('title', expanded ? 'Restore size' : 'Expand'),
+                        ShellChrome.button(h, {
+                          label: 'Open as tab',
+                          icon: 'tab',
+                          variant: 'icon',
+                          onClick: wrap(ShellMessage.OpenedSettingsTab()),
+                          id: 'settings-as-tab',
+                        }).attr('title', 'Open as tab'),
+                        dialog.close(h.button.attr('aria-label', 'Close settings')).children(h.span.class(iconMasks.close).attr('aria-hidden', 'true')),
+                      ),
                     ),
+                    inputs.sections,
                   ),
-                  inputs.sections,
-                ),
-            ),
+              ),
           ),
         ),
       ),

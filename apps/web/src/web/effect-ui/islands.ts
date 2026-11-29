@@ -1,15 +1,8 @@
-import type { DropTarget } from '@maocode/docklayout'
-import type { Html, HtmlBuilder } from 'foldkit/html'
-import { icon, type IconName } from '../icons.ts'
+import type { DropTarget } from '@maocode/docklayout/tree'
+import { iconMasks } from '../icons.ts'
 import type { IslandEvents, IslandModule, IslandParams } from './island.ts'
 import type { IslandId } from './island-loaders.ts'
 import type { KernelClient } from '../kernel-client.ts'
-
-/** A panel's header glyph: every entry draws the same 20 px icon, so the size stays in one place. */
-const sm =
-  (name: IconName) =>
-  <Message>(h: HtmlBuilder<Message>) =>
-    icon(name, h, 'sm')
 
 /**
  * One island's load: the specifier table (`effect-ui/island-loaders.ts`) is a chunk of its own, fetched with the first
@@ -19,7 +12,7 @@ const islandLoader = (id: IslandId) => (): Promise<IslandModule<IslandEvents, Ke
   import('./island-loaders.ts').then(module => module.loadIsland(id))
 
 /**
- * The web views that are an Effect UI island (`effect-ui/island.ts`) without their own Foldkit `Bundle.lazy`: a view
+ * The web views the shell opens by id (the Effect UI components `effect-ui/island-loaders.ts` loads): a view
  * hands its registry entry (id, label, where it opens, its params) to the shell once, and the shell gives it a palette
  * row, a panel kind in the layout, or a Settings tab. The component itself loads with the entry's `load`, never at boot
  * (`plans/ui-parity.md` W0; `plans/30-effect-ui.md`).
@@ -30,7 +23,8 @@ export interface IslandEntry {
   readonly label: string
   /** The palette row's words, when they are not `Open <label>` (`Invite people to this thread`). */
   readonly paletteLabel?: string
-  readonly icon: <Message>(h: HtmlBuilder<Message>) => Html
+  /** The mask class drawing the entry's glyph (`iconMasks`). */
+  readonly icon: string
   /** `settings` opens as its own Settings tab; `panel` opens in the layout, from the palette or `layout.open`. */
   readonly place: 'settings' | 'panel'
   /**
@@ -48,14 +42,14 @@ export interface IslandEntry {
 
 /**
  * Every registered island. Adding a view is one entry here and one line in `effect-ui/island-loaders.ts`: the layout
- * registers its panel kind (`registerIslandKinds`), the palette lists its row (`islandActions`), and the host mounts it
+ * registers its panel kind (`ShellLayout.registerKinds`), the palette lists its row (`islandActions`), and the host mounts it
  * with its panel's params.
  */
 export const islands: ReadonlyArray<IslandEntry> = [
   {
     id: 'workspaces',
     label: 'Workspaces',
-    icon: sm('panel'),
+    icon: iconMasks.panel,
     place: 'panel',
     load: islandLoader('workspaces'),
   },
@@ -63,7 +57,7 @@ export const islands: ReadonlyArray<IslandEntry> = [
     id: 'side-chat',
     label: 'Side chat',
     paletteLabel: 'Ask in a side chat',
-    icon: sm('chat'),
+    icon: iconMasks.chat,
     place: 'panel',
     // One side chat per thread, in the right dock: the thread's own panel stays visible next to it.
     params: ['threadId'],
@@ -73,7 +67,7 @@ export const islands: ReadonlyArray<IslandEntry> = [
   {
     id: 'health',
     label: 'Health',
-    icon: sm('check'),
+    icon: iconMasks.check,
     // Things you configure, so a Settings tab: each island gets its own host slot (`island:<id>`), or two Settings tabs in
     // one dialog collide on Foldkit's `h.submodel` slotId.
     place: 'settings',
@@ -82,14 +76,14 @@ export const islands: ReadonlyArray<IslandEntry> = [
   {
     id: 'backup',
     label: 'Backup',
-    icon: sm('install'),
+    icon: iconMasks.install,
     place: 'settings',
     load: islandLoader('backup'),
   },
   {
     id: 'activity',
     label: 'Activity',
-    icon: sm('clock'),
+    icon: iconMasks.clock,
     place: 'panel',
     load: islandLoader('activity'),
   },
@@ -97,7 +91,7 @@ export const islands: ReadonlyArray<IslandEntry> = [
     id: 'invite',
     label: 'Invite people to this thread',
     paletteLabel: 'Invite people to this thread',
-    icon: sm('users'),
+    icon: iconMasks.users,
     place: 'panel',
     // One invitation list per thread: the panel reads its thread from `IslandParams`, so two threads' panels stay apart.
     params: ['threadId'],
@@ -106,7 +100,7 @@ export const islands: ReadonlyArray<IslandEntry> = [
   {
     id: 'checkpoints',
     label: 'Checkpoints',
-    icon: sm('clock'),
+    icon: iconMasks.clock,
     place: 'panel',
     // One checkpoint list per thread: the panel reads its thread from `IslandParams`, so two threads' panels stay apart.
     params: ['threadId'],
@@ -115,7 +109,7 @@ export const islands: ReadonlyArray<IslandEntry> = [
   {
     id: 'approval-mode',
     label: 'Approval mode',
-    icon: sm('check'),
+    icon: iconMasks.check,
     place: 'panel',
     // One mode control per thread: the panel reads its thread from `IslandParams`, so two threads' panels stay apart.
     params: ['threadId'],
@@ -124,7 +118,7 @@ export const islands: ReadonlyArray<IslandEntry> = [
   {
     id: 'review',
     label: 'Review',
-    icon: sm('branch'),
+    icon: iconMasks.branch,
     place: 'panel',
     // One change set per thread: the panel reads its thread from `IslandParams`, so two threads' panels stay apart.
     params: ['threadId'],
@@ -133,7 +127,7 @@ export const islands: ReadonlyArray<IslandEntry> = [
   {
     id: 'portals',
     label: 'Portals',
-    icon: sm('expand'),
+    icon: iconMasks.expand,
     place: 'panel',
     // One portal list per thread: the panel reads its thread from `IslandParams`, so two threads' panels stay apart.
     params: ['threadId'],
@@ -142,14 +136,14 @@ export const islands: ReadonlyArray<IslandEntry> = [
   {
     id: 'members',
     label: 'Members',
-    icon: sm('users'),
+    icon: iconMasks.users,
     place: 'settings',
     load: islandLoader('members'),
   },
   {
     id: 'team',
     label: 'Team',
-    icon: sm('users'),
+    icon: iconMasks.users,
     place: 'panel',
     // One roster and one feed for the installation: the panel needs no param, and two panels keep their own owner filter.
     load: islandLoader('team'),
@@ -157,21 +151,21 @@ export const islands: ReadonlyArray<IslandEntry> = [
   {
     id: 'skills',
     label: 'Skills',
-    icon: sm('check'),
+    icon: iconMasks.check,
     place: 'settings',
     load: islandLoader('skills'),
   },
   {
     id: 'memory',
     label: 'Memory',
-    icon: sm('chat'),
+    icon: iconMasks.chat,
     place: 'settings',
     load: islandLoader('memory'),
   },
   {
     id: 'session',
     label: 'Session',
-    icon: sm('clock'),
+    icon: iconMasks.clock,
     // When this browser signs out and the two ways to push it out (`web.extend`): configured on the server, so Settings.
     place: 'settings',
     load: islandLoader('session'),
@@ -179,14 +173,14 @@ export const islands: ReadonlyArray<IslandEntry> = [
   {
     id: 'instructions',
     label: 'Instructions',
-    icon: sm('plan'),
+    icon: iconMasks.plan,
     place: 'settings',
     load: islandLoader('instructions'),
   },
   {
     id: 'sessions',
     label: 'Sessions',
-    icon: sm('users'),
+    icon: iconMasks.users,
     // This device's own browser session, ended behind a confirmation: a thing you configure, so a Settings tab.
     place: 'settings',
     load: () => import('../views/islands/sessions-component.ts').then(module => ({ component: module.Sessions, events: module.SessionsEvents })),
@@ -194,21 +188,21 @@ export const islands: ReadonlyArray<IslandEntry> = [
   {
     id: 'notification-inbox',
     label: 'Notifications',
-    icon: sm('bell'),
+    icon: iconMasks.bell,
     place: 'panel',
     load: islandLoader('notification-inbox'),
   },
   {
     id: 'access-requests',
     label: 'Access requests',
-    icon: sm('users'),
+    icon: iconMasks.users,
     place: 'panel',
     load: islandLoader('access-requests'),
   },
   {
     id: 'past-sessions',
     label: 'Past sessions',
-    icon: sm('search'),
+    icon: iconMasks.search,
     // The sessions other harnesses recorded, read and imported: a thing you configure, so a Settings tab.
     place: 'settings',
     load: islandLoader('past-sessions'),
@@ -216,7 +210,7 @@ export const islands: ReadonlyArray<IslandEntry> = [
   {
     id: 'triggers',
     label: 'Triggers',
-    icon: sm('clock'),
+    icon: iconMasks.clock,
     // Every trigger this installation has, not one thread's: the wake menu in the header is the thread-scoped one.
     place: 'settings',
     load: islandLoader('triggers'),
@@ -224,7 +218,7 @@ export const islands: ReadonlyArray<IslandEntry> = [
   {
     id: 'discover',
     label: 'Discover',
-    icon: sm('search'),
+    icon: iconMasks.search,
     place: 'panel',
     // The catalog is one per installation, so the panel needs no param; two panels still keep their own selected plugin.
     load: islandLoader('discover'),

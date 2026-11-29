@@ -83,6 +83,12 @@ describe('web: the composer @ mentions', () => {
             // The token is the message: it travels as typed, and the answer lands under it.
             yield* press(page, field, 'Enter')
             yield* Effect.promise(() => page.locator('#messages', { hasText: '@agent:' }).waitFor({ timeout: 0 }))
+            // The posted message can draw before the composer takes its cleared draft back: wait for it, bounded.
+            yield* Effect.promise(() =>
+              page
+                .waitForFunction(selector => document.querySelector<HTMLTextAreaElement>(selector)?.value === '', field, { timeout: 5_000 })
+                .catch(() => undefined),
+            )
             assert.strictEqual(yield* Effect.promise(() => page.locator(field).inputValue()), '', 'the composer empties once the message is sent')
             yield* Effect.promise(() => page.close())
           }

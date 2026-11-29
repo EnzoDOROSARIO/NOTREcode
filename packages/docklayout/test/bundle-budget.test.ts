@@ -1,23 +1,21 @@
 import { describe, expect, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { eagerGzip, measureLayout, layoutBudgets } from './bundle-size.ts'
+import { eagerGzip, layoutBudgets, measureLayout } from './bundle-size.ts'
 
 describe('layout bundle', () => {
   // A real Vite build of the package takes a few seconds on a loaded machine.
   it.effect(
-    'keeps the eager declaration small and the layout code, gesture machine and view in the lazy body',
+    'keeps what a shell imports at boot under budget, the key map, DOM reads and preset calls lazy, and the v1 API out',
     () =>
       Effect.gen(function* () {
         const chunks = yield* measureLayout({ entry: `${import.meta.dirname}/bundle-entry.ts` })
         const eager = chunks.filter(chunk => chunk.eager)
-        const lazy = chunks.filter(chunk => !chunk.eager)
-        const eagerBytes = yield* eagerGzip(chunks)
-        const body = lazy.find(chunk => chunk.modules.includes('src/body.ts'))
-        expect(eagerBytes, JSON.stringify(eager.map(chunk => chunk.modules))).toBeLessThan(layoutBudgets.eagerGzipBytes)
-        expect(body?.gzipBytes ?? Infinity).toBeLessThan(layoutBudgets.bodyGzipBytes)
+        expect(yield* eagerGzip(chunks), JSON.stringify(eager.map(chunk => chunk.modules))).toBeLessThan(layoutBudgets.eagerGzipBytes)
         const eagerModules = eager.flatMap(chunk => chunk.modules)
-        for (const lazyOnly of ['src/body.ts', 'src/update.ts', 'src/view.ts', 'src/gesture.ts', 'src/layout/ops.ts', 'src/dom.ts', 'src/contracts.ts'])
-          expect(eagerModules, lazyOnly).not.toContain(lazyOnly)
+        for (const lazyOnly of ['src/keys.ts', 'src/dom.ts', 'src/preset-calls.ts', 'src/contracts.ts']) expect(eagerModules, lazyOnly).not.toContain(lazyOnly)
+        // The v1 plugin UI API is Foldkit's: only the page's lazily loaded v1 host reaches it, never what a shell boots.
+        expect(chunks.flatMap(chunk => chunk.modules)).not.toContain('src/v1.ts')
+        for (const chunk of chunks) expect(chunk.code, chunk.fileName).not.toMatch(/from\s*["']foldkit/u)
       }),
     30_000,
   )

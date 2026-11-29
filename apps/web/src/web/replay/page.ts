@@ -1,7 +1,7 @@
 import { BrowserHost } from '@effect/ui/html'
 import { Effect, Schema } from 'effect'
 import { css } from '../design/css.ts'
-import { Recording } from '../views/thread-view.ts'
+import { Recording } from '../shell/thread/thread-view-part.ts'
 import { timelineChannels } from '../views/timeline-facts.ts'
 import { threadReplay } from './player.ts'
 import { ReplayPage, replayPanel } from './replay-page.ts'

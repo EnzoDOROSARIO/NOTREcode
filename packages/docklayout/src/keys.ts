@@ -1,4 +1,4 @@
-import type { KeyCommand } from './model.ts'
+import type { KeyCommand } from './ui/model.ts'
 
 /** Modifier state, as a keyboard event carries it. */
 export interface Modifiers {

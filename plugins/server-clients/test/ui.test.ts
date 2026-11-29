@@ -1,9 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { createRegistry, slotItemKey } from '@maocode/docklayout'
 import { type UiContribution, uiContributions } from '@maocode/docklayout/contracts'
 import { layoutPlugin } from '@maocode/docklayout/plugin'
-import { PluginUi } from '@maocode/docklayout/sources'
+import { PluginUiV1 } from '@maocode/docklayout/v1'
 import { makeKernel, withInvocation } from '@maocode/kernel'
 import { human } from '@maocode/kernel-test/invocation'
 import { makeServerClientsPlugin, ServerConnections } from '@maocode/server-clients'
@@ -45,18 +44,12 @@ const asRolledBack = (entries: ReadonlyArray<UiContribution>): ReadonlyArray<UiC
 const load = (kernel: Kernel, options: { readonly slot?: string; readonly id: string }, invokeById: InvokeById) =>
   Effect.gen(function* () {
     const entries = yield* kernel.invoke(uiContributions, {})
-    const registry = createRegistry()
-    PluginUi.registerContributions({
-      registry,
+    return yield* PluginUiV1.load({
+      id: options.id,
       entries: asRolledBack(entries),
-      builtins: {},
       invoke: (operation, input) => kernel.invoke(operation, input),
       invokeById,
-    })
-    const key = options.slot === undefined ? options.id : slotItemKey({ slot: options.slot, id: options.id })
-    const body = yield* Effect.promise(() => registry.load(key))
-    if (body === undefined) return yield* Effect.die(new Error(`${options.id} did not load`))
-    return body
+    }).pipe(Effect.orDie)
   })
 
 type Body = Effect.Success<ReturnType<typeof load>>

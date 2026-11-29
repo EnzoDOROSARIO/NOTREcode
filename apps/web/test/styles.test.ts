@@ -40,7 +40,7 @@ interface PaneStyleDebt {
 }
 
 /** A module that draws the shell itself: it owns the viewport, so it is never a pane recipe. */
-const shellModule = /^src\/web\/(?:entry|install|layout|layout-url|main|theme)\.ts$/u
+const shellModule = /^src\/web\/(?:entry|install|layout-url|theme|shell\/(?!thread\/)[^/]+)\.ts$/u
 
 const viewportConditions: ReadonlyArray<string> = ['phone', 'wide']
 
@@ -110,14 +110,18 @@ const row = (duration: number, viewport: number): PaneStyleDebt => ({ duration, 
  * The pane recipes this batch ports: the inbox, the thread header, and the shared status grammar on the day it exists.
  * Counts only ever go down: fix the recipe and lower its row in the same change; a finding added on top fails.
  */
-const paneRecipes: ReadonlyArray<string> = ['src/web/views/islands/notification-inbox.ts', 'src/web/thread-panel.ts', 'src/web/views/status-marks.ts']
+const paneRecipes: ReadonlyArray<string> = [
+  'src/web/views/islands/notification-inbox.ts',
+  'src/web/shell/thread/thread-panel-part.ts',
+  'src/web/views/status-marks.ts',
+]
 
 /** Measured on the tree this guard landed against, per recipe: only the ported recipes are scanned. */
 const paneStyleBaseline = {
   // The one literal left in the batch: the header's run dot pulses on `animation: 'pulse 1.4s …'`, which is a shorthand
   // the token types cannot catch. The nine viewport layouts are the header's phone rows, its screen-reader-only title
   // and the column paddings; a dock pane at 360 px never sees them fire.
-  'src/web/thread-panel.ts': row(1, 9),
+  'src/web/shell/thread/thread-panel-part.ts': row(1, 9),
   'src/web/views/islands/notification-inbox.ts': row(0, 0),
   'src/web/views/status-marks.ts': row(0, 0),
 }
@@ -249,7 +253,7 @@ describe('web styles', () => {
       // The shell may key its own chrome off the window; a pane recipe never may, so no listed recipe is a shell module.
       const shellRecipe = `const appControls = css.class({ display: 'flex', phone: { display: 'none', gridTemplateColumns: 'minmax(0, 1fr)' } })`
       assert.deepStrictEqual(
-        paneStyleDebtOf([{ path: 'src/web/main.ts', text: shellRecipe }], paneRecipes),
+        paneStyleDebtOf([{ path: 'src/web/shell/chrome.ts', text: shellRecipe }], paneRecipes),
         paneStyleDebtOf([], paneRecipes),
         'the shell keeps the viewport',
       )
@@ -306,7 +310,7 @@ describe('web styles', () => {
             )
           assert.deepStrictEqual(yield* pushed('artifacts/desktop-01-empty.png'), [])
           assert.deepStrictEqual(yield* pushed('.runtime/home/maocode.db'), [])
-          assert.deepStrictEqual(yield* pushed('src/web/main.ts'), ['\0yumcss:css.css'])
+          assert.deepStrictEqual(yield* pushed('src/web/shell/shell-view.ts'), ['\0yumcss:css.css'])
         }).pipe(Effect.scoped),
       // Boots a Vite dev server and scans the UI sources once.
       10_000,

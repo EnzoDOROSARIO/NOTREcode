@@ -8,19 +8,18 @@
   "exports": {
     ".": "./src/index.ts",
     "./tree": "./src/layout/index.ts",
-    "./registry": "./src/registry.ts",
     "./contracts": "./src/contracts.ts",
     "./plugin": "./src/plugin.ts",
-    "./sources": "./src/sources.ts",
+    "./sources": "./src/ui/sources.ts",
     "./ui/body": "./src/ui/body.ts",
-    "./ui/sources": "./src/ui/sources.ts",
     "./serve-ui": "./src/serve-ui.ts",
     "./actions": "./src/actions.ts",
     "./markdown": "./src/markdown.ts",
     "./order": "./src/order.ts",
     "./ui/model": "./src/ui/model.ts",
     "./ui/update": "./src/ui/update.ts",
-    "./ui/view": "./src/ui/view.ts"
+    "./ui/view": "./src/ui/view.ts",
+    "./v1": "./src/v1.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",
@@ -31,16 +30,13 @@
     "@maocode/web-plugin": "workspace:*",
     "effect": "catalog:",
     "foldkit": "catalog:",
-    "foldkit-bundle": "catalog:",
     "xstate": "catalog:"
   },
   "devDependencies": {
     "@effect/platform-browser": "catalog:",
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
-    "@foldkit/vite-plugin": "catalog:",
     "@maocode/kernel-test": "workspace:*",
-    "@playwright/test": "catalog:",
     "happy-dom": "catalog:",
     "vite": "catalog:",
     "yumcss": "catalog:"

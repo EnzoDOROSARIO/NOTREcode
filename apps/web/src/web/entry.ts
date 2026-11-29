@@ -1,18 +1,18 @@
 import 'yumcss:css'
 import './base.css'
 import { BrowserSocket } from '@effect/platform-browser'
-import { Deferred, Effect, Layer, Option } from 'effect'
-import { Runtime } from 'foldkit'
-import { Style } from 'foldkit-mixins'
-import { AppStyle } from 'foldkit-mixins/app'
-import { Module } from 'foldkit-surface'
-import { foldkitThemes } from './foldkit-theme.ts'
-import { kernelClientLayer, pageClient } from './kernel-client.ts'
+import { BrowserHost } from '@effect/ui/html'
+import type { LayoutStore } from '@maocode/docklayout'
+import { type Context, Deferred, Effect, Layer, Option, type Scope, Stream } from 'effect'
+import { islandDevtools } from './effect-ui/island.ts'
+import { type KernelClient, kernelClientLayer, pageClient } from './kernel-client.ts'
 import { connectionOf } from './connection-choice.ts'
-import { threadsApplication, uiModule } from './main.ts'
-import { layoutStoreLayer } from './layout.ts'
 import { registerServiceWorker } from './install.ts'
+import { layoutStoreLayer } from './shell/layout-store.ts'
+import { pageRegistry } from './shell/page-registry.ts'
+import { makeShellRoot } from './shell/root.ts'
 import { PageTheme } from './theme.ts'
+import { loadShellActions } from './views/palette.ts'
 import { viewer } from './viewer.ts'
 
 const meta = (name: string): string => document.querySelector(`meta[name="${name}"]`)?.getAttribute('content') ?? ''
@@ -30,14 +30,6 @@ const loginCodeOf = (hash: string): string => (hash.startsWith('#login=') ? hash
 const fragmentCode = loginCodeOf(globalThis.location.hash)
 if (fragmentCode !== '') globalThis.history.replaceState(null, '', `${globalThis.location.pathname}${globalThis.location.search}`)
 
-const findings = Module.validate(uiModule)
-if (findings.length > 0)
-  throw new Error(`UI contributions declare unknown Model paths or Messages; fix their Surfaces: ${findings.map(finding => finding.message).join('; ')}`)
-
-// The Foldkit theme styles the widgets (buttons, dialog, tabs). Every named theme is in the one sheet, keyed by the same
-// `data-theme` the preset repaints under, so a widget and a view never disagree in `warm` or `contrast` either
-// (`./foldkit-theme.ts`). The views' own styles are the atomic `yumcss:css`.
-Style.install(AppStyle.make({ themes: foldkitThemes }).stylesheet)
 // The theme this browser painted last, before the first frame; the installation's `web.theme` follows once connected.
 PageTheme.apply(PageTheme.stored())
 
@@ -75,7 +67,7 @@ const devConnection = () => {
   return kernelClientLayer({ url, token }).pipe(Layer.provide(BrowserSocket.layerWebSocketConstructor), Layer.orDie)
 }
 
-/** The one connection the app's Bundles share, once the transport authenticated the page's identity. */
+/** The one connection the shell shares, once the transport authenticated the page's identity. */
 const adoptViewer = () => {
   Effect.runFork(Effect.flatMap(Deferred.await(pageClient), client => Effect.sync(() => void (viewer.participant = Option.some(client.participant.id)))))
 }
@@ -133,18 +125,8 @@ const servedConnection = async () => {
       hint: 'Reload the page; if it persists, update maocode so the served page and the server come from one build.',
     })
   const token = session.value.token
-  const running = Runtime.run(
-    Runtime.makeApplication({
-      ...threadsApplication,
-      container,
-      resources: Layer.provideMerge(
-        layoutStoreLayer,
-        kernelClientLayer({ url: wsOrigin, token }).pipe(Layer.provide(BrowserSocket.layerWebSocketConstructor), Layer.orDie),
-      ),
-    }),
-  )
+  mountShell(kernelClientLayer({ url: wsOrigin, token }).pipe(Layer.provide(BrowserSocket.layerWebSocketConstructor), Layer.orDie))
   watchSession(token)
-  return running
 }
 
 /**
@@ -170,6 +152,25 @@ const watchSession = (token: string) => {
   void tick()
 }
 
+/**
+ * The shell root (`shell/root.ts`) on the page's registry, for the page's lifetime: its Commands get the connection and
+ * the layout store, and the WebMCP glue (`page-agent.ts`) is a chunk of its own, fetched only once that plugin is on.
+ */
+const mountShell = (resources: Layer.Layer<KernelClient>) => {
+  const { ShellRoot } = makeShellRoot({
+    registry: pageRegistry,
+    loadShellActions,
+    pageAgent: options =>
+      Stream.unwrap(Effect.promise(() => import('./page-agent.ts')).pipe(Effect.map(glue => glue.pageAgent({ ...options, registry: pageRegistry })))),
+  })
+  // Built once in the page's scope: a layer provided to the mount alone would close the connection once mounted.
+  const services = (devtools: Layer.Layer<never>) => Layer.build(Layer.merge(Layer.provideMerge(layoutStoreLayer, resources), devtools))
+  // Some children infer their requirements as `any`; the root needs the connection and the layout store, given here.
+  const mounted = (context: Context.Context<KernelClient | LayoutStore>): Effect.Effect<unknown, never, Scope.Scope> =>
+    BrowserHost.mountEffect(ShellRoot, {}, container).pipe(Effect.provide(context))
+  Effect.runFork(Effect.scoped(islandDevtools().pipe(Effect.flatMap(services), Effect.flatMap(mounted), Effect.andThen(Effect.never))))
+}
+
 const start = async () => {
   // A replay page needs no connection at all: `?replay=<url>` loads a served archive, a bare `?replay` asks for one. It
   // draws the real thread view over the recorded answers, so it loads its own chunk and never the transport.
@@ -193,7 +194,7 @@ const start = async () => {
   const relay = connection() === 'relay' ? await relayConnection() : Option.none()
   const resources = Option.getOrElse(relay, devConnection)
   adoptViewer()
-  return Runtime.run(Runtime.makeApplication({ ...threadsApplication, container, resources: Layer.provideMerge(layoutStoreLayer, resources) }))
+  mountShell(resources)
 }
 
 registerServiceWorker()

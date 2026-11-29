@@ -1,33 +1,30 @@
-import { type PluginEffectUi, PluginUi } from '@maocode/docklayout/ui/sources'
 import { Effect } from 'effect'
 import { pluginEffectUi } from '../effect-ui/plugin-module.ts'
 import { iconMasks } from '../icons.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { pluginIslands } from '../plugin-islands.gen.ts'
 import { toasts } from '../ui/toast.ts'
-import type { ShellRegistry } from './shell-layout.ts'
+import type { IslandModule } from '@maocode/web-plugin'
+import type { ShellBodyRequirements, ShellRegistry } from './shell-layout.ts'
 
 /**
- * The plugins' UI on the shell's Effect UI registry (`plugin-ui.ts` on the Foldkit page): what `ui.contributions` lists
- * is registered through docklayout's `ui/sources.ts`, replacing what an earlier connection registered; a v1 module draws
+ * The plugins' UI on the shell's registry: what `ui.contributions` lists is registered through docklayout's `sources`, replacing what an earlier connection registered; a v1 module draws
  * through the v1 host, loaded only for such a module. The enabled plugin ids come back too: the shell offers a plugin's
  * launcher (the backlog's Board) only while that plugin is on.
  */
 
-const effectUi: PluginEffectUi = {
-  load: pluginEffectUi.load,
-  v1: () => import('../effect-ui/v1-host.ts').then(host => ({ api: host.v1Api, host: host.hostV1 })),
-}
-
 const isMask = (name: string): name is keyof typeof iconMasks => Object.hasOwn(iconMasks, name)
 
-const isBundled = (module: string): module is keyof typeof pluginIslands => Object.hasOwn(pluginIslands, module)
-
 /** A plugin's island module, from the page's generated loader; an island it does not bundle says how to get it. */
-const islandModule = (entry: { readonly module: string }) =>
-  isBundled(entry.module)
-    ? pluginIslands[entry.module]().then(module => module.default)
-    : Promise.reject(new Error(`Island ${entry.module} is not bundled; rebuild the web app with the plugin's UI export`))
+export const pluginIsland = (options: {
+  readonly entry: { readonly module: string }
+  readonly loaders: Readonly<Record<string, () => Promise<{ readonly default: IslandModule<unknown, ShellBodyRequirements> }>>>
+}) => {
+  const load = Object.hasOwn(options.loaders, options.entry.module) ? options.loaders[options.entry.module] : undefined
+  return load === undefined
+    ? Promise.reject(new Error(`Island ${options.entry.module} is not bundled; rebuild the web app with the plugin's UI export`))
+    : load().then(module => module.default)
+}
 
 /** The `draft` kind the shell draws while the drafts plugin is on: one tab per draft; the kind without one lists them. */
 export const draftKind = 'draft'
@@ -51,8 +48,8 @@ export const makePluginContributions = (registry: ShellRegistry) => {
   }
   return Effect.gen(function* () {
     const client = yield* KernelClient
-    const [{ uiContributions }, { pluginsList }] = yield* Effect.promise(() =>
-      Promise.all([import('@maocode/docklayout/contracts'), import('@maocode/plugin-manager/contracts')]),
+    const [{ uiContributions }, { pluginsList }, { PluginUi }] = yield* Effect.promise(() =>
+      Promise.all([import('@maocode/docklayout/contracts'), import('@maocode/plugin-manager/contracts'), import('@maocode/docklayout/sources')]),
     )
     const [entries, plugins] = yield* Effect.all([client.invoke(uiContributions, {}), client.invoke(pluginsList, {}).pipe(Effect.orElseSucceed(() => []))], {
       concurrency: 'unbounded',
@@ -62,8 +59,8 @@ export const makePluginContributions = (registry: ShellRegistry) => {
       registry,
       entries,
       builtins: {},
-      island: islandModule,
-      effectUi,
+      island: entry => pluginIsland({ entry, loaders: pluginIslands }),
+      effectUi: pluginEffectUi,
       invoke: client.invoke,
       invokeById: client.invokeById,
       icons: name => (isMask(name) ? iconMasks[name] : undefined),

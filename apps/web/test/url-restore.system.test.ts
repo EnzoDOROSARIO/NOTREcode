@@ -83,11 +83,15 @@ describe('the URL restores what it names', () => {
             // One thread sent from the new-thread page, then Settings on one section: each is a place the URL names.
             const title = `URL state ${viewport.name}`
             yield* startThread(page, title)
+            // The place write follows the update that opened the thread: wait for it, bounded, then read it.
+            yield* Effect.promise(() => page.waitForURL(url => url.searchParams.get('thread') !== null, { timeout: 5_000 }).catch(() => undefined))
             const thread = yield* param(page, 'thread')
             assert.isNotNull(thread, 'opening a thread puts it in the URL')
             assert.isNotNull(yield* param(page, 'panel'), 'the focused panel is in the URL')
             yield* openSettings(page, viewport)
             yield* settingsTab(page, 'Usage')
+            // The page writes its place after the update that chose the section: wait for that write, bounded.
+            yield* Effect.promise(() => page.waitForURL(url => url.searchParams.get('settings') === 'usage', { timeout: 5_000 }).catch(() => undefined))
             assert.strictEqual(yield* param(page, 'settings'), 'usage', 'the Settings section is in the URL')
             yield* paths.shoot(page, `url-state-${viewport.name}-01-settings.png`)
 

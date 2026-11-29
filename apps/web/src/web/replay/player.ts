@@ -10,13 +10,12 @@ import {
   replayConnection,
   VirtualTime,
 } from '@maocode/replay'
-import { Cause, Effect, Option, Schema, Scope, Stream } from 'effect'
-import { KernelClient } from '../kernel-client.ts'
-import { Recording, ThreadView, type ThreadViewModel } from '../views/thread-view.ts'
+import { Cause, Effect, Layer, Option, Schema, Scope, Stream } from 'effect'
+import { Recording, ThreadViewMessage, type ThreadViewModel, ThreadViewPart, type ThreadViewStep } from '../shell/thread/thread-view-part.ts'
 import { replayKernel, replayParticipant, replayTransport } from './transport.ts'
 
 /**
- * Plays a `.maoreplay` through the real thread view: its dispatch (`ThreadView.update`), its Commands and its
+ * Plays a `.maoreplay` through the real thread view: its dispatch (`ThreadViewPart.update`), its Commands and its
  * Subscriptions, with `@maocode/replay`'s strict connection answering every call. The archive's `ui-input` records are
  * what the page dispatched, so playback is a fold of recorded inputs through the same update the browser runs;
  * `witness` records name the Messages those inputs generated, and the player checks the view produced them once — it
@@ -78,7 +77,7 @@ export interface ThreadReplay {
 }
 
 /** The kind of a Message, decoded through the schema the view's dispatch reads it with. */
-type ViewMessage = typeof ThreadView.Message.Type
+type ViewMessage = ThreadViewMessage
 
 const divergent = (fields: {
   readonly kind: ReplayViewDivergence['kind']
@@ -125,7 +124,7 @@ const isUnsupported = (record: ReplayRecord): boolean => record.kind === 'render
 
 const decodeInput = (record: Extract<ReplayRecord, { readonly kind: 'ui-input' }>): Effect.Effect<ViewMessage, ReplayViewDivergence> =>
   Effect.gen(function* () {
-    const decoded = Schema.decodeUnknownOption(ThreadView.Message)(record.input)
+    const decoded = Schema.decodeUnknownOption(ThreadViewMessage)(record.input)
     if (Option.isNone(decoded))
       return yield* divergent({
         kind: 'mismatch',
@@ -162,11 +161,19 @@ const play = (input: {
       monotonicOriginNanos: input.manifest.monotonicOriginNanos,
     })
 
-    /** Runs a Command's effect the way the page would: under the replay's kernel, clock and seeded Random. */
-    const under = <A, E>(effect: Effect.Effect<A, E, KernelClient>): Effect.Effect<A, E> =>
-      VirtualTime.with({ clock, seed: input.manifest.seed, effect: Effect.provide(effect, kernel) })
+    const services = ThreadViewPart.layer.pipe(Layer.provideMerge(kernel))
+    /** Runs a Command the way the page would: under the replay's kernel, clock and seeded Random. */
+    const under = (command: ThreadViewStep['commands'][number]): Effect.Effect<ReadonlyArray<ViewMessage>> => {
+      const work =
+        command._tag === 'Interrupt'
+          ? Effect.succeed([])
+          : command._tag === 'Effect'
+            ? Effect.map(command.effect, message => [message])
+            : Stream.runCollect(command.stream)
+      return VirtualTime.with({ clock, seed: input.manifest.seed, effect: Effect.provide(work, services) })
+    }
 
-    let model = Recording.open(ThreadView.init().model, input.thread.threadId, input.thread.title, undefined)
+    let model = Recording.open(ThreadViewPart.init().model, input.thread.threadId, input.thread.title, undefined)
     const produced: Array<string> = []
     const markers: Array<ReplayMarker> = []
     const unsupported: Array<string> = []
@@ -195,24 +202,29 @@ const play = (input: {
         const pending: Array<ViewMessage> = [first]
         let current = from
         for (let next = pending.shift(); next !== undefined; next = pending.shift()) {
-          const stepped = ThreadView.update(current, next, undefined)
+          const stepped = ThreadViewPart.update(current, next)
           current = stepped.model
           // The recording's own order: each Command's result is checked against the next witness before the next runs.
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- a replay reproduces a sequence
-          for (const command of stepped.commands ?? []) {
-            const generated = yield* under(command.effect)
-            yield* expectWitness(generated)
-            pending.push(generated)
+          for (const command of stepped.commands) {
+            // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- a replay reproduces a sequence
+            for (const generated of yield* under(command)) {
+              yield* expectWitness(generated)
+              pending.push(generated)
+            }
           }
         }
         return current
       })
 
     // The view's open-time read runs before anything recorded can be dispatched: it is what fills `me` and the agent.
-    for (const command of ThreadView.init().commands ?? []) {
-      const generated = yield* under(command.effect)
-      yield* expectWitness(generated)
-      model = yield* drain(model, generated)
+    // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- a replay reproduces a sequence
+    for (const command of ThreadViewPart.init().commands) {
+      // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- a replay reproduces a sequence
+      for (const generated of yield* under(command)) {
+        yield* expectWitness(generated)
+        model = yield* drain(model, generated)
+      }
     }
 
     const streams = Recording.streams(model)

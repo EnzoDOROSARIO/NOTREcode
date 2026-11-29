@@ -4,9 +4,11 @@ import { createRegistry } from '@maocode/docklayout'
 import { uiContributions } from '@maocode/docklayout/contracts'
 import { PluginUi } from '@maocode/docklayout/sources'
 import { contribute, definePlugin, makeKernel } from '@maocode/kernel'
-import { Effect, FileSystem, Option, Path } from 'effect'
+import { Effect, FileSystem, Path } from 'effect'
 import { renderPluginIslands } from '../../../tooling/plugin-islands/generate.ts'
-import { pluginIslandBody } from '../src/web/plugin-ui.ts'
+import { pluginIsland } from '../src/web/shell/plugin-contributions.ts'
+import type { ShellBodyRequirements } from '../src/web/shell/shell-layout.ts'
+import hello from './fixtures/plugin-island/hello.ts'
 import panels from './fixtures/plugin-island/plugin.ts'
 
 const base = definePlugin({
@@ -23,7 +25,7 @@ describe('plugin islands', () => {
     Effect.gen(function* () {
       const kernel = yield* makeKernel([base, panels])
       const entries = yield* kernel.invoke(uiContributions, {})
-      const registry = createRegistry()
+      const registry = createRegistry<ShellBodyRequirements>()
       let imports = 0
       const loaders = {
         [fixtureModule]: () => {
@@ -36,13 +38,13 @@ describe('plugin islands', () => {
         entries,
         builtins: {},
         invoke: kernel.invoke,
-        island: entry => pluginIslandBody({ entry, loaders }),
+        island: entry => pluginIsland({ entry, loaders }),
       })
       assert.equal(registry.kind('hello')?.title, 'Hello')
       assert.equal(imports, 0)
       const body = yield* Effect.promise(() => registry.load('hello'))
       assert.isDefined(body)
-      assert.isTrue(body !== undefined && Option.isSome(body.init({})))
+      assert.strictEqual(body?.component, hello.component, 'the island is the body the layout draws')
       assert.equal(yield* Effect.promise(() => registry.load('hello')), body)
       assert.equal(imports, 1)
       assert.equal(yield* Effect.promise(() => registry.load('missing')), undefined)
@@ -53,9 +55,7 @@ describe('plugin islands', () => {
   )
 
   it('names the missing module and how to recover', async () => {
-    await expect(pluginIslandBody({ entry: { id: 'hello', module: fixtureModule, panel: true }, loaders: {} })).rejects.toThrow(
-      /@fixture\/panels\/ui\/hello.*rebuild/i,
-    )
+    await expect(pluginIsland({ entry: { module: fixtureModule }, loaders: {} })).rejects.toThrow(/@fixture\/panels\/ui\/hello.*rebuild/i)
   })
 
   it.effect('commits a fresh import table and collects only literal UI exports', () =>

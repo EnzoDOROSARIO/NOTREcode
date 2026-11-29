@@ -1,12 +1,9 @@
-import type { Html, HtmlBuilder } from 'foldkit/html'
-import { classes } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { cardTones } from './card-tones.ts'
 
 /**
- * The presentational primitives (DESIGN.md, "Components"): class strings plus small view helpers that take the
- * view's `HtmlBuilder`, so they work inside any Bundle without a Message of their own. Behavior (dialogs, tabs,
- * buttons, menus) stays with Foldkit Plus; these only draw.
+ * The presentational primitives (DESIGN.md, "Components") as class strings a view puts on its own elements; behavior
+ * (dialogs, tabs, buttons, menus) comes from `@effect/ui-kit`.
  */
 
 const kbdStyle = css.class({
@@ -31,13 +28,6 @@ const kbdStyle = css.class({
 
 const kbdRow = css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.25 })
 
-/** Keycaps: the signature detail. `kbd(['⌘', 'K'], h)`. */
-const kbd = <Message>(keys: ReadonlyArray<string>, h: HtmlBuilder<Message>): Html =>
-  h.span(
-    [h.Class(kbdRow)],
-    keys.map(key => h.kbd([h.Class(kbdStyle)], [key])),
-  )
-
 const badgeBase = {
   display: 'inline-flex',
   alignItems: 'center',
@@ -59,10 +49,6 @@ const badgeTones = {
   warning: css.class(badgeBase, { backgroundColor: 'warning-subtle', color: 'warning-ink' }),
   danger: css.class(badgeBase, { backgroundColor: 'danger-subtle', color: 'danger-ink' }),
 }
-
-type Tone = keyof typeof badgeTones
-
-const badge = <Message>(text: string, tone: Tone, h: HtmlBuilder<Message>): Html => h.span([h.Class(badgeTones[tone])], [text])
 
 const dotBase = { display: 'inline-block', flex: 'none', width: '8px', height: '8px', borderRadius: 'round' } as const
 
@@ -129,22 +115,6 @@ const textarea = css.class(controlBase, { minHeight: '72px', resize: 'vertical',
 const fieldStyle = css.class({ display: 'flex', flexDirection: 'column', gap: 0.5 })
 const labelStyle = css.class({ fontSize: 'sm', fontWeight: 'medium', color: 'fg' })
 const fieldError = css.class({ margin: 0, fontSize: 'sm', color: 'danger-ink' })
-const fieldHint = css.class({ margin: 0, fontSize: 'sm', color: 'fg-muted' })
-
-/** A labelled control with its error under it; the error, when there is one, says how to fix the value. */
-const field = <Message>(
-  options: { readonly id: string; readonly label: string; readonly control: Html; readonly error?: string; readonly hint?: string },
-  h: HtmlBuilder<Message>,
-): Html =>
-  h.div(
-    [h.Class(fieldStyle)],
-    [
-      h.label([h.For(options.id), h.Class(labelStyle)], [options.label]),
-      options.control,
-      ...(options.hint === undefined ? [] : [h.p([h.Class(fieldHint)], [options.hint])]),
-      ...(options.error === undefined ? [] : [h.p([h.Id(`${options.id}-error`), h.Class(fieldError), h.Role('alert')], [options.error])]),
-    ],
-  )
 
 const listRow = css.class({
   display: 'flex',
@@ -181,20 +151,6 @@ const stateBox = css.class({
 const stateTitle = css.class({ margin: 0, fontSize: 'md', fontWeight: 'medium', color: 'fg' })
 const stateText = css.class({ margin: 0, fontSize: 'sm', color: 'fg-muted', maxWidth: '60ch' })
 
-/** Nothing here yet: one title, one line, at most one action. */
-const emptyState = <Message>(
-  options: { readonly id?: string; readonly title: string; readonly text?: string; readonly action?: Html },
-  h: HtmlBuilder<Message>,
-): Html =>
-  h.div(
-    [...(options.id === undefined ? [] : [h.Id(options.id)]), h.Class(stateBox)],
-    [
-      h.p([h.Class(stateTitle)], [options.title]),
-      ...(options.text === undefined ? [] : [h.p([h.Class(stateText)], [options.text])]),
-      ...(options.action === undefined ? [] : [options.action]),
-    ],
-  )
-
 const errorBox = css.class({
   display: 'flex',
   flexDirection: 'column',
@@ -208,17 +164,6 @@ const errorBox = css.class({
 })
 const errorRecovery = css.class({ margin: 0, color: 'fg' })
 
-/** An error with its recovery path (AGENTS.md: never a dead end). */
-const errorNotice = <Message>(options: { readonly message: string; readonly recovery?: string; readonly action?: Html }, h: HtmlBuilder<Message>): Html =>
-  h.div(
-    [h.Class(errorBox), h.Role('alert')],
-    [
-      h.span([], [options.message]),
-      ...(options.recovery === undefined ? [] : [h.p([h.Class(errorRecovery)], [options.recovery])]),
-      ...(options.action === undefined ? [] : [options.action]),
-    ],
-  )
-
 const skeletonBar = css.class({
   height: '12px',
   borderRadius: 'xs',
@@ -228,20 +173,12 @@ const skeletonBar = css.class({
 const skeletonWidths = [css.class({ width: '72%' }), css.class({ width: '54%' }), css.class({ width: '63%' })]
 const skeletonStack = css.class({ display: 'flex', flexDirection: 'column', gap: 1, paddingBlock: 1 })
 
-/** Loading is the shape of what is coming, not a spinner. */
-const loadingRows = <Message>(rows: number, h: HtmlBuilder<Message>): Html =>
-  h.div(
-    [h.Class(skeletonStack), h.AriaBusy(true), h.AriaLabel('Loading')],
-    Array.from({ length: rows }, (_, index) => h.div([h.Class(classes(skeletonBar, skeletonWidths[index % skeletonWidths.length] ?? ''))], [])),
-  )
-
 const sectionTitle = css.class({ margin: 0, fontSize: 'sm', fontWeight: 'medium', color: 'fg-muted' })
 const viewTitle = css.class({ margin: 0, fontSize: 'lg', fontWeight: 'semibold', lineHeight: 'snug', color: 'fg' })
 const meta = css.class({ color: 'fg-subtle', fontSize: 'xs', fontFamily: 'mono', fontVariantNumeric: 'tabular-nums' })
 
-/** The primitives as one namespace: `Ui.card`, `Ui.cardTones.warning`, `Ui.kbd(['⌘', 'K'], h)`. */
+/** The primitives as one namespace: `Ui.card`, `Ui.cardTones.warning`. */
 export const Ui = {
-  kbd,
   kbdRow,
   kbdKey: kbdStyle,
   fieldBox: fieldStyle,
@@ -256,7 +193,6 @@ export const Ui = {
   skeletonBar,
   skeletonWidths,
   badgeTones,
-  badge,
   dots,
   card,
   cardTones,
@@ -266,14 +202,8 @@ export const Ui = {
   input,
   select,
   textarea,
-  field,
   listRow,
-  emptyState,
-  errorNotice,
-  loadingRows,
   sectionTitle,
   viewTitle,
   meta,
 }
-
-export type { Tone }

@@ -1,4 +1,4 @@
-import { Command, Subscription, UiSchema } from '@effect/ui'
+import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { PendingApproval, RunEvent, runsApprove, runsReject, runsWatch } from '@maocode/runs/contracts'
 import { Effect, Schema, Stream } from 'effect'
@@ -6,8 +6,10 @@ import { describeError } from '../../errors.ts'
 import { scopedId } from '../../id-scope.ts'
 import { KernelClient } from '../../kernel-client.ts'
 import { makeKeptStreams } from '../../kept-streams.ts'
-import { RunControl } from '../../views/run-control-component.ts'
 import { runControlChannels } from '../../views/run-control-facts.ts'
+
+/** Loaded with the first panel that draws it, as the islands were: the page's entry carries none of them. */
+const RunControl = Component.lazy('RunControl', () => import('../../views/run-control-component.ts').then(module => module.RunControl))
 
 /**
  * The run control as a part of the Effect UI shell (`plans/work/effect-ui-phase4.md` §6): the run's state and the

@@ -1,6 +1,6 @@
 import { layoutActions } from '@maocode/docklayout/actions'
 import { correlationPrefix, type PageAction, pageToolPrefix } from '@maocode/webmcp/contracts'
-import type { ShellMessage, ShellMessages, ShellModel } from './main.ts'
+import type { ShellMessage, ShellMessages, ShellModel } from './shell/shell-model.ts'
 import { pageActions } from './shell-actions.ts'
 import { WebCommands } from './ui-control/commands.ts'
 

@@ -1,8 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { createRegistry, slotItemKey } from '@maocode/docklayout'
 import { type UiContribution, uiContributions, uiModule } from '@maocode/docklayout/contracts'
-import { PluginUi } from '@maocode/docklayout/sources'
+import { PluginUiV1 } from '@maocode/docklayout/v1'
 import { contribute, definePlugin, type KernelShape, makeKernel, whenLoaded } from '@maocode/kernel'
 import { exposeTools, toolsExposed } from '@maocode/mcp/contracts'
 import { Effect, Option, Path, Ref, Schema } from 'effect'
@@ -168,14 +167,11 @@ describe('leftovers', () => {
         sections.map(entry => entry.id),
         ['leftovers.settings'],
       )
-      const registry = createRegistry()
-      PluginUi.registerContributions({
-        registry,
+      const body = yield* PluginUiV1.load({
+        id: 'leftovers.settings',
         entries: sections.map(asRolledBack),
-        builtins: {},
         invoke: (operation, input) => kernel.invoke(operation, input),
-      })
-      const body = yield* Effect.promise(() => registry.load(slotItemKey({ slot: 'settings.sections', id: 'leftovers.settings' })))
+      }).pipe(Effect.orDie)
       const started = Option.getOrThrow(body?.init({}) ?? Option.none())
       const [loaded] = yield* Effect.forEach(started.commands, command => command.effect)
       assert.deepInclude(loaded, { _tag: 'Loaded' })

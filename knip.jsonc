@@ -56,9 +56,8 @@
       "entry": ["fixtures/*.mjs"],
     },
     "packages/docklayout": {
-      // `node packages/docklayout/test/demo/serve.ts` serves the demo; the bundle-size script and budget test bundle
-      // test/bundle-entry.ts by path.
-      "entry": ["bench/*.ts", "test/demo/serve.ts", "test/demo/entry.ts", "test/bundle-entry.ts", "test/print-bundle-size.ts"],
+      // The bundle-size script and budget test bundle test/bundle-entry.ts by path.
+      "entry": ["bench/*.ts", "test/bundle-entry.ts", "test/print-bundle-size.ts"],
     },
     "packages/runtime": {
       // `ui/*.js` are page modules the runtime registers by path (`{ _tag: 'Module', path }`) and serves through ui.module;
@@ -133,7 +132,6 @@
     // imports its handler or its binding types (knip's `includeEntryExports` reports every entry's own exports).
     "deploy/src/cache-worker.ts": ["exports", "types"],
     "plugins/*/test/fixtures/*.ts": ["exports", "types"],
-    "apps/web/src/web/ui/parts.ts": ["types"],
   },
   // Lint rule fixtures are data: check-fixtures.ts feeds each file to oxlint and nothing imports them.
   // `packages/runtime/src/plugin-api-child.ts` is build input: `apps/cli/build.ts` bundles it into

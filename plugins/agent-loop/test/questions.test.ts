@@ -1,9 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { createRegistry, slotItemKey } from '@maocode/docklayout'
 import { type UiContribution, uiContributions } from '@maocode/docklayout/contracts'
 import { layoutPlugin } from '@maocode/docklayout/plugin'
-import { PluginUi } from '@maocode/docklayout/sources'
+import { PluginUiV1 } from '@maocode/docklayout/v1'
 import { contribute, definePlugin, type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
 import { agent, human } from '@maocode/kernel-test/invocation'
 import { toolsExposed } from '@maocode/mcp/contracts'
@@ -238,14 +237,11 @@ describe('questions (ask the user)', () => {
           entries.map(entry => entry.id),
           ['questions.card'],
         )
-        const registry = createRegistry()
-        PluginUi.registerContributions({
-          registry,
+        const body = yield* PluginUiV1.load({
+          id: 'questions.card',
           entries: asRolledBack(entries),
-          builtins: {},
           invoke: (operation, input) => kernel.invoke(operation, input).pipe(withInvocation(alice)),
-        })
-        const body = yield* Effect.promise(() => registry.load(slotItemKey({ slot: 'timeline.card:questions.ask', id: 'questions.card' })))
+        }).pipe(Effect.orDie)
         const input = { threadId: thread.id, callId: 'call-7' }
         const started = Option.getOrThrow(body?.init(input) ?? Option.none())
         const [loaded] = yield* Effect.forEach(started.commands, command => command.effect)

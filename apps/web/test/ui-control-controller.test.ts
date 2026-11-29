@@ -1,11 +1,12 @@
+// @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
 import { runConformance, type UiController, type UiControllerFixture, type UiControllerSignals } from '@maocode/ui-control'
 import { Deferred, Effect } from 'effect'
-import { App, threadsApplication, type ShellMessage, type ShellModel } from '../src/web/main.ts'
+import { ShellMessage, type ShellModel } from '../src/web/shell/shell-model.ts'
 import { pageActions } from '../src/web/shell-actions.ts'
 import { WebCommands } from '../src/web/ui-control/commands.ts'
 import { makeWebUiController } from '../src/web/ui-control/controller.ts'
-import { pageUrl } from './fixtures/url.ts'
+import { bootModel } from './fixtures/shell-root.ts'
 
 /**
  * The page as a controller, held to the same nine checks as the reference: decode, authority, precondition, one revision
@@ -35,7 +36,7 @@ const apply = (model: ShellModel, message: ShellMessage): ShellModel => {
 /** A controller over one shell: `signals` turns the slow command's dispatch into work `settled()` has to wait for. */
 const controller = (signals: UiControllerSignals): Effect.Effect<UiController> =>
   Effect.sync(() => {
-    let model = threadsApplication.init(pageUrl()).model
+    let model = bootModel()
     return { model: () => model, dispatch: (message: ShellMessage) => (model = apply(model, message)) }
   }).pipe(
     Effect.flatMap(shell =>
@@ -44,7 +45,7 @@ const controller = (signals: UiControllerSignals): Effect.Effect<UiController> =
         url: () => 'http://127.0.0.1:7340/threads',
         commands: () => WebCommands.of(pageActions),
         action: name => pageActions.find(action => action.name === name),
-        messages: App.Message,
+        messages: ShellMessage,
         dispatch: messages =>
           Effect.gen(function* () {
             for (const message of messages) {

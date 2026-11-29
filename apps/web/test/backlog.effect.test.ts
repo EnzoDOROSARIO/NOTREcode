@@ -7,7 +7,7 @@ import { Column, Item, type ItemDetail } from '@maocode/backlog/contracts'
 import { Effect, Schema } from 'effect'
 import scenes from '../../../plugins/backlog/ui/scenes.ts'
 import { BacklogEvents, BacklogMessage, BacklogNoDeps, CreateItem, EnableBacklog, LoadBoard, LoadItem, MoveItem } from '../src/web/views/backlog-component.ts'
-import { Message as ShellMessage } from '../src/web/views/backlog.ts'
+import { BacklogMessage as ShellMessage } from '../src/web/shell/chrome-parts.ts'
 
 /**
  * The board (`plans/30-effect-ui.md`, phase 1) on Effect UI: the plugin's off state offers its switch, an item is added
@@ -239,7 +239,7 @@ describe('the backlog board on Effect UI', () => {
       const s = yield* Story.make(BacklogNoDeps, {})
       s.resolve(LoadBoard, loadedOf('backlog-empty'))
       s.send(BacklogMessage.Close()).expectNone().emitted(BacklogEvents.Closed())
-      // The page's half: the launcher opens with a request, and the island's event closes with a value the Mount keys on.
+      // The page's half: the launcher opens with a request, and the board's event closes it.
       assert.deepStrictEqual([ShellMessage.Opened()._tag, ShellMessage.Closed()._tag], ['Opened', 'Closed'])
     }),
   )

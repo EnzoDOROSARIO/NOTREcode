@@ -2,10 +2,9 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentStopCheck } from '@maocode/agent-loop/seams'
 import { agentRun } from '@maocode/agent-loop/contracts'
-import { createRegistry, slotItemKey } from '@maocode/docklayout'
 import { type UiContribution, uiContributions } from '@maocode/docklayout/contracts'
 import { layoutPlugin } from '@maocode/docklayout/plugin'
-import { PluginUi } from '@maocode/docklayout/sources'
+import { PluginUiV1 } from '@maocode/docklayout/v1'
 import { contribute, defineOperation, definePlugin, type Invocation, type KernelShape, makeKernel, type Plugin, withInvocation } from '@maocode/kernel'
 import { toolsExposed } from '@maocode/mcp/contracts'
 import { node } from '@maocode/storage-sqlite/node'
@@ -475,14 +474,11 @@ describe('checks operations', () => {
           entries.map(entry => entry.id),
           ['project-checks.results-card'],
         )
-        const registry = createRegistry()
-        PluginUi.registerContributions({
-          registry,
+        const body = yield* PluginUiV1.load({
+          id: 'project-checks.results-card',
           entries: asRolledBack(entries),
-          builtins: {},
           invoke: (operation, input) => kernel.invoke(operation, input),
-        })
-        const body = yield* Effect.promise(() => registry.load(slotItemKey({ slot: 'timeline.card:checks.run', id: 'project-checks.results-card' })))
+        }).pipe(Effect.orDie)
         const receipt: CheckRun = yield* kernel.invoke(checksRun, { threadId: 't5' })
         const input = { threadId: 't5', callId: 'call-1' }
         const started = Option.getOrThrow(body?.init(input) ?? Option.none())
@@ -508,14 +504,11 @@ describe('checks operations', () => {
             const thread = yield* kernel.invoke(threadsCreate, { title: 'Ask to fix' })
             const receipt = yield* kernel.invoke(checksRun, { threadId: thread.id })
             const entries = yield* kernel.invoke(uiContributions, { slot: 'timeline.card:checks.run' })
-            const registry = createRegistry()
-            PluginUi.registerContributions({
-              registry,
+            const body = yield* PluginUiV1.load({
+              id: 'project-checks.results-card',
               entries: asRolledBack(entries),
-              builtins: {},
               invoke: (operation, input) => kernel.invoke(operation, input),
-            })
-            const body = yield* Effect.promise(() => registry.load(slotItemKey({ slot: 'timeline.card:checks.run', id: 'project-checks.results-card' })))
+            }).pipe(Effect.orDie)
             const input = { threadId: thread.id, callId: 'call-1' }
             const started = Option.getOrThrow(body?.init(input) ?? Option.none())
             const loaded = Option.getOrThrow(body?.update(started.state, { _tag: 'Loaded', receipt }, input) ?? Option.none())

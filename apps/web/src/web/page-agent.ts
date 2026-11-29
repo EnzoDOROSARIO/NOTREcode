@@ -4,15 +4,15 @@ import { PageReads } from '@maocode/webmcp/reads'
 import { type PageTool, polyfillKey, type TabDispatch, type TabResult, webmcpPage, webmcpTab } from '@maocode/webmcp/contracts'
 import { Clock, Deferred, Duration, Effect, Queue, Schema, Stream } from 'effect'
 import { KernelClient } from './kernel-client.ts'
-import { registry } from './layout.ts'
-import type { ShellMessage, ShellMessages, ShellModel } from './main.ts'
+import type { ShellRegistry } from './shell/shell-layout.ts'
+import type { ShellMessage, ShellMessages, ShellModel } from './shell/shell-model.ts'
 import { shellPageActions } from './page-actions.ts'
 import { pageActions } from './shell-actions.ts'
 import { WebCommands } from './ui-control/commands.ts'
 import { makeWebUiController } from './ui-control/controller.ts'
 
 /** What `page.state` reports: what the user sees, never drafts, tokens or message bodies. */
-const stateOf = (model: ShellModel, revision: number) => {
+const stateOf = (model: ShellModel, revision: number, registry: ShellRegistry) => {
   const layout = model.panels.layout
   const current = model.threads[model.currentPanel]
   return {
@@ -91,7 +91,12 @@ const summarize = (tool: ReturnType<typeof WebMcpBridge.stateTool>): PageTool =>
   return summary
 }
 
-export const pageAgent = (options: { readonly messages: ShellMessages; readonly model: () => ShellModel }): Stream.Stream<ShellMessage, never, KernelClient> =>
+export const pageAgent = (options: {
+  readonly messages: ShellMessages
+  readonly model: () => ShellModel
+  /** The page's registry, whose kinds `page.state` lists. */
+  readonly registry: ShellRegistry
+}): Stream.Stream<ShellMessage, never, KernelClient> =>
   Stream.unwrap(
     Effect.gen(function* () {
       const client = yield* KernelClient
@@ -160,7 +165,7 @@ export const pageAgent = (options: { readonly messages: ShellMessages; readonly 
        * What an agent reads: the page's summary, and the typed frame (`UiSnapshot`) the controller last published --
        * place, overlays, focus, rows, `composerLength` and the revision a command moved to, never the text on screen.
        */
-      const state = () => ({ ...stateOf(options.model(), revision), frame: Effect.runSync(controller.snapshot()) })
+      const state = () => ({ ...stateOf(options.model(), revision, options.registry), frame: Effect.runSync(controller.snapshot()) })
       const page: PageCall<ShellMessage> = {
         dispatch,
         state,

@@ -1,11 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import { EmptyActions } from '../src/web/empty-actions.ts'
-import { Message as PluginsMessage } from '../src/web/views/plugins.ts'
-import { Message as TracesMessage } from '../src/web/views/traces.ts'
-import { Message as UsageMessage } from '../src/web/views/usage.ts'
+import { PluginsMessage, TracesMessage, UsageMessage } from '../src/web/shell/chrome-parts.ts'
 
 /**
- * VISION §2.15, the shell half. `empty-states.scene.test.ts` proves each empty view's one action emits its OutMessage;
+ * VISION §2.15, the shell half. `empty-states.scene.test.ts` proves the root draws each empty view's host and its event reaches the shell's branch;
  * this proves what the shell does with it: the new-thread page on the focused tab (Settings closing over it) for Usage
  * and Traces, the plugin manager's Install form for Plugins. Each page below is the shell's shape around those fields,
  * so the test needs no browser.

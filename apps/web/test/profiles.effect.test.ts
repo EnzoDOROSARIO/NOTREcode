@@ -3,9 +3,17 @@ import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { CreateProfile, LoadProfiles, ProfilesEvents, ProfilesMessage, ProfilesNoDeps, UseProfile } from '../src/web/views/profiles-component.ts'
-import { body } from '../src/web/views/profiles-body.ts'
-import { Message, type ProfileList, type ProfileLook, type ProfileRow } from '../src/web/views/profiles.ts'
+import {
+  CreateProfile,
+  LoadProfiles,
+  type ProfileList,
+  type ProfileRow,
+  ProfilesEvents,
+  ProfilesMessage,
+  ProfilesNoDeps,
+  UseProfile,
+} from '../src/web/views/profiles-component.ts'
+import { ChromeParts, type ProfileLook, ProfilesMessage as Message } from '../src/web/shell/chrome-parts.ts'
 
 /**
  * Settings › Profile as scenes: one row per profile with the active one marked, `Use` asking for exactly that profile,
@@ -225,13 +233,12 @@ describe('Profiles on Effect UI', () => {
  */
 describe('Profiles: the page keeps only the look', () => {
   it('a switch the island reports hands the page the look, and nothing else', () => {
-    const loaded = body.update({ look: lookOf(null) }, Message.Loaded({ look: testersLook }))
-    assert.deepStrictEqual(loaded.model, { look: testersLook })
-    assert.isUndefined(loaded.commands)
+    // The update is the shell's own: it returns the next Model and starts no Command.
+    assert.deepStrictEqual(ChromeParts.profilesUpdate({ look: lookOf(null) }, Message.Loaded({ look: testersLook })), { look: testersLook })
   })
 
   it('the chunk arriving changes nothing but which view the page draws', () => {
     const shown = { look: testersLook }
-    assert.strictEqual(body.update(shown, Message.Ready()).model, shown)
+    assert.strictEqual(ChromeParts.profilesUpdate(shown, Message.Ready()), shown)
   })
 })

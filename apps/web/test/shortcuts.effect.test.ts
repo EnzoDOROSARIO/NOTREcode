@@ -5,14 +5,14 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import { listsBinding, shortcutGroups } from '../src/web/views/shortcuts-list.ts'
-import { Shortcuts as ShortcutsHost } from '../src/web/views/shortcuts.ts'
+import { ChromeParts, ShortcutsMessage } from '../src/web/shell/chrome-parts.ts'
 import { Shortcuts, ShortcutsEvents } from '../src/web/views/shortcuts-component.ts'
 
 /**
  * The `?` shortcut sheet (`plans/onboarding.md`, chunk G): the bindings the shell really answers, grouped and
  * searchable; Escape or Close closes it. The drift case reads the shell's key handlers and fails when the sheet misses
- * one, so the list is derived from the handlers instead of drifting beside them (the key `?` itself is wired by the
- * lead's `main.ts` hunk, in `shortcuts.ts`'s subscription).
+ * one, so the list is derived from the handlers instead of drifting beside them (the shell's own keys are in
+ * `shell/shell-subscriptions.ts`, the sheet's `?` in `shell/chrome-parts.ts`).
  */
 
 const group = (title: string) => Locator.attr('data-shortcut-group', title)
@@ -22,6 +22,9 @@ const search = () => Locator.attr('id', 'shortcuts-search')
 
 /** The handler literals the sheet's rows rest on: a changed key in any of them fails the drift case below. */
 const handlers: ReadonlyArray<{ readonly file: string; readonly binding: string; readonly source: string }> = [
+  { file: 'shell/shell-subscriptions.ts', binding: 'Mod+K', source: "isMod(event) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k'" },
+  { file: 'shell/shell-subscriptions.ts', binding: 'Escape', source: "event.key === 'Escape'" },
+  { file: 'shell/chrome-parts.ts', binding: '?', source: "event.key === '?'" },
   { file: 'views/composer-component.ts', binding: 'Enter', source: "key !== 'Enter'" },
   { file: 'views/composer-component.ts', binding: 'Shift+Enter', source: 'shift || alt' },
   { file: 'views/composer-component.ts', binding: 'Mod+Enter', source: 'meta || ctrl' },
@@ -34,9 +37,10 @@ const handlers: ReadonlyArray<{ readonly file: string; readonly binding: string;
 ]
 
 describe('the shortcut sheet', () => {
-  it('the sheet is the Foldkit host the lead attaches, and its list is data', () => {
-    // The lead wires it in main.ts (`Bundle.withChild('shortcuts', Shortcuts)`): the name is the contract of that hunk.
-    assert.strictEqual(ShortcutsHost.name, 'Shortcuts')
+  it('the shell opens and closes the sheet, and its list is data', () => {
+    const opened = ChromeParts.shortcutsUpdate({ open: false }, ShortcutsMessage.Toggled())
+    assert.isTrue(opened.open)
+    assert.isFalse(ChromeParts.shortcutsUpdate(opened, ShortcutsMessage.Closed()).open)
     assert.isAtLeast(shortcutGroups.length, 2)
   })
 
@@ -101,14 +105,6 @@ describe('the shortcut sheet', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const web = path.join(import.meta.dirname, '..', 'src', 'web')
-        const main = yield* fs.readFileString(path.join(web, 'main.ts'))
-        // Derived: every key the shell binds at page level is a row of the sheet.
-        const shellBindings = [...main.matchAll(/\{ keys: '([^']+)'/gu)].flatMap(match => (match[1] === undefined ? [] : [match[1]]))
-        for (const binding of shellBindings) assert.isTrue(listsBinding(binding), `the sheet lists ${binding}, which main.ts binds`)
-        assert.include(shellBindings.join(' '), 'Mod+K')
-        // The sheet's own key is bound where the sheet lives, so the row is true before the lead attaches it.
-        const sheet = yield* fs.readFileString(path.join(web, 'views', 'shortcuts.ts'))
-        assert.include(sheet, "{ keys: '?'")
         // Declared: each handler literal exists in the view it belongs to, and its binding is on the sheet.
         const sources = new Map<string, string>()
         for (const handler of handlers) {
@@ -118,7 +114,7 @@ describe('the shortcut sheet', () => {
           assert.isTrue(listsBinding(handler.binding), `the sheet lists ${handler.binding}, which ${handler.file} binds`)
         }
         // Nothing invented: every row is bound by the shell or by the sheet itself.
-        const bound = new Set([...shellBindings, '?', ...handlers.map(handler => handler.binding)])
+        const bound = new Set(handlers.map(handler => handler.binding))
         for (const shortcut of shortcutGroups.flatMap(entry => entry.shortcuts))
           assert.isTrue(bound.has(shortcut.keys.join('+')), `${shortcut.keys.join('+')} (${shortcut.action}) has no handler`)
         for (const shortcut of shortcutGroups.flatMap(entry => entry.shortcuts)) assert.isTrue(shortcut.action.trim() !== '')

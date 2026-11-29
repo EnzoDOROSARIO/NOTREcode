@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 import * as NodeServices from '@effect/platform-node/NodeServices'
+import { UiSchema } from '@effect/ui'
 import { assert, describe, it } from '@effect/vitest'
 import { draftsPlugin } from '@maocode/drafts'
 import { CurrentInvocation, makeKernel, withInvocation, type Invocation, type KernelShape } from '@maocode/kernel'
 import { node } from '@maocode/storage-sqlite/node'
 import { Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
-import { defineMessageUnion } from 'foldkit/message'
 import { foldCursors, shouldShare, type SharedPresence } from '../src/web/views/composer-cursors.ts'
 import { createCursorOverlay } from '../src/web/views/cursor-overlay.ts'
 import { bindWhenShared } from '../src/web/views/composer-presence.ts'
@@ -15,7 +15,7 @@ import type { SharedComposerClient } from '../src/web/views/shared-composer.ts'
  * The shared composer (plan invite-collab C7): who it binds for, how two editors converge through the drafts CRDT, how
  * each one sees the other's named caret, and how Send clears the field for everyone. Two simulated browsers drive one
  * real kernel and its real drafts plugin over SQLite; the page's own update is simulated by mirroring the `UpdatedDraft`
- * messages back onto the field, which is what the thread view does when it renders `h.Value(model.draft)`.
+ * messages back onto the field, which is what the thread view does when it renders `.value(model.draft)`.
  */
 
 const database = Layer.unwrap(
@@ -27,7 +27,7 @@ const database = Layer.unwrap(
 )
 
 /** The thread view's `Message.UpdatedDraft` variant: the same tag and field, so H1's call site typechecks against it. */
-const H1Message = defineMessageUnion({ UpdatedDraft: { value: Schema.String } })
+const H1Message = UiSchema.TaggedEnum({ UpdatedDraft: { value: Schema.String } })
 
 const invocationOf = (id: string): Invocation => ({ participant: { id, kind: 'human' }, scope: {}, correlationId: `corr-${id}` })
 

@@ -3,7 +3,7 @@ import type { Message } from '@maocode/threads/contracts'
 import { Console, Effect, Stdio } from 'effect'
 import { step } from '../../apps/tui/src/app/loop.ts'
 import { TuiModel } from '../../apps/tui/src/app/model.ts'
-import { openThread, ThreadView } from '../../apps/web/src/web/views/thread-view.ts'
+import { openThread, ThreadViewPart } from '../../apps/web/src/web/shell/thread/thread-view-part.ts'
 
 /**
  * How long the web thread view and the TUI take to apply one `messages.watch` snapshot of N messages, the update a
@@ -40,9 +40,9 @@ const program = Effect.gen(function* () {
     at: index,
   }))
 
-  const webModel = openThread(ThreadView.init().model, 't1', 'Long', undefined)
+  const webModel = openThread(ThreadViewPart.init().model, 't1', 'Long', undefined)
   const web = timed(rounds, () =>
-    ThreadView.update(webModel, { _tag: 'ReceivedMessages', event: { _tag: 'Snapshot', thread: 't1', messages, cursor: count } }, undefined),
+    ThreadViewPart.update(webModel, { _tag: 'ReceivedMessages', event: { _tag: 'Snapshot', thread: 't1', messages, cursor: count } }),
   )
 
   const tuiModel = {

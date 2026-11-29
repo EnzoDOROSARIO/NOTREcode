@@ -1,12 +1,10 @@
 import { Component, Mount, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { type Body, hosted } from '@maocode/docklayout'
-import type { PluginUiApi } from '@maocode/docklayout/sources'
+import { PluginUiV1, type V1Body as Body } from '@maocode/docklayout/v1'
 import { IslandParams } from '@maocode/web-plugin'
 import { Effect, Option, Schema } from 'effect'
-import { Command, Mount as FoldkitMount, Runtime } from 'foldkit'
+import { Command, Runtime } from 'foldkit'
 import { defineMessageUnion } from 'foldkit/message'
-import { defineView } from 'foldkit/submodel'
 
 /**
  * The v1 plugin UI host for the deprecation window (`plans/work/effect-ui-phase4.md` §2): a third-party `Module` that
@@ -16,16 +14,6 @@ import { defineView } from 'foldkit/submodel'
  * requests it makes (`OpenPanel`) come out as that component's events. Its removal is a `DEFERRED` row in
  * `plans/31-deferred.md`.
  */
-
-/** The v1 namespaces a module's factory draws with, on top of what both API versions share. */
-export const v1Api = (shared: Pick<PluginUiApi, 'Schema' | 'Effect' | 'Option' | 'invoke' | 'toast'>): PluginUiApi => ({
-  ...shared,
-  defineView,
-  defineMessageUnion,
-  Command,
-  Mount: FoldkitMount,
-  hosted: body => hosted(body),
-})
 
 const HostMessage = defineMessageUnion({ Got: { message: Schema.Unknown } })
 type HostMessage = typeof HostMessage.Type
@@ -81,7 +69,7 @@ const RunBody = Mount.make('V1Body', { args: { body: BodyArg } }, (node: HTMLEle
  * A v1 body as a v2 body (`{ component, events }`, what the Effect UI layout draws as a child): an element whose mount
  * runs the body's Foldkit program. The component holds no state of its own.
  */
-export const hostV1 = (body: Body<never>) => ({
+const hostV1 = (body: Body<never>) => ({
   component: Html.component({
     name: 'V1Body',
     model: Schema.Struct({}),
@@ -94,3 +82,9 @@ export const hostV1 = (body: Body<never>) => ({
   }),
   events: V1Events,
 })
+
+/** What the page loads for a v1 module: the API its factory receives, and the host that draws its body. */
+export class V1Host {
+  static readonly api = PluginUiV1.api
+  static readonly host = hostV1
+}

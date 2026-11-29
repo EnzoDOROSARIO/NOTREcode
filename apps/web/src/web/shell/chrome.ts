@@ -9,7 +9,7 @@ import { iconMasks } from '../icons.ts'
 import { themeFacts } from '../views/theme-facts.ts'
 import { BacklogMessage, type BudgetsModel } from './chrome-parts.ts'
 import { ShellMessage, type ShellModel } from './shell-model.ts'
-import { painted, ThemeMessage } from './theme-part.ts'
+import { ThemeMessage } from './theme-part.ts'
 
 /** The shell's own controls (`main.ts`'s app controls, theme switch and drawer button) and the styles they share. */
 
@@ -154,7 +154,6 @@ export const shellStyles = {
     phone: { height: '44px', maxWidth: '160px' },
   }),
   chipLabel: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
-  headerButton: css.class({ width: '30px', minWidth: '30px', height: '30px', minHeight: '30px', padding: 0 }),
   // The WebMCP pairing: a strip above the layout, never an overlay, so it cannot cover the controls it protects.
   webmcpPairing: css.class({
     display: 'flex',
@@ -175,7 +174,7 @@ export const shellStyles = {
   panelPadding: css.class({ boxSizing: 'border-box', height: '100%', overflowY: 'auto', padding: 3, phone: { padding: 2 } }),
 }
 
-type ButtonVariant = 'icon' | 'ghost' | 'secondary'
+type ButtonVariant = 'icon' | 'iconHeader' | 'ghost' | 'secondary'
 
 /** `Button.view` on Effect UI: the glyph, then the label; an icon button keeps its label as its accessible name only. */
 const shellButton = <M>(
@@ -192,7 +191,7 @@ const shellButton = <M>(
   h.button
     .attr('type', 'button')
     .attr('id', options.id)
-    .attr('aria-label', options.variant === 'icon' ? options.label : undefined)
+    .attr('aria-label', options.variant === 'icon' || options.variant === 'iconHeader' ? options.label : undefined)
     .class(classes(buttonClasses[options.variant], options.className ?? ''))
     .on('click', options.onClick)
     .children(...(options.icon === undefined ? [] : [h.span.attr('aria-hidden', 'true').children(h.span.class(iconMasks[options.icon]))]), options.label)
@@ -207,7 +206,7 @@ const switchHost = css.class({ display: 'contents' })
  * choice and publishes what it paints on the switch's facts channel.
  */
 const themeSwitch = <M>(h: Html.H<M>, model: ShellModel, options: { readonly compact: boolean; readonly wrap: (message: ShellMessage) => M }) => {
-  themeFacts.publish({ mode: painted(model.theme).mode, saving: model.theme.saving, notice: model.theme.notice })
+  themeFacts.publish({ mode: model.theme.shown.mode, saving: model.theme.saving, notice: model.theme.notice })
   const key = `theme-switch-island:${String(options.compact)}`
   return h.div
     .key(key)
@@ -310,7 +309,8 @@ const amounts = {
   quotaPercent: value => `${value}%`,
 } satisfies Record<BudgetMetric, (value: number) => string>
 
-const amount = (metric: BudgetMetric, value: number) => amounts[metric](value)
+/** A budget's value in its metric's unit, as the chip and the budgets view write it. */
+export const amount = (metric: BudgetMetric, value: number) => amounts[metric](value)
 
 const budgetChip = css.class({
   display: 'inline-flex',

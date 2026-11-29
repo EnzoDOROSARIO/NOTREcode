@@ -298,6 +298,10 @@ describe('web: backlog board', () => {
             yield* pressKey(page, 'ArrowUp')
             assert.strictEqual(yield* Effect.promise(focusedCard), firstCard, '↑ at the top of a column stays on the card')
             yield* pressKey(page, 'ArrowDown')
+            // The caret moves by a focus Command the board runs after the key: wait for it, bounded, then read where it is.
+            yield* Effect.promise(() =>
+              page.waitForFunction(label => document.activeElement?.getAttribute('aria-label') === label, nextCard, { timeout: 5_000 }).catch(() => undefined),
+            )
             assert.strictEqual(yield* Effect.promise(focusedCard), nextCard, '↓ moves the caret to the next card of its column')
             yield* pressKey(page, 'Enter')
             const reached = names.find(name => nextCard.includes(name))

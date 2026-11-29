@@ -4,7 +4,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { contributeUi, uiContributions } from '@maocode/docklayout/contracts'
 import { layoutPlugin } from '@maocode/docklayout/plugin'
 import { createRegistry } from '@maocode/docklayout/ui/body'
-import { type PluginEffectUi, PluginUi } from '@maocode/docklayout/ui/sources'
+import { type PluginEffectUi, PluginUi } from '@maocode/docklayout/sources'
 import { definePlugin, makeKernel } from '@maocode/kernel'
 import { temporaryDatabase } from '@maocode/kernel-test/database'
 import { IslandParams } from '@maocode/web-plugin'
@@ -13,7 +13,7 @@ import { Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 import { mountIsland } from '../src/web/effect-ui/island.ts'
 import { pluginEffectUi } from '../src/web/effect-ui/plugin-module.ts'
-import { hostV1, v1Api } from '../src/web/effect-ui/v1-host.ts'
+import { V1Host } from '../src/web/effect-ui/v1-host.ts'
 import { appeared } from './fixtures/appeared.ts'
 
 /**
@@ -23,7 +23,7 @@ import { appeared } from './fixtures/appeared.ts'
  */
 
 /** A v1-only module, as a third-party plugin built before the plugin UI API v2 wrote it. */
-const v1OnlyModule = (api: ReturnType<typeof v1Api>) => {
+const v1OnlyModule = (api: ReturnType<typeof V1Host.api>) => {
   const State = api.Schema.Struct({ count: api.Schema.Number })
   const Message = api.defineMessageUnion({ Pressed: {} })
   const view = api.defineView<typeof State.Type, typeof Message.Type, {}>((state, _input, h) =>
@@ -60,8 +60,8 @@ describe('the v1 plugin UI host', () => {
   it.live('draws a v1-only module inside an Effect UI root, and its own messages update it', () =>
     Effect.scoped(
       Effect.gen(function* () {
-        const api = v1Api({ Schema, Effect, Option, invoke: () => Effect.succeed(null), toast: () => undefined })
-        const island = hostV1(v1OnlyModule(api))
+        const api = V1Host.api({ Schema, Effect, Option, invoke: () => Effect.succeed(null), toast: () => undefined })
+        const island = V1Host.host(v1OnlyModule(api))
         const element = document.createElement('div')
         document.body.append(element)
         yield* mountIsland({
@@ -108,7 +108,7 @@ describe('the v1 plugin UI host', () => {
         load: pluginEffectUi.load,
         v1: () => {
           v1Loads++
-          return import('../src/web/effect-ui/v1-host.ts').then(host => ({ api: host.v1Api, host: host.hostV1 }))
+          return import('../src/web/effect-ui/v1-host.ts').then(module => ({ api: module.V1Host.api, host: module.V1Host.host }))
         },
       }
       PluginUi.registerContributions({ registry, entries, builtins: {}, invoke: kernel.invoke, effectUi })

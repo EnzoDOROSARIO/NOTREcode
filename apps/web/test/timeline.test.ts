@@ -1,10 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Message as ThreadMessage, MessagePart, ModelChange, ParticipantRef } from '@maocode/threads/contracts'
-import { Scene } from 'foldkit/test'
 import { Format } from '../src/web/format.ts'
 import { parseBlocks } from '@maocode/docklayout/markdown'
-import { authorChip, type AuthorName } from '../src/web/participant-chip.ts'
-import { timelineItems, timelinePage, windowItems, type TimelineInput } from '../src/web/timeline.ts'
+import { type AuthorName, timelineItems, timelinePage, windowItems, type TimelineInput } from '../src/web/timeline.ts'
 
 const message = (seq: number, author: ThreadMessage['author'], parts: ReadonlyArray<MessagePart>, chain?: ReadonlyArray<ParticipantRef>): ThreadMessage => {
   const base: ThreadMessage = {
@@ -237,38 +235,6 @@ describe('timeline', () => {
     const short = windowItems({ items: timelineItems(input({ messages: many.slice(0, 10) })), shown: timelinePage })
     assert.strictEqual(short.items.length, 10)
     assert.strictEqual(short.earlier, 0)
-  })
-})
-
-describe('author chip', () => {
-  const librarian: AuthorName = { name: 'Librarian', kind: 'agent', initials: 'LI', color: 'cobalt' }
-
-  /** The chip alone in a view: the Scene reads the same VNode the thread view will draw. */
-  const chipScene = (author: AuthorName, ...steps: ReadonlyArray<Scene.SceneStep<Record<string, never>, never, undefined>>) =>
-    Scene.scene<Record<string, never>, never>(
-      { update: model => ({ model }), view: (_model, h) => authorChip(h, { author, label: author.name }) },
-      Scene.given({}),
-      ...steps,
-    )
-
-  it('circles the initials and badges a non-human kind, with the name as the accessible label', () => {
-    chipScene(
-      librarian,
-      Scene.expect(Scene.text('LI')).toExist(),
-      Scene.expect(Scene.selector('[data-kind="agent"]')).toHaveAttr('aria-label', 'Librarian'),
-      Scene.expect(Scene.text('agent')).toExist(),
-      Scene.expect(Scene.text('Librarian')).toExist(),
-    )
-  })
-
-  it('draws no kind badge for a human, and the cached avatar instead of the initials', () => {
-    chipScene(
-      { name: 'Alex', kind: 'human', initials: 'AL', color: 'ink', avatar: 'data:image/png;base64,AA==' },
-      Scene.expect(Scene.selector('img')).toHaveAttr('src', 'data:image/png;base64,AA=='),
-      Scene.expect(Scene.text('AL')).not.toExist(),
-      Scene.expect(Scene.text('human')).not.toExist(),
-      Scene.expect(Scene.selector('[data-kind="human"]')).toHaveAttr('aria-label', 'Alex'),
-    )
   })
 })
 
