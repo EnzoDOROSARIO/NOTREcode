@@ -36,6 +36,19 @@ Humans, local agents, remote agents, bots, services, external assistants, webhoo
 
 `CANDIDATE` (2026-11-29): a verified chat author can act as a thread-scoped guest without a maocode account. The chat binding scopes what a platform author may request; members and the resource owner's federation grants still authorize access. A remote bridge may attest the actor for audit, never impersonate a local member or inherit a user's private grants. See [chat bots](work/chat-bots.md#operations-and-authority) for the queue-vs-steer boundary and executor tests.
 
+## Teams (`DECIDED` 2026-11-29)
+
+**A team is a federated members org + a grant policy + a signed replica; no parallel identity, invite or grant
+mechanism.** The org lives on the owner installation (resource-scoped authority, above); its members are participant
+`did:key` identities, and an installation DID and URL are only where a participant is reached. Roles are `members`
+roles; an invite is a `members.invite` delivered as an `invites.create` link; a visibility level is a rights preset
+applied through `threads.share` / `threads.unshare` (which issue and revoke the federation capability); a join request
+is `members.request` decided by an admin with `members.decide {confirm}`; a join policy is `invite | request | open`.
+The signed roster is the only new piece: an owner-signed replica of `members.list(org)` plus the team's repositories and
+join policy, so a member can verify their own standing without asking the owner on every call. Steer rights carry an
+expiry; approving a run is never one of them. Decided with [work/team-space.md](work/team-space.md#teams-v2-2026-11-29-a-team-is-a-federated-organization)
+rows TV1–TV14.
+
 ## Consistency per resource (`PREFERRED`)
 
 | Resource                                   | Model                                                                      |

@@ -45,10 +45,12 @@ Status tags follow [README.md](README.md#status-legend). A row that needs more t
 
 ## Team space
 
-| Item                                                                        | Status   | Why                                                           | Source        | Date       |
-| --------------------------------------------------------------------------- | -------- | ------------------------------------------------------------- | ------------- | ---------- |
-| Outside-team viewers through the invite flow's guest login                  | DEFERRED | later, not v1                                                 | team-space.md | 2026-11-26 |
-| Commit-trailer injection for git-worktree and the agent's own shell commits | DEFERRED | chunk G after C (`JJ_CONFIG` template, git `commit-msg` hook) | team-space.md | 2026-11-26 |
+| Item                                                                                                    | Status   | Why                                                               | Source                                      | Date       |
+| ------------------------------------------------------------------------------------------------------- | -------- | ----------------------------------------------------------------- | ------------------------------------------- | ---------- |
+| Outside-team viewers through the invite flow's guest login                                              | DEFERRED | later, not v1                                                     | team-space.md                               | 2026-11-26 |
+| Commit-trailer injection for git-worktree and the agent's own shell commits                             | DEFERRED | chunk G after C (`JJ_CONFIG` template, git `commit-msg` hook)     | team-space.md                               | 2026-11-26 |
+| Join requests held while the owner installation is offline                                              | DEFERRED | a joiner gets "not sent yet" and retries; the local queue is TV15 | team-space.md                               | 2026-11-29 |
+| Key rotation for an installation without a central directory (who owns a roster entry after a rotation) | OPEN     | decides whether a roster entry follows a person or a key (TV17)   | team-space.md, 04-federation-multiplayer.md | 2026-11-29 |
 
 ## Invites
 
