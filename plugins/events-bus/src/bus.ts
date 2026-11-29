@@ -70,7 +70,7 @@ export interface EventBusShape {
 export class EventBus extends Context.Service<EventBus, EventBusShape>()('maocode/events-bus/EventBus') {}
 
 export const defaultCapacity = 1_024
-const readBatch = 256
+const defaultBatchSize = 256
 
 interface Entry {
   readonly offset: number
@@ -181,6 +181,8 @@ export interface TransportOptions extends InProcessOptions {
   readonly transport: BusTransport
   /** How often the transport's retention runs. Default one minute. */
   readonly pruneEveryMs?: number | undefined
+  /** Records one read returns. A longer backlog is read in further batches, in offset order. Default 256. */
+  readonly batchSize?: number | undefined
 }
 
 const warnDropped = (topic: string) =>
@@ -200,6 +202,7 @@ const overTransport = (options: TransportOptions) =>
   Effect.gen(function* () {
     const transport = options.transport
     const logs = makeLogs(options.capacity ?? defaultCapacity)
+    const readBatch = options.batchSize ?? defaultBatchSize
     let after = yield* transport.head.pipe(Effect.orElseSucceed(() => 0))
     /** A publish and the follower both read past `after` and move it: one at a time, so no record is ingested twice. */
     const lock = yield* Semaphore.make(1)

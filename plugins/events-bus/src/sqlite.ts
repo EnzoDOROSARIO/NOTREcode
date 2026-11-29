@@ -27,7 +27,20 @@ export interface SqliteRetention {
 }
 
 export interface SqliteTransportOptions {
-  /** How often another process's records are looked for. Local appends reach local subscribers at once. Default 100 ms. */
+  /**
+   * How another process's records are noticed. `probe` asks for the newest offset (an index lookup, no row read) and
+   * reads the table only once it moved; `poll` reads the table every `pollIntervalMs`. Local appends reach local
+   * subscribers at once either way. Default `probe`.
+   */
+  readonly notification?: 'probe' | 'poll' | undefined
+  /** `probe`: how long to wait between two looks at the newest offset while nothing arrives. Default 25 ms. */
+  readonly probeIntervalMs?: number | undefined
+  /**
+   * `probe`: the ceiling the wait backs off to after a long quiet spell, so an idle home wakes a few times a second
+   * rather than forty. Default 500 ms. Equal to `probeIntervalMs` keeps a fixed interval.
+   */
+  readonly probeMaxIntervalMs?: number | undefined
+  /** `poll`: how often another process's records are looked for. Default 100 ms. */
   readonly pollIntervalMs?: number | undefined
   readonly retention?: SqliteRetention | undefined
 }
@@ -51,9 +64,30 @@ export const sqliteTransport = (options: SqliteTransportOptions = {}) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient
     yield* migrate({ plugin: 'events-bus', migrations })
+    const notification = options.notification ?? 'probe'
     const pollIntervalMs = options.pollIntervalMs ?? 100
+    const probeIntervalMs = options.probeIntervalMs ?? 25
+    const probeMaxIntervalMs = Math.max(probeIntervalMs, options.probeMaxIntervalMs ?? 500)
     const maxRows = options.retention?.maxRows ?? 10_000
     const maxAgeMs = options.retention?.maxAgeMs ?? 60 * 60 * 1_000
+    /** The newest offset this transport has handed out or been asked for: a probe returns once the table is past it. */
+    let served = 0
+    const servedThrough = (offset: number) =>
+      Effect.sync(() => {
+        served = Math.max(served, offset)
+      })
+    /**
+     * Waits until the table holds an offset this transport has not served: `MAX(offset)` on an `INTEGER PRIMARY KEY` is
+     * one index lookup, so the quiet case never reads a row or decodes a payload. The interval doubles up to
+     * `probeMaxIntervalMs`, so a home nobody talks to wakes a handful of times a second instead of forty.
+     */
+    const probe = (interval: number): Effect.Effect<void, BusTransportFailure> =>
+      sql<{ readonly head: number | null }>`SELECT MAX(offset) AS head FROM bus_events`.pipe(
+        Effect.mapError(failure('probing')),
+        Effect.flatMap(rows =>
+          (rows[0]?.head ?? 0) > served ? Effect.void : Effect.andThen(Effect.sleep(interval), probe(Math.min(interval * 2, probeMaxIntervalMs))),
+        ),
+      )
 
     const transport: BusTransport = {
       name: 'sqlite',
@@ -66,15 +100,27 @@ export const sqliteTransport = (options: SqliteTransportOptions = {}) =>
           Effect.flatMap(at => sql`INSERT INTO bus_events (topic, payload, at) VALUES (${record.topic}, ${record.payload}, ${at}) RETURNING offset`),
           Effect.flatMap(decodeAppended),
           Effect.flatMap(rows => (rows[0] === undefined ? Effect.fail({ message: 'the insert returned no offset' }) : Effect.succeed(rows[0].offset))),
+          Effect.tap(offset => servedThrough(offset)),
           Effect.mapError(failure('appending')),
         ),
       readAfter: (offset, limit) =>
         sql`SELECT offset, topic, payload FROM bus_events WHERE offset > ${offset} ORDER BY offset LIMIT ${limit}`.pipe(
           Effect.flatMap(decodeRows),
+          Effect.tap(rows => servedThrough(rows.at(-1)?.offset ?? offset)),
           Effect.map((rows): ReadonlyArray<BusRecord> => rows),
           Effect.mapError(failure('reading')),
         ),
-      wait: Effect.sleep(pollIntervalMs),
+      wait:
+        notification === 'poll'
+          ? Effect.sleep(pollIntervalMs)
+          : Effect.suspend(() => probe(probeIntervalMs)).pipe(
+              Effect.catch(error =>
+                Effect.andThen(
+                  Effect.logWarning('events-bus: looking for another process’s rows failed; the next look retries', { error: error.message }),
+                  Effect.sleep(pollIntervalMs),
+                ),
+              ),
+            ),
       prune: Effect.gen(function* () {
         const now = yield* Clock.currentTimeMillis
         const head = yield* sql<{ readonly head: number | null }>`SELECT MAX(offset) AS head FROM bus_events`
@@ -89,6 +135,8 @@ export const sqliteTransport = (options: SqliteTransportOptions = {}) =>
 
 export interface SqliteBusOptions extends InProcessOptions, SqliteTransportOptions {
   readonly pruneEveryMs?: number | undefined
+  /** Records one read returns from the follower. Default 256. */
+  readonly batchSize?: number | undefined
 }
 
 /** `EventBus` over the `SqlClient` the entry point provides: the cross-process backend for several processes on one home. */
@@ -96,6 +144,6 @@ export const layerSqlite = (options: SqliteBusOptions = {}) =>
   Layer.effect(
     EventBus,
     Effect.flatMap(sqliteTransport(options), transport =>
-      EventBuses.overTransport({ transport, capacity: options.capacity, pruneEveryMs: options.pruneEveryMs }),
+      EventBuses.overTransport({ transport, capacity: options.capacity, pruneEveryMs: options.pruneEveryMs, batchSize: options.batchSize }),
     ),
   )

@@ -7,8 +7,12 @@ export const layerFromSettings = (settings: EventBusSettings = {}) =>
   settings.backend === 'sqlite'
     ? layerSqlite({
         capacity: settings.capacity,
+        notification: settings.notification,
+        probeIntervalMs: settings.probeIntervalMs,
+        probeMaxIntervalMs: settings.probeMaxIntervalMs,
         pollIntervalMs: settings.pollIntervalMs,
         pruneEveryMs: settings.pruneEveryMs,
+        batchSize: settings.batchSize,
         retention: settings.retention,
       })
     : EventBuses.layerInProcess({ capacity: settings.capacity })

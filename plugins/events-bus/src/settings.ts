@@ -8,10 +8,18 @@ export const EventBusSettings = Schema.Struct({
   backend: Schema.optionalKey(Schema.Literals(['in-process', 'sqlite'])),
   /** Events each topic keeps for slow subscribers before they get `Lagged` and re-read their store. Default 1024. */
   capacity: Schema.optionalKey(Positive),
-  /** `sqlite`: how often another process's events are looked for. Default 100 ms. */
+  /** `sqlite`: how another process's events are noticed. `probe` looks for the newest offset and reads only when it moved; `poll` reads the table every `pollIntervalMs`. Default `probe`. */
+  notification: Schema.optionalKey(Schema.Literals(['probe', 'poll'])),
+  /** `sqlite`: `probe`: how long to wait between two looks for the newest offset while nothing arrives. Default 25 ms. */
+  probeIntervalMs: Schema.optionalKey(Positive),
+  /** `sqlite`: `probe`: the ceiling the wait backs off to after a long quiet spell. Default 500 ms. */
+  probeMaxIntervalMs: Schema.optionalKey(Positive),
+  /** `sqlite`: `poll`: how often another process's events are looked for. Default 100 ms. */
   pollIntervalMs: Schema.optionalKey(Positive),
   /** `sqlite`: how often retention runs. Default 60 000 ms. */
   pruneEveryMs: Schema.optionalKey(Positive),
+  /** `sqlite`: records one read returns; a longer backlog arrives in further batches, in offset order. Default 256. */
+  batchSize: Schema.optionalKey(Positive),
   /** `sqlite`: the `bus_events` table keeps at most `maxRows` rows (default 10 000), none older than `maxAgeMs` (default one hour). */
   retention: Schema.optionalKey(Schema.Struct({ maxRows: Schema.optionalKey(Positive), maxAgeMs: Schema.optionalKey(Positive) })),
 })

@@ -24,13 +24,17 @@ No operations: the bus is a library the watches use, so there is nothing to expo
 
 Installation config (`<home>/config.json`, installation-only), section `events`:
 
-| Field                                     | Default     | Meaning                                                                                                                                                       |
-| ----------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `backend`                                 | `sqlite`    | Every process on this home sees every change (a CLI sees what `mao serve` publishes); `in-process` keeps them local. A `:memory:` home is always `in-process` |
-| `capacity`                                | 1024        | Events each topic keeps in memory for slow subscribers before they get `Lagged`                                                                               |
-| `pollIntervalMs`                          | 100         | `sqlite`: how often another process's rows are looked for (local publishes reach local subscribers at once)                                                   |
-| `pruneEveryMs`                            | 60 000      | `sqlite`: how often retention runs                                                                                                                            |
-| `retention.maxRows`, `retention.maxAgeMs` | 10 000, 1 h | `sqlite`: `bus_events` keeps at most that many rows, none older                                                                                               |
+| Field                                     | Default     | Meaning                                                                                                                                                                                         |
+| ----------------------------------------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `backend`                                 | `sqlite`    | Every process on this home sees every change (a CLI sees what `mao serve` publishes); `in-process` keeps them local. A `:memory:` home is always `in-process`                                   |
+| `capacity`                                | 1024        | Events each topic keeps in memory for slow subscribers before they get `Lagged`                                                                                                                 |
+| `notification`                            | `probe`     | `sqlite`: how another process's rows are noticed. `probe`: ask for the newest offset (one index lookup, no row read) and read only when it moved; `poll`: read the table every `pollIntervalMs` |
+| `probeIntervalMs`                         | 25          | `sqlite`: `probe`: how long to wait between two looks at the newest offset while nothing arrives                                                                                                |
+| `probeMaxIntervalMs`                      | 500         | `sqlite`: `probe`: the ceiling the wait backs off to over a quiet spell, so an idle home wakes twice a second instead of forty                                                                  |
+| `pollIntervalMs`                          | 100         | `sqlite`: `poll`: how often another process's rows are looked for (local publishes reach local subscribers at once either way)                                                                  |
+| `pruneEveryMs`                            | 60 000      | `sqlite`: how often retention runs                                                                                                                                                              |
+| `batchSize`                               | 256         | `sqlite`: records one read returns; a longer backlog arrives in further batches, in offset order                                                                                                |
+| `retention.maxRows`, `retention.maxAgeMs` | 10 000, 1 h | `sqlite`: `bus_events` keeps at most that many rows, none older                                                                                                                                 |
 
 The runtime builds the bus once per process (`packages/runtime/src/profiles.ts`), so watchers keep their feeds across
 kernel generations.
@@ -58,9 +62,16 @@ kernel generations.
    so no record is ingested twice. The common case (nobody else appended) costs one statement and no read. If the
    catch-up read fails, the publish leaves the cursor alone and the follower delivers the record.
 6. **`BusTransport` is six members** (`name`, `head`, `append` returning the assigned offset, `readAfter`, `wait`, `prune`). `sqlite` implements them
-   with a table and polling; `memory` with an array. A socket transport to a remote installation (over
+   with a table and a wait on the newest offset; `memory` with an array.
+7. **Waiting costs one index lookup, not a read.** `wait` returns once `MAX(offset)` is past the newest offset this
+   transport handed out: on an `INTEGER PRIMARY KEY` that is one index lookup and no row, no payload and no decode, and
+   the interval doubles from `probeIntervalMs` to `probeMaxIntervalMs` while nothing arrives. Reading the table on a
+   timer (`notification: 'poll'`, the earlier behaviour) costs about seven times the CPU and delivers up to
+   `pollIntervalMs` late; both numbers are in the benchmark below. Nothing about delivery changes: `readAfter` still
+   returns records in offset order in batches of `batchSize`, and a publish's own record still reaches local
+   subscribers before it returns. A socket transport to a remote installation (over
    `@maocode/transport`) implements the same contract; it is not built yet (see below).
-7. **Subscribe before the snapshot.** `subscribe` captures the head when it runs, so a watch that subscribes, then reads
+8. **Subscribe before the snapshot.** `subscribe` captures the head when it runs, so a watch that subscribes, then reads
    its snapshot, misses nothing committed after the read. Duplicates across the boundary are dropped by the operation
    (seq, cursor or idempotent upsert).
 
@@ -82,7 +93,12 @@ offset; the log-plus-cursor shape follows Kafka consumer groups and tokio's `bro
    fails without the fast path);
 7. two connections with live followers both see 1–6 in offset order, each exactly once (no follower re-read);
 8. retention: `maxRows` 5 keeps offsets 16–20 of 20, `maxAgeMs` drops rows older than the cap (`TestClock`);
-9. `resolve` shares one fallback bus per key and prefers a provided `EventBus`.
+9. `resolve` shares one fallback bus per key and prefers a provided `EventBus`;
+10. an idle follower reads the table at most twice in ten quiet seconds (`TestClock`; reading on every 100 ms tick made
+    101 reads);
+11. `notification: 'poll'` still reads ten times a second, so the earlier behaviour stays switchable;
+12. a probe woken after a quiet spell delivers the next append, in order;
+13. a backlog arrives in order at `batchSize` records a read, and no read asks for more.
 
 `apps/cli/test/chat.test.ts`, `w2.test.ts` and `headless.test.ts` run under the runtime's `sqlite` default; three of
 them fail with the bus before the fast path (deltas and approvals arrive after the run-status lines).
@@ -95,6 +111,39 @@ separate OS processes on one home: each side's post reaches the other's watch li
 batches of 100 (Apple M4, Node 24.11.1, two runs): in-process 2 µs; `sqlite` same process (fast path) 61–64 µs;
 `sqlite` to another connection on the file (follower, 5 ms poll) 73–75 µs. A turn streaming a few hundred deltas pays
 a few tens of milliseconds over `sqlite`, against seconds of model time.
+
+`node plugins/events-bus/bench/cost.ts` measures the cost of _keeping_ a follower, one per database file, on an idle
+home (AMD Ryzen 7 3800X, Linux, Node 24.22.3, three runs, `bus_events` with 10 000 rows):
+
+| One idle follower                  | reads/s |    CPU µs/s | append → subscriber, p50 / p95 |
+| ---------------------------------- | ------: | ----------: | -----------------------------: |
+| `probe` (default)                  |       0 |     805–858 |                  13 ms / 25 ms |
+| `poll 100 ms` (before this change) |      10 | 5 457–5 809 |                  54 ms / 96 ms |
+
+Empty table, `probe`: 1 369–1 611 µs/s (mostly the run's own overhead; a follower that never polls measured 288 µs/s).
+The `poll` row also decodes up to `batchSize` rows a second for nothing; `probe` reads no row until one arrives.
+
+One event on the wire: 116 B a row on average. A message send publishes two rows, its `Message` (216 B for a 24 B text,
+9×) and its `Thread` (136 B, no text); one agent text delta is 74 B for 24 B of text (3.1×). The payload is the whole
+encoded value, which is what a transport that crosses a process boundary has to carry.
+
+### Where the text is stored
+
+One `messages.send` stores the same message text three times in the home database (measured with a marker string, a
+`mao`-shaped kernel over one SQLite file):
+
+| Column                       | Bytes for a 187 B marker | What it is                                        |
+| ---------------------------- | -----------------------: | ------------------------------------------------- |
+| `messages.parts`             |                      214 | the stored message, parts as JSON                 |
+| `thread_search_entries.text` |                      187 | the search index entry, the text on its own       |
+| `bus_events.payload`         |                      441 | the transport record, the whole `Message` as JSON |
+
+They are not the same bytes, so they cannot collapse into one copy with a content id: the search entry is the text
+alone, the store row is the parts array, and the bus record is the value a subscriber in another process decodes
+without reading the store. Dropping the bus copy would turn every record into a reference and make a subscriber read
+`messages` to decode an event, which changes what `subscribe` hands out. The reducible part is instead the second row a
+message send appends for a thread whose text it does not carry (136 B a send); it is `plugins/threads`' decision, and
+`retention.maxRows` bounds how much of the rest is kept (10 000 rows is about 2 MB).
 
 Consumers prove the end-to-end claims: `plugins/agent-loop/test/cross-process.test.ts` (two runtimes on one home with
 `events.backend: sqlite` see each other's messages, agent events and inbox rows; fails with `in-process`),

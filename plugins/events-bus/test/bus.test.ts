@@ -223,6 +223,99 @@ describe('events-bus', () => {
     }).pipe(Effect.provide(Layer.unwrap(Effect.map(temporaryFile, filename => node({ filename }))))),
   )
 
+  it.effect('sqlite: an idle follower asks for the newest offset instead of reading the table every 100 ms', () =>
+    Effect.gen(function* () {
+      const filename = yield* temporaryFile
+      const reads: Array<number> = []
+      const transport = yield* sqliteTransport().pipe(Effect.provide(yield* Layer.build(node({ filename }))))
+      const counted: BusTransport = {
+        ...transport,
+        readAfter: (offset, limit) =>
+          Effect.tap(transport.readAfter(offset, limit), () =>
+            Effect.sync(() => {
+              reads.push(offset)
+            }),
+          ),
+      }
+      yield* EventBuses.overTransport({ transport: counted })
+      // Ten quiet seconds: the follower's first read, then nothing. Reading on every 100 ms tick made 100 reads here.
+      yield* Effect.yieldNow
+      yield* TestClock.adjust(10_000)
+      yield* Effect.yieldNow
+      assert.isAtMost(reads.length, 2)
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('sqlite: the poll path still reads every pollIntervalMs, so the old behaviour stays switchable', () =>
+    Effect.gen(function* () {
+      const filename = yield* temporaryFile
+      const reads: Array<number> = []
+      const transport = yield* sqliteTransport({ notification: 'poll', pollIntervalMs: 100 }).pipe(Effect.provide(yield* Layer.build(node({ filename }))))
+      const counted: BusTransport = {
+        ...transport,
+        readAfter: (offset, limit) =>
+          Effect.tap(transport.readAfter(offset, limit), () =>
+            Effect.sync(() => {
+              reads.push(offset)
+            }),
+          ),
+      }
+      yield* EventBuses.overTransport({ transport: counted })
+      yield* Effect.yieldNow
+      const before = reads.length
+      yield* TestClock.adjust(1_000)
+      yield* Effect.yieldNow
+      assert.strictEqual(reads.length - before, 10)
+    }).pipe(Effect.scoped),
+  )
+
+  it.live('sqlite: a follower parked in its wait delivers the next append, in order', () =>
+    Effect.gen(function* () {
+      const filename = yield* temporaryFile
+      const writer = yield* sqliteBus({ filename, follow: false })
+      const reader = yield* sqliteBus({ filename, follow: true })
+      const pull = yield* Stream.toPull(yield* reader.subscribe(ticks))
+      const until = (wanted: ReadonlyArray<number>) =>
+        Effect.gen(function* () {
+          const seen: Array<number | string> = []
+          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- reads in order until the follower caught up
+          while (seen.length < wanted.length) seen.push(...values(yield* pull))
+          return seen
+        })
+      yield* writer.publish(ticks, { n: 1 })
+      yield* writer.publish(ticks, { n: 2 })
+      // Held after two records, the follower is back in its wait: what a probe does next is what this pins.
+      assert.deepStrictEqual(yield* until([1, 2]), [1, 2])
+      yield* writer.publish(ticks, { n: 3 })
+      assert.deepStrictEqual(yield* until([3]), [3])
+    }).pipe(Effect.scoped),
+  )
+
+  it.live('sqlite: a bounded batch read delivers a backlog in order, every read carrying the batch size', () =>
+    Effect.gen(function* () {
+      const filename = yield* temporaryFile
+      const writer = yield* sqliteBus({ filename, follow: false })
+      const limits: Array<number> = []
+      const transport = yield* sqliteTransport().pipe(Effect.provide(yield* Layer.build(node({ filename }))))
+      const counted: BusTransport = {
+        ...transport,
+        readAfter: (offset, limit) =>
+          Effect.tap(transport.readAfter(offset, limit), () =>
+            Effect.sync(() => {
+              limits.push(limit)
+            }),
+          ),
+      }
+      const reader = yield* EventBuses.overTransport({ transport: counted, batchSize: 2 })
+      const onReader = yield* reader.subscribe(ticks)
+      yield* Effect.forEach([1, 2, 3, 4, 5], n => writer.publish(ticks, { n }), { discard: true })
+      assert.deepStrictEqual(values(yield* Stream.runCollect(Stream.take(onReader, 5))), [1, 2, 3, 4, 5])
+      // Five records at two a read: the follower never asks for more than the configured batch.
+      assert.isAtLeast(limits.length, 3)
+      assert.isTrue(limits.every(limit => limit === 2))
+    }).pipe(Effect.scoped),
+  )
+
   it.effect('without a provided bus, setups resolving with one key share one in-process bus', () =>
     Effect.gen(function* () {
       const key = {}
