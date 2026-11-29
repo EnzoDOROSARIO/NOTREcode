@@ -106,6 +106,7 @@
     "effect": "catalog:"
   },
   "devDependencies": {
+    "@effect/ui": "catalog:",
     "@maocode/kernel-test": "workspace:*"
   }
 }
