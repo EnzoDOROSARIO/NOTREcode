@@ -119,7 +119,8 @@ Load the matching project skill from `.agents/skills/` before the work it covers
 8. `quality-session` — a real-user QA pass on one surface (CLI, web, TUI, remote) and host (macOS, Linux over ssh or a DSH remote thread, Mac against a Linux server) on a scratch home, written up as a ranked report and the cheapest fixes; before a release, or once enough user-facing changes landed since the last report.
 9. `plan-and-delegate` — large multi-agent work: a read-only planner, cheap executors in their own workspaces, one integrator per parallel batch, the landing checklist and a periodic audit.
 10. `traces-first` — something slow, failing or hanging: read `mao traces list` or `runs.inspect` before editing code; the span names the owner.
-11. `changelog` — when summarizing landed work as a product changelog (what changed for a user, by area), plus what is in flight, unfinished and most important to add.
+11. `changelog` — when summarizing landed product changes for users, by area.
+12. `work-recap` — when reporting the lead's work status, blockers and remaining core work.
 
 Shared skills in `~/.agents/skills/` cover the harness-neutral work: `focused-validation`, `bug-investigation`, `antislop`, `verification-skill`, `complete-plan`, `jj-recover`.
 
