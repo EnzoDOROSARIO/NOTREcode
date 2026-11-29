@@ -34,6 +34,12 @@ const stopGraceMs = 5_000
 /** What the supervisor needs beyond the filesystem it already uses. */
 type Env = FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner | Scope.Scope
 
+/** The supervisor cannot serve this home: no `--home` was given, or another supervisor holds its slot. */
+class SupervisorStartFailed extends Schema.TaggedError<SupervisorStartFailed>()('SupervisorStartFailed', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
 interface StartOutcome {
   readonly _tag: 'Spawned' | 'Failed'
   readonly message?: string
@@ -123,7 +129,11 @@ const reconcile = (registry: Registry) =>
     )
   })
 
-const claimLock = (fs: FileSystem.FileSystem, paths: ProcessPaths, control: ReturnType<typeof supervisorControl>): Effect.Effect<'owned' | 'busy', Error> =>
+const claimLock = (
+  fs: FileSystem.FileSystem,
+  paths: ProcessPaths,
+  control: ReturnType<typeof supervisorControl>,
+): Effect.Effect<'owned' | 'busy', SupervisorStartFailed> =>
   Effect.gen(function* () {
     const host = yield* Host
     const at = yield* Clock.currentTimeMillis
@@ -139,12 +149,21 @@ const claimLock = (fs: FileSystem.FileSystem, paths: ProcessPaths, control: Retu
       const answered = yield* control.ping(3_000)
       if (answered !== undefined) return 'busy'
       return yield* Effect.fail(
-        new Error(`supervisor pid ${existing} holds ${paths.lock} but does not answer on ${paths.control}. Stop that pid before a new supervisor can start.`),
+        new SupervisorStartFailed({
+          message: `supervisor pid ${existing} holds ${paths.lock} but does not answer on ${paths.control}`,
+          hint: 'Stop that pid, or run `processes.shutdown` to clear the installation’s supervisor slot before a new supervisor can start.',
+        }),
       )
     }
     // A stale lock from a supervisor that died: take the slot.
     yield* fs.remove(paths.lock, { force: true }).pipe(Effect.ignore)
-    if (!(yield* create)) return yield* Effect.fail(new Error(`could not claim ${paths.lock}: another supervisor created it at the same time`))
+    if (!(yield* create))
+      return yield* Effect.fail(
+        new SupervisorStartFailed({
+          message: `could not claim ${paths.lock}: another supervisor created it at the same time`,
+          hint: 'Another supervisor won the slot, so this one exits. Retry the call that needed it: it reaches the supervisor that owns the installation.',
+        }),
+      )
     return 'owned'
   })
 
@@ -468,7 +487,13 @@ const homeFlag = (argv: ReadonlyArray<string>): string | undefined => {
 const program = Effect.gen(function* () {
   const base = yield* Layer.build(NodeServices.layer)
   const home = homeFlag(yield* Context.get(base, Stdio.Stdio).args)
-  if (home === undefined) return yield* Effect.fail(new Error('usage: processes supervisor --home <MAOCODE_HOME>'))
+  if (home === undefined)
+    return yield* Effect.fail(
+      new SupervisorStartFailed({
+        message: 'usage: processes supervisor --home <MAOCODE_HOME>',
+        hint: 'The supervisor serves one installation. Start it through `processes.start` (which passes the home for you), or add `--home` with the MAOCODE_HOME directory to serve.',
+      }),
+    )
   const fs = Context.get(base, FileSystem.FileSystem)
   const path = Context.get(base, Path.Path)
   // A supervisor per home: `mao supervisor <home>` says which one in `ps`, `top` and a desktop monitor, where the raw

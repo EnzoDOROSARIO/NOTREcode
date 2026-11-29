@@ -1,6 +1,6 @@
 import { contributeUi } from '@maocode/docklayout/contracts'
 import { definePlugin, KernelHandle } from '@maocode/kernel'
-import { Config, Effect, FileSystem, Option, Path } from 'effect'
+import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { makeAttention, pollAttention } from './attention.ts'
 import { processOperations } from './contracts.ts'
 import { processLeftovers } from './leftovers.ts'
@@ -34,6 +34,12 @@ export interface ProcessesOptions {
   readonly notifyPollMs?: number | undefined
 }
 
+/** Setup cannot pick the directory the supervisor's state lives in: neither the option nor the environment named one. */
+class ProcessesHomeMissing extends Schema.TaggedError<ProcessesHomeMissing>()('ProcessesHomeMissing', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
 /** `MAOCODE_HOME`, else `$HOME/.maocode`; the same rule `packages/runtime` resolves the config directory with. */
 const resolveHome = (configured: string | undefined) =>
   Effect.gen(function* () {
@@ -43,7 +49,10 @@ const resolveHome = (configured: string | undefined) =>
     const userHome = yield* Config.option(Config.String('HOME'))
     if (Option.isSome(userHome)) return `${userHome.value}/.maocode`
     return yield* Effect.fail(
-      new Error('neither MAOCODE_HOME nor HOME is set: pass `home` to processesPlugin, or set MAOCODE_HOME to the directory maocode keeps its data in.'),
+      new ProcessesHomeMissing({
+        message: 'neither MAOCODE_HOME nor HOME is set',
+        hint: 'Pass `home` to processesPlugin, or set MAOCODE_HOME to the directory maocode keeps its data in.',
+      }),
     )
   })
 
