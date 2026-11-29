@@ -836,6 +836,9 @@ importers:
       '@maocode/checkpoints':
         specifier: workspace:*
         version: link:../../plugins/checkpoints
+      '@maocode/code-intel':
+        specifier: workspace:*
+        version: link:../../plugins/code-intel
       '@maocode/config':
         specifier: workspace:*
         version: link:../../plugins/config
@@ -2913,6 +2916,18 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.5)
+      '@effect/ui-kit':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.5))(effect@4.1.5)
+      '@maocode/design':
+        specifier: workspace:*
+        version: link:../../packages/design
+      '@maocode/docklayout':
+        specifier: workspace:*
+        version: link:../../packages/docklayout
       '@maocode/host':
         specifier: workspace:*
         version: link:../../packages/host
@@ -2922,6 +2937,9 @@ importers:
       '@maocode/tools-core':
         specifier: workspace:*
         version: link:../tools-core
+      '@maocode/web-plugin':
+        specifier: workspace:*
+        version: link:../../packages/web-plugin
       effect:
         specifier: 'catalog:'
         version: 4.1.5

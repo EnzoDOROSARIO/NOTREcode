@@ -1,3 +1,4 @@
+import { contributeUi } from '@maocode/docklayout/contracts'
 import { claimApprovalIssuer, contribute, definePlugin } from '@maocode/kernel'
 import { Digest } from 'effect/crypto'
 import { ChildProcessSpawner } from 'effect/process'
@@ -17,12 +18,16 @@ import { codeIntelFinalizers } from './finalize.ts'
 import { Formatting } from './format.ts'
 import { makeServerPool } from './lsp/servers.ts'
 import { Refactor } from './refactor.ts'
+import { problemsPanel } from './ui-metadata.ts'
+
+/** Its panel (N6): the diagnostics of the files a thread changed, and a Refresh that reads them again. */
+const problemsUi = contributeUi({ plugin: 'code-intel', entries: [problemsPanel] })
 
 /**
- * Format-on-write (`finalize` on the tools-core file mutations), LSP diagnostics (`code.diagnostics`, `code.symbols`) and
- * preview-first refactors (`code.renamePreview`, `code.rename`, `code.actions`, `code.applyAction`). Needs `FileSystem`,
- * `Path` and `ChildProcessSpawner` (all in `NodeServices.layer`) from the entry point; language servers start lazily on
- * the first matching edit and stop with the plugin scope.
+ * Format-on-write (`finalize` on the tools-core file mutations), LSP diagnostics (`code.diagnostics`, `code.symbols`),
+ * preview-first refactors (`code.renamePreview`, `code.rename`, `code.actions`, `code.applyAction`) and the Problems panel
+ * (`ui.contributions`). Needs `FileSystem`, `Path` and `ChildProcessSpawner` (all in `NodeServices.layer`) from the entry
+ * point; language servers start lazily on the first matching edit and stop with the plugin scope.
  */
 export const codeIntelPlugin = (options: CodeIntelSettings = {}) =>
   definePlugin({
@@ -89,6 +94,6 @@ export const codeIntelPlugin = (options: CodeIntelSettings = {}) =>
         strength: 'default',
         run: input => Refactor.applyAction(refactor, input),
       })
-      return [...(deps.mutations ? codeIntelFinalizers(deps) : []), diagnostics, symbols, renamePreview, rename, actions, applyAction]
+      return [...(deps.mutations ? codeIntelFinalizers(deps) : []), diagnostics, symbols, renamePreview, rename, actions, applyAction, problemsUi]
     }),
   })

@@ -27,6 +27,7 @@
     "@maocode/budgets": "workspace:*",
     "@maocode/capability-builtins": "workspace:*",
     "@maocode/checkpoints": "workspace:*",
+    "@maocode/code-intel": "workspace:*",
     "@maocode/config": "workspace:*",
     "@maocode/design": "workspace:*",
     "@maocode/discover-ui": "workspace:*",
