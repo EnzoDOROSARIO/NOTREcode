@@ -151,6 +151,7 @@ const fakeHost = (dir: Scratch, input: { readonly runsc: boolean; readonly smolv
     const bin = path.join(dir.root, 'host-bin')
     const log = path.join(dir.root, 'host.log')
     const pidFile = path.join(dir.root, 'container.pid')
+    const claimGate = path.join(dir.root, 'claim-gate')
     yield* fs.makeDirectory(bin, { recursive: true })
     const node = process.execPath
     const worker = yield* workerMain
@@ -184,8 +185,22 @@ const fakeHost = (dir: Scratch, input: { readonly runsc: boolean; readonly smolv
         'case "$url" in',
         `  */mmds) IFS= read -r document; printf '%s\\n' "$document" > mmds.json; printf 'go\\n' > mmds.fifo;;`,
         '  */snapshot/create) if [ -f prepared ]; then /bin/cp prepared snap.mem; else : > snap.mem; fi; : > snap.vmstate;;',
-        '  */snapshot/load) /bin/cp snap.mem prepared;;',
+        // A restore that loads the batch releases the claim gate, once: a sibling may still be held there.
+        `  */snapshot/load) /bin/cp snap.mem prepared; if /bin/mkdir "${claimGate}.released" 2>/dev/null; then echo go > "${claimGate}"; fi;;`,
         'esac',
+      ].join('\n'),
+    )
+    // The only `wc -l` in the generated scripts counts a batch's claims. When the fork test puts a FIFO at `claim-gate`,
+    // the first restore to count holds there with its claim published; the copy that reaches `snapshot/load` releases it,
+    // so two restores always overlap at the claim/count boundary instead of racing by chance.
+    yield* tool(
+      'wc',
+      [
+        `if [ -p "${claimGate}" ] && /bin/mkdir "${claimGate}.taken" 2>/dev/null; then`,
+        `  : > "${claimGate}.reached"`,
+        `  read -r _ < "${claimGate}"`,
+        'fi',
+        'exec /usr/bin/wc "$@"',
       ].join('\n'),
     )
     yield* tool('ip', 'if [ "$1" = link ] && [ "$2" = show ]; then exit 1; fi')
@@ -421,7 +436,14 @@ describe.skipIf(guestSkip !== undefined)(guestSkip === undefined ? 'compute-micr
           // What the source had prepared: in a real VM its memory and disk; here a file the fake snapshot carries over.
           yield* fs.writeFileString(path.join(dir.homes, 'base', 'vm', 'prepared'), 'tools installed\n')
 
+          // Both restores must overlap: the FIFO holds the first one at its claim count until the other has loaded the
+          // snapshot and removed the batch, so a copy that counts its claims after a sibling cleaned up is exercised
+          // every run rather than by chance.
+          const gate = path.join(dir.root, 'claim-gate')
+          yield* mkfifo(gate)
           const copies = yield* kernel.invoke(computeFork, { machineId: 'base', count: 2 })
+          yield* fs.remove(gate).pipe(Effect.ignore)
+          assert.isTrue(yield* fs.exists(`${gate}.reached`))
           assert.deepStrictEqual(
             copies.map(copy => [copy.state, copy.forkedFrom, copy.workerId === copy.id, copy.isolation?.via]),
             [

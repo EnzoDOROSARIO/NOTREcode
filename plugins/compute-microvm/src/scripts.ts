@@ -457,9 +457,12 @@ const forkFirecracker = (input: {
     '  /bin/cp "$snap/snap.vmstate" "$root/snap.vmstate.partial"',
     '  /bin/mv "$root/snap.vmstate.partial" "$root/snap.vmstate"',
     '  /bin/mkdir -p "$snap.claims"',
-    `  : > "$snap.claims/"${q(input.machineId)}`,
-    '  claimed=$(/bin/ls "$snap.claims" | wc -l)',
+    // The count is read before this copy publishes its claim: publishing one is what can let a sibling clean the batch,
+    // and a cleaned batch has no count left to read. The listing is then read from under that claim, so the copy that
+    // sees every claim is the one that removes the batch; a sibling that got there first leaves no list to count.
     '  read -r want < "$snap/count"',
+    `  : > "$snap.claims/"${q(input.machineId)}`,
+    '  claimed=$(/bin/ls "$snap.claims" 2>/dev/null | wc -l)',
     '  if [ "$claimed" -ge "$want" ]; then /bin/rm -rf "$snap" "$snap.claims"; fi',
     'fi',
   ]
