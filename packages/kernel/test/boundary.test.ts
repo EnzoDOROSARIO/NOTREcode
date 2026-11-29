@@ -93,6 +93,27 @@ const stamp = defineOperation({
   output: Schema.Struct({ next: Schema.Date }),
 })
 
+/** A subscription whose output carries its own resume cursor, so a transport must know it without decoding. */
+const counted = defineOperation({
+  id: 'test.counted',
+  kind: 'subscription',
+  input: Schema.Struct({ upTo: Schema.Int }),
+  output: Schema.Struct({ seq: Schema.Int }),
+  resume: { cursor: output => String(output.seq), from: (input, cursor) => ({ ...input, upTo: input.upTo + Number(cursor) }) },
+})
+
+const countedPlugin = definePlugin({
+  id: 'counted',
+  version: '1.0.0',
+  operations: [counted],
+  setup: Effect.succeed([
+    contribute(counted).impl({
+      name: 'impl',
+      run: input => Stream.fromIterable(Array.from({ length: input.upTo }, (_, index) => ({ seq: index + 1 }))),
+    }),
+  ]),
+})
+
 describe('encoded boundary', () => {
   it.live('values cross as JSON: a Date arrives and leaves as an ISO string', () =>
     Effect.gen(function* () {
@@ -124,6 +145,35 @@ describe('encoded boundary', () => {
       )
       const watched = yield* Stream.runCollect(Stream.take(kernel.streamEncoded('threads.watch', { project: 'p1' }), 1))
       assert.lengthOf(Array.from(watched)[0] as ReadonlyArray<unknown>, 2)
+    }),
+  )
+
+  it.live('a streamed element carries the resume cursor its operation declares, taken from the typed value', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([countedPlugin])
+      const elements = Array.from(yield* Stream.runCollect(kernel.streamEncodedElements('test.counted', { upTo: 3 })))
+      assert.deepStrictEqual(elements, [
+        { output: { seq: 1 }, cursor: '1' },
+        { output: { seq: 2 }, cursor: '2' },
+        { output: { seq: 3 }, cursor: '3' },
+      ])
+      // The plain encoded stream is the same elements without the cursor: one encode either way.
+      const outputs = Array.from(yield* Stream.runCollect(kernel.streamEncoded('test.counted', { upTo: 3 })))
+      assert.deepStrictEqual(
+        outputs,
+        elements.map(element => element.output),
+      )
+    }),
+  )
+
+  it.live('an operation with no resume contract reports no cursor; the transport falls back to the element field', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([coreThreads])
+      const elements = Array.from(yield* Stream.runCollect(kernel.streamEncodedElements('threads.watch', { project: 'p1' })))
+      assert.deepStrictEqual(
+        elements.map(element => element.cursor),
+        elements.map(() => undefined),
+      )
     }),
   )
 })

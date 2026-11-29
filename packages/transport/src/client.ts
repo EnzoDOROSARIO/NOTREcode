@@ -1,6 +1,7 @@
 import {
   type AnyOperation,
   defineOperation,
+  Codecs,
   errorHints,
   type GenerationInfo,
   InvalidInput,
@@ -143,10 +144,7 @@ const invalidInput = (operationId: string) => (error: Schema.SchemaError) =>
 const operationError = <E>(operation: { readonly id: string; readonly error?: Schema.Codec<E, unknown> }, failure: OperationFailed) =>
   operation.error === undefined
     ? Effect.fail(new ProtocolError({ message: `${operation.id} failed with an error but declares no error Schema` }))
-    : Schema.decodeUnknownEffect(Schema.toCodecJson(operation.error))(failure.error).pipe(
-        Effect.mapError(invalidValue(operation.id)),
-        Effect.flatMap(Effect.fail),
-      )
+    : Schema.decodeUnknownEffect(Codecs.json(operation.error))(failure.error).pipe(Effect.mapError(invalidValue(operation.id)), Effect.flatMap(Effect.fail))
 
 const dropped = (message: string) => new Disconnected({ message })
 
@@ -447,7 +445,7 @@ export const connect = Effect.fn('client connect')(function* (
 
   const invoke: TransportClient['invoke'] = (operation, input, requestOptions) =>
     Effect.gen(function* () {
-      const encoded = yield* Schema.encodeUnknownEffect(Schema.toCodecJson(operation.input))(input).pipe(Effect.mapError(invalidInput(operation.id)))
+      const encoded = yield* Schema.encodeUnknownEffect(Codecs.json(operation.input))(input).pipe(Effect.mapError(invalidInput(operation.id)))
       const id = `r${++nextId}`
       const connection = yield* awaitConnection
       yield* checkContract(connection, operation)
@@ -465,7 +463,7 @@ export const connect = Effect.fn('client connect')(function* (
           ),
           Effect.ensuring(Effect.sync(() => connection.pending.delete(id))),
         )
-      return yield* Schema.decodeUnknownEffect(Schema.toCodecJson(operation.output))(output).pipe(Effect.mapError(invalidValue(operation.id)))
+      return yield* Schema.decodeUnknownEffect(Codecs.json(operation.output))(output).pipe(Effect.mapError(invalidValue(operation.id)))
     }).pipe(Effect.catchTag('OperationFailed', failure => operationError(operation, failure)))
 
   const invokeById: TransportClient['invokeById'] = (operation, input, requestOptions) =>
@@ -489,7 +487,7 @@ export const connect = Effect.fn('client connect')(function* (
   const stream: TransportClient['stream'] = (operation, input, requestOptions) =>
     Stream.unwrap(
       Effect.gen(function* () {
-        const encoded = yield* Schema.encodeUnknownEffect(Schema.toCodecJson(operation.input))(input).pipe(Effect.mapError(invalidInput(operation.id)))
+        const encoded = yield* Schema.encodeUnknownEffect(Codecs.json(operation.input))(input).pipe(Effect.mapError(invalidInput(operation.id)))
         // Never full: the server sends at most the credit (`window - queued`), an overrun is cancelled, and one slot holds the lag marker.
         const queue = yield* Queue.bounded<Delivery, WireError | Unauthenticated | Disconnected | ProtocolError | Cause.Done>(window + 1)
         const subscription: Subscription = {
@@ -514,7 +512,7 @@ export const connect = Effect.fn('client connect')(function* (
           }),
         )
         yield* Effect.flatMap(awaitConnection, connection => subscribeOn(connection, subscription))
-        const decodeOutput = Schema.decodeUnknownEffect(Schema.toCodecJson(operation.output))
+        const decodeOutput = Schema.decodeUnknownEffect(Codecs.json(operation.output))
         const resume = (lagged: StreamLag) =>
           Effect.andThen(
             requestOptions?.onLagged?.(lagged) ?? Effect.void,

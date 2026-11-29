@@ -189,6 +189,7 @@ const main = Effect.gen(function* () {
         return yield* Effect.fail(yield* Effect.orDie(Schema.decodeUnknownEffect(Schema.toCodecJson(WireError))(exit.error)))
       }),
     streamEncoded: () => Stream.unwrap(unsupported('Kernel.streamEncoded')),
+    streamEncodedElements: () => Stream.unwrap(unsupported('Kernel.streamEncodedElements')),
     explain: () => unsupported('Kernel.explain'),
     operations: Effect.sync(() => [...definitions.values()]),
     operation: operationId =>

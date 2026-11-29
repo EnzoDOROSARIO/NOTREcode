@@ -87,12 +87,26 @@ export interface Pin extends PinRef {
   readonly release: Effect.Effect<void>
 }
 
+/** One streamed element as a transport sends it: the encoded output, and the resume cursor the operation declares. */
+export interface EncodedElement {
+  readonly output: unknown
+  readonly cursor: string | undefined
+}
+
+/** A streamed element per operation, encoded with the operation's own codecs: what a transport sends. */
+export type EncodedStream = (operationId: string, input: unknown, options?: InvokeOptions) => Stream.Stream<EncodedElement, WireError>
+
 export interface KernelShape {
   readonly invoke: <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, input: NoInfer<I>, options?: InvokeOptions) => Effect.Effect<O, E | InvokeError>
   readonly stream: <I, O, E>(operation: OperationDef<I, O, E, StreamKind>, input: NoInfer<I>, options?: InvokeOptions) => Stream.Stream<O, E | InvokeError>
   /** For transports (CLI, HTTP, MCP, peers): find by id, decode input, call by kind, encode output and errors. */
   readonly invokeEncoded: (operationId: string, input: unknown, options?: InvokeOptions) => Effect.Effect<unknown, WireError>
   readonly streamEncoded: (operationId: string, input: unknown, options?: InvokeOptions) => Stream.Stream<unknown, WireError>
+  /**
+   * `streamEncoded` with each element's resume cursor beside its output, taken from the typed value before encoding.
+   * A transport spends no second decode per element to find it.
+   */
+  readonly streamEncodedElements: EncodedStream
   /** `input` resolves match keys, so the explanation matches what that input would run. */
   readonly explain: (
     operation: AnyOperation,

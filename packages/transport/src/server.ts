@@ -266,13 +266,16 @@ const stream = (dispatch: Dispatch, request: Request, cursor: string | undefined
   Stream.fromEffect(
     exposed(dispatch, request.operation).pipe(
       Effect.andThen(dispatch.kernel.operation(request.operation)),
-      Effect.flatMap((operation: AnyOperation) => Effect.map(inputAt(operation, request.input, cursor), input => ({ operation, input }))),
+      Effect.flatMap((operation: AnyOperation) => Effect.map(inputAt(operation, request.input, cursor), input => ({ input }))),
     ),
   ).pipe(
-    Stream.flatMap(({ operation, input }) =>
+    // Each element arrives with the cursor the kernel took from its typed value (`resume.cursor`), so the transport
+    // never decodes an element it just encoded. An operation with no resume contract keeps the older shape: the cursor
+    // in the element's own field.
+    Stream.flatMap(({ input }) =>
       dispatch.kernel
-        .streamEncoded(request.operation, input)
-        .pipe(Stream.mapEffect(output => Effect.map(Cursor.ofElement(operation, output), elementCursor => ({ output, cursor: elementCursor })))),
+        .streamEncodedElements(request.operation, input)
+        .pipe(Stream.map(element => ({ output: element.output, cursor: element.cursor ?? Cursor.ofField(element.output) }))),
     ),
     Stream.provideService(CurrentInvocation, invocationOf(dispatch, request)),
     stream => ownerStream(dispatch, grantStream(dispatch, stream)),

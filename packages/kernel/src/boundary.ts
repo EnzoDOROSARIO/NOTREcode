@@ -1,16 +1,17 @@
 import { Effect, Schema } from 'effect'
+import { Codecs } from './codecs.ts'
 import { InvalidInput, type InvokeError, OperationFailed, type WireError } from './errors.ts'
 import { errorHints } from './hints.ts'
 import type { AnyOperation } from './operation.ts'
 
 const decodeInput = (operation: AnyOperation, input: unknown) =>
-  Schema.decodeUnknownEffect(Schema.toCodecJson(operation.input))(input).pipe(
+  Schema.decodeUnknownEffect(Codecs.json(operation.input))(input).pipe(
     Effect.mapError(
       error => new InvalidInput({ operationId: operation.id, by: 'boundary', message: error.message, hint: errorHints.boundaryInput(operation.id) }),
     ),
   )
 
-const encodeOutput = (operation: AnyOperation, output: unknown) => Schema.encodeUnknownEffect(Schema.toCodecJson(operation.output))(output).pipe(Effect.orDie)
+const encodeOutput = (operation: AnyOperation, output: unknown) => Schema.encodeUnknownEffect(Codecs.json(operation.output))(output).pipe(Effect.orDie)
 
 const kernelErrorTags = new Set(['OperationDenied', 'ApprovalRequired', 'ResolutionError', 'InvalidInput', 'PlanDrift'])
 
@@ -26,7 +27,7 @@ const toWire = (operation: AnyOperation, error: unknown): Effect.Effect<WireErro
   if (isKernelError(error)) return Effect.succeed(error)
   const schema = operation.error
   if (!schema) return Effect.succeed(new OperationFailed({ operationId: operation.id, error: String(error), hint: errorHints.failed(operation.id) }))
-  return Schema.encodeUnknownEffect(Schema.toCodecJson(schema))(error).pipe(
+  return Schema.encodeUnknownEffect(Codecs.json(schema))(error).pipe(
     Effect.map(encoded => new OperationFailed({ operationId: operation.id, error: encoded, hint: hintOf(encoded) ?? errorHints.failed(operation.id) })),
     Effect.orDie,
   )

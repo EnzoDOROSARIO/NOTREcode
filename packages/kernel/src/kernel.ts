@@ -15,6 +15,7 @@ import {
   KernelHandle,
   KernelNotReady,
   type KernelOptions,
+  type EncodedStream,
   type KernelShape,
   type PinRef,
   type ReloadOptions,
@@ -608,6 +609,36 @@ export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
       return Effect.succeed({ ...plan.explanation, skipped: [...plan.explanation.skipped, ...(arranged.disabled.get(operation.id) ?? [])] })
     }
 
+    /**
+     * A streamed element as a transport sends it: the encoded output and its resume cursor. The cursor comes from the
+     * typed value before encoding, so a transport never decodes an element it just encoded to find it.
+     */
+    const streamEncodedElements: EncodedStream = (operationId, input, options) =>
+      Stream.unwrap(
+        Effect.gen(function* () {
+          const operation = yield* encodedOperation(operationId, options)
+          if (!isStreamingOperation(operation)) {
+            return yield* resolutionError({
+              operationId,
+              kind: 'UnknownOperation',
+              involved: [],
+              message: `${operationId} is a ${operation.kind}; use invokeEncoded`,
+            })
+          }
+          const decoded = yield* EncodedBoundary.decodeInput(operation, input)
+          const resume = operation.resume
+          return kernel.stream(operation, decoded, options).pipe(
+            Stream.catch(error => Stream.fromEffect(Effect.flatMap(EncodedBoundary.toWire(operation, error), Effect.fail))),
+            Stream.mapEffect(output =>
+              Effect.map(EncodedBoundary.encodeOutput(operation, output), encoded => ({
+                output: encoded,
+                cursor: resume === undefined ? undefined : resume.cursor(output),
+              })),
+            ),
+          )
+        }),
+      )
+
     const kernel: KernelShape = {
       invoke: <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, input: I, options?: InvokeOptions): Effect.Effect<O, E | InvokeError> => {
         const execute = (generation: Generation, plan: CompiledPlan | ResolutionError, pin: PinRef | undefined): Effect.Effect<O, E | InvokeError> => {
@@ -707,25 +738,8 @@ export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
           return yield* EncodedBoundary.encodeOutput(operation, output)
         }),
 
-      streamEncoded: (operationId, input, options) =>
-        Stream.unwrap(
-          Effect.gen(function* () {
-            const operation = yield* encodedOperation(operationId, options)
-            if (!isStreamingOperation(operation)) {
-              return yield* resolutionError({
-                operationId,
-                kind: 'UnknownOperation',
-                involved: [],
-                message: `${operationId} is a ${operation.kind}; use invokeEncoded`,
-              })
-            }
-            const decoded = yield* EncodedBoundary.decodeInput(operation, input)
-            return kernel.stream(operation, decoded, options).pipe(
-              Stream.catch(error => Stream.fromEffect(Effect.flatMap(EncodedBoundary.toWire(operation, error), Effect.fail))),
-              Stream.mapEffect(output => EncodedBoundary.encodeOutput(operation, output)),
-            )
-          }),
-        ),
+      streamEncodedElements,
+      streamEncoded: (operationId, input, options) => streamEncodedElements(operationId, input, options).pipe(Stream.map(element => element.output)),
 
       explain: (operation, invocation, input, options) =>
         Effect.flatMap(Effect.service(CurrentInvocation), ambient => {

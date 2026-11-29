@@ -1,5 +1,5 @@
-import { type AnyOperation, type GenerationInfo as GenerationInfoType, type Participant as ParticipantType, WireError } from '@maocode/kernel'
-import { Effect, Option, Schema } from 'effect'
+import { type GenerationInfo as GenerationInfoType, type Participant as ParticipantType, WireError } from '@maocode/kernel'
+import { Option, Schema } from 'effect'
 
 /**
  * Wire protocol: one JSON frame per WebSocket message. `input` and `output` carry values encoded with the operation's
@@ -141,24 +141,13 @@ const decodeCursor = Schema.decodeUnknownOption(Schema.Struct({ cursor: Schema.S
 const decodeRecord = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Json))
 
 /**
- * Resume cursors on the wire. The kernel's `resume` contract is the authority: an operation's output is decoded with its
- * JSON codec so `resume.cursor` sees the typed value (a numeric `seq` becomes `"7"`). Operations without one keep the
- * older shape: an element's own `cursor` field, and a cursor written into an object input.
+ * Resume cursors on the wire. The kernel's `resume` contract is the authority and it runs where the typed value still
+ * exists (`streamEncodedElements`), so the transport never decodes an element to find its cursor. An operation without a
+ * contract keeps the older shape: an element's own `cursor` field, and a cursor written into an object input.
  */
 export const Cursor = {
   /** The resume cursor an encoded stream element carries in its own field, if it has one. */
   ofField: (output: unknown): string | undefined => Option.match(decodeCursor(output), { onNone: () => undefined, onSome: element => element.cursor }),
-
-  /** The cursor of one encoded element: through `operation.resume.cursor` when declared, else its own field. */
-  ofElement: (operation: AnyOperation, output: unknown): Effect.Effect<string | undefined> => {
-    const resume = operation.resume
-    if (resume === undefined) return Effect.succeed(Cursor.ofField(output))
-    return Schema.decodeUnknownEffect(Schema.toCodecJson(operation.output))(output).pipe(
-      Effect.map(decoded => resume.cursor(decoded)),
-      // The value crossed the boundary encoded with this very codec; a failure means no element cursor, not a bad stream.
-      Effect.orElseSucceed(() => Cursor.ofField(output)),
-    )
-  },
 
   /** The encoded input with its `cursor` field set, or `None` when the input is not an object and so cannot take one. */
   withInput: (input: unknown, cursor: string): Option.Option<typeof Schema.JsonObject.Type> =>

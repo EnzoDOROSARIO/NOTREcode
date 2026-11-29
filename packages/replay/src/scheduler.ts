@@ -1,4 +1,4 @@
-import { type AnyOperation, InvalidInput, OperationFailed, type OperationDef, type Participant } from '@maocode/kernel'
+import { type AnyOperation, Codecs, InvalidInput, OperationFailed, type OperationDef, type Participant } from '@maocode/kernel'
 import type { EncodedCallError } from '@maocode/sdk/client'
 import { Effect, Ref, Schema, Stream } from 'effect'
 import type { ReplayRecord } from './records.ts'
@@ -317,7 +317,7 @@ const wireError = (operationId: string, recorded: Schema.Json): EncodedCallError
   Schema.is(OperationFailed)(recorded) ? recorded : Schema.is(InvalidInput)(recorded) ? recorded : new OperationFailed({ operationId, error: recorded })
 
 const encodeInput = <I, O, E, K extends 'query' | 'mutation' | 'stream' | 'subscription'>(operation: OperationDef<I, O, E, K>, input: I) =>
-  Schema.encodeEffect(Schema.toCodecJson(operation.input))(input).pipe(
+  Schema.encodeEffect(Codecs.json(operation.input))(input).pipe(
     Effect.mapError(
       () =>
         new InvalidInput({
@@ -330,7 +330,7 @@ const encodeInput = <I, O, E, K extends 'query' | 'mutation' | 'stream' | 'subsc
   )
 
 const decodeOutput = <I, O, E, K extends 'query' | 'mutation' | 'stream' | 'subscription'>(operation: OperationDef<I, O, E, K>, recorded: Schema.Json) =>
-  Schema.decodeUnknownEffect(Schema.toCodecJson(operation.output))(recorded).pipe(
+  Schema.decodeUnknownEffect(Codecs.json(operation.output))(recorded).pipe(
     Effect.mapError(() => new OperationFailed({ operationId: operation.id, error: 'Recorded output does not match the operation contract.' })),
   )
 
