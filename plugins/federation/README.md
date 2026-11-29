@@ -220,10 +220,33 @@ for that thread (a loop can run here over a thread hosted elsewhere); a host tha
 Everything leaving the installation over federation passes the redaction rules: the input of every outgoing signed
 request (before it is signed, so the peer never stores it), every answer and every streamed element of the peer app,
 remote agent replies and remote command output. Settings: `federation.redaction` in the installation file
-(`{ enabled?, rules?, extraRules? }`); default on with `Secrets` (private keys, Anthropic/OpenAI/GitHub/AWS/Slack
-tokens, bearer, JWT, `*_TOKEN=` assignments) and `Paths` (the home directory → `~`). `Env { names }` redacts the values
-of named environment variables, `Pattern { name, pattern }` any regex. `mao redaction preview '<text>'` shows what fires.
-Signatures are not rewritten. Redaction is a floor for accidents, not a guarantee: a secret in an unknown shape crosses.
+(`{ enabled?, rules?, extraRules? }`); default on with `Secrets` and `Paths` (the home directory → `~`). `Env { names }`
+redacts the values of named environment variables, `Pattern { name, pattern }` any regex. `mao redaction preview '<text>'`
+shows what fires. Signatures are not rewritten. Redaction is a floor for accidents, not a guarantee: a secret in an
+unknown shape crosses.
+
+`Secrets` covers these shapes, in this order (a shape that names its own kind runs before the general one):
+
+| Shape          | Marker                      | Example it catches                                                                                          |
+| -------------- | --------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| private-key    | `[redacted:private-key]`    | `-----BEGIN OPENSSH PRIVATE KEY-----` … (RSA, EC, any)                                                      |
+| anthropic-key  | `[redacted:anthropic-key]`  | `sk-ant-…`                                                                                                  |
+| openai-key     | `[redacted:openai-key]`     | `sk-…`, `sk-proj-…`                                                                                         |
+| github-token   | `[redacted:github-token]`   | `ghp_…`, `gho_`, `ghu_`, `ghs_`, `ghr_`, `github_pat_`                                                      |
+| gitlab-token   | `[redacted:gitlab-token]`   | `glpat-…`                                                                                                   |
+| aws-access-key | `[redacted:aws-access-key]` | `AKIA…`, `ASIA…`                                                                                            |
+| google-api-key | `[redacted:google-api-key]` | `AIza…`                                                                                                     |
+| stripe-key     | `[redacted:stripe-key]`     | `sk_live_…`, `rk_live_…`                                                                                    |
+| slack-token    | `[redacted:slack-token]`    | `xoxb-`, `xoxa-`, `xoxp-`, `xoxr-`, `xoxs-`                                                                 |
+| bearer         | `[redacted:bearer]`         | `Authorization: Bearer <token>`                                                                             |
+| jwt            | `[redacted:jwt]`            | `eyJ….eyJ….` + a signature segment                                                                          |
+| url-userinfo   | `[redacted:userinfo]@`      | `postgres://app:hunter2@db`, `https://user:pass@host/repo`, `redis://:pass@host`                            |
+| assignment     | `NAME=[redacted:secret]`    | `*_SECRET=`, `*_TOKEN=`, `*_PASSWORD=`, `*_KEY=`, `*_API_KEY=`, `*_PRIVATE_KEY=` (a value of 6+ characters) |
+
+`test/fixtures/leak-corpus.ts` is the corpus behind that table: one labelled case per shape, with fake values only, plus
+a dozen ordinary lines (docs links, a `host:port` URL, `Bearer token` in prose, `STRIPE_KEY is read from…`) that must
+cross untouched — `test/redaction-corpus.test.ts` asserts both directions, so a new pattern that eats prose fails there
+too.
 
 ## Trust model
 
@@ -301,7 +324,7 @@ above, but nothing here imports it today.
 
 ## Tests
 
-`pnpm exec vitest run plugins/federation`: 52 in-process tests across nine files, each test starting two or three real
+`pnpm exec vitest run plugins/federation`: 63 in-process tests across eleven files, each test starting two or three real
 installations with separate temp sqlite files and loopback ports (no mocks).
 
 - `test/federation.test.ts` — B's participant posts to A's thread and both read the same messages, only A writes, the
@@ -323,6 +346,11 @@ installations with separate temp sqlite files and loopback ports (no mocks).
 - `test/agents.test.ts` — alice on A discovers and runs B's agent (run lives on B, reply redacted, observe scope denied,
   audit shows both); B's approval guard parks the shared agent's write and A follows the events until B approves; VT1:
   the loop runs on B for A's thread, B's tool writes in B's workspace, every message is in A's database and none in B's.
+- `test/redaction-corpus.test.ts` — the default rules against `test/fixtures/leak-corpus.ts`: eighteen labelled leak
+  shapes (`.env` dumps with a password in the URL, `*_KEY=`/`*_TOKEN=`/`*_SECRET=` assignments, JWT, PEM block, bearer
+  header, AWS/GitHub/GitLab/Google/Stripe/Slack tokens, OpenAI and Anthropic keys, clone and connection URLs with a
+  password) each come out with their marker, and twelve ordinary lines (docs links, `host:port`, `Bearer token` in
+  prose, `AKIA is the prefix`, `example_key = …`) come out byte for byte.
 - `test/remote-ops.test.ts` — the runs of a shared thread, routed to its host: `runs.list` answers the host's run with
   resource-keyed ids (and keeps the runs this installation holds for that thread), `runs.get`/`runs.watch` reach it, an
   approval without `peers.thread.approve` is refused by capability while a granted one completes the run on the host,

@@ -29,16 +29,34 @@ export const RedactionSettings = Schema.Struct({
 })
 export type RedactionSettings = typeof RedactionSettings.Type
 
-const secretShapes: ReadonlyArray<readonly [string, RegExp]> = [
+/** A shape, its pattern, and optionally what stands in its place; the default is `[redacted:<name>]`. */
+type SecretShape = readonly [name: string, pattern: RegExp, format?: (match: string, groups: ReadonlyArray<string>) => string]
+
+/**
+ * Ordered: a shape that names its own kind (an Anthropic key is also an `sk-` key) runs before the general one. Each
+ * shape here is proven by `test/fixtures/leak-corpus.ts`; a shape the corpus cannot show leaking does not belong.
+ */
+const secretShapes: ReadonlyArray<SecretShape> = [
   ['private-key', /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g],
   ['anthropic-key', /sk-ant-[A-Za-z0-9_-]{16,}/g],
   ['openai-key', /sk-(?:proj-)?[A-Za-z0-9_-]{20,}/g],
   ['github-token', /\b(?:ghp|gho|ghu|ghs|ghr|github_pat)_[A-Za-z0-9_]{20,}/g],
+  ['gitlab-token', /\bglpat-[A-Za-z0-9_-]{20,}/g],
   ['aws-access-key', /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g],
+  ['google-api-key', /\bAIza[0-9A-Za-z_-]{35,}/g],
+  ['stripe-key', /\b[sr]k_live_[A-Za-z0-9]{16,}/g],
   ['slack-token', /\bxox[abprs]-[A-Za-z0-9-]{10,}/g],
   ['bearer', /\b[Bb]earer\s+[A-Za-z0-9._~+/-]{16,}=*/g],
   ['jwt', /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g],
-  ['assignment', /\b([A-Z][A-Z0-9_]*(?:SECRET|TOKEN|PASSWORD|API_KEY|PRIVATE_KEY)[A-Z0-9_]*)\s*=\s*['"]?[^\s'"]{6,}/g],
+  // A password in a URL (`postgres://app:hunter2@db`) arrives in a paste far more often than in a config example. The
+  // scheme stays so the reader still sees where the credential was; a URL with only a user (`git@host`) has no colon
+  // and does not match, and neither does a bare `host:port`.
+  ['url-userinfo', /\b([a-z][a-z0-9+.-]*:\/\/)[^\s/@:]*:[^\s/@]+@/g, (_match, groups) => `${groups[0] ?? ''}[redacted:userinfo]@`],
+  [
+    'assignment',
+    /\b([A-Z][A-Z0-9_]*(?:SECRET|TOKEN|PASSWORD|API_KEY|PRIVATE_KEY|_KEY)[A-Z0-9_]*)\s*=\s*['"]?[^\s'"]{6,}/g,
+    (_match, groups) => `${groups[0] ?? 'SECRET'}=[redacted:secret]`,
+  ],
 ]
 
 interface CompiledRule {
@@ -68,11 +86,11 @@ const compile = (rule: RedactionRule): Effect.Effect<ReadonlyArray<CompiledRule>
   switch (rule._tag) {
     case 'Secrets':
       return Effect.succeed(
-        secretShapes.map(([name, pattern]) => ({
+        secretShapes.map(([name, pattern, format]) => ({
           name: `secrets:${name}`,
           apply: (text: string) =>
             replaceAll(text, new RegExp(pattern.source, pattern.flags), (_match, ...groups) =>
-              name === 'assignment' ? `${groups[0] ?? 'SECRET'}=[redacted:secret]` : `[redacted:${name}]`,
+              format === undefined ? `[redacted:${name}]` : format(_match, groups),
             ),
         })),
       )
