@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { openSession, openSettings, platform, seeText, settingsTab, type Viewport } from './dev-session.ts'
+import { openSession, openSettings, platform, settingsTab, type Viewport } from './dev-session.ts'
 
 /**
  * The address bar is the view: a reload restores the open thread, its panel and the Settings section, and Back/Forward
@@ -94,7 +94,11 @@ describe('the URL restores what it names', () => {
             // A reload lands on the same view: the thread, a panel drawing it, and the Settings section.
             yield* Effect.promise(() => page.reload())
             yield* restored(page)
-            yield* seeText(page, '#thread-title', title)
+            // The reload restored the thread: its row in the list and its own panel are in the page's text again. The
+            // wait is on the page's text, not on a drawn element: a phone's Settings covers the panel it names, and the
+            // panel's own title element is empty until its view loads (measured 2026-11-29: waiting for it visible spent
+            // the whole test's budget, then the phone half of this test never ran).
+            yield* Effect.promise(() => page.waitForFunction((text: string) => document.body.textContent?.includes(text) === true, title, { timeout: 30_000 }))
             assert.strictEqual(yield* param(page, 'thread'), thread, 'the reload restored the thread')
             const shownPanel = yield* param(page, 'panel')
             assert.isNotNull(shownPanel, 'the reload kept a panel in the URL')
