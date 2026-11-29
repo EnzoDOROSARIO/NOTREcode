@@ -67,6 +67,49 @@ $S down --dry-run && $S down             # stops the process group, deletes the 
    (or `mao <group> --help`) one group, `mao --help --all` every hand-written and generated command, and
    `mao ops list --json` the operation registry the generated commands come from.
 
+### Capture comparably: four cells, one fixture
+
+A visual claim needs all four cells of **one** fixture. Two shots taken on two instances, at two widths, after two
+different action paths are two anecdotes, not a before/after.
+
+| Cell          | How                                                                                                 |
+| ------------- | --------------------------------------------------------------------------------------------------- |
+| desktop light | `$S shot --name <feature>-light …` (1280×800; `--viewport` defaults to `both`)                        |
+| phone light   | the same command (390×844, touch)                                                                   |
+| desktop dark  | `$S mao -- config set web.theme '{"mode":"dark","name":"default"}'`, then the same shot as `-dark`  |
+| phone dark    | the same instance, still dark                                                                       |
+
+1. **One `up` … one `down` covers every cell.** `web.theme` is installation state (`mao config set`, Settings' theme
+   switch, the palette's `Theme: dark`), and `shot` opens a fresh page that reads it at connect: no reload, no restart,
+   no second instance. Set it back to `{"mode":"system"}` before `down` only so a reused `--evidence` dir does not read
+   as a dark run.
+2. **`shot` is light-only by construction.** It opens Playwright's default scheme with `reducedMotion: 'reduce'` and
+   animations finished, and there is no `--scheme` flag: dark comes from `web.theme`, which is also what a person sees
+   on their own device. Never call a light capture a dark one because the source sets a dark token.
+3. **The fixture is the same on both sides.** Decide it once — a fresh home (the **no-auth fixture**: no provider key,
+   `HOME` inside the scratch dir, scripted replies, `doctor` proves it) or `up --turns <seed.json>` — and reuse the same
+   `--turns`, the same `--at`, the same ordered `--click`/`--select`/`--role` list, the same `--phone-tap` and the same
+   `--expect` (the settled-state wait). Between the light and the dark cell, only `web.theme` differs. An empty or
+   onboarding cell shot after an account was switched on is not the empty cell.
+4. **A config write is a state change, so shoot the first-run cell first.** On a fresh home the setup card is in the
+   first capture and gone from every capture after the first `mao config set web.theme …` (seen on both schemes), so a
+   light-first/dark-second pair is not the same fixture. Shoot what the pristine instance shows, then write the theme,
+   then compare the pair's state before claiming it: a second dark `shot` differs by nothing but the scheme.
+5. **Record a metadata row per file**, beside the shots or in the report, never in a new sidecar format: file name,
+   viewport and pixels, scheme and theme name, seed (`--turns` file or "default scripted replies"), the action list, the
+   `--expect` text, the commit sha, the `up` evidence dir. Without it the next person cannot re-shoot the same cell.
+6. **Desktop narrow pane (360 px).** `shot` has no resize step and `docklayout.set` needs the browser's own device id
+   plus the whole layout tree, so this pass is manual, in the same instance: open the printed web URL at 1280×800, drag
+   the splitter to ~360 px, open the pane's content, capture it beside the pair and record the width measured on the
+   page. Say "manual"; a scripted pane resize is a named gap, not something to fake.
+7. **Keyboard and recovery cells are manual for the same reason** (`shot` only clicks): press Tab/Enter/Escape and note
+   where focus lands and whether it comes back; for recovery, make the page show an error (archive the open thread,
+   disable the plugin the view reads) and record the text and its one next step. A **reconnect** cell needs a target you
+   may stop: see §3, stop the far `mao serve`, `shot --url <its address>` and read the connection strip as the
+   `--expect`, then restart it. Unshot is a stated gap.
+8. **Physical-phone findings are not emulation.** IME behaviour, a finger's hit testing, the software keyboard covering
+   the composer and gestures are gaps in a Chromium capture: put them in the report's limits, never in a silent pass.
+
 ## 3. Drive a remote installation
 
 `shot` and `smoke` also drive an already-running `mao serve` on another machine (over Tailscale, a VPS, a second Mac),

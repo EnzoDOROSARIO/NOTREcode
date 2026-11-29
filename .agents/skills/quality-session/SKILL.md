@@ -62,6 +62,27 @@ sign-in: [references/surfaces.md](references/surfaces.md).
 Behave like the doc's reader: follow the quick start literally, paste the commands the product prints, and stop where
 the doc stops. A workaround you invented is itself a finding.
 
+### Capture comparably
+
+A finding that says "this looks wrong" is only actionable when the next person can re-shoot the same cell. So:
+
+1. **One boot per side, the same fixture on both.** Same seed (one offline/scripted model, or one `--turns` file), same
+   account state (the no-auth fresh home is the default; say when you switched an account on), same project, same action
+   path, same settled-state wait. The only difference between two comparable shots is the change under test.
+2. **Four cells, not one:** desktop 1280×800 and phone 390×844, each in light and dark. A phone pass alone cannot show
+   that a desktop regression is not hiding, and a dark-only pass hides a light-on-light text bug. The matrix, how the
+   scratch runner reaches each cell (`shot` is light-only; `web.theme` is installation state) and the desktop
+   narrow-pane pass are in [verify-maocode §2](../verify-maocode/SKILL.md).
+3. **Record a metadata row per screenshot** — file name, viewport and pixels, scheme and theme, seed, the action path,
+   what you waited on, commit sha — next to the shots or in the report's evidence list, so the same cell can be
+   re-shot. Never a new sidecar format.
+4. **A real phone is not emulation.** IME and autocorrect, a finger's hit testing, the software keyboard covering the
+   composer, pull-to-refresh, gestures: capture what you can and put the rest in the report's limits as gaps, never as
+   passes. The same holds for a desktop narrow pane (a 360 px dock pane) when the capture tool cannot resize it.
+5. **Two things stay opt-in, never part of a pass:** a blind persona replay (someone with no context follows the docs;
+   only when asked) and any speed claim (alternating matched runs, numbers from the benchmark, not a stopwatch on one
+   run). Neither blocks a report; a missing one is a stated gap.
+
 ## 4. Write the report
 
 One file per session, `.tmp/qa-<surface>-<date>.md`, ranked worst first, one row per finding. Columns: `#`, step,
