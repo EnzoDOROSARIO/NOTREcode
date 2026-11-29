@@ -103,6 +103,10 @@ const ToolsConfig = Schema.Struct({
   sandbox: Schema.optionalKey(SandboxOptions).annotate({
     description: 'The OS sandbox around `shell.run`: `off` by default, `enforce` to run every command confined and refuse when the mechanism is missing.',
   }),
+  riskAdvice: Schema.optionalKey(Schema.Literals(['off', 'decide'])).annotate({
+    description:
+      'A second opinion on each parked approval, from `decide.ask`: `off` (default) parks the call as the approval mode decided; `decide` asks a judge whether the described call is low risk and appends its answer to the reason a person reads — `advisor: looks routine`, or `advisor: risky, <why>`. It never approves, never changes the mode, and an abstain or timeout adds nothing. Costs one judge call per park, so it stays off until asked for.',
+  }),
 })
 
 const toolsEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
@@ -115,6 +119,8 @@ const toolsEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
       const extra = options.toolsPlugins === undefined ? [] : await options.toolsPlugins()
       if (options.project === null) return extra
       const project = options.project
+      // The entry's own config, read before the setup below shadows `config` with the runtime's.
+      const { riskAdvice } = config
       const { approvalsPlugin, ShellJobs, toolsCorePlugin, Workspace } = await import('@maocode/tools-core')
       /**
        * The default approval policy, with its default mode read from the installation's `approvals.mode` (a project may
@@ -131,6 +137,7 @@ const toolsEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
           return yield* approvalsPlugin({
             defaultMode: config.approvals.mode,
             commands: commandOperations,
+            riskAdvice,
             threadMode: thread => resolveSetting({ key: 'approvals.mode', threadId: thread, schema: ApprovalMode, threadOnly: true }),
           }).setup
         }),
