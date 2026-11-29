@@ -1,6 +1,6 @@
 import { CallerGrant, contribute, CurrentInvocation, definePlugin, Kernel, type Participant, whenLoaded } from '@maocode/kernel'
 import { EventBuses } from '@maocode/events-bus'
-import { Clock, Effect, Ref, Schema, Semaphore } from 'effect'
+import { Clock, Effect, Option, Ref, Schema, Semaphore } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { type AccessState, type CachedSnapshot, makeAccess } from './access.ts'
 import type { MembersOptions } from './config.ts'
@@ -252,6 +252,99 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
             rights: Policy.threadRights(decide),
             enforced: Policy.enforced(options_.snapshot),
           } satisfies ThreadAccess
+        })
+
+      /**
+       * The peer operations one right carries once a thread is shared with a participant of another installation:
+       * `read` lists and watches, `queue` and `steer` send (a thread's peer operations ride on `messages.*`), and
+       * `approve` stays a name of its own, so sharing a thread never lets a peer approve its runs. `manage` is decided
+       * here and never travels over the wire.
+       */
+      const peerOperations: Readonly<Record<Right, ReadonlyArray<string>>> = {
+        read: ['messages.list', 'messages.watch'],
+        queue: ['messages.send'],
+        steer: ['messages.send'],
+        approve: ['peers.thread.approve'],
+        manage: [],
+      }
+      const peerOperationsOf = (granted: ReadonlyArray<Right>): ReadonlyArray<string> => [...new Set(granted.flatMap(right => peerOperations[right]))]
+
+      /** How long the capability behind a share lasts: the plugin that shared it renews it before this runs out. */
+      const shareTtlMs = 30 * 24 * 60 * 60 * 1_000
+
+      /** `shares.list` as a share reads it: the id to revoke, and whether that grant still stands. */
+      const IssuedShares = Schema.Array(
+        Schema.Struct({ capabilityId: Schema.String, resource: Schema.String, grantee: Schema.String, revoked: Schema.Boolean }),
+      )
+
+      /** The live capabilities this installation signed for one resource, as `shares.list` answers them. */
+      const liveShares = (resource: string) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const rows = yield* kernel.invokeEncoded('shares.list', { kind: 'thread' }).pipe(
+            Effect.flatMap(Schema.decodeUnknownEffect(IssuedShares)),
+            Effect.orElseSucceed((): typeof IssuedShares.Type => []),
+          )
+          return rows.filter(row => row.resource === resource && !row.revoked)
+        })
+
+      /**
+       * Revokes the capabilities the share of one thread signed, so a narrowed or removed share never leaves a wider one
+       * behind: the host refuses a revoked capability from its next call. Without a grantee it revokes every one of them,
+       * which is what making a thread private means for the installations that were reading it.
+       */
+      const unsignShare = (options: { readonly thread: string; readonly participant?: string | undefined }) =>
+        Effect.gen(function* () {
+          if (!options.thread.startsWith('mao://')) return 0
+          const kernel = yield* Kernel
+          const live = (yield* liveShares(options.thread)).filter(row => options.participant === undefined || row.grantee === options.participant)
+          // One revocation at a time: the first failure names itself instead of racing the others.
+          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
+          for (const share of live)
+            yield* kernel
+              .invokeEncoded('capabilities.revoke', { resource: share.resource, capabilityId: share.capabilityId })
+              .pipe(
+                Effect.mapError(() =>
+                  failure(
+                    'invalid',
+                    `the capability behind the share of ${share.resource} with ${share.grantee} could not be revoked`,
+                    'Retry; if it keeps failing, revoke it by hand with `mao shares revoke <id>`, then share again.',
+                  ),
+                ),
+              )
+          return live.length
+        })
+
+      /**
+       * The capability that makes a share usable across installations: a peer's call arrives over the signed peer channel
+       * carrying it, and the host refuses the call without it. Signed here (as `invites.claim` does) and accepted by the
+       * peer from `peers.discover`. A bare thread id, a participant whose key lives here or an installation without
+       * federation needs none: the guards on this installation decide those calls locally.
+       */
+      const signShare = (options: { readonly thread: string; readonly participant: string; readonly granted: ReadonlyArray<Right> }) =>
+        Effect.gen(function* () {
+          const operations = peerOperationsOf(options.granted)
+          if (!options.thread.startsWith('mao://') || !options.participant.startsWith('did:key:') || operations.length === 0) return
+          const kernel = yield* Kernel
+          if (Option.isNone(yield* Effect.option(kernel.operation('capabilities.grant')))) return
+          // Renewing or narrowing a share revokes the capability it replaces first, so the wider one never outlives it.
+          yield* unsignShare({ thread: options.thread })
+          yield* kernel
+            .invokeEncoded('capabilities.grant', {
+              resource: options.thread,
+              grantee: options.participant,
+              operations: [...operations],
+              ttlMs: shareTtlMs,
+            })
+            .pipe(
+              Effect.mapError(() =>
+                failure(
+                  'invalid',
+                  `the capability carrying the share of ${options.thread} with ${options.participant} could not be signed`,
+                  'Check that the federation plugin is enabled and its key is loadable (`mao doctor`), then share again.',
+                ),
+              ),
+            )
         })
 
       return [
@@ -691,6 +784,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                     thread: facts.id,
                     grant: { participant: input.with, rights: input.rights ?? ['read', 'queue'], grantedBy: who.subject.id, at },
                   })
+                if (input.with !== undefined) yield* signShare({ thread: input.thread, participant: input.with, granted: input.rights ?? ['read', 'queue'] })
                 return yield* threadAccess({ thread: facts.id, snapshot: yield* fresh, subject: who.subject.id })
               }),
             ),
@@ -705,8 +799,14 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                 const facts = yield* access.factsOf(input.thread)
                 if (facts === undefined) return yield* failure('not-found', `no thread ${input.thread}`, 'List threads with `mao threads list`.')
                 const at = yield* now
-                if (input.with === undefined) yield* store.setVisibility({ thread: facts.id, visibility: 'private', by: who.subject.id, at })
-                else yield* store.removeGrant({ thread: facts.id, participant: input.with })
+                if (input.with === undefined) {
+                  yield* store.setVisibility({ thread: facts.id, visibility: 'private', by: who.subject.id, at })
+                  // Private revokes every capability this installation signed for the thread, not only one grantee's.
+                  yield* unsignShare({ thread: input.thread })
+                } else {
+                  yield* store.removeGrant({ thread: facts.id, participant: input.with })
+                  yield* unsignShare({ thread: input.thread, participant: input.with })
+                }
                 return yield* threadAccess({ thread: facts.id, snapshot: yield* fresh, subject: who.subject.id })
               }),
             ),

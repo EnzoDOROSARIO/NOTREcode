@@ -2,13 +2,13 @@ import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { KeyIdentities } from '@maocode/federation'
-import { capabilitiesAccept, capabilitiesGrant, Invitation } from '@maocode/federation/contracts'
+import { capabilitiesAccept, capabilitiesGrant, Invitation, peersDiscover, sharesList } from '@maocode/federation/contracts'
 import { startInstallation } from '@maocode/federation/node'
 import { withInvocation } from '@maocode/kernel'
 import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { Effect, Exit, FileSystem, Layer, Path, Schema } from 'effect'
 import { FetchHttpClient } from 'effect/http'
-import { membersAdd, orgsCreate } from '../src/contracts.ts'
+import { membersAdd, orgsCreate, threadsShare, threadsUnshare } from '../src/contracts.ts'
 import { makeMembersPlugin } from '../src/plugin.ts'
 import { alice, bob, root, text } from './harness.ts'
 
@@ -60,6 +60,57 @@ describe('members on federation', () => {
         assert.isTrue(Exit.isFailure(queued), 'the capability allows messages.send, the viewer role on the host does not')
         assert.include(JSON.stringify(queued), 'does not allow messages.send')
         assert.lengthOf((yield* a.kernel.invoke(messagesList, { thread: thread.id }).pipe(withInvocation(alice))).messages, 1, 'nothing was written')
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    30_000,
+  )
+
+  it.live(
+    'a share with a peer participant signs the capability it accepts, and unsharing revokes it',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-members-share-' })
+        const a = yield* startInstallation({ databasePath: path.join(directory, 'a.sqlite'), plugins: [makeMembersPlugin()] })
+        const b = yield* startInstallation({ databasePath: path.join(directory, 'b.sqlite') })
+        const peer = yield* b.participant('peer')
+        const asPeer = withInvocation({ participant: peer, scope: {}, correlationId: 'peer' })
+
+        const thread = yield* a.kernel.invoke(threadsCreate, { title: 'Release' }).pipe(withInvocation(alice))
+        const resource = `mao://${a.did.slice('did:key:'.length)}/thread/${thread.id}`
+        yield* a.kernel.invoke(messagesSend, { thread: thread.id, parts: [text('plan')] }).pipe(withInvocation(alice))
+
+        const shared = yield* a.kernel.invoke(threadsShare, { thread: resource, with: peer.id, rights: ['read'] }).pipe(withInvocation(alice))
+        assert.deepStrictEqual(
+          shared.grants.map(grant => [grant.participant, grant.rights]),
+          [[peer.id, ['read']]],
+          'sharing with a peer answers the grant it stored',
+        )
+        const issued = yield* a.kernel.invoke(sharesList, {}).pipe(withInvocation(alice))
+        const live = issued.filter(share => share.resource === resource && !share.revoked)
+        assert.lengthOf(live, 1, 'sharing a thread with a participant of another installation signs the capability it carries')
+        assert.strictEqual(live[0]?.grantee, peer.id)
+        assert.isTrue(live[0]?.operations.includes('messages.list'), 'the read right is the peer operations a reader needs')
+
+        const offered = yield* b.kernel.invoke(peersDiscover, { url: a.url, kind: 'thread', accept: true }).pipe(asPeer)
+        assert.strictEqual(offered.accepted, 1, 'the peer finds and accepts the invitation the share signed')
+        const read = yield* b.kernel.invoke(messagesList, { thread: resource }).pipe(asPeer)
+        assert.deepStrictEqual(
+          read.messages.map(message => message.parts),
+          [[text('plan')]],
+          'the accepted capability reads the thread',
+        )
+
+        yield* a.kernel.invoke(threadsUnshare, { thread: resource, with: peer.id }).pipe(withInvocation(alice))
+        const after = yield* Effect.exit(b.kernel.invoke(messagesList, { thread: resource }).pipe(asPeer))
+        assert.isTrue(Exit.isFailure(after), 'unsharing revokes the capability the share signed')
+        assert.include(JSON.stringify(after), 'revoked')
+
+        const revoked = yield* a.kernel.invoke(sharesList, {}).pipe(withInvocation(alice))
+        assert.isTrue(
+          revoked.filter(share => share.resource === resource).every(share => share.revoked),
+          'the share reads back as revoked',
+        )
       }).pipe(Effect.scoped, Effect.provide(platform)),
     30_000,
   )
