@@ -11,4 +11,5 @@ export const pluginIslands = {
   '@maocode/spaces/ui/spaces': () => import('@maocode/spaces/ui/spaces'),
   '@maocode/watchtower/ui/chip': () => import('@maocode/watchtower/ui/chip'),
   '@maocode/watchtower/ui/watchtower': () => import('@maocode/watchtower/ui/watchtower'),
+  '@maocode/workspace-jj/ui/pull-request': () => import('@maocode/workspace-jj/ui/pull-request'),
 }

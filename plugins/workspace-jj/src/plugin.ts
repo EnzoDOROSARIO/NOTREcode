@@ -1,4 +1,4 @@
-import { definePlugin } from '@maocode/kernel'
+import { contributeEach, definePlugin } from '@maocode/kernel'
 import { migrate } from '@maocode/storage'
 import { Context, Effect, FileSystem, Layer, Path } from 'effect'
 import { FetchHttpClient, HttpClient } from 'effect/http'
@@ -10,6 +10,7 @@ import { makeJj } from './jj.ts'
 import { jjWorkspaceLeftovers } from './jj-leftovers.ts'
 import { workspaceLeftovers } from './leftovers.ts'
 import { makeRecipeStore, makeStore, migrations } from './store.ts'
+import { pullRequestPanel } from './ui-metadata.ts'
 import { type AutoWorkspace, workspaceContributions } from './workspaces.ts'
 
 export interface WorkspaceJjOptions {
@@ -114,6 +115,17 @@ export const workspaceJjPlugin = (options: WorkspaceJjOptions = {}) =>
         // Its leftover kinds: contributed only when the leftovers plugin is in the generation too.
         ...workspaceLeftovers,
         ...jjWorkspaceLeftovers({ jj, fs, path }),
+        // Its panel: selected by id, not through `@maocode/docklayout/contracts`, so a kernel without the layout plugin
+        // keeps this entry and workspace never depends on the layout package.
+        contributeEach({
+          select: operation => operation.id === 'ui.contributions',
+          build: () => ({
+            phase: 'finalize',
+            name: 'ui-pull-request',
+            map: (entries: ReadonlyArray<unknown>, input: { readonly slot?: string | undefined }) =>
+              Effect.succeed(input.slot === undefined ? [...entries, pullRequestPanel] : entries),
+          }),
+        }),
       ]
     }),
   })
