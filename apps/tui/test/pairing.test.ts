@@ -124,16 +124,17 @@ describe('an agent driving the paired terminal', () => {
           assert.include(read.text, 'local', 'the status line names the connection')
           assert.include(read.text, lease.id.slice(0, 8), 'and the lease a caller has to name')
 
+          // The composer takes text only while no screen covers it: the controller refuses `tui.composer.type` over one.
+          const composed = yield* connection.invoke(tuiCallOp, { pairing: lease.id, action: 'tui.composer.type', input: { text: 'summarize the diff' } })
+          assert.include(composed.text, 'summarize the diff')
+          const typed = yield* frames.until(seen => seen.model.composer.text === 'summarize the diff')
+          assert.isNull(typed.model.run, 'typing never sends')
+
           // A real change: the screen opens in the running terminal, and the frame the agent gets is the one it drew.
           const opened = yield* connection.invoke(tuiCallOp, { pairing: lease.id, action: 'tui.screen.open', input: { screen: 'health' } })
           assert.include(opened.text, 'Health')
           const drawn = yield* frames.until(seen => seen.model.overlay._tag === 'Screen' && seen.model.overlay.id === 'health')
           assert.strictEqual(drawn.model.overlay._tag, 'Screen')
-
-          const composed = yield* connection.invoke(tuiCallOp, { pairing: lease.id, action: 'tui.composer.type', input: { text: 'summarize the diff' } })
-          assert.include(composed.text, 'summarize the diff')
-          const typed = yield* frames.until(seen => seen.model.composer.text === 'summarize the diff')
-          assert.isNull(typed.model.run, 'typing never sends')
 
           // A person decides: the channel refuses the row, and the terminal's own registry refuses it too.
           const decided = yield* Effect.flip(connection.invoke(tuiCallOp, { pairing: lease.id, action: 'tui.palette.run', input: { action: 'approve' } }))
