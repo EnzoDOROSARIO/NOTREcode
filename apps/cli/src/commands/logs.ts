@@ -7,6 +7,7 @@ import { cliErrors } from '../errors.ts'
 import { Output } from '../output.ts'
 import type { RemoteTarget } from '../remote-flags.ts'
 import { sharedServerSlots } from '../shared-server/attach.ts'
+import type { ServerFile, SlotPaths } from ../shared-server/slot.ts
 
 /**
  * `mao logs`: the diagnostic log a long-lived process keeps on disk. The shared terminal server's daemon is the one file
@@ -46,10 +47,25 @@ const homeOf = Effect.gen(function* () {
 })
 
 /** The slot `mao logs` reads: the daemon of this home that started last, which is the one a terminal would attach to. */
-const slotOf = (home: string) =>
+const slotsOf = (home: string) =>
   Effect.gen(function* () {
     const slots = yield* sharedServerSlots.allSlots(home)
-    return slots.toSorted((left, right) => right.server.startedAt - left.server.startedAt)[0]
+    return slots.toSorted((left, right) => right.server.startedAt - left.server.startedAt)
+  })
+
+/** One slot's files and the record a started daemon left. */
+type Slot = { readonly paths: SlotPaths; readonly server: ServerFile }
+
+/** A count with its noun in the singular when it is one: `1 line`, `2 lines`. */
+const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`
+
+/** The slots that left a log this run does not read: `mao logs` reads the newest start, and says so when it skips one. */
+const unreadLogs = (options: { readonly slots: ReadonlyArray<Slot>; readonly read: Slot }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const candidates = options.slots.filter(slot => slot.paths.directory !== options.read.paths.directory)
+    const exists = yield* Effect.forEach(candidates, slot => fs.exists(slot.paths.log), { concurrency: 4 })
+    return candidates.filter((_slot, index) => exists[index] === true)
   })
 
 const noServer = (home: string) =>
@@ -74,6 +90,22 @@ const readable = (options: { readonly text: string; readonly level: string | und
 const tailOf = (options: { readonly text: string; readonly lines: number }) => {
   const kept = options.text.split('\n').filter(line => line !== '')
   return kept.slice(Math.max(0, kept.length - options.lines)).join('\n')
+}
+
+/** How many lines the text holds: the denominator of the summary a reader sees before the rows. */
+const countLines = (text: string): number => text.split('\n').filter(line => line !== '').length
+
+/** What this read shows, before the rows: how many lines, which filter kept them, and which daemon wrote them. */
+const summaryLine = (options: { readonly total: number; readonly kept: number; readonly level: string | undefined; readonly slot: Slot }) =>
+  options.level === undefined
+    ? `${plural(options.total, 'line')} · ${options.slot.server.build} pid ${options.slot.server.pid}`
+    : `${options.kept} of ${plural(options.total, 'line')} at or above ${options.level} · ${options.slot.server.build} pid ${options.slot.server.pid}`
+
+/** Nothing to print: name the flag or the command that fills the view instead of leaving a blank screen. */
+const emptyHint = (options: { readonly total: number; readonly kept: number; readonly level: string | undefined }): string | undefined => {
+  if (options.kept > 0) return undefined
+  if (options.total === 0) return 'hint: the log is empty so far: it fills on the next start (`mao server restart`), or read it as it grows with `mao logs -f`.'
+  return `hint: nothing at or above ${options.level ?? 'info'}: ${plural(options.total, 'line')} ${options.total === 1 ? 'is' : 'are'} below it. Add \`--level info\` (or drop \`--level\`) to read ${options.total === 1 ? 'it' : 'them all'}.`
 }
 
 /** `-f`: print what the daemon appends until the file goes away, one poll per interval. */
@@ -138,7 +170,8 @@ const logs = (options: LogsOptions) =>
         'Set MAOCODE_HOME to the directory `mao` keeps its state in, then run `mao logs` again.',
         'missing_required',
       )
-    const slot = yield* slotOf(home)
+    const slots = yield* slotsOf(home)
+    const slot = slots[0]
     if (slot === undefined) return yield* noServer(home)
     const exists = yield* fs.exists(slot.paths.log)
     if (!exists)
@@ -158,8 +191,19 @@ const logs = (options: LogsOptions) =>
         ),
       )
     const tail = tailOf({ text, lines })
+    const kept = readable({ text: tail, level: options.level })
+    const total = countLines(tail)
+    // The counts and the file come first, so a reader knows what the rows below are before reading them.
+    yield* out.status(summaryLine({ total, kept: kept.length, level: options.level, slot }))
     yield* out.status(`[${slot.paths.log}]`)
-    for (const line of readable({ text: tail, level: options.level })) yield* out.line(line)
+    for (const line of kept) yield* out.line(line)
+    const empty = emptyHint({ total, kept: kept.length, level: options.level })
+    if (empty !== undefined) yield* out.status(empty)
+    const unread = yield* unreadLogs({ slots, read: slot })
+    if (unread.length > 0)
+      yield* out.status(
+        `hint: ${plural(unread.length, 'older shared server slot')} not read: this reads the newest start, and \`mao server status\` lists every slot of this home.`,
+      )
     if (!options.follow) return
     // Follow from where the printed tail ended, so no line is printed twice.
     return yield* followFile({ file: slot.paths.log, offset: text.length, level: options.level, intervalMs: options.intervalMs ?? defaultIntervalMs })

@@ -15,13 +15,18 @@ const recipe = (thread: string | undefined) =>
     // checkout of the project (the tests run both sides on one machine, so it is the same repository).
     const project = yield* projectPath
     const fromTurn = Option.getOrUndefined(yield* Config.option(Config.String('MAO_THREAD_ID')).pipe(Effect.orElseSucceed(() => Option.none())))
-    const view = yield* caller.invoke(workspacesRecipe, { thread: thread ?? fromTurn ?? 'preview', project })
+    // A named thread (a flag, or the turn's `MAO_THREAD_ID`): a preview of one that exists rather than of "preview".
+    const named = thread ?? fromTurn
+    const view = yield* caller.invoke(workspacesRecipe, { thread: named ?? 'preview', project })
     yield* render(
       view,
       Effect.gen(function* () {
         yield* out.line(
           `${view.applied ? 'applied to' : 'preview for'} ${view.workspace ?? view.project} · slot ${view.slot} · ${view.source ?? 'no recipe file (defaults)'}`,
         )
+        // A preview of a named thread that has no workspace yet is not a dead end: the one command that creates it.
+        if (view.workspace === null && named !== undefined)
+          yield* out.status(`thread ${view.thread} has no workspace yet: \`mao workspaces create ${view.thread}\` creates one with this recipe.`)
         for (const command of view.setup) yield* out.line(`setup  ${command}`)
         for (const [name, port] of Object.entries(view.ports)) yield* out.line(`port   ${name}=${port}`)
         for (const file of view.files) yield* out.line(`copy   ${file}`)

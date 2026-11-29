@@ -12,19 +12,37 @@ import { scratch } from './harness.ts'
  * own: no sleeps, no wall-clock assertions.
  */
 
+/** One started daemon's slot: the build and env key name its directory, `startedAt` decides which slot is newest. */
+interface SlotFixture {
+  readonly lines: ReadonlyArray<string>
+  readonly build?: string
+  readonly envKey?: string
+  readonly startedAt?: number
+}
+
 /** The slot directory a started daemon leaves: `slotPaths` derives the log file from `build` and `envKey`. */
-const writeSlot = (home: string, lines: ReadonlyArray<string>) =>
+const writeSlot = (home: string, fixture: SlotFixture) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const directory = path.join(home, 'servers', 'source-abc-k')
+    const build = fixture.build ?? 'source-abc'
+    const envKey = fixture.envKey ?? 'k'
+    const directory = path.join(home, 'servers', `${build}-${envKey}`)
     yield* fs.makeDirectory(directory, { recursive: true })
     yield* fs.writeFileString(
       path.join(directory, 'server.json'),
-      JSON.stringify({ schema: 2, pid: 4242, url: 'http://127.0.0.1:7331', build: 'source-abc', builtAt: null, envKey: 'k', startedAt: 1_700_000_000_000 }),
+      JSON.stringify({
+        schema: 2,
+        pid: 4242,
+        url: 'http://127.0.0.1:7331',
+        build,
+        builtAt: null,
+        envKey,
+        startedAt: fixture.startedAt ?? 1_700_000_000_000,
+      }),
     )
     const file = path.join(directory, 'server.log')
-    yield* fs.writeFileString(file, lines.join('\n'))
+    yield* fs.writeFileString(file, fixture.lines.join('\n'))
     return file
   })
 
@@ -55,11 +73,13 @@ describe('mao logs: the shared server log', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        const file = yield* writeSlot(dirs.home, [
-          'level=info boot: shared server starting',
-          'level=warn retrying the plugin host',
-          'level=error request failed with token sk-proj-AbCdEfGhIjKlMnOpQrStUv',
-        ])
+        const file = yield* writeSlot(dirs.home, {
+          lines: [
+            'level=info boot: shared server starting',
+            'level=warn retrying the plugin host',
+            'level=error request failed with token sk-proj-AbCdEfGhIjKlMnOpQrStUv',
+          ],
+        })
         const result = yield* run({ home: dirs.home, project: dirs.project })
         assert.isTrue(result.exit._tag === 'Success', 'a log file prints and exits 0')
         assert.include(result.stdout, '[REDACTED:api-key]', 'the key never reaches the terminal')
@@ -76,11 +96,62 @@ describe('mao logs: the shared server log', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        yield* writeSlot(dirs.home, ['level=info one', 'level=error two', 'level=info three', 'no level at all'])
+        yield* writeSlot(dirs.home, { lines: ['level=info one', 'level=error two', 'level=info three', 'no level at all'] })
         const errors = yield* run({ home: dirs.home, project: dirs.project, level: 'error' })
         assert.strictEqual(errors.stdout.trim(), 'level=error two')
         const last = yield* run({ home: dirs.home, project: dirs.project, lines: 1 })
         assert.strictEqual(last.stdout.trim(), 'no level at all')
+      }),
+    15_000,
+  )
+
+  live(
+    'leads with the counts and the file, and names the older slot it did not read',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        // Two slots of one home: `mao logs` reads the newest start, so the other one's log is a source it skipped.
+        const file = yield* writeSlot(dirs.home, { lines: ['level=info ready', 'level=warn slow'], startedAt: 1_700_000_000_200 })
+        yield* writeSlot(dirs.home, { build: 'source-old', lines: ['level=info old build'], startedAt: 1_700_000_000_100 })
+        const result = yield* run({ home: dirs.home, project: dirs.project })
+        assert.isTrue(result.exit._tag === 'Success')
+        // The rows stay the command's answer; the counts and the file it read are diagnostics.
+        assert.strictEqual(result.stdout, 'level=info ready\nlevel=warn slow\n')
+        const counts = result.stderr.indexOf('2 lines')
+        assert.isAbove(counts, -1, 'the aggregate comes before the rows')
+        assert.isAbove(result.stderr.indexOf(file), counts, 'the exact file link follows the counts')
+        assert.include(result.stderr, '1 older shared server slot not read', 'the skipped source is named')
+        assert.include(result.stderr, 'mao server status', 'and the command that lists the rest')
+      }),
+    15_000,
+  )
+
+  live(
+    'says nothing is at or above --level, and names the flag that widens it',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* writeSlot(dirs.home, { lines: ['level=info one', 'level=info two'] })
+        const result = yield* run({ home: dirs.home, project: dirs.project, level: 'error' })
+        assert.isTrue(result.exit._tag === 'Success')
+        assert.strictEqual(result.stdout, '', 'a filter that keeps nothing prints no row')
+        assert.include(result.stderr, 'nothing at or above error')
+        assert.include(result.stderr, '2 lines are below it')
+        assert.include(result.stderr, '--level info', 'the next action is the flag to drop or widen')
+      }),
+    15_000,
+  )
+
+  live(
+    'an empty log names how it fills and how to watch it grow',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* writeSlot(dirs.home, { lines: [] })
+        const result = yield* run({ home: dirs.home, project: dirs.project })
+        assert.isTrue(result.exit._tag === 'Success')
+        assert.include(result.stderr, 'the log is empty so far')
+        assert.include(result.stderr, 'mao logs -f')
       }),
     15_000,
   )
@@ -103,16 +174,17 @@ describe('mao logs: the shared server log', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const dirs = yield* scratch
-      const file = yield* writeSlot(dirs.home, ['level=info boot', 'level=info ready'])
-      // The command's own output, collected in a Ref: the test signals on lines, never on a sleep.
-      const lines = yield* Ref.make<ReadonlyArray<string>>([])
+      const file = yield* writeSlot(dirs.home, { lines: ['level=info boot', 'level=info ready'] })
+      // The command's own output, one Ref per stream: what a pipe reads must be the rows alone, nothing else.
+      const rows = yield* Ref.make<string>('')
+      const diagnostics = yield* Ref.make<string>('')
       const output: OutputShape = {
-        write: text => Ref.update(lines, current => [...current, text]),
-        line: text => Ref.update(lines, current => [...current, text ?? '']),
-        status: text => Ref.update(lines, current => [...current, text ?? '']),
-        diagnostic: text => Ref.update(lines, current => [...current, text]),
+        write: text => Ref.update(rows, current => `${current}${text}`),
+        line: text => Ref.update(rows, current => `${current}${text ?? ''}\n`),
+        status: text => Ref.update(diagnostics, current => `${current}${text ?? ''}\n`),
+        diagnostic: text => Ref.update(diagnostics, current => `${current}${text}\n`),
       }
-      const printed = () => Ref.get(lines).pipe(Effect.map(written => written.join('\n')))
+      const printed = () => Ref.get(rows)
       // Scheduler turns and test-clock ticks until the follow loop printed what the step waits for: no wall-clock sleep.
       const settle = (done: (text: string) => boolean, left = 60): Effect.Effect<void> =>
         Effect.gen(function* () {
@@ -137,12 +209,18 @@ describe('mao logs: the shared server log', () => {
       yield* settle(text => text.includes('level=info ready'))
       const before = yield* printed()
       assert.strictEqual(before.split('level=info ready').length - 1, 1, 'the tail that already existed prints once')
+      assert.strictEqual(before, 'level=info boot\nlevel=info ready\n', 'the tail is the file’s own bytes, line for line')
       // The daemon appends a complete line (a logfmt write ends in a newline): a poll prints exactly that line.
       yield* fs.writeFileString(file, 'level=info boot\nlevel=info ready\nlevel=error late failure\n')
       yield* settle(text => text.includes('late failure'))
       yield* settle(() => false, 5)
       const after = yield* printed()
       assert.strictEqual(after.split('level=error late failure').length - 1, 1, 'a followed line prints once, never twice')
+      // Piped, the rows are stable: no padding, no colour, no repeat of the header between polls.
+      assert.strictEqual(after, 'level=info boot\nlevel=info ready\nlevel=error late failure\n')
+      assert.notInclude(after, '\u001b', 'a pipe gets no terminal control codes')
+      const head = yield* Ref.get(diagnostics)
+      assert.strictEqual(head.split('source-abc pid 4242').length - 1, 1, 'the counts are a header, printed once, on stderr')
       yield* Fiber.interrupt(fiber)
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )

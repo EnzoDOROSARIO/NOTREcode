@@ -33,7 +33,9 @@ export const activityExposureEntries = [
         {
           each: 'entries',
           lines: ['{at|time} {level|pad:6}{kind|pad:10}{title}', { status: '[[  {detail}]]' }, { status: '  [[→ {inspect}]]' }],
-          empty: 'No activity in this window.',
+          // An empty window is a scope question, not a dead end: the same read, widened or narrowed, is one command away.
+          empty:
+            'No activity in this window. Widen it with `mao activity --since 7d`, or narrow it to the sources that matter with `mao activity --kinds run,plugin`.',
         },
         // A non-ok kind carries a message and an ok one does not, so only the kinds that could not be read print.
         { each: 'kinds', lines: ['[[{kind|pad:10}{state|pad:12}{message}]]'] },

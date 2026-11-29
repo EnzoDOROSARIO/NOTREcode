@@ -200,6 +200,27 @@ describe.concurrent('automatic thread workspaces', () => {
   )
 })
 
+describe.concurrent('a thread with no workspace yet', () => {
+  live(
+    'mao workspaces recipe previews and names the command that creates the workspace',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* initRepo(dirs.project)
+        const run = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+        const thread = parse<{ id: string }>((yield* run(['threads', 'new', 'recipe first', '--json'])).stdout).id
+
+        const preview = yield* run(['workspaces', 'recipe', thread])
+        assert.isTrue(preview.success, preview.output)
+        // The preview is the answer; the missing workspace and its one next step are diagnostics.
+        assert.include(preview.stdout, 'preview for')
+        assert.include(preview.stderr, `thread ${thread} has no workspace yet`)
+        assert.include(preview.stderr, `mao workspaces create ${thread}`)
+      }),
+    60_000,
+  )
+})
+
 describe.concurrent('workspaces that span several repositories', () => {
   live(
     'a folder of repositories: mao workspaces project/create/diff/integrate cover every repository in one action',

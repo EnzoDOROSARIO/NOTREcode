@@ -128,6 +128,25 @@ describe.concurrent('checkpoints CLI', () => {
             [firstRequest.id, '<first-message>'],
           ],
         })
+
+        // A rewind ends a chain of edits: the fork it lands in is where the work continues, so the CLI names it. The
+        // newest checkpoint is the one the second turn started from, whose workspace still held the first turn's file.
+        const recorded = yield* run(['checkpoints', 'list', thread.id, '--json'])
+        assert.isTrue(recorded.success, recorded.output)
+        // SAFETY: checkpoints.list's output is the checkpoint array, which `--json` prints verbatim; only `id` is read.
+        const [newest] = JSON.parse(recorded.stdout) as ReadonlyArray<{ readonly id: string }>
+        if (newest === undefined) return yield* Effect.die('no checkpoint recorded')
+        const workspacePath = (yield* run(['workspaces', 'path', thread.id])).stdout.trim()
+
+        const rewound = yield* run(['checkpoints', 'rewind', newest.id, '--yes'])
+        assert.isTrue(rewound.success, rewound.output)
+        assert.match(rewound.stdout, new RegExp(`^files restored in ${workspacePath}: \\d+ put back, \\d+ removed`, 'mu'))
+        assert.include(rewound.stdout, 'conversation forked at seq')
+        // Never a dead end: the fork's thread id is a command a person can paste.
+        const forked = /continue in thread ([0-9a-zA-Z-]+)/u.exec(rewound.stdout)?.[1] ?? ''
+        assert.isNotEmpty(forked, rewound.stdout)
+        assert.include(rewound.stderr, `mao chat ${forked}`)
+        assert.strictEqual(yield* fs.readFileString(path.join(workspacePath, 'work.txt')), 'turn one\n')
       }),
     180_000,
   )

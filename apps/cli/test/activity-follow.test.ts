@@ -2,7 +2,9 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { cursorOf, followTimeline } from '@maocode/activity/cli/activity'
 import type { ActivityEntry } from '@maocode/activity/contracts'
-import { Effect, Fiber, FileSystem, Path, Ref, type Scope } from 'effect'
+import { activityExposureEntries } from '@maocode/activity/exposures'
+import { RenderSpec, renderOutput } from '@maocode/mcp/render'
+import { Effect, Fiber, FileSystem, Path, Ref, Schema, type Scope } from 'effect'
 import { TestClock } from 'effect/testing'
 import { runCliIn, scratch, startCli } from './harness.ts'
 
@@ -86,6 +88,25 @@ describe('mao activity -f: the cursor', () => {
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer)), timeout)
+
+/**
+ * `activity.list`'s text is one declaration in `@maocode/activity/exposures`, which the CLI, the TUI and the palette all
+ * read: an empty window says what it is and names the one command that widens it, rather than stopping the reader.
+ */
+describe('mao activity: the empty window', () => {
+  it.effect('names the next command in the declaration every channel reads', () =>
+    Effect.gen(function* () {
+      const declared = activityExposureEntries.find(entry => entry._tag === 'Tool' && entry.operation === 'activity.list')
+      const spec = yield* Schema.decodeUnknownEffect(RenderSpec)(declared === undefined ? {} : declared.render)
+      const rendered = renderOutput({ spec, output: { entries: [], kinds: [{ kind: 'plugin', state: 'ok', count: 0, message: null }] } })
+      if (rendered === undefined) return yield* Effect.die('activity.list declares no text rendering')
+      const text = rendered.lines.map(line => line.text).join('\n')
+      assert.include(text, 'No activity in this window.')
+      assert.include(text, 'mao activity --since 7d', 'an empty timeline names how to widen the window')
+      assert.include(text, '--kinds', 'and how to narrow it to the sources that matter')
+    }),
+  )
+})
 
 /** A plugin file that loads without touching a capability: enough for the plugin host to record one generation. */
 const plugin = `import { definePlugin } from '@maocode/kernel'

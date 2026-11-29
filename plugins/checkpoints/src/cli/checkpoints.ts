@@ -26,7 +26,14 @@ const rewind = (options: { readonly checkpointId: string; readonly files: boolea
     const result = yield* caller.invoke(checkpointsRewind, { checkpointId: options.checkpointId, files, conversation, confirm: true })
     yield* render(
       result,
-      Effect.forEach(rewindLines(result), line => out.line(line), { discard: true }),
+      Effect.gen(function* () {
+        for (const line of rewindLines(result)) yield* out.line(line)
+        // A fork is where the work continues: name it, and the list that keeps the other points reachable.
+        if (result.conversation !== null)
+          yield* out.status(
+            `next: \`mao chat ${result.conversation.threadId}\` continues in the fork; \`mao checkpoints list ${result.conversation.sourceThreadId}\` still has every point of the source thread.`,
+          )
+      }),
     )
   })
 
