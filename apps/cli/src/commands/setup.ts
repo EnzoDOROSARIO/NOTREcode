@@ -163,18 +163,25 @@ const nextMove = (step: OnboardingStepStatus) => (step.status === 'skipped' ? `m
 
 /**
  * An incomplete installation is a failure (exit 1), so a script or an installer can tell: the hint names the one next
- * step, never the list (QA 2026-11-28, M6 / linux 10: `mao setup` piped exited 0 while incomplete).
+ * step, never the list (QA 2026-11-28, M6 / linux 10: `mao setup` piped exited 0 while incomplete). The last sentence
+ * says what this surface does next: a pipe names the walk a terminal offers, and a terminal — where the walk just
+ * happened — says to run it again, since telling a person on a terminal to use a terminal was the one thing they were
+ * already doing (QA 2026-11-29, setup on Linux).
  */
-const incomplete = (report: OnboardingReport) =>
+const incomplete = (report: OnboardingReport, ran: 'terminal' | 'pipe') =>
   Effect.gen(function* () {
     const left = requiredLeft(report)
     const next = left[0]
     if (next === undefined) return
     const skipped = next.status === 'skipped' ? ` Skipping only stopped the walk asking; the step's own action is \`${nextAction(next)}\`.` : ''
+    const rest =
+      ran === 'terminal'
+        ? 'Run `mao setup` again to continue where you left off, or `mao --json setup` for the whole list.'
+        : 'Run `mao setup` on a terminal to be walked through them in order, or `mao --json setup` for the whole list.'
     return yield* Effect.fail(
       cliErrors.failure(
         `setup is not complete: ${left.length} required step${left.length === 1 ? '' : 's'} left`,
-        `Do the next one: ${nextMove(next)}.${skipped} Run \`mao setup\` on a terminal to be walked through them in order, or \`mao --json setup\` for the whole list.`,
+        `Do the next one: ${nextMove(next)}.${skipped} ${rest}`,
       ),
     )
   })
@@ -331,18 +338,18 @@ export const setup = (options: SetupOptions = { yes: false, skip: [], unskip: []
         if (options.yes) {
           const walked = yield* runUnattended(calls)
           yield* render({ outcomes: walked.outcomes, report: walked.report }, Effect.andThen(listSteps(walked.report), summarize(walked.report)))
-          yield* incomplete(walked.report)
+          yield* incomplete(walked.report, 'pipe')
           return walked.report
         }
         const interactive = !settings.json && (yield* stdio.stdinIsTerminal)
         if (interactive) {
           const report = yield* runSteps({ calls })
-          yield* incomplete(report)
+          yield* incomplete(report, 'terminal')
           return report
         }
         const report = yield* status(calls)
         yield* render(report, nextStep(report))
-        yield* incomplete(report)
+        yield* incomplete(report, 'pipe')
         return report
       }),
     { pluginLoad: 'once', capabilities: ['sessions', 'ai-accounts'] },
