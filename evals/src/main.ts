@@ -9,7 +9,8 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Config, Console, Effect, Option, Schema, Stdio } from 'effect'
 import { type EvalMode, evalModes, type EvalOptions, runEval } from './runner.ts'
 
-export const defaultModel = 'deepseek/deepseek-v4.1-flash'
+/** DeepSeek's own API id for the cheap vision model, which `@maocode/models` prices: no `--price` needed. */
+export const defaultModel = 'deepseek/deepseek-flash'
 
 const Flags = Schema.Struct({
   dry: Schema.Boolean,

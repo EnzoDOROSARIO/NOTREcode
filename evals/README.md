@@ -8,27 +8,27 @@ Benchmarks that compare how an agent does with plain tool calls (`toolMode: 'too
 # Dry run: scripted model, no key, no tokens. Checks the pipeline end to end (~6 s).
 pnpm run eval -- --dry
 
-# Real run on DeepSeek V4.1 flash (the default model) with the key from the environment.
+# Real run on DeepSeek flash, the default model, with the key from the environment.
 export DEEPSEEK_API_KEY=…            # read as secret:DEEPSEEK_API_KEY, never written anywhere
-# --price: the model's published $/M tokens (input,output,cached input); the catalog has no price for it yet.
-pnpm run eval -- --model deepseek/deepseek-v4.1-flash --price <input>,<output>,<cached>
+# deepseek/deepseek-flash is DeepSeek's own id and @maocode/models prices it (peak rates), so no --price.
+pnpm run eval -- --model deepseek/deepseek-flash
 
 # Any OpenAI-compatible server: the provider prefix names the account, --base-url the server.
 pnpm run eval -- --model myproxy/qwen3-coder --base-url https://llm.example.com/v1 --key-env MYPROXY_API_KEY
 ```
 
-| Flag                      | Default                        | What                                                                                                                                    |
-| ------------------------- | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `--dry`                   | off                            | Scripted model: each task has a scripted tools-mode and codemode transcript; tokens are estimated (4 characters per token).             |
-| `--model provider/name`   | `deepseek/deepseek-v4.1-flash` | `deepseek/*`, `openrouter/*`, `openai/*`, `anthropic/*`, or any prefix with `--base-url`.                                               |
-| `--modes a,b`             | `tools,codemode`               | Which tool modes to compare (`both` is not benchmarked yet).                                                                            |
-| `--tasks a,b`             | all                            | Task ids (below).                                                                                                                       |
-| `--key-env NAME`          | `<PREFIX>_API_KEY`             | Environment variable with the API key, used as `secret:NAME` by the models plugin. Missing key: the run stops before calling the model. |
-| `--base-url URL`          | —                              | OpenAI-compatible base URL for a provider maocode does not know.                                                                        |
-| `--price in,out[,cached]` | provider catalog               | Dollars per million tokens, for the cost column when the provider catalog has no price for the model.                                   |
-| `--max-steps N`           | 30                             | Agent `maxSteps` per task.                                                                                                              |
-| `--timeout-ms N`          | 300000                         | Wall-time limit per task run.                                                                                                           |
-| `--out DIR`               | `evals/results`                | Where `<timestamp>-<model>.json` and `.md` go.                                                                                          |
+| Flag                      | Default                   | What                                                                                                                                    |
+| ------------------------- | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `--dry`                   | off                       | Scripted model: each task has a scripted tools-mode and codemode transcript; tokens are estimated (4 characters per token).             |
+| `--model provider/name`   | `deepseek/deepseek-flash` | `deepseek/*`, `openrouter/*`, `openai/*`, `anthropic/*`, or any prefix with `--base-url`.                                               |
+| `--modes a,b`             | `tools,codemode`          | Which tool modes to compare (`both` is not benchmarked yet).                                                                            |
+| `--tasks a,b`             | all                       | Task ids (below).                                                                                                                       |
+| `--key-env NAME`          | `<PREFIX>_API_KEY`        | Environment variable with the API key, used as `secret:NAME` by the models plugin. Missing key: the run stops before calling the model. |
+| `--base-url URL`          | —                         | OpenAI-compatible base URL for a provider maocode does not know.                                                                        |
+| `--price in,out[,cached]` | provider catalog          | Dollars per million tokens, for the cost column when `@maocode/models` has no price for the model (it prices both DeepSeek direct ids). |
+| `--max-steps N`           | 30                        | Agent `maxSteps` per task.                                                                                                              |
+| `--timeout-ms N`          | 300000                    | Wall-time limit per task run.                                                                                                           |
+| `--out DIR`               | `evals/results`           | Where `<timestamp>-<model>.json` and `.md` go.                                                                                          |
 
 Each (task, mode) runs on a fresh installation home and temp workspace through the real stack: local runtime, `models.invoke`, agent-loop, tools-core (`fs.read/write/edit/glob/grep`, `shell.run`), code mode. No approval plugin is loaded (full auto). Runs are sequential so wall times compare.
 
@@ -59,7 +59,7 @@ The committed `2026-11-24T09-31-03-525Z-scripted_dry-run-dry.md` is a dry run: i
 
 ## Open
 
-1. No real-model numbers yet: run `pnpm run eval -- --model deepseek/deepseek-v4.1-flash` with a key and commit the summary. The DeepSeek catalog in `@maocode/models` has no `deepseek-v4.1-flash` price, hence `--price`.
+1. No real-model numbers yet: run `pnpm run eval` with a key and commit the summary. `@maocode/models` prices both DeepSeek direct ids now, so the default needs no `--price`; the cost column still reads $0.0000 on a real run because `providerFor` in `src/runner.ts` replaces the provider catalog with a one-entry catalog that carries no price unless `--price` is given, so it never sees the catalog prices. Keep the provider catalog when `--price` is absent.
 2. One attempt per task and mode; model variance needs `--repeat N` and a mean/spread.
 3. The failure detail says the run state and the check result, not the model's last message or the run's error; add them from `runs.get`/`messages.list` when a real run fails for an unclear reason.
 4. `both` mode and a prompt-only variant (code mode with `code.api` instead of the inline declarations) are not benchmarked.

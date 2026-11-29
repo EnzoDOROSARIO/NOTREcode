@@ -14,7 +14,8 @@ describe('eval runner', () => {
         const fs = yield* FileSystem.FileSystem
         const outDir = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-eval-results-' })
         const outcome = yield* runEval({
-          model: 'deepseek/deepseek-v4.1-flash',
+          // The default `--model` of `src/main.ts`; that module runs the CLI on import, so the id is spelled here.
+          model: 'deepseek/deepseek-flash',
           dry: true,
           modes: ['tools', 'codemode'],
           outDir,
