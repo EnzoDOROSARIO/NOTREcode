@@ -3,7 +3,13 @@
 Status: `DECIDED` (row "Unused code gate" in [09-decisions.md](09-decisions.md)). The gate and its use are documented in
 [tooling/knip/README.md](../tooling/knip/README.md); this note holds what is left to clean.
 
-Resume here: apply the list below, then `node tooling/knip/main.ts --write` to lower the caps.
+Resume here: the 2026-11-25 list below needs no work. The gate reports no `files` finding at all, and its remaining
+findings are the entry-export debt the section above describes (549 exports, 159 types), the ten dependency findings of
+the list's last row held by caps (`deploy 3`, `agent-loop 2`, `agent-runtimes 1`, `apps/web 1`, `conformance 1`,
+`members 1`) and the two catalog entries (`ws`, `@types/ws`). The declarations the list named by hand are gone or no
+longer reported: `test/dev-session-debug.ts` is deleted, `applyInbox` is no longer exported, the `agent-loop` test
+fixtures are used inside their own layer, and `bench/perf-budgets-2026-11-25/thread-switch.ts` resolves
+`@playwright/test` from the root devDependencies. `node tooling/knip/main.ts --write` (2026-11-29) leaves 0 slack.
 
 ## Entry exports (2026-11-27, wave 4)
 

@@ -294,3 +294,25 @@ Order: C1 (knip signal first; its findings tell C4 what to delete), then C2 and 
 
 ## Lead decisions
 1. Order accepted: C1 first (K1/K2/K4 landed 2026-11-27), then C2 and C3 in parallel, C4 last with the cap rewrite.
+
+## 6. Progress (audited against the code 2026-11-29, d6-knip-c3c4)
+
+The chunks below all landed on `main` between the audit and this row; every "landed" cell names the file that proves it.
+
+| Chunk | State | What proves it |
+| --- | --- | --- |
+| C1 knip gate tightens (K1, K2) | Landed | `knip.jsonc` sets `includeEntryExports`; `tooling/knip/gate.ts` passes `--include-entry-exports`; `tooling/knip/test/knip-kinds.test.ts:96` plants an unlisted dependency, a foreign binary and an unresolved import and asserts the gate fails with each. |
+| C1 served-UI boot (T3) | Not started | `apps/web/test/served-server.ts` does not exist; `served-ui.system.test.ts`, `served-ui-insecure.system.test.ts`, `served-frames.system.test.ts` and `invite.system.test.ts` still boot their own server. |
+| C2 shared test kit | Landed | `packages/kernel/test/package.json` (`@maocode/kernel-test`) exports `database`, `invocation`, `child`, `browser-safe`; imported by `packages/transport/test/browser-safe-server.test.ts:4`, `plugins/agent-loop/test/agent-loop.test.ts:4` and the rest of T1/T2/T5/T6. |
+| C3 shared-server kit (T4) | Landed | `apps/cli/test/shared-server.ts` (`platform`, `cli`, `daemonKnobs`, `readServer`, `eventually`) is imported by `repl-resume`, `repl-commands-pty`, `repl-exit-pty`, `thin-repl`, `shared-server-daemon` and `shared-server-attach`. |
+| C3 agent-runtimes kit (T7) | Landed | `plugins/agent-runtimes/test/harness.ts` exports `session`, `live`, `threadWith`, `messagesOf`, `partsOf`, `textOf`, `findPart`, `accountIn`; the seven runtime system tests import them. |
+| C3 scripted boot (T8) | Half | `withScript` exists in `apps/cli/test/harness.ts:74` and 12 files use it; **22 test files still write `turns.json` and set `MAOCODE_SCRIPTED_MODEL` themselves** (34 files name the variable, 66 occurrences). |
+| C4 production extracts (P1, P2, P3) | Landed | `packages/docklayout/src/markdown.ts` (both apps import `parseBlocks`); `plugins/models/src/settings.ts` owns `SerializedTurn`/`ScriptFile`/`toTurn` for both scripted loaders; `packages/kernel/src/bounded-output.ts` is used by `plugins/{checkpoints,workspace-jj,project-checks}`; `plugins/secret-vaults/src/vault-backend.ts:1` takes `findOnPath` from `@maocode/secret-stores`. |
+| C4 one secret runner (last P2 copy) | Landed 2026-11-29 | `plugins/secret-vaults/src/run.ts` is gone: `run` in `plugins/secret-stores/src/run.ts` bounds with `boundedOutput` and takes `env`; `plugins/secret-stores/test/run.test.ts` plants a 70 014-byte backend answer. |
+| C4 cap rewrite (K3) | Landed 2026-11-29 | `node tooling/knip/main.ts --write` lowered `packages/ui-control exports` 18→10 and `types` 7→5; the gate now reports 720 findings, all within caps, 0 slack. |
+
+**Resume here:** T8 is the only chunk of this plan still open — 22 CLI test files hand-roll the scripted-model boot that
+`withScript` (`apps/cli/test/harness.ts:74`) already does, so one change to the `turns.json` shape or to the variable is
+22 edits. Convert them, then add the guard the rest of this plan uses: a test that fails when a file under
+`apps/cli/test` writes the script itself, with `cli.test.ts`'s missing-file case (`missing-turns.json`) as the one entry
+that names why it may. C1's served-UI boot (T3, `apps/web/test/served-server.ts`) is the other open item.
