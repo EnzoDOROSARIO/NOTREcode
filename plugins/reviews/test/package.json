@@ -6,12 +6,17 @@
   "type": "module",
   "devDependencies": {
     "@effect/platform-node": "catalog:",
+    "@effect/ui": "catalog:",
     "@maocode/agent-loop": "workspace:*",
     "@maocode/instructions": "workspace:*",
+    "@maocode/kernel": "workspace:*",
     "@maocode/kernel-test": "workspace:*",
     "@maocode/models": "workspace:*",
     "@maocode/observability": "workspace:*",
     "@maocode/reviews": "workspace:*",
-    "@maocode/runtime": "workspace:*"
+    "@maocode/runtime": "workspace:*",
+    "@maocode/transport": "workspace:*",
+    "@maocode/web-plugin": "workspace:*",
+    "happy-dom": "21.0.4"
   }
 }
