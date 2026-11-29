@@ -941,7 +941,10 @@ export const ThreadListNoDeps = ThreadListDef.make({
     UndoArchive: ($, { threadId }) => $.evolve({ toast: null }).run(UnarchiveThread.make({ threadId })),
     RestoreThread: ($, { threadId }) => $.evolve({ menu: '' }).run(UnarchiveThread.make({ threadId })),
     // The restored thread comes back through `threads.watch`; reading the page again keeps the age and order honest.
-    Unarchived: $ => $.evolve({ toast: null }).run(LoadThreadsPage.make(pageRequest($.model.filter))),
+    // Only this thread's own Undo goes with it, since it no longer has anything to undo: a toast about another
+    // thread, or a plugin's `api.toast`, is not this restore's to dismiss and keeps its five seconds.
+    Unarchived: ($, { threadId }) =>
+      $.evolve({ toast: $.model.toast?.unarchive === threadId ? null : $.model.toast }).run(LoadThreadsPage.make(pageRequest($.model.filter))),
     ToggledSelecting: $ => $.evolve({ selecting: !$.model.selecting, selected: [] }),
     ToggledSelection: ($, { threadId }) => {
       // Only a row the list draws now, and only one that can be archived: a fold, a filter or a search takes a row

@@ -484,6 +484,41 @@ describe('the thread list archived view', () => {
       s.expect(Locator.attr('data-thread', 'gone')).toExist()
     }),
   )
+
+  it.effect('a restore leaves a toast that is about another thread up, and takes its own with it', () =>
+    Effect.gen(function* () {
+      // The archive toast for "b" is still counting down when the person restores "gone". That toast is not what this
+      // restore settled, so it keeps its place and its five seconds: `UndoArchive` dismisses it, and only for "b".
+      const s = yield* loaded([thread('gone', 1, 900), thread('b', 0)])
+      s.send(ThreadListMessage.Archived({ threadId: 'b' }))
+        .emitted(ThreadListEvents.Archived({ threadId: 'b' }))
+        .expectExact(ExpireToast.make({ id: 1 }))
+        .keepPending(ExpireToast)
+        .check(current => assert.deepStrictEqual(current.model.toast, { id: 1, message: 'Archived “b”', unarchive: 'b' }))
+      // Restore, from the row menu, a thread the toast says nothing about.
+      s.send(ThreadListMessage.RestoreThread({ threadId: 'gone' }))
+        // The toast's own timer is still counting down beside the command the restore runs.
+        .expectExact(ExpireToast.make({ id: 1 }), UnarchiveThread.make({ threadId: 'gone' }))
+        .resolve(UnarchiveThread, ThreadListMessage.Unarchived({ threadId: 'gone' }))
+        .expectHas(LoadThreadsPage.make({ append: false }))
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('b', 0)], next: null, append: false }))
+        .expectHas(ReadClock.make())
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+        .check(current => assert.deepStrictEqual(current.model.toast, { id: 1, message: 'Archived “b”', unarchive: 'b' }))
+      // Restoring the thread the toast is about does take that toast with it: its Undo has nothing left to undo.
+      s.send(ThreadListMessage.RestoreThread({ threadId: 'b' }))
+        // The archive toast's timer is still counting down beside it.
+        .expectExact(ExpireToast.make({ id: 1 }), UnarchiveThread.make({ threadId: 'b' }))
+        .resolve(UnarchiveThread, ThreadListMessage.Unarchived({ threadId: 'b' }))
+        .expectHas(LoadThreadsPage.make({ append: false }))
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [], next: null, append: false }))
+        .expectHas(ReadClock.make())
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+        .check(current => assert.strictEqual(current.model.toast, null))
+      // The kept timer settles last, and finds nothing left to dismiss.
+      s.resolve(ExpireToast, ThreadListMessage.ToastExpired({ id: 1 }))
+    }),
+  )
 })
 
 /**
