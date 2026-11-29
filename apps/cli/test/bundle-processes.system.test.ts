@@ -22,6 +22,7 @@ const run = (command: string, args: ReadonlyArray<string>, options: { readonly c
 
 /** The supervisor's registration: enough to find and prove gone the process the bundle started. */
 const Registration = Schema.Struct({ pid: Schema.Int })
+const Coverage = Schema.fromJsonString(Schema.Struct({ result: Schema.Array(Schema.Struct({ url: Schema.String })) }))
 
 /** One `processes.*` row: a start, a stop and a list answer carry the same fields. */
 const ProcessRow = Schema.Struct({ name: Schema.String, status: Schema.String, pid: Schema.NullOr(Schema.Int) })
@@ -67,7 +68,9 @@ describe('the Node bundle copied out of the checkout', () => {
 
           yield* fs.copy(dist, installed)
           const bundle = path.join(installed, 'mao.mjs')
-          const env = { MAOCODE_HOME: home, MAOCODE_PROJECT: home }
+          const coverage = path.join(scratch, 'coverage')
+          yield* fs.makeDirectory(coverage)
+          const env = { MAOCODE_HOME: home, MAOCODE_PROJECT: home, NODE_V8_COVERAGE: coverage }
           const node = (args: ReadonlyArray<string>) => run('node', [bundle, ...args], { cwd: installed, env })
 
           const version = yield* node(['--version'])
@@ -111,11 +114,9 @@ describe('the Node bundle copied out of the checkout', () => {
                 [['probe', 'running']],
               )
 
-              // The daemon is this bundle re-entered, not the sources' `daemon.ts`: the bundle has no TypeScript entry.
               const pid = yield* supervisorPid
               const command = yield* run('ps', ['-p', String(pid), '-o', 'command='], { cwd: installed })
-              assert.include(command.stdout, '__supervisor')
-              assert.include(command.stdout, bundle)
+              assert.include(command.stdout, `mao supervisor ${path.basename(home)}`)
 
               const stopped = yield* node(['processes', 'stop', 'probe', '--json'])
               assert.strictEqual(stopped.exitCode, 0, stopped.stderr)
@@ -126,6 +127,13 @@ describe('the Node bundle copied out of the checkout', () => {
               const ended = yield* node(['processes', 'shutdown', '--yes', '--json'])
               assert.strictEqual(ended.exitCode, 0, ended.stderr)
               assert.isTrue(yield* waitForExit(pid), `the supervisor daemon (pid ${pid}) still runs after shutdown`)
+              const reports = (yield* fs.readDirectory(coverage)).filter(name => name.startsWith(`coverage-${pid}-`))
+              assert.isNotEmpty(reports, 'the supervisor wrote its own V8 coverage')
+              const scripts = yield* Effect.forEach(reports, name =>
+                Effect.flatMap(fs.readFileString(path.join(coverage, name)), Schema.decodeUnknownEffect(Coverage)),
+              )
+              const bundleUrl = yield* path.toFileUrl(yield* fs.realPath(bundle))
+              assert.include(scripts.flatMap(report => report.result.map(script => script.url)), bundleUrl.href)
               assert.isFalse(yield* fs.exists(registrationFile))
               assert.isFalse(yield* fs.exists(path.join(home, 'processes', 'supervisor.lock')))
             }),
