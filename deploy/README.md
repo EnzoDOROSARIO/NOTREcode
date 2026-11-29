@@ -270,7 +270,11 @@ benchmark measures the same shapes against these sources yet.
    (`MAOCODE_PARTICIPANT`, kind `service`). Multi-tenant identity needs another `Authenticate` layer (per-installation
    tokens), and the DO instance is chosen by a client-supplied header.
 4. **Detached `observe` taps can be cut.** Kernel observe contributions run in a `forkDetach` fiber; a tap still running
-   when the Worker returns its Response may be cancelled unless forwarded to `ctx.waitUntil`. Not tested.
+   when the Worker returns its Response may be cancelled unless forwarded to `ctx.waitUntil`. `test/wait-until.system.test.ts`
+   now exercises the host side of that: a tap that only writes 150 ms after its call returned still lands in Durable
+   Object storage, and records that the write happened after the response. What stays unproven is the counterfactual —
+   local workerd (Miniflare) does not cut the tap when the handoff is removed, so the test cannot show that `waitUntil`
+   is what saved it. The product seam (Kernel changes wanted 1) is still not built.
 5. **`/health` is liveness only** on both profiles (the transport's route): it says the process answers HTTP, not that
    SQLite or the kernel are healthy.
 6. **Two bundling paths share one rule, not one config.** `src/build-worker.ts` and `alchemy.cloudflare.ts` both import
