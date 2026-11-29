@@ -117,7 +117,7 @@ if [[ "$wanted" == auto ]]; then
     lane=circleci
   fi
   if [[ "$here" == circleci && -z "$actions_token" ]]; then
-    echo "::warning title=CircleCI cannot see GitHub's lanes::add CI_LANE_GITHUB_TOKEN to the CircleCI project's environment variables (plans/work/ci-providers.md); until then auto never falls back to CircleCI"
+    echo "::warning title=CircleCI cannot see GitHub's lanes::auto cannot read the sengi and github lanes here: add CI_LANE_GITHUB_TOKEN to the CircleCI project's environment variables (create it at https://github.com/settings/tokens?type=beta, store it at https://app.circleci.com/settings/project/github/$repo/environment-variables; plans/work/ci-providers.md); until then auto never falls back to CircleCI"
   fi
   echo "::notice title=CI lane $lane::auto picked $lane (sengi $sengi, github $github)"
 fi
