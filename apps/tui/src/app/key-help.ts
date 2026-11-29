@@ -1,6 +1,7 @@
 import type { Schema } from 'effect'
 import type { KeyPress } from '../input/keys.ts'
 import type { Model } from './model.ts'
+import { PromptHistory } from './prompt-history.ts'
 import { ScreenRegistry } from './screens/index.ts'
 import { ScreenSpecs } from './screens/spec.ts'
 import { Text } from '../render/text.ts'
@@ -244,7 +245,10 @@ const hintsOf = (model: Model, context: KeyContext = contextOf(model)): Readonly
     case 'card':
       return cardHints(model)
     case 'composer':
-      return withInbox(model, composerHints(model))
+      // While the reverse search holds the keys, nothing else is dispatched: Esc keeps the draft, Enter hands the match on.
+      return PromptHistory.searching(model)
+        ? [hint(keys.escape, 'keep the draft'), hint(keys.enter, 'put the match in'), hint(keys.upDown, 'prev/next')]
+        : withInbox(model, composerHints(model))
     case 'timeline':
       // While the find bar holds the keys, Esc closes it and the arrows walk the matches: nothing else is dispatched.
       return model.find.searching
@@ -426,6 +430,8 @@ const editorHelp: ReadonlyArray<HelpRow> = [
   { keys: keys.enter, what: 'send; while a turn runs, steer it at the next step' },
   { keys: 'meta+enter, ctrl+s', what: 'steer now (interrupts the model call)' },
   { keys: keys.newline, what: 'newline in the composer' },
+  { keys: keys.upDown, what: 'a prompt this thread sent: up on the first line, down on the last, the unsent draft after the newest one' },
+  { keys: 'ctrl+r', what: 'search the prompts this thread sent: enter puts the match in the composer, esc keeps the draft' },
   { keys: keys.word, what: 'word, or line start/end with cmd; shift selects' },
   { keys: 'home/end ctrl+a/e', what: 'line start/end; ctrl+u/k/w delete' },
   { keys: 'paste', what: '4+ lines collapse; click or enter expands' },
@@ -435,7 +441,10 @@ const editorHelp: ReadonlyArray<HelpRow> = [
 const contextHelp: ReadonlyArray<HelpRow> = [
   { keys: keys.tab, what: 'move focus; except: commands list (next row), screen with sections (next section), question card (type)' },
   { keys: keys.escape, what: 'close what is on top, then the search or the command list; in the composer with nothing open, nothing' },
-  { keys: `${keys.upDown} j k`, what: 'a list row, a thread, a timeline row; in the composer they are not keys' },
+  {
+    keys: `${keys.upDown} j k`,
+    what: 'a list row, a thread, a timeline row; in the composer the arrows are the prompt history and, inside a multi-line draft, the caret',
+  },
   { keys: '/', what: 'composer: commands; sidebar: thread search; transcript: find in this thread' },
   { keys: '?', what: 'the keys, with an empty composer (a draft keeps the ?)' },
   { keys: 'a r c x', what: 'the approval card (a r) and the review card (a c x); a screen uses its own keys' },

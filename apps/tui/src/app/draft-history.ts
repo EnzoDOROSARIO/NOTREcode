@@ -14,9 +14,30 @@ interface Draft {
   readonly pastes: ReadonlyArray<PasteBlock>
 }
 
+/**
+ * A walk back through the prompts a thread sent (`prompt-history.ts`): the thread it started in, the prompt the composer
+ * shows counted from the newest one, and the unsent draft it started from, so walking past the newest prompt gives that
+ * draft back. Absent means the composer holds the person's own draft again.
+ */
+export interface HistoryWalk {
+  readonly thread: string | null
+  readonly index: number
+  readonly draft: { readonly text: string; readonly caret: number; readonly pastes: ReadonlyArray<PasteBlock> }
+}
+
+/** The `Ctrl+R` reverse search open over the same prompts: the query typed so far, and the match it landed on. */
+export interface HistorySearch {
+  readonly query: string
+  readonly index: number
+}
+
 /** The drafts left behind, most recently left first. `null` is the new-thread slot. */
 export interface Drafts {
   readonly slots: ReadonlyArray<{ readonly thread: string | null; readonly draft: Draft }>
+  /** Where a history walk stands (`prompt-history.ts`), or absent. */
+  readonly walk?: HistoryWalk | undefined
+  /** The reverse search over the sent prompts, or absent. */
+  readonly search?: HistorySearch | undefined
 }
 
 /** How many threads keep a draft: enough for the threads a session moves between, small enough to stay trivially bounded. */

@@ -27,6 +27,7 @@ import {
   TuiModel,
 } from './model.ts'
 import { type PasteBlock, Pastes } from './pastes.ts'
+import { PromptHistory } from './prompt-history.ts'
 import { Results } from './result-content.ts'
 import type { Copy } from './selection.ts'
 import { Slash, type SlashRow } from './slash.ts'
@@ -186,7 +187,12 @@ const submit = (model: Model, mode: SteerMode): Next => {
   if (command !== 'not-a-command') return runSlash({ ...model, composer: emptyField }, command.row, command.argument)
   const text = typed.startsWith('//') ? typed.slice(1) : typed
   if (model.question !== null) return answerQuestion(model, model.questionPick, text)
-  const cleared: Model = { ...model, composer: emptyField, pastes: [], timeline: { ...model.timeline, view: TranscriptViewport.latest(model.timeline.view) } }
+  const cleared = PromptHistory.cleared({
+    ...model,
+    composer: emptyField,
+    pastes: [],
+    timeline: { ...model.timeline, view: TranscriptViewport.latest(model.timeline.view) },
+  })
   if (model.selected === null)
     return run(
       { ...cleared, notice: 'creating thread' },
@@ -427,6 +433,21 @@ const updateFind = (model: Model, key: KeyPress): Next => {
   return stay(revealFind({ ...model, find: { ...model.find, query, index: -1 } }, 0))
 }
 
+/**
+ * While the reverse search is open it owns the keys: the query takes what is typed, Enter puts the match in the composer,
+ * the arrows (and Ctrl+R, as readline has it) walk the matches, and Esc restores the draft it started from — the search
+ * never edits the composer, so there is nothing to undo. The status line shows the query and the match found for it.
+ */
+const updateHistorySearch = (model: Model, key: KeyPress): Next => {
+  if (key.id === 'escape') return stay(PromptHistory.close(model))
+  if (key.id === 'return') return stay(PromptHistory.take(model))
+  if (key.id === 'up' || key.id === 'ctrl+r') return stay(PromptHistory.move(model, 1))
+  if (key.id === 'down') return stay(PromptHistory.move(model, -1))
+  if (key.id === 'backspace') return stay(PromptHistory.backspace(model))
+  if (key.id === 'char') return stay(PromptHistory.type(model, key.text))
+  return stay(model)
+}
+
 const runPalette = (model: Model, action: PaletteAction): Next => {
   const closed: Model = { ...model, overlay: { _tag: 'None' } }
   switch (action._tag) {
@@ -587,13 +608,13 @@ const updateMention = (model: Model, key: KeyPress): Next | undefined => {
  * being typed, and the read each list needs runs when its word starts.
  */
 const editComposer = (model: Model, composer: Field): Next => {
-  const next: Model = {
+  const next: Model = PromptHistory.cleared({
     ...model,
     composer,
     pastes: Pastes.keep(composer.text, model.pastes),
     slash: { index: 0, dismissed: model.slash.dismissed && composer.text.startsWith('/') },
     mentions: { ...model.mentions, index: 0, dismissed: model.mentions.dismissed && MentionsMenu.queryOf(composer.text) !== null },
-  }
+  })
   const entering = Slash.queryOf(model.composer.text) === null && Slash.queryOf(composer.text) !== null
   if (entering && model.tools === null && !model.unavailable.includes('tools')) return run(next, { _tag: 'LoadTools' })
   const read = MentionsMenu.ask(next)
@@ -1040,6 +1061,33 @@ const pickStarter = (model: Model, index: number): Next => {
   return task === undefined ? stay(model) : stay({ ...model, composer: { text: task.prompt, caret: task.prompt.length } })
 }
 
+/** The line the caret is on, as its index and the offset its first cell sits at. */
+const lineAt = (text: string, caret: number) => {
+  const lines = text.split('\n')
+  let start = 0
+  for (const [index, line] of lines.entries()) {
+    const end = start + line.length
+    if (caret <= end) return { index, start }
+    start = end + 1
+  }
+  const last = lines.at(-1) ?? ''
+  return { index: lines.length - 1, start: text.length - last.length }
+}
+
+/**
+ * Up and Down inside a multi-line draft: the caret on the line above or below, at the column it held, clamped to that
+ * line. `undefined` on a single-line draft or at the edge, where the key belongs to the prompt history instead.
+ */
+const caretLine = (field: Field, delta: number): Field | undefined => {
+  const lines = field.text.split('\n')
+  const at = lineAt(field.text, field.caret)
+  const target = at.index + delta
+  if (lines.length < 2 || target < 0 || target >= lines.length) return undefined
+  let start = 0
+  for (let index = 0; index < target; index++) start += (lines[index] ?? '').length + 1
+  return { text: field.text, caret: start + Math.min(field.caret - at.start, (lines[target] ?? '').length) }
+}
+
 const updateComposer = (model: Model, key: KeyPress): Next => {
   if (key.id === 'return') {
     const paste = collapsedPasteAt(model)
@@ -1052,6 +1100,13 @@ const updateComposer = (model: Model, key: KeyPress): Next => {
   // ctrl+1..ctrl+3 pick a starter row, but only on an empty draft: a key never eats what the user typed.
   const starter = /^ctrl\+([1-3])$/u.exec(key.id)
   if (starter !== null && model.composer.text === '') return pickStarter(model, Number(starter[1]) - 1)
+  // Up on the first line walks the prompts this thread sent; inside a multi-line draft it moves the caret. Down the same.
+  if (key.id === 'up' || key.id === 'down') {
+    const walked = key.id === 'up' ? PromptHistory.previous(model) : PromptHistory.next(model)
+    if (walked !== undefined) return stay(walked)
+    const moved = caretLine(model.composer, key.id === 'up' ? -1 : 1)
+    return moved === undefined ? stay(model) : stay({ ...model, composer: moved })
+  }
   const composer = editField(model.composer, key, { multiline: true })
   return composer === undefined ? stay(model) : editComposer(model, composer)
 }
@@ -1083,6 +1138,9 @@ const globalKey = (model: Model, key: KeyPress): Next | undefined => {
       return setPanes(model, 'toggle')
     case 'ctrl+f':
       return stay(startSearch(model))
+    // Ctrl+R searches the prompts this thread sent, and only where a composer is typed into: the panels keep their keys.
+    case 'ctrl+r':
+      return model.focus === 'composer' ? stay(PromptHistory.open(model)) : undefined
     case 'ctrl+t':
       return model.unavailable.includes('inbox') ? undefined : openInbox(model)
     case 'f1':
@@ -1111,6 +1169,7 @@ const updateKey = (model: Model, key: KeyPress): Next => {
   const mention = MentionsMenu.isOpen(cleared) ? updateMention(cleared, key) : undefined
   if (mention !== undefined) return mention
   if (cleared.find.searching) return updateFind(cleared, key)
+  if (PromptHistory.searching(cleared)) return updateHistorySearch(cleared, key)
   const global = globalKey(cleared, key)
   if (global !== undefined) return global
   switch (Layout.of(cleared).focus) {
