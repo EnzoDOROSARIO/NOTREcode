@@ -830,6 +830,9 @@ importers:
       '@maocode/drafts':
         specifier: workspace:*
         version: link:../../plugins/drafts
+      '@maocode/drop':
+        specifier: workspace:*
+        version: link:../../plugins/drop
       '@maocode/goals':
         specifier: workspace:*
         version: link:../../plugins/goals
@@ -3361,6 +3364,15 @@ importers:
 
   plugins/drop:
     dependencies:
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.5)
+      '@effect/ui-kit':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.5))(effect@4.1.5)
+      '@maocode/design':
+        specifier: workspace:*
+        version: link:../../packages/design
       '@maocode/events-bus':
         specifier: workspace:*
         version: link:../events-bus
@@ -3373,6 +3385,9 @@ importers:
       '@maocode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
+      '@maocode/web-plugin':
+        specifier: workspace:*
+        version: link:../../packages/web-plugin
       effect:
         specifier: 'catalog:'
         version: 4.1.5

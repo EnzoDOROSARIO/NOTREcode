@@ -37,6 +37,7 @@ import { DropCryptoLayer, openEnvelope, seal } from './seal.ts'
 import { DropOptions } from './settings.ts'
 import { makeDropStore, type DropStore, type StoredDrop, viewOf } from './store.ts'
 import { type Caller, isUnknownOperation, labelOf, listTargets, resolveTarget, type ResolvedTarget } from './targets.ts'
+import { dropsPanel } from './ui-metadata.ts'
 
 /* oxlint-disable antislop/no-export-bag -- this module is the plugin's seam: the runtime built-in (D3) and the tests share its options and factories. */
 /**
@@ -699,6 +700,17 @@ export const makeDropPlugin = (options: DropPluginOptions = {}) =>
         contributeEach({
           select: operation => operation.id === 'activity.scan',
           build: () => ({ phase: 'impl', name: 'drop', match: { keys: [dropActivityKind] }, run: drop.scan }),
+        }),
+        // Its panel (J2): selected by id, not through `@maocode/docklayout/contracts`, so a kernel without the layout
+        // plugin keeps this entry and drop never depends on the layout package.
+        contributeEach({
+          select: operation => operation.id === 'ui.contributions',
+          build: () => ({
+            phase: 'finalize',
+            name: 'ui-drop',
+            map: (entries: ReadonlyArray<unknown>, input: { readonly slot?: string | undefined }) =>
+              Effect.succeed(input.slot === undefined ? [...entries, dropsPanel] : entries),
+          }),
         }),
       ]
     }),

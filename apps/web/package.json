@@ -32,6 +32,7 @@
     "@maocode/discover-ui": "workspace:*",
     "@maocode/docklayout": "workspace:*",
     "@maocode/drafts": "workspace:*",
+    "@maocode/drop": "workspace:*",
     "@maocode/goals": "workspace:*",
     "@maocode/handoff": "workspace:*",
     "@maocode/inbox": "workspace:*",
