@@ -46,38 +46,70 @@ const firstLine = (text: string) => text.trim().split('\n')[0] ?? ''
 /** The identity line `mao federation id` prints before the address it publishes. */
 const identityOf = (text: string) => text.split('\n').find(line => line.startsWith('did:key:')) ?? ''
 
-/** `mao serve` on one installation, up once it printed the address peers dial; killed with the test's scope. */
+/** The `config.json` B boots with: the address it signs its host records at, which is why its port is fixed, not `--port 0`. */
+const federated = (port: number) =>
+  JSON.stringify({
+    server: { host: '127.0.0.1', port },
+    federation: { enabled: true, publicUrl: `http://127.0.0.1:${port}` },
+    participant: { id: 'local', kind: 'human' },
+  })
+
+/** `mao serve` on one installation, up once it printed the address peers dial, or the reason it never did. */
+const upServing = (where: Scratch) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const node = globalThis.process?.execPath ?? 'node'
+    const handle = yield* spawner.spawn(
+      ChildProcess.make(node, [cli, 'serve'], {
+        cwd: where.project,
+        env: { MAOCODE_HOME: where.home, MAOCODE_PROJECT: where.project },
+        extendEnv: true,
+        stdin: 'ignore',
+        killSignal: 'SIGKILL',
+      }),
+    )
+    const seen = yield* Ref.make('')
+    yield* handle.stdout.pipe(
+      Stream.decodeText(),
+      Stream.runForEach(text => Ref.update(seen, current => current + text)),
+      Effect.forkScoped,
+    )
+    // The address, or the exit that says there will be none: a port another test took has to cost one attempt, not the
+    // ninety seconds a silent wait would spend from the test's own budget.
+    const settled = yield* Effect.raceFirst(
+      Ref.get(seen).pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: text => text.includes('http://') }), Effect.as('bound' as const)),
+      handle.exitCode.pipe(Effect.as('exited' as const)),
+    ).pipe(Effect.timeoutOption('90 seconds'))
+    if (Option.isSome(settled) && settled.value === 'bound') return handle
+    const text = yield* Ref.get(seen)
+    yield* handle.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore)
+    const why = Option.isNone(settled) ? 'it stayed silent for 90 seconds' : 'it exited first'
+    return yield* Effect.fail(new Error(`mao serve never printed the address it bound: ${why}; saw: ${text.slice(-2000)}`))
+  })
+
+/**
+ * B serving on the address A hands a thread to, with the port it settled on; killed with the test's scope. Two
+ * installations share one batch of tests, so the port picked here can be taken between the probe and the bind: that is
+ * another attempt on a fresh port, never a wait.
+ */
 const serving = (where: Scratch) =>
   Effect.acquireRelease(
     Effect.gen(function* () {
-      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-      const node = globalThis.process?.execPath ?? 'node'
-      const handle = yield* spawner.spawn(
-        ChildProcess.make(node, [cli, 'serve'], {
-          cwd: where.project,
-          env: { MAOCODE_HOME: where.home, MAOCODE_PROJECT: where.project },
-          extendEnv: true,
-          stdin: 'ignore',
-          killSignal: 'SIGKILL',
-        }),
-      )
-      const seen = yield* Ref.make('')
-      yield* handle.stdout.pipe(
-        Stream.decodeText(),
-        Stream.runForEach(text => Ref.update(seen, current => current + text)),
-        Effect.forkScoped,
-      )
-      const bound = yield* Ref.get(seen).pipe(
-        Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: text => text.includes('http://') }),
-        Effect.timeoutOption('90 seconds'),
-      )
-      if (Option.isNone(bound)) {
-        const text = yield* Ref.get(seen)
-        return yield* Effect.fail(new Error(`mao serve never printed the address it bound; saw: ${text.slice(-2000)}`))
+      const attempts = 3
+      const refused = yield* Ref.make<ReadonlyArray<string>>([])
+      for (let attempt = 0; attempt < attempts; attempt++) {
+        const port = yield* freePort
+        yield* write(where, 'config.json', federated(port))
+        const up = yield* upServing(where).pipe(
+          Effect.map(Option.some),
+          Effect.catch(error => Ref.update(refused, seen => [...seen, error.message]).pipe(Effect.as(Option.none<ChildProcessSpawner.ChildProcessHandle>()))),
+        )
+        if (Option.isSome(up)) return { handle: up.value, port }
       }
-      return handle
+      const seen = yield* Ref.get(refused)
+      return yield* Effect.fail(new Error(`mao serve never came up on any of ${attempts} ports:\n${seen.join('\n')}`))
     }),
-    handle => handle.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore, Effect.timeoutOption('10 seconds')),
+    up => up.handle.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore, Effect.timeoutOption('10 seconds')),
   )
 
 /** The CLI in a real terminal on one installation, as a person runs it: boot text and keys both stream. */
@@ -107,19 +139,9 @@ describe('a generated command that previews before it asks', () => {
         const a = yield* scratch
         const b = yield* scratch
         const path = yield* Path.Path
-        const port = yield* freePort
         // A stays a plain CLI installation that hosts the thread; B is the address the thread moves to.
         yield* write(a, 'config.json', JSON.stringify({ federation: { enabled: true } }))
-        yield* write(
-          b,
-          'config.json',
-          JSON.stringify({
-            server: { host: '127.0.0.1', port },
-            federation: { enabled: true, publicUrl: `http://127.0.0.1:${port}` },
-            participant: { id: 'local', kind: 'human' },
-          }),
-        )
-        yield* serving(b)
+        const { port } = yield* serving(b)
 
         const identityA = identityOf(yield* mao(a, ['federation', 'id']))
         const identityB = identityOf(yield* mao(b, ['federation', 'id']))
@@ -177,8 +199,9 @@ describe('a generated command that previews before it asks', () => {
           'the target stores each message once, in order',
         )
       }).pipe(Effect.scoped, Effect.provide(platform)),
-    // Two installations and two terminals: `mao serve` boots every built-in from sources, and each of the four commands
-    // here boots its own runtime; 10 s covers one of them, not the sequence.
+    // Two installations and two terminals: `mao serve` boots every built-in from sources, and each of the ten commands
+    // here boots its own runtime; 10 s covers one of them, not the sequence. A taken port costs a retry in seconds, so
+    // what is left to wait for is the sequence itself.
     180_000,
   )
 })
