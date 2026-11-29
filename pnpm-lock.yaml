@@ -661,6 +661,9 @@ importers:
       '@maocode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
+      '@maocode/compute':
+        specifier: workspace:*
+        version: link:../../plugins/compute
       '@maocode/config':
         specifier: workspace:*
         version: link:../../plugins/config

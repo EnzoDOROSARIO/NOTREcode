@@ -11,7 +11,8 @@
     "./shell": "./src/shell.ts",
     "./ssh": "./src/ssh.ts",
     "./exposures": "./src/exposures.ts",
-    "./cli/compute": "./src/cli/compute.ts"
+    "./cli/compute": "./src/cli/compute.ts",
+    "./tui/compute": "./src/tui/compute.ts"
   },
   "dependencies": {
     "@maocode/cli-plugin": "workspace:*",
@@ -26,6 +27,18 @@
   },
   "maocode": {
     "id": "compute",
+    "tui": [
+      {
+        "screen": "compute",
+        "title": "Compute",
+        "slash": "compute",
+        "module": "./tui/compute",
+        "operations": [
+          "compute.list",
+          "compute.providers"
+        ]
+      }
+    ],
     "cli": [
       {
         "path": [
