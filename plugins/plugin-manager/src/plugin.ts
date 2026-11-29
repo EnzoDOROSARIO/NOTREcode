@@ -1,3 +1,4 @@
+import { contributeUi } from '@maocode/docklayout/contracts'
 import { contribute, type Contribution, definePlugin } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { PluginControl } from '@maocode/runtime'
@@ -40,6 +41,7 @@ import { makeManager, managerId } from './manager.ts'
 import { scaffold } from './create.ts'
 import { Grants } from './grants.ts'
 import { Sources } from './sources.ts'
+import { packsPanel } from './ui-metadata.ts'
 
 const isManagerError = Schema.is(PluginManagerError)
 
@@ -244,6 +246,7 @@ export const pluginManagerPlugin = definePlugin({
       }),
     ]
     // `tools.exposed` belongs to the mcp built-in; marking without it would target an operation this generation lacks.
-    return active.builtin.includes('mcp') ? [...contributions, exposures] : contributions
+    const ui = contributeUi({ plugin: managerId, entries: [packsPanel] })
+    return active.builtin.includes('mcp') ? [...contributions, exposures, ui] : [...contributions, ui]
   }),
 })

@@ -6,8 +6,10 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
-    "./builtin": "./src/builtin.ts"
+    "./ui-metadata": "./src/ui-metadata.ts",
+    "./ui/packs": "./src/ui/packs.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
