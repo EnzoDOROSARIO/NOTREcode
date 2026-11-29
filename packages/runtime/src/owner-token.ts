@@ -108,12 +108,13 @@ export interface OwnerAuthorityConfig {
 }
 
 /**
- * What the minted owner credential adds beside the three visible groups: the approval mode a thread's tools run under.
- * Neither id is in `@default`, `@ui`, `@admin` or `@guest` — setting one widens what every agent may do unasked — so
- * without them the served owner page can neither read the thread's mode nor change it. A guest, an ordinary browser
- * session and every other credential keep their own ceiling.
+ * What the minted owner credential adds beside the three visible groups: the approval mode a thread's tools run under,
+ * and saving a profile from Settings. None of the ids is in `@default`, `@ui`, `@admin` or `@guest` — setting an
+ * approval mode widens what every agent may do unasked, and creating a profile writes a file the boot then layers — so
+ * without them the served owner page can neither read the thread's mode, change it, nor keep the setup it just made. A
+ * guest, an ordinary browser session and every other credential keep their own ceiling.
  */
-const ownerOnlyOperations: ReadonlyArray<string> = ['approvals.getMode', 'approvals.setMode']
+const ownerOnlyOperations: ReadonlyArray<string> = ['approvals.getMode', 'approvals.setMode', 'profiles.create']
 
 /**
  * What the owner credential `mao serve` minted gets on top of `server.expose`, or `undefined` when it gets nothing.
