@@ -1,7 +1,11 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { Config, Effect, FileSystem, Option, Path } from 'effect'
 import type { Message, Thread } from '@maocode/threads/contracts'
 import type { EditorKey } from '../src/line-editor.ts'
 import { pickerAge, pickerPreview, type PickerRow, threadPicker } from '../src/thread-picker.ts'
+import { recordOutput } from './harness.ts'
+import { scrub } from './scrub.ts'
 
 /** A thread as `threads.list` hands it over: only what the picker reads is meaningful. */
 const thread = (id: string, title: string, updatedAt: number): Thread => ({
@@ -31,11 +35,11 @@ const key = (pressed: Partial<EditorKey>): EditorKey => ({ input: undefined, nam
 
 const now = 10 * 3_600_000
 
-const rows: ReadonlyArray<PickerRow> = [
-  { thread: thread('aaaaaaaa-1', 'newest thread', now - 60_000), preview: pickerPreview(message('new question')) },
-  { thread: thread('bbbbbbbb-2', 'older thread', now - 3 * 3_600_000), preview: pickerPreview(message('older question')) },
-  { thread: thread('cccccccc-3', 'oldest thread', now - 2 * 86_400_000), preview: null },
-]
+const newest: PickerRow = { thread: thread('aaaaaaaa-1', 'newest thread', now - 60_000), preview: pickerPreview(message('new question')) }
+const older: PickerRow = { thread: thread('bbbbbbbb-2', 'older thread', now - 3 * 3_600_000), preview: pickerPreview(message('older question')) }
+const oldest: PickerRow = { thread: thread('cccccccc-3', 'oldest thread', now - 2 * 86_400_000), preview: null }
+
+const rows: ReadonlyArray<PickerRow> = [newest, older, oldest]
 
 describe('resume picker', () => {
   it('prints the title, the age and the last message of every recent thread', () => {
@@ -58,7 +62,7 @@ describe('resume picker', () => {
 
   it('leads with the thread whose run still goes, words its state, then the rest by recency', () => {
     // The oldest thread holds a run waiting on something; the middle one settled a run, so it stays where recency puts it.
-    const withRuns: ReadonlyArray<PickerRow> = [rows[0], { ...rows[1], run: 'completed' }, { ...rows[2], run: 'waiting' }]
+    const withRuns: ReadonlyArray<PickerRow> = [newest, { ...older, run: 'completed' }, { ...oldest, run: 'waiting' }]
     const state = threadPicker.start(withRuns)
     assert.deepStrictEqual(
       state.rows.map(row => row.thread.id),
@@ -119,4 +123,41 @@ describe('resume picker', () => {
       ['now', '1m', '3h', '2d'],
     )
   })
+
+  // Golden rule 9: the picker's screens are not reachable from a test (the REPL reads raw keys off a real terminal), so
+  // the recorded lines are what it draws for a project where one run waits, one runs and two settled.
+  it.live('records the lines the picker draws', () =>
+    Effect.gen(function* () {
+      const state = threadPicker.start([
+        {
+          thread: thread('aaaaaaaa-1', 'rename the lint option', now - 5 * 60_000),
+          preview: pickerPreview(message('rename the path option everywhere')),
+          run: 'completed',
+        },
+        {
+          thread: thread('bbbbbbbb-2', 'budget the nightly sweep', now - 40 * 60_000),
+          preview: pickerPreview(message('run the sweep on the small box')),
+          run: 'running',
+        },
+        {
+          thread: thread('cccccccc-3', 'split the resume picker', now - 3 * 3_600_000),
+          preview: pickerPreview(message('which thread should lead?')),
+          run: 'waitingApproval',
+        },
+        { thread: thread('dddddddd-4', 'older note thread', now - 2 * 86_400_000), preview: null },
+      ])
+      const text = `${threadPicker.lines({ state, now, project: '/tmp/project' }).join('\n')}\n`
+      assert.include(text, 'approval · split the resume picker')
+      const command = 'mao --resume  # the lines thread-picker.ts draws for four threads; the run states come from runs.list, absent means recency'
+      const replace: ReadonlyArray<readonly [string, string]> = [['/tmp/project', '<project>']]
+      yield* recordOutput({ name: 'resume-picker', command, text, replace })
+      // Without the capture flag the committed sample must already read exactly this, so it cannot age silently.
+      const capture = Option.getOrUndefined(yield* Config.option(Config.String('MAOCODE_SCREENSHOTS')).pipe(Effect.orElseSucceed(() => Option.none())))
+      if (capture === '1') return
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const committed = yield* fs.readFileString(path.resolve(import.meta.dirname, '..', 'artifacts', 'resume-picker.txt'))
+      assert.strictEqual(committed, `$ ${command}\n${scrub({ text, replace })}`, 'run MAOCODE_SCREENSHOTS=1 to refresh the recording')
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
 })
