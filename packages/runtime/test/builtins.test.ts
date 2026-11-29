@@ -127,6 +127,7 @@ describe('built-in plugins', () => {
               'agent-presets',
               'keep-awake',
               'starters',
+              'side-chat',
               'leftovers',
               'activity',
             ])
