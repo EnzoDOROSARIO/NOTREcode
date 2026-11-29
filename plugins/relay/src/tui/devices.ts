@@ -1,0 +1,112 @@
+import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
+import { Schema } from 'effect'
+import { describeCarrierPath } from '../carrier.ts'
+import { Device, devicesList, devicesRevoke, relayStatus, RelayStatus } from '../contracts.ts'
+
+/**
+ * Who reaches this installation through the relay: the status of the connection first (the URL, how the records travel,
+ * the installation it is reachable as, and what is open on it), then one row per paired device with what it may reach,
+ * when it was last seen and what it may do. `x` revokes the picked device after a second press: a revoked device must
+ * pair again. Two reads, in that order: `devices.list` for the rows, `relay.status` for the status above them.
+ */
+
+const Listed = Schema.Struct({ devices: Schema.Array(Device) })
+const RowKey = Schema.Struct({ id: Schema.optionalKey(Schema.String) })
+
+/** A timestamp the way `mao devices list` prints it: ISO 8601, to the second. */
+const at = (when: number) => new Date(when).toISOString().replace(/\.\d+Z$/u, 'Z')
+
+const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`
+
+/** What the connection line says: whether this process holds the relay, and how its records travel when it does. */
+const connectionOf = (status: RelayStatus): string => {
+  if (status.connection === null) return 'no connection here'
+  return status.path === null ? status.connection : `${status.connection} ${describeCarrierPath(status.path)}`
+}
+
+/** The status rows: the relay, the installation this one is reachable as, and what is open on it. */
+const statusRows = (status: RelayStatus): ReadonlyArray<ScreenRow> => [
+  { key: 'relay', label: 'relay', detail: `${status.relay ?? '(relay.url not set)'} · ${connectionOf(status)}`, section: 'relay', data: {} },
+  {
+    key: 'installation',
+    label: 'installation',
+    detail: [status.installation, ...(status.peerUrl === null ? [] : [status.peerUrl]), `rendezvous ${status.rendezvous}`].join(' · '),
+    section: 'relay',
+    data: {},
+  },
+  {
+    key: 'sessions',
+    label: 'sessions',
+    detail: [
+      plural(status.sessions, 'session'),
+      plural(status.devices, 'device'),
+      `${plural(status.pendingPairings, 'pairing link', 'pairing links')} open`,
+    ].join(' · '),
+    section: 'relay',
+    data: {},
+  },
+]
+
+/** Where a device sits: one still waiting for its match code, one reaching this installation, one already cut off. */
+const sectionOf = (device: Device): string => (device.revokedAt === null ? (device.confirmedAt === null ? 'awaiting confirmation' : 'paired') : 'revoked')
+
+/** One row per device: its mark, its id, what it may reach, when it was last seen and what it may do. */
+const deviceRow = (device: Device): ScreenRow => ({
+  key: `device:${device.id}`,
+  label: `${device.revokedAt !== null ? '✗' : device.confirmedAt === null ? '?' : '●'} ${device.name}`,
+  detail: [
+    device.id,
+    device.expose.join(',') || 'nothing exposed',
+    `seen ${device.lastSeenAt === null ? 'never' : at(device.lastSeenAt)}`,
+    ...(device.expiresAt === null ? [] : [`expires ${at(device.expiresAt)}`]),
+    ...(device.approve ? ['may approve runs'] : []),
+    ...(device.confirmedAt === null ? [`match code ${device.sas ?? 'XXXX-XXXX'}`] : []),
+    ...(device.revokedAt === null ? [] : [`revoked ${at(device.revokedAt)}`]),
+  ].join(' · '),
+  section: sectionOf(device),
+  data: { id: device.id },
+})
+
+/** No device yet: one row naming the command that pairs one, instead of an empty screen. */
+const noDevices: ScreenRow = { key: 'empty', label: 'no device is paired', detail: 'mao pair prints a link and its QR code', section: 'paired', data: {} }
+
+const rows = (output: Schema.Json, also?: Schema.Json): ReadonlyArray<ScreenRow> => {
+  const listed = ScreenSpecs.decode(Listed, output).devices
+  return [...(also === undefined ? [] : statusRows(ScreenSpecs.decode(RelayStatus, also))), ...(listed.length === 0 ? [noDevices] : listed.map(deviceRow))]
+}
+
+/** The id of the device a row names, or the reason this row names none: a status row is not revocable. */
+const idOf = (row: ScreenRow): string => {
+  const id = ScreenSpecs.decode(RowKey, row.data).id
+  if (id === undefined) throw new Error('a relay status row names no device to revoke: pick a device row')
+  return id
+}
+
+/** What the revoke answered, in the words of the person who asked for it. */
+const revokedText = (output: Schema.Json): string => {
+  const device = ScreenSpecs.decode(Device, output)
+  return `${device.name} is revoked · it must pair again to reach this installation`
+}
+
+/** The relay this installation reaches, the devices paired through it, and `x` revoking one after a second press. */
+const devicesScreen: ScreenSpec = {
+  id: 'devices',
+  title: 'Devices',
+  slash: 'devices',
+  load: { operation: devicesList.id, input: () => ({}) },
+  also: { operation: relayStatus.id, input: () => ({}) },
+  rows,
+  actions: [
+    {
+      key: 'x',
+      label: 'Revoke',
+      operation: devicesRevoke.id,
+      input: row => ({ id: idOf(row), confirm: true }),
+      confirm: true,
+      after: 'result',
+      format: revokedText,
+    },
+  ],
+}
+
+export default devicesScreen

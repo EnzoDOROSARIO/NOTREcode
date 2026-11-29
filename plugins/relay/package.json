@@ -15,7 +15,8 @@
     "./config": "./src/config.ts",
     "./peer": "./src/peer.ts",
     "./pair-options": "./src/pair-options.ts",
-    "./cli/relay": "./src/cli/relay.ts"
+    "./cli/relay": "./src/cli/relay.ts",
+    "./tui/devices": "./src/tui/devices.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
@@ -137,6 +138,19 @@
         "json": "RelayStatus {relay, rendezvous, installation, connection, sessions, devices, pendingPairings}",
         "replaces": [
           "relay.status"
+        ]
+      }
+    ],
+    "tui": [
+      {
+        "screen": "devices",
+        "title": "Devices",
+        "slash": "devices",
+        "module": "./tui/devices",
+        "operations": [
+          "devices.list",
+          "relay.status",
+          "devices.revoke"
         ]
       }
     ]
