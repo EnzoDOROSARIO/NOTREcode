@@ -48,17 +48,17 @@ const textOf = (spec: RenderSpec, output: CacheEntry | CacheStats | null) =>
     .join('\n') ?? ''
 
 describe('the cache operations as every channel sees them', () => {
-  it.effect('offers get, put, delete and stats as `mao cache …`, and calls delete destructive', () =>
+  it.effect('offers get, put, delete, stats and enroll as `mao cache …`, and calls delete destructive', () =>
     Effect.gen(function* () {
       const exposed = yield* tools(yield* boot)
       assert.deepStrictEqual(
         exposed.map(entry => entry.operation),
-        ['cache.get', 'cache.put', 'cache.delete', 'cache.stats'],
-        'the four operations cacheBuiltin declares are the four it exposes',
+        ['cache.get', 'cache.put', 'cache.delete', 'cache.stats', 'cache.enroll'],
+        'the five operations the plugin declares are the five it exposes',
       )
       assert.deepStrictEqual(
         exposed.map(spellingOf),
-        ['cache get', 'cache put', 'cache delete', 'cache stats'],
+        ['cache get', 'cache put', 'cache delete', 'cache stats', 'cache enroll'],
         'a generated command is spelled from the id alone, so `mao cache stats` is the command a person types',
       )
       // A spelling that drifted from the id would make a plan or a log name a command that does not exist.

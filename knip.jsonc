@@ -39,6 +39,9 @@
         // `node tooling/release-sign/main.ts sign <dist>` writes the release's `SHA256SUMS.sig`; `.github/workflows/release-cli.yml`
         // is the only caller, so nothing in the repository imports it.
         "tooling/release-sign/main.ts",
+        // `node tooling/cache/ci-sign.ts` is the CI writer's own step: a workflow runs it by path before its gates, so no
+        // module imports it.
+        "tooling/cache/ci-sign.ts",
       ],
       "project": ["bench/**/*.{ts,mjs}", "tooling/**/*.{ts,mjs}", "*.ts"],
       // tooling/lint-ratchet spawns node_modules/.bin/oxlint by path, and tooling/typecheck spawns
