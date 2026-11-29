@@ -912,6 +912,49 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       ],
     },
   },
+  // The pull request family (workspace-jj; off until `workspace.pullRequests.secret` names a token): what a forge would
+  // publish, the repository's pull requests, and opening one. Opening publishes to everyone with repository access, so
+  // it is destructive and takes the input's own `confirm: true`.
+  {
+    _tag: 'Tool',
+    operation: 'workspaces.forgeInspection',
+    cli: { capabilities: ['tools', 'workspace'], path: ['workspaces', 'forge'], positional: [threadArgument('thread')] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          when: '{supported|yes:1}',
+          lines: ['{owner}/{repo}\tbranch {branch|default:(no single bookmark)}\t{clean|yes:clean,no:uncommitted changes}\tbase {base}'],
+        },
+        {
+          when: '{supported|no:1}',
+          lines: [{ status: 'this workspace spans several repositories: there is no single branch to publish.' }],
+        },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'thread.pullRequest.list',
+    cli: { capabilities: ['tools', 'workspace'], path: ['workspaces', 'pr', 'list'], positional: [threadArgument('thread')] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: 'pullRequests',
+          lines: ['#{number}\t{state}\t{head} → {base}\t{title}\t{url}'],
+          empty: 'no pull request matches; `mao workspaces pr open <thread> --title "<title>"` opens one.',
+        },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'thread.pullRequest.open',
+    destructive: true,
+    cli: { capabilities: ['tools', 'workspace'], path: ['workspaces', 'pr', 'open'], positional: [threadArgument('thread')] },
+    render: { _tag: 'Text', lines: ['#{number}\t{state}\t{head} → {base}\t{title}\t{url}'] },
+  },
   { _tag: 'Tool', operation: 'workspaces.diff' },
   {
     _tag: 'Tool',

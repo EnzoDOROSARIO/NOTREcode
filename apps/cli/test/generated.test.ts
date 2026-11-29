@@ -4,6 +4,7 @@ import { CommandSpec } from 'effect/cli'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schema, Stdio } from 'effect'
 import { commandTable } from '../src/command-table.ts'
 import { cliTree } from '../src/cli.ts'
+import { builtinOperations } from '../src/exposed/builtin-operations.gen.ts'
 import { generatedFor, needsCurrent } from '../src/exposed/load.ts'
 import type { ExposedOperation } from '../src/exposed/manifest.ts'
 import { exposedPlan } from '../src/exposed/plan.ts'
@@ -401,6 +402,68 @@ describe('planning commands from exposure', () => {
     // A one-word path is a top-level command (`mao ps` for processes.list).
     const [top] = exposedPlan.commands({ operations: [exposed('processes.list', { type: 'object', properties: {} }, { cli: { path: ['plist'] } })] })
     assert.deepStrictEqual(top?.path, ['plist'])
+  })
+})
+
+/**
+ * WO-1 (#11): `thread.pullRequest.open`, `thread.pullRequest.list` and `workspaces.forgeInspection` shipped with a
+ * README, a feature entry and a VISION line but no exposure entry, so no channel reached them (golden rule 3). The
+ * snapshot below is what `mao --help`, the MCP server, the agent tools and the web palette all read.
+ */
+describe('the pull request family reaches every channel', () => {
+  const builtin = (operation: string) => {
+    const found = builtinOperations.find(candidate => candidate.operation === operation)
+    assert.isDefined(found, `${operation} is exposed on no channel: add its Tool entry beside the operation`)
+    return found
+  }
+
+  it('offers thread.pullRequest.open as a destructive `mao workspaces pr open` taking --confirm', () => {
+    const open = builtin('thread.pullRequest.open')
+    assert.isFalse(open.readOnly)
+    assert.isTrue(open.destructive, 'opening a pull request is visible to everyone with repository access')
+    assert.deepStrictEqual(open.cli?.path, ['workspaces', 'pr', 'open'])
+    assert.deepStrictEqual(
+      fieldsOf(open.inputSchema)
+        .filter(field => field.confirm)
+        .map(field => field.flag),
+      ['confirm'],
+    )
+  })
+
+  it('offers thread.pullRequest.list and workspaces.forgeInspection as read-only commands', () => {
+    const list = builtin('thread.pullRequest.list')
+    assert.isTrue(list.readOnly)
+    assert.isFalse(list.destructive)
+    assert.deepStrictEqual(list.cli?.path, ['workspaces', 'pr', 'list'])
+    const inspection = builtin('workspaces.forgeInspection')
+    assert.isTrue(inspection.readOnly)
+    assert.deepStrictEqual(inspection.cli?.path, ['workspaces', 'forge'])
+  })
+
+  it('parses each command, taking the thread as an argument that falls back to $MAO_THREAD_ID', () => {
+    const operations = ['thread.pullRequest.open', 'thread.pullRequest.list', 'workspaces.forgeInspection'].map(builtin)
+    const plan = new Map(exposedPlan.commands({ operations }).map(command => [command.path.join(' '), command] as const))
+    const cli = cliTree.make({ commands: [...plan.values()] })
+    for (const words of [
+      ['workspaces', 'pr', 'open'],
+      ['workspaces', 'pr', 'list'],
+      ['workspaces', 'forge'],
+    ]) {
+      const command = plan.get(words.join(' '))
+      assert.isDefined(command, `mao ${words.join(' ')} is not planned`)
+      assert.deepStrictEqual(
+        command.positionals.map(argument => [argument.field.flag, argument.env]),
+        [['thread', 'MAO_THREAD_ID']],
+      )
+      assert.isDefined(Option.getOrUndefined(CommandSpec.resolve(cli, ['mao', ...words])), `mao ${words.join(' ')} does not parse`)
+    }
+    // The flags are the input fields, with the thread among them; the confirm opt-in is `--yes`, never a flag of its own.
+    const open = plan.get('workspaces pr open')
+    assert.deepStrictEqual(
+      open?.fields.map(field => field.flag),
+      ['thread', 'title', 'body', 'head', 'base'],
+    )
+    assert.strictEqual(open?.confirmKey, 'confirm')
   })
 })
 

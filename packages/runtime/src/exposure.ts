@@ -248,6 +248,11 @@ export const clientOperations: ReadonlyArray<string> = [
   // one writes a repository, so those stay @admin.
   'workspaces.list',
   'workspaces.status',
+  // What a forge would publish from that workspace (origin, branch, clean) and the repository's pull requests: reads the
+  // operations make with the installation's own token, never a token value. Opening one writes the remote repository,
+  // the same decision as integrating, so it is @admin.
+  'workspaces.forgeInspection',
+  'thread.pullRequest.list',
   // Paired clients discover eligible targets and send or manage their own drops; the plugin enforces row and thread access.
   'drop.targets',
   'drop.send',
@@ -343,6 +348,9 @@ export const adminOperations: ReadonlyArray<string> = [
   'workspaces.create',
   'workspaces.integrate',
   'workspaces.remove',
+  // Opening a pull request publishes the workspace branch on the forge: a write on a remote repository, and one
+  // everyone with repository access sees, so it stays with the owner like integrating.
+  'thread.pullRequest.open',
   'checkpoints.rewind',
   'processes.start',
   'processes.stop',
