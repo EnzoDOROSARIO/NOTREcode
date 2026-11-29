@@ -1,9 +1,11 @@
 import { describe, expect, it } from '@effect/vitest'
+import { Scene } from 'foldkit/test'
 import { documentVersion, emptyLayout, type Layout, layoutProblem, type LayoutDocument, Layouts } from '../src/layout/index.ts'
 import { Message, type Model } from '../src/model.ts'
 import { createRegistry, slotItemKey } from '../src/registry.ts'
-import { documentOf, makeUpdate } from '../src/update.ts'
+import { FocusSelector, documentOf, makeUpdate } from '../src/update.ts'
 import { initialModel } from '../src/panels.ts'
+import { makeView } from '../src/view.ts'
 import { counterBody, noteText, notesBody, statusBody } from './demo/panels.ts'
 
 const setup = async (defaultDocument: () => LayoutDocument = () => ({ version: documentVersion, layout: emptyLayout, states: {} })) => {
@@ -377,4 +379,38 @@ describe('docks', () => {
     send(Message.NudgedDock({ side: 'left', delta: 16 }))
     expect(Layouts.docksOf(current().layout).left.width).toBe(280)
   })
+})
+
+describe('tab keyboard', () => {
+  /**
+   * Two Notes tabs, the first shown and the second only holding the keyboard: `role=tab` is a button, so Enter or
+   * Space on the focused tab shows it. A tab that answers only the pointer and the arrow keys leaves the first
+   * tab's body up.
+   */
+  const showOnKey = async (key: string) => {
+    const { send, current, registry, update } = await setup()
+    send(Message.OpenedPanel({ kind: 'notes', params: { topic: 'a' } }))
+    send(Message.OpenedPanel({ kind: 'notes', params: { topic: 'b' } }))
+    const [first, second] = Object.keys(current().layout.panels)
+    send(Message.ActivatedTab({ panel: first ?? '' }))
+    const tab = (panel: string) => Scene.selector(`[data-wb-tab="${panel}"]`)
+    const view = makeView(registry)
+    // Bodies kept from a saved layout: no mount to start, so the scene is only about the key.
+    const model = { ...current(), loaded: ['notes'], states: { [first ?? '']: { text: 'a' }, [second ?? '']: { text: 'b' } } }
+    Scene.scene(
+      { update, view: (state, h) => view(state, {}, h) },
+      Scene.given(model),
+      Scene.expect(tab(first ?? '')).toHaveAttr('aria-selected', 'true'),
+      Scene.expect(tab(second ?? '')).toHaveAttr('aria-selected', 'false'),
+      Scene.keydown(tab(second ?? ''), key),
+      Scene.expectHandled(),
+      Scene.Command.resolve(FocusSelector, Message.FocusedElement()),
+      Scene.expect(tab(second ?? '')).toHaveAttr('aria-selected', 'true'),
+      Scene.expect(tab(first ?? '')).toHaveAttr('aria-selected', 'false'),
+    )
+  }
+
+  it('shows the focused tab on Enter', () => showOnKey('Enter'))
+
+  it('shows the focused tab on Space', () => showOnKey(' '))
 })

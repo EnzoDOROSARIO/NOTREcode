@@ -579,6 +579,8 @@ export const makeView = <R>(registry: Registry<R>) => {
         h.OnKeyDownPreventDefault((key, modifiers) => {
           // A modified key is a layout command (Ctrl+Alt+Enter maximizes), answered by the document listener.
           if (modifiers.ctrlKey || modifiers.altKey || modifiers.metaKey) return Option.none()
+          // A focused tab activates like a button: Enter or Space shows that panel, whatever tab came before it.
+          if (key === 'Enter' || key === ' ') return Option.some(Message.ActivatedTab({ panel: panel.id }))
           const index = group.panels.indexOf(panel.id)
           const neighbour = tabNeighbours[key]?.(group.panels, index)
           if (neighbour !== undefined) return Option.some(Message.ActivatedTab({ panel: neighbour }))

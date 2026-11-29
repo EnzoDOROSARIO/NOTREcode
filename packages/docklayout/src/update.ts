@@ -9,7 +9,8 @@ import { type KeyCommand, Message, type Model } from './model.ts'
 import type { Registry } from './registry.ts'
 import { LayoutStore } from './store.ts'
 
-const FocusSelector = Command.define('FocusSelector', {
+/** Moves DOM focus to a selector; exported so a test can resolve the focus a tab activation dispatches. */
+export const FocusSelector = Command.define('FocusSelector', {
   args: { selector: Schema.String },
   messages: [Message.FocusedElement],
   execute: ({ selector }) =>
