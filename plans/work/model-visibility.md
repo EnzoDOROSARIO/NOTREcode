@@ -35,7 +35,7 @@ Tests (scripted model, no tokens), each failing before the change: `plugins/agen
 
 | Item | Status | Why |
 | --- | --- | --- |
-| Web header and TUI chip read the loaded message window | PREFERRED next | A thread longer than the window whose last change is older falls back to the picker choice; `threads.model` already answers it, the views do not call it yet |
+| Web header and TUI chip read the loaded message window | DONE | Every native step stamp (`agent.step`) carries the model that answered, and `ModelChanges.currentOf` falls back to it, so the newest page names the model even when its change is older (`plugins/threads/test/model-changes.test.ts`). An external CLI's thread still names it only on the message that changed it |
 | `agent.events` carries no model | DECIDED | The change is a durable message part delivered by `messages.watch`; a duplicate live event would be a second source of truth |
 | Account rotation on quota (same model, another account) | DEFERRED | Not a model change; `usage` records the account per call |
 | A thread older than 5,000 messages with no recorded change restates its model on the next turn | ACCEPTED | `ModelRecord.latest` scans at most 10 pages of 500 |

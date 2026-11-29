@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { configSet } from '@maocode/config/contracts'
 import { Kernel } from '@maocode/kernel'
 import { scriptedModels } from '@maocode/models'
-import { messagesSend, threadsCreate, threadsModel } from '@maocode/threads/contracts'
+import { messagesList, messagesSend, ModelChanges, threadsCreate, threadsModel } from '@maocode/threads/contracts'
 import { Effect } from 'effect'
 import { agentRun } from '../src/index.ts'
 import { scratch, session } from './harness.ts'
@@ -29,7 +29,7 @@ describe('the model a thread runs on', () => {
             workspace: dirs.workspace,
             config: true,
             agentLoop: { defaultModel: 'scripted/default' },
-            turns: [{ text: ['one'] }, { text: ['two'] }, { text: ['three'] }, { text: ['four'] }],
+            turns: [{ text: ['one'] }, { text: ['two'] }, { text: ['three'] }, { text: ['four'] }, { text: ['five'] }],
           },
           Effect.gen(function* () {
             const kernel = yield* Kernel
@@ -57,6 +57,10 @@ describe('the model a thread runs on', () => {
             assert.isTrue((report.changes[1]?.seq ?? 0) > (report.changes[0]?.seq ?? 0))
             assert.strictEqual(report.origin, 'own')
             assert.isNull(report.parent)
+            // The newest answer alone, as a page of a long thread loads it, still names the model it carries no change for.
+            yield* ask(thread, 'scripted/fast')
+            const newest = (yield* kernel.invoke(messagesList, { thread, order: 'desc', limit: 1 })).messages
+            assert.deepStrictEqual(ModelChanges.currentOf(newest), report.current)
           }),
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

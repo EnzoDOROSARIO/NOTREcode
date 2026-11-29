@@ -66,8 +66,27 @@ const changesOf = (messages: ReadonlyArray<MessageLike>): ReadonlyArray<Recorded
     return change === undefined ? [] : [{ ...change, seq: message.seq, at: message.at }]
   })
 
-/** The model the thread runs on now: the last change's target, null before the first answer. */
-const currentOf = (messages: ReadonlyArray<MessageLike>): ModelRef | null => changesOf(messages).at(-1)?.to ?? null
+/** The native loop's step stamp also names the model that answered, so a window newer than the last change still knows it. */
+const stepKind = 'agent.step'
+const StepModel = Schema.Struct({ model: ModelRef })
+const decodeStepModel = Schema.decodeUnknownOption(StepModel)
+
+const modelOf = (message: MessageLike): ModelRef | undefined => {
+  const change = changeOf(message)
+  if (change !== undefined) return change.to
+  for (const part of message.parts) if (part._tag === 'Extension' && part.kind === stepKind) return Option.getOrUndefined(decodeStepModel(part.data))?.model
+  return undefined
+}
+
+/** The model the thread runs on now, from the newest message that names one; null before the first answer. */
+const currentOf = (messages: ReadonlyArray<MessageLike>): ModelRef | null => {
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const message = messages[index]
+    const found = message === undefined ? undefined : modelOf(message)
+    if (found !== undefined) return found
+  }
+  return null
+}
 
 const label = (ref: ModelRef): string => (ref.effort === null ? ref.model : `${ref.model} · ${ref.effort}`)
 

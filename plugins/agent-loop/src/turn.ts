@@ -392,7 +392,10 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
                 operationId: toolset.operationOf.get(call.name)?.id ?? null,
                 input: call.params,
               }))
-        const meta: StepMeta = { runId, step, promptThrough: prompt.through }
+        const stamp: StepMeta = { runId, step, promptThrough: prompt.through }
+        const answered = answer.finish
+        const meta: StepMeta =
+          answered === undefined ? stamp : { ...stamp, model: { model: answered.model, provider: answered.provider, effort: answered.reasoningEffort ?? null } }
         const content: Array<MessagePart> = []
         if (answer.reasoning.length > 0) content.push({ _tag: 'Extension', kind: partKinds.reasoning, data: { text: answer.reasoning } })
         if (answer.text.length > 0) content.push({ _tag: 'Text', text: answer.text })

@@ -1,5 +1,5 @@
 import type { ModelMessage, ToolSpec, UserAttachment } from '@maocode/models/contracts'
-import type { Message, MessagePart } from '@maocode/threads/contracts'
+import { type Message, type MessagePart, ModelRef } from '@maocode/threads/contracts'
 import { Option, Schema } from 'effect'
 import { StoredContextInjection } from './context-injection.ts'
 import { toolNameOf } from './tools.ts'
@@ -13,7 +13,13 @@ export const partKinds = {
   compaction: 'agent.compaction',
 } as const
 
-export const StepMeta = Schema.Struct({ runId: Schema.String, step: Schema.Int, promptThrough: Schema.Int })
+export const StepMeta = Schema.Struct({
+  runId: Schema.String,
+  step: Schema.Int,
+  promptThrough: Schema.Int,
+  /** The model that answered this step, so a page of the thread names the model without its older change part. */
+  model: Schema.optionalKey(ModelRef),
+})
 export type StepMeta = typeof StepMeta.Type
 
 const ReasoningData = Schema.Struct({ text: Schema.String })
