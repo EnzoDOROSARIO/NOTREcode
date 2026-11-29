@@ -99,6 +99,10 @@ export type Overlay =
       readonly confirming: { readonly action: string; readonly row: string } | null
       readonly error: string
       readonly loading: boolean
+      /** The filter query the screen's `filter` read is narrowing by; empty when it shows its load's own rows. */
+      readonly query: Field
+      /** The user is typing into the filter line: keys edit it instead of moving through the rows. */
+      readonly filtering: boolean
     }
 
 /** What a status-line chip or a panel header opens: the inbox, the agent and model picker, the mode form, the connection details, the thread list. */
@@ -347,8 +351,9 @@ export type Msg =
   | { readonly _tag: 'QuestionsLoaded'; readonly thread: string; readonly question: QuestionCard | null }
   | { readonly _tag: 'QuestionAnswered'; readonly thread: string }
   | { readonly _tag: 'ScreenSpecLoaded'; readonly id: string }
-  | { readonly _tag: 'ScreenLoaded'; readonly id: string; readonly output: Schema.Json; readonly extra?: Schema.Json | undefined }
-  | { readonly _tag: 'ScreenFailed'; readonly id: string; readonly message: string }
+  /** An answer to one read a screen named, tagged with the filter query it answered so a stale one is dropped. */
+  | { readonly _tag: 'ScreenLoaded'; readonly id: string; readonly query: string; readonly output: Schema.Json; readonly extra?: Schema.Json | undefined }
+  | { readonly _tag: 'ScreenFailed'; readonly id: string; readonly message: string; readonly query?: string | undefined }
   | {
       readonly _tag: 'ScreenActionDone'
       readonly id: string
@@ -425,6 +430,11 @@ export type Command =
       readonly operation: string
       readonly input: Schema.Json
       readonly also?: { readonly operation: string; readonly input: Schema.Json; readonly when?: ((primary: Schema.Json) => boolean) | undefined } | undefined
+      /**
+       * The filter query this read answers, `''` when the screen shows its own load's rows. Every keystroke starts its own
+       * read, so the answer carries the query back: one for a query the line no longer holds is stale and never drawn.
+       */
+      readonly query: string
     }
   | {
       readonly _tag: 'ScreenAction'

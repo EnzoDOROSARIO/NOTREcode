@@ -286,15 +286,21 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
     case 'LoadScreen':
       return Effect.gen(function* () {
         const result = yield* connection.invokeEncoded(command.operation, command.input).pipe(Effect.result)
-        if (result._tag === 'Failure') return yield* emit({ _tag: 'ScreenFailed', id: command.id, message: describe(result.failure) })
+        if (result._tag === 'Failure') return yield* emit({ _tag: 'ScreenFailed', id: command.id, query: command.query, message: describe(result.failure) })
         const output = yield* Schema.decodeUnknownEffect(Schema.Json)(result.success)
         const also = command.also
-        if (also === undefined) return yield* emit({ _tag: 'ScreenLoaded', id: command.id, output })
+        if (also === undefined) return yield* emit({ _tag: 'ScreenLoaded', id: command.id, query: command.query, output })
         // A second read that the first's output rules out (no team, so no feed) is skipped, not failed.
-        if (also.when !== undefined && !also.when(output)) return yield* emit({ _tag: 'ScreenLoaded', id: command.id, output })
+        if (also.when !== undefined && !also.when(output)) return yield* emit({ _tag: 'ScreenLoaded', id: command.id, query: command.query, output })
         const second = yield* connection.invokeEncoded(also.operation, also.input).pipe(Effect.result)
-        if (second._tag === 'Failure') return yield* emit({ _tag: 'ScreenFailed', id: command.id, message: describe(second.failure) })
-        yield* emit({ _tag: 'ScreenLoaded', id: command.id, output, extra: yield* Schema.decodeUnknownEffect(Schema.Json)(second.success) })
+        if (second._tag === 'Failure') return yield* emit({ _tag: 'ScreenFailed', id: command.id, query: command.query, message: describe(second.failure) })
+        yield* emit({
+          _tag: 'ScreenLoaded',
+          id: command.id,
+          query: command.query,
+          output,
+          extra: yield* Schema.decodeUnknownEffect(Schema.Json)(second.success),
+        })
       })
     case 'ScreenAction':
       return Effect.gen(function* () {

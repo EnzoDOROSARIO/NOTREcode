@@ -15,9 +15,11 @@ export interface ScreenAvailability {
   readonly tools: ReadonlyArray<{ readonly operation: string }> | null
 }
 
-/** What a screen's load receives: the open thread id, for the operations scoped to a thread. */
+/** What a screen's reads receive: the open thread id, for the operations scoped to a thread, and the typed filter query. */
 interface ScreenContext {
   readonly thread: string | null
+  /** What the user typed into the screen's filter, `''` when nothing narrows it. */
+  readonly query: string
 }
 
 /** One operation a screen loads: its id, and the input the open thread fills. */
@@ -26,6 +28,13 @@ interface ScreenLoad {
   readonly input: (context: ScreenContext) => Schema.Json
   /** The second read runs only when this holds of the first's output (`team.feed` needs a team to list). */
   readonly when?: ((primary: Schema.Json) => boolean) | undefined
+}
+
+/** A screen's typed filter: the read `/` runs with the query, and the rows its own output becomes. */
+interface ScreenFilter {
+  readonly operation: string
+  readonly input: (query: string, context: ScreenContext) => Schema.Json
+  readonly rows: (output: Schema.Json) => ReadonlyArray<ScreenRow>
 }
 
 /** One row of a screen: what it shows, the section Tab moves through, and the output its actions read. */
@@ -79,6 +88,11 @@ export interface ScreenSpec {
    * and `team.feed` the threads of a teammate (`plans/team-space.md`, chunk F).
    */
   readonly also?: ScreenLoad | undefined
+  /**
+   * The typed filter (`/`): the read named here runs with the query and its rows replace the load's, so a screen narrows
+   * where the list is long (`config.search` over `config.diff`). An empty query shows the load's own rows again.
+   */
+  readonly filter?: ScreenFilter | undefined
   /** The screen shows only while this holds: one whose operation this installation does not expose stays out of the palette. */
   readonly when?: ((model: ScreenAvailability) => boolean) | undefined
   /** Decodes the operation's output with Effect Schema; a shape mismatch becomes the screen's error line. */

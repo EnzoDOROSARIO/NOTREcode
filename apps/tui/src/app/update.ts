@@ -293,11 +293,47 @@ const openHelp = (model: Model): Next => stay({ ...model, overlay: { _tag: 'Help
 const screenActionOf = (spec: ScreenSpec | undefined, key: KeyPress) =>
   spec?.actions.find(entry => (key.id === 'return' ? entry.key === 'return' : key.id === 'char' && key.text.length === 1 && entry.key === key.text))
 
-/** The one or two reads a screen names, with the open thread filled in; a reload after an action reuses it. */
+/** The filter query a screen's overlay is narrowing by, `''` when it shows its own load's rows. */
+const queryOf = (model: Model): string => (model.overlay._tag === 'Screen' ? model.overlay.query.text.trim() : '')
+
+/**
+ * A screen's rows from an answer: the filter's own when a query narrowed it (`ScreenSpec.filter.rows`), else the load's,
+ * with the `also` read beside it.
+ */
+const filteredRows = (spec: ScreenSpec, overlay: Extract<Overlay, { _tag: 'Screen' }>, msg: Extract<Msg, { _tag: 'ScreenLoaded' }>) => {
+  const { filter } = spec
+  if (filter !== undefined && overlay.query.text.trim() !== '' && msg.extra !== undefined) return filter.rows(msg.extra)
+  return spec.rows(msg.output, msg.extra)
+}
+
+/**
+ * The one or two reads a screen names, with the open thread filled in; a reload after an action reuses it. A screen with
+ * a typed filter reads it instead of its `also` while the query is not empty, and its rows replace the load's.
+ */
 const screenLoad = (spec: ScreenSpec, model: Model): Command => {
-  const context = { thread: model.selected }
-  const load: Command = { _tag: 'LoadScreen', id: spec.id, operation: spec.load.operation, input: spec.load.input(context) }
+  const query = queryOf(model)
+  const context = { thread: model.selected, query }
+  const load: Command = { _tag: 'LoadScreen', id: spec.id, operation: spec.load.operation, input: spec.load.input(context), query }
+  if (spec.filter !== undefined && query !== '') return { ...load, also: { operation: spec.filter.operation, input: spec.filter.input(query, context) } }
   return spec.also === undefined ? load : { ...load, also: { operation: spec.also.operation, input: spec.also.input(context), when: spec.also.when } }
+}
+
+/**
+ * Whether an answer still speaks for the screen: every keystroke of a filter starts its own read, and the answers arrive
+ * in whatever order they take, so one that names a query the line no longer holds is dropped instead of drawn.
+ */
+const answersCurrentQuery = (overlay: Extract<Overlay, { _tag: 'Screen' }>, query: string | undefined): boolean =>
+  query === undefined || query === overlay.query.text.trim()
+
+/**
+ * The screen re-read with a filter query, from its first row: the filter's rows replace the load's. An empty query asks
+ * the load again, which is how clearing the filter brings the whole list back.
+ */
+const narrowScreen = (model: Model, overlay: Extract<Overlay, { _tag: 'Screen' }>, query: Field, filtering: boolean): Next => {
+  const spec = ScreenRegistry.of(overlay.id)
+  const next: Overlay = { ...overlay, query, filtering, index: 0, rowKey: null, confirming: null, error: '' }
+  const narrowed: Model = { ...model, overlay: next }
+  return spec === undefined ? stay(narrowed) : run(narrowed, screenLoad(spec, narrowed))
 }
 
 /** Opens a screen and loads the one operation it names, with the open thread when it takes one. */
@@ -317,6 +353,8 @@ const openScreen = (model: Model, id: string, at?: { readonly index: number; rea
     confirming: null,
     error: refused,
     loading: refused === '',
+    query: emptyField,
+    filtering: false,
   }
   // A plugin's screen opens on its declaration and loads its module first; the overlay is up, empty, meanwhile.
   if (spec === undefined)
@@ -666,6 +704,9 @@ const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>
   // A shown confirmation takes the escape: the card clears its prompt instead of losing the inbox around it.
   if (key.id === 'escape' && overlay._tag === 'Inbox' && overlay.confirming !== undefined)
     return stay({ ...model, overlay: { ...overlay, confirming: undefined } })
+  // A screen's filter line takes the escape while it is being typed in: a mistyped query is one key from the whole list,
+  // and the next escape is the one that closes the screen.
+  if (key.id === 'escape' && overlay._tag === 'Screen' && overlay.filtering) return narrowScreen(model, overlay, emptyField, false)
   // A result opened from a screen goes back to that screen, reloaded where it was; every other overlay just closes.
   if (key.id === 'escape')
     return overlay._tag === 'OpResult' && overlay.screen !== ''
@@ -768,6 +809,17 @@ const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>
     }
     case 'Screen': {
       const rows = overlay.rows
+      const spec = ScreenRegistry.of(overlay.id)
+      // `/` narrows a screen that declares a filter: the read re-runs with the query on every change, so the list keeps up.
+      if (spec?.filter !== undefined) {
+        if (overlay.filtering) {
+          // Enter keeps the rows the query narrowed and leaves the line, so the screen's own keys act on them again.
+          if (key.id === 'return') return stay({ ...model, overlay: { ...overlay, filtering: false } })
+          const query = editField(overlay.query, key, { multiline: false })
+          return query === undefined ? stay(model) : narrowScreen(model, overlay, query, true)
+        }
+        if (key.id === 'char' && key.text === '/') return stay({ ...model, overlay: { ...overlay, filtering: true, index: 0, confirming: null } })
+      }
       const delta = key.id === 'up' || key.text === 'k' ? -1 : key.id === 'down' || key.text === 'j' ? 1 : 0
       const moved = (index: number, section = overlay.section) => ({
         ...model,
@@ -778,7 +830,6 @@ const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>
         const next = ScreenSpecs.moveSection(rows, overlay.index, key.id === 'tab' ? 1 : -1)
         return stay(moved(next.index, next.section))
       }
-      const spec = ScreenRegistry.of(overlay.id)
       const row = rows[overlay.index]
       // Enter opens the thread a row names, when the screen is a list of threads (`/team`'s feed).
       if (key.id === 'return' && spec?.open !== undefined && row !== undefined) {
@@ -1507,10 +1558,11 @@ const update = (model: Model, msg: Msg): Next => {
     case 'ScreenLoaded': {
       const overlay = model.overlay
       if (overlay._tag !== 'Screen' || overlay.id !== msg.id) return stay(model)
+      if (!answersCurrentQuery(overlay, msg.query)) return stay(model)
       const spec = ScreenRegistry.of(msg.id)
       if (spec === undefined) return stay({ ...model, overlay: { ...overlay, error: `unknown screen ${msg.id}` } })
       try {
-        const rows = spec.rows(msg.output, msg.extra)
+        const rows = filteredRows(spec, overlay, msg)
         // A reload (after an action) keeps the row the user was on by its key, clamped to what came back; an armed
         // action survives only while the row it named is still there.
         const section = Math.min(overlay.section, Math.max(0, ScreenSpecs.sections(rows).length - 1))
@@ -1524,7 +1576,9 @@ const update = (model: Model, msg: Msg): Next => {
     }
     case 'ScreenFailed': {
       const overlay = model.overlay
-      return overlay._tag === 'Screen' && overlay.id === msg.id ? stay({ ...model, overlay: { ...overlay, error: msg.message, loading: false } }) : stay(model)
+      if (overlay._tag !== 'Screen' || overlay.id !== msg.id) return stay(model)
+      // A read that failed for a query the line has moved past says nothing about what the screen shows now.
+      return answersCurrentQuery(overlay, msg.query) ? stay({ ...model, overlay: { ...overlay, error: msg.message, loading: false } }) : stay(model)
     }
     case 'ScreenActionDone': {
       const overlay = model.overlay

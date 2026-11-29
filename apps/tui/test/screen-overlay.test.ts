@@ -40,7 +40,7 @@ const healthOutput = Schema.decodeUnknownSync(Schema.Json)(listFixture.reply.out
 const openHealth = (): Model => {
   const typed = type({ ...ready(), focus: 'composer' }, '/health')
   const opened = Update.apply(typed, key('return'))
-  return Update.apply(opened.model, { _tag: 'ScreenLoaded', id: 'health', output: healthOutput }).model
+  return Update.apply(opened.model, { _tag: 'ScreenLoaded', id: 'health', query: '', output: healthOutput }).model
 }
 
 describe('screen overlays', () => {
@@ -48,7 +48,7 @@ describe('screen overlays', () => {
     const typed = type({ ...ready(), focus: 'composer' }, '/health')
     const opened = Update.apply(typed, key('return'))
     expect(opened.model.overlay).toMatchObject({ _tag: 'Screen', id: 'health', index: 0, confirming: null, error: '' })
-    expect(opened.commands).toEqual([{ _tag: 'LoadScreen', id: 'health', operation: 'health.list', input: {} }])
+    expect(opened.commands).toEqual([{ _tag: 'LoadScreen', id: 'health', operation: 'health.list', input: {}, query: '' }])
   })
 
   it('the palette opens the same screen', () => {
@@ -56,7 +56,7 @@ describe('screen overlays', () => {
     const typed = type(palette, 'health')
     const rows = Update.apply(typed, key('return'))
     expect(rows.model.overlay._tag).toBe('Screen')
-    expect(rows.commands).toEqual([{ _tag: 'LoadScreen', id: 'health', operation: 'health.list', input: {} }])
+    expect(rows.commands).toEqual([{ _tag: 'LoadScreen', id: 'health', operation: 'health.list', input: {}, query: '' }])
   })
 
   it('decodes the operation output into rows, failing loudly when the shape changed', () => {
@@ -67,10 +67,20 @@ describe('screen overlays', () => {
     expect(overlay.rows.map(row => row.section)).toEqual(['failing', 'recovered'])
 
     const typed = type({ ...ready(), focus: 'composer' }, '/health')
-    const failed = Update.apply(Update.apply(typed, key('return')).model, { _tag: 'ScreenLoaded', id: 'health', output: { entries: 'no' } }).model
+    const failed = Update.apply(Update.apply(typed, key('return')).model, { _tag: 'ScreenLoaded', id: 'health', query: '', output: { entries: 'no' } }).model
     if (failed.overlay._tag !== 'Screen') return expect.fail('the screen overlay stays open')
     expect(failed.overlay.rows).toEqual([])
     expect(failed.overlay.error).toContain('the operation output does not match the screen')
+  })
+
+  it('ignores an answer to a filter query the screen no longer shows', () => {
+    // Every keystroke of a filter starts its own read, and the answers arrive in whatever order they take: one that names
+    // a query the line has moved past would redraw rows the person already narrowed away.
+    const opened = openHealth()
+    const stale = Update.apply(opened, { _tag: 'ScreenLoaded', id: 'health', query: 'mode', output: { entries: [] } }).model
+    if (stale.overlay._tag !== 'Screen' || opened.overlay._tag !== 'Screen') return expect.fail('the screen overlay stays open')
+    expect(stale.overlay.rows).toEqual(opened.overlay.rows)
+    expect(stale.overlay.error).toBe('')
   })
 
   it('tab moves the section, up and down move the row', () => {
@@ -109,7 +119,7 @@ describe('screen overlays', () => {
       isError: false,
       after: 'reload',
     })
-    expect(reloaded.commands).toEqual([{ _tag: 'LoadScreen', id: 'health', operation: 'health.list', input: {} }])
+    expect(reloaded.commands).toEqual([{ _tag: 'LoadScreen', id: 'health', operation: 'health.list', input: {}, query: '' }])
   })
 
   it('a failed action keeps the screen open with the error line', () => {

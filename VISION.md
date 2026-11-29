@@ -284,6 +284,8 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 48. ◐ Driving an open web UI tab through WebMCP starts with a person confirming the pairing in that tab, and the CLI guide, the user guide and the verification skill show that flow. missing: a short-lived pairing that only works on a scratch installation (deferred); unattended pairing of a real profile is rejected.
 49. ◐ A browser or device session's lifetime is visible and extendable: Settings › Session shows when this browser's session ends and extends it by a day or a week, `web.extend` pushes any session's expiry out from the command line, as an agent tool and over MCP, and past `plugins.builtin.web-app.config.sessionMaxDays` (default: `sessionDays`, 30 days) an extension asks a person first, so an agent never grants itself one. An expired or revoked session cannot be extended. missing: no idle window ends an unused session yet (8 hours is the proposal), the shipped ceiling stays at today's 30 days rather than 7, and the panel has no screenshot.
 
+47. ◐ The terminal UI has a Config screen: it lists every setting that differs from the default with the layer that set it, `/` narrows the list by key, plugin or description, and `u` pressed twice puts the highlighted key back on its default, with no editor and no JSON to hand-write. missing: the screen's own scene and a 120x40 snapshot are not yet named in the feature's evidence.
+
 ## 11. Distribution: federation, fleet, relay and pools
 
 1. ✓ Installations and participants have self-certifying identities. A thread's identity never depends on where it is hosted.

@@ -28,14 +28,24 @@
     {
       "id": "diff-from-defaults",
       "title": "See what you changed, and reset it",
-      "summary": "config.diff lists every value that differs from its default with the layer it comes from, config.changes lists the changes a value went through, and a reset writes the default back. The Settings dialog filters to non-defaults so a person sees only their own edits.",
-      "surfaces": ["web", "agent"],
-      "operations": ["config.diff", "config.changes"],
+      "summary": "config.diff lists every value that differs from its default with the layer it comes from, config.changes lists the changes a value went through, and config.unset writes the default back. The Settings dialog filters to non-defaults so a person sees only their own edits; `/config` in the TUI lists the same rows, narrows them with config.search and unsets the highlighted key after a second press.",
+      "surfaces": ["web", "tui", "agent"],
+      "operations": ["config.diff", "config.unset", "config.changes"],
       "proof": [
         {
           "kind": "system",
           "file": "apps/web/test/config.system.test.ts",
           "test": "edits a setting from its Schema form, filters non-defaults, resets it, and round-trips an export through import"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/tui/test/screen-config.test.ts",
+          "test": "lists what differs from the defaults, and narrows it with a typed filter"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/tui/test/screen-config.test.ts",
+          "test": "unsets the highlighted key after a second press, and the file loses it"
         },
         {
           "kind": "screenshot",

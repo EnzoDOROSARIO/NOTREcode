@@ -505,25 +505,35 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit
       overlayBox(screen, rect, theme, hits)
       Canvas.box(screen, rect, theme.focusBorder, `${spec?.title ?? overlay.id}${section === '' ? '' : ` · ${section}`} · ${overlay.rows.length}`)
       const inner = { x: rect.x + 2, y: rect.y + 1, width: rect.width - 4, height: rect.height - 3 }
+      // A screen that declares a filter keeps a line above its rows: the query in it, or the key that starts one.
+      const filter = spec?.filter
+      const list = filter === undefined ? inner : { x: inner.x, y: inner.y + 1, width: inner.width, height: inner.height - 1 }
+      const cursor = filter !== undefined && overlay.filtering ? drawQueryLine(screen, inner, '/ ', overlay.query, theme) : null
+      // A filter line with nothing in it is a hint, not content: it fades, and the query reads as the list's own line.
+      if (filter !== undefined && !overlay.filtering) {
+        const line = overlay.query.text === '' ? '/ filter' : `/ ${overlay.query.text}`
+        const style = overlay.query.text === '' ? { ...theme.overlay, ...theme.faint, bg: theme.overlay.bg } : theme.overlay
+        Canvas.put(screen, inner.x, inner.y, Text.fit(line, inner.width), style)
+      }
       const rows: ReadonlyArray<Row<number>> = overlay.rows.map((row, index) => ({ key: row.key, label: row.label, detail: row.detail, action: index }))
-      drawList(screen, inner, rows, overlay.index, theme, hits, 'overlay', overlay.loading ? 'loading…' : 'nothing yet')
+      drawList(screen, list, rows, overlay.index, theme, hits, 'overlay', overlay.loading ? 'loading…' : 'nothing yet')
       const footer = rect.y + rect.height - 2
       const actions = (spec?.actions ?? []).map(action => `[${ScreenSpecs.keyLabel(action.key)}] ${action.label}${action.confirm ? ' twice' : ''}`).join('  ')
+      const footerText = overlay.filtering
+        ? 'type to narrow · enter keeps it · esc clears'
+        : overlay.confirming !== null
+          ? `press ${overlay.confirming.action} again to run it · any other key cancels`
+          : `${actions === '' ? '' : `${actions}  `}${filter === undefined ? '' : '[/] filter  '}[esc] close`
       Canvas.put(
         screen,
         inner.x,
         footer,
-        Text.fit(
-          overlay.confirming === null
-            ? `${actions === '' ? '' : `${actions}  `}[esc] close`
-            : `press ${overlay.confirming.action} again to run it · any other key cancels`,
-          inner.width,
-        ),
+        Text.fit(footerText, inner.width),
         overlay.confirming === null ? { ...theme.overlay, ...theme.muted, bg: theme.overlay.bg } : { ...theme.overlay, ...theme.warn, bg: theme.overlay.bg },
       )
       if (overlay.error !== '')
         Canvas.put(screen, inner.x, footer, Text.fit(` ! ${overlay.error}`, inner.width), { ...theme.overlay, ...theme.error, bg: theme.overlay.bg })
-      return { cursor: null, rect }
+      return { cursor, rect }
     }
     case 'OpResult': {
       const rect = overlayRect(model, { width: 90, height: model.height - 4 })

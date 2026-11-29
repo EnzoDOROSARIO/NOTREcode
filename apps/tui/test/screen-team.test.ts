@@ -143,7 +143,7 @@ describe('the team screen', () => {
     if (command?._tag !== 'LoadScreen') return
     assert.strictEqual(command.operation, 'team.list')
     assert.strictEqual(command.also?.operation, 'team.feed')
-    const loaded = Update.apply(opened.model, { _tag: 'ScreenLoaded', id: 'team', output: teams, extra: feed }).model
+    const loaded = Update.apply(opened.model, { _tag: 'ScreenLoaded', id: 'team', query: '', output: teams, extra: feed }).model
     assert.strictEqual(loaded.overlay._tag, 'Screen')
     if (loaded.overlay._tag !== 'Screen') return
     assert.deepStrictEqual(
@@ -159,7 +159,7 @@ describe('the team screen', () => {
 
   it('tab moves to the feed, and Enter opens the thread the row names', () => {
     const typed = type(model({ exposed: true }), '/team')
-    const loaded = Update.apply(Update.apply(typed, key('return')).model, { _tag: 'ScreenLoaded', id: 'team', output: teams, extra: feed }).model
+    const loaded = Update.apply(Update.apply(typed, key('return')).model, { _tag: 'ScreenLoaded', id: 'team', query: '', output: teams, extra: feed }).model
     // Tab reaches the feed section and its first row; Enter opens that thread.
     let next = Update.apply(loaded, key('tab')).model
     if (next.overlay._tag !== 'Screen') return expect.fail('the screen overlay stays open')

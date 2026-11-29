@@ -4,7 +4,7 @@ import type { ReviewSummary } from '@maocode/reviews/contracts'
 import type { Message, Thread } from '@maocode/threads/contracts'
 import { KeyHelp, type KeyContext } from '../src/app/key-help.ts'
 import type { Model, Overlay, QuestionCard } from '../src/app/model.ts'
-import { TuiModel } from '../src/app/model.ts'
+import { emptyField, TuiModel } from '../src/app/model.ts'
 import { ScreenRegistry } from '../src/app/screens/index.ts'
 import { darkTheme } from '../src/app/theme.ts'
 import { Update } from '../src/app/update.ts'
@@ -90,6 +90,8 @@ const screen = (change: Partial<Extract<Overlay, { _tag: 'Screen' }>> = {}): Mod
       confirming: null,
       error: '',
       loading: false,
+      query: emptyField,
+      filtering: false,
       ...change,
     },
   })

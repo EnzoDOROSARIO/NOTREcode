@@ -9,6 +9,7 @@
     "./contracts": "./src/contracts.ts",
     "./builtin": "./src/builtin.ts",
     "./cli/config": "./src/cli/config.ts",
+    "./tui/config": "./src/tui/config.ts",
     "./tui/profiles": "./src/tui/profiles.ts"
   },
   "dependencies": {
@@ -204,6 +205,17 @@
       }
     ],
     "tui": [
+      {
+        "screen": "config",
+        "title": "Config",
+        "slash": "config",
+        "module": "./tui/config",
+        "operations": [
+          "config.diff",
+          "config.search",
+          "config.unset"
+        ]
+      },
       {
         "screen": "profiles",
         "title": "Profiles",
