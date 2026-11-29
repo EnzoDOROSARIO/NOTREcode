@@ -56,6 +56,8 @@ export interface PageUrlState {
   readonly configQ: string
   readonly configOnly: boolean
   readonly trace: string
+  /** The team panel's picked team: several teams on one installation, one of them open at a time. */
+  readonly team: string
   readonly teamOwner: string
   readonly memoryQ: string
   /** Settings › Activity: the window its chips name, the level, the kinds it asks for, and the entry it has open. */
@@ -90,6 +92,7 @@ const initial: PageUrlState = {
   configQ: '',
   configOnly: false,
   trace: '',
+  team: '',
   teamOwner: '',
   memoryQ: '',
   activitySince: '',
@@ -140,6 +143,7 @@ export class PageUrl {
       configQ: raw(params, 'configQ'),
       configOnly: params.get('configOnly') === '1',
       trace: raw(params, 'trace'),
+      team: raw(params, 'team'),
       teamOwner: raw(params, 'teamOwner'),
       memoryQ: raw(params, 'memoryQ'),
       activitySince: raw(params, 'activitySince'),

@@ -5,6 +5,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { TeamComment, TeamFeedProblem, TeamFeedRow, TeamMember, TeamView } from '@maocode/team/contracts'
 import { Effect } from 'effect'
 import { IslandEvents } from '../src/web/effect-ui/island.ts'
+import { PageUrl } from '../src/web/url-state.ts'
 import {
   Comment,
   CopyCode,
@@ -28,6 +29,9 @@ const did = (name: string) => `did:key:z${name}`
 const ownerKey = did('owner').slice('did:key:'.length)
 const teamId = `mao://${ownerKey}/team/t1`
 const thread = `mao://${ownerKey}/thread/t-1`
+/** A second team on the same installation, for the repository `github.com/acme/other`. */
+const otherTeamId = `mao://${ownerKey}/team/t2`
+const otherThread = `mao://${ownerKey}/thread/t-2`
 
 const member = (name: string, over: Partial<TeamMember> = {}): TeamMember => ({
   installation: did(name),
@@ -40,13 +44,22 @@ const member = (name: string, over: Partial<TeamMember> = {}): TeamMember => ({
 })
 
 const team = (
-  over: { readonly members?: ReadonlyArray<TeamMember>; readonly own?: boolean; readonly project?: string | null; readonly verified?: boolean } = {},
+  over: {
+    readonly members?: ReadonlyArray<TeamMember>
+    readonly own?: boolean
+    readonly project?: string | null
+    readonly verified?: boolean
+    /** A second team of the same installation: its id, its name and the repository it shares. */
+    readonly team?: string
+    readonly name?: string
+    readonly repoKey?: string
+  } = {},
 ): TeamView => ({
   signed: {
     roster: {
-      team: teamId,
-      name: 'acme',
-      repoKey: 'github.com/acme/app',
+      team: over.team ?? teamId,
+      name: over.name ?? 'acme',
+      repoKey: over.repoKey ?? 'github.com/acme/app',
       version: 2,
       members: [...(over.members ?? [member('owner', { installation: did('owner'), participant: 'owner', role: 'admin' }), member('Ada')])],
       issuedAt: 1_700_000_000_000,
@@ -57,6 +70,10 @@ const team = (
   own: over.own ?? true,
   project: over.project === undefined ? '/p/app' : over.project,
 })
+
+/** The second team this installation is in: another repository, another roster. */
+const globex = (over: { readonly own?: boolean } = {}): TeamView =>
+  team({ team: otherTeamId, name: 'globex', repoKey: 'github.com/acme/other', project: '/p/other', own: over.own ?? true })
 
 const row = (over: Partial<TeamFeedRow> = {}): TeamFeedRow => ({
   team: teamId,
@@ -319,6 +336,107 @@ describe('Team on Effect UI', () => {
       assert.strictEqual(s.model.busy, true)
       s.resolve(RemoveMember, TeamMessage.Failed({ message: 'TeamFailure: no' }))
       assert.strictEqual(s.model.busy, false)
+    }),
+  )
+
+  it.effect('scene: several teams show one at a time, named by the picker, and the pick is the URL', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(TeamNoDeps, {})
+      const grace = row({ team: otherTeamId, thread: otherThread, title: 'Port the inbox', owner: 'Grace' })
+      const picker = Locator.inside(Locator.attr('data-team-picker'), Locator.attr('data-team-choice', otherTeamId))
+      s.resolve(LoadTeam, loaded({ teams: [team(), globex()], rows: [row(), grace] }))
+        .expect(Locator.attr('data-team-picker'))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('data-team-picker'), Locator.attr('data-team-choice', teamId)))
+        .toExist()
+        .expect(picker)
+        .toExist()
+        // One team at a time: the first one, with its own rows and nobody else's.
+        .expect(Locator.attr('data-team', teamId))
+        .toExist()
+        .expect(Locator.attr('data-team', otherTeamId))
+        .toBeAbsent()
+        .expect(Locator.attr('data-feed-row', thread))
+        .toExist()
+        .expect(Locator.attr('data-feed-row', otherThread))
+        .toBeAbsent()
+        .click(picker)
+        .expect(Locator.attr('data-team', otherTeamId))
+        .toExist()
+        .expect(Locator.attr('data-team', teamId))
+        .toBeAbsent()
+        .expect(Locator.attr('data-feed-row', otherThread))
+        .toExist()
+        .expect(Locator.attr('data-feed-row', thread))
+        .toBeAbsent()
+      assert.strictEqual(PageUrl.read().team, otherTeamId, 'the picked team is a link, so a reload and a share land on it')
+    }),
+  )
+
+  it.effect('scene: a link naming the second team opens on it, with its rows and nobody else’s', () =>
+    Effect.gen(function* () {
+      globalThis.history.replaceState(null, '', `/?team=${encodeURIComponent(otherTeamId)}`)
+      const s = yield* HtmlScene.make(TeamNoDeps, {})
+      s.resolve(
+        LoadTeam,
+        loaded({
+          teams: [team(), globex()],
+          rows: [row(), row({ team: otherTeamId, thread: otherThread, title: 'Port the inbox', owner: 'Grace' })],
+        }),
+      )
+        .expect(Locator.attr('data-team', otherTeamId))
+        .toExist()
+        .expect(Locator.attr('data-team', teamId))
+        .toBeAbsent()
+        .expect(Locator.attr('data-feed-row', otherThread))
+        .toExist()
+        .expect(Locator.attr('data-feed-row', thread))
+        .toBeAbsent()
+      globalThis.history.replaceState(null, '', '/')
+    }),
+  )
+
+  it.effect('scene: two panels keep their own team, and switching one leaves the other where it was', () =>
+    Effect.gen(function* () {
+      const first = yield* HtmlScene.make(TeamNoDeps, {})
+      const second = yield* HtmlScene.make(TeamNoDeps, {})
+      const both = loaded({ teams: [team(), globex()], rows: [row()] })
+      first.resolve(LoadTeam, both)
+      second.resolve(LoadTeam, both)
+      first.click(Locator.attr('data-team-choice', otherTeamId))
+      first.expect(Locator.attr('data-team', otherTeamId)).toExist()
+      second.expect(Locator.attr('data-team', teamId)).toExist().expect(Locator.attr('data-team', otherTeamId)).toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a link to a team this installation left shows the first one, never an empty panel', () =>
+    Effect.gen(function* () {
+      globalThis.history.replaceState(null, '', `/?team=${encodeURIComponent(otherTeamId)}`)
+      const s = yield* HtmlScene.make(TeamNoDeps, {})
+      // The second team is gone from the roster list (left on another machine): the first one is shown, with its rows.
+      s.resolve(LoadTeam, loaded({ teams: [team()], rows: [row()] }))
+        .expect(Locator.attr('data-team', teamId))
+        .toExist()
+        .expect(Locator.attr('data-team', otherTeamId))
+        .toBeAbsent()
+        .expect(Locator.attr('data-feed-row', thread))
+        .toExist()
+      globalThis.history.replaceState(null, '', '/')
+    }),
+  )
+
+  it.effect('story: the picked team is the Model, and Back is that choice undone', () =>
+    Effect.gen(function* () {
+      globalThis.history.replaceState(null, '', '/')
+      const s = yield* Story.make(TeamNoDeps, {})
+      s.resolve(LoadTeam, loaded({ teams: [team(), globex()], rows: [] }))
+      s.send(TeamMessage.ClickedTeam({ team: otherTeamId }))
+      assert.strictEqual(s.model.selected, otherTeamId)
+      assert.strictEqual(PageUrl.read().team, otherTeamId)
+      // Back: the address bar names no team, so the panel follows it to the first one.
+      globalThis.history.replaceState(null, '', '/')
+      s.send(TeamMessage.FilteredByUrl({ owner: '' }))
+      assert.strictEqual(s.model.selected, '')
     }),
   )
 })

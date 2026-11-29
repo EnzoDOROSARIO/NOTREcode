@@ -22,22 +22,24 @@ const title = 'Team scratch thread'
 const phone = (viewport: Viewport) => viewport.width < 768
 
 /**
- * A real JJ repository with a `main` bookmark and a github remote: the repository key `team.create` normalises.
+ * A real JJ repository with a `main` bookmark and the github remote `remote`: the repository key `team.create`
+ * normalises. Two of them, with two different remotes, is what puts two teams on one installation.
  */
-const makeProject = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-team-' })
-  const project = path.join(root, 'project')
-  yield* fs.makeDirectory(project, { recursive: true })
-  yield* jj({ args: ['git', 'init'], cwd: project })
-  yield* jj({ args: ['git', 'remote', 'add', 'origin', 'git@github.com:acme/app.git'], cwd: project })
-  yield* fs.writeFileString(path.join(project, 'notes.txt'), 'hello world\n')
-  yield* jj({ args: ['describe', '-m', 'base'], cwd: project })
-  yield* jj({ args: ['bookmark', 'create', 'main', '-r', '@'], cwd: project })
-  yield* jj({ args: ['new'], cwd: project })
-  return project
-})
+const makeProject = (remote: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-team-' })
+    const project = path.join(root, 'project')
+    yield* fs.makeDirectory(project, { recursive: true })
+    yield* jj({ args: ['git', 'init'], cwd: project })
+    yield* jj({ args: ['git', 'remote', 'add', 'origin', remote], cwd: project })
+    yield* fs.writeFileString(path.join(project, 'notes.txt'), 'hello world\n')
+    yield* jj({ args: ['describe', '-m', 'base'], cwd: project })
+    yield* jj({ args: ['bookmark', 'create', 'main', '-r', '@'], cwd: project })
+    yield* jj({ args: ['new'], cwd: project })
+    return project
+  })
 
 const Created = Schema.Struct({ id: Schema.String })
 const Roster = Schema.Struct({
@@ -54,7 +56,7 @@ const Roster = Schema.Struct({
  * The fixture, through the app's own operations: a thread on the scratch project, a team created on its repository key,
  * the thread set to `team`, and one stored comment. A failure names the operation that answered.
  */
-const fixture = (options: { readonly page: Page; readonly project: string }) =>
+const fixture = (options: { readonly page: Page; readonly project: string; readonly otherProject: string }) =>
   Effect.gen(function* () {
     const server = yield* Effect.promise(() => options.page.locator('meta[name="maocode-server"]').getAttribute('content'))
     const token = yield* Effect.promise(() => options.page.locator('meta[name="maocode-token"]').getAttribute('content'))
@@ -69,7 +71,9 @@ const fixture = (options: { readonly page: Page; readonly project: string }) =>
     assert.isDefined(owner, 'the creator is the roster’s first admin')
     yield* call('team.visibility', { team, thread, level: 'team' })
     yield* call('team.comment', { thread, text: 'The race is in the ready line.' })
-    return { thread, team, owner: owner.name }
+    // A second team, on another repository: one installation, several teams, and the picker between them.
+    const other = yield* decode(Roster, yield* call('team.create', { project: options.otherProject, name: 'globex' }))
+    return { thread, team, owner: owner.name, other: other.roster.team }
   })
 
 /** Opens the palette by keyboard and clicks the row `query` names, once its actions chunk arrived. */
@@ -96,8 +100,22 @@ const seeTouchTarget = (page: Page, selector: string) =>
     assert.isAtLeast(box.width, 44, `${selector} keeps a 44 px target on a phone (width ${box.width})`)
   })
 
+/** Nothing matches `selector`: while one team is open, the other team's roster and rows are not drawn. */
+const seeNothing = (page: Page, selector: string) =>
+  Effect.gen(function* () {
+    const found = yield* Effect.promise(() => page.locator(selector).count())
+    assert.strictEqual(found, 0, `${selector} is not drawn`)
+  })
+
 /** The controls the panel draws before its comment box opens; `[data-action="comment"]` is measured once it does. */
-const teamActions = ['[data-action="open"]', '[data-action="comments"]', '[data-level="team"]', '[data-invite]', '[data-action="copy-code"]']
+const teamActions = [
+  '[data-team-choice]',
+  '[data-action="open"]',
+  '[data-action="comments"]',
+  '[data-level="team"]',
+  '[data-invite]',
+  '[data-action="copy-code"]',
+]
 
 describe('web: the Team panel', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
@@ -105,20 +123,37 @@ describe('web: the Team panel', () => {
       'draws the roster, the feed row with its level and run state, the invite code to copy and the comment box',
       () =>
         Effect.gen(function* () {
-          const project = yield* makeProject
+          const project = yield* makeProject('git@github.com:acme/app.git')
+          const otherProject = yield* makeProject('git@github.com:acme/other.git')
           // The team built-in is off by default (being seen by teammates is opt-in); the dev session turns it on the
           // way `mao` does, with `plugins.builtin.team.enabled`.
           const { paths, open, pageErrors } = yield* openSession(script, { devArgs: ['--project', project], env: { MAOCODE_WEB_ENABLE: 'team' } })
-          const data = { thread: '', team: '', owner: '' }
+          const data = { thread: '', team: '', owner: '', other: '' }
 
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `${name}-${viewport.name}.png`)
 
-            if (data.thread === '') Object.assign(data, yield* fixture({ page, project }))
+            if (data.thread === '') Object.assign(data, yield* fixture({ page, project, otherProject }))
             const { thread } = data
             yield* openFromPalette(page, 'Open Team')
             yield* seeAttached(page, '#team-panel')
+
+            // Two teams: the picker names both, one team is open at a time, and the pick is the `?team=` in the URL.
+            yield* seeAttached(page, '[data-team-picker]')
+            yield* clickSelector(page, `[data-team-choice="${data.team}"]`)
+            yield* seeAttached(page, `[data-team="${data.team}"]`)
+            yield* seeNothing(page, `[data-team="${data.other}"]`)
+            yield* clickSelector(page, `[data-team-choice="${data.other}"]`)
+            yield* seeAttached(page, `[data-team="${data.other}"]`)
+            yield* seeText(page, `[data-team="${data.other}"]`, 'globex')
+            yield* seeNothing(page, `[data-team="${data.team}"]`)
+            yield* seeNothing(page, `[data-feed-row$="${thread}"]`)
+            yield* shoot('team-05-teams')
+            // Back to the first team, which is where the roster, the feed row, the invite code and the comments live.
+            yield* clickSelector(page, `[data-team-choice="${data.team}"]`)
+            yield* seeAttached(page, `[data-team="${data.team}"]`)
+            yield* seeNothing(page, `[data-team="${data.other}"]`)
 
             // The roster: the creator's row, its admin role and its federation address, then the repository key.
             yield* seeAttached(page, `[data-team-roster="${data.team}"]`)

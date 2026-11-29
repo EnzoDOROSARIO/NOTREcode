@@ -68,6 +68,8 @@ export const TeamMessage = UiSchema.TaggedEnum({
   ClickedInvite: { team: Schema.String },
   ClickedCopy: { code: Schema.String },
   ClickedFilter: { owner: Schema.String },
+  /** The team the panel shows: several teams per installation, one open at a time (`?team=`). */
+  ClickedTeam: { team: Schema.String },
   /** The address bar moved (Back or Forward): the owner whose rows it names are the ones shown now. */
   FilteredByUrl: { owner: Schema.String },
   ClickedOpen: { thread: Schema.String },
@@ -285,6 +287,8 @@ const TeamModel = Schema.Struct({
   draft: Schema.String,
   /** The owner whose rows are shown; `''` means every teammate. */
   filter: Schema.String,
+  /** The team the panel shows (`?team=`); `''` means the first one this installation is in. */
+  selected: Schema.String,
   pending: Schema.NullOr(PendingRemoval),
   copied: Schema.String,
   notice: Schema.String,
@@ -499,6 +503,13 @@ const ownersOf = (rows: ReadonlyArray<TeamRow>): ReadonlyArray<string> => {
   return owners
 }
 
+/**
+ * The team the panel shows: the one the URL names, else the first this installation is in. A picker implies one team at a
+ * time, and a team that is no longer in the list (left elsewhere) falls back to the first rather than an empty panel.
+ */
+const shownOf = (teams: ReadonlyArray<TeamView>, selected: string): TeamView | undefined =>
+  teams.find(candidate => candidate.signed.roster.team === selected) ?? teams[0]
+
 export const TeamNoDeps = TeamDef.make({
   init: $ =>
     $.set({
@@ -510,6 +521,7 @@ export const TeamNoDeps = TeamDef.make({
       comments: [],
       draft: '',
       filter: PageUrl.read().teamOwner,
+      selected: PageUrl.read().team,
       pending: null,
       copied: '',
       notice: '',
@@ -527,7 +539,11 @@ export const TeamNoDeps = TeamDef.make({
       PageUrl.write({ teamOwner: owner === '' ? null : owner })
       return $.evolve({ filter: owner })
     },
-    FilteredByUrl: ($, { owner }) => $.evolve({ filter: owner }),
+    FilteredByUrl: ($, { owner }) => $.evolve({ filter: owner, selected: PageUrl.read().team }),
+    ClickedTeam: ($, { team }) => {
+      PageUrl.write({ team })
+      return $.evolve({ selected: team })
+    },
     // The one upward event an island has: the shell opens the row's thread in its own panel.
     ClickedOpen: ($, { thread }) => $.emit(IslandEvents.OpenPanel({ kind: threadKind, params: { threadId: thread } })),
     ClickedComments: ($, { thread }) => {
@@ -569,7 +585,9 @@ export const TeamNoDeps = TeamDef.make({
   ],
   view: (h, model) => {
     const teams = model.teams
-    const rows = model.filter === '' ? model.rows : model.rows.filter(row => row.owner === model.filter)
+    const shown = shownOf(teams, model.selected)
+    const shared = shown === undefined ? model.rows : model.rows.filter(row => row.team === shown.signed.roster.team)
+    const rows = model.filter === '' ? shared : shared.filter(row => row.owner === model.filter)
     return h.section
       .attr('id', 'team-panel')
       .attr('aria-busy', String(model.busy))
@@ -585,9 +603,28 @@ export const TeamNoDeps = TeamDef.make({
                 .children('No team yet. `mao team create <project>` makes one for a repository with a remote, then its invite code adds your teammates.')
             : null
           : [
-              ...teams.map(team => teamView(h, model, team)),
+              // Several teams on one installation: one of them open at a time, and the pick is the link's `?team=`.
+              teams.length < 2
+                ? null
+                : h.div
+                    .attr('data-team-picker', '')
+                    .attr('role', 'group')
+                    .attr('aria-label', 'Teams')
+                    .class(styles.filters)
+                    .children(
+                      ...teams.map(candidate => {
+                        const id = candidate.signed.roster.team
+                        const open = candidate === shown
+                        return Button(h, { props: { type: 'button' }, onPress: TeamMessage.ClickedTeam({ team: id }) })
+                          .attr('data-team-choice', id)
+                          .attr('aria-pressed', String(open))
+                          .class(open ? buttonClasses.primarySm : buttonClasses.secondarySm)
+                          .children(candidate.signed.roster.name)
+                      }),
+                    ),
+              shown === undefined ? null : teamView(h, model, shown),
               h.h2.class(styles.name).children('Teammates’ threads'),
-              model.rows.length === 0
+              shared.length === 0
                 ? h.p
                     .attr('data-feed-empty', '')
                     .class(settingsNote)
@@ -597,7 +634,7 @@ export const TeamNoDeps = TeamDef.make({
                       .attr('data-filter', 'everyone')
                       .class(model.filter === '' ? buttonClasses.primarySm : buttonClasses.secondarySm)
                       .children('Everyone'),
-                    ...ownersOf(model.rows).map(owner =>
+                    ...ownersOf(shared).map(owner =>
                       Button(h, { props: { type: 'button' }, onPress: TeamMessage.ClickedFilter({ owner }) })
                         .attr('data-filter', owner)
                         .class(model.filter === owner ? buttonClasses.primarySm : buttonClasses.secondarySm)
@@ -621,13 +658,13 @@ export const TeamNoDeps = TeamDef.make({
                           ),
                       ),
                     ),
-              model.rows.length === 0
+              shared.length === 0
                 ? null
                 : h.ul
                     .attr('data-feed', '')
                     .class(styles.list)
                     .children(...rows.map(row => feedRowView(h, model, row))),
-              model.rows.length > 0 && rows.length === 0
+              shared.length > 0 && rows.length === 0
                 ? h.p.attr('data-feed-filtered-empty', '').class(settingsNote).children(`Nothing from ${model.filter} right now.`)
                 : null,
             ],
