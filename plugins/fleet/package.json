@@ -16,6 +16,7 @@
     "@effect/platform-node": "catalog:",
     "@maocode/cli-plugin": "workspace:*",
     "@maocode/host": "workspace:*",
+    "@maocode/keep-awake": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/runs": "workspace:*",

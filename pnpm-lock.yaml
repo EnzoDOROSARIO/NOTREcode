@@ -3681,6 +3681,9 @@ importers:
       '@maocode/host':
         specifier: workspace:*
         version: link:../../packages/host
+      '@maocode/keep-awake':
+        specifier: workspace:*
+        version: link:../keep-awake
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel

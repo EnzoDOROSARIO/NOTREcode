@@ -1,4 +1,5 @@
 import { Host } from '@maocode/host'
+import { WorkerHold } from '@maocode/keep-awake/worker-hold'
 import { Duration, Effect, Exit, FileSystem, Fiber, Option, Path, Queue, Schedule, Schema, Scope, Stream } from 'effect'
 import { Digest } from 'effect/crypto'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -418,11 +419,18 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
     }
   }
 
+  /** One keep-awake reference for this daemon: the machine stays awake while a shard, a command or a turn runs here. */
+  const keepAwake = yield* WorkerHold.make()
   /** Every frame first reaches the observer (a progress line, a test's signal), then the worker's own handling. */
   const handle = (message: CoordinatorMessage): Effect.Effect<void, WorkerError, ChildProcessSpawner.ChildProcessSpawner> =>
-    Effect.andThen(
-      options.onMessage === undefined ? Effect.void : options.onMessage(message),
-      Effect.suspend(() => handleFrame(message)),
+    WorkerHold.hold(
+      keepAwake,
+      WorkerHold.workOf(options.workerId, message._tag),
+    )(
+      Effect.andThen(
+        options.onMessage === undefined ? Effect.void : options.onMessage(message),
+        Effect.suspend(() => handleFrame(message)),
+      ),
     )
 
   const replyFailure = (message: CoordinatorMessage) => (error: WorkerError) =>
