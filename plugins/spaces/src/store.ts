@@ -11,6 +11,7 @@ import {
   type SpaceSummary,
   SpacesStorageFailure,
 } from './contracts.ts'
+import { PageSearch } from './search.ts'
 
 /**
  * Spaces in SQLite, following `@maocode/storage-sqlite`: one migration set owned by this plugin. The tree, the revision
@@ -421,16 +422,15 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       readonly limit: number
     }): Effect.Effect<ReadonlyArray<{ readonly page: PageSummary; readonly text: string }>, SpacesStorageFailure> =>
       Effect.gen(function* () {
+        const best = PageSearch.bestFirst(input.terms)
         const params: Array<string | number> = []
-        for (const term of input.terms) {
-          const like = `%${term}%`
-          params.push(like, like)
-        }
+        for (const term of input.terms) params.push(PageSearch.likeOf(term), PageSearch.likeOf(term))
         if (input.spaceId !== undefined) params.push(input.spaceId)
-        const terms = input.terms.map(() => '(LOWER(title) LIKE ? OR LOWER(text_cache) LIKE ?)').join(' AND ')
+        params.push(...best.params)
+        const terms = input.terms.map(() => `(LOWER(title) LIKE ? ${PageSearch.likeEscape} OR LOWER(text_cache) LIKE ? ${PageSearch.likeEscape})`).join(' AND ')
         const scope = input.spaceId === undefined ? '' : ' AND space_id = ?'
         const rows = yield* decodePages(
-          yield* sql.unsafe(`SELECT ${PAGE_COLUMNS} FROM space_pages WHERE ${terms}${scope} ORDER BY updated_at DESC LIMIT ${input.limit}`, params),
+          yield* sql.unsafe(`SELECT ${PAGE_COLUMNS} FROM space_pages WHERE ${terms}${scope} ORDER BY ${best.order} LIMIT ${input.limit}`, params),
         )
         const spaceIds = [...new Set(rows.map(row => row.space_id))]
         const read = yield* Effect.forEach(spaceIds, spaceId => Effect.map(readPages(spaceId), pages => ({ spaceId, pages })))

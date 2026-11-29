@@ -995,7 +995,8 @@ export const makeSpacesPlugin = (options: SpacesOptions = {}) =>
               if (terms.length === 0) return { hits: new Array<SearchHit>() }
               const space = input.space === undefined ? undefined : yield* spaceOf(input.space)
               const limit = input.limit ?? defaultSearchLimit
-              // The SQL prefilter takes a wide page of candidates; the ranking and the cap happen here.
+              // The SQL prefilter takes the best candidates by score, five pages per hit, so the cap below never drops a
+              // page the prefilter could have ranked higher; the snippet and the final order are decided here.
               const candidates = yield* store.search({ terms, spaceId: space?.id, limit: limit * 5 })
               const hits = new Array<SearchHit>()
               for (const candidate of candidates) {

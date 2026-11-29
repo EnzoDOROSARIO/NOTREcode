@@ -59,5 +59,36 @@ const snippetOf = (input: { readonly text: string; readonly terms: ReadonlyArray
   return `${start > 0 ? '…' : ''}${flat.slice(start, end).trim()}${end < flat.length ? '…' : ''}`
 }
 
+/**
+ * A term as a `LIKE` pattern. `_` and `%` are literal characters of a query, and a term keeps `_`: read as wildcards
+ * they match pages the query never asked for, which then crowd the real matches out of the candidates.
+ */
+const likeOf = (term: string): string => `%${term.replace(/[\\%_]/gu, character => `\\${character}`)}%`
+
+/** The `ESCAPE` clause every `likeOf` pattern needs; spelled once so a pattern and its clause cannot drift. */
+const likeEscape = "ESCAPE '\\'"
+
+/** An `ORDER BY` clause and the values its placeholders bind, in the order they appear in the SQL. */
+interface CandidateOrder {
+  readonly order: string
+  readonly params: ReadonlyArray<string>
+}
+
+/**
+ * The `ORDER BY` that keeps the *best* candidates under a `LIMIT`, not the newest: the same score `scoreOf` computes,
+ * read off the columns in SQL, so a page titled after the word survives a hundred newer pages that merely mention it.
+ * One `?` per term and per column it is counted in, lower-cased, bound in the order they appear.
+ */
+const bestFirst = (terms: ReadonlyArray<string>): CandidateOrder => {
+  if (terms.length === 0) return { order: 'updated_at DESC', params: [] }
+  // Occurrences by length: a term that appears N times makes the column N terms longer than itself without the term.
+  const counted = (column: string, weight: number) => `${weight} * (LENGTH(${column}) - LENGTH(REPLACE(${column}, ?, ''))) / LENGTH(?)`
+  const perTerm = terms.map(() => `(${counted('LOWER(title)', titleWeight)} + ${counted('LOWER(text_cache)', 1)})`)
+  return {
+    order: `(${perTerm.join(' + ')}) DESC, updated_at DESC`,
+    params: terms.flatMap(term => [term, term, term, term]),
+  }
+}
+
 /** Ranking and snippets for a page search, as one helper (the shape `PageText` and `PageAddresses` use). */
-export const PageSearch = { termsOf, scoreOf, snippetOf } as const
+export const PageSearch = { termsOf, scoreOf, snippetOf, likeOf, likeEscape, bestFirst } as const

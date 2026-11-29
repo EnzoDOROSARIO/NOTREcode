@@ -89,6 +89,44 @@ describe('spaces: search', () => {
       )
     }).pipe(Effect.provide(database)),
   )
+
+  it.effect('an old page titled after the word outranks a hundred newer body hits', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel(plugins())
+      yield* createSpace(kernel, { title: 'Launch', scope: { kind: 'thread', ref: 'thread-1' } })
+      // The one page about the word, and the oldest: a prefilter that keeps the newest candidates and ranks later loses it.
+      yield* createPage(kernel, { space: 'launch', title: 'Risks', text: 'Unknowns.\n' })
+      for (let index = 0; index < 101; index += 1) {
+        yield* TestClock.adjust('1 seconds')
+        yield* createPage(kernel, { space: 'launch', title: `Note ${index}`, text: `The risks of note ${index}.\n` })
+      }
+
+      const found = yield* searchPages(kernel, { query: 'risks' })
+      assert.strictEqual(found.hits[0]?.page.title, 'Risks', 'a title hit weighs three, so it comes first however old the page is')
+      assert.lengthOf(found.hits, 20, 'the default cap still applies')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('reads a term literally: an underscore is a character, not a one-letter wildcard', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel(plugins())
+      yield* createSpace(kernel, { title: 'Launch', scope: { kind: 'thread', ref: 'thread-1' } })
+      // The page that carries the query's characters, and the oldest: a `_` read as a wildcard matches every code below,
+      // and those lookalikes then fill the prefilter's candidates instead of it.
+      yield* createPage(kernel, { space: 'launch', title: 'Codes', text: 'the key a_b opens it\n' })
+      for (let index = 0; index < 101; index += 1) {
+        yield* TestClock.adjust('1 seconds')
+        const letter = String.fromCharCode(97 + (index % 10))
+        yield* createPage(kernel, { space: 'launch', title: `Key ${index}`, text: `the key a${letter}b opens it\n` })
+      }
+
+      assert.deepStrictEqual(
+        (yield* searchPages(kernel, { query: 'a_b' })).hits.map(hit => hit.page.title),
+        ['Codes'],
+        'an underscore is a character of the query, not a one-letter wildcard, and the pages that merely resemble it crowd nothing out',
+      )
+    }).pipe(Effect.provide(database)),
+  )
 })
 
 describe('spaces: pins and links', () => {
