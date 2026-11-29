@@ -1,36 +1,151 @@
-import { Caller, defineCliCommand, isoTime, Output, renderElement } from '@maocode/cli-plugin'
+import { Caller, defineCliCommand, Output, renderElement } from '@maocode/cli-plugin'
+import { presentation, type StatusRole } from '@maocode/cli-plugin/presentation'
 import { Effect, Schema, Stream } from 'effect'
-import { type RunEventBody, runsGet, runsWatch } from '../contracts.ts'
+import { type RunDetail, type RunEvent, type RunEventBody, type RunState, runsGet, runsWatch } from '../contracts.ts'
 
-const describeEvent = (event: RunEventBody) => {
-  switch (event._tag) {
-    case 'Lifecycle':
-      return `${event.state}${event.reason === null ? '' : `\t${event.reason}`}`
-    case 'Progress':
-      return `progress ${event.phase} ${event.key}${event.label === null ? '' : ` ${event.label}`}`
-    case 'Activity':
-      return `activity ${event.name} ${event.status}`
-    case 'Compensation':
-      return `compensation ${event.state} (${event.steps} steps)${event.error === null ? '' : `\t${event.error}`}`
+/** The states a run never leaves: the journal entry that records one is the run's last, so a followed run ends there. */
+const isTerminal = (state: RunState) => state === 'completed' || state === 'failed' || state === 'cancelled'
+
+/** A stamp as a clock reads it, in this machine's zone: `18:29:27`. An ISO stamp is data, not a line a person reads. */
+const clockTime = (at: number) => {
+  const date = new Date(at)
+  const cell = (value: number) => String(value).padStart(2, '0')
+  return `${cell(date.getHours())}:${cell(date.getMinutes())}:${cell(date.getSeconds())}`
+}
+
+/** How long a run took, from its start to the entry that settled it: `0.4 s`, `12 s`, `2m 05s`. */
+const elapsed = (millis: number) => {
+  const seconds = Math.max(0, millis) / 1_000
+  if (seconds < 10) return `${seconds.toFixed(1)} s`
+  if (seconds < 60) return `${Math.round(seconds)} s`
+  const minutes = Math.floor(seconds / 60)
+  return `${minutes}m ${String(Math.round(seconds - minutes * 60)).padStart(2, '0')}s`
+}
+
+/** The one glyph a state or an activity repeats, from the shared vocabulary: `✓`, `✗`, `·`, `›`. */
+const glyph = (role: StatusRole) => presentation.statusLabel(role, { word: '' }).trim()
+
+/** What an activity's status means: in flight, committed, failed, or committed from a `runs.skip` value. */
+const roles = { started: 'info', committed: 'ok', failed: 'error', skipped: 'idle' } satisfies Record<string, StatusRole>
+
+const roleOf = (status: keyof typeof roles): StatusRole => roles[status]
+
+/** The step an activity belongs to and the activity itself (`step:3:model` is step 3's `model`), when it has one. */
+const stepOf = (name: string) => {
+  const match = /^step:(\d+):(.*)$/u.exec(name)
+  if (match === null) return undefined
+  return { step: Number(match[1] ?? 0), activity: match[2] ?? '' }
+}
+
+interface Followed {
+  readonly runId: string
+  readonly kind: string
+  readonly threadId: string | null
+  readonly createdAt: number
+}
+
+/**
+ * What `mao runs watch <id>` prints for one run: a header naming it, a line per lifecycle change, and one line per step
+ * with that step's activities folded — `step 3  model ✓  pending ✓  review ✓  close ✓` — instead of two lines each time
+ * an activity starts and commits. Pure: the same entries print the same text, so a test reads the block without a clock,
+ * a terminal or a run.
+ */
+export const followRun = (subject: Followed) => {
+  let opened = false
+  let step: number | undefined
+  let stepAt = 0
+  const parts: Array<{ activity: string; role: StatusRole }> = []
+
+  /** The step being collected, printed once: a new step, an interruption or the run settling closes it. */
+  const closeStep = (): ReadonlyArray<string> => {
+    if (step === undefined || parts.length === 0) return []
+    const line = `${clockTime(stepAt)}  step ${step}  ${parts.map(part => `${part.activity} ${glyph(part.role)}`).join('  ')}`
+    step = undefined
+    parts.length = 0
+    return [line]
+  }
+
+  const settle = (entry: RunEvent, event: Extract<RunEventBody, { readonly _tag: 'Lifecycle' }>): ReadonlyArray<string> => {
+    const role: StatusRole = event.state === 'completed' ? 'ok' : event.state === 'cancelled' ? 'idle' : 'error'
+    const reason = event.reason === null ? '' : ` · ${event.reason}`
+    return [`${clockTime(entry.at)}  ${presentation.statusLabel(role, { word: event.state })}${reason} in ${elapsed(entry.at - subject.createdAt)}`]
+  }
+
+  const body = (entry: RunEvent): ReadonlyArray<string> => {
+    const event = entry.event
+    if (event._tag === 'Lifecycle')
+      return isTerminal(event.state)
+        ? [...closeStep(), ...settle(entry, event)]
+        : [...closeStep(), `${clockTime(entry.at)}  ${event.state}${event.reason === null ? '' : ` · ${event.reason}`}`]
+    if (event._tag === 'Progress') return [`${clockTime(entry.at)}  ${event.phase} ${event.key}${event.label === null ? '' : ` ${event.label}`}`]
+    if (event._tag === 'Compensation')
+      return [...closeStep(), `${clockTime(entry.at)}  saga ${event.state} (${event.steps} steps)${event.error === null ? '' : ` · ${event.error}`}`]
+    const named = stepOf(event.name)
+    // An activity outside a step (an approval) has nothing to fold: it prints once, when it settles.
+    if (named === undefined) return event.status === 'started' ? [] : [`${clockTime(entry.at)}  ${event.name} ${glyph(roleOf(event.status))}`]
+    const closing = step !== undefined && step !== named.step ? closeStep() : []
+    if (step !== named.step) {
+      step = named.step
+      stepAt = entry.at
+    }
+    const known = parts.find(part => part.activity === named.activity)
+    if (known === undefined) parts.push({ activity: named.activity, role: roleOf(event.status) })
+    else known.role = roleOf(event.status)
+    return closing
+  }
+
+  return {
+    /** The lines one journal entry prints; the first call opens with the run's header, and the text is the same every run. */
+    lines: (entry: RunEvent): ReadonlyArray<string> => {
+      const header = opened
+        ? []
+        : [`run ${subject.runId.slice(0, 8)} · ${subject.kind}${subject.threadId === null ? '' : ` · thread ${subject.threadId.slice(0, 8)}`}`]
+      opened = true
+      return [...header, ...body(entry)]
+    },
   }
 }
 
 /**
- * Follows a run's journal (or every run's, without an id): one line per lifecycle or activity event, JSONL with `--json`.
- * The rows are the command's result, so `renderElement` hides the human ones under `--quiet` and never touches the data.
+ * Follows a run's journal (or every run's, without an id): one line per step, JSONL with `--json`. The rows are the
+ * command's result, so `renderElement` hides the human ones under `--quiet` and never touches the data.
  */
 const watch = (options: { readonly runId: string | undefined; readonly after: number | undefined }) =>
   Effect.gen(function* () {
     const caller = yield* Caller
     const out = yield* Output
     // Failing fast on an unknown id beats a silent stream that waits forever for events that cannot arrive.
-    if (options.runId !== undefined) yield* caller.invoke(runsGet, { runId: options.runId })
+    const detail: RunDetail | undefined = options.runId === undefined ? undefined : yield* caller.invoke(runsGet, { runId: options.runId })
+    const followed = new Map<string, ReturnType<typeof followRun>>()
+    const viewOf = (runId: string) =>
+      Effect.gen(function* () {
+        const known = followed.get(runId)
+        if (known !== undefined) return known
+        // Without an id every run gets a header too: the first event of a run names the kind and the thread it belongs to.
+        const found = detail !== undefined && runId === options.runId ? detail : yield* caller.invoke(runsGet, { runId })
+        const view = followRun({ runId, kind: found.kind, threadId: found.threadId, createdAt: found.createdAt })
+        followed.set(runId, view)
+        return view
+      })
+    // A run that already ended replays from the top: a cursor past its last entry would wait for events that cannot come.
+    const ended = detail !== undefined && isTerminal(detail.state)
     yield* caller
       .stream(runsWatch, {
         ...(options.runId === undefined ? {} : { runId: options.runId }),
-        ...(options.after === undefined ? {} : { after: options.after }),
+        ...(ended || options.after === undefined ? {} : { after: options.after }),
       })
-      .pipe(Stream.runForEach(entry => renderElement(entry, out.line(`${isoTime(entry.at)}\t${entry.runId}\t${describeEvent(entry.event)}`))))
+      .pipe(
+        Stream.takeUntil(entry => options.runId !== undefined && entry.event._tag === 'Lifecycle' && isTerminal(entry.event.state)),
+        Stream.runForEach(entry =>
+          Effect.gen(function* () {
+            const lines = (yield* viewOf(entry.runId)).lines(entry)
+            yield* renderElement(
+              entry,
+              Effect.forEach(lines, text => out.line(text), { discard: true }),
+            )
+          }),
+        ),
+      )
   })
 
 export const runsWatchCommand = defineCliCommand({

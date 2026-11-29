@@ -1,4 +1,4 @@
 $ mao runs list --state waitingApproval --thread <id>
-run                                   state            kind        thread                                updated                   approval
-<id>  waitingApproval  agent.turn  <id>  <time>  default — fs.edit notes.txt: - hello → + goodbye (approval mode ask)
+RUN       STATE            KIND        THREAD    UPDATED
+<id>  waitingApproval  agent.turn  <id>  <time>
 

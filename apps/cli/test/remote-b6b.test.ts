@@ -27,6 +27,9 @@ const scrub = (text: string, dirs: Scratch, url: string | undefined) =>
     .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/gu, '<time>')
     .replace(/\b1\d{12}\b/gu, '<ms>')
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gu, '<id>')
+    // A follow header names the run and its thread by the 8 characters a list prints, so a reader can copy either.
+    .replace(/(?<=^run )[0-9a-f]{8}/gmu, '<id>')
+    .replace(/(?<= · thread )[0-9a-f]{8}/gu, '<id>')
     .replace(/\bpid \d+/gu, 'pid <n>')
     .replace(/"pid":\d+/gu, '"pid":<n>')
 

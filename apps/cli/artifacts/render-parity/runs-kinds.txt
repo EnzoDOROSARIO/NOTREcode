@@ -1,5 +1,6 @@
 $ mao runs kinds
-watchtower.weekly	Scan every watched harness and render the comparison report, unless every one was scanned within the last 7 days (force: true scans anyway). Runs only when the user or a schedule started it.
-plan.run	A plan: ordered steps, each journaled on its own, each step’s condition deciding whether it is done.
-agent.turn	One native agent turn: model calls and tool calls on a thread until the model stops.
+KIND               DESCRIPTION
+watchtower.weekly  Scan every watched harness and render the comparison…
+plan.run           A plan: ordered steps, each journaled on its own, each…
+agent.turn         One native agent turn: model calls and tool calls on a…
 

@@ -14,6 +14,18 @@ const recordedIds = [
 ]
 
 /**
+ * A run or thread id as a list prints it now: its first 8 characters (`6fa197dc`), because a whole id is 36 cells and a
+ * row of them cannot fit a terminal. Each pattern keeps the cells around the id, so the columns stay where a reader sees
+ * them, and each is anchored where such an id actually sits — the first column of a row, the column before a stamp, a
+ * follow header — so a commit hash, a plan identity or a plugin version keeps its own spelling.
+ */
+const maskShortIds = (text: string) =>
+  text
+    .replace(/(^| {2})([0-9a-f]{8})(?= {2})/gmu, (_whole, lead: string) => `${lead}<id>`)
+    .replace(/(^| {2})([0-9a-f]{8})(?= {2}\d{4}-\d{2}-\d{2}T)/gmu, (_whole, lead: string) => `${lead}<id>`)
+    .replace(/(?<=· thread )[0-9a-f]{8}/gu, '<id>')
+
+/**
  * A run's activity journal follows commit time, and a review decision that lands late commits after the turn's close,
  * so the same turn can record `step:3:review` before or after `step:3:close`. Sort the entries by name: the baseline
  * checks what the command prints, not how the scheduler interleaved two independent activities.
@@ -45,7 +57,7 @@ const normalize = (text: string, dirs: Scratch) =>
     text: sortActivities(
       maskPinPlugins(
         recordedIds
-          .reduce((current, pattern) => current.replace(pattern, match => `<${match.includes('_') ? match.split('_')[0] : 'id'}>`), text)
+          .reduce((current, pattern) => current.replace(pattern, match => `<${match.includes('_') ? match.split('_')[0] : 'id'}>`), maskShortIds(text))
           .replaceAll(dirs.root, '<root>')
           .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/gu, '<time>')
           .replace(/fingerprint [0-9a-f]{8,}/gu, 'fingerprint <hash>')

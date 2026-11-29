@@ -1,3 +1,4 @@
 $ mao runs list --kind nope
-no runs match.
+no run matches here
+next: mao runs start --kind <kind> — `mao runs kinds` names the kinds this home registers
 

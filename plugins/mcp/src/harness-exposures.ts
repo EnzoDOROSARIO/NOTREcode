@@ -200,31 +200,32 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     _tag: 'Tool',
     operation: 'runs.kinds',
     render: {
-      _tag: 'Text',
-      lines: [
-        {
-          each: '',
-          lines: ['{kind}\t{description}'],
-          empty: 'no run kind registered; a plugin contributes one with `runKind` (for example the agent loop).',
-        },
+      _tag: 'Table',
+      columns: [
+        { label: 'KIND', value: '{kind}' },
+        // Prose: `brief` cuts it at a word, so every row stays one line a terminal does not have to wrap.
+        { label: 'DESCRIPTION', value: '{description|brief:60}' },
       ],
+      empty: 'no run kind is registered in this home',
+      after: ['[[{@count|map:0=next: mao plugins enable agent-loop — a plugin adds its kind with `runKind`,*=}]]'],
     },
   },
   {
     _tag: 'Tool',
     operation: 'runs.list',
     cli: { capabilities: [], flags: { states: 'state', threadId: 'thread' } },
+    // Ids short (a run id resolves from its first 8 characters everywhere) so a row fits 80 cells with the state it is in.
     render: {
       _tag: 'Table',
       columns: [
-        { label: 'run', value: '{runId}' },
-        { label: 'state', value: '{state}[[: {reason|firstLine|brief:40}]]' },
-        { label: 'kind', value: '{kind}' },
-        { label: 'thread', value: '{threadId|default:-}' },
-        { label: 'updated', value: '{updatedAt|time}' },
-        { label: 'approval', value: '{pendingApproval.reason|default:}' },
+        { label: 'RUN', value: '{runId|head:8}' },
+        { label: 'STATE', value: '{state}' },
+        { label: 'KIND', value: '{kind}' },
+        { label: 'THREAD', value: '{threadId|head:8|default:-}' },
+        { label: 'UPDATED', value: '{updatedAt|time}' },
       ],
-      empty: 'no runs match.',
+      empty: 'no run matches here',
+      after: ['[[{@count|map:0=next: mao runs start --kind <kind> — `mao runs kinds` names the kinds this home registers,*=}]]'],
     },
   },
   // The run detail is long and nested: pretty JSON is its rendering.
@@ -275,7 +276,18 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     _tag: 'Tool',
     operation: 'runs.children',
     cli: { capabilities: [], positional: [runArgument] },
-    render: { _tag: 'Text', lines: [{ each: '', lines: ['{depth}\t{runId}\t{kind}\t{state}[[: {reason}]]'], empty: 'no child runs.' }] },
+    // The tree's shape is the indent: each depth shifts the id two cells, so a child sits under the run that started it.
+    render: {
+      _tag: 'Table',
+      columns: [
+        { label: 'RUN', value: '{depth|map:1=,2=  ,3=    ,4=      ,*=        }{runId|head:8}' },
+        { label: 'STATE', value: '{state}' },
+        { label: 'KIND', value: '{kind}' },
+        { label: 'UPDATED', value: '{updatedAt|time}' },
+      ],
+      empty: 'no child runs under this run',
+      after: ['[[{@count|map:0=next: mao runs show <id> — a run started with runChild appears here,*=}]]'],
+    },
   },
   {
     _tag: 'Tool',

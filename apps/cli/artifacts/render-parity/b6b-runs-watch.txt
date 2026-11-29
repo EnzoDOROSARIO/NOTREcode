@@ -1,3 +1,3 @@
 $ mao runs watch <id>
-<time>	<id>	queued
+run <id> · agent.turn · thread <id>
 [interrupted]

@@ -68,7 +68,11 @@ describe('mao runs timeline / children and mao pr-steward', () => {
         assert.match(timeline.stdout, /^run \S+ · agent\.turn · completed · \S+/)
         assert.match(timeline.stdout, /state\s+running/)
         const children = yield* mao(['runs', 'children', runId])
-        assert.include(children.stdout, 'no child runs.')
+        // An empty tree names itself and the one command that fills it, instead of a bare "no child runs.".
+        assert.deepStrictEqual(
+          children.stdout.split('\n').filter(line => line !== ''),
+          ['no child runs under this run', 'next: mao runs show <id> — a run started with runChild appears here'],
+        )
 
         const enabled = yield* mao(['plugins', 'enable', 'pr-steward'])
         assert.isTrue(enabled.success, enabled.output)

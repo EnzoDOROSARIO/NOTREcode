@@ -1,13 +1,15 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { presentation } from '@maocode/cli-plugin/presentation'
 import { type RunEvent, runsWatch, type RunState } from '@maocode/runs/contracts'
 import { threadsCreate } from '@maocode/threads/contracts'
-import { ConfigProvider, Deferred, Effect, Fiber, FileSystem, Layer, Path, Ref, Schema, Stdio, Stream, Terminal, type Scope } from 'effect'
+import { ConfigProvider, Deferred, Effect, Fiber, FileSystem, Layer, Option, Path, Ref, Schema, Stdio, Stream, Terminal, type Scope } from 'effect'
+import { followRun } from '@maocode/runs/cli/runs'
 import { runCli } from '../src/cli.ts'
 import { bufferedOutput, Output, type OutputShape } from '../src/output.ts'
 import { withCliRuntime } from '../src/runtime.ts'
 import { turns, type TurnEvent } from '../src/turn.ts'
-import { runCliIn, scratch, type CliRunOptions } from './harness.ts'
+import { type CliRunOptions, recordOutput, runCliIn, scratch, withScript } from './harness.ts'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer)), timeout)
@@ -194,12 +196,133 @@ describe('mao runs watch: the rows a script needs survive --quiet', () => {
         )
 
         // The default human watch prints those same events as rows, so quiet printing none is a decision, not an empty journal.
-        const human = yield* follow({ ...watched, args: ['runs', 'watch', runId], until: stdout => stdout.includes('\tcompleted') })
-        assert.match(human.stdout, /\tcompleted/)
+        const human = yield* follow({ ...watched, args: ['runs', 'watch', runId], until: stdout => stdout.includes('✓ completed') })
+        assert.match(human.stdout, /✓ completed in /u)
         assert.strictEqual(quieted.stdout, '', '--quiet hides the human rows a watcher prints')
         assert.strictEqual(quieted.stderr, '', 'and adds no chatter of its own')
       }),
     // Four boots of the CLI profile on one scratch home (a scripted turn, then three watchers).
+    60_000,
+  )
+})
+
+/** A journal entry as `runs.watch` yields it: one run, one cursor, one stamp. */
+const runId = '6fa197dc-1111-4a2a-9a2a-2b2b2b2b2b2b'
+const threadId = 'c5c38cc0-2222-4b3b-8b3b-3c3c3c3c3c3c'
+const started = Date.UTC(2026, 10, 29, 12, 0, 0)
+let cursor = 0
+
+const lifecycle = (offset: number, state: RunState, reason: string | null = null): RunEvent => ({
+  cursor: (cursor += 1),
+  runId,
+  at: started + offset,
+  event: { _tag: 'Lifecycle', state, reason, pendingApproval: null },
+})
+
+const activity = (offset: number, name: string, status: 'started' | 'committed' | 'failed' | 'skipped'): RunEvent => ({
+  cursor: (cursor += 1),
+  runId,
+  at: started + offset,
+  event: { _tag: 'Activity', name, idempotencyKey: name, status, error: null },
+})
+
+/** The clock spelling the block uses, spelled independently of it: the local `HH:MM:SS` of a stamp. */
+const clock = (at: number) => new Date(at).toTimeString().slice(0, 8)
+
+describe('a followed run prints one block a person reads', () => {
+  it('names the run once, then one line per step and the state it ended in, inside 80 columns', () => {
+    const view = followRun({ runId, kind: 'agent.turn', threadId, createdAt: started })
+    const lines = [
+      lifecycle(0, 'queued'),
+      lifecycle(100, 'running'),
+      activity(150, 'step:1:model', 'started'),
+      activity(200, 'step:1:model', 'committed'),
+      activity(210, 'step:1:pending', 'started'),
+      activity(220, 'step:1:pending', 'committed'),
+      activity(230, 'step:1:review', 'started'),
+      activity(240, 'step:1:review', 'committed'),
+      activity(250, 'step:1:close', 'started'),
+      activity(400, 'step:1:close', 'committed'),
+      lifecycle(400, 'completed'),
+    ].flatMap(entry => view.lines(entry))
+    assert.deepStrictEqual(lines, [
+      'run 6fa197dc · agent.turn · thread c5c38cc0',
+      `${clock(started)}  queued`,
+      `${clock(started + 100)}  running`,
+      `${clock(started + 150)}  step 1  model ✓  pending ✓  review ✓  close ✓`,
+      `${clock(started + 400)}  ✓ completed in 0.4 s`,
+    ])
+    for (const line of lines) assert.isAtMost(presentation.cellWidth(line), 80, line)
+  })
+
+  it('says why a run failed, and when it was cancelled, instead of only that it ended', () => {
+    const failed = followRun({ runId, kind: 'agent.turn', threadId: null, createdAt: started })
+    const block = [lifecycle(0, 'running'), lifecycle(2_400, 'failed', 'the model refused')].flatMap(entry => failed.lines(entry))
+    assert.deepStrictEqual(block, [
+      // No thread: the header names the run and its kind, and drops the part it does not know.
+      'run 6fa197dc · agent.turn',
+      `${clock(started)}  running`,
+      `${clock(started + 2_400)}  ✗ failed · the model refused in 2.4 s`,
+    ])
+
+    const cancelled = followRun({ runId, kind: 'agent.turn', threadId, createdAt: started })
+    assert.deepStrictEqual(cancelled.lines(lifecycle(61_000, 'cancelled')), [
+      'run 6fa197dc · agent.turn · thread c5c38cc0',
+      `${clock(started + 61_000)}  · cancelled in 1m 01s`,
+    ])
+  })
+
+  it('closes a step when an approval interrupts it, so a parked run says what it got through', () => {
+    const view = followRun({ runId, kind: 'agent.turn', threadId, createdAt: started })
+    const parked = [
+      lifecycle(0, 'running'),
+      activity(10, 'step:2:model', 'committed'),
+      activity(20, 'step:2:tool:0:fs.edit', 'started'),
+      lifecycle(30, 'waitingApproval', 'fs.edit notes.txt'),
+    ].flatMap(entry => view.lines(entry))
+    assert.deepStrictEqual(parked, [
+      'run 6fa197dc · agent.turn · thread c5c38cc0',
+      `${clock(started)}  running`,
+      `${clock(started + 10)}  step 2  model ✓  tool:0:fs.edit ›`,
+      `${clock(started + 30)}  waitingApproval · fs.edit notes.txt`,
+    ])
+    // Once answered the run carries on in the same step: the rest of the step is its own line, not a rebuilt one.
+    const resumed = [activity(40, 'step:2:tool:0:fs.edit', 'committed'), lifecycle(400, 'completed')].flatMap(entry => view.lines(entry))
+    assert.deepStrictEqual(resumed, [`${clock(started + 40)}  step 2  tool:0:fs.edit ✓`, `${clock(started + 400)}  ✓ completed in 0.4 s`])
+  })
+})
+
+describe('mao runs watch stops when the run stops', () => {
+  live(
+    'a run that already ended prints its block and returns, instead of waiting for events that cannot arrive',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const env = yield* withScript(dirs, [{ text: ['Counted.'] }])
+        const done = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['chat', 'new', 'count the files', '--yes', '--json'], env })
+        assert.isTrue(done.success, done.output)
+        const { runId: settled } = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ runId: Schema.String })))(done.stdout)
+        const watched = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['runs', 'watch', settled], env }).pipe(
+          Effect.timeoutOption('20 seconds'),
+        )
+        assert.isTrue(Option.isSome(watched), 'a follow of a finished run returned; it used to wait forever for a terminal entry it had already replayed')
+        const follow = Option.getOrThrow(watched)
+        assert.isTrue(follow.success, follow.output)
+        const lines = follow.stdout.split('\n').filter(line => line !== '')
+        assert.match(lines[0] ?? '', /^run [0-9a-f]{8} · agent\.turn · thread [0-9a-f]{8}$/u)
+        assert.match(lines[1] ?? '', /^\d{2}:\d{2}:\d{2}  queued$/u)
+        assert.match(lines.at(-1) ?? '', /^\d{2}:\d{2}:\d{2}  ✓ completed in \d/u)
+        for (const line of lines) assert.isAtMost(presentation.cellWidth(line), 80, line)
+        // Evidence beside the feature: the block a person reads, with the two ids the header names as placeholders.
+        const [header, ...block] = lines
+        yield* recordOutput({
+          name: 'runs-watch',
+          command: 'mao runs watch <id>',
+          text: [(header ?? '').replace(/^run [0-9a-f]{8} · (\S+) · thread [0-9a-f]{8}$/u, 'run <run> · $1 · thread <thread>'), ...block].join('\n'),
+          replace: [],
+        })
+      }),
+    // Two boots of the full CLI profile, one scripted turn, and a follow that must return on its own.
     60_000,
   )
 })
