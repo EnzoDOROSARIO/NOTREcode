@@ -32,24 +32,30 @@ const windowStepBytes = 256 * 1024
 /** The owner reset one stream: the local app refused, or the exchange failed midway. */
 export class PortalStreamRefused extends Schema.TaggedError<PortalStreamRefused>()('PortalStreamRefused', {
   reason: Schema.String,
+  /** The same reason as a sentence, which is what a browser page or a CLI prints. */
+  message: Schema.String,
   hint: Schema.String,
 }) {}
 
 /** The whole portal channel ended: the portal closed, the carrier dropped, or the viewer disconnected. */
 export class PortalChannelClosed extends Schema.TaggedError<PortalChannelClosed>()('PortalChannelClosed', {
   reason: Schema.String,
+  /** The same reason as a sentence, which is what a browser page or a CLI prints. */
+  message: Schema.String,
   hint: Schema.String,
 }) {}
 
 const closed = (reason: string) =>
   new PortalChannelClosed({
     reason,
+    message: reason,
     hint: 'Reconnect the portal: open it again from the thread, or run `mao portals attach` with its link.',
   })
 
 const refused = (reason: string) =>
   new PortalStreamRefused({
     reason,
+    message: reason,
     hint: 'Reload the portal page; if the local app is not running, ask the owner to start it and open the portal again.',
   })
 
@@ -104,6 +110,12 @@ export interface ServeMuxOptions<E = never, R = never> {
   readonly maxPayload?: number | undefined
   /** A short reason to put in a `Reset`; never a path, a header or a body. Defaults to the failure's message. */
   readonly refusalReason?: ((error: E) => string) | undefined
+  /**
+   * Ends the whole channel: when it completes, every stream the owner still holds is reset with the reason it answers and
+   * the mux stops. The portal closing or expiring is that, so a viewer waiting on a request reads why at once instead of
+   * waiting for a channel that went quiet.
+   */
+  readonly end?: Effect.Effect<string, never, R> | undefined
 }
 
 const formatMessage = (error: unknown): string => {
@@ -278,56 +290,73 @@ export const serveMux = <E, R = never>(options: ServeMuxOptions<E, R>): Effect.E
         return write({ _tag: 'Reset', stream: streamId, reason }).pipe(Effect.catchCause(() => Effect.void))
       }).pipe(Effect.ensuring(cleanup(streamId)))
 
-    for (;;) {
-      const record = yield* decodeWire(yield* options.duplex.receive, { maxPayload })
-      switch (record._tag) {
-        case 'Open': {
-          const state: HostStream = {
-            body: yield* Queue.unbounded<Uint8Array, Cause.Done>(),
-            frames: yield* Queue.unbounded<PortalWsFrame, Cause.Done>(),
-            credit: yield* Semaphore.make(0),
+    /** Resets every stream this side still holds: a viewer waiting on one reads the reason, not a silent channel. */
+    const endAll = (reason: string) =>
+      Effect.gen(function* () {
+        const held = yield* Ref.getAndSet(streams, new Map())
+        yield* Effect.forEach(
+          [...held.keys()],
+          streamId => write({ _tag: 'Reset', stream: streamId, reason: short(reason) }).pipe(Effect.catchCause(() => Effect.void)),
+          { discard: true },
+        )
+      })
+
+    const receive = Effect.gen(function* () {
+      for (;;) {
+        const record = yield* decodeWire(yield* options.duplex.receive, { maxPayload })
+        switch (record._tag) {
+          case 'Open': {
+            const state: HostStream = {
+              body: yield* Queue.unbounded<Uint8Array, Cause.Done>(),
+              frames: yield* Queue.unbounded<PortalWsFrame, Cause.Done>(),
+              credit: yield* Semaphore.make(0),
+            }
+            yield* Ref.update(streams, map => new Map(map).set(record.stream, state))
+            yield* guarded(record.stream, runStream(record.stream, record.request, state)).pipe(Effect.forkScoped)
+            break
           }
-          yield* Ref.update(streams, map => new Map(map).set(record.stream, state))
-          yield* guarded(record.stream, runStream(record.stream, record.request, state)).pipe(Effect.forkScoped)
-          break
-        }
-        case 'Body':
-        case 'BodyEnd': {
-          const state = (yield* Ref.get(streams)).get(record.stream)
-          if (state === undefined) break
-          if (record._tag === 'Body') yield* Queue.offer(state.body, record.bytes)
-          else yield* Queue.end(state.body)
-          break
-        }
-        case 'Window': {
-          const state = (yield* Ref.get(streams)).get(record.stream)
-          if (state !== undefined) yield* state.credit.release(record.bytes)
-          break
-        }
-        case 'WsText':
-        case 'WsBinary':
-        case 'WsClose': {
-          const state = (yield* Ref.get(streams)).get(record.stream)
-          if (state === undefined) break
-          if (record._tag === 'WsClose') {
-            yield* Queue.offer(state.frames, { _tag: 'Close', ...record.close })
+          case 'Body':
+          case 'BodyEnd': {
+            const state = (yield* Ref.get(streams)).get(record.stream)
+            if (state === undefined) break
+            if (record._tag === 'Body') yield* Queue.offer(state.body, record.bytes)
+            else yield* Queue.end(state.body)
+            break
+          }
+          case 'Window': {
+            const state = (yield* Ref.get(streams)).get(record.stream)
+            if (state !== undefined) yield* state.credit.release(record.bytes)
+            break
+          }
+          case 'WsText':
+          case 'WsBinary':
+          case 'WsClose': {
+            const state = (yield* Ref.get(streams)).get(record.stream)
+            if (state === undefined) break
+            if (record._tag === 'WsClose') {
+              yield* Queue.offer(state.frames, { _tag: 'Close', ...record.close })
+              yield* Queue.end(state.frames)
+            } else if (record._tag === 'WsText') yield* Queue.offer(state.frames, { _tag: 'Text', text: record.text })
+            else yield* Queue.offer(state.frames, { _tag: 'Binary', bytes: record.bytes })
+            break
+          }
+          case 'Reset': {
+            const state = (yield* Ref.get(streams)).get(record.stream)
+            if (state === undefined) break
+            yield* Queue.end(state.body)
             yield* Queue.end(state.frames)
-          } else if (record._tag === 'WsText') yield* Queue.offer(state.frames, { _tag: 'Text', text: record.text })
-          else yield* Queue.offer(state.frames, { _tag: 'Binary', bytes: record.bytes })
-          break
+            yield* cleanup(record.stream)
+            break
+          }
+          default:
+            return yield* Effect.fail(unexpectedRecord(record, 'owner'))
         }
-        case 'Reset': {
-          const state = (yield* Ref.get(streams)).get(record.stream)
-          if (state === undefined) break
-          yield* Queue.end(state.body)
-          yield* Queue.end(state.frames)
-          yield* cleanup(record.stream)
-          break
-        }
-        default:
-          return yield* Effect.fail(unexpectedRecord(record, 'owner'))
       }
-    }
+    })
+
+    if (options.end === undefined) return yield* receive
+    // Whichever ends the channel first wins; an `end` that lands while streams are open answers each of them first.
+    yield* Effect.raceFirst(receive, Effect.flatMap(options.end, endAll))
   })
 
 /** A response head, then the body as a stream the viewer consumes under its own credit. */

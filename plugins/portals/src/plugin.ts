@@ -647,23 +647,31 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
               now,
             })
 
-      /** A portal's open channels end when it closes or its expiry passes; the check re-reads, so `extend` counts. */
+      /**
+       * A portal's open channels end when it closes or its expiry passes, and the reason is what the viewer reads; the
+       * check re-reads, so `extend` counts.
+       */
       const watchEnd = (id: string) =>
         Effect.gen(function* () {
           const closed = Stream.fromPubSub(ended).pipe(
             Stream.filter(endedPortal => endedPortal === id),
             Stream.take(1),
             Stream.runDrain,
+            Effect.as('the portal closed'),
           )
           const expiring = Effect.gen(function* () {
             for (;;) {
               const at = yield* now
-              const current = yield* store.byId({ id, now: at })
-              if (current === null || current.closedAt !== null || current.expiresAt <= at) return
+              // An unreadable row is not an end: the next check asks again, and a close publishes on `ended` above.
+              const current = yield* store.byId({ id, now: at }).pipe(Effect.option)
+              if (Option.isSome(current)) {
+                if (current.value === null || current.value.closedAt !== null) return 'the portal closed'
+                if (current.value.expiresAt <= at) return 'the portal expired'
+              }
               yield* Effect.sleep('5 seconds')
             }
           })
-          yield* Effect.raceFirst(closed, expiring)
+          return yield* Effect.raceFirst(closed, expiring)
         })
 
       const forwardRefusal = (error: PortalForwardRefused) => refused(error.reason === 'unreachable' ? 'not-listening' : 'invalid', error.message, error.hint)
@@ -709,7 +717,8 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
                         Effect.mapError(forwardRefusal),
                         Effect.provideService(Socket.WebSocketConstructor, webSocket),
                       ),
-                  }).pipe(Effect.raceFirst(watchEnd(channel.portal)))
+                    end: watchEnd(channel.portal),
+                  })
                 }),
               ),
             ).pipe(
