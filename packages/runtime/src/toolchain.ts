@@ -1,5 +1,5 @@
 import { boundedOutput } from '@maocode/kernel/bounded-output'
-import { Duration, Effect, Option, type PlatformError } from 'effect'
+import { Duration, Effect, FileSystem, Option, type PlatformError, type Scope } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import type { DoctorFinding } from './doctor-contracts.ts'
 
@@ -85,12 +85,33 @@ const isNotFound = (error: PlatformError.PlatformError): boolean => error.reason
 /** The process service as `Effect.serviceOption` hands it out: the shape, not the class that names it. */
 type ProcessSpawner = ChildProcessSpawner.ChildProcessSpawner['Service']
 
-const probe = (spawner: ProcessSpawner, requirement: ToolRequirement): Effect.Effect<ToolRow> => {
+/**
+ * A directory with no `package.json` above it, where a probe asks the tool the machine has. Some tools answer
+ * `--version` per directory: pnpm's `manage-package-manager-versions` re-executes the `packageManager` the cwd pins,
+ * downloading it when the machine has another release, so a probe that inherited the caller's cwd read the project
+ * `mao doctor` was started in (a reporter's Mac answered the shim's own `12.0.0`, a scratch project pinning `12.9.0`
+ * answered `12.9.0`) instead of the `12.23.0` on the machine. `none` only on a host with no file service, which has no
+ * toolchain to read either.
+ */
+const scratchDirectory: Effect.Effect<Option.Option<string>, never, Scope.Scope> = Effect.gen(function* () {
+  const fileSystem = yield* Effect.serviceOption(FileSystem.FileSystem)
+  if (Option.isNone(fileSystem)) return Option.none<string>()
+  return yield* fileSystem.value.makeTempDirectoryScoped({ prefix: 'maocode-toolchain-' }).pipe(
+    Effect.map(Option.some),
+    Effect.orElseSucceed(() => Option.none<string>()),
+  )
+})
+
+const probe = (spawner: ProcessSpawner, requirement: ToolRequirement, cwd: Option.Option<string>): Effect.Effect<ToolRow> => {
   const attempt = Effect.scoped(
     Effect.gen(function* () {
       const handle = yield* spawner.spawn(
-        // Never a shell: the executable and its one argument go through as they are.
-        ChildProcess.make(requirement.tool, requirement.versionArgs ?? defaultVersionArgs, { stdin: 'ignore', forceKillAfter: '1 second' }),
+        // Never a shell: the executable and its one argument go through as they are, from a directory that pins nothing.
+        ChildProcess.make(requirement.tool, requirement.versionArgs ?? defaultVersionArgs, {
+          stdin: 'ignore',
+          forceKillAfter: '1 second',
+          cwd: Option.getOrUndefined(cwd),
+        }),
       )
       const out = boundedOutput({ maxBytes: maxBannerBytes })
       const [exitCode, stdout] = yield* Effect.all([handle.exitCode, out.capture(handle.stdout), out.capture(handle.stderr).pipe(Effect.ignore)], {
@@ -126,8 +147,9 @@ export class Toolchain {
       tool: 'pnpm',
       minimum: '12.23.0',
       required: true,
-      why: '`packageManager` pins pnpm 12, and the workspace uses the `catalog:` protocol and `verifyDepsBeforeRun`, which pnpm 12 introduced',
-      upgrade: '`corepack install -g pnpm@12.23.0`, or upgrade pnpm through this machine’s package manager (`brew upgrade pnpm`).',
+      why: 'the workspace needs pnpm 12 (`catalog:`, `verifyDepsBeforeRun`), and this check reads the first `pnpm` on `PATH`, the binary a shell would run: `packageManager` only re-executes the pinned release inside a project, so `pnpm --version` can print a newer version while the stale binary in front of it still has to go',
+      upgrade:
+        'Put the pinned release first on `PATH`: `corepack install -g pnpm@12.23.0`, upgrade pnpm through this machine’s package manager (`brew upgrade pnpm`), or `pnpm self-update` if that is how this variant is replaced.',
     },
     {
       tool: 'git',
@@ -194,9 +216,11 @@ export class Toolchain {
   }
 
   /**
-   * The `tools` finding of this machine: each manifest row probed with its own `--version`, four at a time. A host with
-   * no process service (a Worker, a browser, the workerd deployment) answers `skipped` instead of calling every tool
-   * missing: the toolchain there is baked into the image or absent, and there is nothing to upgrade at runtime.
+   * The `tools` finding of this machine: each manifest row probed with its own `--version`, four at a time, from a
+   * scratch directory that pins no `packageManager`, so the answer is the tool this machine has and never the project
+   * `mao doctor` was started in. A host with no process service (a Worker, a browser, the workerd deployment) answers
+   * `skipped` instead of calling every tool missing: the toolchain there is baked into the image or absent, and there is
+   * nothing to upgrade at runtime.
    */
   static readonly read = (deps: {
     readonly spawner: Option.Option<ProcessSpawner>
@@ -211,9 +235,14 @@ export class Toolchain {
           hint: null,
         }),
       onSome: spawner =>
-        Effect.map(
-          Effect.forEach(deps.requirements ?? Toolchain.requirements, requirement => probe(spawner, requirement), { concurrency: 4 }),
-          Toolchain.finding,
+        Effect.scoped(
+          Effect.gen(function* () {
+            const cwd = yield* scratchDirectory
+            const rows = yield* Effect.forEach(deps.requirements ?? Toolchain.requirements, requirement => probe(spawner, requirement, cwd), {
+              concurrency: 4,
+            })
+            return Toolchain.finding(rows)
+          }),
         ),
     })
 }

@@ -1,9 +1,38 @@
+import { boundedOutput } from '@maocode/kernel/bounded-output'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { ChildProcessSpawner } from 'effect/process'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import type { DoctorFinding } from '../src/doctor-contracts.ts'
 import { Toolchain } from '../src/toolchain.ts'
+
+/** What a tool prints when nothing above its cwd says otherwise: the version this machine has. */
+const machineVersion = '9.9.9'
+
+/** The version the directory the tool stands in pins. */
+const pinnedVersion = '12.9.0'
+
+/**
+ * A stand-in for a tool that answers `--version` per directory, the way pnpm's `manage-package-manager-versions`
+ * re-executes the `packageManager` the directory it stands in pins: it climbs from its cwd to the first
+ * `package.json` that names one and prints that pin, and the machine's own version when no manifest says otherwise.
+ */
+const versionPerDirectory = `#!/bin/sh
+directory=$PWD
+while :; do
+  if [ -f "$directory/package.json" ]; then
+    pinned=$(sed -n 's/.*"packageManager"[[:space:]]*:[[:space:]]*"pnpm@\\([0-9][0-9.]*\\)".*/\\1/p' "$directory/package.json")
+    if [ -n "$pinned" ]; then
+      echo "$pinned"
+      exit 0
+    fi
+  fi
+  if [ "$directory" = "/" ]; then
+    break
+  fi
+  directory=$(dirname "$directory")
+done
+echo ${machineVersion}`
 
 /** The `tools` finding a running machine answers: no fixture binary, the real `node`, `pnpm`, `git` and `jj`. */
 const readHere = Effect.gen(function* () {
@@ -101,6 +130,25 @@ describe('toolchain requirements', () => {
     assert.include(noJj.summary, 'jj is not installed')
   })
 
+  /**
+   * The reporter's Mac: the first `pnpm` on `PATH` is a stale 12.0.0, while `pnpm --version` prints the `packageManager`
+   * pin because pnpm re-executes it inside a project. The finding is true either way, so its hint has to say where the
+   * number came from and what to replace, or it reads as the check lying about a version the user just ran.
+   */
+  it('tells a below-floor pnpm that the check read the first pnpm on PATH, and that packageManager only switches inside a project', () => {
+    const pnpm = Toolchain.requirements.find(requirement => requirement.tool === 'pnpm')
+    assert.isDefined(pnpm, 'the manifest carries the pnpm row this check reads')
+    if (pnpm === undefined) return
+    const finding = Toolchain.finding([{ ...pnpm, state: 'installed', version: '12.0.0' }])
+    const hint = finding.hint ?? ''
+    assert.strictEqual(finding.status, 'fail')
+    assert.include(finding.summary, 'pnpm 12.0.0 is below 12.23.0')
+    assert.include(hint, 'the first `pnpm` on `PATH`', 'the hint names the binary a shell would run, which is what the check read')
+    assert.include(hint, '`packageManager`', 'the hint names what makes `pnpm --version` disagree')
+    assert.include(hint, 'inside a project', 'the hint says the pin only takes effect in a project')
+    assert.include(hint, 'corepack install -g pnpm@12.23.0', 'the hint still names a command to run')
+  })
+
   it('cannot read a tool that fails to print a version', () => {
     const unreadable = Toolchain.finding([findingOf({ tool: 'node', minimum: '24.11.0', required: true, state: 'unreadable', version: null })])
     assert.strictEqual(unreadable.status, 'fail')
@@ -133,5 +181,56 @@ describe('toolchain requirements', () => {
       assert.include(finding.summary, 'cannot spawn')
       assert.isNull(finding.hint)
     }),
+  )
+
+  /**
+   * The bug the reporter hit: pnpm re-executes the `packageManager` the cwd pins, so `pnpm --version` answers per
+   * directory, and a probe that inherits the caller's cwd measures whatever project `mao doctor` was started in — the
+   * reporter's Mac read the shim's own `12.0.0`, this checkout read the `12.9.0` of a scratch project. A real child
+   * process in a real directory, because the seam is the child's cwd.
+   */
+  it.effect('answers the tool this machine has, not the `packageManager` of the directory it is started from', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-toolchain-' })
+      const script = path.join(scratch, 'version-per-directory.sh')
+      yield* fs.writeFileString(script, versionPerDirectory)
+      const pinned = path.join(scratch, 'pinned')
+      yield* fs.makeDirectory(pinned)
+      yield* fs.writeFileString(path.join(pinned, 'package.json'), `{"name":"pinned","packageManager":"pnpm@${pinnedVersion}"}\n`)
+
+      // By hand, in the pinned directory, the tool answers the pin: that is the seam the caller's cwd opens, and not a
+      // tool that failed to answer.
+      const byHand = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const handle = yield* spawner.spawn(ChildProcess.make('sh', [script], { cwd: pinned }))
+          const out = boundedOutput({ maxBytes: 4096 })
+          const [exitCode, stdout] = yield* Effect.all([handle.exitCode, out.capture(handle.stdout)], { concurrency: 'unbounded' })
+          return { exitCode: Number(exitCode), stdout }
+        }),
+      )
+      assert.strictEqual(byHand.exitCode, 0, byHand.stdout)
+      assert.strictEqual(byHand.stdout.trim(), pinnedVersion, 'the stand-in answers its cwd the way pnpm does')
+
+      const finding = yield* Toolchain.read({
+        spawner: Option.some(spawner),
+        requirements: [
+          {
+            tool: 'sh',
+            minimum: machineVersion,
+            required: true,
+            why: 'a probe reads the tool this machine has',
+            upgrade: 'nothing to upgrade in a stand-in',
+            versionArgs: [script],
+          },
+        ],
+      })
+
+      assert.strictEqual(finding.status, 'ok', finding.summary)
+      assert.include(finding.summary, `sh ${machineVersion}`, 'the row is the version this machine has')
+      assert.notInclude(finding.summary, pinnedVersion, 'the pin of the directory the probe stands in is not a tool version')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })
