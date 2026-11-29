@@ -244,7 +244,7 @@
     {
       "id": "timeline",
       "title": "See what a run did",
-      "summary": "runs.timeline renders the inspector: lifecycle states, approvals, activities with attempts, skips and failures, the saga, waits, signals and child runs with offsets and durations. runs.inspect joins that journal with the span trees that drove it and the verdicts and usage they met; runs.watch streams lifecycle and activity events and resumes after a cursor without gaps.",
+      "summary": "runs.timeline renders the inspector: lifecycle states, approvals, activities with attempts, skips and failures, the saga, waits, signals and child runs with offsets and durations. A step that fails the same way again and again is one line with a count instead of N, and its failures stay apart by kind: a non-zero exit code, a failure that recorded nothing and a denial are never folded together. runs.inspect joins that journal with the span trees that drove it and the verdicts and usage they met; runs.watch streams lifecycle and activity events and resumes after a cursor without gaps.",
       "surfaces": ["cli", "agent"],
       "operations": ["runs.timeline", "runs.inspect", "runs.watch", "runs.kinds"],
       "proof": [
@@ -257,6 +257,16 @@
           "kind": "unit",
           "file": "plugins/observability/test/inspector.test.ts",
           "test": "joins the run journal, the span trees that drove it, the verdicts they met and the usage they recorded"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/timeline-failures.test.ts",
+          "test": "the same tool failing the same way on several steps is one entry with a count"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/runs/test/timeline-failures.test.ts",
+          "test": "a non-zero exit code, missing telemetry and a permission denial stay three groups"
         },
         {
           "kind": "cli",

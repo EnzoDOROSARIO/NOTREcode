@@ -1,4 +1,5 @@
-import type { RunSummary, RunTimeline, TimelineEntry } from './contracts.ts'
+import type { RunSummary, RunTimeline, TimelineEntry, ToolFailureKind } from './contracts.ts'
+import { describeFailure, type FailureRow, summarizeFailures } from './failures.ts'
 import type { EventRow, SignalHistoryRow, WaitHistoryRow } from './journal.ts'
 
 /** `350ms`, `4.2s`, `3m05s`, `2h10m`: short enough for a column. */
@@ -46,6 +47,10 @@ const describeWait = (wait: WaitHistoryRow) =>
 /**
  * The inspector's view of one run, from its journal alone: lifecycle states, approvals, activities grouped by name
  * (attempts, skips, failures), the saga, waits, signals and child runs, sorted by start.
+ *
+ * A step that failed the same way again and again is one line with its count rather than N identical ones, and the
+ * failures `failures` tells apart by kind get a line each, so an exit code and a denial of the same step never read as
+ * one failure.
  */
 export const buildTimeline = (input: {
   readonly run: RunSummary
@@ -76,13 +81,32 @@ export const buildTimeline = (input: {
   })
 
   const activities = new Map<string, Array<{ readonly at: number; readonly status: string; readonly error: string | null; readonly seq: number }>>()
+  const failureRows: Array<FailureRow> = []
   for (const row of input.events) {
     if (row.body._tag !== 'Activity' || bookkeeping(row.body.name)) continue
+    failureRows.push({ seq: row.seq, at: row.at, name: row.body.name, status: row.body.status, error: row.body.error })
     const steps = activities.get(row.body.name) ?? []
     steps.push({ at: row.at, status: row.body.status, error: row.body.error, seq: row.seq })
     activities.set(row.body.name, steps)
   }
-  for (const [name, steps] of activities) {
+  const failures = summarizeFailures(failureRows)
+  const kindsByTool = new Map<string, Set<ToolFailureKind>>()
+  for (const group of failures) {
+    const kinds = kindsByTool.get(group.tool) ?? new Set<ToolFailureKind>()
+    kinds.add(group.kind)
+    kindsByTool.set(group.tool, kinds)
+  }
+  /**
+   * The groups that get a line of their own: a repeated failure (it is one line with a count instead of N), a failure
+   * that recorded nothing (the line would otherwise show no message at all), and every failure of a step whose failures
+   * are of different kinds (an exit code and a denial of the same step must not hide each other behind the last one).
+   */
+  const shown = failures.filter(group => group.count > 1 || group.kind === 'missing-telemetry' || (kindsByTool.get(group.tool)?.size ?? 0) > 1)
+  /** The rows those lines speak for: the step view leaves them out. */
+  const repeated = new Set(shown.flatMap(group => group.seqs))
+  for (const [name, all] of activities) {
+    const steps = all.filter(step => !repeated.has(step.seq))
+    if (steps.length === 0) continue
     const first = steps[0]
     const last = steps.at(-1)
     if (first === undefined || last === undefined) continue
@@ -94,11 +118,27 @@ export const buildTimeline = (input: {
         status: running ? 'running' : last.status,
         startedAt: first.at,
         endedAt: running ? null : last.at,
-        attempts: Math.max(1, steps.filter(step => step.status === 'started').length),
+        attempts: Math.max(1, all.filter(step => step.status === 'started').length),
         detail: last.error,
         childRunId: null,
       },
       order: first.seq,
+    })
+  }
+
+  for (const group of shown) {
+    drafts.push({
+      draft: {
+        kind: 'activity',
+        name: group.tool,
+        status: 'failed',
+        startedAt: group.firstAt,
+        endedAt: group.lastAt,
+        attempts: group.count,
+        detail: describeFailure(group),
+        childRunId: null,
+      },
+      order: group.seqs[0] ?? afterEvents,
     })
   }
 
@@ -182,5 +222,18 @@ export const buildTimeline = (input: {
       }
     })
   const end = settled(input.run.state) ? input.run.updatedAt : input.now
-  return { run: input.run, duration: formatMillis(end - base), entries }
+  return {
+    run: input.run,
+    duration: formatMillis(end - base),
+    entries,
+    failures: failures.map(group => ({
+      kind: group.kind,
+      tool: group.tool,
+      exitCode: group.exitCode,
+      reason: group.reason,
+      count: group.count,
+      firstAt: group.firstAt,
+      lastAt: group.lastAt,
+    })),
+  }
 }

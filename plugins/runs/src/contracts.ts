@@ -446,10 +446,36 @@ export const TimelineEntry = Schema.Struct({
 })
 export type TimelineEntry = typeof TimelineEntry.Type
 
+/**
+ * How a step failed: a non-zero exit code it named, nothing recorded at all (`missing-telemetry`), a refusal
+ * (`permission-denied`), or any other message. The kinds are never folded together: an exit code and a silent failure of
+ * the same step are two different failures whatever their counts.
+ */
+export const ToolFailureKind = Schema.Literals(['exit-code', 'missing-telemetry', 'permission-denied', 'reported'])
+export type ToolFailureKind = typeof ToolFailureKind.Type
+
+/** Consecutive failures of one step for one reason, as `runs.timeline` groups them. */
+export const ToolFailureGroup = Schema.Struct({
+  kind: ToolFailureKind,
+  /** The activity the failures belong to, without the step an agent turn wraps around it (`step:3:tool:0` → `tool:0`). */
+  tool: Schema.String,
+  /** The exit status the failure named, also when it is a denial the status wrapped; `null` when it named none. */
+  exitCode: Schema.NullOr(Schema.Number),
+  /** The failure's own message (its first line, whitespace collapsed and cut short), or `null` when it recorded none. */
+  reason: Schema.NullOr(Schema.String),
+  /** How many times it failed that way, one after the other. */
+  count: Schema.Number,
+  firstAt: Schema.Number,
+  lastAt: Schema.Number,
+})
+export type ToolFailureGroup = typeof ToolFailureGroup.Type
+
 export const RunTimeline = Schema.Struct({
   run: RunSummary,
   duration: Schema.String,
   entries: Schema.Array(TimelineEntry),
+  /** Each run of consecutive failures of the same step for the same reason; a retried denial is one group with a count. */
+  failures: Schema.Array(ToolFailureGroup),
 })
 export type RunTimeline = typeof RunTimeline.Type
 
@@ -457,7 +483,7 @@ export const runsTimeline = defineOperation({
   id: 'runs.timeline',
   kind: 'query',
   description:
-    'The inspector view of one run, oldest first: lifecycle states, activities (attempts, skips), approvals, timer/event/child waits, signals, compensations and child runs, each with start, end and duration.',
+    'The inspector view of one run, oldest first: lifecycle states, activities (attempts, skips), approvals, timer/event/child waits, signals, compensations and child runs, each with start, end and duration. Repeated failures of one step for one reason are one entry with a count, and `failures` keeps each group apart by kind (a non-zero exit code, a silent failure, a denial).',
   input: Schema.Struct({ runId: Schema.String }),
   output: RunTimeline,
   error: RunError,
