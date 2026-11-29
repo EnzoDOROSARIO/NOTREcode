@@ -3,7 +3,7 @@ import { contribute, defineOperation, definePlugin, type KernelShape, makeKernel
 import { Effect, Ref, Schema } from 'effect'
 import { type Note, memoryList, memorySearch } from '../src/contracts.ts'
 import { memoryPlugin } from '../src/index.ts'
-import { addNote, alice, database } from './harness.ts'
+import { addNote, database } from './harness.ts'
 
 /**
  * A rules judge standing in for `decide.ask`, exactly as `rerank.test.ts` loads one: no model, one deterministic rule over
@@ -77,8 +77,8 @@ const listAll = (kernel: KernelShape) => kernel.invoke(memoryList, {})
 
 const byId = (notes: ReadonlyArray<Note>, id: string): Note => {
   const found = notes.find(note => note.id === id)
-  assert.isDefined(found, `note ${id} is stored`)
-  return found as Note
+  if (found === undefined) throw new Error(`note ${id} is not stored`)
+  return found
 }
 
 describe('memory.supersedeAdvice', () => {
@@ -111,15 +111,18 @@ describe('memory.supersedeAdvice', () => {
       assert.strictEqual(yield* judgeCalls(calls), 1, 'one question per candidate hit')
 
       const listed = yield* listAll(kernel)
-      assert.deepStrictEqual(
-        listed.map(note => note.id).sort(),
-        [render.id, fly.id].sort(),
-        'the advice removes nothing: a person removes the old note',
-      )
+      assert.deepStrictEqual(listed.map(note => note.id).sort(), [render.id, fly.id].sort(), 'the advice removes nothing: a person removes the old note')
       assert.deepStrictEqual(byId(listed, fly.id).supersedes, [render.id], 'memory.list reads the suggestion back from the column')
 
       const hits = yield* kernel.invoke(memorySearch, { query: 'deploys release bot' })
-      assert.deepStrictEqual(byId(hits.map(hit => hit.note), fly.id).supersedes, [render.id], 'memory.search shows the suggestion too')
+      assert.deepStrictEqual(
+        byId(
+          hits.map(hit => hit.note),
+          fly.id,
+        ).supersedes,
+        [render.id],
+        'memory.search shows the suggestion too',
+      )
     }).pipe(Effect.provide(database)),
   )
 
@@ -142,11 +145,7 @@ describe('memory.supersedeAdvice', () => {
       assert.strictEqual(yield* judgeCalls(calls), 1, 'the older note was a candidate, so it was asked about')
       assert.strictEqual(note.supersedes, undefined, 'a failed verdict suggests nothing')
       const listed = yield* listAll(kernel)
-      assert.deepStrictEqual(
-        listed.map(stored => stored.id).sort(),
-        [unrelated.id, note.id].sort(),
-        'both notes stay',
-      )
+      assert.deepStrictEqual(listed.map(stored => stored.id).sort(), [unrelated.id, note.id].sort(), 'both notes stay')
     }).pipe(Effect.provide(database)),
   )
 
@@ -164,13 +163,14 @@ describe('memory.supersedeAdvice', () => {
           }),
       )
 
+      const before = yield* judgeCalls(calls)
       const note = yield* addNote(kernel, {
         scope: 'project',
         kind: 'feedback',
         text: 'Deploys use Fly, not Render: the release bot pushes to Fly after green.',
       })
 
-      assert.strictEqual(yield* judgeCalls(calls), 3, 'the advice is bounded to the three closest hits')
+      assert.strictEqual((yield* judgeCalls(calls)) - before, 3, 'the advice is bounded to the three closest hits')
       assert.strictEqual(note.supersedes?.length, 3, 'every hit the judge named becomes one suggestion')
       assert.notInclude(note.supersedes ?? [], note.id, 'the note just stored is never its own replacement')
       for (const id of note.supersedes ?? []) {
@@ -190,10 +190,7 @@ describe('memory.supersedeAdvice', () => {
       const { render, fly } = yield* storeRenderThenFly(kernel)
 
       assert.strictEqual(fly.supersedes, undefined, 'an answer outside pass or fail is not a replacement')
-      assert.deepStrictEqual(
-        (yield* listAll(kernel)).map(note => note.id).sort(),
-        [render.id, fly.id].sort(),
-      )
+      assert.deepStrictEqual((yield* listAll(kernel)).map(note => note.id).sort(), [render.id, fly.id].sort())
     }).pipe(Effect.provide(database)),
   )
 
@@ -203,11 +200,7 @@ describe('memory.supersedeAdvice', () => {
       const { render, fly } = yield* storeRenderThenFly(kernel)
 
       assert.strictEqual(fly.supersedes, undefined, 'a missing judge suggests nothing')
-      assert.deepStrictEqual(
-        (yield* listAll(kernel)).map(note => note.id).sort(),
-        [render.id, fly.id].sort(),
-        'the note is saved as before',
-      )
+      assert.deepStrictEqual((yield* listAll(kernel)).map(note => note.id).sort(), [render.id, fly.id].sort(), 'the note is saved as before')
     }).pipe(Effect.provide(database)),
   )
 
