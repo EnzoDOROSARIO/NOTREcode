@@ -1,0 +1,15 @@
+$ mao setup  # the same scratch home, after Skip, Later and a quit
+✓ Trust this project
+✓ Use the CLI logins already on this machine
+✓ Turn on the runtime of your signed-in subscription
+↷ Connect a model (skipped)
+✓ Run turns on your subscription
+✓ Network for isolated plugins
+◻ Pick a default model
+  The cheapest available model is offered first; with no account the offline fallback answers until you add one.
+  or: mao config set agent-loop.defaultModel offline/default
+? Use this model? › 
+❯ Use this model 
+  Skip (stop asking) 
+  Later error: setup stopped
+hint: Run `mao setup` again to continue where you left off.
