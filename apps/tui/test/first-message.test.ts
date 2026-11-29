@@ -79,6 +79,8 @@ describe('the agent picked before the first message', () => {
           const started = yield* frames.until(seen => seen.model.selected !== null && seen.model.run !== null)
           const runId = started.model.run?.runId
           if (runId === undefined) return assert.fail('the first message started a run')
+          // `agent.run { wait: false }` answers before the forked turn writes its run row: read it once the turn answered.
+          yield* frames.until(seen => seen.model.messages.some(message => message.author.kind === 'agent'), { timeoutMs: 20_000 })
           const detail = yield* connection.invoke(runsGet, { runId })
           assert.strictEqual(detail.threadId, started.model.selected)
           assert.strictEqual(detail.kind, 'agent.turn', 'the run is the native loop turn')
