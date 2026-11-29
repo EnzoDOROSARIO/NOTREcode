@@ -94,11 +94,15 @@ const withServer = <A, E, R>(use: (url: string) => Effect.Effect<A, E, R>) =>
         yield* served.handle.exitCode.pipe(Effect.timeout('10 seconds'), Effect.ignore)
       }),
   ).pipe(Effect.flatMap(served => use(served.url)))
-/** The pid under `/proc` is the one the browser reported at launch: a closed browser leaves nothing there. */
+/**
+ * `ps -p <pid> -o pid=` lists a live process and prints nothing for one that exited. The earlier probe was `/proc/<pid>`,
+ * which is Linux's alone: on macOS it answered "gone" for every pid, so the leak assertions below could not fail there.
+ */
 const alive = (pid: number) =>
   Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    return yield* fs.exists(`/proc/${pid}`)
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const listed = yield* spawner.string(ChildProcess.make('ps', ['-p', String(pid), '-o', 'pid='], { stdin: 'ignore' })).pipe(Effect.orElseSucceed(() => ''))
+    return listed.trim() !== ''
   })
 
 const firstButton = Effect.fn('firstButton')(function* (refs: ReadonlyArray<{ ref: string; role: string }>) {
@@ -108,6 +112,22 @@ const firstButton = Effect.fn('firstButton')(function* (refs: ReadonlyArray<{ re
 })
 
 describe('per-thread agent browser', () => {
+  it.effect(
+    'the liveness probe names a running process and nothing for one that exited',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+          const child = yield* spawner.spawn(ChildProcess.make('/bin/sleep', ['30'], { stdin: 'ignore' }))
+          assert.isTrue(yield* alive(Number(child.pid)), 'a running child is listed')
+          yield* child.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore)
+          yield* child.exitCode.pipe(Effect.ignore)
+          assert.isFalse(yield* alive(Number(child.pid)), 'a child that exited is gone')
+        }),
+      ).pipe(Effect.provide(NodeServices.layer)),
+    { timeout: 30_000 },
+  )
+
   it.effect(
     'one browser per thread, closed with the thread',
     () =>

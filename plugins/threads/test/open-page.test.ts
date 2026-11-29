@@ -1,9 +1,29 @@
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@maocode/kernel'
-import { Effect, Stream } from 'effect'
-import { messagesList, messagesWatch } from '../src/contracts.ts'
+import { Effect, Stream, Tracer } from 'effect'
+import { messagesList } from '../src/contracts.ts'
 import { threadsPlugin } from '../src/index.ts'
 import { alice, createThread, database, send, seqs, texts, watchMessages } from './harness.ts'
+
+/** Records the spans the effect under it opens, so a case can count what the read actually ran. */
+const recordingTracer = () => {
+  const spans: Array<Tracer.NativeSpan> = []
+  const tracer = Tracer.make({
+    span: options => {
+      const span = new Tracer.NativeSpan(options)
+      spans.push(span)
+      return span
+    },
+  })
+  return { spans, tracer }
+}
+
+/** The compiled SQL of every statement the spans recorded: the driver opens one span per statement it executes. */
+const statements = (spans: ReadonlyArray<Tracer.NativeSpan>) =>
+  spans.flatMap(span => {
+    const text = span.attributes.get('db.query.text')
+    return typeof text === 'string' ? [text] : []
+  })
 
 /** `count` messages `m1…mN` in one thread, so every seq is its index. */
 const threadOf = (count: number) =>
@@ -163,15 +183,19 @@ describe('messages.watch: the bounded first page', () => {
     }).pipe(Effect.provide(database)),
   )
 
-  it.live('the bounded read is one query of `tail + 1` rows: the page plus the row below it', () =>
+  it.live('the bounded read is one statement of `tail + 1` rows: the page plus the row below it', () =>
     Effect.gen(function* () {
       const { kernel, thread } = yield* threadOf(60)
-      const watch = yield* watchMessages(kernel, { thread: thread.id, tail: 15 })
+      const { spans, tracer } = recordingTracer()
+      const watch = yield* watchMessages(kernel, { thread: thread.id, tail: 15 }).pipe(Effect.provideService(Tracer.Tracer, tracer))
       const first = watch.first
       if (first._tag !== 'Snapshot') return assert.fail('the first element is a snapshot')
+      const reads = statements(spans).filter(statement => statement.includes('FROM messages'))
+      assert.lengthOf(reads, 1, `the page is one statement, not one per message: ${reads.join(' | ')}`)
+      // The page and the row below it, newest first, so the bound is the database's work and not a slice of the history.
+      assert.match(reads[0] ?? '', /ORDER BY seq DESC LIMIT \?$/u, 'the page is bounded in the SQL')
       assert.strictEqual(first.earlier, 46, 'the oldest kept seq, which is where the next page starts')
       assert.lengthOf(first.messages, 15)
-      assert.strictEqual(messagesWatch.id, 'messages.watch')
     }).pipe(Effect.provide(database)),
   )
 })

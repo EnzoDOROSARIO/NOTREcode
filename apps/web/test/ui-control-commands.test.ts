@@ -128,14 +128,47 @@ describe('the web command catalog', () => {
   })
 
   it('registers a page tool exactly for the commands an agent may run', () => {
-    const tools = shellPageActions(App.Message, () => threadsApplication.init(pageUrl()).model).filter(tool => byId.has(`page.${tool.name}`))
+    const tools = shellPageActions(App.Message, () => threadsApplication.init(pageUrl()).model)
+    // Both lists are written out here on purpose: the tools an agent may drive are a decision a person reviews, so a new
+    // one fails this case until it is named, and a tool that loses its command cannot slip out of the comparison.
+    const shellTools = [
+      'composer.removeattachment',
+      'composer.starter',
+      'composer.type',
+      'menu.toggle',
+      'overlays.dismiss',
+      'palette.open',
+      'panel.open',
+      'picker.open',
+      'settings.open',
+      'settings.profiles',
+      'settings.section',
+      'settings.tab',
+      'shortcuts.open',
+      'thread.new',
+      'thread.open',
+      'zen.toggle',
+    ]
+    const layoutTools = [
+      'layout.activate',
+      'layout.close',
+      'layout.command',
+      'layout.focusGroup',
+      'layout.group',
+      'layout.open',
+      'layout.preset.apply',
+      'layout.reset',
+    ]
+    assert.deepEqual(tools.map(tool => tool.name).toSorted(), [...shellTools, ...layoutTools].toSorted())
+    // The other direction: every command an agent may run is a tool, so nothing is declared and left unreachable.
     assert.deepEqual(
-      tools.map(tool => `page.${tool.name}`).toSorted(),
       declared
         .filter(command => command.authority === 'any')
-        .map(command => command.id)
+        .map(command => command.id.replace(/^page\./u, ''))
         .toSorted(),
+      shellTools,
     )
+    for (const name of shellTools) assert.equal(byId.get(WebCommands.id(name))?.authority, 'any', name)
     // A decision a person answers is not a tool, so an agent cannot reach it by name.
     assert.notInclude(
       tools.map(tool => tool.name),
