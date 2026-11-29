@@ -4,13 +4,14 @@ import { defineView } from 'foldkit/submodel'
 import { Bundle } from 'foldkit-bundle'
 import { classes, phoneTargets, srOnly, truncate } from './design/common.ts'
 import { css } from './design/css.ts'
-import { GoalChip, goalChipFor, goalChipInitial } from './views/goal-chip.ts'
 import { ReviewCard, reviewCardFor, reviewCardInitial } from './views/review-card.ts'
 import { RunControl, runControlInitial } from './views/run-control.ts'
 import { ThreadBranches } from './views/thread-branches.ts'
 import { ThreadContext, threadContextFor, threadContextInitial } from './views/thread-context.ts'
 import { openThread, pendingCall, ThreadView } from './views/thread-view.ts'
 import { WakeMenu, wakeMenuInitial } from './views/wake-menu.ts'
+import { threadHeaderChannels } from './views/thread-header-facts.ts'
+import { goalChipHost, ThreadHeaderAsk } from './views/thread-header-islands.ts'
 import { scopedId } from './id-scope.ts'
 
 /**
@@ -31,10 +32,10 @@ export type ThreadPanelOut = typeof ThreadPanelOut.Type
  * drafts independently. The children's cross-talk (a started turn resets the run card) stays inside the panel.
  */
 const Composed = Bundle.compose({ outbox: Schema.NullOr(ThreadPanelOut) }).pipe(
+  Bundle.withMessages({ HeaderAsked: { ask: ThreadHeaderAsk } }),
   Bundle.withChild('runControl', RunControl, { memo: false }),
   Bundle.withChild('reviewCard', ReviewCard, { memo: false }),
   Bundle.withChild('wakeMenu', WakeMenu, { memo: false }),
-  Bundle.withChild('goalChip', GoalChip, { memo: false }),
   Bundle.withChild('threadContext', ThreadContext, {
     memo: false,
     // Approving a plan starts the build turn: the header follows it like a turn the composer started.
@@ -52,7 +53,6 @@ const Composed = Bundle.compose({ outbox: Schema.NullOr(ThreadPanelOut) }).pipe(
           ...model,
           runControl: runControlInitial(out.runId),
           reviewCard: reviewCardFor(model.reviewCard, threadId),
-          goalChip: goalChipFor(model.goalChip, threadId),
           threadContext: threadContextFor(model.threadContext, threadId),
         },
       }
@@ -86,7 +86,6 @@ export const showThread = (
   runControl: runControlInitial(thread.runId),
   reviewCard: reviewCardInitial(thread.threadId),
   wakeMenu: wakeMenuInitial,
-  goalChip: goalChipInitial(thread.threadId),
   threadContext: threadContextInitial(thread.threadId),
 })
 
@@ -224,6 +223,12 @@ const planModePart = children.threadContext.viewIn('plan-mode')
 const headerView = (model: Model, inputs: Inputs, h: HtmlBuilder<Message>): Html => {
   const { threadView, runControl } = model
   const words = runStateWords.get(runControl.state)
+  threadHeaderChannels.of(inputs.panel).publish({
+    scope: scopedId('').replace(/^--/u, ''),
+    threadId: threadView.threadId,
+    runId: runControl.runId,
+    runActive: runActive(model),
+  })
   return h.header(
     [h.Class(classes(styles.header, phoneTargets))],
     [
@@ -234,7 +239,7 @@ const headerView = (model: Model, inputs: Inputs, h: HtmlBuilder<Message>): Html
         [
           h.div([h.Class(styles.chips)], [inputs.chip(), contextMeterPart(model, h, { part: 'header' })]),
           inputs.budget(),
-          children.goalChip.view(model, h),
+          goalChipHost({ panel: inputs.panel, h, toMessage: ask => Composed.Message.HeaderAsked({ ask }) }),
           inputs.headerSlot(),
           children.threadBranches.view(model, h, { threadId: threadView.threadId }),
           children.wakeMenu.view(model, h, { threadId: threadView.threadId, runId: runControl.runId, runActive: runActive(model), panel: inputs.panel }),
@@ -286,7 +291,12 @@ const view = defineView<Model, Message, Inputs>((model, inputs, h) =>
   ),
 )
 
-const routed = placements.update()
+// A header island opened a thread (the shell retargets this tab) or started a turn (the header follows its run).
+const routed = placements.update((model, message) =>
+  message.ask._tag === 'OpenThread'
+    ? { model: { ...model, outbox: { _tag: 'Open', threadId: message.ask.threadId, title: message.ask.title, runId: message.ask.runId ?? '' } } }
+    : { model: { ...model, runControl: runControlInitial(message.ask.runId) } },
+)
 
 /** The thread panel as one Bundle: the composed children, their Subscriptions, and what it asks the shell for. */
 export const ThreadPanel = Bundle.make('ThreadPanel', {
