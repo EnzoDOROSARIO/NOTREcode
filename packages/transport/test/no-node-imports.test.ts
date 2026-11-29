@@ -18,6 +18,27 @@ const adapters = [
   // The codemode sandbox child: TypeScript stripping and V8 contexts exist only as Node built-ins.
   "plugins/codemode/src/sandbox-runner.ts: from 'node:module",
   "plugins/codemode/src/sandbox-runner.ts: from 'node:vm",
+  // The forge PoCs measure the runtime itself, in hand-run scripts with no Effect runtime in the process: GNU time and
+  // `/proc` for the paired benchmark, the V8 snapshot API for the snapshot builder, and a CJS script it emits, which
+  // reaches its built-ins through `require` (those strings are the emitted program, not this file's own imports).
+  "poc/forge-bench/bench.mjs: from 'node:child_process",
+  "poc/forge-bench/bench.mjs: from 'node:fs",
+  "poc/forge-bench/bench.mjs: from 'node:os",
+  "poc/forge-bench/bench.mjs: from 'node:path",
+  // Reads the `.cpuprofile` a run leaves behind: this process is the subject, and the profile is the measurement.
+  "poc/forge-bench/profile-summary.mjs: from 'node:fs",
+  "poc/forge-snapshot/build.ts: from 'node:child_process",
+  "poc/forge-snapshot/build.ts: from 'node:fs",
+  "poc/forge-snapshot/build.ts: from 'node:module",
+  "poc/forge-snapshot/build.ts: from 'node:path",
+  "poc/forge-snapshot/build.ts: require('node:v8",
+  "poc/forge-snapshot/build.ts: require('node:v8",
+  "poc/forge-snapshot/build.ts: require('node:url",
+  "poc/forge-snapshot/build.ts: require('node:v8",
+  "poc/forge-snapshot/build.ts: require('node:fs",
+  "poc/forge-snapshot/build.ts: require('node:v8",
+  // The snapshot's entry: `v8.startupSnapshot` is the API under test, and it exists only as a Node built-in.
+  "poc/forge-snapshot/entry.ts: from 'node:v8",
 ]
 
 /**
@@ -92,6 +113,12 @@ const processReaders = [
   // Effect runtime exists in the process; everything they measure runs through Effect services.
   'poc/agent-browser/bench.ts',
   'poc/agent-browser/tasks.ts',
+  // The forge PoCs: a hand-run harness that reads its spec path, a snapshot runner that rewrites its own `argv` the way
+  // `main` would, and a builder that reads `FORGE_*` while it forges. The process is the thing they measure or reshape.
+  'poc/forge-bench/bench.mjs',
+  'poc/forge-bench/profile-summary.mjs',
+  'poc/forge-snapshot/build.ts',
+  'poc/forge-snapshot/entry.ts',
   // The schema-compiler comparison: each worker reads its own `argv` (which variant to measure) and its own heap after a
   // forced GC. It measures this process, so the process global is its subject, not a service it forgot to use.
   'bench/schema-compilers/async-path.ts',
