@@ -31,13 +31,18 @@ const layout = `<style>
   #scene-features [data-feature] h3 { margin: 0; font-size: 0.8125rem; }
   #scene-features [data-feature] p { margin: 0; font-size: 0.75rem; opacity: 0.75; }
   #scene-features ul { margin: 0; padding-inline-start: 1rem; font-size: 0.6875rem; font-family: ui-monospace, monospace; opacity: 0.8; }
-  /* A phone capture page is the island: the list, the header and the toolbar would sit above it in a capture, so a
-     plugin's page at 390 px draws the island alone, in the frame that is exactly the island's box. */
-  #viewer[data-mode="plugin"][data-viewport="390"] { display: block; block-size: 100dvh; overflow: hidden; }
-  #viewer[data-mode="plugin"][data-viewport="390"] > #viewer-list { display: none; }
-  #viewer[data-mode="plugin"][data-viewport="390"] #scene-panel { padding: 0; }
-  #viewer[data-mode="plugin"][data-viewport="390"] #scene-header, #viewer[data-mode="plugin"][data-viewport="390"] #viewer-toolbar { display: none; }
-  #viewer[data-mode="plugin"][data-viewport="390"] #scene-frame { position: fixed; inset-block-start: 0; inset-inline-start: 0; box-sizing: border-box; inline-size: 100vw; block-size: 100dvh; max-inline-size: none; padding: 0; border-width: 0; border-radius: 0; background: none; box-shadow: none; }
+  /* A phone page that draws a scene is the island: the list, the header and the toolbar would sit above it — a list of every
+     declared scene is thousands of pixels tall, so a capture of the viewport was a capture of the list and eight plugins'
+     pictures came out identical. At a phone width, a link that names a scene draws that scene alone, in the frame that is
+     exactly its box; a 390-px viewport toggled on a wide window keeps the list, and a link naming no scene keeps it too, so
+     the page is never a dead end. */
+  @media (max-width: 767px) {
+    #viewer[data-viewport="390"]:has(#scene-frame) { display: block; block-size: 100dvh; overflow: hidden; }
+    #viewer[data-viewport="390"]:has(#scene-frame) > #viewer-list { display: none; }
+    #viewer[data-viewport="390"]:has(#scene-frame) #scene-panel { padding: 0; }
+    #viewer[data-viewport="390"]:has(#scene-frame) #scene-header, #viewer[data-viewport="390"]:has(#scene-frame) #viewer-toolbar { display: none; }
+    #viewer[data-viewport="390"]:has(#scene-frame) #scene-frame { position: fixed; inset-block-start: 0; inset-inline-start: 0; box-sizing: border-box; inline-size: 100vw; block-size: 100dvh; max-inline-size: none; padding: 0; border-width: 0; border-radius: 0; background: none; box-shadow: none; }
+  }
 </style>`
 
 interface State {

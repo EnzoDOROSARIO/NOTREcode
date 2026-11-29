@@ -19,6 +19,9 @@ import { writeScreenshot } from './screenshot-write.ts'
 
 const appRoot = (path: Effect.Success<typeof Path.Path>) => path.join(import.meta.dirname, '..')
 
+/** Whether two pictures are the same bytes: a capture that repeats another proves nothing about its own scene. */
+const samePicture = (one: Uint8Array, other: Uint8Array) => one.length === other.length && one.every((byte, index) => byte === other[index])
+
 describe('the scene captures', () => {
   it.layer(NodeServices.layer)(it => {
     it.effect('names one PNG per scene by its stable id, at its declared viewport and the canonical scheme', () =>
@@ -94,7 +97,7 @@ describe('the scene captures', () => {
 
   it.layer(NodeServices.layer, { excludeTestServices: true })(it => {
     it.effect(
-      'opens every scene at its own viewport until its state is drawn, and writes its PNG only under MAOCODE_SCREENSHOTS=1',
+      'opens every scene at its own viewport until its state is drawn, proves each phone page is its own island, and writes its PNG only under MAOCODE_SCREENSHOTS=1',
       () =>
         Effect.gen(function* () {
           const pages = yield* serveSandbox()
@@ -107,6 +110,8 @@ describe('the scene captures', () => {
             closed => Effect.promise(() => closed.close()),
           )
           const written: Array<{ readonly file: string; readonly report: string }> = []
+          // The phone captures of this run: a phone page is its scene's island, so no two of them may be the same picture.
+          const phone: Array<{ readonly scene: string; readonly file: string; readonly bytes: Uint8Array }> = []
           for (const found of index.flatMap(entry => entry.scenes.scenes)) {
             const viewport = found.viewport === 'phone' ? '390' : '1280'
             const page = yield* Effect.acquireRelease(
@@ -119,12 +124,37 @@ describe('the scene captures', () => {
             )
             yield* sceneReady(page, found)
             const file = yield* captureFile({ root, scene: found.id, viewport, scheme: captureScheme })
-            if (capturing)
-              written.push({ file, report: yield* writeScreenshot({ file, bytes: yield* Effect.promise(() => page.screenshot({ animations: 'disabled' })) }) })
+            const bytes = yield* Effect.promise(() => page.screenshot({ animations: 'disabled' }))
+            if (viewport === '390') {
+              // The scene root is the frame the viewer draws the island into, and a phone page makes its box the island's.
+              const top = yield* Effect.promise(() => page.locator('#scene-frame').evaluate(frame => frame.getBoundingClientRect().top))
+              assert.isBelow(
+                top,
+                captureViewport(viewport).height,
+                `${found.id}: the scene root starts inside the 390 × 844 viewport, not below a list that fills it`,
+              )
+              phone.push({ scene: found.id, file, bytes })
+            }
+            if (capturing) written.push({ file, report: yield* writeScreenshot({ file, bytes }) })
             else written.push({ file, report: 'not written' })
           }
           assert.lengthOf(written, index.flatMap(entry => entry.scenes.scenes).length)
           if (capturing) for (const capture of written) assert.isTrue(yield* fs.exists(capture.file), `${capture.file} exists after writing it`)
+          assert.isAtLeast(phone.length, 2, 'the index declares more than one phone scene to compare')
+          // Every phone capture is its own picture, in this run and in the committed file: nine identical list screenshots
+          // were what a scene below the fold left behind, and a name-only check could not tell them apart.
+          for (const [one, other] of phone.flatMap((one, here) => phone.slice(here + 1).map(other => [one, other] as const))) {
+            assert.isFalse(
+              samePicture(one.bytes, other.bytes),
+              `${one.scene} and ${other.scene} captured the same pixels in this run: a phone page is its scene's island`,
+            )
+            const committed = yield* fs.readFile(one.file)
+            const beside = yield* fs.readFile(other.file)
+            assert.isFalse(
+              samePicture(committed, beside),
+              `${path.basename(one.file)} and ${path.basename(other.file)} are one picture on disk: re-record them with MAOCODE_SCREENSHOTS=1`,
+            )
+          }
         }),
       120_000,
     )
