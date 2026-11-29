@@ -28,6 +28,31 @@ Five samples per row; fresh isolated homes for terminal samples, source entry po
 
 `mao chat` is a one-turn command, not the REPL; its first output is not evidence of an interactive chat prompt. The phone thread-list result includes opening the switcher. Contention and source-mode startup make these numbers unsuitable for comparison with the shipped-bundle budget in plans/03-harness.md.
 
+## Built bundle against the source entry, before and after (2026-11-29)
+
+The shipped bundle is what a person runs, and a source entry pays TypeScript loading on top of it. Measured on one host,
+back to back, five fresh homes per row (`node bench/tti/cli.ts <entry> 5`): AMD Ryzen 7 3800X, WSL2/ext4, Node 24.22.3,
+load average 1.6–2.0, warm OS caches. `before` is `3478eeb7`, `after` is the two commits that follow it (a read
+dispatches on the shipped command table instead of booting to write it; the REPL prompt is drawn before the boot
+finishes). Medians, milliseconds:
+
+| Entry                      | Workload                 | Before | After |
+| -------------------------- | ------------------------ | -----: | ----: |
+| `apps/cli/dist/mao.mjs`    | `mao` prompt             |    762 |   360 |
+|                            | `mao --help`             |    320 |   325 |
+|                            | `mao threads list`       |   1065 |   491 |
+|                            | `mao chat` first stdout  |    300 |   300 |
+|                            | `mao repl` prompt        |    759 |   339 |
+| `apps/cli/src/main.ts`     | `mao` prompt             |   1999 |   915 |
+|                            | `mao --help`             |    652 |   648 |
+|                            | `mao threads list`       |   2281 |  2269 |
+|                            | `mao chat` first stdout  |    800 |   806 |
+|                            | `mao repl` prompt        |   1963 |   904 |
+
+`mao threads list` does not move from a source checkout, and cannot: narrowing a boot waits for `MAO_BUILD_ID`, because
+there the shipped snapshot is the last build's and a plugin's own edit does not change it. The prompt rows move in both
+entries, since the loop now draws before the runtime boots.
+
 ## Interactive CLI recommendation
 
 There is already a REPL (`mao repl`, or bare `mao` on a terminal), an optional TUI as the default interface, and setup prompts. `mao chat` sends a single turn rather than opening the REPL. Do not add a second interactive mode; improve discovery of the existing one. The smallest next step is to make help and onboarding explicitly point to `mao repl` and its `/help`, then test that guidance.
