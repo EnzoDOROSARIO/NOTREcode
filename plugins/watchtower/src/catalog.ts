@@ -55,7 +55,7 @@ export interface CatalogFeature {
 }
 
 /** When the curated baseline was last checked by hand. The report prints it next to the scan date. */
-export const curatedAt = '2026-11-26'
+export const curatedAt = '2026-11-29'
 
 const yes = (evidence: string): Curated => ['yes', evidence]
 const partial = (evidence: string): Curated => ['partial', evidence]
@@ -557,6 +557,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
       opencode: yes('snapshot.ts, session/revert.ts'),
       dshfiles: yes('session-undo'),
       'claude-code': yes('rewind'),
+      musubi: no('file and VCS history only, no conversation rewind (github.com/bos/jj-musubi)'),
     },
   },
   {
@@ -1027,7 +1028,9 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     patterns: [/\bhtml[- ]render/i, /\bmermaid\b/i, /\bwhiteboard\b/i, /\bdeliverables?\b/i, /\bvisual replies\b/i, /\battachments?\b/i, /\bartifacts?\b/i],
     operations: ['artifacts.'],
     curated: {
-      maocode: partial('plugins/artifacts: content-addressed store, attachments reach vision models; no HTML/mermaid previews or whiteboard'),
+      maocode: partial(
+        'plugins/artifacts: content-addressed attachments that reach vision models, sandboxed HTML and diagram artifact cards, offline Mermaid fences in the transcript; no deliverables view or whiteboard',
+      ),
       t3code: yes('docs/user/html-renders.md (visual replies)'),
       opencode: partial('artifact.ts; `generate_video` and a browser pane (v2.4.0)'),
       dsh: yes('present files, whiteboard'),
@@ -1158,7 +1161,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     priority: 24,
     patterns: [/^doctor\b/i, /^debug\b/i, /\bcompletions?\b/i],
     curated: {
-      maocode: partial('generated help and completions; no `mao doctor` (plans/13)'),
+      maocode: yes('`mao doctor` (`installation.doctor`) with a recovery hint on every warning, generated help and shell completions'),
       t3code: yes('`t3 trace`, `triage`'),
       opencode: yes('`debug`, `--completions`'),
       dshfiles: yes('dshx check/doctor'),
@@ -1307,7 +1310,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     patterns: [/\bcode ?mode\b/i],
     operations: ['codemode.'],
     curated: {
-      maocode: yes('plugins/codemode `code.run`/`code.api` (not in the CLI runtime yet)'),
+      maocode: yes('`code.run`/`code.api` through the opt-in codemode built-in; its host sandbox is a child process, so no Workers sandbox'),
       opencode: yes('packages/codemode, core/src/codemode'),
       dsh: partial('workflow scripts orchestrate subagents'),
       pi: yes('packages/codemode: QuickJS, tools only'),
@@ -1373,7 +1376,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     patterns: [/\btraces?\b/i, /\btelemetry\b/i, /\bopentelemetry\b/i, /\btriage\b/i, /\bactivity[- ](log|timeline)\b/i],
     operations: ['decisions.recent', 'operations.explain'],
     curated: {
-      maocode: partial('spans, `operations.explain`, `plugins/observability` (traces and errors); no traces UI (H14)'),
+      maocode: yes('stored spans and `operations.explain`, `mao traces list|get`, and Settings → Traces with a span waterfall and run inspection (opt-in)'),
       t3code: yes('`t3 trace`, activity log'),
       opencode: partial('event-logger.ts'),
       dsh: yes('traces and errors tools, traces plugin'),
@@ -1718,7 +1721,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     operations: ['portals.'],
     curated: {
       maocode: partial(
-        'plugins/portals: loopback portals with thread rights, expiry and audit, served over the relay and a browser gateway; public links, web panel and TUI are later',
+        'plugins/portals: loopback portals with thread rights, expiry, extend, revoke and audit, served over the relay and a browser gateway, with a CLI, a web panel and a read-only TUI screen; public links and annotate-to-agent are not built',
       ),
       amp: yes(
         'an authenticated URL to an orb or runner port, one Portal tab per thread, annotate and send to the agent; public for 1 h–7 d (ampcode.com/docs/orbs/portals)',

@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Cell, FeatureMap, FeatureRow, FeatureStatus } from '../src/contracts.ts'
+import { catalog } from '../src/catalog.ts'
 import { Comparison } from '../src/render.ts'
 import type { Snapshot } from '../src/store.ts'
 
@@ -28,6 +29,8 @@ const map: FeatureMap = {
     row('common', 2, 'no', 'yes', 'yes'),
     row('ours-only', 5, 'yes', 'partial', 'no'),
     row('shared', 5, 'yes', 'yes', 'no'),
+    row('unverified', 6, 'yes', 'unknown', 'unknown'),
+    row('checked-once', 7, 'yes', 'no', 'unknown'),
     row('nobody', 3, 'no', 'no', 'unknown'),
   ],
 }
@@ -57,8 +60,20 @@ describe('comparison report', () => {
     )
     assert.deepStrictEqual(
       Comparison.weHaveTheyDont(map).map(entry => entry.id),
-      ['ours-only'],
+      ['ours-only', 'checked-once'],
+      'a row nobody else was checked for is unknown, not exclusively ours',
     )
+  })
+
+  it('does not rank shipped work as a gap, and keeps a gap that is real', () => {
+    const ours = (id: string) => {
+      const feature = catalog.find(candidate => candidate.id === id)
+      if (feature === undefined) throw new Error(`no catalog feature ${id}`)
+      return feature.curated.maocode?.[0]
+    }
+    assert.strictEqual(ours('doctor-completions'), 'yes', '`mao doctor` shipped: it cannot be a gap any more')
+    assert.strictEqual(ours('traces'), 'yes', 'traces and run inspection shipped: they cannot be a gap any more')
+    assert.strictEqual(ours('browser'), 'no', 'the in-app browser (G23) is still missing, so the gap stays')
   })
 
   it('renders the matrix, gaps, unique features and notable changes deterministically', () => {
@@ -69,7 +84,12 @@ describe('comparison report', () => {
     assert.include(markdown, '| Feature nobody | ✗ ours nobody | ✗ evidence | ? |')
     assert.include(markdown, '1. **Feature first** (tools) — maocode ◐ ours first. Have it: B.')
     assert.include(markdown, '3. **Feature late** (tools) — maocode ✗ ours late. Have it: A, B.')
-    assert.include(markdown, '**Feature ours-only** — ours ours-only (partial elsewhere: A)')
+    const unique = markdown.slice(markdown.indexOf('## We have; full counterpart not confirmed in watched projects'))
+    assert.include(unique, '1. **Feature ours-only** — ours ours-only (partial elsewhere: A)')
+    assert.include(unique, '2. **Feature checked-once** — ours checked-once (not verified in: B)', 'a peer nobody read is named')
+    assert.include(unique, '1 cell(s) above are not verified: a project nobody checked is unknown, never absent.')
+    assert.notInclude(unique, 'Feature unverified', 'unknown cells are not counted as absence')
+    assert.include(markdown, '| Feature unverified | ✓ ours unverified | ? | ? |', 'the matrix still shows it, glyphs only')
     assert.include(markdown, '2 new commit(s) since `1234567`; 1 notable.')
     assert.include(markdown, '- `1111111` feat: add a \\| pipe (2026-11-23)', 'pipes are escaped inside tables and lists')
     assert.notInclude(markdown, 'chore: bump')

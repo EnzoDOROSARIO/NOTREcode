@@ -90,7 +90,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 16. ✓ Hand a thread to a fresh context or another runtime with a brief, and its user guide explains how.
 17. ○ Best-of-N: several attempts run in parallel workspaces, then are compared and merged.
 18. ○ Agents check UI work in a real browser shown next to the thread, alongside the dev servers the thread started.
-19. ○ An advisor: a second model consulted on hard steps.
+19. ◐ An opt-in advisor consults a configured second model on a bounded thread excerpt through `advisor.ask`. missing: automatic difficult-step routing and approval risk review.
 20. ✓ Search every agent session on the machine (Claude Code, Codex, opencode, pi) together with maocode threads.
 21. ✓ Goals stop on their own when rounds make no progress, and continue only with a stated reason.
 22. ◐ Project checks are trusted project commands whose passing results are recorded as receipts. "Done" means the checks passed, and finished work can land on its own once they pass. Checks, receipts and the done rule work; landing on its own once they pass is not built.
@@ -118,7 +118,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 12. ◐ Rich previews in the conversation: HTML pages in a sandbox, diagrams, images, a view of deliverables, a whiteboard. HTML pages show as sandboxed cards; closed Mermaid fences render in chat without internet access and keep code when a diagram cannot render. missing: deliverables view and whiteboard.
 13. ✓ Saved prompt snippets.
 14. ◐ Every composer supports `@` for files, threads and agents and `/` for commands, with autocomplete. The web and TUI composers both offer one ranked `@` list (the project's files, the other threads, the agents) and complete `/`; the token they insert is what the agent loop resolves. missing: the CLI REPL completes `/` only, and its `@path` inlines that file without offering threads or agents.
-15. ◐ A thread's local dev server opens to everyone who may read the thread, in one click: HTTP and WebSocket so hot reload works over the relay, an expiry per portal, a configurable maximum, extension, revoke, an audit trail, and the agent can open one for the owner. missing: the runtime does not load the portal yet, so no command, panel or browser view reaches it, and the two-installation browser proof has not run.
+15. ◐ Thread readers can open a scoped, expiring dev-server portal in one click: HTTP and WebSocket so hot reload works over the relay, an expiry per portal, a configurable maximum, extension, revoke, an audit trail, and the agent can open one for the owner. The runtime, the CLI, the web panel and a read-only TUI screen exist, and relay attach and the browser gateway have focused proof. missing: a real-browser pass through two installations; public links are deferred.
 16. ✗ A portal published at a public link (Amp's "Make Public For 1 h…7 d", through cloudflared or a Tailscale funnel) — deferred.
 
 ## 5. Threads, workspaces and memory
@@ -229,7 +229,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 2. ✓ One declaration exposes an operation everywhere: as an agent tool, an MCP tool, a `mao` command with flags and completion, and a web palette action.
 3. ✓ Stable exit codes, a JSON error format, and a recovery hint on every error; a command that answers nothing exits 0 and a failed call carries its cause in the exit code, `mao accept` included (an unrecognized or refused invitation is an error, never a silent success).
 4. ✓ Upgrading detects how maocode was installed.
-5. ✓ A doctor command reports the installation's health with a recovery hint on every warning, and every command works against a remote server, live streams included.
+5. ◐ A doctor command reports installation health with a recovery hint on every warning; remote-enabled commands use the server, including live streams where supported. missing: remote parity is not universal; setup and service install, the local REPL and stdio hosts intentionally stay local.
 6. ✓ A full-screen terminal UI over the same operations.
 7. ✓ Web UI: a dockable workbench (split, tab, float, maximize; layouts and presets saved per device). Every thread tab is a live thread with its own state, timeline, run control, plugins, usage, settings, command palette, and a phone layout; several New thread tabs can be open at once, and opening a tab never restarts another tab's live stream.
 8. ✓ Phone access through an end-to-end encrypted relay, paired by QR code.
@@ -311,7 +311,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 ## 12. Deployment and storage
 
 1. ✓ One-command local start with an embedded database and zero services.
-2. ✓ The same plugins run on Node, Bun and Cloudflare Workers, with one SQL API.
+2. ◐ Portable profiles use one SQL API on Node, Bun and Workers; plugins that need native process or filesystem services carry their own platform layers. missing: Workers implementations for host-only capabilities such as the child-process code-mode sandbox.
 3. ◐ Deploy to Cloudflare Workers and Durable Objects (ready, never deployed for real).
 4. ✓ `mao serve install --now` installs and starts a systemd user service on Linux or a launchd agent on macOS, without root. Starting and using the service over a tailnet is proven on a Linux host. missing: Linux reboot/boot-start proof, a live launchd run, the privileged VPS deployment path and a re-recording of the retired trial screenshots with placeholder hosts.
 5. ✗ AWS (deferred until Cloudflare and VPS run).
@@ -359,7 +359,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 ## 15. Ecosystem
 
-1. ✓ Watchtower tracks competing harnesses and keeps a comparison of what they do and we don't, and the reverse.
+1. ◐ Watchtower can scan and render a both-ways comparison, and a checked-in snapshot exists. missing: one owned recurring job with persistent scan and report receipts.
 2. ✓ What we adopt, adapt or reject from other projects is recorded with the reason.
 3. ✓ A documentation site generated from the registry and the plugin docs, on Astro Starlight with search, a plugin catalog and a profile builder; checked for stale reference pages, missing catalog pages and broken links, and byte-stable between builds. Local only.
 4. ◐ Plugin marketplaces from git and npm. Installs work; remote marketplaces are untested end to end.

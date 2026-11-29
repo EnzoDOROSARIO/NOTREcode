@@ -47,10 +47,7 @@ export const watchtowerWeeklyPlugin = (options: WeeklyOptions = {}) =>
                 const now = yield* Clock.currentTimeMillis
                 // Per source, not the newest one: a manual scan of one source must not defer every stale one. A source with
                 // no scan yet is due, and an empty list is nothing to scan, so it stays skipped unless `force` was set.
-                return (
-                  input.force === true ||
-                  sources.some(entry => entry.lastScanAt === null || now - entry.lastScanAt >= intervalMillis)
-                )
+                return input.force === true || sources.some(entry => entry.lastScanAt === null || now - entry.lastScanAt >= intervalMillis)
               }),
               { output: Schema.Boolean },
             )

@@ -39,9 +39,13 @@ const theyHaveWeDont = (map: FeatureMap): ReadonlyArray<FeatureRow> =>
     .filter(row => row.ours.status !== 'yes' && leaders(map, row, 'yes').length > 0)
     .toSorted((left, right) => left.priority - right.priority || leaders(map, right, 'yes').length - leaders(map, left, 'yes').length)
 
-/** Features maocode has that no watched project fully has. */
+/** Features maocode has that no watched project fully has, and that at least one project was checked and lacks. */
 const weHaveTheyDont = (map: FeatureMap): ReadonlyArray<FeatureRow> =>
-  map.rows.filter(row => row.ours.status === 'yes' && leaders(map, row, 'yes').length === 0)
+  map.rows.filter(row => row.ours.status === 'yes' && leaders(map, row, 'yes').length === 0 && leaders(map, row, 'no').length > 0)
+
+/** Projects not verified for one row: no cell at all, or a cell whose status is `unknown`. */
+const unknownIn = (map: FeatureMap, row: FeatureRow) =>
+  map.projects.filter(project => (row.cells[project.id]?.status ?? 'unknown') === 'unknown').map(project => project.name)
 
 const commitLine = (commit: Commit) => `\`${commit.hash.slice(0, 7)}\` ${escapeCell(commit.subject)} (${commit.at.slice(0, 10)})`
 
@@ -131,14 +135,19 @@ const renderReport = (input: RenderInput): string => {
       ),
     )
   if (missing.length > gapLimit) push('', `${missing.length - gapLimit} lower-priority gap(s) more: see the matrix.`)
-  push('', '## We have, they don’t', '')
+  push('', '## We have; full counterpart not confirmed in watched projects', '')
   const unique = weHaveTheyDont(map)
-  if (unique.length === 0) push('Nothing unique right now.')
-  unique.forEach((row, index) =>
+  if (unique.length === 0) push('Nothing: every feature maocode has, a watched project has too.')
+  let unverifiedCells = 0
+  unique.forEach((row, index) => {
+    const partial = leaders(map, row, 'partial')
+    const unverified = unknownIn(map, row)
+    unverifiedCells += unverified.length
     push(
-      `${index + 1}. **${row.name}** — ${escapeCell(row.ours.evidence[0]?.text ?? '')}${leaders(map, row, 'partial').length > 0 ? ` (partial elsewhere: ${nameList(leaders(map, row, 'partial'), 6)})` : ''}`,
-    ),
-  )
+      `${index + 1}. **${row.name}** — ${escapeCell(row.ours.evidence[0]?.text ?? '')}${partial.length === 0 ? '' : ` (partial elsewhere: ${nameList(partial, 6)})`}${unverified.length === 0 ? '' : ` (not verified in: ${nameList(unverified, 6)})`}`,
+    )
+  })
+  if (unverifiedCells > 0) push('', `${unverifiedCells} cell(s) above are not verified: a project nobody checked is unknown, never absent.`)
 
   push('', '## Recent notable changes', '')
   const mainIds = new Set(mainProjects.map(project => project.id))
