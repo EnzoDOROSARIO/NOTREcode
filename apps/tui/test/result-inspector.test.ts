@@ -4,6 +4,7 @@ import { contribute, definePlugin } from '@maocode/kernel'
 import { localConnection } from '@maocode/sdk'
 import { processOperations, type Process, processesList, processesLogs } from '@maocode/processes/contracts'
 import { workspaceOperations, type Workspace, workspacesDiff, workspacesList } from '@maocode/workspace-jj/contracts'
+import { installationDoctor } from '../../../packages/runtime/src/doctor-contracts.ts'
 import { Effect, Fiber, Ref, Schema, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { Patch } from '../src/app/diff-content.ts'
@@ -70,6 +71,15 @@ const process = (name: string): Process => ({
   status: 'running',
 })
 
+/** `installation.doctor`'s answer: one warning with the way out, the shape `mao doctor` prints. */
+const doctorReport: typeof installationDoctor.output.Type = {
+  worst: 'warn',
+  findings: [
+    { check: 'home', status: 'ok', summary: '/h is writable', hint: null },
+    { check: 'database', status: 'warn', summary: 'the database is 1200 MB', hint: 'Set MAOCODE_HOME to another directory, or prune the runs.' },
+  ],
+}
+
 /** The real contracts, with implementations that answer the samples above and record which thread or log was asked for. */
 const fixture = (calls: Ref.Ref<ReadonlyArray<Call>>, logs: Ref.Ref<number>) => {
   const record = (operation: string, input: Schema.Json) => Ref.update(calls, all => [...all, { operation, input }])
@@ -98,6 +108,13 @@ const fixture = (calls: Ref.Ref<ReadonlyArray<Call>>, logs: Ref.Ref<number>) => 
               truncated: false,
             }
           }),
+      }),
+      // The doctor's own contract, answered with the report above: the built-in check runs real I/O, which is not what
+      // the slash alias is being asked about here. `force` replaces the runtime's implementation.
+      contribute(installationDoctor).impl({
+        name: 'result-fixture',
+        strength: 'force',
+        run: input => Effect.andThen(record('installation.doctor', input), Effect.succeed(doctorReport)),
       }),
     ]),
   })
@@ -299,6 +316,60 @@ describe('the result inspector', () => {
         yield* Fiber.join(tui)
       }),
     // Boots a runtime with SQLite, reads two screens and polls one log: about 9 s here, more when the machine is loaded.
+    40_000,
+  )
+
+  live(
+    'runs the doctor from its short slash alias and shows each finding with the way out of it',
+    () =>
+      Effect.gen(function* () {
+        const calls = yield* Ref.make<ReadonlyArray<Call>>([])
+        const logs = yield* Ref.make(0)
+        const home = yield* scratchHome({ plugins: { builtin: { inbox: { enabled: false } } } })
+        const connection = localConnection({
+          home,
+          project: null,
+          capabilities: ['models', 'agent-loop'],
+          scripted: [{ text: ['Ready.'] }],
+          plugins: [fixture(calls, logs)],
+        })
+        yield* Effect.addFinalizer(() => connection.close)
+
+        const term = yield* makeTestTerminal({ columns: 80, rows: 24 })
+        const frames = yield* makeFrames
+        const tui = yield* runTui({ connection, color: '256', onFrame: frames.onFrame }).pipe(
+          Effect.provideService(Terminal.Terminal, term.terminal),
+          Effect.forkScoped,
+        )
+        yield* frameMatching(frames, seen => settled(seen) && seen.text.includes('commands') === false, 'the ready runtime')
+        yield* frameMatching(frames, seen => seen.model.composer.text === '' && seen.model.overlay._tag === 'None', 'the empty composer')
+
+        // The alias is offered because the connection exposes the operation, and `/doc` reaches it.
+        yield* term.type('/')
+        yield* frameMatching(frames, seen => (seen.model.tools ?? []).some(tool => tool.operation === 'installation.doctor'), 'the exposed operations')
+        yield* term.type('doc')
+        const offered = yield* frameMatching(frames, seen => seen.model.composer.text === '/doc', 'the /doc query')
+        assert.include(offered.text, '/doctor', '/doc offers the short doctor alias')
+        yield* term.press('return')
+
+        const result = yield* frameMatching(frames, seen => inResult(seen, 'installation.doctor'), 'the doctor report')
+        assert.include(result.text, 'installation.doctor', 'the result names the operation it read')
+        assert.include(result.text, 'the database is 1200 MB', 'the warning is on screen')
+        assert.include(result.text, 'Set MAOCODE_HOME to another directory', 'the finding carries the way out of it')
+        assert.include(result.text, 'worst', 'the report keeps its overall verdict')
+
+        // One read, no write: the alias runs the query the descriptor names and nothing else.
+        assert.deepStrictEqual(
+          (yield* Ref.get(calls)).filter(call => call.operation === 'installation.doctor').map(call => call.input),
+          [{}],
+        )
+
+        yield* term.press('escape')
+        yield* frameMatching(frames, seen => seen.model.overlay._tag === 'None', 'the composer after the result')
+        yield* term.press('ctrl+q')
+        yield* Fiber.join(tui)
+      }),
+    // Boots a runtime with SQLite and answers one query: about 8 s here, more when the machine is loaded.
     40_000,
   )
 })

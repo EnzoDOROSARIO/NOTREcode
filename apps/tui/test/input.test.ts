@@ -252,6 +252,28 @@ describe('slash commands in the composer', () => {
     assert.strictEqual(tui.model.overlay._tag === 'OpForm' ? tui.model.overlay.tool.operation : '', 'memory.search')
   })
 
+  it('runs doctor from the short slash alias', () => {
+    const doctor = tool('installation.doctor', 'Checks the health of this installation and says how to fix each problem. Reads only.')
+    const tui = drive(base({ tools: [...tools, doctor] }))
+    tui.type('/doc')
+    assert.include(tui.screen, '› /doctor ', '/doc offers the short doctor alias')
+    tui.press('return')
+    const invokes = tui.commands.filter(command => command._tag === 'Invoke' && command.operation === 'installation.doctor')
+    assert.strictEqual(invokes.length, 1, 'the alias reads the doctor once, and writes nothing')
+    assert.deepInclude(invokes[0], { input: '{}', render: undefined })
+    assert.strictEqual(tui.model.composer.text, '', 'the run clears the composer')
+
+    // A connection that does not expose installation.doctor has no row to run: the alias never invokes it blind.
+    const bare = drive(base())
+    bare.type('/doc')
+    assert.notInclude(bare.screen, '/doctor', 'without the descriptor there is no row')
+    bare.press('return')
+    assert.isFalse(
+      bare.commands.some(command => command._tag === 'Invoke' && command.operation === 'installation.doctor'),
+      'a missing descriptor runs nothing',
+    )
+  })
+
   it('an unknown command says how to recover; `//` sends a message starting with /', () => {
     const tui = drive(base())
     tui.type('/nope')

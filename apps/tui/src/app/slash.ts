@@ -74,6 +74,7 @@ const operationCommands: ReadonlyArray<readonly [name: string, operation: string
   ['context', 'agent.context'],
   ['rewind', 'checkpoints.rewind'],
   ['status', 'runtime.info'],
+  ['doctor', 'installation.doctor'],
 ]
 
 const firstSentence = (text: string) => (/^.*?[.!?](\s|$)/u.exec(text)?.[0] ?? text).trim()
