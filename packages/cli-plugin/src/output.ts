@@ -1,5 +1,5 @@
 import { Context, Effect } from 'effect'
-import { CliSettings } from './settings.ts'
+import { CliSettings, type CliSettingsShape } from './settings.ts'
 
 /** Where a command writes. A service so tests collect the text instead of the process streams. */
 export interface OutputShape {
@@ -18,23 +18,33 @@ export class Output extends Context.Service<Output, OutputShape>()('maocode/cli/
 const prettyJson = (value: unknown) => JSON.stringify(value, null, 2)
 
 /**
+ * Which presentation this invocation asked for, decided once for every result: JSON wins over quiet (a script asked for
+ * data, and `--quiet` only hides human success), and quiet wins over human. Raw writes, diagnostics and the error path
+ * read neither, so a quiet run still shows a failure on stderr.
+ */
+type OutputMode = 'json' | 'quiet' | 'human'
+
+const outputMode = (settings: CliSettingsShape): OutputMode => (settings.json ? 'json' : settings.quiet ? 'quiet' : 'human')
+
+/**
  * Prints a unary result: with `--json` the bare value (what `jq` sees is the operation's contract, no wrapper);
  * otherwise the command's human rendering, which `--quiet` suppresses.
  */
 export const render = <E, R>(value: unknown, human: Effect.Effect<void, E, R>): Effect.Effect<void, E, R | Output> =>
   Effect.gen(function* () {
-    const settings = yield* CliSettings
+    const mode = outputMode(yield* CliSettings)
     const out = yield* Output
-    if (settings.json) return yield* out.line(prettyJson(value))
-    if (settings.quiet) return
+    if (mode === 'json') return yield* out.line(prettyJson(value))
+    if (mode === 'quiet') return
     return yield* human
   })
 
-/** One stream element: a compact JSON line with `--json` (JSONL), the human rendering otherwise. */
+/** One stream element: a compact JSON line with `--json` (JSONL), the human rendering otherwise, and nothing when quiet. */
 export const renderElement = <E, R>(value: unknown, human: Effect.Effect<void, E, R>): Effect.Effect<void, E, R | Output> =>
   Effect.gen(function* () {
-    const settings = yield* CliSettings
+    const mode = outputMode(yield* CliSettings)
     const out = yield* Output
-    if (settings.json) return yield* out.line(JSON.stringify(value))
+    if (mode === 'json') return yield* out.line(JSON.stringify(value))
+    if (mode === 'quiet') return
     return yield* human
   })

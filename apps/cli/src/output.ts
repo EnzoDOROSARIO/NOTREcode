@@ -3,6 +3,19 @@ import { Output, type OutputShape } from '@maocode/cli-plugin'
 export { Output, render, renderElement } from '@maocode/cli-plugin'
 export type { OutputShape } from '@maocode/cli-plugin'
 
+/**
+ * The half of the render context the process's own sink can prove: stdout and stderr are terminals independently, so a
+ * command piped into `head` still draws progress, an approval or a hint on its terminal stderr. Width is not here
+ * (`Stdio` has no columns) and neither is colour (it needs `NO_COLOR`, `TERM` and `--no-color`): `settingsFromArgs` folds
+ * these two answers together with those into `CliSettingsShape`.
+ */
+export const sinkRenderContext: Effect.Effect<{ readonly stdoutIsTerminal: boolean; readonly stderrIsTerminal: boolean }, never, Stdio.Stdio> = Effect.gen(
+  function* () {
+    const stdio = yield* Stdio.Stdio
+    return { stdoutIsTerminal: yield* stdio.stdoutIsTerminal, stderrIsTerminal: yield* stdio.stderrIsTerminal }
+  },
+)
+
 const makeOutput = (write: (text: string) => Effect.Effect<void>, diagnostic: (text: string) => Effect.Effect<void>): OutputShape => ({
   write,
   line: text => write(text === undefined ? '\n' : `${text}\n`),
