@@ -196,6 +196,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 14. ○ Other durability backends (Effect Workflow and Durable Objects are candidates).
 15. ✓ A turn keeps running when the client that started it exits, and another client attaches to it and streams it from its own cursor without a lost or repeated event. The turn run is durable, the progress log is offset-addressed, and `mao chat --follow --after <cursor>` attaches from a second process (`plans/05-execution-durability.md`, `plans/work/turns-survive-cli.md`).
 16. ✓ A run is redriven after a restart only up to a cap (three by default, configurable per installation), counted in the run itself so the count survives the restart; past it the run stops and says which command starts it again by hand.
+17. ✓ Attaching to a running turn works across machines and between people: a second participant, on their own installation pointed at the server that runs the turn, follows it from their own cursor, receives the remaining progress in order with nothing lost or repeated, and resumes after a disconnect from the cursor the last attach printed (`plans/05-execution-durability.md`).
 
 ## 8. Work management
 

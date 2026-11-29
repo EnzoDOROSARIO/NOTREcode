@@ -13,6 +13,20 @@ attach to a turn already running and stream it from where it left off, with no d
 | A killed driver, a fresh process                | `plugins/agent-loop/test/attach.system.test.ts` + `attach-worker.ts` | SIGKILL mid-turn, then replay from 0 and from a middle cursor     |
 | `turns.attach` and `mao chat --follow`/`--after` | `apps/cli/src/{turn,commands/chat,runtime,cli}.ts`                   | `apps/cli/test/attach.system.test.ts` (two real `mao` processes) |
 | Cross-process resume over the transport         | `verification/src/checks/agent-events.ts`                            | `verify:periodic --only agents/remote-events`                    |
+| Remote and multiplayer follow                   | no change needed: the server, the transport and the bus carry it     | `apps/cli/test/remote-chat.test.ts` (two participants, one serve) |
+
+**Answer to the remote/multiplayer question (2026-11-29): it already works, nothing to fix.** One `mao serve` with a
+scripted model, a turn started by participant `me` over `--remote-url`, and a second participant `bea` — her own
+`server.tokens` entry, her own home — attaching with `--follow --after 0` from another installation: she replays the
+running turn's prefix exactly once, streams the tail live when the turn moves, and exits printing the cursor to resume
+from. A second turn, and `--follow --after <that cursor>`, replays only what the cursor missed and nothing before it.
+The test first proves she is another participant (`participants.get` answers `bea` from her credential and `me` from
+the driver's), then the line counts, the order and both cursors.
+
+One finding worth keeping: `mao web login` + `mao servers add --code` (the pairing path) is **not** a second participant.
+The session that path redeems speaks for the participant that minted the link — the owner — so a home paired that way
+follows as the owner. A genuinely different person is another `server.tokens` entry with its own participant, which is
+what the test uses. A relay device pairing is the third case and is not covered here.
 
 Resume here: nothing open from this plan.
 

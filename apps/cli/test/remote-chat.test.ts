@@ -1,7 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
-import { runCliIn, scratch, type Scratch, startCli } from './harness.ts'
+import { Effect, FileSystem, Option, Path, Schema, type Scope } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { runCliIn, scratch, type Scratch, type CliStream, startCli } from './harness.ts'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
@@ -9,14 +10,22 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
 const tokenValue = 'server-token'
 const env = { MAOCODE_SECRET_ME: tokenValue }
 
+/** The second person's own credential on the same server: a token whose participant is not `me`. */
+const beaToken = 'bea-token'
+const beaTokenEntry = { token: 'secret:BEA', participant: { id: 'bea', kind: 'human' } }
+
 const ThreadList = Schema.fromJsonString(
   Schema.Struct({
     threads: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String, project: Schema.NullOr(Schema.String) })),
   }),
 )
 
-/** The server home: one known token, the scripted model the remote turn answers with, and a serve on port 0. */
-const serverHome = (script: string) =>
+/** The caller's own profile, as `participants.get` answers it: enough to say which participant a credential speaks for. */
+const ProfileJson = Schema.fromJsonString(Schema.Struct({ participant: Schema.String }))
+
+/** The server home: one known token (plus any the caller adds), the scripted model the remote turn answers with, and a
+ * serve on port 0. */
+const serverHome = (script: string, extraTokens: ReadonlyArray<typeof beaTokenEntry> = []) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -26,12 +35,17 @@ const serverHome = (script: string) =>
     yield* fs.writeFileString(
       path.join(dirs.home, 'config.json'),
       JSON.stringify(
-        { server: { tokens: [{ token: 'secret:ME', participant: { id: 'me', kind: 'human' } }], expose: ['@default', 'agent.run', 'agent.events'] } },
+        {
+          server: {
+            tokens: [{ token: 'secret:ME', participant: { id: 'me', kind: 'human' } }, ...extraTokens],
+            expose: ['@default', 'agent.run', 'agent.events'],
+          },
+        },
         null,
         2,
       ),
     )
-    return { dirs, env: { ...env, MAOCODE_SCRIPTED_MODEL: scriptFile } }
+    return { dirs, env: { ...env, MAOCODE_SECRET_BEA: beaToken, MAOCODE_SCRIPTED_MODEL: scriptFile } }
   })
 
 /** A client home paired with that server, its own secret store the plain file. */
@@ -44,6 +58,28 @@ const clientHome = Effect.gen(function* () {
     JSON.stringify(
       {
         server: { tokens: [{ token: 'secret:ME', participant: { id: 'me', kind: 'human' } }] },
+        plugins: { builtin: { 'secret-stores': { config: { writeTo: 'file' } } } },
+      },
+      null,
+      2,
+    ),
+  )
+  return dirs
+})
+
+/**
+ * A second person's home: her own installation token, a participant of the same server. `mao web login` would not do —
+ * the session it mints speaks for the participant that minted it, so the owner's browser link is the owner, not a peer.
+ */
+const secondHome = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const dirs = yield* scratch
+  yield* fs.writeFileString(
+    path.join(dirs.home, 'config.json'),
+    JSON.stringify(
+      {
+        server: { tokens: [beaTokenEntry] },
         plugins: { builtin: { 'secret-stores': { config: { writeTo: 'file' } } } },
       },
       null,
@@ -116,5 +152,152 @@ describe('mao chat --remote-url / --server: the turn runs on the server, not her
       }),
     // One CLI boot: the refusal happens before any runtime call.
     60_000,
+  )
+})
+
+/** The command's stdout lines, until one contains `needle`, which is included in what comes back. */
+const linesUntil = (cli: CliStream, needle: string) =>
+  Effect.gen(function* () {
+    const seen: Array<string> = []
+    // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- stdout arrives one line at a time
+    while (seen.length === 0 || !(seen.at(-1) ?? '').includes(needle)) seen.push(yield* cli.nextLine)
+    return seen
+  })
+
+/**
+ * The same, bounded: a follower that receives nothing must fail the test with the line it missed instead of hanging it.
+ * Twenty seconds is a loaded machine's budget for one process to boot and subscribe, not a sleep.
+ */
+const awaitUntil = (cli: CliStream, needle: string) =>
+  Effect.gen(function* () {
+    const seen = yield* linesUntil(cli, needle).pipe(Effect.timeoutOption('20 seconds'))
+    assert.isTrue(Option.isSome(seen), `no line containing "${needle}" arrived within 20 s`)
+    return Option.getOrElse(seen, (): ReadonlyArray<string> => [])
+  })
+
+/** A FIFO stands in for a tool that has to wait: opening it for reading blocks until the test opens it for writing. */
+const gate = (target: string) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const fifo = yield* spawner.spawn(ChildProcess.make('mkfifo', [target]))
+    assert.strictEqual(Number(yield* fifo.exitCode), 0)
+  })
+
+const occurrences = (lines: ReadonlyArray<string>, needle: string) => lines.filter(line => line.includes(needle)).length
+
+describe('mao chat --follow against a remote server, from a second participant', () => {
+  live(
+    'the second participant replays the running turn’s prefix once, streams its tail live, and resumes from its printed cursor with nothing repeated',
+    () =>
+      Effect.gen(function* () {
+        const server = yield* serverHome(
+          JSON.stringify([
+            { text: ['first before the gate '], toolCalls: [{ name: 'fs_read', params: { path: 'gate-one' } }] },
+            { text: ['first after the gate'] },
+            { text: ['second before the gate '], toolCalls: [{ name: 'fs_read', params: { path: 'gate-two' } }] },
+            { text: ['second after the gate'] },
+          ]),
+          [beaTokenEntry],
+        )
+        const client = yield* clientHome
+        const bea = yield* secondHome
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const gateOne = path.join(server.dirs.project, 'gate-one')
+        const gateTwo = path.join(server.dirs.project, 'gate-two')
+        yield* gate(gateOne)
+        yield* gate(gateTwo)
+
+        const remote = yield* startCli({ home: server.dirs.home, project: server.dirs.project, args: ['serve', '--port', '0'], env: server.env })
+        const url = yield* remote.nextLine
+        yield* Effect.addFinalizer(() => remote.stop)
+
+        // Two participants on one server, proven before the turn: the follower is not the person driving it.
+        const asMe = yield* mao(client, ['participants', 'get', '--remote-url', url, '--json'], server.env)
+        assert.isTrue(asMe.success, asMe.output)
+        const asBea = yield* mao(bea, ['participants', 'get', '--remote-url', url, '--json'], server.env)
+        assert.isTrue(asBea.success, asBea.output)
+        assert.strictEqual(Schema.decodeUnknownSync(ProfileJson)(asMe.stdout).participant, 'me')
+        assert.strictEqual(Schema.decodeUnknownSync(ProfileJson)(asBea.stdout).participant, 'bea', 'a second participant, not a second session of mine')
+
+        // Client A is the server's own participant through `--remote-url`; its turn stops inside the first gate's tool.
+        const a = yield* startCli({
+          home: client.home,
+          project: client.project,
+          args: ['chat', 'new', 'first', '--remote-url', url, '--yes'],
+          env: server.env,
+        })
+        yield* Effect.addFinalizer(() => a.stop)
+        yield* awaitUntil(a, 'first before the gate')
+        const listed = yield* mao(client, ['threads', 'list', '--remote-url', url, '--json'], server.env)
+        assert.isTrue(listed.success, listed.output)
+        const thread = Schema.decodeUnknownSync(ThreadList)(listed.stdout).threads.find(entry => entry.title === 'first')
+        assert.isDefined(thread, `the remote turn created its thread: ${listed.stdout}`)
+        const threadId = thread?.id ?? ''
+
+        // Client B is the second participant, attaching to a turn she did not start, from the beginning of the log.
+        const b = yield* startCli({
+          home: bea.home,
+          project: bea.project,
+          args: ['chat', threadId, '--follow', '--after', '0', '--remote-url', url],
+          env: server.env,
+        })
+        const replayed = yield* awaitUntil(b, 'first before the gate')
+        assert.strictEqual(occurrences(replayed, 'first before the gate'), 1, `the running prefix arrives once: ${replayed.join('\n')}`)
+
+        // The turn was still parked where B found it: releasing the gate streams the rest live.
+        yield* Effect.forkScoped(Effect.orDie(fs.writeFileString(gateOne, 'released\n')))
+        const streamed = yield* awaitUntil(b, 'first after the gate')
+        yield* b.done
+        yield* a.done
+        const whole = [...replayed, ...streamed]
+        assert.strictEqual(occurrences(whole, 'first before the gate'), 1, `the replayed prefix is not repeated: ${whole.join('\n')}`)
+        assert.strictEqual(occurrences(whole, 'first after the gate'), 1, `the live tail has no duplicate either: ${whole.join('\n')}`)
+        assert.isBelow(
+          whole.findIndex(line => line.includes('first before the gate')),
+          whole.findIndex(line => line.includes('first after the gate')),
+          'and they arrive in the order the turn produced them',
+        )
+        const printed = /resume with --after (\d+)/u.exec(yield* b.stderr)?.[1]
+        assert.isDefined(printed, 'it printed the cursor to resume from')
+        const cursor = printed ?? '0'
+        assert.isAbove(Number(cursor), 0, 'and that cursor is a real bus offset, not the one it started from')
+
+        // B is gone. A second turn parks at its own gate, and B resumes from the cursor it printed: turn two only.
+        const second = yield* startCli({
+          home: client.home,
+          project: client.project,
+          args: ['chat', threadId, 'second', '--remote-url', url, '--yes'],
+          env: server.env,
+        })
+        yield* Effect.addFinalizer(() => second.stop)
+        yield* awaitUntil(second, 'second before the gate')
+        const resumed = yield* startCli({
+          home: bea.home,
+          project: bea.project,
+          args: ['chat', threadId, '--follow', '--after', cursor, '--remote-url', url],
+          env: server.env,
+        })
+        const continued = yield* awaitUntil(resumed, 'second before the gate')
+        assert.strictEqual(occurrences(continued, 'second before the gate'), 1, `resuming replays what the cursor missed, once: ${continued.join('\n')}`)
+        assert.strictEqual(occurrences(continued, 'first'), 0, `and nothing before that cursor: ${continued.join('\n')}`)
+
+        yield* Effect.forkScoped(Effect.orDie(fs.writeFileString(gateTwo, 'released\n')))
+        const tail = yield* awaitUntil(resumed, 'second after the gate')
+        yield* resumed.done
+        yield* second.done
+        const afterwards = [...continued, ...tail]
+        assert.strictEqual(occurrences(afterwards, 'second before the gate'), 1, afterwards.join('\n'))
+        assert.strictEqual(occurrences(afterwards, 'second after the gate'), 1, afterwards.join('\n'))
+        assert.isBelow(
+          afterwards.findIndex(line => line.includes('second before the gate')),
+          afterwards.findIndex(line => line.includes('second after the gate')),
+        )
+        const nextCursor = /resume with --after (\d+)/u.exec(yield* resumed.stderr)?.[1]
+        assert.isDefined(nextCursor, 'the resumed follower printed its own cursor')
+        assert.isAbove(Number(nextCursor), Number(cursor), 'ahead of the one it started from')
+      }),
+    // One serve, a pair, then two turns and two followers, each a full CLI boot in this process.
+    300_000,
   )
 })
