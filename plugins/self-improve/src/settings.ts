@@ -2,6 +2,10 @@ import { Schema } from 'effect'
 
 const PositiveInt = Schema.Int.check(Schema.isGreaterThan(0))
 
+/** How the classify step treats a judge's advice: `off` (final, free) or `decide` (one call per classification). */
+const SignalAdviceMode = Schema.Literals(['off', 'decide'])
+export type SignalAdviceMode = typeof SignalAdviceMode.Type
+
 /**
  * `plugins.builtin.self-improve.config`. Its own module, importing `effect` only, so the runtime's built-in table can
  * hold it without evaluating the plugin. Every collector is on and free (one SQLite row per friction event, nothing on
@@ -54,6 +58,15 @@ export const SelfImproveOptions = Schema.Struct({
   recurring: Schema.optionalKey(Schema.Struct({ threads: Schema.optionalKey(PositiveInt), hits: Schema.optionalKey(PositiveInt) })).annotate({
     description:
       "When a signal counts as recurring: seen in `threads` threads or `hits` times. Defaults 2 and 3, so one person's session proposes once the same failure comes back (3 and 10 proposed nothing in the first dogfooding pass).",
+  }),
+  /**
+   * Whether a judge may second-guess the session-pattern classifier: `off` (the default) keeps the heuristic final and
+   * spends nothing, `decide` asks a cheap model once per classification that fires, and the only answer it can act on
+   * demotes the pattern to a near miss. See `signal-advice.ts`.
+   */
+  signalAdvice: Schema.optionalKey(SignalAdviceMode).annotate({
+    description:
+      "Whether a judge may second-guess the session-pattern classifier: 'off' (the default) keeps the heuristic final and spends nothing; 'decide' asks a cheap model once per classification that fires, and it can only demote the pattern to a near miss, never promote one.",
   }),
   /** The model review that turns recorded friction into proposals: off until it is enabled. */
   review: Schema.optionalKey(
