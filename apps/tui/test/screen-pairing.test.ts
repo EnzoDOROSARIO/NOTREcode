@@ -85,7 +85,8 @@ const snapshot = (name: string, seen: Seen) =>
   Effect.promise(() => expect(seen.text).toMatchFileSnapshot(`./__screens__/flow-${name}-${seen.model.width}x${seen.model.height}.txt`))
 
 const settled = (seen: Seen) => seen.model.connection === 'ready'
-const inScreen = (seen: Seen) => seen.model.overlay._tag === 'Screen' && seen.model.overlay.id === 'pairing' && seen.text.includes('› ● Ada') && settled(seen)
+const screenOpen = (seen: Seen) => seen.model.overlay._tag === 'Screen' && seen.model.overlay.id === 'pairing' && settled(seen)
+const inScreen = (seen: Seen) => screenOpen(seen) && seen.text.includes('› ● Ada')
 /** What `/pairing` answered this build: the screen, or the notice that no slash command goes by that name (the red state). */
 const answered = (seen: Seen) => settled(seen) && (inScreen(seen) || seen.text.includes('unknown command /pairing'))
 
@@ -124,9 +125,9 @@ describe('the pairing screen', () => {
         assert.strictEqual(opened.model.overlay._tag, 'Screen', '`/pairing` opens the screen (`mao pairing requests` is the same read)')
         assert.include(opened.text, 'Pairing · waiting for you · 4', 'the requests come first, with every row counted')
         assert.include(opened.text, '› ● Ada', 'the joiner reading out a code comes first')
-        assert.include(opened.text, 'code · match code K7QM-2XFD · offer code-offer-1')
+        assert.include(opened.text, 'code · match code K7QM-2XFD', 'the code the person compares is on the row')
         assert.include(opened.text, '○ helper on box', 'a joiner with no code is listed too, not hidden')
-        assert.include(opened.text, 'link · no code to compare · did:key:z6MkExample · offer link-offer-1')
+        assert.include(opened.text, 'link · no code to compare', 'a method with no code says so instead of staying silent')
         assert.include(opened.text, '[a] Allow twice  [d] Deny twice  [esc] close', 'both answers are two presses, and neither is a default')
         // Both reads happened: the requests, and the methods a person can still hand out.
         assert.deepStrictEqual(yield* Ref.get(calls), [
@@ -137,14 +138,15 @@ describe('the pairing screen', () => {
 
         // Tab reaches the methods section, which names how each method presents itself and that the owner decides.
         yield* term.press('tab')
-        const methodsFrame = yield* frameMatching(frames, seen => inScreen(seen) && seen.text.includes('Pairing · offer methods · 4'), 'the methods section')
+        const methodsFrame = yield* frameMatching(frames, seen => screenOpen(seen) && seen.text.includes('Pairing · offer methods · 4'), 'the methods section')
         assert.include(methodsFrame.text, '? Door code')
-        assert.include(methodsFrame.text, 'code · shows code · you compare and decide')
-        assert.include(methodsFrame.text, '· One-time link')
-        assert.include(methodsFrame.text, 'link · shows link, qr · you compare and decide')
+        assert.include(methodsFrame.text, 'shows code · you decide')
+        assert.include(methodsFrame.text, '? One-time link', 'a method whose owner decides is marked on the row')
+        assert.include(methodsFrame.text, 'shows link, qr · you decide')
         yield* snapshot('pairing-methods', methodsFrame)
 
-        // Enter is not an answer: nothing runs until a person picks allow or deny.
+        // Back on the joiners: Enter is not an answer, and neither is the first press of one.
+        yield* term.press('tab')
         const loaded = (yield* Ref.get(calls)).length
         yield* term.press('return')
         yield* term.type('a')
@@ -159,15 +161,17 @@ describe('the pairing screen', () => {
 
         // The second press sends the picked request's own id, its method, and the person's confirm.
         yield* term.type('a')
-        yield* callsUntil(calls, loaded + 1, 'pairing.decide')
-        assert.deepStrictEqual((yield* Ref.get(calls)).slice(loaded), [
-          { operation: 'pairing.decide', input: { request: 'req-1', method: 'code', allow: true, confirm: true } },
-        ])
         const allowed = yield* frameMatching(
           frames,
-          seen => inScreen(seen) && seen.model.overlay._tag === 'Screen' && seen.text.includes('Pairing · waiting for you · 3'),
+          seen => screenOpen(seen) && seen.text.includes('Pairing · waiting for you · 3'),
           'the list without the allowed joiner',
         )
+        // One write, then the screen's own reload: the two reads a reload makes, in the order the screen declares them.
+        assert.deepStrictEqual((yield* Ref.get(calls)).slice(loaded), [
+          { operation: 'pairing.decide', input: { request: 'req-1', method: 'code', allow: true, confirm: true } },
+          { operation: 'pairing.requests', input: {} },
+          { operation: 'pairing.methods', input: {} },
+        ])
         assert.notInclude(allowed.text, 'Ada', 'a decided request leaves the waiting list')
         assert.deepStrictEqual((yield* Ref.get(calls)).at(-2), { operation: 'pairing.requests', input: {} }, 'the reload is what dropped it')
 
@@ -176,24 +180,34 @@ describe('the pairing screen', () => {
         yield* term.type('d')
         yield* frameMatching(
           frames,
-          seen => inScreen(seen) && seen.model.overlay._tag === 'Screen' && seen.model.overlay.confirming?.action === 'd',
+          seen => screenOpen(seen) && seen.model.overlay._tag === 'Screen' && seen.model.overlay.confirming?.action === 'd',
           'the armed deny',
         )
         yield* term.type('d')
         yield* callsUntil(calls, beforeDeny + 1, 'the deny')
-        assert.deepStrictEqual(
-          (yield* Ref.get(calls)).slice(beforeDeny).filter(call => call.operation !== 'pairing.requests'),
-          [{ operation: 'pairing.decide', input: { request: 'req-2', method: 'link', allow: false, confirm: true } }],
-        )
+        assert.deepStrictEqual((yield* Ref.get(calls))[beforeDeny], {
+          operation: 'pairing.decide',
+          input: { request: 'req-2', method: 'link', allow: false, confirm: true },
+        })
         const denied = yield* frameMatching(
           frames,
-          seen => inScreen(seen) && seen.model.overlay._tag === 'Screen' && seen.text.includes('No pairing request is waiting'),
+          seen => screenOpen(seen) && seen.text.includes('No pairing request is waiting'),
           'the empty waiting section',
         )
         assert.include(denied.text, 'Pairing · waiting for you · 3', 'the empty row plus the two methods left')
         assert.include(denied.text, 'No pairing request is waiting', 'with none left the screen names the one command that makes one')
         assert.include(denied.text, 'mao pairing offer code')
         yield* snapshot('pairing-empty', denied)
+
+        // A method row is not a request: answering it names the row to pick instead of sending a call.
+        const beforeMethodRow = (yield* Ref.get(calls)).length
+        yield* term.press('tab')
+        yield* frameMatching(frames, seen => screenOpen(seen) && seen.text.includes('Pairing · offer methods · 3'), 'the methods of an empty list')
+        yield* term.type('aa')
+        const wrongRow = yield* frameMatching(frames, seen => screenOpen(seen) && seen.text.includes('this row is a method'), 'the refusal on a method row')
+        assert.include(wrongRow.text, 'pick a joiner waiting above, then a or d', 'the row names the one next step instead of a dead end')
+        assert.deepStrictEqual((yield* Ref.get(calls)).slice(beforeMethodRow), [], 'no decision left the TUI for a row that is not a request')
+        yield* snapshot('pairing-method-row', wrongRow)
 
         // The channel that decides a request is the person's: the kernel flags `pairing.decide` as an approval, which is
         // what the terminal's paired-agent channel refuses by (`plugins/tui-mcp/src/policy.ts`), so the screen never

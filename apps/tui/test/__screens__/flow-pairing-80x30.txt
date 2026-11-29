@@ -1,0 +1,30 @@
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/ search              ││                                                      │
+│ no threads yet       ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│ ┌─ Pairing · waiting for you · 4 ──────────────────────────────────────────┐ │
+│ │ › ● Ada           code · match code K7QM-2XFD                            │ │
+│ │   ○ helper on box link · no code to compare                              │ │
+│ │   ? Door code     shows code · you decide                                │ │
+│ │   ? One-time link shows link, qr · you decide                            │ │
+│ │                                                                          │ │
+│ │ [a] Allow twice  [d] Deny twice  [esc] close                             │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ new thread · enter sends ───────────────────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>        esc close · ↑↓ move · tab section
