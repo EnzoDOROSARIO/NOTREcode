@@ -19,6 +19,37 @@ const declareInProfile = (dirs: Scratch, accounts: ReadonlyArray<{ provider: str
 
 describe('accounts a profile declares', () => {
   live(
+    '`mao accounts list` shows the secret reference an account is attached to, never its value',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        // A value distinctive enough that any leak of it into a listing is unmistakable.
+        const value = 'fixture-token-never-print-me'
+        const env = { MAOCODE_SECRET_OPENCODE_GO_KEY: value }
+        const added = yield* runCliIn({
+          home: dirs.home,
+          project: dirs.project,
+          args: ['accounts', 'add', '--kind', 'api', '--provider', 'opencode-go', '--secret', 'secret:OPENCODE_GO_KEY', '--id', 'alex'],
+          env,
+        })
+        assert.isTrue(added.success, added.output)
+        assert.notInclude(added.output, value)
+        const listed = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['accounts', 'list'], env })
+        assert.isTrue(listed.success, listed.output)
+        // The table names the account and its state; the credential is not a column at all.
+        assert.match(listed.stdout, /^alex\s+api\s+local\s+on\b/mu)
+        assert.notInclude(listed.output, value, 'the resolved credential value is never printed')
+        const json = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['accounts', 'list', '--json'], env })
+        assert.isTrue(json.success, json.output)
+        // JSON carries the attachment as the reference it is, so a reader can see what it points at without the value.
+        assert.include(json.stdout, 'secret:OPENCODE_GO_KEY')
+        assert.notInclude(json.output, value, 'the resolved credential value is never printed')
+      }),
+    // Three CLI boots on a fresh home (SQLite, the accounts plugin): 30 s covers a loaded runner.
+    30_000,
+  )
+
+  live(
     '`mao accounts list` shows them under the ids the profile names, in their own CLI profiles',
     () =>
       Effect.gen(function* () {

@@ -90,15 +90,16 @@ const widthOf = Effect.gen(function* () {
 })
 
 /**
- * `text` wrapped to fit `width` columns after `indent`, breaking inside a word only when one word is wider than the
- * room (a long path or URL). Nothing is truncated: every character the operation reported is printed.
+ * `text` wrapped to fit `width` columns under `label`, its continuation lines indented to the value column so a wrapped
+ * command reads as one field. A word wider than the room (a long path or URL) breaks rather than spilling, and nothing
+ * is ever truncated: every character the operation reported is printed.
  */
-const wrap = (text: string, width: number, indent: string): ReadonlyArray<string> => {
-  const room = Math.max(width - indent.length, 16)
+const wrap = (text: string, width: number, label: string): ReadonlyArray<string> => {
+  const room = Math.max(width - label.length, 16)
   const lines: Array<string> = []
   let current = ''
   const flush = () => {
-    if (current.length > 0) lines.push(`${indent}${current}`)
+    if (current.length > 0) lines.push(`${lines.length === 0 ? label : ' '.repeat(label.length)}${current}`)
     current = ''
   }
   for (const word of text.split(/\s+/u).filter(part => part.length > 0)) {
@@ -113,7 +114,7 @@ const wrap = (text: string, width: number, indent: string): ReadonlyArray<string
     flush()
     let rest = word
     while (rest.length > room) {
-      lines.push(`${indent}${rest.slice(0, room)}`)
+      lines.push(`${lines.length === 0 ? label : ' '.repeat(label.length)}${rest.slice(0, room)}`)
       rest = rest.slice(room)
     }
     current = rest
