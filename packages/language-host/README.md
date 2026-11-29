@@ -127,6 +127,30 @@ On an idle machine the interop PoC measured ~2 µs native and ~50–80 µs for P
 native, Go stdio ≈ 9×, Python stdio ≈ 28×) are the comparable part. Fine for tools, guards and hooks an agent calls a few
 times per turn; a hot inner loop belongs in-process.
 
+### Rerun on the fleet's Linux box (AMD Ryzen 7 3800X, 16 threads, WSL2 Linux 6.18.58.1, Node 24.22.3, Python 3.12.3; commit `4634eaf0`)
+
+`node packages/language-host/bench/per-call.ts 2000`, three runs at load average 14.1, 14.5 and 14.9 (the box is shared
+with other work, so this is **not** the idle machine plans/17 LH3 asks for: treat the numbers as upper bounds and the
+dispersion as the honest part). Median of the three runs, the range across them, and the ratio to in-process:
+
+| Call                                      | µs per call | Range        | × in-process |
+| ----------------------------------------- | ----------- | ------------ | ------------ |
+| in-process TypeScript impl                | 29          | 21–41        | 1×           |
+| WASM, main thread                         | 142         | 89–237       | 5×           |
+| WASM, main thread + one kernel callback   | 199         | 142–216      | 7×           |
+| Lua                                       | 361         | 355–457      | 12×          |
+| Lua + one kernel callback                 | 520         | 487–541      | 18×          |
+| WASM, worker thread                       | 1 192       | 792–1 262    | 41×          |
+| stdio Python impl                         | 1 341       | 1 009–1 389  | 46×          |
+| WASM, worker thread + one kernel callback | 7 280       | 5 411–10 018 | 252×         |
+
+1. **The ordering is what reproduces**: in-process ≪ WASM main thread < Lua < stdio Python ≈ WASM worker ≪ a WASM worker
+   callback. The ratios are not portable — Python stdio is 28× on the M4 and 46× here, WASM 3× against 5× — because a
+   syscall-bound path (stdio) and a thread wake-up (worker) pay for a loaded WSL2 box more than an in-process call does.
+2. **A WASM worker callback is the one outlier** at 5.4–10.0 ms: an Atomics round trip per callback, on this box far
+   worse than the M4's 1.7–3.5 ms, and the row to keep off a callback-heavy plugin (Open 5).
+3. **No Go row**: the box has no `go` on `PATH` and no `GO_BINARY`, so plans/17 LH2 is unchanged by this run.
+
 `node --expose-gc packages/language-host/bench/reload-rss.ts <kind> 100`: 100 reloads, each a new plugin version with a
 256 KiB payload, heap + external memory after GC:
 
