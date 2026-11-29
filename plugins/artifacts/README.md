@@ -75,7 +75,7 @@ An agent shows the user a page or a diagram by storing it: `artifacts.put { text
 
 ## Open
 
-1. The guard resolves a name, then `fetch` resolves it again to connect: a DNS-rebinding server answering public then private can slip between the two (same gap as web-tools). Closing it needs a connect-time check in the HTTP client (pin the checked address).
+1. The guard resolves a name and checks every address, then `fetch` resolves it again to connect: a DNS-rebinding server answering public then private can slip between the two. Measured 2026-11-29, neither way to pin the dial works with `FetchHttpClient`: an address in the URL keeps the socket right but the client drops an explicit `host` header (so the virtual host is wrong), and an `https:` address literal fails certificate identity. Closing it needs a connect-time hook in the HTTP client (an agent `lookup`), same gap as web-tools.
 2. The R2 store (`store: 'r2'`) is proven against a local S3-compatible server only; no periodic check against a real bucket yet.
 3. Tool-produced images show in the web timeline only through the tool row's JSON; a thumbnail for tool results is not drawn yet.
 4. Thumbnails in the web app are fetched as base64 through `artifacts.get` (works over the relay too); the HTTP route is used by links, not by the page.

@@ -104,7 +104,11 @@ Periodic checks (`verification/src/checks/web-tools.ts`): `web-tools/fetch-publi
 
 1. Tavily, Exa, SearXNG and DuckDuckGo are proven against their documented wire shapes only; only Brave has a live
    periodic check (ledger WT1, WT3).
-2. DNS rebinding: the guard resolves the name, then `fetch` resolves it again. A resolver answering public then private
-   would pass. Pinning the checked address needs a custom undici dispatcher (ledger WT4).
+2. DNS rebinding is blocked on the transport, not here (measured 2026-11-29): the guard resolves and checks every
+   address, but the connection is dialed by the injected `HttpClient`, and neither way to pin it works with
+   `FetchHttpClient`. Sending the request to the checked address keeps the socket right but the client drops an explicit
+   `host` header and sends the address as the virtual host; an `https:` URL with an address literal fails certificate
+   identity (`ERR_TLS_CERT_ALTNAME_INVALID`). Closing WT4 needs a connect-time hook (an agent `lookup`), which means a
+   transport supplied by the host or an HTTP client of our own.
 3. No robots.txt handling and no per-host rate limit; budgets do not count fetches (they spend no tokens).
 4. PDF and other binary types are refused with a hint rather than converted.
