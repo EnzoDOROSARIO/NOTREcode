@@ -1,6 +1,7 @@
 import { type KernelShape } from '@maocode/kernel'
-import { renderedFromFormatter, RenderFormatterOutput, renderOutput } from '@maocode/mcp/render'
+import { renderedFromFormatter, type Rendered, type RenderedLine, RenderFormatterOutput, renderOutput, TableLayout } from '@maocode/mcp/render'
 import { Config, Effect, Option, Schema } from 'effect'
+import * as Terminal from 'effect/Terminal'
 import { capabilities } from '../capabilities.ts'
 import { confirm } from '../confirm.ts'
 import { cliErrors, type CliFailure } from '../errors.ts'
@@ -213,6 +214,13 @@ const locally = <A>(options: {
     return yield* runtime.withCliRuntime(({ kernel }) => options.use(kernel), runtimeOptions)
   })
 
+/** The terminal's width in columns, or the `80` a pipe has: a table is laid out even where nothing can report a width. */
+const terminalWidth = Effect.gen(function* () {
+  const terminal = yield* Terminal.Terminal
+  const columns = yield* terminal.columns
+  return columns > 0 ? columns : 80
+})
+
 /**
  * One generated command: the input from `--input`, the positional id and the flags; required fields checked with the
  * flag that sets them; destructive calls confirmed (`--yes`, or a y/n on a terminal); then one `invokeEncoded`, so the
@@ -288,13 +296,18 @@ export const callGenerated = (options: {
           )
         : final
     const spec = command.exposed.render
-    /** `format` calls a Formatter spec's operation where the call itself ran, so both render the same text. */
+    const settings = yield* CliSettings
+    /**
+     * `format` calls a Formatter spec's operation where the call itself ran, so both render the same text. A formatter is
+     * presentation only: `--json` wants the encoded output and `--quiet` prints no human success at all, so neither calls
+     * it (an operation that spends a call, or fails, must not run for text nobody prints).
+     */
     const renderWith = (
       output: unknown,
       format: (formatter: string, formatterInput: unknown) => Effect.Effect<typeof RenderFormatterOutput.Type, CliFailure>,
     ) =>
       Effect.gen(function* () {
-        if (spec === undefined || (yield* CliSettings).json) return { output, rendered: undefined }
+        if (spec === undefined || settings.json || settings.quiet) return { output, rendered: undefined }
         if (spec._tag !== 'Formatter') return { output, rendered: renderOutput({ spec, output, input: final }) }
         return { output, rendered: renderedFromFormatter(yield* format(spec.operation, { operation: operationId, input: final, output })) }
       })
@@ -323,10 +336,20 @@ export const callGenerated = (options: {
               ),
           })
     const out = yield* Output
+    /**
+     * A rendered table is laid out here, where the terminal is: the server that answered a `--remote` call has no width
+     * to lend, and a pipe has none either (`80` is what a page hint and a CI log are readable at).
+     */
+    const humanLines = (value: Rendered): Effect.Effect<ReadonlyArray<RenderedLine>, never, Terminal.Terminal> => {
+      const table = value.table
+      return table === undefined ? Effect.succeed(value.lines) : Effect.map(terminalWidth, width => TableLayout.lines({ table, after: value.after, width }))
+    }
     yield* render(
       output,
       rendered !== undefined
-        ? Effect.forEach(rendered.lines, line => (line.status ? out.status(line.text) : out.line(line.text)), { discard: true })
+        ? Effect.flatMap(humanLines(rendered), lines =>
+            Effect.forEach(lines, line => (line.status ? out.status(line.text) : out.line(line.text)), { discard: true }),
+          )
         : typeof output === 'string'
           ? out.line(output)
           : Effect.flatMap(formats.prettyJson(output), text => out.line(text)),
@@ -347,7 +370,7 @@ export const callGenerated = (options: {
     if (
       target._tag === 'Local' &&
       operationId === 'web.accessRequests' &&
-      !(yield* CliSettings).json &&
+      !settings.json &&
       Option.exists(decodeRequestList(output), listed => listed.requests.length === 0)
     )
       yield* Effect.promise(() => import('../served.ts')).pipe(

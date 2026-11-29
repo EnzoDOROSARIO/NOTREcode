@@ -2,10 +2,13 @@ import { assert, describe, it } from '@effect/vitest'
 import { Schema } from 'effect'
 import { ToolExposure } from '../src/contracts.ts'
 import { harnessExposures } from '../src/harness-exposures.ts'
-import { type RenderSpec, renderOutput } from '../src/render.ts'
+import { type RenderSpec, renderOutput, TableLayout } from '../src/render.ts'
 
 const text = (spec: RenderSpec, output: unknown, input?: unknown) =>
   (renderOutput({ spec, output, input })?.lines ?? []).map(line => `${line.status ? '! ' : ''}${line.text}`)
+
+/** Terminal columns a line takes: the wide (CJK) characters below are two columns each, everything else one. */
+const columnsOf = (line: string) => [...line].reduce((sum, char) => sum + ((char.codePointAt(0) ?? 0) >= 0x2e80 ? 2 : 1), 0)
 
 describe('render specs', () => {
   it('fills placeholders from the row, then the enclosing rows, with formats', () => {
@@ -105,6 +108,68 @@ describe('render specs', () => {
     ])
     assert.isBelow(lines[1]?.length ?? 1000, 160)
     assert.include(lines[2] ?? '', 'agent')
+  })
+
+  it('a table keeps its framing lines apart from its rows, so a channel can lay the table out again', () => {
+    const spec: RenderSpec = {
+      _tag: 'Table',
+      columns: [{ label: 'id', value: '{id}' }],
+      after: ['{@count} row(s)', { status: 'next: `mao runs show <id>`' }],
+    }
+    const rendered = renderOutput({ spec, output: [{ id: 'a' }] })
+    // The footer survives a channel that redraws the rows: it is not part of them.
+    assert.deepStrictEqual(rendered?.after, [
+      { status: false, text: '1 row(s)' },
+      { status: true, text: 'next: `mao runs show <id>`' },
+    ])
+    assert.deepStrictEqual(rendered?.table, { columns: ['id'], rows: [['a']] })
+    assert.deepStrictEqual(renderOutput({ spec: { _tag: 'Text', lines: ['{id}'] }, output: { id: 'a' } })?.after, [])
+  })
+
+  it('a table laid out for a terminal shortens its prose column, never an id, and keeps the footer', () => {
+    const spec: RenderSpec = {
+      _tag: 'Table',
+      rows: 'entries',
+      columns: [
+        { label: 'id', value: '{id}' },
+        { label: 'title', value: '{title}' },
+      ],
+      after: ['{@count} in this ledger'],
+    }
+    const title = `家計簿: ${'とても長い題名、'.repeat(6)}and the last line of the ledger`
+    const rendered = renderOutput({ spec, output: { entries: [{ id: 'ledger-1', title }] } })
+    if (rendered?.table === undefined) return assert.fail('a Table spec renders a table')
+    // The rows keep their natural widths, for a page that draws its own cells.
+    assert.isAbove(columnsOf(rendered.lines[1]?.text ?? ''), 80)
+
+    const lines = TableLayout.lines({ table: rendered.table, after: rendered.after, width: 80 })
+    for (const line of lines.slice(0, -1)) assert.isAtMost(columnsOf(line.text), 80, line.text)
+    assert.deepStrictEqual(lines.at(-1), { status: false, text: '1 in this ledger' })
+    assert.include(lines[1]?.text ?? '', 'ledger-1', 'the id is whole: a shortened one names nothing')
+    assert.isTrue(lines[1]?.text.endsWith('…'), 'the prose column is cut, and the cut is marked')
+
+    // The footer is prose (often a command to copy), so it is never cut, even where the terminal cannot hold it.
+    const narrow = TableLayout.lines({ table: rendered.table, after: rendered.after, width: 12 })
+    for (const line of narrow.slice(0, -1)) assert.isAtMost(columnsOf(line.text), 12, line.text)
+    assert.deepStrictEqual(narrow.at(-1), { status: false, text: '1 in this ledger' })
+
+    // A table whose every column is a machine value (a run id, a state, a timestamp) is drawn whole: shortening one
+    // would print a value nobody can use, and the terminal wrapping the row keeps it recoverable.
+    const runs: RenderSpec = {
+      _tag: 'Table',
+      columns: [
+        { label: 'run', value: '{runId}' },
+        { label: 'updated', value: '{updatedAt}' },
+      ],
+      after: ['next: `mao runs list --limit 1`'],
+    }
+    const run = { runId: '1698e938-21e0-4b6a-9e0d-3c1f0a2b4d5e', updatedAt: '2026-11-29T17:40:00.000Z' }
+    const wide = renderOutput({ spec: runs, output: [run] })
+    if (wide?.table === undefined) return assert.fail('a Table spec renders a table')
+    assert.deepStrictEqual(
+      TableLayout.lines({ table: wide.table, after: wide.after, width: 80 }).map(line => line.text),
+      [wide.lines[0]?.text, wide.lines[1]?.text, 'next: `mao runs list --limit 1`'],
+    )
   })
 
   it('a formatter spec is the caller’s to run', () => {

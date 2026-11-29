@@ -843,3 +843,138 @@ describe('a Formatter render spec renders through its operation', () => {
     120_000,
   )
 })
+
+/**
+ * A plugin whose exposure declares a `Table` render and a `Formatter` one: what a channel draws from the operation's
+ * structure instead of pretty JSON. The one row carries a long, non-ASCII title, and the table carries a footer — the two
+ * things a terminal layout must not lose.
+ */
+const ledgerTitle = '家計簿: ' + 'とても長い題名、'.repeat(6) + 'and the last line of the ledger'
+
+const ledgerFiles = {
+  'maocode.plugin.json': JSON.stringify({
+    id: 'ledger',
+    name: 'Ledger',
+    description: 'Keeps a ledger.',
+    version: '1.0.0',
+    entry: 'src/ledger.ts',
+    capabilities: { operations: ['ledger.*'] },
+  }),
+  'src/ledger.ts': `import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
+import { exposeTools } from '@maocode/mcp/contracts'
+import { Effect, Schema } from 'effect'
+
+const Entry = Schema.Struct({ id: Schema.String, title: Schema.String })
+const Lines = Schema.Struct({ lines: Schema.Array(Schema.Struct({ status: Schema.Boolean, text: Schema.String })) })
+const RenderInput = Schema.Struct({ operation: Schema.String, input: Schema.Json, output: Schema.Json })
+
+const title = ${JSON.stringify(ledgerTitle)}
+const entries = [{ id: 'ledger-1', title }]
+
+const list = defineOperation({ id: 'ledger.list', kind: 'query', description: 'Every entry.', input: Schema.Struct({}), output: Schema.Struct({ entries: Schema.Array(Entry) }) })
+const show = defineOperation({ id: 'ledger.show', kind: 'query', description: 'One entry.', input: Schema.Struct({ id: Schema.String }), output: Entry })
+const check = defineOperation({ id: 'ledger.check', kind: 'query', description: 'Checks the ledger.', input: Schema.Struct({}), output: Schema.Struct({ worst: Schema.String, entries: Schema.Array(Entry) }) })
+const explain = defineOperation({ id: 'ledger.explain', kind: 'query', description: 'Renders an entry as one line.', input: RenderInput, output: Lines })
+
+const columns = [
+  { label: 'id', value: '{id}' },
+  { label: 'title', value: '{title}' },
+]
+
+export default definePlugin({
+  id: 'ledger',
+  version: '1.0.0',
+  operations: [list, show, check, explain],
+  setup: Effect.succeed([
+    contribute(list).impl({ name: 'ledger', run: () => Effect.succeed({ entries }) }),
+    contribute(show).impl({ name: 'ledger', run: input => Effect.succeed(entries.find(entry => entry.id === input.id) ?? { id: input.id, title: '(nothing written)' }) }),
+    contribute(check).impl({ name: 'ledger', run: () => Effect.succeed({ worst: 'fail', entries }) }),
+    // A formatter that must not run: the command fails wherever the channel calls it.
+    contribute(explain).impl({ name: 'ledger', run: () => Effect.die(new Error('the ledger formatter must not run')) }),
+    exposeTools({
+      name: 'ledger',
+      entries: [
+        { _tag: 'Tool', operation: 'ledger.list', render: { _tag: 'Table', rows: 'entries', columns, after: ['{@count} in this ledger; \`mao ledger show <id>\` shows one'] } },
+        { _tag: 'Tool', operation: 'ledger.show', cli: { positional: ['id'] }, render: { _tag: 'Formatter', operation: 'ledger.explain' } },
+        {
+          _tag: 'Tool',
+          operation: 'ledger.check',
+          cli: { verdict: { field: 'worst', fail: ['fail'] } },
+          render: { _tag: 'Table', rows: 'entries', columns, after: ['worst: {worst}'] },
+        },
+        { _tag: 'Internal', operation: 'ledger.explain', reason: 'Renders ledger.show where an exposure declares a Formatter.' },
+      ],
+    }),
+  ]),
+})
+`,
+} as const
+
+/** The fixture's source directory, written from `ledgerFiles`. */
+const writeLedger = (source: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    for (const [name, text] of Object.entries(ledgerFiles)) {
+      yield* fs.makeDirectory(path.dirname(path.join(source, name)), { recursive: true })
+      yield* fs.writeFileString(path.join(source, name), text)
+    }
+  })
+
+/** Terminal columns a line takes: the fixture's CJK characters are two columns each, everything else one. */
+const columnsOf = (line: string) => [...line].reduce((sum, char) => sum + ((char.codePointAt(0) ?? 0) >= 0x2e80 ? 2 : 1), 0)
+
+describe('a generated table reads as a table, not as raw JSON', () => {
+  it.live(
+    'fits 80 columns with its footer, --json is the operation, --quiet never calls the formatter, and a failed verdict still reports',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const path = yield* Path.Path
+        const source = path.join(dirs.root, 'ledger-source')
+        yield* writeLedger(source)
+        const installed = yield* mao(dirs, ['plugins', 'install', source, '--grant', 'trusted'])
+        assert.isTrue(installed.success, installed.output)
+
+        // One row whose title is longer than a terminal, and a footer: the layout cuts the cell, alone, and keeps it.
+        const listed = yield* mao(dirs, ['ledger', 'list'])
+        assert.isTrue(listed.success, listed.output)
+        const lines = listed.stdout.trimEnd().split('\n')
+        for (const line of lines) assert.isAtMost(columnsOf(line), 80, `too wide: ${line}`)
+        assert.match(lines[0] ?? '', /^id\s+title$/u)
+        assert.include(listed.stdout, '…', 'the long title is cut, and the cut is marked')
+        assert.include(lines.at(-1) ?? '', '1 in this ledger')
+        assert.include(lines.at(-1) ?? '', 'mao ledger show <id>')
+        assert.strictEqual(listed.stderr, '')
+
+        // A script gets the operation's encoded output, never the layout and never the footer.
+        const json = yield* mao(dirs, ['ledger', 'list', '--json'])
+        assert.deepStrictEqual(JSON.parse(json.stdout), { entries: [{ id: 'ledger-1', title: ledgerTitle }] })
+
+        // `--quiet` hides human success, so there is nothing to format: a formatter that dies proves it never ran.
+        const quiet = yield* mao(dirs, ['ledger', 'show', 'ledger-1', '--quiet'])
+        assert.isTrue(quiet.success, quiet.output)
+        assert.strictEqual(quiet.stdout, '')
+        assert.strictEqual(quiet.stderr, '')
+        const shown = yield* mao(dirs, ['ledger', 'show', 'ledger-1', '--json'])
+        assert.deepStrictEqual(JSON.parse(shown.stdout), { id: 'ledger-1', title: ledgerTitle })
+        // The probe is wired: the same command without --json or --quiet calls it, and fails on purpose.
+        const probe = yield* mao(dirs, ['ledger', 'show', 'ledger-1'])
+        assert.isFalse(probe.success, probe.output)
+        assert.include(failed(probe), 'the ledger formatter must not run')
+
+        // A failed verdict keeps its report on stdout and its exit code, laid out like any other generated result.
+        const failedCheck = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['ledger', 'check'] })
+        assert.strictEqual(failedCheck.exitCode, 1)
+        assert.include(failedCheck.stdout, 'worst: fail')
+        assert.include(failedCheck.stderr, 'mao ledger check reported worst fail')
+        for (const line of failedCheck.stdout.trimEnd().split('\n')) assert.isAtMost(columnsOf(line), 80, `too wide: ${line}`)
+        const failedJson = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['ledger', 'check', '--json'] })
+        assert.strictEqual(failedJson.exitCode, 1)
+        assert.include(failedJson.stdout, '"worst": "fail"')
+        assert.include(failedJson.stderr, '"ok":false')
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Each command boots the runtime with the plugin host importing the plugin from disk.
+    120_000,
+  )
+})

@@ -92,6 +92,11 @@ export interface RenderedTable {
 export interface Rendered {
   readonly lines: ReadonlyArray<RenderedLine>
   readonly table: RenderedTable | undefined
+  /**
+   * What follows a table: a count, a page hint. Kept apart from `lines` so a channel that lays the rows out for its own
+   * width (`TableLayout.lines`) redraws them without losing the framing.
+   */
+  readonly after: ReadonlyArray<RenderedLine>
 }
 
 const JsonObject = Schema.Record(Schema.String, Schema.Unknown)
@@ -308,11 +313,120 @@ const linesOf = (lines: ReadonlyArray<RenderLine>, scope: Scope): ReadonlyArray<
     )
   })
 
+/** Columns between two table cells. */
+const ColumnGap = 2
+
+const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+
+/** Ranges that take two terminal columns: CJK, Hangul, the full-width forms and the emoji blocks. */
+const isWide = (code: number): boolean =>
+  (code >= 0x1100 && code <= 0x115f) ||
+  (code >= 0x2e80 && code <= 0x303e) ||
+  (code >= 0x3041 && code <= 0x33ff) ||
+  (code >= 0x3400 && code <= 0x4dbf) ||
+  (code >= 0x4e00 && code <= 0x9fff) ||
+  (code >= 0xa000 && code <= 0xa4cf) ||
+  (code >= 0xac00 && code <= 0xd7a3) ||
+  (code >= 0xf900 && code <= 0xfaff) ||
+  (code >= 0xfe30 && code <= 0xfe4f) ||
+  (code >= 0xff00 && code <= 0xff60) ||
+  (code >= 0xffe0 && code <= 0xffe6) ||
+  (code >= 0x1f300 && code <= 0x1f64f) ||
+  (code >= 0x1f900 && code <= 0x1f9ff) ||
+  (code >= 0x20000 && code <= 0x3fffd)
+
+const graphemes = (text: string): ReadonlyArray<string> =>
+  // ASCII is the common case and the segmenter is the slow part of it.
+  /^[\x20-\x7e]*$/u.test(text) ? text.split('') : Array.from(segmenter.segment(text), segment => segment.segment)
+
+/** Columns a string occupies: 0 for a control or combining-only cluster, 2 for a wide one (CJK, emoji), else 1. */
+const widthOf = (text: string): number => {
+  if (/^[\x20-\x7e]*$/u.test(text)) return text.length
+  let width = 0
+  for (const grapheme of graphemes(text)) {
+    const code = grapheme.codePointAt(0) ?? 0
+    if (code < 0x20 || (code >= 0x7f && code < 0xa0) || (code >= 0x300 && code <= 0x36f)) continue
+    width += grapheme.includes('\u{fe0f}') || isWide(code) ? 2 : 1
+  }
+  return width
+}
+
+/** `text` cut to `columns`, ending with `…` when something was cut: a long cell never wraps a row. */
+const cutTo = (text: string, columns: number): string => {
+  if (columns <= 0) return ''
+  if (widthOf(text) <= columns) return text
+  let out = ''
+  let used = 0
+  for (const grapheme of graphemes(text)) {
+    const next = widthOf(grapheme)
+    if (used + next > columns - 1) break
+    out += grapheme
+    used += next
+  }
+  return `${out}…`
+}
+
+/** `text` padded (or cut, with `…`) to exactly `columns`. */
+const fitCell = (text: string, columns: number): string => {
+  const cut = cutTo(text, columns)
+  return cut + ' '.repeat(Math.max(0, columns - widthOf(cut)))
+}
+
+/** The header and rows at their natural widths, no column wider than its widest cell. */
 const pad = (cells: ReadonlyArray<string>, widths: ReadonlyArray<number>) =>
   cells
-    .map((cell, column) => (column === cells.length - 1 ? cell : cell.padEnd(widths[column] ?? 0)))
+    .map((cell, column) => (column === cells.length - 1 ? cell : cell + ' '.repeat(Math.max(0, (widths[column] ?? 0) - widthOf(cell)))))
     .join('  ')
     .trimEnd()
+
+const naturalWidths = (table: RenderedTable): ReadonlyArray<number> =>
+  table.columns.map((label, column) => Math.max(widthOf(label), ...table.rows.map(row => widthOf(row[column] ?? ''))))
+
+/** A cell holding a space is prose (`default — fs.edit notes.txt: …`), the one kind of value a channel may shorten. */
+const isProse = (cell: string) => cell.includes(' ')
+
+/**
+ * The widths a table is drawn at: its prose columns give way (their cells cut with `…`) until the row fits `available`
+ * columns. An id, a timestamp or a number is never cut — a shortened one is a value nobody can use — so a table whose
+ * machine columns alone are wider than the channel is drawn at its natural widths, and the caller's terminal wraps it
+ * (`plans/` O2 draws such a table vertically instead).
+ */
+const fitWidths = (table: RenderedTable, natural: ReadonlyArray<number>, available: number): ReadonlyArray<number> => {
+  const prose = table.columns.map((_, column) => table.rows.some(row => isProse(row[column] ?? '')))
+  const widths = [...natural]
+  let total = widths.reduce((sum, width) => sum + width, 0)
+  while (total > available) {
+    let widest = -1
+    for (let column = 0; column < widths.length; column += 1)
+      if (prose[column] === true && (widths[column] ?? 0) > 1 && (widest === -1 || (widths[column] ?? 0) > (widths[widest] ?? 0))) widest = column
+    if (widest === -1) return natural
+    widths[widest] = (widths[widest] ?? 1) - 1
+    total -= 1
+  }
+  return widths
+}
+
+/**
+ * A rendered table laid out for a channel's width: the cells are padded to their column's width, the prose columns shrink
+ * (their cells cut with `…`) until the row fits, and the framing lines follow it.
+ */
+export class TableLayout {
+  static readonly lines = (options: {
+    readonly table: RenderedTable
+    readonly after: ReadonlyArray<RenderedLine>
+    readonly width: number
+  }): ReadonlyArray<RenderedLine> => {
+    const natural = naturalWidths(options.table)
+    const available = Math.max(options.table.columns.length, options.width - ColumnGap * (options.table.columns.length - 1))
+    const widths = fitWidths(options.table, natural, available)
+    const row = (cells: ReadonlyArray<string>) =>
+      cells
+        .map((cell, column) => (column === cells.length - 1 ? cutTo(cell, widths[column] ?? 0) : fitCell(cell, widths[column] ?? 0)))
+        .join('  ')
+        .trimEnd()
+    return [{ status: false, text: row(options.table.columns) }, ...options.table.rows.map(cells => ({ status: false, text: row(cells) })), ...options.after]
+  }
+}
 
 const tableOf = (spec: typeof TableRender.Type, output: unknown, input: unknown): Rendered => {
   const rows = asArray(read(output, spec.rows ?? '')) ?? []
@@ -320,16 +434,17 @@ const tableOf = (spec: typeof TableRender.Type, output: unknown, input: unknown)
   const after = linesOf(spec.after ?? [], root)
   if (rows.length === 0) {
     const empty = spec.empty === undefined ? undefined : line(spec.empty, root)
-    return { lines: [...(empty === undefined ? [] : [{ status: false, text: empty }]), ...after], table: undefined }
+    return { lines: [...(empty === undefined ? [] : [{ status: false, text: empty }]), ...after], table: undefined, after }
   }
   const columns = spec.columns.map(column => column.label)
   const cells = rows.map((row, position) =>
     spec.columns.map(column => fill(column.value, { frames: [row, output], input, count: rows.length, index: position + 1 }).text),
   )
-  const widths = columns.map((label, column) => Math.max(label.length, ...cells.map(row => row[column]?.length ?? 0)))
+  const widths = naturalWidths({ columns, rows: cells })
   return {
     lines: [{ status: false, text: pad(columns, widths) }, ...cells.map(row => ({ status: false, text: pad(row, widths) })), ...after],
     table: { columns, rows: cells },
+    after,
   }
 }
 
@@ -342,8 +457,8 @@ export const renderOutput = (options: { readonly spec: RenderSpec; readonly outp
   if (spec._tag === 'Formatter') return undefined
   if (spec._tag === 'Table') return tableOf(spec, options.output, options.input)
   const scope: Scope = { frames: [options.output], input: options.input, count: asArray(options.output)?.length ?? 0, index: 0 }
-  return { lines: linesOf(spec.lines, scope), table: undefined }
+  return { lines: linesOf(spec.lines, scope), table: undefined, after: [] }
 }
 
 /** A formatter operation's answer, as rendered lines. */
-export const renderedFromFormatter = (output: typeof RenderFormatterOutput.Type): Rendered => ({ lines: output.lines, table: undefined })
+export const renderedFromFormatter = (output: typeof RenderFormatterOutput.Type): Rendered => ({ lines: output.lines, table: undefined, after: [] })

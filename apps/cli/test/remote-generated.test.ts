@@ -74,3 +74,103 @@ describe('a generated mutation with `wait`: who keeps the run alive decides the 
     60_000,
   )
 })
+
+/** A plugin whose table has a long, non-ASCII cell and a footer: the server answers the data, the client lays it out. */
+const ledgerTitle = '家計簿: ' + 'とても長い題名、'.repeat(6) + 'and the last line of the ledger'
+
+const ledgerFiles = {
+  'maocode.plugin.json': JSON.stringify({
+    id: 'ledger',
+    name: 'Ledger',
+    description: 'Keeps a ledger.',
+    version: '1.0.0',
+    entry: 'src/ledger.ts',
+    capabilities: { operations: ['ledger.*'] },
+  }),
+  'src/ledger.ts': `import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
+import { exposeTools } from '@maocode/mcp/contracts'
+import { Effect, Schema } from 'effect'
+
+const Entry = Schema.Struct({ id: Schema.String, title: Schema.String })
+const title = ${JSON.stringify(ledgerTitle)}
+const entries = [{ id: 'ledger-1', title }]
+
+const list = defineOperation({ id: 'ledger.list', kind: 'query', description: 'Every entry.', input: Schema.Struct({}), output: Schema.Struct({ entries: Schema.Array(Entry) }) })
+
+const render = {
+  _tag: 'Table' as const,
+  rows: 'entries',
+  columns: [
+    { label: 'id', value: '{id}' },
+    { label: 'title', value: '{title}' },
+  ],
+  after: ['{@count} in this ledger'],
+}
+
+export default definePlugin({
+  id: 'ledger',
+  version: '1.0.0',
+  operations: [list],
+  setup: Effect.succeed([
+    contribute(list).impl({ name: 'ledger', run: () => Effect.succeed({ entries }) }),
+    exposeTools({ name: 'ledger', entries: [{ _tag: 'Tool', operation: 'ledger.list', render }] }),
+  ]),
+})
+`,
+} as const
+
+/** Terminal columns a line takes: the fixture's CJK characters are two columns each, everything else one. */
+const columnsOf = (line: string) => [...line].reduce((sum, char) => sum + ((char.codePointAt(0) ?? 0) >= 0x2e80 ? 2 : 1), 0)
+
+describe('a generated table from a server is laid out here, where the terminal is', () => {
+  it.live(
+    'the remote table fits 80 columns with its footer, and --json is the operation the server answered',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const dirs = yield* scratch
+        const source = path.join(dirs.root, 'ledger-source')
+        for (const [name, text] of Object.entries(ledgerFiles)) {
+          yield* fs.makeDirectory(path.dirname(path.join(source, name)), { recursive: true })
+          yield* fs.writeFileString(path.join(source, name), text)
+        }
+        const env = { MAOCODE_SECRET_ME: 'me-token' }
+        const mao = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args, env })
+        const installed = yield* mao('plugins', 'install', source, '--grant', 'trusted')
+        assert.isTrue(installed.success, installed.output)
+        // The install wrote the plugin's enablement into the installation config; the server config joins it there.
+        const configFile = path.join(dirs.home, 'config.json')
+        const existing = (yield* fs.exists(configFile)) ? JSON.parse(yield* fs.readFileString(configFile)) : {}
+        yield* fs.writeFileString(
+          configFile,
+          JSON.stringify({
+            ...existing,
+            server: {
+              tokens: [{ token: 'secret:ME', participant: { id: 'me', kind: 'human' } }],
+              expose: ['@default', 'ledger.list'],
+            },
+          }),
+        )
+
+        const server = yield* startCli({ home: dirs.home, project: dirs.project, args: ['serve', '--port', '0'], env })
+        const url = yield* server.nextLine
+        assert.match(url, /^http:\/\//u)
+
+        const remote = yield* mao('ledger', 'list', '--remote-url', url)
+        assert.isTrue(remote.success, remote.output)
+        const lines = remote.stdout.trimEnd().split('\n')
+        for (const line of lines) assert.isAtMost(columnsOf(line), 80, `too wide: ${line}`)
+        assert.include(remote.stdout, '…', 'the long title is cut where the terminal ends')
+        assert.include(lines.at(-1) ?? '', '1 in this ledger')
+        assert.strictEqual(remote.stderr, '')
+
+        // The same call for a script: the server's encoded output, unchanged by the layout.
+        const json = yield* mao('ledger', 'list', '--remote-url', url, '--json')
+        assert.deepStrictEqual(JSON.parse(json.stdout), { entries: [{ id: 'ledger-1', title: ledgerTitle }] })
+        yield* server.stop
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // `mao serve` plus three full CLI profiles in this process (SQLite, every capability, the plugin host).
+    60_000,
+  )
+})
