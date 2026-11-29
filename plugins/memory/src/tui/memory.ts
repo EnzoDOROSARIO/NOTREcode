@@ -17,6 +17,12 @@ const Note = Schema.Struct({
   createdAt: Schema.Int,
 })
 
+const Forgotten = Schema.Struct({ id: Schema.String, forgotten: Schema.Boolean })
+
+const RowKey = Schema.Struct({ id: Schema.String })
+
+const keyOf = (row: ScreenRow) => ScreenSpecs.decode(RowKey, row.data).id
+
 /** The first line of a note: one row is one note, and the body is what the operation's own result shows. */
 const firstLine = (text: string) => text.split('\n')[0] ?? ''
 
@@ -53,8 +59,15 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> =>
       data: { id: note.id },
     }))
 
+const forgottenText = (output: Schema.Json): string => {
+  const forgotten = ScreenSpecs.decode(Forgotten, output)
+  return forgotten.forgotten ? `forgot ${forgotten.id}` : `${forgotten.id} was already gone`
+}
+
 /**
- * The notes this installation keeps: `/memory` lists them under the scope each one lives in, newest first.
+ * The notes this installation keeps: `/memory` lists them, `/` searches them, `n` writes one and `x` forgets one. Every
+ * key runs an operation the kernel exposes, so the same screen works on a remote connection that offers them; `x` asks
+ * before it runs, because a forgotten note is gone for good.
  */
 const memoryScreen: ScreenSpec = {
   id: 'memory',
@@ -62,7 +75,33 @@ const memoryScreen: ScreenSpec = {
   slash: 'memory',
   load: { operation: 'memory.list', input: () => ({}) },
   rows,
-  actions: [],
+  actions: [
+    {
+      key: '/',
+      label: 'Search',
+      operation: 'memory.search',
+      input: () => ({ query: '' }),
+      confirm: false,
+      after: 'form',
+    },
+    {
+      key: 'n',
+      label: 'Add a note',
+      operation: 'memory.note',
+      input: () => ({ scope: 'project', kind: 'project', text: '' }),
+      confirm: false,
+      after: 'form',
+    },
+    {
+      key: 'x',
+      label: 'Forget',
+      operation: 'memory.forget',
+      input: row => ({ id: keyOf(row), confirm: true }),
+      confirm: true,
+      after: 'result',
+      format: forgottenText,
+    },
+  ],
 }
 
 export default memoryScreen
