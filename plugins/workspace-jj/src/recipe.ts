@@ -143,9 +143,14 @@ const defaultCopyExcludes: ReadonlyArray<string> = ['node_modules', '**/node_mod
  */
 const envTemplates: ReadonlySet<string> = new Set(['example', 'sample', 'template', 'dist', 'defaults'])
 
-/** File names that are a credential, not a setting: a copy rule matching one needs the recipe's `allowSecrets`. */
+/**
+ * File names that are a credential, not a setting: a copy rule matching one needs the recipe's `allowSecrets`. Compared
+ * lowercased, so `.ENV` and `.Aws/Credentials` are the same file as `.env` and `.aws/credentials`.
+ */
 const secretNames: ReadonlySet<string> = new Set([
+  '.dev.vars',
   '.env',
+  '.envrc',
   '.git-credentials',
   '.htpasswd',
   '.netrc',
@@ -153,6 +158,7 @@ const secretNames: ReadonlySet<string> = new Set([
   '.pgpass',
   '.pypirc',
   'application_default_credentials.json',
+  'credentials',
   'credentials.json',
   'id_dsa',
   'id_ecdsa',
@@ -170,10 +176,15 @@ const secretExtensions: ReadonlyArray<string> = ['.jks', '.key', '.keystore', '.
  * `.worktreeinclude` names `.env`; `allowSecrets: true` is the one way past it.
  */
 const isSecretFile = (file: string): boolean => {
-  const name = file.slice(file.lastIndexOf('/') + 1)
-  if (name.startsWith('.env.') && envTemplates.has(name.slice('.env.'.length))) return false
-  if (secretNames.has(name) || name.startsWith('.env.')) return true
-  return secretExtensions.some(extension => name.toLowerCase().endsWith(extension))
+  const name = file.slice(file.lastIndexOf('/') + 1).toLowerCase()
+  // A template holds key names rather than values, so `.env.example` and `.dev.vars.example` stay copyable. Checked
+  // first, because every other `.env` and `.dev.vars` file below is withheld.
+  const isTemplate = (prefix: string) => name.startsWith(prefix) && envTemplates.has(name.slice(prefix.length))
+  if (isTemplate('.env.') || isTemplate('.dev.vars.')) return false
+  if (secretNames.has(name)) return true
+  // An `.env` that is not a template, whatever its case, and the same file named for a stage (`prod.env`).
+  if (name.startsWith('.env') || name.endsWith('.env')) return true
+  return secretExtensions.some(extension => name.endsWith(extension))
 }
 
 const maxCopiedFiles = 1_000

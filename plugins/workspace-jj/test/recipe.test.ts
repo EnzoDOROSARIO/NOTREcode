@@ -139,6 +139,23 @@ describe('copying untracked files', () => {
     }),
   )
 
+  it.live('withholds direnv, env, dev and credential files a copy rule reaches, in any case', () =>
+    Effect.gen(function* () {
+      const { fs, path, root, write } = yield* withPath
+      const secrets = ['.envrc', 'prod.env', '.dev.vars', '.aws/credentials', '.ENV']
+      for (const file of secrets) yield* write(file, 'SECRET=1\n')
+      const matched = yield* WorkspaceRecipes.matchCopy({
+        fs,
+        path,
+        project: root,
+        patterns: secrets,
+        tracked: new Set(),
+        allowSecrets: false,
+      })
+      assert.deepStrictEqual(matched, { files: [], withheld: ['.ENV', '.aws/credentials', '.dev.vars', '.envrc', 'prod.env'] })
+    }),
+  )
+
   it.live('carries the secrets the recipe allows explicitly and still leaves a tracked file alone', () =>
     Effect.gen(function* () {
       const { fs, path, root, write } = yield* withPath

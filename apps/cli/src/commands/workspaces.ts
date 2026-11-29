@@ -31,10 +31,16 @@ const recipe = (target: RemoteTarget, thread: string | undefined) =>
           for (const file of view.files) yield* out.line(`copy   ${file}`)
           for (const file of view.withheld) yield* out.line(`withheld ${file}`)
           for (const [name, value] of Object.entries(view.environment)) yield* out.line(`env    ${name}=${value}`)
-          if (view.withheld.length > 0)
+          if (view.withheld.length > 0) {
+            // The deny-list keeps the secrets in the project, so the line names what it matched and the two ways out:
+            // the recipe's explicit opt-in, or narrowing the copy globs. Plain text, because this is CLI output, not
+            // markdown; the file and the command are both copyable as printed.
+            const recipeFile = view.source ?? 'a new .maocode/workspace.json'
+            const kinds = 'an .env such as prod.env or .ENV, .envrc, .dev.vars, credentials, a private key'
             yield* out.status(
-              `${view.withheld.length} copy matches hold a secret and stayed in the project; add \`"allowSecrets": true\` to ${view.source ?? '.maocode/workspace.json'} to carry them.`,
+              `${view.withheld.length} copy matches hold a secret (${kinds}) and stayed in the project. Add "allowSecrets": true to ${recipeFile} to carry them into every new workspace, or drop the copy glob, then run mao workspaces recipe again.`,
             )
+          }
         }),
       )
     }),
