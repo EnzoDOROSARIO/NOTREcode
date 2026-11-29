@@ -32,9 +32,11 @@ Every error is a `Schema.TaggedError` with a `hint` that says what to do next (`
   `sandbox` (`SandboxOptions` from `@maocode/tools-core/sandbox-settings`; `mode: 'off'` by default),
   `fileChanged` (see below; off by default).
 - `sandboxContributions` (through `toolsCorePlugin({ sandbox })`): one `prepare` on `shell.run` that rewrites the command
-  into a bubblewrap invocation, and one `finalize` that appends the `allowWrite` hint to a write the read-only view
-  refused. Off unless `mode` is `enforce`; with no mechanism it refuses each call (naming the install command and
-  `mode: off`) instead of running unsandboxed. Contract, follow-ups and measurements:
+  into a bubblewrap invocation, and one `finalize` that reports what the sandbox did: the `allowWrite` hint for a write
+  the read-only view refused, `killed: memory cap <n> MB` with the setting that raises it for a command the
+  `memoryCgroupMb` cgroup stopped, and a refusal (naming the `memoryMb` fallback) when the `systemd-run --user` scope
+  that cap needs could not reach a manager. Off unless `mode` is `enforce`; with no mechanism it refuses each call
+  (naming the install command and `mode: off`) instead of running unsandboxed. Contract, follow-ups and measurements:
   [plans/work/os-sandbox.md](../../plans/work/os-sandbox.md).
 - `approvalsPlugin(options?)`: admit guards on the mutating tools. Options: `defaultMode` (`ask`), `projects` / `threads`
   (configured modes), `exempt` participant kinds (`['human']`), `edits` / `commands` (operation ids each mode covers;
@@ -94,7 +96,14 @@ program.pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, Wo
    the `prepare` phase (`band: 'policy'`) into `bwrap … -- /bin/sh -c <command>`, so `shell.ts` is untouched and a
    third-party sandbox replaces it with its own contribution. Nothing is built while `mode` is `off`; a missing
    mechanism refuses the call rather than spawning it (no silent unsandboxed run); the caps are `prlimit` limits inside
-   the sandbox, not a cgroup, and none is set by default.
+   the sandbox, and none is set by default. `memoryCgroupMb` is the one cap a limit cannot express: `RLIMIT_AS` bounds
+   the address space a command reserves, not the memory it touches, so the whole invocation runs inside one
+   `systemd-run --user --scope` scope with `MemoryMax=<n>M`, `MemorySwapMax=0` and `OOMPolicy=continue` — the last
+   because the default stop policy also SIGTERMs the rest of the scope and the call then reads `Terminated` (143)
+   instead of the `Killed` (137) the cap is reported from. It needs a reachable user manager, so without one the call
+   refuses and names the `memoryMb` fallback, and a command the cap stopped reports `killed: memory cap <n> MB` with
+   the setting that raises it (the cap is the only SIGKILL source the sandbox adds, so a `kill -9` a command sends
+   itself is reported the same way).
 8. **A file changed outside the agent's edits reaches the next step.** With
    `toolsCorePlugin({ fileChanged: { enabled: true } })`, the read ledger's receipts are also remembered with the time of
    the read, and one `finalize` on `agent.context.inject` (selected by id: the loop owns the contract, so this package
@@ -119,6 +128,12 @@ program.pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, Wo
   bubblewrap: the disk read-only outside the workspace, a granted path writable, a private network namespace, an
   enforced `RLIMIT_FSIZE`, the refusal when the binary is missing (the command never runs), a missing `allowWrite` path,
   and `mode: off` as the only unsandboxed run.
+- `test/sandbox-cgroup.system.test.ts`: the cgroup memory cap on real `systemd-run` and real bubblewrap: a 256 MB
+  allocation inside a 64 MB scope is killed and reads `killed: memory cap 64 MB` with the setting that raises it, the
+  same allocation under 512 MB finishes with systemd's own output silenced, and a child environment with no
+  `XDG_RUNTIME_DIR` is refused with the `memoryMb` fallback named and the command never run. A box with no reachable
+  user manager fails the first case instead of skipping the cap: `MAOCODE_TEST_NO_USER_MANAGER=1` declares one that has
+  none, the way CI declares `MAOCODE_TEST_NETWORK_SANDBOX=refused`.
 - `test/file-changed.test.ts`: a file written from outside the tools is reported at the next step with its relative path
   and no contents, a file the thread edited is not, a second change is reported again, a removed file is a change, the
   list stops at ten plus a count, receipts are per thread, and the default (off) reports nothing.
