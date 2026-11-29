@@ -1,5 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { presentation } from '@maocode/cli-plugin/presentation'
 import { Effect, FileSystem, Path, type Scope } from 'effect'
 import { runCliIn, runMainIn, scratch, type Scratch } from './harness.ts'
 
@@ -107,5 +108,65 @@ describe('a pairing refusal names the next runnable command', () => {
         assert.notInclude(refused.stderr, 'relay.appUrl (https', 'no config file to hand-edit')
       }),
     60_000,
+  )
+})
+
+/**
+ * The facts a person copies out of a pairing, as the vocabulary in `@maocode/cli-plugin/presentation` prints them: the
+ * did and the url stay the first two lines (a script reads them there), and the two facts that qualify them follow as one
+ * `keyValues` block; a share keeps stdout to the invitation alone so `mao share … > invitation.json` still works, and the
+ * handover it prints is a `next:` line inside the terminal's 80 columns (CLI output, second pass).
+ */
+describe('a pairing reads as aligned facts and one next step', () => {
+  live(
+    'mao federation id keeps the did first, then prints the switch and the peers as one block',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* federationOn(dirs)
+        const identity = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['federation', 'id'] })
+        assert.isTrue(identity.success, identity.output)
+        const lines = identity.stdout.trimEnd().split('\n')
+        assert.match(lines[0] ?? '', /^did:key:z/u, 'the did is line one, where every script reads it')
+        assert.strictEqual(lines[1], 'http://127.0.0.1:4999', 'the published url is line two, whole')
+        assert.deepStrictEqual(lines.slice(2), ['enabled true'])
+        for (const line of lines) assert.isAtMost(presentation.cellWidth(line), 80, line)
+        // `--json` is the operation's own result, unchanged by the human layout.
+        const json = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['federation', 'id', '--json'] })
+        assert.isTrue(json.success, json.output)
+        assert.deepStrictEqual(Object.keys(JSON.parse(json.stdout)), ['did', 'url'])
+      }),
+    60_000,
+  )
+
+  live(
+    'mao share keeps stdout to the invitation and prints the handover as a next step inside 80 cells',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* federationOn(dirs)
+        const created = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'new', 'hand over'] })
+        assert.isTrue(created.success, created.output)
+        const thread = created.stdout.trim().split('\n')[0] ?? ''
+        const identity = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['federation', 'id'] })
+        const did = identity.stdout.trim().split('\n')[0] ?? ''
+        const shared = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['share', thread, '--with', did] })
+        assert.isTrue(shared.success, shared.output)
+        // Redirecting stdout gets the invitation and nothing else: the handover is a diagnostic.
+        const stdout = shared.stdout.trimEnd().split('\n')
+        assert.strictEqual(stdout.length, 1, shared.stdout)
+        assert.include(stdout[0] ?? '', 'mao://')
+        const handover = shared.stderr.trimEnd().split('\n')
+        // The resource id is one line of its own, whole; the block below it qualifies the handover, and the last line is the
+        // one command the other side runs (a value too wide for the column wraps under it).
+        assert.match(handover[0] ?? '', /^mao:\/\/[A-Za-z0-9]+\/thread\/[0-9a-f-]{36}$/u, 'the resource id is whole, on one line')
+        const keys = handover.map(line => /^(grantee|operations|expires|next:)/u.exec(line)?.[1]).filter(key => key !== undefined)
+        assert.deepStrictEqual(keys, ['grantee', 'operations', 'expires', 'next:'])
+        assert.match(handover.at(-1) ?? '', /^next: mao accept /u)
+        // The id line is allowed to run past the width (cutting it is worse); everything else fits the 80 columns a phone
+        // terminal gives the CLI.
+        for (const line of handover.slice(1)) assert.isAtMost(presentation.cellWidth(line), 80, line)
+      }),
+    90_000,
   )
 })

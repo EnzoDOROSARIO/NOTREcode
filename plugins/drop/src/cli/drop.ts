@@ -1,5 +1,6 @@
 import { artifactsGet } from '@maocode/artifacts/contracts'
 import { Caller, type CallerShape, CliFailure, type CommandServices, defineCliCommand, failure, Output, render, renderElement } from '@maocode/cli-plugin'
+import { presentation } from '@maocode/cli-plugin/presentation'
 import { Base64 } from 'effect/encoding'
 import { Effect, FileSystem, Path, Redacted, Result, Schema, Stdio, Stream } from 'effect'
 import { Prompt } from 'effect/cli'
@@ -297,7 +298,14 @@ const listDrops = (options: { readonly box: 'inbox' | 'outbox'; readonly limit: 
       yield* render(
         page,
         page.drops.length === 0
-          ? out.line(`the ${options.box} holds no drops.`)
+          ? Effect.forEach(
+              presentation.emptyState({
+                subject: `the ${options.box} holds no drops in this installation`,
+                next: { command: 'mao drop <target> <file>', why: 'sends one' },
+              }),
+              line => out.line(line),
+              { discard: true },
+            )
           : Effect.forEach(page.drops, drop => out.line(formatDrop(drop)), { discard: true }),
       )
     }),
@@ -313,7 +321,14 @@ const listTargets = (options: { readonly query: string | undefined; readonly thr
       yield* render(
         page,
         page.targets.length === 0
-          ? out.line('no targets yet: pair a device with `mao pair`, or send into a thread you can queue on.')
+          ? Effect.forEach(
+              presentation.emptyState({
+                subject: 'no drop targets in this installation',
+                next: { command: 'mao pair', why: 'pairs a phone or a laptop' },
+              }),
+              line => out.line(line),
+              { discard: true },
+            )
           : Effect.forEach(page.targets, candidate => out.line(candidateLine(candidate, ids)), { discard: true }),
       )
     }),

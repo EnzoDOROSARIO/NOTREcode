@@ -10,6 +10,7 @@ import {
   readTerminalLine,
   render,
 } from '@maocode/cli-plugin'
+import { presentation } from '@maocode/cli-plugin/presentation'
 import { PairingLinks, pairDevice, RelaySocket, relayCryptoLayer } from '@maocode/relay/client'
 import { RelayOptions } from '@maocode/relay/config'
 import { devicesPair, relayServe } from '@maocode/relay/contracts'
@@ -25,6 +26,7 @@ import {
   assistMcpLayer,
   type AssistScope,
   AssistSessions,
+  type AssistSessionSummary,
   type Invite,
   Invites,
   oneLiner,
@@ -238,6 +240,24 @@ const assistInvite = (options: AssistInviteOptions, deliveries: Queue.Queue<Assi
     yield* waitForStop
   })
 
+/** One cell per column, each padded to its column in the cells a terminal counts; the last is left as it is. */
+const aligned = (rows: ReadonlyArray<ReadonlyArray<string>>): ReadonlyArray<string> => {
+  const widths = rows[0]?.map((_, index) => Math.max(...rows.map(row => presentation.cellWidth(row[index] ?? '')))) ?? []
+  return rows.map(row =>
+    row
+      .map((cell, index) => `${cell}${index === row.length - 1 ? '' : ' '.repeat((widths[index] ?? 0) - presentation.cellWidth(cell) + 2)}`)
+      .join('')
+      .trimEnd(),
+  )
+}
+
+/** How long a session still runs, as a row reads it: `in 59m` while it does, `expired` once it does not. */
+const remaining = (session: AssistSessionSummary, now: number) =>
+  session.expiresAt === null ? 'never' : session.expiresAt <= now ? 'expired' : `in ${Math.max(1, Math.round((session.expiresAt - now) / 60_000))}m`
+
+/** Whether the host still admits it: a session with no expiry runs until either side stops it. */
+const liveness = (session: AssistSessionSummary, now: number) => (session.expiresAt === null || session.expiresAt > now ? 'live' : 'expired')
+
 /** `mao assist list`: the live sessions, from the files their own sessions keep. */
 const assistList = () =>
   Effect.gen(function* () {
@@ -248,19 +268,23 @@ const assistList = () =>
     yield* render(
       sessions,
       sessions.length === 0
-        ? out.status('no live help sessions: `mao assist` starts one, and each session removes its credentials when it ends')
+        ? Effect.forEach(
+            presentation.emptyState({
+              subject: 'no live help sessions',
+              next: { command: 'mao assist', why: 'starts one; it removes its credentials when it ends' },
+            }),
+            line => out.line(line),
+            { discard: true },
+          )
         : Effect.gen(function* () {
-            yield* out.line(['session', 'scope', 'lifetime', 'tools', 'state'].join('\t'))
-            for (const session of sessions)
-              yield* out.line(
-                [
-                  session.sessionId,
-                  session.scope,
-                  `${session.minutes} min`,
-                  `${session.tools} tools`,
-                  session.expiresAt === null ? 'no expiry' : `expires ${new Date(session.expiresAt).toISOString()}`,
-                ].join('\t'),
-              )
+            // The session id is the copyable value, so it goes last: a trailing column is never padded, and the row fits the
+            // 80 columns a phone terminal gives the CLI. The helper's own name is prose next to it.
+            for (const line of aligned([
+              ['HELPER', 'SCOPE', 'EXPIRES', 'STATE', 'SESSION'],
+              ...sessions.map(session => [session.name, session.scope, remaining(session, now), liveness(session, now), session.sessionId]),
+            ]))
+              yield* out.line(line)
+            yield* out.status('next: mao assist mcp <session> — serves exactly the operations its host granted to an MCP client')
           }),
     )
   })

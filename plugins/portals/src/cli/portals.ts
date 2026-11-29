@@ -1,4 +1,5 @@
-import { Caller, defineCliCommand, failure, Output } from '@maocode/cli-plugin'
+import { Caller, CliSettings, defineCliCommand, failure, Output } from '@maocode/cli-plugin'
+import { presentation } from '@maocode/cli-plugin/presentation'
 import { Effect, Schema, Stream } from 'effect'
 import { portalsAttach } from '../contracts.ts'
 
@@ -14,6 +15,9 @@ const attach = (options: { readonly link: string; readonly port: number | undefi
   Effect.gen(function* () {
     const caller = yield* Caller
     const out = yield* Output
+    const settings = yield* CliSettings
+    // The terminal's columns, or the 80 a phone terminal gives the CLI: a portal URL is long enough to wrap.
+    const width = settings.width === undefined || settings.width <= 0 ? 80 : settings.width
     // A disabled plugin serves no operation, and the CLI's group refusal used to say so: keep that answer, with the way
     // back to a working `mao portals attach`, instead of reporting the operation id the kernel cannot resolve.
     const events = caller.stream(portalsAttach, { link: options.link, ...portInput(options.port) }).pipe(
@@ -32,8 +36,16 @@ const attach = (options: { readonly link: string; readonly port: number | undefi
     yield* events.pipe(
       Stream.runForEach(event =>
         Effect.gen(function* () {
-          yield* out.line(event.url)
-          yield* out.status(`also at ${event.address} (curl, Safari); Ctrl-C stops it.`)
+          // One block per listener: the URL a browser opens, whole, then the form a script or Safari uses.
+          for (const line of presentation.keyValues(
+            [
+              { key: 'url', value: event.url },
+              { key: 'loopback', value: event.address },
+            ],
+            { width },
+          ))
+            yield* out.line(line)
+          yield* out.status('Ctrl-C stops it.')
         }),
       ),
     )

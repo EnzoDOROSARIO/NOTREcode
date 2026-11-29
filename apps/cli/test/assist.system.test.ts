@@ -153,7 +153,9 @@ describe('mao assist: the helper’s session for a machine with nothing installe
         assert.isTrue(listed.success, listed.output)
         const sessionId = /sess_[0-9a-f-]{36}/u.exec(listed.stdout)?.[0] ?? ''
         assert.match(sessionId, /^sess_/u)
-        assert.include(listed.stdout, '\tread\t')
+        // The row is one aligned line: `HELPER  SCOPE  EXPIRES  STATE  SESSION`, the granted scope and the live state in it.
+        assert.match(listed.stdout, /^HELPER\s+SCOPE\s+EXPIRES\s+STATE\s+SESSION$/mu)
+        assert.match(listed.stdout, /\bread\s+in \d+m\s+live\s+sess_/u)
 
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path

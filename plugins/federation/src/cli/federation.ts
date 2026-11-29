@@ -1,5 +1,6 @@
-import { Caller, type CallerShape, defineCliCommand, failure, Output, render } from '@maocode/cli-plugin'
-import { Effect, Schema } from 'effect'
+import { Caller, type CallerShape, CliSettings, type CliSettingsShape, defineCliCommand, failure, Output, render } from '@maocode/cli-plugin'
+import { presentation } from '@maocode/cli-plugin/presentation'
+import { Clock, Effect, Schema } from 'effect'
 import {
   type FederatedOperationId,
   FederatedOperations,
@@ -52,21 +53,39 @@ const requireFederation = (caller: CallerShape) =>
 /** The profile every command of this group boots: the switch and the installation's own key, no plugin files. */
 const prepare = () => Effect.succeed({ pluginLoad: 'off' as const, value: undefined })
 
+/** The columns a human block may use: the terminal's, or the 80 a phone terminal gives the CLI. */
+const blockWidth = (settings: CliSettingsShape) => (settings.width === undefined || settings.width <= 0 ? 80 : settings.width)
+
 /**
- * This installation's did:key and the URL peers reach it at; creates the key on first use. The switch is read through
- * the same caller as the identity, so `--remote` reports the server's installation and its own federation switch.
+ * When a handover stops working, as a person reads it: the hours left, then the exact instant so two machines can compare
+ * the same deadline. `--json` keeps the epoch milliseconds the contract carries.
+ */
+const expiresValue = (expected: number, now: number) => {
+  const hours = Math.round((expected - now) / 3_600_000)
+  const left = hours >= 1 ? `in ${hours} h` : 'in under 1 h'
+  return `${left} (${new Date(expected).toISOString()})`
+}
+
+/**
+ * This installation's did:key and the URL peers reach it at, then the switch that qualifies it. The did and the url
+ * stay the first two lines because every script and every pairing recipe reads them there (`mao federation id | head -1`
+ * is the `--with` value); the block below them is the human part. Creates the key on first use. The switch is read
+ * through the same caller as the identity, so `--remote` reports the server's installation and its own switch.
  */
 const id = () =>
   Effect.gen(function* () {
     const caller = yield* Caller
     yield* requireFederation(caller)
     const out = yield* Output
+    const settings = yield* CliSettings
     const identity = yield* caller.invoke(installationInfo, {})
     yield* render(
       identity,
       Effect.gen(function* () {
         yield* out.line(identity.did)
         yield* out.line(identity.url)
+        // `requireFederation` read the answering installation's switch on, so the block states it rather than assumes it.
+        for (const line of presentation.keyValues([{ key: 'enabled', value: 'true' }], { width: blockWidth(settings) })) yield* out.line(line)
       }),
     )
   })
@@ -88,6 +107,7 @@ const share = (options: ShareOptions) =>
     const caller = yield* Caller
     yield* requireFederation(caller)
     const out = yield* Output
+    const settings = yield* CliSettings
     const identity = yield* caller.invoke(installationInfo, {})
     const resource = ResourceIds.parse(options.thread) === undefined ? ResourceIds.of({ owner: identity.did, thread: options.thread }) : options.thread
     const operations: Array<FederatedOperationId> = []
@@ -103,10 +123,23 @@ const share = (options: ShareOptions) =>
     const [first, ...rest] = operations
     if (first === undefined) return yield* failure('an invitation must name at least one operation', 'Pass --ops send,list,watch (the default is all three).')
     const invitation = yield* caller.invoke(capabilitiesGrant, { resource, grantee: options.grantee, operations: [first, ...rest], ttlMs: grantTtlMs })
+    // stdout is the invitation and nothing else, so `mao share … > invitation.json` hands over a file `mao accept` reads
+    // back; the handover around it is a diagnostic.
     yield* out.line(JSON.stringify(invitation))
-    yield* out.status(
-      `invitation for ${options.grantee} on ${resource}, valid for ${grantTtlMs / 3_600_000} h; hand it over and run on their installation: mao accept '<json>'`,
-    )
+    const now = yield* Clock.currentTimeMillis
+    const capability = invitation.capability.capability
+    // The resource id is on its own line, whole: it is longer than a column and one piece to copy.
+    yield* out.status(resource)
+    for (const line of presentation.keyValues(
+      [
+        { key: 'grantee', value: options.grantee },
+        { key: 'operations', value: capability.operations.join(', ') },
+        { key: 'expires', value: expiresValue(capability.expiresAt, now) },
+      ],
+      { width: blockWidth(settings) },
+    ))
+      yield* out.status(line)
+    yield* out.status("next: mao accept '<the json above>' on their installation")
   })
 
 /**
@@ -125,20 +158,29 @@ const accept = (invitationJson: string) =>
     const caller = yield* Caller
     yield* requireFederation(caller)
     const out = yield* Output
+    const settings = yield* CliSettings
     const invitation = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Invitation))(invitationJson).pipe(Effect.mapError(() => unreadableInvitation))
     yield* caller.invoke(capabilitiesAccept, invitation)
+    const now = yield* Clock.currentTimeMillis
+    const capability = invitation.capability.capability
     yield* render(
       invitation,
       Effect.gen(function* () {
-        yield* out.line(invitation.capability.capability.resource)
-        yield* out.line(invitation.host.record.url)
+        // What this installation now holds: the resource id whole on its own line (longer than any column, and one piece
+        // to copy), then the facts that decide whether a call still works.
+        yield* out.line(capability.resource)
+        for (const line of presentation.keyValues(
+          [
+            { key: 'host', value: invitation.host.record.url },
+            { key: 'operations', value: capability.operations.join(', ') },
+            { key: 'expires', value: expiresValue(capability.expiresAt, now) },
+          ],
+          { width: blockWidth(settings) },
+        ))
+          yield* out.line(line)
       }),
     )
-    yield* out.status(
-      `accepted; a participant whose key lives here can now call ${invitation.capability.capability.operations.join(', ')} on that resource until ${new Date(
-        invitation.capability.capability.expiresAt,
-      ).toISOString()}`,
-    )
+    yield* out.status('next: mao threads remote list — shows the resources it holds')
   })
 
 export const federationIdCommand = defineCliCommand({

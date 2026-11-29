@@ -1,5 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { presentation } from '@maocode/cli-plugin/presentation'
 import { Effect, FileSystem, type Scope } from 'effect'
 import { runCliIn, scratch } from './harness.ts'
 
@@ -55,16 +56,21 @@ describe('mao drop', () => {
     }),
   )
 
-  live('lists an empty inbox and names the way to pair a device when nothing is reachable', () =>
+  live('lists an empty inbox as one empty state, and names the way to pair a device when nothing is reachable', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
       yield* enabled(dirs.home)
+      // `presentation.emptyState`: what is empty and where, then the one command that fills it. Two lines, not the
+      // sentence a reader has to guess a command from (CLI output, second pass).
       const list = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['drop', 'list', '--box', 'inbox'] })
       assert.isTrue(list.success, list.output)
-      assert.include(list.stdout, 'the inbox holds no drops.')
+      assert.strictEqual(list.stdout, 'the inbox holds no drops in this installation\nnext: mao drop <target> <file> — sends one\n')
+      // Both lines fit the 80 columns a phone terminal gives the CLI.
+      for (const line of list.stdout.split('\n')) assert.isAtMost(presentation.cellWidth(line), 80, line)
       const targets = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['drop', 'targets'] })
       assert.isTrue(targets.success, targets.output)
-      assert.include(targets.stdout, 'mao pair')
+      assert.strictEqual(targets.stdout, 'no drop targets in this installation\nnext: mao pair — pairs a phone or a laptop\n')
+      for (const line of targets.stdout.split('\n')) assert.isAtMost(presentation.cellWidth(line), 80, line)
       const json = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['drop', 'list', '--box', 'outbox', '--json'] })
       assert.isTrue(json.success, json.output)
       assert.deepStrictEqual(JSON.parse(json.stdout), { drops: [] })
