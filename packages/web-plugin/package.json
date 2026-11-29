@@ -11,6 +11,7 @@
     "./client": "./src/client.ts",
     "./design": "./src/design.ts",
     "./button-classes": "./src/button-classes.ts",
+    "./module": "./src/module.ts",
     "./errors": "./src/errors.ts"
   },
   "dependencies": {

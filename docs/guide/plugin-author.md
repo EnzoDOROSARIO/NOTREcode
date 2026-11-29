@@ -147,6 +147,21 @@ export default definePlugin({
    // … api.hosted({ …, init: () => [{ count: null }, [Load()]], update: (_state, message) => ({ model: { count: message.count } }) })
    ```
 
+   **A body can draw with Effect UI instead** (the plugin UI API v2). Declare the version on the entry —
+   `source: { _tag: 'Module', path: 'ui/note.js', version: 2 }` — and the default export receives `api.version === 2`
+   plus the namespaces it draws with, `api.ui` (`@effect/ui`: `Component`, `Command`, `UiSchema`) and `api.html`
+   (`@effect/ui/html`: `Html`). Return `{ component, events }` — an Effect UI component and its events schema — and the
+   page mounts it as an island, one per panel instance; an event of `{ _tag: 'OpenPanel', kind, params }` opens a panel,
+   which is how the page's own islands move the user between panels. A page without Effect UI has no `api.version`, so a
+   module that supports both hosts asks first and returns `api.hosted({...})` there:
+
+   ```js
+   export default api =>
+     api.version === 2
+       ? { component: Note(api), events: NoteEvents(api) }
+       : api.hosted({ /* … the v1 body above … */ })
+   ```
+
 4. **An isolated plugin** cannot run code in the page: it ships a `Frame` (`{ _tag: 'Frame', path: 'ui/settings.html' }`),
    a sandboxed iframe that reaches the kernel only through `postMessage` (`mao.invoke` → `mao.result`; it gets its input
    as `mao.init`, and may ask for it again with `mao.ready`), for the operations its plugin serves plus the cross-plugin

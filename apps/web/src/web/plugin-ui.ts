@@ -1,5 +1,6 @@
 import type { IslandModule } from '@maocode/web-plugin'
 import { Effect } from 'effect'
+import { pluginEffectUi } from './effect-ui/plugin-module.ts'
 import { icon, iconByName } from './icons.ts'
 import { KernelClient } from './kernel-client.ts'
 import { registry } from './layout.ts'
@@ -62,6 +63,7 @@ export const loadPluginUi = Effect.gen(function* () {
     entries,
     builtins: {},
     island: entry => pluginIslandBody({ entry, loaders: pluginIslands }),
+    effectUi: pluginEffectUi,
     invoke: client.invoke,
     invokeById: client.invokeById,
     icons: iconByName,

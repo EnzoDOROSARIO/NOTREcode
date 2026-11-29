@@ -1,4 +1,6 @@
 import { defineOperation } from '@maocode/kernel'
+import type { IslandModule } from '@maocode/web-plugin'
+import type { PluginModuleApiV2, PluginModuleEffectUi } from '@maocode/web-plugin/module'
 import { Effect, Option, Queue, Schema, Stream } from 'effect'
 import { Command, Mount } from 'foldkit'
 import { defineMessageUnion } from 'foldkit/message'
@@ -43,6 +45,23 @@ export interface PluginUiApi {
 /** A call by operation id with encoded JSON: what plugin code holding no contract module uses. */
 export type InvokeById = (operation: string, input: Schema.Json) => Effect.Effect<unknown, unknown>
 
+/**
+ * What a `Module` body receives when its entry declares `version: 2`: the v1 API, the version it may rely on, and the
+ * Effect UI namespaces it draws with, all supplied by the page (`plans/work/effect-ui-module-v2.md`). A module built
+ * for both hosts asks `api.version === 2` and answers `api.hosted({...})` where it is absent.
+ */
+export interface PluginUiApiV2 extends PluginUiApi, PluginModuleApiV2 {}
+
+/**
+ * The page's half of the v2 API: it holds Effect UI, so `docklayout` never loads it (the page's entry budget) and only
+ * asks. `load` fetches the namespaces from a chunk of their own; `host` mounts the island a module answers with, under
+ * the entry's id, and hands the layout the body it keeps.
+ */
+export interface PluginEffectUi {
+  readonly load: () => Promise<PluginModuleEffectUi>
+  readonly host: (options: { readonly id: string; readonly panel: boolean; readonly island: IslandModule }) => Promise<Body<never>>
+}
+
 const decodeJson = Schema.decodeUnknownEffect(Schema.Json)
 
 /**
@@ -77,6 +96,15 @@ const isBody = (value: unknown): value is Body<never> =>
   typeof value.update === 'function' &&
   typeof value.view === 'function'
 
+/** What a v2 module answers with: the island the page mounts and the events it emits. */
+const isIslandModule = (value: unknown): value is IslandModule =>
+  typeof value === 'object' &&
+  value !== null &&
+  'component' in value &&
+  'events' in value &&
+  typeof value.component === 'function' &&
+  Schema.isSchema(value.events)
+
 const hasFactory = (value: unknown): value is { readonly default: (api: PluginUiApi) => unknown } =>
   typeof value === 'object' && value !== null && 'default' in value && typeof value.default === 'function'
 
@@ -87,21 +115,43 @@ const toBase64 = (text: string) => {
   return btoa(binary)
 }
 
-/** Imports a plugin module from its source text and builds its body with the plugin API. */
-const importModuleBody = async (options: { readonly source: string; readonly api: PluginUiApi; readonly name: string }): Promise<Body<never>> => {
+/**
+ * Imports a plugin module from its source text and builds its body with the plugin API: a Foldkit `hosted` body on the
+ * v1 API, or the island a v2 module answers with, hosted by the page (`hostIsland`).
+ */
+const importModuleBody = async (options: {
+  readonly source: string
+  readonly api: PluginUiApi & { readonly version?: 2 | undefined }
+  readonly name: string
+  /** Hosts a v2 module's island; the loader only calls it for a module whose entry asked for `version: 2`. */
+  readonly hostIsland?: (island: IslandModule) => Promise<Body<never>>
+}): Promise<Body<never>> => {
   const module: unknown = await import(/* @vite-ignore */ `data:text/javascript;base64,${toBase64(options.source)}`)
   if (!hasFactory(module))
     throw new UiModuleUnavailable({
       message: `${options.name} has no default export`,
       hint: 'Export a default function that takes the plugin UI API and returns api.hosted({...}), then rebuild the plugin.',
     })
-  const body = module.default(options.api)
-  if (!isBody(body))
-    throw new UiModuleUnavailable({
-      message: `${options.name}'s default export did not return a hosted body`,
-      hint: 'Return api.hosted({ State, Message, Input, init, update, render }) from the default export, then rebuild the plugin.',
-    })
-  return body
+  const answer: unknown = module.default(options.api)
+  if (isBody(answer)) return answer
+  if (isIslandModule(answer)) {
+    if (options.hostIsland === undefined)
+      throw new UiModuleUnavailable({
+        message: `${options.name} answers with an Effect UI island, and this page hosts none`,
+        hint: 'Update the web app, or return api.hosted({...}) when api.version is not 2, then rebuild the plugin.',
+      })
+    return options.hostIsland(answer)
+  }
+  throw new UiModuleUnavailable({
+    message:
+      options.api.version === 2
+        ? `${options.name}'s default export did not return an Effect UI island`
+        : `${options.name}'s default export did not return a hosted body`,
+    hint:
+      options.api.version === 2
+        ? 'Return { component, events } — an Effect UI component and its events schema — from the default export, then rebuild the plugin.'
+        : 'Return api.hosted({ State, Message, Input, init, update, render }) from the default export, then rebuild the plugin.',
+  })
 }
 
 /** Whether a frame may call `operation`: an exact id or a `prefix.*` grant. */
@@ -277,6 +327,8 @@ const registerContributions = <R>(options: {
   readonly entries: ReadonlyArray<UiContribution>
   readonly builtins: Readonly<Record<string, () => Promise<Body<never>>>>
   readonly island?: (entry: { readonly id: string; readonly module: string; readonly panel: boolean }) => Promise<Body<never>>
+  /** Effect UI's namespaces and hosting, for a module whose entry declares `version: 2`; absent on a page without it. */
+  readonly effectUi?: PluginEffectUi
   readonly invoke: Invoke
   /** Calls by id over the transport, for plugin modules and frames (see `invokeById`). */
   readonly invokeById?: InvokeById
@@ -301,8 +353,24 @@ const registerContributions = <R>(options: {
           options.island?.({ id: entry.id, module: source.module, panel: entry._tag === 'PanelKind' }) ??
           Promise.reject(new Error(`this page cannot host island ${source.module}; update the web app`))
         )
-      case 'Module':
-        return read(entry.plugin, source.path).then(text => importModuleBody({ source: text, api, name: `${entry.plugin}/${source.path}` }))
+      case 'Module': {
+        const name = `${entry.plugin}/${source.path}`
+        if (source.version !== 2) return read(entry.plugin, source.path).then(text => importModuleBody({ source: text, api, name }))
+        // A module that wants the v2 API cannot run on a page without Effect UI, and reading the file first would only
+        // report it as a broken body: refuse here, naming the entry and the upgrade.
+        const effectUi = options.effectUi
+        if (effectUi === undefined)
+          return Promise.reject(new Error(`this page cannot host the version 2 module ${name}: update the web app, or ship the module's v1 api.hosted body`))
+        return Promise.all([read(entry.plugin, source.path), effectUi.load()]).then(([text, namespaces]) => {
+          const apiV2: PluginUiApiV2 = { ...api, version: 2, ...namespaces }
+          return importModuleBody({
+            source: text,
+            api: apiV2,
+            name,
+            hostIsland: island => effectUi.host({ id: entry.id, panel: entry._tag === 'PanelKind', island }),
+          })
+        })
+      }
       case 'Frame':
         // The document is served from its own route (`/ui/frame/<plugin>/<file>`) with a frame policy: a `srcdoc` frame
         // inherits the page's CSP, which refuses the script every frame needs. Reading it here keeps a missing file an

@@ -21,6 +21,7 @@
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/storage": "workspace:*",
+    "@maocode/web-plugin": "workspace:*",
     "effect": "catalog:",
     "foldkit": "catalog:",
     "foldkit-bundle": "catalog:",

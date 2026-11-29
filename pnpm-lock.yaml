@@ -1323,6 +1323,9 @@ importers:
       '@maocode/storage':
         specifier: workspace:*
         version: link:../storage
+      '@maocode/web-plugin':
+        specifier: workspace:*
+        version: link:../web-plugin
       effect:
         specifier: 'catalog:'
         version: 4.1.5

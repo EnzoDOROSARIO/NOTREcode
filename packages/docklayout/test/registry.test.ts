@@ -1,7 +1,7 @@
 import { describe, expect, it } from '@effect/vitest'
 import { definePlugin, makeKernel } from '@maocode/kernel'
-import { Effect, FileSystem, Option, Path } from 'effect'
-import { contributeUi, uiContributions } from '../src/contracts.ts'
+import { Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { contributeUi, uiContributions, UiContribution } from '../src/contracts.ts'
 import { orderContributions } from '../src/order.ts'
 import { layoutPlugin } from '../src/plugin.ts'
 import { createRegistry, slotItemKey } from '../src/registry.ts'
@@ -142,6 +142,38 @@ describe('plugin UI sources', () => {
       _tag: 'UiModuleUnavailable',
       message: expect.stringContaining('did not return a hosted body'),
     })
+  })
+
+  it('carries a module’s API version on the wire, and reads a version it does not know as no version at all', () => {
+    const entry: UiContribution = {
+      _tag: 'PanelKind',
+      plugin: 'graph',
+      id: 'graph.view',
+      title: 'View',
+      source: { _tag: 'Module', path: 'ui/view.js', version: 2 },
+    }
+    expect(Schema.encodeSync(UiContribution)(entry)).toEqual(entry)
+    const versionless: UiContribution = { ...entry, source: { _tag: 'Module', path: 'ui/view.js' } }
+    expect(Schema.encodeSync(UiContribution)(versionless)).toEqual(versionless)
+    // A version this page does not know still decodes: the module is hosted as v1, so one newer entry does not cost the
+    // page every plugin's UI.
+    expect(Schema.decodeUnknownSync(UiContribution)({ ...entry, source: { _tag: 'Module', path: 'ui/view.js', version: 3 } })).toMatchObject({
+      source: { _tag: 'Module', version: 3 },
+    })
+  })
+
+  it('refuses a version 2 module when the page has no Effect UI, before it reads the file', async () => {
+    const registry = createRegistry()
+    const entries: ReadonlyArray<UiContribution> = [
+      { _tag: 'PanelKind', plugin: 'graph', id: 'graph.view', title: 'View', source: { _tag: 'Module', path: 'ui/view.js', version: 2 } },
+    ]
+    PluginUi.registerContributions({
+      registry,
+      entries,
+      builtins: {},
+      invoke: () => Effect.die('the page never reads a module it cannot host'),
+    })
+    await expect(registry.load('graph.view')).rejects.toThrow(/version 2 module .*graph\/ui\/view\.js.*update the web app/iu)
   })
 
   it.effect("registers ui.contributions entries and loads a plugin's module through ui.module", () =>
