@@ -3,10 +3,11 @@ import { defineOperation } from '@maocode/kernel'
 import { Effect, Schema } from 'effect'
 
 /**
- * A team is a signed roster of installations working on the same repository, with no central server. The installation
+ * A team is a signed roster of installations working on the same repositories, with no central server. The installation
  * that created the team owns the roster and signs every version of it with its Ed25519 installation key; the others store
- * and verify that signature. Joining is an invite code the owner mints and a teammate pastes; the roster names the shared
- * repository as a normalised key, so `git@github.com:Acme/app.git` and `https://github.com/acme/app` are one team.
+ * and verify that signature. Joining is an invite code the owner mints and a teammate pastes (a roster also carries the
+ * policy the other join flows read), and the roster names the shared repositories as normalised keys, so
+ * `git@github.com:Acme/app.git` and `https://github.com/acme/app` are one team.
  *
  * Schema only: other plugins and clients import this entry without loading the store.
  */
@@ -29,18 +30,39 @@ export const TeamMember = Schema.Struct({
   url: HostUrl,
   /** The participant that joined there (a did, or the id the joining installation calls as). */
   participant: Participant,
+  /**
+   * The person these installations act for: one person's two installations (`laptop`, `linux`) are one person in
+   * `team.list`. Self-declared like `name`, so it groups a roster and grants nothing. Absent on a v1 roster: the
+   * participant is the person (`Roster.personOf`).
+   */
+  person: Schema.optionalKey(Participant),
   name: Name,
   role: TeamRole,
   joinedAt: Schema.Int,
 })
 export type TeamMember = typeof TeamMember.Type
 
-/** One version of a team, as the owner signs it: `mao://<owner key>/team/<uuid>`. */
+/**
+ * Who may join a team: `invite` needs a code the owner minted, `request` files a signed request an admin answers, `open`
+ * joins at once. A v1 roster has no field and reads as `invite`. New teams start on `request`.
+ */
+export const TeamJoinPolicy = Schema.Literals(['invite', 'request', 'open'])
+export type TeamJoinPolicy = typeof TeamJoinPolicy.Type
+
+/**
+ * One version of a team, as the owner signs it: `mao://<owner key>/team/<uuid>`. `repoKey`, `repos` and `joinPolicy` are
+ * optional only so the version an older installation signed keeps verifying byte for byte (`canonicalJson` drops an
+ * absent key): read them through `Roster.reposOf` / `Roster.policyOf`, never directly.
+ */
 export const TeamRoster = Schema.Struct({
   team: ResourceId,
   name: Name,
-  /** The normalised repository identity (`repo-key.ts`) every member shares. */
+  /** The first repository identity (`repo-key.ts`) every member shares; a team moves with it. */
   repoKey: RepoKey,
+  /** Every repository identity the team shares, `repoKey` first. Absent on a v1 roster: `[repoKey]`. */
+  repos: Schema.optionalKey(Schema.Array(RepoKey)),
+  /** Who may join. Absent on a v1 roster: `invite`. */
+  joinPolicy: Schema.optionalKey(TeamJoinPolicy),
   /** Bumped by every change the owner makes; a member keeps the newest version it saw. */
   version: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
   members: Schema.Array(TeamMember),
@@ -70,6 +92,15 @@ export const TeamVisibilityRow = Schema.Struct({
 })
 export type TeamVisibilityRow = typeof TeamVisibilityRow.Type
 
+/** One person of a roster and the installations they act through: two machines of one person are one entry. */
+export const TeamPerson = Schema.Struct({
+  /** The person: the participant did its installations joined as (`Roster.personOf`). */
+  person: Participant,
+  /** That person's installations, oldest join first. */
+  members: Schema.Array(TeamMember),
+})
+export type TeamPerson = typeof TeamPerson.Type
+
 /** One team as `team.list` answers it: the signed roster, whether its signature verifies here, and who owns it. */
 export const TeamView = Schema.Struct({
   signed: SignedRoster,
@@ -78,6 +109,8 @@ export const TeamView = Schema.Struct({
   own: Schema.Boolean,
   /** The local project path a created team names; `null` on a joined one. */
   project: Schema.NullOr(Schema.String),
+  /** The roster's members grouped by person, so one person's two installations read as one line. Absent before roster v2. */
+  people: Schema.optionalKey(Schema.Array(TeamPerson)),
 })
 export type TeamView = typeof TeamView.Type
 
@@ -116,8 +149,8 @@ export const teamJoin = defineOperation({
   id: 'team.join',
   kind: 'mutation',
   description:
-    'Joins the team owned by the installation at `url` with an invite code: the request is signed by this installation, the owner adds the member and answers with the signed roster, which this installation verifies and stores. Runs only when the user asked.',
-  input: Schema.Struct({ url: HostUrl, code: Schema.NonEmptyString, name: Schema.optionalKey(Name) }),
+    'Joins the team owned by the installation at `url` with an invite code: the request is signed by this installation, the owner adds the member and answers with the signed roster, which this installation verifies and stores. `person` names the person this installation acts for (default: the participant joining), so one person’s second machine reads as one person. Runs only when the user asked.',
+  input: Schema.Struct({ url: HostUrl, code: Schema.NonEmptyString, name: Schema.optionalKey(Name), person: Schema.optionalKey(Participant) }),
   output: SignedRoster,
   error: TeamFailure,
 })
@@ -171,6 +204,48 @@ export const teamDemote = defineOperation({
   error: TeamFailure,
 })
 
+const repoRef = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(500)).annotate({
+  description:
+    'A repository identity as a project path (its remote is normalised, e.g. `/work/api`) or as the key `team.list` shows (e.g. `github.com/acme/api`).',
+})
+
+const repoChange = Schema.makeFilter((input: { readonly add?: string | undefined; readonly remove?: string | undefined }) =>
+  input.add === undefined && input.remove === undefined
+    ? 'name one of add or remove'
+    : input.add !== undefined && input.remove !== undefined
+      ? 'name exactly one of add or remove, not both'
+      : true,
+)
+
+/**
+ * A team is keyed by the repositories it shares, first one first. Adding a repository lets its clones become visible under
+ * this team (`team.visibility {project}`); removing one takes it out of the roster, and its clones can no longer be set
+ * visible. Only the installation that owns the roster changes it, and a roster always keeps one repository.
+ */
+export const teamRepos = defineOperation({
+  id: 'team.repos',
+  kind: 'mutation',
+  description:
+    'Adds or removes one shared repository on a team this installation owns, bumps the roster version and re-signs it. `add` takes a project path (its remote is normalised) or a repository key; `remove` takes either too, and the last repository cannot be removed. Once a repository is shared, a clone of it can be set visible with `team.visibility`. Name exactly one of `add` or `remove`. Runs only when the user asked.',
+  input: Schema.Struct({ team, add: Schema.optionalKey(repoRef), remove: Schema.optionalKey(repoRef) }).check(repoChange),
+  output: SignedRoster,
+  error: TeamFailure,
+})
+
+/**
+ * How a team takes new members. The settings travel in the signed roster, so every member reads the same policy from the
+ * owner; the join flows that answer `request` and `open` build on it.
+ */
+export const teamPolicy = defineOperation({
+  id: 'team.policy',
+  kind: 'mutation',
+  description:
+    'Sets who may join a team this installation owns: `invite` (only a minted code), `request` (a signed request an admin answers) or `open` (anyone holding the link). Bumps the roster version and re-signs it. Runs only when the user asked.',
+  input: Schema.Struct({ team, joinPolicy: TeamJoinPolicy.annotate({ description: '`invite`, `request` or `open`.' }) }),
+  output: SignedRoster,
+  error: TeamFailure,
+})
+
 const visibilityTarget = Schema.makeFilter((input: { readonly project?: string | undefined; readonly thread?: string | undefined }) =>
   input.project === undefined && input.thread === undefined
     ? 'name one of project or thread'
@@ -192,7 +267,7 @@ export const teamVisibility = defineOperation({
   input: Schema.Struct({
     team,
     project: Schema.optionalKey(Schema.NonEmptyString).annotate({
-      description: 'The local project path; its git/jj remote must normalise to the team’s repository key.',
+      description: 'The local project path; its git/jj remote must normalise to one of the repositories the team shares.',
     }),
     thread: Schema.optionalKey(Schema.NonEmptyString).annotate({
       description: 'A thread this installation hosts: its id, or its `mao://<this installation>/thread/<id>` link.',
@@ -324,7 +399,7 @@ export const teamPeerFeed = defineOperation({
   kind: 'mutation',
   description:
     'Answers a peer joining a team this installation owns: checks the invite code (valid, unexpired, single use), adds the member, bumps the roster version and answers with the signed roster. Internal: people join with team.join, which calls this.',
-  input: Schema.Struct({ code: Schema.NonEmptyString, url: HostUrl, participant: Participant, name: Name }),
+  input: Schema.Struct({ code: Schema.NonEmptyString, url: HostUrl, participant: Participant, name: Name, person: Schema.optionalKey(Participant) }),
   output: SignedRoster,
   error: TeamFailure,
 })
@@ -387,6 +462,8 @@ export const operations = [
   teamRemove,
   teamPromote,
   teamDemote,
+  teamRepos,
+  teamPolicy,
   teamVisibility,
   teamFeed,
   teamComment,

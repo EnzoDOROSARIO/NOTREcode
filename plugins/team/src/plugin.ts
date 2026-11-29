@@ -33,8 +33,10 @@ import {
   teamPeerFeed,
   teamPeerJoin,
   teamPeerRoster,
+  teamPolicy,
   teamPromote,
   teamRemove,
+  teamRepos,
   teamResolve,
   teamComment,
   teamComments,
@@ -56,7 +58,7 @@ import { Presence } from './presence.ts'
 import { type IssuedShareRow, issuedShares, reconcile } from './grants.ts'
 import { Resolve } from './resolve.ts'
 import { revocationWatch } from './revoke.ts'
-import { Roster, readRepoKey } from './roster.ts'
+import { Roster, readRepoKey, repoRefKey } from './roster.ts'
 import { makeTeamStore, migrateTeam, type TeamGrantRow, type TeamRow } from './store.ts'
 import { Visibility } from './visibility.ts'
 
@@ -182,15 +184,18 @@ export const teamPlugin = definePlugin({
             ),
           )
 
+    /**
+     * The roster a row holds. A field roster v2 added stays absent when the row has none: a v1 signature covers exactly
+     * the payload without it, so adding `repos: undefined` there would silently stop verifying.
+     */
     const rosterFrom = (row: TeamRow) =>
-      Effect.map(store.members(row.team), (members): TeamRoster => ({
-        team: row.team,
-        name: row.name,
-        repoKey: row.repoKey,
-        version: row.version,
-        members,
-        issuedAt: row.issuedAt,
-      }))
+      Effect.map(store.members(row.team), (members): TeamRoster =>
+        Object.assign(
+          { team: row.team, name: row.name, repoKey: row.repoKey, version: row.version, members, issuedAt: row.issuedAt },
+          row.repos === null ? undefined : { repos: row.repos },
+          row.joinPolicy === null ? undefined : { joinPolicy: row.joinPolicy },
+        ),
+      )
 
     /** The roster a mutation starts from: a stored signature that no longer verifies is a refusal, never a silent rewrite. */
     const currentRoster = (row: TeamRow) =>
@@ -221,6 +226,8 @@ export const teamPlugin = definePlugin({
             ...options.row,
             name: signed.roster.name,
             repoKey: signed.roster.repoKey,
+            repos: signed.roster.repos ?? null,
+            joinPolicy: signed.roster.joinPolicy ?? null,
             version: signed.roster.version,
             signature: signed.signature,
             issuedAt: signed.roster.issuedAt,
@@ -249,9 +256,22 @@ export const teamPlugin = definePlugin({
               team: ResourceIds.of({ owner: local.identity.did, kind: 'team', id: crypto.randomUUID() }),
               name: input.name ?? repoKey.slice(repoKey.lastIndexOf('/') + 1),
               repoKey,
+              repos: [repoKey],
+              // A new team takes join requests rather than codes: the safest default that still lets a person ask.
+              joinPolicy: 'request',
               version: 1,
               issuedAt: at,
-              members: [{ installation: local.identity.did, url: local.url, participant: who.participant, name: who.participant, role: 'admin', joinedAt: at }],
+              members: [
+                {
+                  installation: local.identity.did,
+                  url: local.url,
+                  participant: who.participant,
+                  person: who.participant,
+                  name: who.participant,
+                  role: 'admin',
+                  joinedAt: at,
+                },
+              ],
             }
             const signed = yield* Roster.sign({ identity: local.identity, roster })
             yield* store.saveRoster({
@@ -262,6 +282,8 @@ export const teamPlugin = definePlugin({
                 project: input.project,
                 name: roster.name,
                 repoKey,
+                repos: roster.repos ?? null,
+                joinPolicy: roster.joinPolicy ?? null,
                 version: roster.version,
                 signature: signed.signature,
                 issuedAt: at,
@@ -296,12 +318,13 @@ export const teamPlugin = definePlugin({
         yield* requireLocal
         const who = yield* caller()
         const kernel = yield* Kernel
+        // The person this installation acts for, when it names one: omitted means the participant itself.
+        const request = Object.assign(
+          { code: input.code, url: local.url, participant: who.participant, name: input.name ?? who.participant },
+          input.person === undefined ? undefined : { person: input.person },
+        )
         const answer = yield* kernel
-          .invoke(peersAsk, {
-            url: input.url,
-            operation: teamPeerJoin.id,
-            input: { code: input.code, url: local.url, participant: who.participant, name: input.name ?? who.participant },
-          })
+          .invoke(peersAsk, { url: input.url, operation: teamPeerJoin.id, input: request })
           .pipe(Effect.mapError(asTeamFailure(teamPeerJoin.id)))
         const signed = yield* decodeRoster(answer)
         const owner = Roster.ownerOfTeam(signed.roster.team)
@@ -335,6 +358,8 @@ export const teamPlugin = definePlugin({
               project: null,
               name: signed.roster.name,
               repoKey: signed.roster.repoKey,
+              repos: signed.roster.repos ?? null,
+              joinPolicy: signed.roster.joinPolicy ?? null,
               version: signed.roster.version,
               signature: signed.signature,
               issuedAt: signed.roster.issuedAt,
@@ -353,7 +378,14 @@ export const teamPlugin = definePlugin({
           Effect.gen(function* () {
             const roster = yield* rosterFrom(row)
             const signed = { roster, signature: row.signature }
-            return { signed, verified: yield* Roster.verify({ identities, signed }), own: row.own, project: row.project }
+            return {
+              signed,
+              verified: yield* Roster.verify({ identities, signed }),
+              own: row.own,
+              project: row.project,
+              // One person's two installations read as one person: a roster groups by person, never by installation.
+              people: Roster.people(roster.members),
+            }
           }),
         )
       })
@@ -447,6 +479,57 @@ export const teamPlugin = definePlugin({
         )
       })
 
+    /** Adds or removes one shared repository: the roster key stays the first one, so its signature covers both. */
+    const changeRepos = (input: typeof teamRepos.input.Type) =>
+      Effect.gen(function* () {
+        yield* requireLocal
+        return yield* write(
+          Effect.gen(function* () {
+            const row = yield* teamRow(input.team)
+            yield* requireCreator(row)
+            const roster = yield* currentRoster(row)
+            const shared = Roster.reposOf(roster)
+            const wanted =
+              input.add !== undefined ? yield* repoRefKey({ value: input.add, spawner }) : yield* repoRefKey({ value: input.remove ?? '', spawner })
+            if (input.remove !== undefined) {
+              if (!shared.includes(wanted))
+                return yield* failure(
+                  'not-found',
+                  `${input.team} does not share ${wanted}`,
+                  `List the repositories it shares with \`mao team list\`; it shares ${shared.join(', ')}.`,
+                )
+              if (shared.length === 1)
+                return yield* failure(
+                  'invalid',
+                  `${input.team} would share no repository at all`,
+                  'A team is keyed by at least one repository; create another team instead, or add the new repository first.',
+                )
+            } else if (shared.includes(wanted)) {
+              return { roster, signature: row.signature }
+            }
+            const repos = input.add !== undefined ? [...shared, wanted] : shared.filter(key => key !== wanted)
+            const at = yield* now
+            return yield* persist({ row, roster: { ...nextVersion(roster, at, roster.members), repoKey: repos[0]!, repos } })
+          }),
+        )
+      })
+
+    /** How a team takes new members, in the signed roster every member reads it from. */
+    const setPolicy = (input: typeof teamPolicy.input.Type) =>
+      Effect.gen(function* () {
+        yield* requireLocal
+        return yield* write(
+          Effect.gen(function* () {
+            const row = yield* teamRow(input.team)
+            yield* requireCreator(row)
+            const roster = yield* currentRoster(row)
+            if (Roster.policyOf(roster) === input.joinPolicy) return { roster, signature: row.signature }
+            const at = yield* now
+            return yield* persist({ row, roster: { ...nextVersion(roster, at, roster.members), joinPolicy: input.joinPolicy } })
+          }),
+        )
+      })
+
     const peerJoin = (input: typeof teamPeerJoin.input.Type) =>
       write(
         Effect.gen(function* () {
@@ -485,6 +568,8 @@ export const teamPlugin = definePlugin({
             installation: who.installation,
             url: input.url,
             participant: input.participant,
+            // Self-declared like `name`: it groups a roster, it grants nothing.
+            person: input.person ?? input.participant,
             name: input.name,
             role: 'member',
             joinedAt: at,
@@ -628,16 +713,17 @@ export const teamPlugin = definePlugin({
         .map((share): TeamGrantRow => ({ thread: share.resource, grantee: share.grantee, capabilityId: share.capabilityId, expiresAt: share.expiresAt }))
     })
 
-    /** The row a visibility call names: a project whose remote is the team's repository, or one of this installation's threads. */
+    /** The row a visibility call names: a project of a repository this team shares, or one of this installation's threads. */
     const visibilityTargetOf = (input: typeof teamVisibility.input.Type, row: TeamRow) =>
       Effect.gen(function* () {
         if (input.project !== undefined) {
+          const repos = Roster.reposOf(row)
           const key = yield* readRepoKey({ project: input.project, spawner })
-          if (key !== row.repoKey)
+          if (!repos.includes(key))
             return yield* failure(
               'invalid',
-              `${input.project} is the repository ${key}, not ${row.repoKey}`,
-              `Set visibility on a clone of ${row.repoKey}, or create the team from that project.`,
+              `${input.project} is the repository ${key}, which ${row.team} does not share (it shares ${repos.join(', ')})`,
+              `Set visibility on a clone of ${repos[0]}, or share that repository first: \`mao team repos ${row.team} --add ${input.project}\`.`,
             )
           // A joined installation adopts the project it sets visibility on, so the threads it already holds become visible.
           if (row.project === null) yield* store.setProject({ team: row.team, project: input.project })
@@ -823,6 +909,8 @@ export const teamPlugin = definePlugin({
                       ...row,
                       name: signed.success.roster.name,
                       repoKey: signed.success.roster.repoKey,
+                      repos: signed.success.roster.repos ?? null,
+                      joinPolicy: signed.success.roster.joinPolicy ?? null,
                       version: signed.success.roster.version,
                       signature: signed.success.signature,
                       issuedAt: signed.success.roster.issuedAt,
@@ -881,6 +969,8 @@ export const teamPlugin = definePlugin({
       contribute(teamList).impl({ name: 'roster', strength: 'default', run: list }),
       contribute(teamLeave).impl({ name: 'roster', strength: 'default', run: leave }),
       contribute(teamRemove).impl({ name: 'roster', strength: 'default', run: remove }),
+      contribute(teamRepos).impl({ name: 'roster', strength: 'default', run: changeRepos }),
+      contribute(teamPolicy).impl({ name: 'roster', strength: 'default', run: setPolicy }),
       contribute(teamPromote).impl({ name: 'roster', strength: 'default', run: input => setRole({ ...input, role: 'admin' }) }),
       contribute(teamDemote).impl({ name: 'roster', strength: 'default', run: input => setRole({ ...input, role: 'member' }) }),
       contribute(teamPeerJoin).impl({ name: 'roster', strength: 'default', run: peerJoin }),
@@ -999,6 +1089,8 @@ export const teamPlugin = definePlugin({
             { _tag: 'Tool', operation: teamList.id, cli: { path: ['team', 'list'] } },
             { _tag: 'Tool', operation: teamLeave.id, cli: { path: ['team', 'leave'], positional: ['team'] } },
             { _tag: 'Tool', operation: teamRemove.id, destructive: true, cli: { path: ['team', 'remove'], positional: ['team', 'member'] } },
+            { _tag: 'Tool', operation: teamRepos.id, cli: { path: ['team', 'repos'], positional: ['team'] } },
+            { _tag: 'Tool', operation: teamPolicy.id, cli: { path: ['team', 'policy'], positional: ['team', 'joinPolicy'] } },
             { _tag: 'Tool', operation: teamPromote.id, cli: { path: ['team', 'promote'], positional: ['team', 'member'] } },
             { _tag: 'Tool', operation: teamDemote.id, cli: { path: ['team', 'demote'], positional: ['team', 'member'] } },
             { _tag: 'Tool', operation: teamVisibility.id, cli: { path: ['team', 'visibility'], positional: ['team', 'level'] } },

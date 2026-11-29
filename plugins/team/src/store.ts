@@ -3,6 +3,8 @@ import { Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { SqlError } from 'effect/sql/SqlError'
 import {
+  type TeamJoinPolicy,
+  TeamJoinPolicy as TeamJoinPolicySchema,
   type TeamMember,
   type TeamRole,
   TeamRole as TeamRoleSchema,
@@ -20,6 +22,10 @@ export interface TeamRow {
   readonly project: string | null
   readonly name: string
   readonly repoKey: string
+  /** Every repository the roster shares, `repoKey` first; `null` on a row written before roster v2. */
+  readonly repos: ReadonlyArray<string> | null
+  /** Who may join; `null` on a row written before roster v2, which reads as `invite`. */
+  readonly joinPolicy: TeamJoinPolicy | null
   readonly version: number
   readonly signature: string
   readonly issuedAt: number
@@ -83,6 +89,17 @@ const teamSpaceTables = [
   `CREATE TABLE IF NOT EXISTS team_comments (id TEXT PRIMARY KEY, thread TEXT NOT NULL, author TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL)`,
 ]
 
+/**
+ * Roster v2 adds the repositories a team shares, the policy it joins on and the person a member acts for. Every column is
+ * nullable on purpose: a row written before this version keeps NULL, which reads as `[repoKey]`, `invite` and the
+ * member's own participant — the payload the old signature covers, so nothing is re-signed behind a person's back.
+ */
+const rosterV2Columns = [
+  `ALTER TABLE teams ADD COLUMN repos TEXT`,
+  `ALTER TABLE teams ADD COLUMN join_policy TEXT`,
+  `ALTER TABLE team_members ADD COLUMN person TEXT`,
+]
+
 const migrations: ReadonlyArray<Migration> = [
   {
     id: '001-team',
@@ -102,6 +119,12 @@ const migrations: ReadonlyArray<Migration> = [
     id: '003-team-shares',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql.unsafe('DROP TABLE IF EXISTS team_grants').pipe(Effect.asVoid)),
   },
+  {
+    id: '004-team-roster-v2',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.forEach(rosterV2Columns, statement => sql.unsafe(statement), { discard: true, concurrency: 1 }),
+    ),
+  },
 ]
 
 const TeamRowSchema = Schema.Struct({
@@ -111,6 +134,9 @@ const TeamRowSchema = Schema.Struct({
   project: Schema.NullOr(Schema.String),
   name: Schema.String,
   repo_key: Schema.String,
+  /** The shared repositories as a JSON array; null on a row written before roster v2. */
+  repos: Schema.NullOr(Schema.fromJsonString(Schema.Array(Schema.String))),
+  join_policy: Schema.NullOr(TeamJoinPolicySchema),
   version: Schema.Number,
   signature: Schema.String,
   issued_at: Schema.Number,
@@ -121,6 +147,8 @@ const MemberRowSchema = Schema.Struct({
   installation: Schema.String,
   url: Schema.String,
   participant: Schema.String,
+  /** The person this installation acts for; null on a row written before roster v2. */
+  person: Schema.NullOr(Schema.String),
   name: Schema.String,
   role: Schema.String,
   joined_at: Schema.Number,
@@ -171,6 +199,8 @@ const toRow = (row: typeof TeamRowSchema.Type): TeamRow => ({
   project: row.project,
   name: row.name,
   repoKey: row.repo_key,
+  repos: row.repos,
+  joinPolicy: row.join_policy,
   version: row.version,
   signature: row.signature,
   issuedAt: row.issued_at,
@@ -195,14 +225,13 @@ const toComment = (row: typeof CommentRowSchema.Type): TeamCommentRow => ({
 })
 
 const toMember = (row: typeof MemberRowSchema.Type): Effect.Effect<TeamMember, TeamFailure> =>
-  Effect.map(Schema.decodeUnknownEffect(TeamRoleSchema)(row.role).pipe(Effect.mapError(decodeFailure('a member role'))), (role: TeamRole) => ({
-    installation: row.installation,
-    url: row.url,
-    participant: row.participant,
-    name: row.name,
-    role,
-    joinedAt: row.joined_at,
-  }))
+  Effect.map(Schema.decodeUnknownEffect(TeamRoleSchema)(row.role).pipe(Effect.mapError(decodeFailure('a member role'))), (role: TeamRole) =>
+    // `person` stays absent rather than undefined: a v1 member carries no such key, and its signature covers exactly that.
+    Object.assign(
+      { installation: row.installation, url: row.url, participant: row.participant, name: row.name, role, joinedAt: row.joined_at },
+      row.person === null ? undefined : { person: row.person },
+    ),
+  )
 
 /** The team roster on one installation: the teams it owns and the ones it joined, plus the invite codes it minted. */
 export const makeTeamStore = (options: { readonly sql: SqlClient.SqlClient }) => {
@@ -211,7 +240,7 @@ export const makeTeamStore = (options: { readonly sql: SqlClient.SqlClient }) =>
     teams: () =>
       Effect.gen(function* () {
         const rows =
-          yield* sql`SELECT team, owner, own, project, name, repo_key, version, signature, issued_at, created_at FROM teams ORDER BY created_at, team`.pipe(
+          yield* sql`SELECT team, owner, own, project, name, repo_key, repos, join_policy, version, signature, issued_at, created_at FROM teams ORDER BY created_at, team`.pipe(
             Effect.mapError(failure('be listed')),
           )
         return yield* Effect.forEach(rows, row =>
@@ -221,7 +250,7 @@ export const makeTeamStore = (options: { readonly sql: SqlClient.SqlClient }) =>
     team: (team: string) =>
       Effect.gen(function* () {
         const rows =
-          yield* sql`SELECT team, owner, own, project, name, repo_key, version, signature, issued_at, created_at FROM teams WHERE team = ${team}`.pipe(
+          yield* sql`SELECT team, owner, own, project, name, repo_key, repos, join_policy, version, signature, issued_at, created_at FROM teams WHERE team = ${team}`.pipe(
             Effect.mapError(failure('be read')),
           )
         const row = rows[0]
@@ -230,7 +259,7 @@ export const makeTeamStore = (options: { readonly sql: SqlClient.SqlClient }) =>
       }),
     members: (team: string) =>
       Effect.gen(function* () {
-        const rows = yield* sql`SELECT installation, url, participant, name, role, joined_at FROM team_members WHERE team = ${team}
+        const rows = yield* sql`SELECT installation, url, participant, person, name, role, joined_at FROM team_members WHERE team = ${team}
           ORDER BY joined_at, installation`.pipe(Effect.mapError(failure('be read')))
         return yield* Effect.forEach(rows, row =>
           Effect.flatMap(Schema.decodeUnknownEffect(MemberRowSchema)(row).pipe(Effect.mapError(decodeFailure('a member row'))), toMember),
@@ -241,17 +270,20 @@ export const makeTeamStore = (options: { readonly sql: SqlClient.SqlClient }) =>
       sql
         .withTransaction(
           Effect.gen(function* () {
-            yield* sql`INSERT INTO teams (team, owner, own, project, name, repo_key, version, signature, issued_at, created_at)
+            yield* sql`INSERT INTO teams (team, owner, own, project, name, repo_key, repos, join_policy, version, signature, issued_at, created_at)
               VALUES (${options.row.team}, ${options.row.owner}, ${options.row.own ? 1 : 0}, ${options.row.project}, ${options.row.name},
-                ${options.row.repoKey}, ${options.row.version}, ${options.row.signature}, ${options.row.issuedAt}, ${options.row.createdAt})
-              ON CONFLICT(team) DO UPDATE SET name = excluded.name, repo_key = excluded.repo_key, version = excluded.version,
-                signature = excluded.signature, issued_at = excluded.issued_at`
+                ${options.row.repoKey}, ${options.row.repos === null ? null : JSON.stringify(options.row.repos)}, ${options.row.joinPolicy},
+                ${options.row.version}, ${options.row.signature}, ${options.row.issuedAt}, ${options.row.createdAt})
+              ON CONFLICT(team) DO UPDATE SET name = excluded.name, repo_key = excluded.repo_key, repos = excluded.repos,
+                join_policy = excluded.join_policy, version = excluded.version, signature = excluded.signature,
+                issued_at = excluded.issued_at`
             yield* sql`DELETE FROM team_members WHERE team = ${options.row.team}`
             yield* Effect.forEach(
               options.members,
               member =>
-                sql`INSERT INTO team_members (team, installation, url, participant, name, role, joined_at)
-                  VALUES (${options.row.team}, ${member.installation}, ${member.url}, ${member.participant}, ${member.name}, ${member.role}, ${member.joinedAt})`,
+                sql`INSERT INTO team_members (team, installation, url, participant, person, name, role, joined_at)
+                  VALUES (${options.row.team}, ${member.installation}, ${member.url}, ${member.participant}, ${member.person ?? null},
+                    ${member.name}, ${member.role}, ${member.joinedAt})`,
               { discard: true, concurrency: 1 },
             )
           }),
