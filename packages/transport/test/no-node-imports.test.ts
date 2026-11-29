@@ -77,6 +77,12 @@ const processReaders = [
   'bench/perf-hunt/prompt-estimate.ts',
   'bench/perf-hunt/surface-estimate.ts',
   'bench/perf-hunt/tool-schemas.ts',
+  // The frame bench reads its own heap after a forced GC (`node --expose-gc`), because the heap a frame keeps is what it
+  // measures: the runtime under test lives in this process.
+  'bench/tui-frame/frame.ts',
+  // The page bench spawns the web dev entry with the interpreter that runs it and sets the exit code for a failing run;
+  // the page and the timeline it drives run through Effect services and Playwright.
+  'bench/web-open/open.ts',
   // The agent-browser spike's two hand-run entry scripts print a table and set the exit code for a failing run before any
   // Effect runtime exists in the process; everything they measure runs through Effect services.
   'poc/agent-browser/bench.ts',
