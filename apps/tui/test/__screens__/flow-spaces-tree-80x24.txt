@@ -1,0 +1,24 @@
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/┌─ spaces.get ─────────────────────────────────────────────────────────────┐ │
+│ │ Launch plan · launch-plan · team                                         │ │
+│ │                                                                          │ │
+│ │ 3 pages                                                                  │ │
+│ │                                                                          │ │
+│ │ ▪ Plan  launch-plan/plan                                                 │ │
+│ │   ▪ Risks  launch-plan/plan/risks                                        │ │
+│ │ ▪ Notes  launch-plan/notes                                               │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │ ↑↓ scroll · c copy · [esc] close                                         │─┘
+│ └──────────────────────────────────────────────────────────────────────────┘─┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>    esc back · ↑↓ scroll · pgup pgdn page

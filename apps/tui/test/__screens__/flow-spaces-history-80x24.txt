@@ -1,0 +1,24 @@
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/┌─ spaces.page.history ────────────────────────────────────────────────────┐ │
+│ │ Risks · launch-plan/plan/risks                                           │ │
+│ │                                                                          │ │
+│ │ 1 revision, newest first                                                 │ │
+│ │                                                                          │ │
+│ │ rev 1 · agent · local · 127 characters                                   │ │
+│ │                                                                          │ │
+│ │ mao spaces page restore --rev N rewinds it                               │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │ ↑↓ scroll · c copy · [esc] close                                         │─┘
+│ └──────────────────────────────────────────────────────────────────────────┘─┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>    esc back · ↑↓ scroll · pgup pgdn page
