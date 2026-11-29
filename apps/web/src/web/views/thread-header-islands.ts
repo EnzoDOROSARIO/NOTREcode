@@ -41,6 +41,27 @@ const GoalChipIsland = Mount.defineStream('GoalChipIsland', {
     ),
 })
 
+/** The branches sheet (`thread-branches-component.ts`): a branch, a fork or a handoff thread opens in this tab. */
+const BranchesIsland = Mount.defineStream('BranchesIsland', {
+  args: { panel: Schema.String },
+  messages: [ThreadHeaderAsk],
+  execute: input =>
+    Stream.unwrap(
+      Effect.promise(() => import('../effect-ui/island.ts')).pipe(
+        Effect.map(bridge =>
+          bridge.IslandBridge.run(
+            {
+              load: () => import('./thread-branches-component.ts').then(chunk => ({ component: chunk.ThreadBranches, events: chunk.ThreadBranchesEvents })),
+              toMessage: (event): ThreadHeaderAsk => ({ _tag: 'OpenThread', threadId: event.threadId, title: event.title, runId: event.runId }),
+            },
+            { panel: input.panel },
+            input.element,
+          ),
+        ),
+      ),
+    ),
+})
+
 interface HostOptions<Message> {
   /** The layout's panel id: the island's channel, and its host's key. */
   readonly panel: string
@@ -55,6 +76,17 @@ export const goalChipHost = <Message>(options: HostOptions<Message>): Html =>
       options.h.Class(host),
       options.h.DataAttribute('goal-chip-island', ''),
       options.h.OnMount(Mount.mapMessage(GoalChipIsland({ panel: options.panel }), options.toMessage)),
+    ],
+    [],
+  )
+
+export const branchesHost = <Message>(options: HostOptions<Message>): Html =>
+  options.h.keyed('span')(
+    `branches:${options.panel}`,
+    [
+      options.h.Class(host),
+      options.h.DataAttribute('branches-island', ''),
+      options.h.OnMount(Mount.mapMessage(BranchesIsland({ panel: options.panel }), options.toMessage)),
     ],
     [],
   )

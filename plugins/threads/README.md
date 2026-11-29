@@ -87,7 +87,7 @@ const diff = yield * kernel.invoke(threadsDiff, { threadId: branch.id })
 // diff.relation === 'ancestor', diff.commonSeq === 4, diff.left.messages / diff.right.messages: what each side added
 ```
 
-`mao threads tree <id>`, `mao threads diff <id> [other]`, REPL `/fork [seq]`, `/tree`, `/diff`, the TUI palette's "Branches of this thread" and the web header's Branches sheet ([apps/web/src/web/views/thread-branches.ts](../../apps/web/src/web/views/thread-branches.ts), lazy) all read these. Recorded output: [apps/cli/artifacts/threads-tree-handoff.txt](../../apps/cli/artifacts/threads-tree-handoff.txt), [apps/tui/artifacts/branches.txt](../../apps/tui/artifacts/branches.txt), `apps/web/artifacts/{desktop,phone}-branches-*.png`.
+`mao threads tree <id>`, `mao threads diff <id> [other]`, REPL `/fork [seq]`, `/tree`, `/diff`, the TUI palette's "Branches of this thread" and the web header's Branches sheet ([apps/web/src/web/views/thread-branches-component.ts](../../apps/web/src/web/views/thread-branches-component.ts), an Effect UI island) all read these. Recorded output: [apps/cli/artifacts/threads-tree-handoff.txt](../../apps/cli/artifacts/threads-tree-handoff.txt), [apps/tui/artifacts/branches.txt](../../apps/tui/artifacts/branches.txt), `apps/web/artifacts/{desktop,phone}-branches-*.png`.
 
 ## Design
 

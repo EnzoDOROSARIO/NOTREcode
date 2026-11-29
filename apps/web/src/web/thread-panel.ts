@@ -6,12 +6,11 @@ import { classes, phoneTargets, srOnly, truncate } from './design/common.ts'
 import { css } from './design/css.ts'
 import { ReviewCard, reviewCardFor, reviewCardInitial } from './views/review-card.ts'
 import { RunControl, runControlInitial } from './views/run-control.ts'
-import { ThreadBranches } from './views/thread-branches.ts'
 import { ThreadContext, threadContextFor, threadContextInitial } from './views/thread-context.ts'
 import { openThread, pendingCall, ThreadView } from './views/thread-view.ts'
 import { WakeMenu, wakeMenuInitial } from './views/wake-menu.ts'
 import { threadHeaderChannels } from './views/thread-header-facts.ts'
-import { goalChipHost, ThreadHeaderAsk } from './views/thread-header-islands.ts'
+import { branchesHost, goalChipHost, ThreadHeaderAsk } from './views/thread-header-islands.ts'
 import { scopedId } from './id-scope.ts'
 
 /**
@@ -57,10 +56,6 @@ const Composed = Bundle.compose({ outbox: Schema.NullOr(ThreadPanelOut) }).pipe(
         },
       }
     },
-  }),
-  Bundle.withChild('threadBranches', ThreadBranches, {
-    memo: false,
-    onOut: out => model => ({ model: { ...model, outbox: { _tag: 'Open', threadId: out.threadId, title: out.title, runId: out.runId ?? '' } } }),
   }),
 )
 
@@ -241,7 +236,7 @@ const headerView = (model: Model, inputs: Inputs, h: HtmlBuilder<Message>): Html
           inputs.budget(),
           goalChipHost({ panel: inputs.panel, h, toMessage: ask => Composed.Message.HeaderAsked({ ask }) }),
           inputs.headerSlot(),
-          children.threadBranches.view(model, h, { threadId: threadView.threadId }),
+          branchesHost({ panel: inputs.panel, h, toMessage: ask => Composed.Message.HeaderAsked({ ask }) }),
           children.wakeMenu.view(model, h, { threadId: threadView.threadId, runId: runControl.runId, runActive: runActive(model), panel: inputs.panel }),
           inputs.commands(),
           h.span(
