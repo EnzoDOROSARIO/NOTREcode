@@ -1,4 +1,4 @@
-import { contribute, contributeEach, CurrentInvocation, definePlugin, Kernel, KernelHandle, type KernelShape, whenLoaded } from '@maocode/kernel'
+import { contribute, contributeEach, CurrentInvocation, definePlugin, Kernel, KernelHandle, type KernelShape, raiseNotice, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { migrate } from '@maocode/storage'
 import { threadsGet } from '@maocode/threads/contracts'
@@ -92,10 +92,16 @@ const testsTally = (output: Json) => {
 const notFound = (id: string) => new TriggerNotFound({ id, hint: 'List triggers with triggers.list (mao triggers list).' })
 
 /**
- * Project directories whose untrusted notice was already printed in this process. A runtime boots several generations
+ * Project directories whose untrusted notice was already raised in this process. A runtime boots several generations
  * (initial load, plugin reload, config change) and each one runs `syncFiles`; the person needs the recovery command once.
+ * The channel remembers across commands (`<home>/notices.json`); this keeps the log a process without one writes down to
+ * a line as well.
  */
 const noticedUntrusted = new Set<string>()
+
+/** What a person reads when this project's `.maocode/` is not trusted yet: the fact, then the one command that loads it. */
+const untrustedLine = (project: { readonly directory: string }) =>
+  `project triggers in ${project.directory}/.maocode are not loaded: the project is not trusted. Run \`mao trust\` to load them; this shows once.`
 
 /**
  * The one wake primitive. A trigger = source + filter + action; sources are contributions, so anything can wake an agent:
@@ -399,16 +405,26 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
       }).pipe(Effect.scoped, Effect.withSpan('triggers supervise'))
 
       // ── Config-as-data ───────────────────────────────────────────────────────────────────────────────
+      /** Says once per process that this project's `.maocode/` is not loaded, with the command that loads it. */
+      const noticeUntrusted = Effect.gen(function* () {
+        const project = options.project === undefined ? undefined : yield* options.project
+        if (project === undefined || project.trusted) return
+        const first = yield* Effect.sync(() => {
+          if (noticedUntrusted.has(project.directory)) return false
+          noticedUntrusted.add(project.directory)
+          return true
+        })
+        if (first)
+          yield* raiseNotice({
+            id: `triggers:untrusted-project:${project.directory}`,
+            line: untrustedLine(project),
+          })
+      })
       const syncFiles = Effect.gen(function* () {
         const project = options.project === undefined ? undefined : yield* options.project
         if (project === undefined) return
         if (!project.trusted) {
-          const first = yield* Effect.sync(() => {
-            if (noticedUntrusted.has(project.directory)) return false
-            noticedUntrusted.add(project.directory)
-            return true
-          })
-          if (first) yield* Effect.logWarning(`project triggers in ${project.directory}/.maocode are not loaded: the project is not trusted (mao trust grant)`)
+          yield* noticeUntrusted
           return
         }
         const directory = path.join(project.directory, '.maocode', 'triggers')
@@ -422,9 +438,12 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
           const relative = path.relative(project.directory, file)
           const decoded = yield* Effect.result(Effect.flatMap(Effect.flatMap(fs.readFileString(file), parseJsonText), decodeSpecs))
           if (decoded._tag === 'Failure') {
-            yield* Effect.logWarning(
-              `${relative} is not a trigger or a list of triggers; fix it (triggers.sources lists source configs): ${String(decoded.failure)}`,
-            )
+            // The record keeps the Schema detail; the person gets the file, the fact and the one next step.
+            yield* Effect.logDebug(`${relative} is not a trigger or a list of triggers: ${String(decoded.failure)}`)
+            yield* raiseNotice({
+              id: `triggers:invalid-file:${relative}`,
+              line: `${relative} is not a trigger or a list of triggers, so it was not loaded. Fix or remove it (triggers.sources lists the shape); this shows once.`,
+            })
             continue
           }
           const specs = Array.isArray(decoded.success) ? decoded.success : [decoded.success]
@@ -439,6 +458,9 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
         yield* notify
       }).pipe(withProjectParticipant)
 
+      // Before the fork: a one-shot command (`mao threads list`) closes the scope as soon as its query returns, and a
+      // notice raised from the sync below would race the exit.
+      yield* noticeUntrusted
       yield* Effect.forkIn(
         Effect.flatMap(handle.ready, kernel => Effect.provideService(syncFiles, Kernel, kernel)).pipe(
           Effect.catchCause(cause => Effect.logWarning('project triggers could not be loaded; fix the files under .maocode/triggers', cause)),

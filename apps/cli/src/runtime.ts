@@ -1,4 +1,4 @@
-import { Kernel, type KernelShape, type Plugin } from '@maocode/kernel'
+import { Kernel, type KernelShape, Notices, type Plugin } from '@maocode/kernel'
 import { pluginManagerBuiltin } from '@maocode/plugin-manager/builtin'
 import type { DecisionRing, UsageStore } from '@maocode/observability'
 import {
@@ -22,6 +22,7 @@ import type { SqlClient } from 'effect/sql'
 import { cliErrors } from './errors.ts'
 import { commandBuiltins, invokedCommand } from './exposed/command-boot.ts'
 import { watchedKernel } from './exposed/watched-kernel.ts'
+import { noticeSink } from './notices.ts'
 import { Output } from './output.ts'
 import type { Capability, PlatformServices } from './profile.ts'
 import { projectPath } from './project.ts'
@@ -138,8 +139,12 @@ const boot = <A, E>(
         withLocalParticipant({ participant: runtime.config.participant, project, correlationId: crypto.randomUUID() }),
       )
     })
+    // The notice channel this process prints through (`notices.ts`). Provided before the layer, so every plugin setup
+    // of the generation raises into the CLI's own voice instead of writing a log record on a person's terminal.
+    const notices = yield* noticeSink
     return yield* program.pipe(
       Effect.provide(layer),
+      Effect.provideService(Notices, notices),
       Effect.catch(error => Effect.fail(cliErrors.renderError(error))),
     )
   })

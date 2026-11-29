@@ -341,6 +341,23 @@ failure prints one envelope on **stderr** and nothing on stdout:
 Without `--json`, a failure is two stderr lines, `error: …` and `hint: …`. `--quiet` drops human success output only.
 Headless `--output-format json|stream-json` also selects the envelope. `--json` and failures never prompt.
 
+## Notices
+
+A plugin that decides not to do something a person must act on — this project's `.maocode/` is untrusted, so its
+triggers are not loaded — raises one `Notice` (`packages/kernel/src/notices.ts`, `raiseNotice`) instead of logging a
+warning, and the CLI renders it in its own voice ([`src/notices.ts`](src/notices.ts)):
+
+```text
+project triggers in <project>/.maocode are not loaded: the project is not trusted. Run `mao trust` to load them; this shows once.
+```
+
+One line, on stderr, with no timestamp, fiber id or `WARN` tag, printed at most once per project per installation —
+`<home>/notices.json` remembers what was shown, so a second command stays quiet. It never prints under `--json` (stderr
+belongs to the envelope), under `--quiet`, or when stdout is piped into another program; `mao doctor`'s `trust` check
+and `mao trust status` keep reporting the same fact as their own output, so nothing is lost by silencing it. A process
+whose entry point wires no sink (a `mao serve` daemon, a runtime a test boots) logs the line instead.
+Recording: [artifacts/notices.txt](artifacts/notices.txt); tests: [`test/notices.test.ts`](test/notices.test.ts).
+
 | Exit | Codes                                                                                           | Typical cause                                                                                                 |
 | ---: | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
 |    0 | —                                                                                               | success, `--help`, `--version`                                                                                |

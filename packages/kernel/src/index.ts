@@ -30,6 +30,7 @@ export {
 } from './errors.ts'
 export { BootTrace } from './boot-trace.ts'
 export { errorHints } from './hints.ts'
+export { type Notice, Notices, type NoticesShape, raiseNotice } from './notices.ts'
 export { Codecs } from './codecs.ts'
 export { minIdPrefix, resolveIdPrefix, type IdPrefixResolution } from './id-prefix.ts'
 export { CurrentPin } from './pin.ts'

@@ -286,6 +286,8 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 51. ◐ The terminal UI has a Config screen: it lists every setting that differs from the default with the layer that set it, `/` narrows the list by key, plugin or description, and `u` pressed twice puts the highlighted key back on its default, with no editor and no JSON to hand-write. missing: the screen's own scene and a 120x40 snapshot are not yet named in the feature's evidence.
 
+52. ✓ A plugin that decides not to do something a person must act on says so as one notice line in the CLI's own voice, never as a log record: the line names what did not happen and the one command that changes it, it is printed once per project per installation and remembered in the installation's home, and it stays silent under `--json`, `--quiet` and a stdout piped into another program, while `mao doctor` and the command that reports the fact keep saying it. missing: the web, the TUI and MCP have no notice surface yet, so a notice raised in a daemon reaches only its log.
+
 ## 11. Distribution: federation, fleet, relay and pools
 
 1. ✓ Installations and participants have self-certifying identities. A thread's identity never depends on where it is hosted.
