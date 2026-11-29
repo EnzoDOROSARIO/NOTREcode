@@ -390,6 +390,8 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 ## 16. Quality: tests, verification and performance
 
+◐ Time to first interaction is measured for CLI, REPL, TUI and web, with an interactive CLI recommendation. missing: production web measurements and source-level profile attribution.
+
 1. ✓ Every first-milestone criterion and a full "day in the life" run end to end against real processes.
 2. ✓ Every user-visible feature ships with tests and recorded proof (desktop and phone screenshots, CLI output).
 3. ✓ Every claim no test proves is listed with a periodic check or a manual command.

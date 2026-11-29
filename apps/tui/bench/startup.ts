@@ -66,6 +66,7 @@ const program = Effect.gen(function* () {
     firstFrameMs: Math.round(median(samples.map(sample => sample.firstFrameMs))),
     connectedMs: Math.round(median(samples.map(sample => sample.connectedMs))),
     coldConnectedMs: Math.round(samples[0]?.connectedMs ?? Number.NaN),
+    samples,
   }
   yield* Console.log(JSON.stringify(report, null, 2))
 })
