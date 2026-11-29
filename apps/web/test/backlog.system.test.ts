@@ -1,4 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
+import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
 import {
   click,
@@ -27,6 +28,61 @@ const phone = (viewport: Viewport) => viewport.width < 640
 const script = JSON.stringify([{ text: ['Fixed the login form.'] }, { text: ['Fixed the login form.'] }])
 
 const cardIn = (column: string, title: string) => `#backlog-column-${column} button:has-text("${title}")`
+
+/** A card a write just moved: waited on for a bounded time, so a board that never draws it fails on this step. */
+const seeCard = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).waitFor({ state: 'attached', timeout: 5_000 }))
+
+/**
+ * What the board's chrome and its item sheet paint, and how far it reaches: an element of the header or the sheet that
+ * ends past the board's right edge panned the page sideways, which a long title and a wrapped toolbar must never do.
+ */
+const overflowOf = (page: Page) =>
+  page.evaluate(() => {
+    const board = document.querySelector('#backlog')
+    if (board === null) throw new Error('the board is not drawn')
+    const edge = board.getBoundingClientRect().right
+    const offenders: Array<string> = []
+    for (const root of document.querySelectorAll('#backlog header, #backlog-sheet')) {
+      for (const element of [root, ...root.querySelectorAll('*')]) {
+        const rect = element.getBoundingClientRect()
+        if (rect.width > 0 && rect.right > edge + 1) offenders.push(`${element.tagName.toLowerCase()}#${element.id}`)
+      }
+    }
+    return { offenders, view: window.innerWidth, content: document.documentElement.scrollWidth }
+  })
+
+/**
+ * The traps inside `root` that paint one of the work-state colours (amber or red, ink or wash) as text, fill or edge.
+ * Backlog status is a neutral shape and a word: a card is not a failed run, so it must not borrow the run palette.
+ */
+const workStatePaint = (page: Page, root: string) =>
+  page.evaluate(selector => {
+    const card = document.querySelector(selector)
+    if (card === null) throw new Error(`${selector} is not drawn`)
+    const probe = document.createElement('span')
+    document.body.append(probe)
+    const painted = (name: string) => {
+      probe.style.color = `var(${name})`
+      return window.getComputedStyle(probe).color.toLowerCase()
+    }
+    const banned = [
+      '--mao-color-warning',
+      '--mao-color-warning-ink',
+      '--mao-color-warning-subtle',
+      '--mao-color-danger',
+      '--mao-color-danger-ink',
+      '--mao-color-danger-subtle',
+    ].map(painted)
+    probe.remove()
+    const properties = ['color', 'background-color', 'border-top-color', 'border-right-color', 'border-bottom-color', 'border-left-color']
+    const offenders: Array<string> = []
+    for (const element of [card, ...card.querySelectorAll('*')]) {
+      const style = window.getComputedStyle(element)
+      for (const property of properties)
+        if (banned.includes(style.getPropertyValue(property).toLowerCase())) offenders.push(`${element.tagName.toLowerCase()}#${element.id} ${property}`)
+    }
+    return offenders
+  }, root)
 
 describe('web: backlog board', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
@@ -84,6 +140,40 @@ describe('web: backlog board', () => {
               await page.waitForFunction(() => document.querySelector<HTMLSelectElement>('#backlog-filter')?.value === 'attention', { timeout: 5000 })
             })
             yield* Effect.promise(() => page.selectOption('#backlog-filter', 'all'))
+            // The board is one page: one heading, and the item capture is its one primary action. An empty column still
+            // draws, and says its name rather than counting nothing: a zero badge is noise on a board a person reads
+            // at a glance, and the column keeps its place as a drop destination.
+            assert.deepStrictEqual(
+              yield* Effect.promise(() => page.locator('#backlog h1, #backlog h2').evaluateAll(nodes => nodes.map(node => (node.textContent ?? '').trim()))),
+              ['Board'],
+              'the board has one heading',
+            )
+            // Every column with nothing in it draws its name and nothing else: a zero badge is a count of nothing.
+            const emptyColumns = yield* Effect.promise(() =>
+              page.evaluate(() =>
+                [...document.querySelectorAll('#backlog section[id^="backlog-column-"]')]
+                  .filter(section => section.querySelector('button') === null)
+                  .map(section => ({
+                    id: section.id,
+                    name: (section.getAttribute('aria-label') ?? '').replace(/, \d+ items$/, ''),
+                    head: (section.querySelector('h3')?.textContent ?? '').trim(),
+                  })),
+              ),
+            )
+            assert.isNotEmpty(emptyColumns, 'a board with a few items still has a column with nothing in it')
+            for (const column of emptyColumns) assert.strictEqual(column.head, column.name, `the empty ${column.name} column draws its name and no zero count`)
+            if (!phone(viewport)) {
+              // A card dropped on an empty column lands: the column is a legal target with nothing in it.
+              const empty = emptyColumns[0]
+              assert.isDefined(empty, 'the board has an empty column to drop on')
+              const droppedTitle = `Drop target (${viewport.name})`
+              yield* fill(page, '#backlog-new', droppedTitle)
+              yield* press(page, '#backlog-new', 'Enter')
+              yield* seeCard(page, cardIn('todo', droppedTitle))
+              yield* Effect.promise(() => page.locator(`#${empty.id}`).scrollIntoViewIfNeeded())
+              yield* Effect.promise(() => page.locator(cardIn('todo', droppedTitle)).dragTo(page.locator(`#${empty.id}`)))
+              yield* seeCard(page, cardIn(empty.id.replace('backlog-column-', ''), droppedTitle))
+            }
             yield* fill(page, '#backlog-new', title)
             yield* press(page, '#backlog-new', 'Enter')
             yield* seeAttached(page, cardIn('todo', title))
@@ -97,6 +187,21 @@ describe('web: backlog board', () => {
 
             yield* Effect.promise(() => page.locator(cardIn('doing', title)).click())
             yield* seeAttached(page, '#backlog-sheet')
+            // The sheet names the item once, in its own words, and the capture stays on the board behind it.
+            assert.deepStrictEqual(
+              yield* Effect.promise(() =>
+                page
+                  .locator('#backlog-sheet h1, #backlog-sheet h2, #backlog-sheet h3')
+                  .evaluateAll(nodes => nodes.map(node => (node.textContent ?? '').trim())),
+              ),
+              [title],
+              'the item sheet has one title: the item’s',
+            )
+            assert.strictEqual(
+              yield* Effect.promise(() => page.locator('#backlog-sheet #backlog-new').count()),
+              0,
+              'the new-item capture stays on the board, not in the item sheet',
+            )
             yield* fill(page, '#backlog-comment', 'Repro on Safari only')
             yield* press(page, '#backlog-comment', 'Enter')
             yield* seeText(page, '#backlog-sheet', 'Repro on Safari only')
@@ -109,12 +214,20 @@ describe('web: backlog board', () => {
             yield* Effect.promise(() => page.locator('#backlog-start').click())
             yield* seeAttached(page, cardIn('review', title))
             yield* seeText(page, '#backlog-attention', 'review')
+            // A card waiting on a person is not a failed run: its mark is a neutral shape and the word is beside it, so
+            // no part of the card borrows the run palette's amber or red.
+            assert.deepStrictEqual(
+              yield* Effect.promise(() => workStatePaint(page, '#backlog-column-review button')),
+              [],
+              'the waiting card paints no work-state colour',
+            )
             yield* shoot('03-in-review')
 
             if (!phone(viewport)) {
               // Drag: a person drags the reviewed card to done (the sheet closes first; it covers the last columns).
               // The review is still pending, so the board asks first; Escape cancels and nothing moves.
               yield* Effect.promise(() => page.locator('#backlog-sheet-close').click())
+              yield* Effect.promise(() => page.locator('#backlog-column-done').scrollIntoViewIfNeeded())
               yield* Effect.promise(() => page.locator(cardIn('review', title)).dragTo(page.locator('#backlog-column-done')))
               yield* seeText(page, '#backlog-confirm', 'accept the review and move to done?')
               yield* press(page, '#backlog-accept-confirm', 'Escape')
@@ -133,6 +246,31 @@ describe('web: backlog board', () => {
               yield* press(page, '#backlog-sheet-close', 'Escape')
               yield* Effect.promise(() => page.locator('#backlog-sheet').waitFor({ state: 'detached', timeout: 0 }))
             }
+
+            // A long title and the wrapped toolbar stay inside the board: the columns scroll on their own line, and the
+            // page never pans sideways because of what an item is called.
+            const longTitle = `Fix the login form (${viewport.name}) ${'unbreakable'.repeat(12)}`
+            yield* fill(page, '#backlog-new', longTitle)
+            yield* press(page, '#backlog-new', 'Enter')
+            yield* seeCard(page, cardIn('todo', longTitle))
+            yield* Effect.promise(() => page.locator(cardIn('todo', longTitle)).click())
+            yield* Effect.promise(() => page.locator('#backlog-sheet').waitFor({ state: 'attached', timeout: 5_000 }))
+            const overflow = yield* Effect.promise(() => overflowOf(page))
+            assert.deepStrictEqual(overflow.offenders, [], 'no header or sheet element reaches past the board')
+            assert.isAtMost(overflow.content, overflow.view, 'the page does not pan sideways')
+
+            // The keyboard still moves a card to its neighbour, and the destination reveals it: an empty column holds
+            // exactly the card that arrived, and the card names the column it moved to.
+            yield* Effect.promise(() => page.locator('#backlog-sheet-close').click())
+            yield* Effect.promise(() => page.locator('#backlog-sheet').waitFor({ state: 'detached', timeout: 0 }))
+            yield* Effect.promise(() => page.locator(cardIn('todo', longTitle)).focus())
+            yield* pressKey(page, 'ArrowRight')
+            yield* seeCard(page, cardIn('doing', longTitle))
+            const moved = (yield* Effect.promise(() =>
+              page.locator('#backlog-column-doing button').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label') ?? '')),
+            )).filter(label => label.includes(longTitle))
+            assert.strictEqual(moved.length, 1, 'the destination column reveals the card the keyboard moved')
+            assert.include(moved[0], `${longTitle}, doing.`, 'the card names the column it moved to')
 
             // Keyboard: ↑ / ↓ move the caret between the cards of one column, and Enter opens the one it reached. No
             // card changes column — → and ← are the keys that do that, and the ends of a column are boundaries. Both

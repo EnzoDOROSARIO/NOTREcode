@@ -221,6 +221,16 @@ const field = {
 
 const styles = {
   layer: css.class({ position: 'fixed', inset: 0, zIndex: 40, display: 'flex', flexDirection: 'column', backgroundColor: 'bg' }),
+  /** The board's page: one quiet lane, centred, so the columns read as a list and not as an edge-to-edge wall. */
+  frame: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    flex: '1 1 auto',
+    width: '100%',
+    maxWidth: '880px',
+    marginInline: 'auto',
+    minHeight: 0,
+  }),
   head: css.class({
     display: 'flex',
     alignItems: 'center',
@@ -230,10 +240,13 @@ const styles = {
     borderBottomWidth: '1px',
     borderBottomStyle: 'solid',
     borderBottomColor: 'border',
-    phone: { paddingInline: 1, flexWrap: 'wrap' },
+    phone: { paddingInline: 1, flexWrap: 'wrap', rowGap: 1 },
   }),
-  title: css.class({ margin: 0, marginRight: 'auto', fontSize: 'lg', fontWeight: 'semibold' }),
-  create: css.class({ display: 'flex', gap: 1, phone: { order: 3, width: '100%' } }),
+  title: css.class({ margin: 0, marginRight: 'auto', fontSize: 'lg', fontWeight: 'semibold', phone: { flex: '1 1 auto', minWidth: 0 } }),
+  /** Reconcile and the filter: the board's own tools, stacked under the heading on a phone and after the capture. */
+  tools: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, phone: { order: 2, flex: '1 1 auto', flexWrap: 'wrap' } }),
+  create: css.class({ display: 'flex', gap: 1, minWidth: 0, phone: { order: 3, flexBasis: '100%' } }),
+  close: css.class({ phone: { order: 1 } }),
   input: css.class(field, { minWidth: 0, flex: '1 1 auto' }),
   body: css.class({ position: 'relative', display: 'flex', flex: '1 1 auto', minHeight: 0 }),
   columns: css.class({
@@ -258,7 +271,9 @@ const styles = {
     phone: { flexBasis: '85%' },
     '&[data-drop="true"]': { outlineWidth: '2px', outlineStyle: 'dashed', outlineColor: 'border-strong' },
   }),
-  columnHead: css.class({ display: 'flex', justifyContent: 'space-between', margin: 0, fontSize: 'sm', fontWeight: 'semibold', color: 'fg-muted' }),
+  columnHead: css.class({ display: 'flex', justifyContent: 'space-between', margin: 0, fontSize: 'sm', fontWeight: 'normal', color: 'fg-muted' }),
+  /** A count of cards a person can count: drawn only when there is one, so no column wears a zero badge. */
+  columnCount: css.class({ color: 'fg-subtle', fontFamily: 'mono', fontVariantNumeric: 'tabular-nums' }),
   cards: css.class({ display: 'flex', flexDirection: 'column', gap: 1, margin: 0, padding: 0, listStyle: 'none', overflowY: 'auto' }),
   card: css.class({
     display: 'flex',
@@ -279,9 +294,11 @@ const styles = {
     cursor: 'grab',
     _focus: { borderColor: 'border-strong' },
     '&[data-selected="true"]': { borderColor: 'accent' },
-    '&[data-attention="true"]': { borderLeftWidth: '3px', borderLeftColor: 'warning' },
     phone: { minHeight: '44px' },
   }),
+  /** The title row: a neutral mark says the card waits on a person, with the word beside it. */
+  cardTitle: css.class({ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }),
+  cardMark: css.class({ flex: '0 0 auto', width: '6px', height: '6px', borderRadius: 'px', backgroundColor: 'fg-muted', transform: 'rotate(45deg)' }),
   cardMeta: css.class({ display: 'flex', gap: 1, color: 'fg-muted', fontSize: 'xs', fontFamily: 'mono' }),
   emptyBoard: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 1, alignSelf: 'flex-start', minWidth: '12rem', padding: 1 }),
   sheet: css.class({
@@ -297,15 +314,16 @@ const styles = {
     backgroundColor: 'bg-raised',
     phone: { position: 'absolute', inset: 0, flexBasis: 'auto', borderLeftWidth: 0, padding: 1.5 },
   }),
-  sheetHead: css.class({ display: 'flex', alignItems: 'flex-start', gap: 1 }),
-  sheetTitle: css.class({ margin: 0, marginRight: 'auto', fontSize: 'lg', fontWeight: 'semibold' }),
+  sheetHead: css.class({ display: 'flex', alignItems: 'flex-start', gap: 1, minWidth: 0 }),
+  /** The item's own title, wrapped rather than clipped: a long name never pans the board sideways. */
+  sheetTitle: css.class({ margin: 0, marginRight: 'auto', minWidth: 0, fontSize: 'lg', fontWeight: 'semibold', overflowWrap: 'anywhere' }),
   label: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, fontSize: 'xs', color: 'fg-muted' }),
   section: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, margin: 0, fontSize: 'sm' }),
   subhead: css.class({ margin: 0, fontSize: 'sm', fontWeight: 'semibold' }),
   list: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, margin: 0, padding: 0, listStyle: 'none' }),
   note: css.class({ margin: 0, padding: 1, borderRadius: 'md', backgroundColor: 'bg-muted', fontSize: 'sm' }),
-  text: css.class({ margin: 0, whiteSpace: 'pre-wrap', fontSize: 'sm' }),
-  muted: css.class({ color: 'fg-muted', fontSize: 'xs' }),
+  text: css.class({ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontSize: 'sm' }),
+  muted: css.class({ color: 'fg-muted', overflowWrap: 'anywhere', fontSize: 'xs' }),
   actions: css.class({ display: 'flex', gap: 1, flexWrap: 'wrap' }),
   confirm: css.class({
     display: 'flex',
@@ -447,21 +465,25 @@ const card = ({ h, model }: Board, item: Item) =>
         { preventDefault: true },
       )
       .attr('data-selected', String(item.id === model.selected))
-      .attr('data-attention', String(item.attention !== 'none'))
       .attr(
         'aria-label',
         `b:${item.id} ${item.title}, ${item.status}${item.attention === 'none' ? '' : `, needs ${item.attention}`}. Up and down move between cards; left and right move this one to another column.`,
       )
       .children(
-        h.span.class(truncate).children(item.title),
         h.span
-          .class(styles.cardMeta)
+          .class(styles.cardTitle)
           .children(
-            `b:${item.id}`,
-            ...(item.priority === 'none' ? [] : [item.priority]),
-            ...(item.claim === null ? [] : [`@${item.claim.holder.id}`]),
-            ...(item.external === null ? [] : [item.external.key]),
+            ...(item.attention === 'none' ? [] : [h.span.class(styles.cardMark).attr('data-mark', 'attention').attr('aria-hidden', 'true').children()]),
+            h.span.class(truncate).children(item.title),
           ),
+        h.span.class(styles.cardMeta).children(
+          `b:${item.id}`,
+          // The mark is a shape; the word says what it means, so the state is never carried by color alone.
+          ...(item.attention === 'none' ? [] : [`needs ${item.attention}`]),
+          ...(item.priority === 'none' ? [] : [item.priority]),
+          ...(item.claim === null ? [] : [`@${item.claim.holder.id}`]),
+          ...(item.external === null ? [] : [item.external.key]),
+        ),
       ),
   )
 
@@ -476,7 +498,10 @@ const column = (board: Board, shown: Column) => {
     .attr('data-drop', String(board.model.dragging !== ''))
     .attr('aria-label', `${shown.name}, ${items.length} items`)
     .children(
-      board.h.h3.class(styles.columnHead).children(shown.name, board.h.span.children(String(items.length))),
+      // An empty column draws its name alone: a zero badge is a count of nothing, and the column still takes a drop.
+      board.h.h3
+        .class(styles.columnHead)
+        .children(shown.name, ...(items.length === 0 ? [] : [board.h.span.class(styles.columnCount).children(String(items.length))])),
       board.h.ul.class(styles.cards).children(...items.map(item => card(board, item))),
     )
 }
@@ -610,90 +635,96 @@ const board = (context: Board) =>
       { preventDefault: true },
     )
     .children(
-      context.h.header.class(styles.head).children(
-        context.h.h2.class(styles.title).children('Board'),
-        ...(context.model.available === 'on'
-          ? [
-              context.h.form
-                .class(styles.create)
-                .on('submit', () => BacklogMessage.Created())
-                .children(
-                  context.h.input
-                    .attr('id', 'backlog-new')
+      context.h.div.class(styles.frame).children(
+        context.h.header.class(styles.head).children(
+          context.h.h2.class(styles.title).children('Board'),
+          ...(context.model.available === 'on'
+            ? [
+                // The capture leads: one field and its Add, the board's primary action.
+                context.h.form
+                  .class(styles.create)
+                  .on('submit', () => BacklogMessage.Created())
+                  .children(
+                    context.h.input
+                      .attr('id', 'backlog-new')
+                      .class(styles.input)
+                      .value(context.model.draft)
+                      .attr('placeholder', 'New item')
+                      .attr('aria-label', 'New item title')
+                      .ref(NewItemField)
+                      .on('input', ({ value }) => BacklogMessage.Drafted({ value })),
+                    Button(context.h, { props: { type: 'submit' }, onPress: BacklogMessage.Created() })
+                      .attr('id', 'backlog-add')
+                      .class(buttonClasses.primarySm)
+                      .children('Add'),
+                  ),
+                // The board's own tools: quiet, and stacked under the heading when the pane is narrow.
+                context.h.div.class(styles.tools).children(
+                  Button(context.h, { props: { type: 'button' }, onPress: BacklogMessage.Reconciled() })
+                    .attr('id', 'backlog-reconcile')
+                    .class(buttonClasses.secondarySm)
+                    .children('Reconcile'),
+                  // What the board draws: every card, or the ones a person has to answer. Its value is the URL's
+                  // `boardFilter`, so a shared link opens the same view of the board.
+                  context.h.select
+                    .attr('id', 'backlog-filter')
                     .class(styles.input)
-                    .value(context.model.draft)
-                    .attr('placeholder', 'New item')
-                    .attr('aria-label', 'New item title')
-                    .ref(NewItemField)
-                    .on('input', ({ value }) => BacklogMessage.Drafted({ value })),
-                  Button(context.h, { props: { type: 'submit' }, onPress: BacklogMessage.Created() })
-                    .attr('id', 'backlog-add')
-                    .class(buttonClasses.primarySm)
-                    .children('Add'),
+                    .attr('aria-label', 'Show cards')
+                    .value(context.model.filter)
+                    .on('change', ({ value }) => BacklogMessage.Filtered({ filter: value === 'attention' ? 'attention' : 'all' }))
+                    .children(
+                      context.h.option
+                        .attr('value', 'all')
+                        .selected(context.model.filter === 'all')
+                        .children('All cards'),
+                      context.h.option
+                        .attr('value', 'attention')
+                        .selected(context.model.filter === 'attention')
+                        .children('Needs attention'),
+                    ),
                 ),
-              Button(context.h, { props: { type: 'button' }, onPress: BacklogMessage.Reconciled() })
-                .attr('id', 'backlog-reconcile')
-                .class(buttonClasses.secondarySm)
-                .children('Reconcile'),
-              // What the board draws: every card, or the ones a person has to answer. Its value is the URL's
-              // `boardFilter`, so a shared link opens the same view of the board.
-              context.h.select
-                .attr('id', 'backlog-filter')
-                .class(styles.input)
-                .attr('aria-label', 'Show cards')
-                .value(context.model.filter)
-                .on('change', ({ value }) => BacklogMessage.Filtered({ filter: value === 'attention' ? 'attention' : 'all' }))
-                .children(
-                  context.h.option
-                    .attr('value', 'all')
-                    .selected(context.model.filter === 'all')
-                    .children('All cards'),
-                  context.h.option
-                    .attr('value', 'attention')
-                    .selected(context.model.filter === 'attention')
-                    .children('Needs attention'),
-                ),
-            ]
-          : []),
-        Button(context.h, { props: { type: 'button' }, onPress: BacklogMessage.Close() })
-          .attr('id', 'backlog-close')
-          .class(buttonClasses.icon)
-          .attr('aria-label', 'Close board')
-          .children('×'),
-      ),
-      confirmBar(context),
-      context.model.error === ''
-        ? context.h.p.attr('id', 'backlog-error').attr('hidden', '')
-        : context.h.p.attr('id', 'backlog-error').class(inlineError).attr('role', 'alert').children(context.model.error),
-      context.model.available === 'off'
-        ? context.h.div.class(styles.columns).children(
-            context.h.p.class(settingsNote).children('The backlog plugin is off.'),
-            Button(context.h, { props: { type: 'button' }, onPress: BacklogMessage.Enabled() })
-              .attr('id', 'backlog-enable')
-              .class(buttonClasses.primarySm)
-              .children('Turn on'),
-          )
-        : context.h.div.class(styles.body).children(
-            context.h.div.class(styles.columns).children(
-              // No item yet: one line and the action that adds the first one.
-              ...(context.model.items.length === 0
-                ? [
-                    context.h.div
-                      .attr('id', 'backlog-empty')
-                      .class(styles.emptyBoard)
-                      .children(
-                        context.h.p.class(settingsNote).children('No item yet.'),
-                        Button(context.h, { props: { type: 'button' }, onPress: BacklogMessage.AddAsked() })
-                          .attr('id', 'backlog-add-empty')
-                          .attr('class', classes(buttonClasses.primarySm, phoneTargets))
-                          .children('Add an item'),
-                      ),
-                  ]
-                : []),
-              ...context.model.columns.map(shown => column(context, shown)),
+              ]
+            : []),
+          Button(context.h, { props: { type: 'button' }, onPress: BacklogMessage.Close() })
+            .attr('id', 'backlog-close')
+            .class(classes(buttonClasses.icon, styles.close))
+            .attr('aria-label', 'Close board')
+            .children('×'),
+        ),
+        confirmBar(context),
+        context.model.error === ''
+          ? context.h.p.attr('id', 'backlog-error').attr('hidden', '')
+          : context.h.p.attr('id', 'backlog-error').class(inlineError).attr('role', 'alert').children(context.model.error),
+        context.model.available === 'off'
+          ? context.h.div.class(styles.columns).children(
+              context.h.p.class(settingsNote).children('The backlog plugin is off.'),
+              Button(context.h, { props: { type: 'button' }, onPress: BacklogMessage.Enabled() })
+                .attr('id', 'backlog-enable')
+                .class(buttonClasses.primarySm)
+                .children('Turn on'),
+            )
+          : context.h.div.class(styles.body).children(
+              context.h.div.class(styles.columns).children(
+                // No item yet: one line and the action that adds the first one.
+                ...(context.model.items.length === 0
+                  ? [
+                      context.h.div
+                        .attr('id', 'backlog-empty')
+                        .class(styles.emptyBoard)
+                        .children(
+                          context.h.p.class(settingsNote).children('No item yet.'),
+                          Button(context.h, { props: { type: 'button' }, onPress: BacklogMessage.AddAsked() })
+                            .attr('id', 'backlog-add-empty')
+                            .attr('class', classes(buttonClasses.primarySm, phoneTargets))
+                            .children('Add an item'),
+                        ),
+                    ]
+                  : []),
+                ...context.model.columns.map(shown => column(context, shown)),
+              ),
+              sheet(context),
             ),
-            sheet(context),
-          ),
+      ),
     )
 
 const BacklogDef = Html.component({
