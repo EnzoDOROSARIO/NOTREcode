@@ -661,6 +661,9 @@ importers:
       '@maocode/agent-mail':
         specifier: workspace:*
         version: link:../../plugins/agent-mail
+      '@maocode/backlog':
+        specifier: workspace:*
+        version: link:../../plugins/backlog
       '@maocode/budgets':
         specifier: workspace:*
         version: link:../../plugins/budgets
@@ -2534,6 +2537,9 @@ importers:
       '@maocode/agent-loop':
         specifier: workspace:*
         version: link:../agent-loop
+      '@maocode/cli-plugin':
+        specifier: workspace:*
+        version: link:../../packages/cli-plugin
       '@maocode/docklayout':
         specifier: workspace:*
         version: link:../../packages/docklayout

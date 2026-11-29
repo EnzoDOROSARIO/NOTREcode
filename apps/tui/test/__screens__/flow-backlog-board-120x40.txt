@@ -1,0 +1,40 @@
+┌─ threads 0 ──────────────────┐┌─ new thread ─────────────────────────────────────────────────────────────────────────┐
+│/ search                      ││                                                                                      │
+│ no threads yet               ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│              ┌─ Backlog · Inbox · 7 ──────────────────────────────────────────────────────────────────┐              │
+│              │ › Draft the release note inbox · high · b:<id>                                         │              │
+│              │   Ship the board screen  todo · medium · blocked by b:<id> · b:<id>                    │              │
+│              │   Write the frame test   todo · low · b:<id>                                           │              │
+│              │   (nothing)              nothing in Doing                                              │              │
+│              │   (nothing)              nothing in Review                                             │              │
+│              │   (nothing)              nothing in Done                                               │              │
+│              │   (nothing)              nothing in Dropped                                            │              │
+│              │                                                                                        │              │
+│              │ [⏎] Show  [[] Move ←  []] Move →  [c] Claim  [s] Start twice  [r] Ready  [esc] close   │              │
+│              └────────────────────────────────────────────────────────────────────────────────────────┘              │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              ││                                                                                      │
+│                              │└──────────────────────────────────────────────────────────────────────────────────────┘
+│                              │┌─ new thread · enter sends ───────────────────────────────────────────────────────────┐
+│                              ││                                                                                      │
+└──────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────────┘
+ local    idle  default  pair <lease>       esc close · ↑↓ move · tab section · ⏎ Show · [ Move ← · ] Move → · c Claim

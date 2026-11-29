@@ -4,8 +4,8 @@ import { type Connection, localConnection } from '@maocode/sdk'
 import { Effect, Fiber, Ref, Schema, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
-import { callsUntil, makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
-import { frameMatching } from './screen-frames.ts'
+import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
+import { callsUntil, frameMatching } from './screen-frames.ts'
 
 /**
  * The Backlog screen (channel-parity rank 7, the TUI half): the board the web panel draws, as the same `backlog.list`
@@ -118,35 +118,32 @@ describe('the backlog screen', () => {
           [note.id, blocked.id, blocker.id, 'empty:doing', 'empty:review', 'empty:done', 'empty:dropped'],
           'items by column, highest priority first, and a row for every empty column',
         )
-        assert.include(opened.text, 'Backlog · inbox · 7', 'the box names the screen, the column and how many rows it holds')
+        yield* snapshot('backlog-board', opened)
+        assert.include(opened.text, 'Backlog · Inbox · 7', 'the box names the screen, the column and how many rows it holds')
         assert.include(opened.text, 'inbox · high', 'each row names the column it sits in, so two columns read in one frame')
         assert.include(opened.text, 'todo · medium')
-        assert.include(opened.text, 'blocked by b:<id>', 'a row says what it waits on')
+        assert.include(opened.text, `blocked by b:${blocker.id}`, 'a row says what it waits on')
         assert.include(opened.text, '[[] Move ←', 'the keys that move an item between columns are offered')
-        yield* snapshot('backlog-board', opened)
 
         // Tab takes the next column: the box names it and the cursor lands on its first row.
         yield* term.press('tab')
-        const todo = yield* frameMatching(frames, seen => on(seen, blocked.id) && seen.text.includes('Backlog · todo · 7'), 'the todo column')
+        const todo = yield* frameMatching(frames, seen => on(seen, blocked.id) && seen.text.includes('Backlog · Todo · 7'), 'the todo column')
         yield* snapshot('backlog-column', todo)
 
         // `]` moves the item one column to the right, through `backlog.move`, once.
-        const beforeMove = (yield* callsOf(calls, 'backlog.move')).length
-        yield* term.press(']')
-        yield* callsUntil(calls, beforeMove + 2, 'the move and its reload').pipe(Effect.orDie)
-        const moved = yield* frameMatching(
-          frames,
-          seen => inScreen(seen) && keysOf(seen).includes(blocked.id) && seen.text.includes('Backlog · doing'),
-          'the item in the next column',
-        )
+        const beforeMove = (yield* Ref.get(calls)).length
+        yield* term.type(']')
+        yield* callsUntil(calls, beforeMove + 2, 'the move and its reload')
+        const moved = yield* frameMatching(frames, seen => inScreen(seen) && seen.text.includes('doing · medium'), 'the item in the next column')
         assert.deepStrictEqual(yield* callsOf(calls, 'backlog.move'), [{ id: blocked.id, status: 'doing' }], 'one move, into the next column')
         assert.include(moved.text, 'doing · medium', 'the row moved with the item')
         yield* snapshot('backlog-moved', moved)
 
         // `[` takes it back: the same operation, the column before.
-        yield* term.press('[')
-        yield* callsUntil(calls, beforeMove + 4, 'the move back and its reload').pipe(Effect.orDie)
-        yield* frameMatching(frames, seen => inScreen(seen) && selectedOf(seen) === blocked.id && seen.text.includes('Backlog · todo'), 'the item back')
+        const beforeBack = (yield* Ref.get(calls)).length
+        yield* term.type('[')
+        yield* callsUntil(calls, beforeBack + 2, 'the move back and its reload')
+        yield* frameMatching(frames, seen => inScreen(seen) && selectedOf(seen) === blocked.id && seen.text.includes('todo · medium'), 'the item back')
         assert.deepStrictEqual(
           yield* callsOf(calls, 'backlog.move'),
           [
@@ -156,12 +153,12 @@ describe('the backlog screen', () => {
           'the second move is the column before the first',
         )
 
-        // `s` twice on the item that waits on another: `backlog.start` refuses, and the refusal and its hint read in full.
+        // `s` twice on the item that waits on another: `backlog.start` refuses, and the refusal's hint reads in full.
         yield* term.type('s')
         yield* frameMatching(frames, seen => seen.text.includes('any other key cancels'), 'the start confirmation')
         yield* term.type('s')
-        const refused = yield* frameMatching(frames, seen => shows(seen, 'is not ready'), 'the refusal')
-        assert.include(refused.text, `finish b:${blocker.id} first`, 'the hint names the item to finish')
+        const refused = yield* frameMatching(frames, seen => shows(seen, `finish b:${blocker.id} first`), 'the refusal')
+        assert.include(refused.text, 'backlog.start failed', 'the result view names the call that refused')
         assert.include(refused.text, 'backlog.ready', 'and the read that explains the wait')
         assert.deepStrictEqual(yield* callsOf(calls, 'backlog.start'), [{ id: blocked.id }], 'one start, refused before a claim')
         yield* snapshot('backlog-blocked', refused)

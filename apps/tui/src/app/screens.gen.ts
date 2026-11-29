@@ -6,6 +6,7 @@ export const contributedScreens: ReadonlyArray<ContributedScreen> = [
   { screen: "activity", title: "Activity", slash: "activity", operations: ["activity.list"], load: () => import('@maocode/activity/tui/activity').then(module => module.default) },
   { screen: "mail", title: "Mail", slash: "mail", operations: ["agents.read","agents.mail","agents.send"], load: () => import('@maocode/agent-mail/tui/mail').then(module => module.default) },
   { screen: "harnesses", title: "Harnesses", slash: "harnesses", operations: ["harness.updatePlan","harness.fleetPlan","harness.fleetUpdate"], load: () => import('@maocode/ai-accounts/tui/harnesses').then(module => module.default) },
+  { screen: "backlog", title: "Backlog", slash: "backlog", operations: ["backlog.list","backlog.get","backlog.move","backlog.claim","backlog.start","backlog.ready"], load: () => import('@maocode/backlog/tui/board').then(module => module.default) },
   { screen: "budgets", title: "Budgets", slash: "budgets", operations: ["budgets.status","budgets.resume"], load: () => import('@maocode/budgets/tui/budgets').then(module => module.default) },
   { screen: "compute", title: "Compute", slash: "compute", operations: ["compute.list","compute.providers"], load: () => import('@maocode/compute/tui/compute').then(module => module.default) },
   { screen: "config", title: "Config", slash: "config", operations: ["config.diff","config.search","config.unset"], load: () => import('@maocode/config/tui/config').then(module => module.default) },

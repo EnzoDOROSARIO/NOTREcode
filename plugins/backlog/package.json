@@ -8,10 +8,12 @@
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
     "./refs": "./src/refs.ts",
-    "./settings": "./src/settings.ts"
+    "./settings": "./src/settings.ts",
+    "./tui/board": "./src/tui/board.ts"
   },
   "dependencies": {
     "@maocode/agent-loop": "workspace:*",
+    "@maocode/cli-plugin": "workspace:*",
     "@maocode/docklayout": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
@@ -22,5 +24,24 @@
     "@maocode/threads": "workspace:*",
     "@maocode/workspace-jj": "workspace:*",
     "effect": "catalog:"
+  },
+  "maocode": {
+    "id": "backlog",
+    "tui": [
+      {
+        "screen": "backlog",
+        "title": "Backlog",
+        "slash": "backlog",
+        "module": "./tui/board",
+        "operations": [
+          "backlog.list",
+          "backlog.get",
+          "backlog.move",
+          "backlog.claim",
+          "backlog.start",
+          "backlog.ready"
+        ]
+      }
+    ]
   }
 }
