@@ -51,6 +51,32 @@
           "test": "says a turn ended without an answer, and clips a long one"
         }
       ]
+    },
+    {
+      "id": "child-question-goal-notices",
+      "title": "A lead hears a child that failed, asks or stops its goal",
+      "summary": "The same subscribers that hear a thread's turn ends hear a failed turn with its reason, a question when questions.ask starts (before the answer), and a goal that completes, blocks or pauses (goals.complete, goals.block once blocked, an automatic stop from goals.continue), once per subscriber per event, each followed by a wake. questions: false and goals: false turn the two extra notices off.",
+      "surfaces": ["agent"],
+      "operations": ["questions.ask", "goals.complete", "goals.block", "goals.continue"],
+      "settings": ["thread-notify.questions", "thread-notify.goals"],
+      "vision": ["16.40"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/thread-notify/test/events.test.ts",
+          "test": "a failed child turn reaches its creator with the failure reason"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/thread-notify/test/events.test.ts",
+          "test": "a child asking a question tells its creator while the question still waits"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/thread-notify/test/events.test.ts",
+          "test": "a child goal that completes or blocks tells its creator"
+        }
+      ]
     }
   ]
 }

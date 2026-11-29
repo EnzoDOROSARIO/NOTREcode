@@ -5597,6 +5597,9 @@ importers:
       '@maocode/agent-loop':
         specifier: workspace:*
         version: link:../agent-loop
+      '@maocode/goals':
+        specifier: workspace:*
+        version: link:../goals
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -5627,6 +5630,9 @@ importers:
       '@maocode/delegation':
         specifier: workspace:*
         version: link:../../delegation
+      '@maocode/goals':
+        specifier: workspace:*
+        version: link:../../goals
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel

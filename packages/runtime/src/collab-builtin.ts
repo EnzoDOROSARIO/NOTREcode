@@ -30,6 +30,14 @@ const ThreadNotifyConfig = Schema.Struct({
     description: 'How much of a finished turn’s last answer one turn-end notice quotes. Default 320 characters.',
     default: 320,
   }),
+  questions: Schema.optionalKey(Schema.Boolean).annotate({
+    description: 'Tell the creator or watcher of a thread when that thread asks a question and waits for the answer. Default true.',
+    default: true,
+  }),
+  goals: Schema.optionalKey(Schema.Boolean).annotate({
+    description: 'Tell the creator or watcher of a thread when that thread’s goal completes, blocks or pauses. Default true.',
+    default: true,
+  }),
 })
 
 const TaskCollabConfig = Schema.Struct({

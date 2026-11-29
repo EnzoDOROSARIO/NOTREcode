@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@maocode/agent-loop": "workspace:*",
+    "@maocode/goals": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/runs": "workspace:*",

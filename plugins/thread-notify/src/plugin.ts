@@ -1,4 +1,6 @@
 import { agentRun, turnRunKind } from '@maocode/agent-loop/contracts'
+import { questionsAsk } from '@maocode/agent-loop/questions'
+import { type Goal, goalsBlock, goalsComplete, goalsContinue, goalsGet } from '@maocode/goals/contracts'
 import { contribute, CurrentInvocation, definePlugin, type Invocation, KernelHandle, type KernelShape, withInvocation, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { runsGet, runsWatch } from '@maocode/runs/contracts'
@@ -8,11 +10,23 @@ import { Cause, Clock, Effect, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { operations, ThreadWatchRefused, threadsUnsubscribe } from './contracts.ts'
 import { makeWatchStore } from './store.ts'
-import { defaultPreviewChars, isTurnEnd, type NotifyTurnData, notifyTurnExtension, WatchModel } from './watch-model.ts'
+import {
+  defaultPreviewChars,
+  isTurnEnd,
+  notifyGoalExtension,
+  notifyQuestionExtension,
+  type NotifyTurnData,
+  notifyTurnExtension,
+  WatchModel,
+} from './watch-model.ts'
 
 export interface ThreadNotifyOptions {
   /** How much of the turn's last answer a notice quotes, in characters. Default 320. */
   readonly previewChars?: number
+  /** Tell subscribers when the thread asks a question and waits for the answer. Default true. */
+  readonly questions?: boolean
+  /** Tell subscribers when the thread's goal completes, blocks or pauses. Default true. */
+  readonly goals?: boolean
 }
 
 const migrations: ReadonlyArray<Migration> = [
@@ -192,22 +206,24 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
           return { run, target, subscribers, title: targetThread.title, answer }
         })
 
-      /** Post the one notice a subscriber gets for this turn, then wake its thread so the creator reads it. */
-      const notifySubscriber = (
+      /**
+       * Post the one notice a subscriber gets for one event (`key`: a run id, a question call, a goal revision), then wake
+       * its thread so the creator reads it.
+       */
+      const deliver = (
         kernel: KernelShape,
         input: {
-          readonly runId: string
+          readonly key: string
           readonly target: string
           readonly subscriber: string
-          readonly title: string
-          readonly status: string
-          readonly reason: string | null
-          readonly answer: string | undefined
+          readonly text: string
+          readonly kind: string
+          readonly data: Record<string, string>
         },
       ) =>
         Effect.gen(function* () {
           const claimed = yield* store.claimNotice({
-            runId: input.runId,
+            runId: input.key,
             subscriber: input.subscriber,
             target: input.target,
             at: yield* Clock.currentTimeMillis,
@@ -217,34 +233,23 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
             .invoke(threadsGet, { thread: input.subscriber })
             .pipe(Effect.catchTag('ThreadNotFound', () => Effect.succeed(null)))
           if (subscriberThread === null || subscriberThread.archivedAt !== null) return
-          const data: NotifyTurnData = { runId: input.runId, target: input.target, subscriber: input.subscriber, status: input.status }
           const message = yield* kernel
             .invoke(messagesSend, {
               thread: input.subscriber,
               parts: [
-                {
-                  _tag: 'Text',
-                  text: WatchModel.textOf({
-                    title: input.title,
-                    target: input.target,
-                    status: input.status,
-                    reason: input.reason,
-                    answer: input.answer,
-                    previewChars,
-                  }),
-                },
-                { _tag: 'Extension', kind: notifyTurnExtension, data: { ...data } },
+                { _tag: 'Text', text: input.text },
+                { _tag: 'Extension', kind: input.kind, data: { ...input.data } },
               ],
             })
             .pipe(
-              withInvocation(notifierInvocation(input.subscriber, input.runId)),
+              withInvocation(notifierInvocation(input.subscriber, input.key)),
               Effect.catchTag('ThreadArchived', () => Effect.succeed(null)),
               Effect.catchTag('ThreadNotFound', () => Effect.succeed(null)),
             )
           if (message === null) return
-          yield* store.noticeSent({ runId: input.runId, subscriber: input.subscriber, messageId: message.id })
+          yield* store.noticeSent({ runId: input.key, subscriber: input.subscriber, messageId: message.id })
           yield* kernel.invoke(agentRun, { threadId: input.subscriber }).pipe(
-            withInvocation(notifierInvocation(input.subscriber, input.runId)),
+            withInvocation(notifierInvocation(input.subscriber, input.key)),
             Effect.catchTag('ThreadArchived', error => Effect.logDebug(`the notice was posted but the creator thread was archived: ${failureMessage(error)}`)),
             Effect.catchTag('ThreadNotFound', error => Effect.logDebug(`the notice was posted but the creator thread is gone: ${failureMessage(error)}`)),
             Effect.catchTag('NothingToRun', error =>
@@ -265,17 +270,130 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
           if (notice === null) return
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one notice per subscriber, in recorded order
           for (const subscriber of notice.subscribers) {
-            yield* notifySubscriber(kernel, {
-              runId,
+            const data: NotifyTurnData = { runId, target: notice.target, subscriber, status: notice.run.state }
+            yield* deliver(kernel, {
+              key: runId,
               target: notice.target,
               subscriber,
-              title: notice.title,
-              status: notice.run.state,
-              reason: notice.run.reason,
-              answer: notice.answer,
+              text: WatchModel.textOf({
+                title: notice.title,
+                target: notice.target,
+                status: notice.run.state,
+                reason: notice.run.reason,
+                answer: notice.answer,
+                previewChars,
+              }),
+              kind: notifyTurnExtension,
+              data,
             }).pipe(Effect.catchCause(cause => Effect.logWarning(`the turn-end notice for thread ${subscriber} failed: ${Cause.pretty(cause)}`)))
           }
         })
+
+      /** One event of a target thread that is not a turn end (a question, a goal stop), told to each live subscriber once. */
+      const reportEvent = (input: {
+        readonly key: string
+        readonly target: string
+        readonly kind: string
+        readonly text: (title: string) => string
+        readonly data: Record<string, string>
+      }) =>
+        Effect.gen(function* () {
+          const kernel = yield* handle.ready
+          const subscribers = yield* store.subscribersOf(input.target)
+          if (subscribers.length === 0) return
+          const targetThread = yield* kernel.invoke(threadsGet, { thread: input.target }).pipe(Effect.catchTag('ThreadNotFound', () => Effect.succeed(null)))
+          if (targetThread === null) return
+          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one notice per subscriber, in recorded order
+          for (const subscriber of subscribers) {
+            yield* deliver(kernel, {
+              key: input.key,
+              target: input.target,
+              subscriber,
+              text: input.text(targetThread.title),
+              kind: input.kind,
+              data: { ...input.data, target: input.target, subscriber },
+            })
+          }
+        }).pipe(Effect.catchCause(cause => Effect.logWarning(`the ${input.kind} notice for thread ${input.target} failed: ${Cause.pretty(cause)}`)))
+
+      /**
+       * A question parks the asking turn until a person answers: tell the subscribers when it is asked, not when the turn
+       * finally ends. Keyed by the asking call, so a resumed turn that re-asks the same question sends nothing new.
+       */
+      const questionNotices = whenLoaded(
+        contribute(questionsAsk).observe({
+          name: 'question-notices',
+          tap: event => {
+            if (event._tag !== 'Started') return Effect.void
+            return Effect.gen(function* () {
+              const invocation = yield* CurrentInvocation
+              const target = event.input.threadId ?? invocation.scope.thread
+              if (target === undefined) return
+              yield* reportEvent({
+                key: `question:${invocation.correlationId}:${target}:${event.input.question}`.slice(0, 400),
+                target,
+                kind: notifyQuestionExtension,
+                text: title =>
+                  WatchModel.questionTextOf({
+                    title,
+                    target,
+                    question: event.input.question,
+                    choices: (event.input.options ?? []).map(option => option.label),
+                  }),
+                data: { question: event.input.question.slice(0, 400) },
+              })
+            })
+          },
+        }),
+      )
+
+      /** A goal that stopped working (complete, blocked, paused), told once per goal revision. */
+      const goalStopped = (goal: Goal) =>
+        goal.phase === 'active'
+          ? Effect.void
+          : reportEvent({
+              key: `goal:${goal.id}:${goal.revision}`,
+              target: goal.threadId,
+              kind: notifyGoalExtension,
+              text: title =>
+                WatchModel.goalTextOf({
+                  title,
+                  target: goal.threadId,
+                  objective: goal.objective,
+                  phase: goal.phase,
+                  detail: goal.phase === 'complete' ? goal.evidence : (goal.reason?.message ?? null),
+                }),
+              data: { goalId: goal.id, phase: goal.phase },
+            })
+
+      const goalNotices = [
+        whenLoaded(
+          contribute(goalsComplete).observe({
+            name: 'goal-notices',
+            tap: event => (event._tag === 'Succeeded' ? goalStopped(event.output) : Effect.void),
+          }),
+        ),
+        whenLoaded(
+          contribute(goalsBlock).observe({
+            name: 'goal-notices',
+            tap: event => (event._tag === 'Succeeded' && event.output.blocked ? goalStopped(event.output.goal) : Effect.void),
+          }),
+        ),
+        whenLoaded(
+          contribute(goalsContinue).observe({
+            name: 'goal-notices',
+            tap: event => {
+              if (event._tag !== 'Succeeded' || (event.output.action !== 'blocked' && event.output.action !== 'paused')) return Effect.void
+              const goalId = event.output.goalId
+              return Effect.gen(function* () {
+                const kernel = yield* handle.ready
+                const found = yield* kernel.invoke(goalsGet, { id: goalId })
+                if (found.goal !== null) yield* goalStopped(found.goal)
+              }).pipe(Effect.catchCause(cause => Effect.logWarning(`the goal notice for goal ${goalId} failed: ${Cause.pretty(cause)}`)))
+            },
+          }),
+        ),
+      ]
 
       /**
        * The run-settle observer: one `runs.watch` subscription for the process, resumed from the stored cursor so a
@@ -296,6 +414,13 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
       })
       yield* Effect.forkScoped(followSettles)
 
-      return [creatorEdge, promptEdge, unsubscribe, whenLoaded(exposures)]
+      return [
+        creatorEdge,
+        promptEdge,
+        unsubscribe,
+        whenLoaded(exposures),
+        ...(options.questions === false ? [] : [questionNotices]),
+        ...(options.goals === false ? [] : goalNotices),
+      ]
     }),
   })
