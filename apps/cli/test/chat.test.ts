@@ -206,6 +206,27 @@ export default claude
     // burners, where the old 4 s wall-clock bound failed; 30 s covers a loaded runner.
     30_000,
   )
+
+  live(
+    'a turn on a pipe keeps its answer bytes: the pending line belongs to a terminal',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const scriptFile = yield* withScript(dirs, JSON.stringify([{ text: ['Answer ', 'in two.'] }]))
+        const result = yield* runCliIn({
+          home: dirs.home,
+          project: dirs.project,
+          args: ['chat', 'new', 'hi', '--yes'],
+          env: scriptFile,
+        })
+        assert.isTrue(result.success, result.output)
+        // Exactly the deltas, then the newline that closes the step: no escape sequence, no progress byte anywhere.
+        assert.strictEqual(result.stdout, 'Answer in two.\n')
+        assert.notInclude(result.output, '\r')
+        assert.include(result.stderr, ': completed')
+      }),
+    30_000,
+  )
 })
 
 describe('chat on a fresh install', () => {

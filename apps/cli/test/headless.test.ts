@@ -463,3 +463,58 @@ describe('mao -p on a fresh install', () => {
     20_000,
   )
 })
+
+/**
+ * The global `--json` and `--output-format` say the same thing two ways. `-p` must never answer with nothing because a
+ * mode that suppresses the transcript was selected without the document that replaces it.
+ */
+describe('mao -p output modes', () => {
+  live(
+    'the global --json prints the result document instead of dropping the answer, and names the flag that picks its shape',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const env = yield* withScript(dirs, [{ text: ['Answered.'] }], 'answer.json')
+        const text = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['-p', 'hi'], env })
+        assert.isTrue(text.success, text.output)
+        const result = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['-p', 'hi', '--json'], env })
+        assert.isTrue(result.success, result.output)
+        assert.strictEqual(result.stdout.trim().split('\n').length, 1, 'one JSON document, not an empty pipe')
+        const summary = decodeResult(result.stdout)
+        assert.strictEqual(summary.result, text.stdout, 'the document carries the answer text mode prints, not nothing')
+        assert.strictEqual(summary.subtype, 'success')
+        // Guidance goes where diagnostics go, and names the flag that selects the mode explicitly.
+        assert.include(result.stderr, '--output-format json')
+      }),
+    20_000,
+  )
+
+  live(
+    'a pipe keeps the text answer byte for byte and the stream-json order, with no progress line on either',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const env = yield* withScript(dirs, [{ text: ['Answer ', 'in two.'] }], 'pipe.json')
+        const text = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['-p', 'hi'], env })
+        assert.isTrue(text.success, text.output)
+        assert.strictEqual(text.stdout, 'Answer in two.\n')
+        assert.notInclude(text.output, '\r')
+        const streamed = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['-p', 'hi', '--output-format', 'stream-json'], env })
+        assert.isTrue(streamed.success, streamed.output)
+        assert.notInclude(streamed.output, '\r', 'a pipe gets no cursor control, in either mode')
+        const lines = streamed.stdout
+          .trim()
+          .split('\n')
+          .map(line => decodeLine(line))
+        assert.strictEqual(lines[0]?.type, 'system')
+        assert.strictEqual(lines.at(-1)?.type, 'result', 'the result closes the stream, as before')
+        const seqs = lines.map(line => line.seq)
+        assert.deepStrictEqual(
+          seqs,
+          seqs.toSorted((left, right) => left - right),
+          'seq follows output order',
+        )
+      }),
+    20_000,
+  )
+})

@@ -38,18 +38,70 @@ const diagnosticOf = (event: TurnEvent): string | undefined => {
 const isRunTrace = (event: TurnEvent): boolean =>
   event.type === 'run_activity' || (event.type === 'run' && (event.state === 'queued' || event.state === 'running'))
 
-/** Text mode: the transcript chunk on stdout, the diagnostic line on stderr. */
-const textRenderer = (push: (event: TurnEvent) => string) => (emitted: Emitted) =>
-  Effect.gen(function* () {
-    const out = yield* Output
-    const settings = yield* CliSettings
-    const chunk = push(emitted.event)
-    // With --json, stdout holds only the final document; the text still accumulates for it.
-    if (chunk.length > 0 && !settings.json) yield* out.write(chunk)
-    const diagnostic = diagnosticOf(emitted.event)
-    // RESTING states, approvals and failures always print: they are what the user must see, not the run's own trace.
-    if (diagnostic !== undefined && (settings.verbose || !isRunTrace(emitted.event))) yield* out.status(diagnostic)
+/** The line that takes a pending phase back: back to column 0, then the rest of the line. */
+const eraseLine = '\r\u001b[K'
+
+/**
+ * The one line of a turn that is progress and not answer. A model call prints nothing for as long as it runs — seconds,
+ * or a minute on a slow provider — so a terminal gets one line naming the phase and the step it is on, erased before
+ * whatever is written next. It never appears on a pipe: those bytes are the answer, byte for byte.
+ */
+interface Progress {
+  /** Shows the line this event starts, or erases the one it ends. Never writes to stdout. */
+  readonly on: (event: TurnEvent) => Effect.Effect<void>
+  /** Erases the line now. Idempotent, so every exit path (answer, failure, Ctrl-C) may call it. */
+  readonly clear: Effect.Effect<void>
+}
+
+/** A turn nobody watches (a pipe, `--json`, `--quiet`): no phase writes anything. */
+const silentProgress: Progress = { on: () => Effect.void, clear: Effect.void }
+
+/**
+ * A terminal's pending phase, or nothing where a terminal did not ask to be redrawn. `settings.color` is the CLI's own
+ * answer to "may I emit ANSI" (a terminal, and no `--no-color`, `NO_COLOR` or `TERM=dumb`), which is exactly what
+ * erasing a line needs; `--json` and `--quiet` asked for no human progress at all.
+ */
+const progress = Effect.gen(function* () {
+  const out = yield* Output
+  const settings = yield* CliSettings
+  if (settings.json || settings.quiet || !settings.color) return silentProgress
+  let shown = false
+  const clear = Effect.suspend(() => {
+    if (!shown) return Effect.void
+    shown = false
+    return out.diagnostic(eraseLine)
   })
+  return {
+    on: (event: TurnEvent) =>
+      Effect.suspend(() => {
+        if (event.type !== 'step_start') return clear
+        shown = true
+        return out.diagnostic(`\r[step ${event.step}: waiting for the model]\u001b[K`)
+      }),
+    clear,
+  }
+})
+
+/** Runs a turn with its pending line, erasing it on every exit: the answer, a failure, or Ctrl-C. */
+const withProgress = <A, E, R>(active: Progress, turn: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> => turn.pipe(Effect.ensuring(active.clear))
+
+/** Text mode: the transcript chunk on stdout, the diagnostic line on stderr, the pending phase on a terminal. */
+const textRenderer =
+  (push: (event: TurnEvent) => string, phase: Progress = silentProgress) =>
+  (emitted: Emitted) =>
+    Effect.gen(function* () {
+      const out = yield* Output
+      const settings = yield* CliSettings
+      // Before anything is written over it: an answer chunk must never inherit a progress line, and the erase is what
+      // leaves the cursor at column 0 for it.
+      yield* phase.on(emitted.event)
+      const chunk = push(emitted.event)
+      // With --json, stdout holds only the final document; the text still accumulates for it.
+      if (chunk.length > 0 && !settings.json) yield* out.write(chunk)
+      const diagnostic = diagnosticOf(emitted.event)
+      // RESTING states, approvals and failures always print: they are what the user must see, not the run's own trace.
+      if (diagnostic !== undefined && (settings.verbose || !isRunTrace(emitted.event))) yield* out.status(diagnostic)
+    })
 
 interface ApprovalPolicy {
   /** `--yes`: approve every parked call. */
@@ -84,4 +136,4 @@ const oneShotDecide =
     })
 
 /** How a turn is shown and answered outside the REPL: text-mode rendering and the one-shot approval policy. */
-export const turnRender = { diagnosticOf, textRenderer, oneShotDecide }
+export const turnRender = { diagnosticOf, progress, textRenderer, withProgress, oneShotDecide }

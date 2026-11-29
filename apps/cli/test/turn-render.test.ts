@@ -1,9 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, type Scope } from 'effect'
+import { Effect, Fiber, type Scope } from 'effect'
 import { bufferedOutput } from '../src/output.ts'
 import { CliSettings, type CliSettingsShape } from '../src/settings.ts'
-import type { TurnEvent } from '../src/turn.ts'
+import { type TurnEvent, turns } from '../src/turn.ts'
 import { turnRender } from '../src/turn-render.ts'
 import { runCliIn, scratch } from './harness.ts'
 
@@ -11,6 +11,13 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
 
 const settingsOf = (verbose: boolean): CliSettingsShape => ({ json: false, quiet: false, color: false, verbose })
+
+/** What this process writes to a terminal: `color` is the CLI's own answer to "may I emit ANSI" (`settings.color`). */
+const onATerminal: CliSettingsShape = { json: false, quiet: false, color: true, verbose: false }
+
+/** The pending line a terminal gets for the model phase of step 1, and the erase that takes it back. */
+const pendingLine = '\r[step 1: waiting for the model]\u001b[K'
+const erasePendingLine = '\r\u001b[K'
 
 /** The stderr a turn writes for these events, with `--verbose` on or off. */
 const rendered = (events: ReadonlyArray<TurnEvent>, verbose: boolean) =>
@@ -103,5 +110,84 @@ describe('mao -p text mode', () => {
         assert.include(verbose.stderr, '[run activity step:1:model started]')
       }),
     20_000,
+  )
+})
+
+/** One step that answers: the model phase, its first chunk, then the end of the turn. */
+const scriptedWalk: ReadonlyArray<TurnEvent> = [
+  { type: 'step_start', step: 1 },
+  { type: 'delta', text: 'Answer.' },
+  { type: 'turn_finish', stopReason: 'stop' },
+]
+
+/** Everything a turn wrote, in write order: what a person's screen received from both streams. */
+const walked = (events: ReadonlyArray<TurnEvent>, settings: CliSettingsShape) =>
+  Effect.gen(function* () {
+    const buffered = yield* bufferedOutput
+    yield* Effect.gen(function* () {
+      const progress = yield* turnRender.progress
+      const transcript = turns.transcript()
+      yield* Effect.forEach(events, event => turnRender.textRenderer(transcript.push, progress)({ runId: 'run-1', event }), { discard: true })
+    }).pipe(Effect.provide(buffered.layer), Effect.provideService(CliSettings, settings))
+    return { transcript: yield* buffered.text, stdout: yield* buffered.stdout, stderr: yield* buffered.stderr }
+  })
+
+/**
+ * The one line of a turn that is progress and not answer: a model call prints nothing for as long as it runs, so a
+ * terminal gets one line naming the phase and the step it is on, erased before whatever is written next. A pipe keeps
+ * its bytes, JSON keeps its document.
+ */
+describe('the pending phase of a turn', () => {
+  live('a terminal gets one line for the model phase, erased before the answer it was waiting for', () =>
+    Effect.gen(function* () {
+      const turn = yield* walked(scriptedWalk, onATerminal)
+      // One line, one erase, then the answer: the first chunk is never written over a progress line.
+      assert.strictEqual(turn.stderr, `${pendingLine}${erasePendingLine}`)
+      assert.strictEqual(turn.stdout, 'Answer.\n')
+      assert.strictEqual(turn.transcript, `${pendingLine}${erasePendingLine}Answer.\n`)
+    }),
+  )
+
+  live('a pipe keeps its bytes: no line, no escape sequence', () =>
+    Effect.gen(function* () {
+      const turn = yield* walked(scriptedWalk, settingsOf(false))
+      assert.strictEqual(turn.stderr, '')
+      assert.strictEqual(turn.stdout, 'Answer.\n')
+    }),
+  )
+
+  live('--json and --quiet never draw the line: a person asked not to be watched in those modes', () =>
+    Effect.gen(function* () {
+      const json = yield* walked(scriptedWalk, { ...onATerminal, json: true })
+      assert.strictEqual(json.stderr, '')
+      const quiet = yield* walked(scriptedWalk, { ...onATerminal, quiet: true })
+      assert.strictEqual(quiet.stderr, '')
+    }),
+  )
+
+  live('a failing run erases the line before the line that names the failure', () =>
+    Effect.gen(function* () {
+      const turn = yield* walked(
+        [
+          { type: 'step_start', step: 1 },
+          { type: 'run', state: 'failed', reason: 'boom' },
+        ],
+        onATerminal,
+      )
+      assert.strictEqual(turn.stderr, `${pendingLine}${erasePendingLine}[run failed: boom]\n`)
+    }),
+  )
+
+  live('an interrupted turn leaves no pending line behind: Ctrl-C erases it with the rest', () =>
+    Effect.gen(function* () {
+      const buffered = yield* bufferedOutput
+      yield* Effect.gen(function* () {
+        const progress = yield* turnRender.progress
+        yield* progress.on({ type: 'step_start', step: 1 })
+        const turn = yield* Effect.forkChild(turnRender.withProgress(progress, Effect.never), { startImmediately: true })
+        yield* Fiber.interrupt(turn)
+      }).pipe(Effect.provide(buffered.layer), Effect.provideService(CliSettings, onATerminal))
+      assert.strictEqual(yield* buffered.stderr, `${pendingLine}${erasePendingLine}`)
+    }),
   )
 })

@@ -71,13 +71,17 @@ const followTurn = (options: ChatOptions, calls: ReplCalls) =>
       )
     yield* out.status(`following turn ${running.runId} (${running.state}) from cursor ${options.after ?? 'now'}`)
     const transcript = turns.transcript()
-    const attached = yield* turns.attach({
-      kernel: calls,
-      runId: running.runId,
-      threadId,
-      after: options.after,
-      emit: turnRender.textRenderer(transcript.push),
-    })
+    const phase = yield* turnRender.progress
+    const attached = yield* turnRender.withProgress(
+      phase,
+      turns.attach({
+        kernel: calls,
+        runId: running.runId,
+        threadId,
+        after: options.after,
+        emit: turnRender.textRenderer(transcript.push, phase),
+      }),
+    )
     yield* out.status(`turn ${running.runId} ended: ${attached.state}${attached.reason === null ? '' : ` — ${attached.reason}`}`)
     yield* out.status(`resume with --after ${attached.cursor ?? options.after ?? 0}`)
   })
@@ -127,15 +131,19 @@ const chatTurn = (options: ChatOptions, calls: ReplCalls, project: string, threa
 
     if (expanded.attached.length > 0) yield* out.status(`[attached ${expanded.attached.join(', ')}]`)
     const transcript = turns.transcript()
-    const outcome = yield* turns.run({
-      kernel: calls,
-      threadId,
-      start: { _tag: 'message', parts: expanded.parts, attachments: expanded.attachments },
-      agent: options.agent,
-      model: options.model,
-      decide: turnRender.oneShotDecide({ yes: options.yes, interactive: true }),
-      emit: turnRender.textRenderer(transcript.push),
-    })
+    const phase = yield* turnRender.progress
+    const outcome = yield* turnRender.withProgress(
+      phase,
+      turns.run({
+        kernel: calls,
+        threadId,
+        start: { _tag: 'message', parts: expanded.parts, attachments: expanded.attachments },
+        agent: options.agent,
+        model: options.model,
+        decide: turnRender.oneShotDecide({ yes: options.yes, interactive: true }),
+        emit: turnRender.textRenderer(transcript.push, phase),
+      }),
+    )
     const run = outcome.run
     yield* out.status(`run ${run.runId}: ${run.state}${run.reason === null ? '' : ` — ${run.reason}`}`)
     // `runs.pause` records no reason, and a budget at its pause threshold is the usual cause.

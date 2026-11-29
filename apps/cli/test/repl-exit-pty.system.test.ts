@@ -104,3 +104,47 @@ describe('leaving the thin REPL', () => {
     180_000,
   )
 })
+
+/**
+ * A turn on a real terminal. The model call prints nothing for as long as it runs, so a terminal gets one line naming
+ * the phase; the first answer chunk erases it and goes straight through. The pty merges both streams, so the order a
+ * person sees is exactly what this asserts — no timing, just the bytes the screen received.
+ */
+describe('a turn on a real terminal', () => {
+  it.live(
+    'the pending line is drawn once, erased once, and the answer arrives whole after it',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* dirs.writeFile(dirs.file('turns.json'), JSON.stringify([{ text: ['A prose ', 'answer.'] }]))
+        const session = yield* Effect.acquireRelease(
+          spawnPty({
+            args: ['-p', 'hi'],
+            cwd: dirs.project,
+            env: {
+              HOME: dirs.home,
+              MAOCODE_HOME: dirs.home,
+              MAOCODE_PROJECT: dirs.project,
+              MAOCODE_SHARED_SERVER: 'off',
+              MAOCODE_SCRIPTED_MODEL: dirs.file('turns.json'),
+              PATH: globalThis.process?.env?.PATH ?? '/usr/bin:/bin',
+              // A terminal that is not `dumb` and a person who did not set NO_COLOR: the CLI may redraw a line here.
+              TERM: 'xterm-256color',
+              NO_COLOR: '',
+            },
+            pidFile: dirs.file('turn.pid'),
+          }),
+          session => session.handle.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore, Effect.timeoutOption('10 seconds')),
+        )
+        const seen = yield* session.waitFor('A prose answer.', 'the terminal never printed the answer')
+        const pending = '\r[step 1: waiting for the model]\u001b[K'
+        const erase = '\r\u001b[K'
+        assert.strictEqual(seen.split(pending).length - 1, 1, `one line for one model phase; the terminal received ${JSON.stringify(seen)}`)
+        assert.strictEqual(seen.split(erase).length - 1, 1, `one erase takes it back; the terminal received ${JSON.stringify(seen)}`)
+        assert.isBelow(seen.indexOf(pending), seen.indexOf('A prose answer.'), 'the line comes before the answer')
+        assert.isBelow(seen.indexOf(erase), seen.indexOf('A prose answer.'), 'and it is erased before the answer, never over it')
+        assert.isTrue(Option.isSome(yield* session.exitWithin('20 seconds')), 'the command exits once its turn is answered')
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    90_000,
+  )
+})

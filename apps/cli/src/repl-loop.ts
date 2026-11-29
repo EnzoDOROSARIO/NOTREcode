@@ -487,21 +487,25 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
           yield* Ref.set(turnActive, true)
           const current = yield* Ref.get(session)
           const transcript = turns.transcript()
+          const phase = yield* turnRender.progress
           const result = yield* foreground(
-            turns.run({
-              kernel: calls,
-              threadId,
-              start,
-              agent: current.agent,
-              model: current.model,
-              decide: () => Effect.succeed('park' as const),
-              emit: turnRender.textRenderer(transcript.push),
-              onRun: runId =>
-                Effect.andThen(
-                  Ref.update(session, state => ({ ...state, runId })),
-                  options.onThread?.({ threadId, project: current.project, runId }) ?? Effect.void,
-                ),
-            }),
+            turnRender.withProgress(
+              phase,
+              turns.run({
+                kernel: calls,
+                threadId,
+                start,
+                agent: current.agent,
+                model: current.model,
+                decide: () => Effect.succeed('park' as const),
+                emit: turnRender.textRenderer(transcript.push, phase),
+                onRun: runId =>
+                  Effect.andThen(
+                    Ref.update(session, state => ({ ...state, runId })),
+                    options.onThread?.({ threadId, project: current.project, runId }) ?? Effect.void,
+                  ),
+              }),
+            ),
           ).pipe(Effect.ensuring(Ref.set(turnActive, false)))
           if (result.exit !== undefined) {
             if (result.exit._tag === 'Success') yield* report(result.exit.value, threadId)

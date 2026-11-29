@@ -9,6 +9,7 @@ import { formats } from '../format.ts'
 import { expandMentions } from '../mentions.ts'
 import { Output } from '../output.ts'
 import { withCliRuntime } from '../runtime.ts'
+import { CliSettings } from '../settings.ts'
 import { type Emitted, turns, type TurnOutcome } from '../turn.ts'
 import { turnRender } from '../turn-render.ts'
 import { titleOf } from './chat.ts'
@@ -208,8 +209,14 @@ export const runHeadless = (options: HeadlessOptions) => {
       ({ kernel, project }) =>
         Effect.gen(function* () {
           const out = yield* Output
+          const settings = yield* CliSettings
           const startedAt = yield* Clock.currentTimeMillis
           const thread = yield* threadFor(kernel, options, project, prompt)
+          // `--json` is the global "print the document" flag; a `-p` run honors it by answering with the result object,
+          // instead of a mode that suppresses the transcript with no document to replace it and printed nothing at all.
+          const format = options.outputFormat === 'text' && settings.json ? 'json' : options.outputFormat
+          if (format !== options.outputFormat)
+            yield* out.status('[--json: printing the result document · `--output-format json|stream-json` picks the mode explicitly]')
           if (options.resume === '') yield* out.status(`[--resume with no thread: continuing the most recent thread ${thread.id}]`)
           if (options.permissionMode !== undefined)
             yield* kernel
@@ -231,21 +238,22 @@ export const runHeadless = (options: HeadlessOptions) => {
           const model = options.model ?? agent?.model ?? null
 
           const transcript = turns.transcript()
+          const phase = yield* turnRender.progress
           const streamLine = (emitted: Emitted, seq: number, at: number) =>
             out.line(
               JSON.stringify({ type: emitted.event.type, seq, at, session_id: thread.id, threadId: thread.id, runId: emitted.runId, ...payloadOf(emitted) }),
             )
           const emitter = yield* turns.sequencedEmitter((emitted: Emitted, seq: number) =>
             Effect.gen(function* () {
-              if (options.outputFormat === 'text') return yield* turnRender.textRenderer(transcript.push)(emitted)
+              if (format === 'text') return yield* turnRender.textRenderer(transcript.push, phase)(emitted)
               transcript.push(emitted.event)
-              if (options.outputFormat !== 'stream-json') return
+              if (format !== 'stream-json') return
               const partial = emitted.event.type === 'reasoning_delta' || emitted.event.type === 'run_activity'
               if (partial && !options.includePartialMessages) return
               yield* streamLine(emitted, seq, yield* Clock.currentTimeMillis)
             }),
           )
-          if (options.outputFormat === 'stream-json')
+          if (format === 'stream-json')
             yield* out.line(
               JSON.stringify({
                 type: 'system',
@@ -261,7 +269,7 @@ export const runHeadless = (options: HeadlessOptions) => {
                 attached: expanded.attached,
               }),
             )
-          if (expanded.attached.length > 0 && options.outputFormat === 'text') yield* out.status(`[attached ${expanded.attached.join(', ')}]`)
+          if (expanded.attached.length > 0 && format === 'text') yield* out.status(`[attached ${expanded.attached.join(', ')}]`)
 
           const result = (outcome: TurnOutcome | undefined, failure: CliFailure | undefined, structured: unknown, answer: string) =>
             Effect.gen(function* () {
@@ -290,23 +298,26 @@ export const runHeadless = (options: HeadlessOptions) => {
               }
             })
 
-          const turn = yield* turns
-            .run({
-              kernel,
-              threadId: thread.id,
-              start: { _tag: 'message', parts, attachments: expanded.attachments },
-              agent: options.agent,
-              model: options.model,
-              decide: turnRender.oneShotDecide({ yes: options.yes, interactive: options.outputFormat === 'text' }),
-              emit: emitter.emit,
-            })
+          const turn = yield* turnRender
+            .withProgress(
+              phase,
+              turns.run({
+                kernel,
+                threadId: thread.id,
+                start: { _tag: 'message', parts, attachments: expanded.attachments },
+                agent: options.agent,
+                model: options.model,
+                decide: turnRender.oneShotDecide({ yes: options.yes, interactive: format === 'text' }),
+                emit: emitter.emit,
+              }),
+            )
             .pipe(Effect.result)
 
           if (turn._tag === 'Failure') {
             // A failed turn can still have answered before it failed: the thread holds it.
             const partial = yield* answerFromThread(kernel, thread.id, startedAt)
-            if (options.outputFormat === 'json') yield* out.line(JSON.stringify(yield* result(undefined, turn.failure, undefined, partial)))
-            if (options.outputFormat === 'stream-json')
+            if (format === 'json') yield* out.line(JSON.stringify(yield* result(undefined, turn.failure, undefined, partial)))
+            if (format === 'stream-json')
               yield* out.line(
                 JSON.stringify({
                   ...(yield* result(undefined, turn.failure, undefined, partial)),
@@ -329,10 +340,9 @@ export const runHeadless = (options: HeadlessOptions) => {
               : undefined
           const failure = structured?._tag === 'Failure' ? structured.failure : undefined
           const summary = yield* result(outcome, failure, structured?._tag === 'Success' ? structured.success : undefined, answer)
-          if (options.outputFormat === 'json') yield* out.line(JSON.stringify(summary))
-          if (options.outputFormat === 'stream-json')
-            yield* out.line(JSON.stringify({ ...summary, seq: yield* emitter.next, at: yield* Clock.currentTimeMillis }))
-          if (options.outputFormat === 'text') {
+          if (format === 'json') yield* out.line(JSON.stringify(summary))
+          if (format === 'stream-json') yield* out.line(JSON.stringify({ ...summary, seq: yield* emitter.next, at: yield* Clock.currentTimeMillis }))
+          if (format === 'text') {
             // Nothing streamed the answer (an external agent publishes no deltas), so print it before the run line.
             if (transcript.text() === '' && answer !== '') yield* out.line(answer)
             yield* out.status(`run ${outcome.run.runId}: ${outcome.run.state}${outcome.run.reason === null ? '' : ` — ${outcome.run.reason}`}`)
