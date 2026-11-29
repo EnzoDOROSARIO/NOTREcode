@@ -1,0 +1,24 @@
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/ search              ││                                                      │
+│ no threads yet       ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│ ┌─ Drafts · 3 ─────────────────────────────────────────────────────────────┐ │
+│ │ › ▤ Draft from the terminal, one sweep… 43 characters · seq 0            │ │
+│ │   ▤ A sweep a night                     45 characters · seq 0            │ │
+│ │   ▤ Parser notes                        63 characters · seq 0            │ │
+│ │                                                                          │ │
+│ │ press x again to run it · any other key cancels                          │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ new thread · enter sends ───────────────────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>      any key cancels · x again to run it

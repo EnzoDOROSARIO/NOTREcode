@@ -676,6 +676,9 @@ importers:
       '@maocode/docklayout':
         specifier: workspace:*
         version: link:../../packages/docklayout
+      '@maocode/drafts':
+        specifier: workspace:*
+        version: link:../../plugins/drafts
       '@maocode/federation':
         specifier: workspace:*
         version: link:../../plugins/federation
@@ -3318,6 +3321,9 @@ importers:
 
   plugins/drafts:
     dependencies:
+      '@maocode/cli-plugin':
+        specifier: workspace:*
+        version: link:../../packages/cli-plugin
       '@maocode/events-bus':
         specifier: workspace:*
         version: link:../events-bus

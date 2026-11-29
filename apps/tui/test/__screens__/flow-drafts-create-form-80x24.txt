@@ -1,0 +1,24 @@
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/ search              ││                                                      │
+│ no threads yet       ││                                                      │
+│ ┌─ drafts.create ──────────────────────────────────────────────────────────┐ │
+│ │ Create a shared draft from an optional starting text, optionally linked  │ │
+│ │ to a thread and a message (a shared prompt or plan: references, not      │ │
+│ │ copies). `owner` marks the draft as owned by another operation (a space  │ │
+│ │ page body): its body is addressed by id with `drafts.get`, it stays out  │ │
+│ │ of `drafts.list` and out of the draft count, and `project` names the     │ │
+│ │ project scope a guard decides its edits on. Runs only when the user      │ │
+│ │                                                                          │ │
+│ │ input › {"text":""}                                                      │ │
+│ │                                                                          │ │
+│ │ mutation · enter runs · esc closes                                       │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ new thread · enter sends ───────────────────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>                    esc close · enter run
