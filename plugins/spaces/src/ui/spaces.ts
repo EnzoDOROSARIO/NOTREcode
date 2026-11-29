@@ -72,6 +72,13 @@ export const SpacesMessage = UiSchema.TaggedEnum({
   ClickedOpen: { page: Schema.String },
 })
 
+/**
+ * What a refused write becomes: `PageChangedSinceRead` is the conflict the panel names (the text is unchanged and the
+ * reader re-reads), and every other failure is its own line.
+ */
+export const saveOutcome = (error: unknown): typeof SpacesMessage.Type =>
+  tagOf(error) === 'PageChangedSinceRead' ? SpacesMessage.Conflict({ message: conflictNote }) : SpacesMessage.Failed({ message: describeError(error) })
+
 /** Every space this installation holds, newest first (`spaces.list`). */
 export class LoadSpaces extends Command.Service<LoadSpaces>()('spaces-island/LoadSpaces', {
   args: {},
@@ -144,10 +151,7 @@ export class SavePage extends Command.Service<SavePage>()('spaces-island/SavePag
         client.invoke(spacesPageWrite, { page, text, baseVersion }).pipe(
           Effect.match({
             onSuccess: written => SpacesMessage.Saved({ text: written.text, version: written.version, rev: written.rev }),
-            onFailure: error =>
-              tagOf(error) === 'PageChangedSinceRead'
-                ? SpacesMessage.Conflict({ message: conflictNote })
-                : SpacesMessage.Failed({ message: describeError(error) }),
+            onFailure: saveOutcome,
           }),
         )
     }),
@@ -375,16 +379,21 @@ const historySheet = SpacesDef.fragment((h, model: SpacesModel) =>
       h.p.class(settingsNote).children('Revisions of this page, newest first. A restore applies that text as a new revision; nothing is erased.'),
       model.history.length === 0
         ? h.p.attr('data-history-empty', '').class(settingsNote).children('This page has no revision yet.')
-        : h.ul.attr('data-history-list', '').class(styles.revisions).children(...model.history.map(revision => revisionRow(h, model, revision))),
+        : h.ul
+            .attr('data-history-list', '')
+            .class(styles.revisions)
+            .children(...model.history.map(revision => revisionRow(h, model, revision))),
       model.confirmRev === null
         ? []
         : h.div
             .attr('data-restore-confirm', String(model.confirmRev))
             .class(styles.confirm)
             .children(
-              h.p.class(settingsNote).children(
-                `Restore revision ${model.confirmRev}? The page's text becomes that revision as a new edit, and anyone reading it now sees the rewind.`,
-              ),
+              h.p
+                .class(settingsNote)
+                .children(
+                  `Restore revision ${model.confirmRev}? The page's text becomes that revision as a new edit, and anyone reading it now sees the rewind.`,
+                ),
               h.div.class(styles.actions).children(
                 Button(h, { props: { type: 'button', disabled: model.busy }, onPress: SpacesMessage.ClickedRestoreConfirmed() })
                   .attr('data-restore-confirm-yes', String(model.confirmRev))
@@ -440,25 +449,23 @@ const pageView = SpacesDef.fragment((h, model: SpacesModel, page: PageSummary) =
 
 export const SpacesNoDeps = SpacesDef.make({
   init: $ =>
-    $
-      .set({
-        spaces: [],
-        spaceId: '',
-        pages: [],
-        pageId: '',
-        text: '',
-        draft: '',
-        version: 0,
-        rev: 0,
-        history: [],
-        historyOpen: false,
-        confirmRev: null,
-        conflict: '',
-        notice: '',
-        error: '',
-        busy: false,
-      })
-      .run(LoadSpaces.make()),
+    $.set({
+      spaces: [],
+      spaceId: '',
+      pages: [],
+      pageId: '',
+      text: '',
+      draft: '',
+      version: 0,
+      rev: 0,
+      history: [],
+      historyOpen: false,
+      confirmRev: null,
+      conflict: '',
+      notice: '',
+      error: '',
+      busy: false,
+    }).run(LoadSpaces.make()),
   update: {
     LoadedSpaces: ($, { spaces }) => {
       // The newest space opens its tree at once: a panel that asks for a second press to show anything is a dead screen.
@@ -469,7 +476,20 @@ export const SpacesNoDeps = SpacesDef.make({
     },
     LoadedTree: ($, { space, pages }) => $.evolve({ spaceId: space.id, pages: [...pages], pageId: '', busy: false, error: '' }),
     OpenedPage: ($, { page, text, version, rev }) =>
-      $.evolve({ pageId: page.id, text, draft: text, version, rev, historyOpen: false, history: [], confirmRev: null, conflict: '', notice: '', error: '' }),
+      $.evolve({
+        pageId: page.id,
+        text,
+        draft: text,
+        version,
+        rev,
+        busy: false,
+        historyOpen: false,
+        history: [],
+        confirmRev: null,
+        conflict: '',
+        notice: '',
+        error: '',
+      }),
     TypedDraft: ($, { value }) => $.evolve({ draft: value }),
     ClickedSave: $ => {
       const page = openPage($.model)
@@ -501,9 +521,7 @@ export const SpacesNoDeps = SpacesDef.make({
       $.evolve({ text, draft: text, rev, busy: false, confirmRev: null, notice: `Restored: revision ${rev} carries the old text as a new edit.` }),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
     ClickedSpace: ($, { space }) =>
-      $.evolve({ spaceId: space, pages: [], pageId: '', text: '', draft: '', conflict: '', notice: '', error: '', busy: true }).run(
-        LoadTree.make({ space }),
-      ),
+      $.evolve({ spaceId: space, pages: [], pageId: '', text: '', draft: '', conflict: '', notice: '', error: '', busy: true }).run(LoadTree.make({ space })),
     ClickedOpen: ($, { page }) => $.evolve({ busy: true, error: '', conflict: '' }).run(OpenPage.make({ page })),
   },
   view: (h, model) => {
@@ -517,7 +535,9 @@ export const SpacesNoDeps = SpacesDef.make({
         model.error === ''
           ? h.p.attr('id', 'spaces-error').attr('data-spaces-error', '')
           : h.p.attr('id', 'spaces-error').attr('data-spaces-error', '').attr('role', 'alert').class(inlineError).children(model.error),
-        model.notice === '' ? [] : h.p.attr('id', 'spaces-notice').attr('data-spaces-notice', '').attr('role', 'status').class(settingsNote).children(model.notice),
+        model.notice === ''
+          ? []
+          : h.p.attr('id', 'spaces-notice').attr('data-spaces-notice', '').attr('role', 'status').class(settingsNote).children(model.notice),
         model.spaces.length === 0
           ? h.p
               .attr('data-spaces-empty', '')
@@ -535,9 +555,7 @@ export const SpacesNoDeps = SpacesDef.make({
                     .children(entry.title),
                 ),
               ),
-        space === undefined
-          ? []
-          : h.p.class(settingsNote).children(`${space.slug} · ${model.pages.length} page(s) · ${space.scope.kind} scope`),
+        space === undefined ? [] : h.p.class(settingsNote).children(`${space.slug} · ${model.pages.length} page(s) · ${space.scope.kind} scope`),
         model.pages.length === 0
           ? []
           : h.ul
