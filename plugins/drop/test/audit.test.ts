@@ -3,9 +3,11 @@ import { dropOpen, dropSend } from '@maocode/drop'
 import type { Invocation, KernelShape } from '@maocode/kernel'
 import { withInvocation } from '@maocode/kernel'
 import { Effect } from 'effect'
+import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
 import { activityPlugin } from '../../activity/src/plugin.ts'
 import { activityList } from '../../activity/src/contracts.ts'
+import { makeDropStore } from '../src/store.ts'
 import { bob, createThread, dropKernel, dropServices, root, setupMembers, shareThread } from './harness.ts'
 
 const send = (kernel: KernelShape, who: Invocation, input: typeof dropSend.input.Type) => kernel.invoke(dropSend, input).pipe(withInvocation(who))
@@ -18,6 +20,15 @@ const threadFor = (kernel: KernelShape) =>
     yield* shareThread(kernel, root, thread.id, 'bob', ['read'])
     return thread.id
   })
+
+/** One event per participant: enough to prove the trim keeps the newest rows of one actor and leaves the others alone. */
+const eventOf = (index: number, actor: string) => ({
+  drop: 'drp_0123456789abcdef',
+  at: index,
+  event: 'opened' as const,
+  actor,
+  targetKind: 'participant' as const,
+})
 
 describe('drop activity', () => {
   it.effect('the timeline shows a drop being sent and opened, with no text, note or filename in the entry', () =>
@@ -48,6 +59,31 @@ describe('drop activity', () => {
       assert.notInclude(printed, text)
       assert.notInclude(printed, note)
       assert.notInclude(printed, 'pier')
+    }).pipe(Effect.provide(dropServices())),
+  )
+
+  it.effect('drop_events keeps the newest 1000 rows per participant, trimmed as each event is appended', () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const store = yield* makeDropStore(sql)
+      yield* Effect.forEach(
+        Array.from({ length: 1005 }, (_, index) => index),
+        index => store.appendEvent(eventOf(index, 'alice')),
+        {
+          concurrency: 1,
+          discard: true,
+        },
+      )
+      yield* Effect.forEach([9_000, 9_001, 9_002], at => store.appendEvent({ ...eventOf(at, 'bob'), at }), { concurrency: 1, discard: true })
+
+      const rows = yield* store.events({ limit: 2_000 })
+      const alice = rows.filter(row => row.actor === 'alice')
+      const keptBob = rows.filter(row => row.actor === 'bob')
+      assert.lengthOf(alice, 1000, 'one participant keeps a bounded history')
+      assert.lengthOf(keptBob, 3, 'another participant keeps its own history')
+      // Newest kept: the 1005 appends are the rows 0..1004, so the five oldest are the ones that went.
+      assert.strictEqual(Math.min(...alice.map(row => row.at)), 5)
+      assert.strictEqual(Math.max(...alice.map(row => row.at)), 1004)
     }).pipe(Effect.provide(dropServices())),
   )
 })

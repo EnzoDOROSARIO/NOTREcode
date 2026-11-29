@@ -12,6 +12,9 @@ import {
   TargetKind,
 } from './contracts.ts'
 
+/** How many audit rows one participant keeps: the newest, so the trail stays bounded on a long-lived installation. */
+const dropEventKeep = 1000
+
 /**
  * There is no timer and no table at boot: the first drop call creates `drops`, `drop_keys` and `drop_events`, and every
  * read, send or open sweeps the bounded set of expired rows it meets. The payload columns (`text`, `artifact`,
@@ -308,6 +311,10 @@ export const makeDropStore = Effect.fn('drop store open')(function* (sql: SqlCli
       ),
     )
 
+  /**
+   * The insert and its bound are one step: a participant keeps the newest `dropEventKeep` rows, and the delete runs in
+   * the same call, so a long-lived installation's audit trail can never grow without a ceiling.
+   */
   const appendEvent = (event: {
     readonly drop: string
     readonly at: number
@@ -316,7 +323,12 @@ export const makeDropStore = Effect.fn('drop store open')(function* (sql: SqlCli
     readonly targetKind: typeof TargetKind.Type
   }) =>
     run(
-      sql`INSERT INTO drop_events (drop_id, at, event, actor, target_kind) VALUES (${event.drop}, ${event.at}, ${event.event}, ${event.actor}, ${event.targetKind})`,
+      Effect.andThen(
+        sql`INSERT INTO drop_events (drop_id, at, event, actor, target_kind) VALUES (${event.drop}, ${event.at}, ${event.event}, ${event.actor}, ${event.targetKind})`,
+        sql`DELETE FROM drop_events WHERE actor = ${event.actor} AND id NOT IN (
+          SELECT id FROM drop_events WHERE actor = ${event.actor} ORDER BY id DESC LIMIT ${dropEventKeep}
+        )`,
+      ),
     )
 
   const events = (options: { readonly drop?: string | undefined; readonly limit: number }) =>
