@@ -102,14 +102,20 @@ const ancestorsOf = (threadId: string) =>
     return chain
   })
 
+/**
+ * Why the thread exists, as a line of the conversation rather than a part of the system prompt. A child repeats every
+ * byte of its agent's system prompt and tool schemas, so a provider cache serves them; the paragraph naming this child's
+ * parent is the one thing only this child can send, and it belongs after the cached prefix, not inside it.
+ */
 const threadsBlock = (ancestors: ReadonlyArray<{ readonly threadId: string; readonly title: string }>) =>
   ancestors.length === 0
     ? undefined
     : [
-        'You are working in a thread started from another thread.',
-        `It comes from: ${ancestors.map(ancestor => `"${ancestor.title}" (${ancestor.threadId})`).join(', then ')}.`,
+        '<thread-lineage>',
+        `You are working in a thread started from another thread. It comes from: ${ancestors.map(ancestor => `"${ancestor.title}" (${ancestor.threadId})`).join(', then ')}.`,
         'Your parent reads your final answer; nothing else you post reaches it, so put everything it needs in that answer.',
-      ].join(' ')
+        '</thread-lineage>',
+      ].join('\n')
 
 /** FNV-1a over the prefix text: equal hashes mean byte-identical prefixes, which is what a provider cache needs. */
 const prefixHash = (text: string) => {

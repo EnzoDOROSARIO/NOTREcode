@@ -164,6 +164,11 @@ const awaitRequest = (requests: Ref.Ref<ReadonlyArray<ModelRequest>>, accept: (r
     return yield* Deferred.await(gate)
   })
 
+/** A child's request: its lineage names its parent, and that turn is in the conversation, never in the system prompt. */
+const isChildRequest = (request: ModelRequest) =>
+  (request.system ?? '').includes('started from another thread') ||
+  request.messages.some(message => message.role === 'user' && message.content.includes('started from another thread'))
+
 /**
  * Queues the start of each child turn: the queue is fed when `agent.run` is asked for a new run, so a test reads the
  * spacing between two children without waiting on either turn.
@@ -202,19 +207,17 @@ describe('a child agent request shares the coordinator prefix', () => {
             const parentContext = yield* kernel.invoke(agentContext, { threadId: thread, agent: 'worker' })
             const childContext = yield* kernel.invoke(agentContext, { threadId: child, agent: 'worker' })
             assert.strictEqual(parentContext.system, 'WORKER: do the task and answer briefly.', 'a root thread carries no lineage block')
-            assert.strictEqual(
-              childContext.system.replace(`${parentContext.system}\n\n---\n\n`, ''),
-              lineageBlockOf(childContext.system),
-              'the only addition to a child system prompt is its lineage block',
-            )
-            assert.isTrue(childContext.system.startsWith(parentContext.system), 'the agent prompt stays the shared prefix')
+            assert.strictEqual(childContext.system, parentContext.system, 'the system prompt is every byte the same: a child adds nothing to it')
             assert.strictEqual(JSON.stringify(childContext.tools), JSON.stringify(parentContext.tools), 'the tools are the same bytes')
-            assert.notStrictEqual(childContext.prefix.hash, parentContext.prefix.hash, 'a child names its parent, so its prefix is its own')
+            assert.strictEqual(childContext.prefix.hash, parentContext.prefix.hash, 'a child shares the cacheable prefix, so a cache read serves it')
             assert.strictEqual(parentContext.prefix.ancestors, 0, 'the coordinator is a root')
             assert.strictEqual(childContext.prefix.ancestors, 1, 'the child names one ancestor')
-            assert.include(childContext.system, 'You are working in a thread started from another thread.')
-            assert.include(childContext.system, thread, 'it names the coordinator thread')
+            const lineage = childContext.messages.filter(message => message.role === 'user' && message.content.includes('<thread-lineage>'))
+            assert.lengthOf(lineage, 1, 'the lineage rides as one conversation turn after the prefix')
+            assert.include(lineage[0]?.role === 'user' ? lineage[0].content : '', 'You are working in a thread started from another thread.')
+            assert.include(lineage[0]?.role === 'user' ? lineage[0].content : '', thread, 'it names the coordinator thread')
             assert.notInclude(childContext.system, 'Task: apples', 'the task is not part of the prefix')
+            assert.notInclude(lineage[0]?.role === 'user' ? lineage[0].content : '', 'Task: apples', 'nor is it in the lineage block')
           }).pipe(Effect.provideService(CurrentInvocation, alice)),
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -240,12 +243,17 @@ describe('a child agent request shares the coordinator prefix', () => {
             const contexts = yield* Effect.forEach([child, grandchild, other], threadId => kernel.invoke(agentContext, { threadId, agent: 'worker' }))
             const [childContext, grandchildContext, otherContext] = contexts
             assert.strictEqual(grandchildContext?.prefix.ancestors, 2)
-            assert.include(grandchildContext?.system ?? '', root)
             assert.strictEqual(grandchildContext?.system, otherContext?.system, 'siblings with the same agent share the prefix bytes')
             assert.strictEqual(JSON.stringify(grandchildContext?.tools), JSON.stringify(otherContext?.tools))
             assert.strictEqual(grandchildContext?.prefix.hash, otherContext?.prefix.hash)
             assert.strictEqual(childContext?.prefix.ancestors, 1)
-            assert.notStrictEqual(childContext?.prefix.hash, grandchildContext?.prefix.hash, 'a deeper child has its own lineage block')
+            assert.strictEqual(childContext?.prefix.hash, grandchildContext?.prefix.hash, 'a deeper child shares the same cacheable prefix')
+            const lineageOf = (context: (typeof contexts)[number] | undefined) =>
+              (context?.messages ?? []).flatMap(message =>
+                message.role === 'user' && message.content.includes('<thread-lineage>') ? [message.content] : [],
+              )
+            assert.include(lineageOf(grandchildContext)[0] ?? '', root, 'the lineage turn names the root')
+            assert.notStrictEqual(lineageOf(childContext)[0], lineageOf(grandchildContext)[0], 'each child names its own ancestors, in its own turn')
           }).pipe(Effect.provideService(CurrentInvocation, alice)),
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -289,17 +297,20 @@ describe('a child agent request shares the coordinator prefix', () => {
             // The coordinator takes its own turn first: the bytes it really sent are the ones a child should reuse.
             yield* kernel.invoke(agentRun, { threadId: parent, agent: 'worker', wait: true })
             yield* delegate(parent, [{ task: 'Task: apples', agent: 'worker', title: 'apples' }])
-            const childRequest = yield* awaitRequest(requests, request => (request.system ?? '').includes('started from another thread'))
+            const childRequest = yield* awaitRequest(requests, isChildRequest)
             const parentRequest = (yield* Ref.get(requests)).find(request => request.system === 'WORKER: do the task and answer briefly.')
             assert.isDefined(parentRequest, 'the coordinator request came first')
             const diff = comparePrefixes(parentRequest, childRequest)
             assert.isTrue(diff.toolsEqual, `the tool definitions are the same bytes: ${describePrefixDiff(diff)}`)
-            assert.isAtLeast(diff.systemShared, (parentRequest?.system ?? '').length, `the whole coordinator prompt is shared: ${describePrefixDiff(diff)}`)
+            assert.isTrue(diff.systemEqual, `the system prompt is the same bytes: ${describePrefixDiff(diff)}`)
+            assert.strictEqual(diff.childTail, '', 'a child appends nothing to the coordinator system prompt')
             const parentTools = new Set((parentRequest?.tools ?? []).map(tool => tool.name))
             assert.isTrue(
               (childRequest.tools ?? []).every(tool => parentTools.has(tool.name)),
               'matching never widened the child: every tool it offers is one the coordinator offers too',
             )
+            assert.include(JSON.stringify(childRequest.messages), '<thread-lineage>', 'the child identity rides past the cached prefix')
+            assert.notInclude(JSON.stringify(parentRequest?.messages), '<thread-lineage>', 'the coordinator does not carry a child lineage')
           }).pipe(Effect.provideService(CurrentInvocation, alice)),
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -320,13 +331,13 @@ describe('a child agent request shares the coordinator prefix', () => {
             // The coordinator takes its own turn first, then delegates to its own agent: different instructions, broader tools.
             yield* kernel.invoke(agentRun, { threadId: parent, agent: 'worker', wait: true })
             yield* delegate(parent, [{ task: 'Task: apples', agent: 'coordinator', title: 'apples' }])
-            const childRequest = yield* awaitRequest(requests, request => (request.system ?? '').includes('started from another thread'))
+            const childRequest = yield* awaitRequest(requests, isChildRequest)
             const parentRequest = (yield* Ref.get(requests)).find(request => request.system === 'WORKER: do the task and answer briefly.')
             assert.isDefined(parentRequest, 'the coordinator request came first')
             const diff = comparePrefixes(parentRequest, childRequest)
             assert.isFalse(diff.toolsEqual, 'a different agent has a different tool set, and the comparison says so')
             assert.isFalse(diff.systemEqual, 'a different agent prompt is a different prefix, never a shorter match')
-            assert.isAtMost(diff.systemShared, 40, 'only the WORKER header is shared by accident, never the agent prompt')
+            assert.isAtMost(diff.systemShared, 60, 'only a prefix of the two headers is shared by accident, never the agent prompt')
             assert.include(JSON.stringify(childRequest.tools), 'agent_delegate')
             assert.notInclude(JSON.stringify(parentRequest?.tools), 'agent_delegate')
           }).pipe(Effect.provideService(CurrentInvocation, alice)),
@@ -348,27 +359,20 @@ describe('a child agent request shares the coordinator prefix', () => {
             const parent = yield* startedThread('parent')
             yield* delegate(parent, [{ task: 'Task: apples', agent: 'worker', title: 'apples' }])
             // The child started in the background: its first model call is the signal to compare.
-            const childRequest = yield* awaitRequest(requests, request => (request.system ?? '').includes('started from another thread'))
+            const childRequest = yield* awaitRequest(requests, isChildRequest)
             // What a root thread of the same agent and tools sends: `agent.context` is the same assembly a turn uses.
             const rootContext = yield* kernel.invoke(agentContext, { threadId: parent, agent: 'worker' })
             assert.strictEqual(JSON.stringify(childRequest.tools), JSON.stringify(rootContext.tools), 'the tool schemas are the same bytes')
-            assert.isTrue((childRequest.system ?? '').startsWith(rootContext.system), 'the child prompt starts with the root prompt')
-            assert.strictEqual(
-              (childRequest.system ?? '').slice(rootContext.system.length).trim(),
-              '---'.concat('\n\n', lineageBlockOf(childRequest.system ?? '')),
-              'only the lineage block follows it',
-            )
+            assert.strictEqual(childRequest.system, rootContext.system, 'the child prompt is the root prompt, byte for byte')
             assert.notInclude(childRequest.system ?? '', 'Task: apples', 'the task is never part of the prompt prefix')
             assert.include(JSON.stringify(childRequest.messages), 'Task: apples', 'the child-specific task travels in the messages')
+            assert.include(JSON.stringify(childRequest.messages), '<thread-lineage>', 'and its lineage travels past the prefix, in the messages')
           }).pipe(Effect.provideService(CurrentInvocation, alice)),
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     25_000,
   )
 })
-
-/** The lineage part of a child system prompt: everything after the first `---` separator. */
-const lineageBlockOf = (system: string) => system.slice(system.indexOf('\n\n---\n\n') + 7)
 
 describe('a stagger spaces the children of one batch', () => {
   const twoTasks = [

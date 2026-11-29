@@ -46,7 +46,7 @@ woken and its summary contains both results; `agent.children` reports both as re
 refused past `maxChildren`; with an `around` on `agent.run` that runs each child to completion inside `agent.delegate`,
 each child starts with its trigger already in place (fails when the trigger is created after the starts) and the
 coordinator is still woken with both results. `test/spawn-cache.test.ts`: a child running the same agent and tools
-repeats every byte of the coordinator's system prompt and tool schemas (only its lineage block differs), a deeper child
+repeats every byte of the coordinator's system prompt and tool schemas (its lineage is a later user turn, outside the prefix), a deeper child
 names both ancestors, a different agent keeps its own prefix rather than being widened, the child's exact serialized
 request starts with the coordinator's prompt for the same agent, two children start `staggerMillis` apart, and a
 singleton never waits for the stagger.

@@ -63,7 +63,7 @@ export const contextReport = (input: {
       ['instructions', tokensOf(prompt.systemParts.instructions.join('\n\n---\n\n')), true],
       ['memory', tokensOf(prompt.systemParts.memory ?? ''), true],
       ['mode', tokensOf(prompt.systemParts.mode ?? ''), true],
-      ['threads', tokensOf(prompt.systemParts.threads ?? ''), true],
+      ['threads', tokensOf(prompt.lineage ?? ''), false],
       ['tools', toolTokens, true],
       ['history', Math.max(0, historyTokens - attachments), false],
       ['attachments', attachments, false],
@@ -90,7 +90,7 @@ export const contextReport = (input: {
     )
     const summarizeTokens = tokensOf(JSON.stringify(Conversation.toModelMessages({ entries: head, summary: undefined, pruned: history.pruned })))
 
-    const { history: _history, systemParts: _parts, ...context } = prompt
+    const { history: _history, systemParts: _parts, lineage: _lineage, ...context } = prompt
     const report: ContextReport = {
       ...context,
       breakdown,

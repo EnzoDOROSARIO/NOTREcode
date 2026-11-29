@@ -4,7 +4,7 @@ import { Kernel, withInvocation } from '@maocode/kernel'
 import type { ModelRequest } from '@maocode/models/contracts'
 import { goalsCreate } from '@maocode/goals/contracts'
 import { runsApprove } from '@maocode/runs'
-import { type Message, messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
+import { type Message, messagesList, messagesSend, threadsCreate, threadsLink } from '@maocode/threads/contracts'
 import { human as asHuman } from '@maocode/kernel-test/invocation'
 import { Deferred, Effect, type Scope } from 'effect'
 import { agentContext, agentMode, agentPlanApprove, agentRun } from '../src/index.ts'
@@ -345,5 +345,70 @@ describe.concurrent('agent modes, prompt prefix and context inspector', () => {
       }),
     // Boots the local runtime profile on a temp home (SQLite, every built-in): about 1 s alone, more under a loaded machine.
     10_000,
+  )
+
+  live(
+    "a child thread's lineage is sent after the cached prefix, so its system prompt and tools are the parent's bytes",
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* dirs.write('AGENTS.md', 'Always answer in English.\n')
+        const requests: Array<ModelRequest> = []
+        yield* session(
+          {
+            home: dirs.home,
+            workspace: dirs.workspace,
+            agentLoop: { defaultModel: model, agents: [{ id: 'default', tools: ['fs.read'] }] },
+            turns: [
+              request => {
+                requests.push(request)
+                return { text: ['coordinator done'] }
+              },
+              request => {
+                requests.push(request)
+                return { text: ['child done'] }
+              },
+            ],
+          },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const parent = yield* startThread('parent task')
+            const child = yield* kernel.invoke(threadsCreate, { title: 'child task' }).pipe(human(parent))
+            yield* kernel.invoke(threadsLink, { threadId: child.id, parentId: parent, kind: 'delegation' }).pipe(human(parent))
+            yield* Effect.forEach([parent, child.id], threadId =>
+              Effect.gen(function* () {
+                yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: 'do the task' }] })
+                yield* kernel.invoke(agentRun, { threadId, wait: true })
+              }),
+            )
+
+            const parentRequest = requests[0]
+            const childRequest = requests[1]
+            assert.isDefined(parentRequest)
+            assert.isDefined(childRequest)
+            assert.strictEqual(childRequest?.system, parentRequest?.system, 'the system prompt is shared byte for byte')
+            assert.deepStrictEqual(childRequest?.tools, parentRequest?.tools, 'so are the tool schemas')
+            assert.include(childRequest?.system ?? '', 'Always answer in English.', 'the instruction file is in the shared system prompt')
+            const contentOf = (request: ModelRequest) => request.messages.flatMap(message => (message.role === 'user' ? [message.content] : []))
+            const lineage = contentOf(childRequest).filter(text => text.includes('<thread-lineage>'))
+            assert.lengthOf(lineage, 1, 'the child identity is one conversation turn')
+            assert.include(lineage[0], parent, 'it names the parent thread')
+            const parentLineage = contentOf(parentRequest).filter(text => text.includes('<thread-lineage>'))
+            assert.lengthOf(parentLineage, 0, 'a root thread carries no lineage turn')
+
+            // Injection and role semantics: the lineage never reaches the system prompt, and it sits before the task it explains.
+            const context = yield* kernel.invoke(agentContext, { threadId: child.id })
+            assert.notInclude(context.system, '<thread-lineage>')
+            assert.notInclude(context.system, 'You are working in a thread started from another thread.', 'the identity is not a system instruction')
+            const childRoles = (childRequest?.messages ?? []).map(message => message.role)
+            assert.deepStrictEqual(childRoles.slice(0, 2), ['user', 'user'], 'the lineage turn and then the task')
+            const [firstTurn, taskTurn] = childRequest?.messages ?? []
+            assert.include(firstTurn !== undefined && firstTurn.role === 'user' ? firstTurn.content : '', '<thread-lineage>')
+            assert.strictEqual(taskTurn?.role === 'user' ? taskTurn.content : '', 'do the task', 'the task stays where it was')
+          }),
+        )
+      }),
+    // Boots the local runtime profile on a temp home (SQLite, every built-in) and runs two turns.
+    15_000,
   )
 })

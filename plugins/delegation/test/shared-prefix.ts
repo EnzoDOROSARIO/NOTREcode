@@ -7,17 +7,17 @@ import type { ModelRequest } from '@maocode/models/contracts'
  * real serialized requests, so a test can claim byte equality — or name the first byte that differs — and never a
  * shorter match that looks like one.
  */
-export interface RequestPrefix {
+interface RequestPrefix {
   readonly tools: string
   readonly system: string
 }
 
-export const prefixOf = (request: ModelRequest): RequestPrefix => ({
+const prefixOf = (request: ModelRequest): RequestPrefix => ({
   tools: JSON.stringify(request.tools ?? []),
   system: request.system ?? '',
 })
 
-export interface PrefixDiff {
+interface PrefixDiff {
   readonly toolsEqual: boolean
   readonly systemEqual: boolean
   /** Bytes of the system prompt the two requests share, from its start. */

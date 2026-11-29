@@ -53,30 +53,24 @@ export interface SystemParts {
   readonly instructions: ReadonlyArray<string>
   readonly memory: string | undefined
   readonly mode: string | undefined
-  /** Why the thread exists: the block telling a child thread it answers to a parent. */
-  readonly threads: string | undefined
 }
 
 const separator = '\n\n---\n\n'
 
 /**
- * The system message: the agent's own prompt, the instruction files, the bounded memory digest, the mode block, then why the
- * thread exists. Memory sits after the rules so a note can never push them out of the prompt prefix; the mode block is
- * before the lineage block because a mode is toggled mid-thread while a parent link never changes.
+ * The system message: the agent's own prompt, the instruction files, the bounded memory digest, then the mode block.
+ * Memory sits after the rules so a note can never push them out of the prompt prefix. Nothing per-child goes here: a
+ * child sends every byte of this message, so it stays the prefix a provider cache can serve (see `lineageMessage`).
  */
 const systemPromptOf = (parts: SystemParts) =>
-  [
-    parts.agent,
-    ...parts.instructions,
-    ...(parts.memory === undefined ? [] : [parts.memory]),
-    ...(parts.mode === undefined ? [] : [parts.mode]),
-    ...(parts.threads === undefined ? [] : [parts.threads]),
-  ].join(separator)
+  [parts.agent, ...parts.instructions, ...(parts.memory === undefined ? [] : [parts.memory]), ...(parts.mode === undefined ? [] : [parts.mode])].join(separator)
 
 export interface Prompt extends AgentContext {
   readonly history: ThreadHistory
   readonly systemParts: SystemParts
-  /** How many ancestors `systemParts.threads` names: 0 for a root or without the threads plugin. */
+  /** Why the thread exists: the block naming its ancestors, sent after the cached prefix. */
+  readonly lineage: string | undefined
+  /** How many ancestors `lineage` names: 0 for a root or without the threads plugin. */
   readonly ancestors: number
 }
 
@@ -153,23 +147,34 @@ export const assemblePrompt = (input: {
       instructions: instructions.map(document => `Instructions from ${document.path}:\n\n${document.content.trim()}`),
       memory: memory?.text,
       mode: PromptPrefix.modeBlock(mode),
-      threads: PromptPrefix.threadsBlock(lineage),
     }
     const system = systemPromptOf(systemParts)
     const modelMessages = yield* withMentions({ messages: Conversation.toModelMessages(history), threadId: input.threadId })
+    const lineageMessage = PromptPrefix.threadsBlock(lineage)
+    // The lineage rides after the cached prefix as its own user turn, so a child sends the agent prompt and tool schemas
+    // byte-identical to its coordinator and pays only these lines uncached. Its own last user message stays last.
+    const promptMessages: ReadonlyArray<ModelMessage> =
+      lineageMessage === undefined
+        ? modelMessages
+        : (() => {
+            const last = modelMessages.findLastIndex(message => message.role === 'user')
+            const lineageTurn: ModelMessage = { role: 'user', content: lineageMessage }
+            return last === -1 ? [lineageTurn, ...modelMessages] : [...modelMessages.slice(0, last), lineageTurn, ...modelMessages.slice(last)]
+          })()
     const prompt: Prompt = {
       agent: input.agent.id,
       model: input.model,
       system,
-      messages: modelMessages,
+      messages: promptMessages,
       tools: toolset.specs,
-      estimatedTokens: Conversation.estimateTokens({ system, messages: modelMessages, tools: toolset.specs }),
+      estimatedTokens: Conversation.estimateTokens({ system, messages: promptMessages, tools: toolset.specs }),
       through: history.through,
       instructions: instructions.map(document => document.path),
       memory: memory === undefined ? null : { notes: memory.notes, bytes: memory.bytes, truncated: memory.truncated },
       mode,
       history,
       systemParts,
+      lineage: lineageMessage,
       ancestors: lineage.length,
     }
     return { prompt, toolset, messages }
