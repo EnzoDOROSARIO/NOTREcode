@@ -769,6 +769,9 @@ importers:
       '@maocode/starters':
         specifier: workspace:*
         version: link:../../plugins/starters
+      '@maocode/spaces':
+        specifier: workspace:*
+        version: link:../../plugins/spaces
       '@maocode/task-collab':
         specifier: workspace:*
         version: link:../../plugins/task-collab
@@ -5680,6 +5683,9 @@ importers:
       '@maocode/artifacts':
         specifier: workspace:*
         version: link:../artifacts
+      '@maocode/cli-plugin':
+        specifier: workspace:*
+        version: link:../../packages/cli-plugin
       '@maocode/design':
         specifier: workspace:*
         version: link:../../packages/design

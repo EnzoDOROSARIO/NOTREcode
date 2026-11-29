@@ -9,12 +9,14 @@
     "./contracts": "./src/contracts.ts",
     "./settings": "./src/settings.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
-    "./ui/spaces": "./src/ui/spaces.ts"
+    "./ui/spaces": "./src/ui/spaces.ts",
+    "./tui/spaces": "./src/tui/spaces.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
     "@maocode/artifacts": "workspace:*",
+    "@maocode/cli-plugin": "workspace:*",
     "@maocode/design": "workspace:*",
     "@maocode/docklayout": "workspace:*",
     "@maocode/drafts": "workspace:*",
@@ -30,5 +32,22 @@
     "@effect/platform-node": "catalog:",
     "@maocode/kernel-test": "workspace:*",
     "yjs": "13.6.33"
+  },
+  "maocode": {
+    "id": "spaces",
+    "tui": [
+      {
+        "screen": "spaces",
+        "title": "Spaces",
+        "slash": "spaces",
+        "module": "./tui/spaces",
+        "operations": [
+          "spaces.list",
+          "spaces.get",
+          "spaces.page.read",
+          "spaces.page.history"
+        ]
+      }
+    ]
   }
 }
