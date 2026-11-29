@@ -10,6 +10,7 @@ import {
   Comment,
   CopyCode,
   InviteCode,
+  JoinWithLink,
   LoadComments,
   LoadTeam,
   RemoveMember,
@@ -87,6 +88,27 @@ const row = (over: Partial<TeamFeedRow> = {}): TeamFeedRow => ({
   watchers: 0,
   attended: false,
   ...over,
+})
+
+/** A second team on another repository: an installation may hold several, so the panel picks one. */
+const betaId = `mao://${ownerKey}/team/t2`
+const betaThread = `mao://${ownerKey}/thread/t-9`
+
+const beta = (): TeamView => ({
+  signed: {
+    roster: {
+      team: betaId,
+      name: 'beta',
+      repoKey: 'github.com/acme/beta',
+      version: 1,
+      members: [member('owner', { installation: did('owner'), participant: 'owner', role: 'admin' })],
+      issuedAt: 1_700_000_000_000,
+    },
+    signature: 'sig',
+  },
+  verified: true,
+  own: false,
+  project: null,
 })
 
 const comment = (id: string, text: string, author = 'Ada'): TeamComment => ({ id, thread, author, text, at: 1_700_000_200_000 })
@@ -319,6 +341,92 @@ describe('Team on Effect UI', () => {
         .toExist()
         .expect(Locator.attr('data-feed-filtered-empty'))
         .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a feed row says when a person watches it now, and says nothing when nobody does', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(TeamNoDeps, {})
+      s.resolve(LoadTeam, loaded({ rows: [row({ watchers: 2, attended: true }), row({ thread: betaThread, watchers: 0 })] }))
+        .expect(inRow(Locator.attr('data-watchers', '2')))
+        .toExist()
+        .expect(inRow(Locator.text('2 watching')))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('data-feed-row', betaThread), Locator.attr('data-watchers', '0')))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: picking the other team shows only its roster and its own rows', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(TeamNoDeps, {})
+      s.resolve(LoadTeam, loaded({ teams: [team(), beta()], rows: [row(), row({ team: betaId, thread: betaThread, title: 'Port the inbox' })] }))
+        .click(Locator.attr('data-team-choice', betaId))
+        .expect(Locator.attr('data-team', betaId))
+        .toExist()
+        .expect(Locator.attr('data-team', teamId))
+        .toBeAbsent()
+        .expect(Locator.attr('data-feed-row', betaThread))
+        .toExist()
+        .expect(Locator.attr('data-feed-row', thread))
+        .toBeAbsent()
+        .click(Locator.attr('data-team-choice', teamId))
+        .expect(Locator.attr('data-team', teamId))
+        .toExist()
+        .expect(Locator.attr('data-team', betaId))
+        .toBeAbsent()
+        .expect(Locator.attr('data-feed-row', thread))
+        .toExist()
+    }),
+  )
+
+  it.effect('scene: two panels keep their own team, and picking one leaves the other where it was', () =>
+    Effect.gen(function* () {
+      const first = yield* HtmlScene.make(TeamNoDeps, {})
+      const second = yield* HtmlScene.make(TeamNoDeps, {})
+      first
+        .resolve(LoadTeam, loaded({ teams: [team(), beta()], rows: [row(), row({ team: betaId, thread: betaThread })] }))
+        .click(Locator.attr('data-team-choice', betaId))
+        .expect(Locator.attr('data-team', teamId))
+        .toBeAbsent()
+      second
+        .resolve(LoadTeam, loaded({ teams: [team(), beta()], rows: [row(), row({ team: betaId, thread: betaThread })] }))
+        .expect(Locator.attr('data-team', teamId))
+        .toExist()
+        .expect(Locator.attr('data-feed-row', thread))
+        .toExist()
+        .expect(Locator.attr('data-feed-row', betaThread))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a team link pasted in the panel asks team.join for the address and the code it carries', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(TeamNoDeps, {})
+      s.resolve(LoadTeam, loaded({ teams: [], rows: [] }))
+        .expect(HtmlLocator.label('Join with a link'))
+        .toExist()
+        .type(HtmlLocator.label('Join with a link'), `mao://${ownerKey}/team/t1?at=https://owner.example:7777#code=mt_abc123`)
+        .click(button('Join'))
+        .expectExact(JoinWithLink.make({ url: 'https://owner.example:7777', code: 'mt_abc123' }))
+        .resolve(JoinWithLink, TeamMessage.Joined({ team: teamId, name: 'acme' }))
+        .expectExact(LoadTeam)
+        .resolve(LoadTeam, loaded({ rows: [] }))
+        .expect(Locator.attr('id', 'team-notice'))
+        .toHaveText('Joined acme.')
+        .expect(Locator.attr('data-team', teamId))
+        .toExist()
+    }),
+  )
+
+  it.effect('scene: a link with no code says what to paste instead of asking the owner to refuse it', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(TeamNoDeps, {})
+      s.resolve(LoadTeam, loaded({ teams: [], rows: [] }))
+        .type(HtmlLocator.label('Join with a link'), `mao://${ownerKey}/team/t1?at=https://owner.example:7777`)
+        .click(button('Join'))
+        .expect(HtmlLocator.role('alert'))
+        .toHaveText('That link carries no invite code: paste the whole line, which ends in `#code=<the code>`.')
     }),
   )
 

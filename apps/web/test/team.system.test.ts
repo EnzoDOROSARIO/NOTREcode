@@ -187,6 +187,15 @@ describe('web: the Team panel', () => {
             yield* clickSelector(page, `[data-feed-row$="${thread}"] [data-level="steerable"]`)
             yield* seeText(page, `[data-feed-row$="${thread}"]`, 'steerable')
 
+            // The link field: a half-copied line is refused here, with what to paste instead, and no owner is asked.
+            yield* fill(page, '[data-join] input', 'mao://zowner/team/t1?at=https://owner.example:7777')
+            yield* clickSelector(page, '[data-action="join"]')
+            yield* seeText(page, '#team-error', 'That link carries no invite code')
+            // The field sits under the feed, so the shot scrolls it into view before it is measured.
+            yield* Effect.promise(() => page.locator('[data-join]').first().scrollIntoViewIfNeeded())
+            if (phone(viewport)) yield* seeTouchTarget(page, '[data-action="join"]')
+            yield* shoot('team-06-join')
+
             yield* Effect.promise(() => page.close())
           }
 

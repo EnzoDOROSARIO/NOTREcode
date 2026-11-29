@@ -12,6 +12,7 @@ import {
   teamDemote,
   teamFeed,
   teamInvite,
+  teamJoin,
   teamList,
   teamPromote,
   teamRemove,
@@ -30,8 +31,10 @@ import { PageUrl } from '../../url-state.ts'
 /**
  * The Team panel (`plans/team-space.md`, chunk E): the signed roster with its roles, the threads of every teammate this
  * installation may see (`team.feed`), their comments, the level that shows a thread or its project, and the invite code
- * a teammate pastes. An Effect UI island (`effect-ui/island.ts`): it reads and writes through `team.*` on the page's
- * connection, opens a feed row's thread through the island's one upward event, and never sees a transcript.
+ * a teammate pastes. An installation may hold several teams, so the panel picks one (`?team=`, the choice a link
+ * carries); a row says when someone watches it now, and a pasted team link joins one through `team.join`. An Effect UI
+ * island (`effect-ui/island.ts`): it reads and writes through `team.*` on the page's connection, opens a feed row's
+ * thread through the island's one upward event, and never sees a transcript.
  */
 
 /** The shell's thread panel kind (`layout.ts` `shellKinds.thread`): the panel a feed row opens in. */
@@ -50,6 +53,25 @@ const ownerOf = (team: string): string => {
 const runOf = (row: TeamFeedRow): string => (row.run === null ? 'idle' : `running · ${row.run.status}`)
 
 const levelOf = (level: string): string => (level === 'steerable' ? 'steerable' : 'read-only')
+
+/**
+ * A team link as `mao://<owner key>/team/<uuid>?at=<the owner's url>#code=<the invite code>`: where the owner answers and
+ * the code that joins it. Anything else answers a hint naming what to paste instead, so a half-copied line never becomes
+ * a call that fails on the owner.
+ */
+const parseLink = (text: string): { readonly url: string; readonly code: string } | { readonly hint: string } => {
+  const value = text.trim()
+  if (!value.startsWith('mao://')) return { hint: 'A team link starts with `mao://` — paste the whole line your teammate sent, not part of it.' }
+  const hash = value.indexOf('#')
+  const body = hash === -1 ? value : value.slice(0, hash)
+  const query = body.indexOf('?')
+  const named = new URLSearchParams(query === -1 ? '' : body.slice(query + 1))
+  const url = named.get('at') ?? ''
+  const code = (hash === -1 ? null : new URLSearchParams(value.slice(hash + 1)).get('code')) ?? named.get('code') ?? ''
+  if (url === '') return { hint: 'That link carries no address: paste the whole line, which ends in `?at=<the owner’s url>`.' }
+  if (code === '') return { hint: 'That link carries no invite code: paste the whole line, which ends in `#code=<the code>`.' }
+  return { url, code }
+}
 
 const TeamVisibilityLevel = Schema.Literals(['private', 'team', 'steerable'])
 
@@ -70,8 +92,13 @@ export const TeamMessage = UiSchema.TaggedEnum({
   ClickedFilter: { owner: Schema.String },
   /** The team the panel shows: several teams per installation, one open at a time (`?team=`). */
   ClickedTeam: { team: Schema.String },
-  /** The address bar moved (Back or Forward): the owner whose rows it names are the ones shown now. */
+  /** The address bar moved (Back or Forward): the owner and the team it names are the ones shown now. */
   FilteredByUrl: { owner: Schema.String },
+  /** The link field holds what was typed into it, unparsed. */
+  Linked: { text: Schema.String },
+  /** Join was pressed: the link is parsed, and either one hint or one `team.join` follows. */
+  Joining: {},
+  Joined: { team: Schema.String, name: Schema.String },
   ClickedOpen: { thread: Schema.String },
   ClickedComments: { thread: Schema.String },
   CommentsLoaded: { thread: Schema.String, comments: Schema.Array(TeamComment) },
@@ -126,6 +153,25 @@ export class InviteCode extends Command.Service<InviteCode>()('team-island/Invit
         client
           .invoke(teamInvite, { team })
           .pipe(Effect.match({ onSuccess: invited => TeamMessage.Invited({ team, code: invited.code, expiresAt: invited.expiresAt }), onFailure: failed }))
+    }),
+  )
+}
+
+/** `team.join`: this installation joins the team its link names, and verifies the roster the owner signs back. */
+export class JoinWithLink extends Command.Service<JoinWithLink>()('team-island/JoinWithLink', {
+  args: { url: Schema.String, code: Schema.String },
+  success: TeamMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ url, code }: { readonly url: string; readonly code: string }) =>
+        client.invoke(teamJoin, { url, code }).pipe(
+          Effect.match({
+            onSuccess: roster => TeamMessage.Joined({ team: roster.roster.team, name: roster.roster.name }),
+            onFailure: failed,
+          }),
+        )
     }),
   )
 }
@@ -275,6 +321,20 @@ const styles = {
     borderColor: 'border',
     borderRadius: 'sm',
   }),
+  /** Who watches a row right now: a dot and a count, never the names. */
+  watching: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, color: 'fg-muted', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
+  dot: css.class({ display: 'inline-block', width: '8px', height: '8px', borderRadius: 'full', backgroundColor: 'accent', flexShrink: 0 }),
+  join: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1,
+    paddingBlock: 1.25,
+    paddingInline: 1.75,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+  }),
 }
 
 const TeamModel = Schema.Struct({
@@ -289,6 +349,8 @@ const TeamModel = Schema.Struct({
   filter: Schema.String,
   /** The team the panel shows (`?team=`); `''` means the first one this installation is in. */
   selected: Schema.String,
+  /** What sits in the join field, unparsed. */
+  link: Schema.String,
   pending: Schema.NullOr(PendingRemoval),
   copied: Schema.String,
   notice: Schema.String,
@@ -480,6 +542,7 @@ const feedRowView = TeamDef.fragment((h, model: TeamModel, row: TeamRow) =>
           .class(buttonClasses.ghostSm)
           .children(row.title),
         h.span.class(styles.facts).children(`${row.owner} · ${levelOf(row.level)}`),
+        ...watchingView(h, row),
       ),
       h.p.class(styles.facts).children(`${row.project} · ${runOf(row)}`),
       h.div.class(styles.actions).children(
@@ -495,6 +558,45 @@ const feedRowView = TeamDef.fragment((h, model: TeamModel, row: TeamRow) =>
       model.commentsOf === row.thread || model.draft !== '' ? commentsView(h, model, row) : [],
     ),
 )
+
+/**
+ * Who watches a row right now, counted on the installation that hosts it: a dot and a count, never the names. Nobody
+ * watching draws nothing, so a quiet row stays one line.
+ */
+const watchingView = (h: H, row: TeamRow) =>
+  row.watchers === 0
+    ? []
+    : [
+        h.span
+          .attr('data-watchers', String(row.watchers))
+          .attr('data-attended', row.attended ? 'yes' : 'no')
+          .class(styles.watching)
+          .children(h.span.class(styles.dot).attr('aria-hidden', 'true'), `${row.watchers} watching`),
+      ]
+
+/** The link a teammate sent, and the one button that joins it: `team.join` answers the roster the owner signed. */
+const joinView = (h: H, model: TeamModel) =>
+  h.div
+    .attr('data-join', '')
+    .class(styles.join)
+    .children(
+      h.label.class(styles.comment).children(
+        'Join with a link',
+        h.input
+          .attr('aria-label', 'Join with a link')
+          .attr('placeholder', 'mao://…/team/…?at=https://…#code=…')
+          .attr('type', 'url')
+          .value(model.link)
+          .on('input', ({ value }) => TeamMessage.Linked({ text: value }))
+          .class(styles.code),
+      ),
+      h.div.class(styles.actions).children(
+        Button(h, { props: { type: 'button', disabled: model.busy || model.link.trim() === '' }, onPress: TeamMessage.Joining() })
+          .attr('data-action', 'join')
+          .class(buttonClasses.primarySm)
+          .children('Join'),
+      ),
+    )
 
 /** The owners the visible rows name, in the order they appear: the author filter's buttons. */
 const ownersOf = (rows: ReadonlyArray<TeamRow>): ReadonlyArray<string> => {
@@ -522,6 +624,7 @@ export const TeamNoDeps = TeamDef.make({
       draft: '',
       filter: PageUrl.read().teamOwner,
       selected: PageUrl.read().team,
+      link: '',
       pending: null,
       copied: '',
       notice: '',
@@ -543,6 +646,17 @@ export const TeamNoDeps = TeamDef.make({
     ClickedTeam: ($, { team }) => {
       PageUrl.write({ team })
       return $.evolve({ selected: team })
+    },
+    Linked: ($, { text }) => $.evolve({ link: text, error: '' }),
+    Joining: $ => {
+      const parsed = parseLink($.model.link)
+      if ('hint' in parsed) return $.evolve({ error: parsed.hint, notice: '' })
+      return $.evolve({ busy: true, error: '', notice: '' }).run(JoinWithLink.make(parsed))
+    },
+    // A join opens the team it landed in, so the panel shows the roster that just arrived, and the link keeps it.
+    Joined: ($, { team, name }) => {
+      PageUrl.write({ team })
+      return $.evolve({ busy: false, link: '', selected: team, notice: `Joined ${name}.` }).run(LoadTeam.make())
     },
     // The one upward event an island has: the shell opens the row's thread in its own panel.
     ClickedOpen: ($, { thread }) => $.emit(IslandEvents.OpenPanel({ kind: threadKind, params: { threadId: thread } })),
@@ -596,12 +710,18 @@ export const TeamNoDeps = TeamDef.make({
         model.error === '' ? h.p.attr('id', 'team-error') : h.p.attr('id', 'team-error').attr('role', 'alert').class(inlineError).children(model.error),
         model.notice === '' ? null : h.p.attr('id', 'team-notice').attr('role', 'status').class(settingsNote).children(model.notice),
         teams.length === 0
-          ? model.error === ''
-            ? h.p
-                .attr('id', 'team-empty')
-                .class(settingsNote)
-                .children('No team yet. `mao team create <project>` makes one for a repository with a remote, then its invite code adds your teammates.')
-            : null
+          ? [
+              // A joiner has no team yet: the link a teammate sent is the other way in.
+              model.error === ''
+                ? h.p
+                    .attr('id', 'team-empty')
+                    .class(settingsNote)
+                    .children(
+                      'No team yet. `mao team create <project>` makes one for a repository with a remote, then its invite code adds your teammates — or join one with the link a teammate sent.',
+                    )
+                : null,
+              joinView(h, model),
+            ]
           : [
               // Several teams on one installation: one of them open at a time, and the pick is the link's `?team=`.
               teams.length < 2
@@ -667,6 +787,7 @@ export const TeamNoDeps = TeamDef.make({
               shared.length > 0 && rows.length === 0
                 ? h.p.attr('data-feed-filtered-empty', '').class(settingsNote).children(`Nothing from ${model.filter} right now.`)
                 : null,
+              joinView(h, model),
             ],
       )
   },
@@ -677,5 +798,15 @@ export const TeamEvents = IslandEvents
 
 /** Team on Effect UI: its Commands read and write through the page's connection, provided by the island. */
 export const Team = TeamNoDeps.pipe(
-  Component.provide([LoadTeam.layer, InviteCode.layer, CopyCode.layer, LoadComments.layer, Comment.layer, SetLevel.layer, SetRole.layer, RemoveMember.layer]),
+  Component.provide([
+    LoadTeam.layer,
+    InviteCode.layer,
+    JoinWithLink.layer,
+    CopyCode.layer,
+    LoadComments.layer,
+    Comment.layer,
+    SetLevel.layer,
+    SetRole.layer,
+    RemoveMember.layer,
+  ]),
 )
