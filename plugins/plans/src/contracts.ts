@@ -41,7 +41,9 @@ export const Condition = Schema.Union([
   }),
   Schema.TaggedStruct('Judge', {
     criteria: Statement(4_000).annotate({ description: 'What a pass requires, each condition concrete and checkable.' }),
-    agent: Schema.optionalKey(Schema.String).annotate({ description: 'The agent the judge turn runs as; defaults to the plan’s agent.' }),
+    model: Schema.optionalKey(Schema.String).annotate({
+      description: 'The model the judge turn uses; omitted means the installation’s configured or cheapest model.',
+    }),
   }),
   Schema.TaggedStruct('Approval', {
     reason: Schema.optionalKey(ApprovalReason).annotate({
@@ -65,12 +67,29 @@ export const StepLoop = Schema.Struct({
   maxCostMicros: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
     description: 'Spend limit of this step’s rounds, in micro-dollars.',
   }),
-  timeoutMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 30 * 24 * 3_600_000 }))),
+  timeoutMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 30 * 24 * 3_600_000 }))).annotate({
+    description: 'How long each wait of this step may last, in ms: an event or a person that never arrives parks the step instead of holding it open.',
+  }),
   stallRounds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: 50 }))).annotate({
     description: 'Consecutive rounds that produced nothing new before the step parks. Default 3.',
   }),
 })
 export type StepLoop = typeof StepLoop.Type
+
+/**
+ * What undoes a step, or why nothing can. The run is a saga (`runs` compensates a failed or cancelled plan), so a step
+ * that changes something outside the workspace says what reverts it; a step that only reads says why it needs no undo,
+ * which is the one field that makes "this step is reversible" a claim and not a hope.
+ */
+export const StepRollback = Schema.Union([
+  Schema.TaggedStruct('Undo', {
+    run: Schema.NonEmptyArray(TriggerAction).annotate({ description: 'The actions that undo this step, run when the plan fails or is cancelled.' }),
+  }),
+  Schema.TaggedStruct('None', {
+    reason: Statement(1_000).annotate({ description: 'Why this step needs no undo: it reads, or it is the last word on what it changes.' }),
+  }),
+])
+export type StepRollback = typeof StepRollback.Type
 
 export const Step = Schema.Struct({
   key: StepKey.annotate({ description: 'Stable journal key of this step; unique in the plan.' }),
@@ -83,6 +102,9 @@ export const Step = Schema.Struct({
   loop: Schema.optionalKey(StepLoop),
   onFail: Schema.optionalKey(Schema.Struct({ repair: Statement(4_000) })).annotate({
     description: 'One repair round with this instruction when the condition fails, then the loop continues.',
+  }),
+  rollback: Schema.optionalKey(StepRollback).annotate({
+    description: 'What undoes this step (`{ _tag: "Undo", run: [...] }`), or why nothing can (`{ _tag: "None", reason }`).',
   }),
   after: Schema.optionalKey(Schema.NonEmptyArray(TriggerAction)).annotate({ description: 'Runs once the condition holds, before the next step.' }),
 })
@@ -110,16 +132,38 @@ export const PlanRow = Schema.Struct({
 })
 export type PlanRow = typeof PlanRow.Type
 
+/** Where a plan is, read from its run: the run is the state machine and this is the word a person reads. */
+export const PlanPhase = Schema.Literals(['none', 'pending', 'running', 'waiting', 'complete', 'failed', 'cancelled'])
+export type PlanPhase = typeof PlanPhase.Type
+
+/**
+ * How far one step got. `done` once its condition held, `waiting` while it is parked on that condition, `rejected` when
+ * a person refused its gate (the next round asks again), `failed` when the plan ended on it.
+ */
+export const PlanStepState = Schema.Literals(['pending', 'running', 'waiting', 'done', 'rejected', 'failed'])
+export type PlanStepState = typeof PlanStepState.Type
+
+/** One step as the CLI, the TUI and the palette read it: its key, how far it got, and its kind of condition. */
+export const PlanStepLine = Schema.Struct({
+  key: StepKey,
+  state: PlanStepState,
+  /** The condition's kind, lower-case: `checks`, `judge`, `approval` or `event`. */
+  condition: Schema.String,
+  rounds: Count,
+})
+export type PlanStepLine = typeof PlanStepLine.Type
+
 /** One step as the UI reads it: its instruction, its condition, and how far it got. */
 export const PlanStepView = Schema.Struct({
   key: StepKey,
   title: Schema.NullOr(Schema.String),
   condition: Condition,
-  /** `pending` until its first round is journaled, `passed` once its condition held, `failed` once it parked. */
-  state: Schema.Literals(['pending', 'running', 'waiting', 'passed', 'failed']),
+  state: PlanStepState,
   rounds: Count,
   /** The receipt a `Checks` condition produced, when the journal names one. */
   receiptId: Schema.NullOr(Schema.String),
+  /** What undoes the step, or why nothing can; null when the step declared neither. */
+  rollback: Schema.NullOr(StepRollback),
 })
 export type PlanStepView = typeof PlanStepView.Type
 
@@ -212,9 +256,15 @@ export const plansGet = defineOperation({
   id: 'plans.get',
   kind: 'query',
   description:
-    'The plan of a thread (or one plan by id): its steps, each step’s condition and how far it got, and the run behind it. `plan: null` when the thread has none. Read-only.',
+    'The plan of a thread (or one plan by id): `phase`, its steps (`key`, `state`, kind of `condition`, `rounds`) and the run behind it with each step’s condition and how far it got. `plan: null` and `phase: "none"` when the thread has none. Read-only.',
   input: Schema.Struct(Target),
-  output: Schema.Struct({ plan: Schema.NullOr(PlanDetail) }),
+  output: Schema.Struct({
+    plan: Schema.NullOr(PlanDetail),
+    /** The plan's phase, `none` when the thread has no plan. */
+    phase: PlanPhase,
+    /** Every step in order, flat: what a render shows and a script reads. */
+    steps: Schema.Array(PlanStepLine),
+  }),
   error: PlansError,
 })
 
@@ -267,7 +317,7 @@ export const plansExtend = defineOperation({
   id: 'plans.extend',
   kind: 'mutation',
   description:
-    'Adds rounds to the step that is waiting at its round cap (`runs.signal` `plan.extend`): 1–32, never past 256. A person may extend any waiting step; an agent only the step it is working on, with a justification. Do not use it to re-poll work waiting on a person. Runs only when the user asked or the plan’s last round calls for it.',
+    'Continues the step a plan is parked on (`runs.signal` `plan.extend`): 1–32 rounds, never past 256. A step parks at its round cap, on a stall (rounds that produced nothing new), on a condition it cannot run (no declared checks, no judge model) and after a person rejected its gate, which the next round asks again. A person may extend any parked step; an agent only one it stalled or ran out of rounds on, with a justification. Runs only when the user asked or the plan’s last round calls for it.',
   input: Schema.Struct({
     ...Target,
     rounds: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 32 })).annotate({ description: 'Number of additional rounds, from 1 to 32.' }),
@@ -282,8 +332,11 @@ export const plansApprove = defineOperation({
   kind: 'mutation',
   approval: true,
   description:
-    'Approves the person a plan step waits for and resumes the plan. The approvers are the plan’s owner plus the participants the step names in `by`; the agent or run that did the step’s work can never approve it, and neither can an agent, bot or service. Recorded once per wait. Runs only when the user asked.',
-  input: Schema.Struct(Target),
+    'Approves the person a plan step waits for and resumes the plan. `key` names the step whose gate to answer, when the plan has several; it defaults to the step waiting now. The approvers are the plan’s owner plus the participants the step names in `by`; the agent or run that did the step’s work can never approve it, and neither can an agent, bot or service. Recorded once per wait. Runs only when the user asked.',
+  input: Schema.Struct({
+    ...Target,
+    key: Schema.optionalKey(StepKey).annotate({ description: 'The step whose gate to answer; defaults to the step waiting now.' }),
+  }),
   output: PlanSummary,
   error: PlansError,
 })
@@ -293,9 +346,10 @@ export const plansReject = defineOperation({
   kind: 'mutation',
   approval: true,
   description:
-    'Rejects the person a plan step waits for, with the reason the approver gives. The step parks (`ApprovalMode` return): the plan tells the agent what was rejected and waits, instead of failing and losing the work. Same approvers as plans.approve. Runs only when the user asked.',
+    'Rejects the person a plan step waits for, with the reason the approver gives. The step parks (`ApprovalMode` return): the plan records what was rejected and waits, instead of failing and losing the work; a later `plans.extend` runs a repair round and asks again. Same approvers as `plans.approve`. Runs only when the user asked.',
   input: Schema.Struct({
     ...Target,
+    key: Schema.optionalKey(StepKey).annotate({ description: 'The step whose gate to answer; defaults to the step waiting now.' }),
     reason: Schema.optionalKey(Schema.Trimmed.check(Schema.isMaxLength(2_000))).annotate({ description: 'Why the approval was rejected.' }),
   }),
   output: PlanSummary,
@@ -318,27 +372,58 @@ export const plansWatch = defineOperation({
 /** The run kind a plan runs as. */
 export const planRunKind = 'plan.run'
 
+/**
+ * The event a parked step waits for: one channel for every reason a step stops (its round cap, a stall, a condition it
+ * cannot run, a gate a person rejected). `plans.extend` delivers it, so a person has one command to continue a plan.
+ */
+export const planExtendEvent = 'plan.extend'
+
 /** The activity a step's first round journals; a later round appends `:round-<n>`. */
 const stepActivityOf = (stepKey: string) => `step:${stepKey}`
 
-/** The approval wait a step parks on, so `plans.approve` can find which step and who was named. */
-const approvalKeyOf = (planId: string, stepKey: string) => `plan.${planId}.${stepKey}`
+/**
+ * The approval wait a gate parks on, so `plans.approve` can find which step and who was named. A gate a person rejected
+ * is asked again by the next round under the attempt's own key: a decision is recorded once per wait.
+ */
+const approvalKeyOf = (planId: string, stepKey: string, attempt = 1) => (attempt <= 1 ? `plan.${planId}.${stepKey}` : `plan.${planId}.${stepKey}.${attempt}`)
 
 /** The step an approval key names, or null when the key is not a plan approval. */
 const stepOfApprovalKey = (key: string): string | null => {
   const parts = key.split('.')
-  return parts.length === 3 && parts[0] === 'plan' && parts[2] !== undefined && parts[2] !== '' ? parts[2] : null
+  return parts.length >= 3 && parts[0] === 'plan' && parts[2] !== undefined && parts[2] !== '' ? parts[2] : null
 }
 
-/** The journal keys a plan derives: a step's activity, and the approval wait a gate parks on. */
+/**
+ * The journal names a plan derives. A step is its own namespace: `step:<key>:round-<n>` is one attempt (the change it
+ * makes), `:check-<n>` what its condition said, `:receipt-<id>` the checks receipt it produced, `:rejected-<n>` a person's
+ * refusal, `:after` the work that ran once its condition held.
+ */
+const roundActivityOf = (stepKey: string, round: number) => `${stepActivityOf(stepKey)}:round-${round}`
+const checkActivityOf = (stepKey: string, round: number) => `${stepActivityOf(stepKey)}:check-${round}`
+const receiptActivityOf = (stepKey: string, round: number, receiptId: string) => `${stepActivityOf(stepKey)}:receipt-${round}-${receiptId}`
+const rejectedActivityOf = (stepKey: string, attempt: number) => `${stepActivityOf(stepKey)}:rejected-${attempt}`
+const parkedActivityOf = (stepKey: string, park: number) => `${stepActivityOf(stepKey)}:parked-${park}`
+const afterActivityOf = (stepKey: string) => `${stepActivityOf(stepKey)}:after`
+
+/** The journal keys a plan derives: a step's activity, its round's names, and the approval wait a gate parks on. */
 export class PlanKeys {
   static readonly stepActivityOf = stepActivityOf
   static readonly approvalKeyOf = approvalKeyOf
   static readonly stepOfApprovalKey = stepOfApprovalKey
+  static readonly roundActivityOf = roundActivityOf
+  static readonly checkActivityOf = checkActivityOf
+  static readonly receiptActivityOf = receiptActivityOf
+  static readonly rejectedActivityOf = rejectedActivityOf
+  static readonly parkedActivityOf = parkedActivityOf
+  static readonly afterActivityOf = afterActivityOf
 }
 
 export const PlanRunInput = Schema.Struct({ planId: Schema.String, threadId: Schema.String, definition: PlanDefinition, runId: Schema.String })
 export type PlanRunInput = typeof PlanRunInput.Type
+
+/** What a finished plan run reports: every step that ran, and in how many rounds it proved itself. */
+export const PlanRunOutput = Schema.Struct({ steps: Schema.Array(Schema.Struct({ key: Schema.String, rounds: Count })) })
+export type PlanRunOutput = typeof PlanRunOutput.Type
 
 export const operations = [
   plansStart,

@@ -4,11 +4,23 @@ import { todosWrite } from '@maocode/agent-plan/contracts'
 import { CallerGrant, Kernel, type KernelShape, withInvocation } from '@maocode/kernel'
 import { runsKinds, runsList, runsStart } from '@maocode/runs'
 import { threadsCreate } from '@maocode/threads/contracts'
+import { runsSignal } from '@maocode/runs'
 import { Effect, FileSystem, Path, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { type Condition, type PlanDefinition, plansApprove, plansCancel, plansGet, plansList, plansResume, plansStart } from '../src/index.ts'
+import {
+  type Condition,
+  type PlanDefinition,
+  plansApprove,
+  plansCancel,
+  plansExtend,
+  plansGet,
+  plansList,
+  plansReject,
+  plansResume,
+  plansStart,
+} from '../src/index.ts'
 import { PlanRules } from '../src/index.ts'
-import { agentIn, alice, session } from './harness.ts'
+import { agentIn, alice, session, untilApproval, untilParked, untilState } from './harness.ts'
 
 const databaseFile = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
@@ -18,14 +30,15 @@ const databaseFile = Effect.gen(function* () {
 
 const step = (key: string, instruction: string, condition: Condition) => ({ key, title: instruction, do: instruction, condition })
 
-const twoSteps: PlanDefinition = {
-  title: 'Fix the duplicate charge and ship it',
+/**
+ * Two steps with no agent and no checks: an event, then a person. What parks here is the engine itself, so this plan is
+ * the smallest one that exercises rounds, a `where`, an approval and a completion.
+ */
+const gated: PlanDefinition = {
+  title: 'Land the effect upgrade',
   steps: [
-    step('fix', 'Reproduce the duplicate charge in a test, fix it, keep the test.', { _tag: 'Checks', checks: ['typecheck', 'test'] }),
-    step('land', 'Land the change once the suite is green.', {
-      _tag: 'Judge',
-      criteria: 'The receipt is green and the diff touches only the charge path.',
-    }),
+    { key: 'ci', title: 'Wait for CI', condition: { _tag: 'Event', name: 'plan.ci', where: [{ path: 'data.conclusion', equals: 'success' }] } },
+    { key: 'ship', title: 'Approve the landing', condition: { _tag: 'Approval', reason: 'production', note: 'CI is green on the upgrade branch' } },
   ],
 }
 
@@ -54,28 +67,54 @@ const scenario = (title: string, body: (kernel: KernelShape) => Effect.Effect<vo
 const threadOf = (kernel: KernelShape, title: string) => kernel.invoke(threadsCreate, { title }).pipe(withInvocation(alice))
 
 describe('plans', () => {
-  scenario('runs a plan as one durable run: every step journaled, the plan complete once its steps are', kernel =>
+  scenario('runs a plan as one durable run: each step parks on its own condition until that condition holds', kernel =>
     Effect.gen(function* () {
-      const thread = yield* threadOf(kernel, 'duplicate charge')
-      const started = yield* kernel.invoke(plansStart, { threadId: thread.id, plan: twoSteps }).pipe(withInvocation(alice))
-      assert.deepInclude(started, { threadId: thread.id, title: twoSteps.title, state: 'completed', steps: 2 })
+      const thread = yield* threadOf(kernel, 'land the upgrade')
+      const started = yield* kernel.invoke(plansStart, { threadId: thread.id, plan: gated }).pipe(withInvocation(alice))
+      assert.deepInclude(started, { threadId: thread.id, title: gated.title, state: 'waiting', currentStep: 'ci', steps: 2 })
 
-      const detail = yield* kernel.invoke(plansGet, { threadId: thread.id }).pipe(withInvocation(alice))
-      assert.isNotNull(detail.plan)
-      if (detail.plan === null) return
-      assert.deepInclude(detail.plan.plan, { id: started.id, runId: started.runId, owner: 'alice' })
+      const parked = yield* kernel.invoke(plansGet, { threadId: thread.id }).pipe(withInvocation(alice))
+      assert.strictEqual(parked.phase, 'waiting')
       assert.deepStrictEqual(
-        detail.plan.steps.map(entry => [entry.key, entry.state, entry.condition._tag]),
+        parked.steps.map(entry => [entry.key, entry.state, entry.condition, entry.rounds]),
         [
-          ['fix', 'passed', 'Checks'],
-          ['land', 'passed', 'Judge'],
+          ['ci', 'waiting', 'event', 1],
+          ['ship', 'pending', 'approval', 0],
         ],
-        'each step shows its condition and that it passed',
+        'the plan waits on its first condition and the second step never started',
       )
-      assert.lengthOf(detail.plan.run.activities, 2, 'one journaled activity per step')
+
+      // An unrelated delivery is consumed and the wait re-arms: a plan is not done by any event that happens to arrive.
+      yield* kernel.invoke(runsSignal, { event: 'plan.ci', runId: started.runId, data: { conclusion: 'failure' } }).pipe(withInvocation(alice))
+      const unmatched = yield* kernel.invoke(plansGet, { id: started.id }).pipe(withInvocation(alice))
+      assert.strictEqual(unmatched.phase, 'waiting')
+      assert.strictEqual(unmatched.steps[0]?.state, 'waiting')
+      assert.strictEqual(unmatched.steps[0]?.rounds, 1, 'an unrelated delivery re-arms the wait inside the same round')
+
+      yield* kernel.invoke(runsSignal, { event: 'plan.ci', runId: started.runId, data: { conclusion: 'success' } }).pipe(withInvocation(alice))
+      yield* untilApproval(started.runId)
+      const gated2 = yield* kernel.invoke(plansGet, { id: started.id }).pipe(withInvocation(alice))
+      assert.deepStrictEqual(
+        gated2.steps.map(entry => [entry.key, entry.state]),
+        [
+          ['ci', 'done'],
+          ['ship', 'waiting'],
+        ],
+        'the event moved the plan off step 1 onto the person’s gate',
+      )
+
+      const approved = yield* kernel.invoke(plansApprove, { id: started.id, key: 'ship' }).pipe(withInvocation(alice))
+      assert.isTrue(['running', 'completed'].includes(approved.state))
+      yield* untilState(started.runId, 'completed')
+      const complete = yield* kernel.invoke(plansGet, { id: started.id }).pipe(withInvocation(alice))
+      assert.strictEqual(complete.phase, 'complete')
+      assert.deepStrictEqual(
+        complete.steps.map(entry => entry.state),
+        ['done', 'done'],
+      )
 
       const listed = yield* kernel.invoke(plansList, { threadId: thread.id }).pipe(withInvocation(alice))
-      assert.deepInclude(listed[0], { id: started.id, state: 'completed', steps: 2 })
+      assert.deepInclude(listed[0], { id: started.id, state: 'completed', steps: 2, currentStep: null })
     }),
   )
 
@@ -157,7 +196,7 @@ describe('plans', () => {
   scenario('plans.approve says the plan waits on no person, and resume is a person’s decision', kernel =>
     Effect.gen(function* () {
       const thread = yield* threadOf(kernel, 'nothing to approve')
-      const started = yield* kernel.invoke(plansStart, { threadId: thread.id, plan: twoSteps }).pipe(withInvocation(alice))
+      const started = yield* kernel.invoke(plansStart, { threadId: thread.id, plan: gated }).pipe(withInvocation(alice))
       const refused = yield* Effect.flip(kernel.invoke(plansApprove, { id: started.id }).pipe(withInvocation(alice)))
       assert.strictEqual(refused._tag, 'PlansRefused')
       assert.include(refused.message, 'waits on no person')
@@ -168,20 +207,59 @@ describe('plans', () => {
     }),
   )
 
-  scenario('plans.cancel settles the plan and reads back from the run', kernel =>
+  scenario('plans.cancel ends a plan parked on a condition, and the plan reads back as cancelled', kernel =>
     Effect.gen(function* () {
       const thread = yield* threadOf(kernel, 'cancel it')
-      const started = yield* kernel.invoke(plansStart, { threadId: thread.id, plan: twoSteps }).pipe(withInvocation(alice))
+      const started = yield* kernel.invoke(plansStart, { threadId: thread.id, plan: gated }).pipe(withInvocation(alice))
+      assert.strictEqual(started.state, 'waiting')
+      yield* untilState(started.runId, 'waiting')
       const cancelled = yield* kernel.invoke(plansCancel, { id: started.id, reason: 'wrong plan' }).pipe(withInvocation(alice))
       assert.strictEqual(cancelled.id, started.id)
-      assert.isTrue(['cancelled', 'completed'].includes(cancelled.state))
+      assert.strictEqual(cancelled.state, 'cancelled')
+      const read = yield* kernel.invoke(plansGet, { id: started.id }).pipe(withInvocation(alice))
+      assert.strictEqual(read.phase, 'cancelled')
+      assert.deepStrictEqual(
+        read.steps.map(entry => entry.state),
+        ['failed', 'pending'],
+      )
+    }),
+  )
+
+  scenario('plans.reject parks the step instead of failing the plan, and plans.extend asks the person again', kernel =>
+    Effect.gen(function* () {
+      const thread = yield* threadOf(kernel, 'reject the gate')
+      const started = yield* kernel.invoke(plansStart, { threadId: thread.id, plan: gated }).pipe(withInvocation(alice))
+      yield* kernel.invoke(runsSignal, { event: 'plan.ci', runId: started.runId, data: { conclusion: 'success' } }).pipe(withInvocation(alice))
+      yield* untilApproval(started.runId)
+      const rejected = yield* kernel.invoke(plansReject, { id: started.id, key: 'ship', reason: 'wrong version' }).pipe(withInvocation(alice))
+      assert.isTrue(['waiting', 'running'].includes(rejected.state), 'a rejection parks the plan, it never fails it')
+      yield* untilParked(started.runId)
+
+      const parked = yield* kernel.invoke(plansGet, { id: started.id }).pipe(withInvocation(alice))
+      assert.deepStrictEqual(
+        parked.steps.map(entry => entry.state),
+        ['done', 'rejected'],
+      )
+
+      // A parked step waits for a person's decision, and the one command that continues it is plans.extend.
+      yield* kernel
+        .invoke(plansExtend, { id: started.id, rounds: 1, justification: 'The version is pinned now, ask the release owner again.' })
+        .pipe(withInvocation(alice))
+      yield* untilApproval(started.runId)
+      const again = yield* kernel.invoke(plansGet, { id: started.id }).pipe(withInvocation(alice))
+      assert.strictEqual(again.steps[1]?.state, 'waiting', 'the repair round asked the same person again')
+
+      yield* kernel.invoke(plansApprove, { id: started.id, key: 'ship' }).pipe(withInvocation(alice))
+      yield* untilState(started.runId, 'completed')
+      const complete = yield* kernel.invoke(plansGet, { id: started.id }).pipe(withInvocation(alice))
+      assert.strictEqual(complete.phase, 'complete')
     }),
   )
 
   scenario('refuses a caller granted runs.start but not plans.start, so a device cannot start the plan kind', kernel =>
     Effect.gen(function* () {
       const thread = yield* threadOf(kernel, 'a plan a device may not start')
-      const input = { planId: 'plan-1', definition: twoSteps, runId: 'run-1', threadId: thread.id }
+      const input = { planId: 'plan-1', definition: gated, runId: 'run-1', threadId: thread.id }
       const start = (runId: string) => kernel.invoke(runsStart, { kind: 'plan.run', input, runId, threadId: thread.id }).pipe(withInvocation(alice))
       const refused = yield* start('denied').pipe(Effect.provideService(CallerGrant, new Set([runsStart.id])), Effect.flip)
       assert.strictEqual(refused._tag, 'OperationDenied')
@@ -191,7 +269,7 @@ describe('plans', () => {
       assert.deepStrictEqual(yield* kernel.invoke(runsList, {}), [], 'refused at admit: no run row was written')
 
       const granted = yield* start('granted').pipe(Effect.provideService(CallerGrant, new Set([runsStart.id, plansStart.id])))
-      assert.deepInclude(granted, { kind: 'plan.run', state: 'completed' })
+      assert.deepInclude(granted, { kind: 'plan.run', state: 'waiting' }, 'the granted caller started a plan that parked on its first condition')
     }),
   )
 

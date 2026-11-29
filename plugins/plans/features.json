@@ -4,7 +4,7 @@
     {
       "id": "steps-with-conditions",
       "title": "A plan is steps, and each step says what proves it done",
-      "summary": "plans.start takes a plan: an ordered list of steps, each an instruction (`do`) or declarative work (`run`) plus a condition — recorded checks, a judgement, a person or an event. The plan runs as one durable `plan.run`, so every step's round and its result are journaled. plans.get shows each step's condition and how far it got; plans.list names the run's state and current step.",
+      "summary": "plans.start takes a plan: an ordered list of steps, each an instruction (`do`) or declarative work (`run`) plus a condition — recorded checks, a judgement, a person or an event. The plan runs as one durable `plan.run` and its engine takes one round at a time: the change the step makes, then the condition that proves it, each round its own journaled activity, so the proof stays with the step — a `Checks` step names the receipt it ran, and `plans.get` shows each step's condition, how far it got and what undoes it. A condition this installation cannot run parks the step instead of failing the plan.",
       "surfaces": ["cli", "agent", "mcp"],
       "operations": ["plans.start", "plans.get", "plans.list"],
       "settings": ["plans.defaultStepRounds"],
@@ -13,7 +13,7 @@
         {
           "kind": "unit",
           "file": "plugins/plans/test/plans.test.ts",
-          "test": "runs a plan as one durable run: every step journaled, the plan complete once its steps are"
+          "test": "runs a plan as one durable run: each step parks on its own condition until that condition holds"
         },
         {
           "kind": "unit",
@@ -24,6 +24,16 @@
           "kind": "unit",
           "file": "plugins/plans/test/plans.test.ts",
           "test": "plans.get names a plan id that is too short to look one up"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plans/test/step-runner.test.ts",
+          "test": "a Checks step runs the declared checks and completes the plan on the receipt it produced"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plans/test/step-runner.test.ts",
+          "test": "a cancelled plan undoes the steps that declared a rollback, newest first"
         }
       ]
     },
@@ -92,7 +102,7 @@
     {
       "id": "stop-and-resume",
       "title": "Pause, extend and cancel a plan that is not moving",
-      "summary": "plans.pause stops a plan at its next activity boundary and plans.resume continues it from its journal; only a person may resume, and the same holds for approving a gate. plans.extend adds rounds to the step parked at its cap, naming the justification, and plans.cancel settles the plan with the reason the caller gave.",
+      "summary": "plans.pause stops a plan at its next activity boundary and plans.resume continues it from its journal; only a person may resume, and the same holds for approving a gate. A step parks on one event, `plan.extend` — at its round cap, on a stall, on a condition this installation cannot run, and after a person rejected its gate — and plans.extend is the one command that continues it, with the justification the caller gives; plans.cancel settles any plan with the reason the caller gave.",
       "surfaces": ["cli", "agent"],
       "operations": ["plans.pause", "plans.resume", "plans.extend", "plans.cancel"],
       "settings": ["plans.defaultStepRounds", "plans.stallRounds"],
@@ -105,7 +115,17 @@
         {
           "kind": "unit",
           "file": "plugins/plans/test/plans.test.ts",
-          "test": "plans.cancel settles the plan and reads back from the run"
+          "test": "plans.cancel ends a plan parked on a condition, and the plan reads back as cancelled"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plans/test/step-runner.test.ts",
+          "test": "a condition this installation cannot run parks the plan with what to load, instead of failing it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plans/test/plans.test.ts",
+          "test": "plans.reject parks the step instead of failing the plan, and plans.extend asks the person again"
         }
       ]
     },

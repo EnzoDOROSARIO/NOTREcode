@@ -1,9 +1,20 @@
 import type { Participant } from '@maocode/kernel'
-import { approvalReasons, PlanIdInvalid, type PlanDefinition, PlansRefused, type PlanStepView, PlanKeys, type Step } from './contracts.ts'
+import {
+  approvalReasons,
+  PlanIdInvalid,
+  type PlanDefinition,
+  type PlanPhase,
+  PlansRefused,
+  type PlanStepLine,
+  type PlanStepView,
+  PlanKeys,
+  type Step,
+} from './contracts.ts'
 
 /**
  * The plan decisions that need no I/O, tested on their own: why a gate is refused, what a todo list promotes to, how a
- * journal projects onto steps, and who may approve a step. The engine (rounds, stall, conditions) is the step runner's.
+ * journal projects onto steps, whether a round produced anything new, and who may approve a step. The engine itself
+ * (rounds, conditions, parking) is `step-runner.ts` and `conditions.ts`.
  */
 
 /** What a refusal names so the planner can fix the plan it drafted. */
@@ -87,42 +98,113 @@ const stepsFromTodos = (input: {
 }
 
 /** How far one step got, read off the journal and the run: nothing is invented for a step the journal does not hold. */
-const stepStateOf = (input: { readonly rounds: number; readonly isLast: boolean; readonly runState: string }): PlanStepView['state'] => {
-  if (input.rounds === 0) return 'pending'
-  if (!input.isLast) return 'passed'
-  if (input.runState === 'completed') return 'passed'
+const stepStateOf = (input: {
+  readonly rounds: number
+  /** The step's newest journaled activity is a person's refusal. */
+  readonly rejected: boolean
+  readonly isLast: boolean
+  readonly runState: string
+}): PlanStepView['state'] => {
+  if (input.rounds === 0 && !input.rejected) return 'pending'
+  // A refusal is the last word on the step until a repair round follows it.
+  if (input.rejected) return 'rejected'
+  if (!input.isLast) return 'done'
+  if (input.runState === 'completed') return 'done'
   if (input.runState === 'failed' || input.runState === 'cancelled') return 'failed'
-  if (input.runState === 'waiting' || input.runState === 'waitingApproval') return 'waiting'
+  if (input.runState === 'waiting' || input.runState === 'waitingApproval' || input.runState === 'paused') return 'waiting'
   return 'running'
 }
 
+/** Where a plan is, from its run: one word for the CLI, the TUI and the palette, never a second state machine. */
+const phaseOf = (input: { readonly state: string; readonly hasPlan: boolean }): PlanPhase => {
+  if (!input.hasPlan) return 'none'
+  switch (input.state) {
+    case 'completed':
+      return 'complete'
+    case 'failed':
+      return 'failed'
+    case 'cancelled':
+      return 'cancelled'
+    case 'waiting':
+    case 'waitingApproval':
+    case 'paused':
+      return 'waiting'
+    case 'queued':
+      return 'pending'
+    default:
+      return 'running'
+  }
+}
+
 /**
- * The journal projected onto the plan's steps. A step whose round is journaled is `passed` once the run got past it; the
- * last one reads `running`, `waiting` or `waitingApproval` from the run itself, and `failed` when the run failed or was
- * cancelled on it.
+ * The stall fingerprint's account: a round whose evidence repeats the previous one produced nothing new. After
+ * `threshold` such rounds in a row the step stalls — more rounds would only re-read what already failed.
+ */
+const accountRound = (input: { readonly previous: string | null; readonly current: string; readonly idle: number; readonly threshold: number }) => {
+  const idle = input.previous !== null && input.previous === input.current ? input.idle + 1 : 0
+  return { idle, stalled: idle >= input.threshold }
+}
+
+/**
+ * The journal projected onto the plan's steps. A step whose round is journaled is `done` once the run got past it; the
+ * last one reads `running`, `waiting` or `rejected` from the run and its own newest marker, and `failed` when the run
+ * failed or was cancelled on it. The journal's activity list carries no order worth trusting, so every marker names its
+ * round and the projection compares those numbers.
  */
 const stepViews = (input: {
   readonly definition: PlanDefinition
-  readonly activities: ReadonlyArray<{ readonly name: string; readonly committedAt: number }>
+  readonly activities: ReadonlyArray<{ readonly name: string }>
   readonly state: string
 }): ReadonlyArray<PlanStepView> => {
-  const reached = (step: Step) => {
+  const namesOf = (step: Step) => {
     const name = PlanKeys.stepActivityOf(step.key)
-    return input.activities.filter(activity => activity.name === name || activity.name.startsWith(`${name}:`))
+    return input.activities.flatMap(activity => (activity.name.startsWith(`${name}:`) ? [activity.name.slice(name.length + 1)] : []))
   }
-  const last = input.definition.steps.findLastIndex(step => reached(step).length > 0)
+  const markers = (names: ReadonlyArray<string>, kind: 'round' | 'rejected') =>
+    names.flatMap(name => {
+      const match = new RegExp(`^${kind}-(\\d+)$`, 'u').exec(name)
+      return match?.[1] === undefined ? [] : [Number(match[1])]
+    })
+  const last = input.definition.steps.findLastIndex(step => namesOf(step).length > 0)
   return input.definition.steps.map((step, index) => {
-    const rounds = reached(step)
+    const names = namesOf(step)
+    const rounds = markers(names, 'round')
+    const refusals = markers(names, 'rejected')
+    const latestRound = Math.max(0, ...rounds)
+    const latestRefusal = Math.max(-1, ...refusals)
     return {
       key: step.key,
       title: step.title ?? null,
       condition: step.condition,
-      state: stepStateOf({ rounds: rounds.length, isLast: index === last, runState: input.state }),
+      state: stepStateOf({
+        rounds: rounds.length,
+        rejected: latestRefusal >= latestRound && latestRefusal >= 0,
+        isLast: index === last,
+        runState: input.state,
+      }),
       rounds: rounds.length,
-      receiptId: null,
+      receiptId: receiptOf(names),
+      rollback: step.rollback ?? null,
     }
   })
 }
+
+/** The newest checks receipt a step's journal names (`receipt-<round>-<id>`), or null. */
+const receiptOf = (names: ReadonlyArray<string>): string | null => {
+  let newest: { readonly round: number; readonly id: string } | null = null
+  for (const name of names) {
+    const match = /^receipt-(\d+)-(.+)$/u.exec(name)
+    const round = match?.[1] === undefined ? undefined : Number(match[1])
+    const id = match?.[2]
+    if (round === undefined || id === undefined) continue
+    if (newest === null || round >= newest.round) newest = { round, id }
+  }
+  return newest?.id ?? null
+}
+
+/** The same steps, flat: what the CLI and the palette print and what a script reads. */
+const stepLines = (views: ReadonlyArray<PlanStepView>): ReadonlyArray<PlanStepLine> =>
+  views.map(view => ({ key: view.key, state: view.state, condition: view.condition._tag.toLowerCase(), rounds: view.rounds }))
 
 /** Who may answer the gate a step waits on: the plan's owner, plus the participants the step names. */
 const approversOf = (input: { readonly owner: string; readonly step: Step }): ReadonlyArray<string> => {
@@ -193,7 +275,11 @@ export class PlanRules {
   static readonly refusalOf = refusalOf
   static readonly stepsFromTodos = stepsFromTodos
   static readonly stepStateOf = stepStateOf
+  static readonly phaseOf = phaseOf
+  static readonly accountRound = accountRound
   static readonly stepViews = stepViews
+  static readonly stepLines = stepLines
+  static readonly receiptOf = receiptOf
   static readonly approversOf = approversOf
   static readonly mayApprove = mayApprove
   static readonly planIdInvalid = planIdInvalid

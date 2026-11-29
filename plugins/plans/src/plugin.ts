@@ -19,7 +19,10 @@ import { threadsGet } from '@maocode/threads/contracts'
 import { Clock, Effect, Option, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
+  defaultStepRounds,
+  maxStepRounds,
   operations,
+  planExtendEvent,
   planRunKind,
   type PlanDefinition,
   type PlanDetail,
@@ -47,6 +50,15 @@ import type { PlanRunInput as PlanRunInputShape } from './contracts.ts'
 import { planRun } from './run-kind.ts'
 import { makeStore, migrations } from './store.ts'
 
+/** A plan's settings (`plugins.builtin.plans.config`): what a step gets when it names no loop of its own. */
+export const PlansOptions = Schema.Struct({
+  /** Rounds a step gets when its `loop` names none. Default 20, never past 256. */
+  defaultStepRounds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: maxStepRounds }))),
+  /** Consecutive rounds a step may produce nothing new before it parks as stalled. Default 3. */
+  stallRounds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: 50 }))),
+})
+export type PlansOptions = typeof PlansOptions.Type
+
 /** The person a plan works for: a person calling, or the one an agent or automation acts for. */
 const ownerOf = (participant: Participant): string => (participant.kind === 'human' ? participant.id : (participant.onBehalfOf?.id ?? participant.id))
 
@@ -54,9 +66,9 @@ const ownerOf = (participant: Participant): string => (participant.kind === 'hum
 const openStates: ReadonlyArray<RunState> = ['queued', 'running', 'waitingApproval', 'waiting', 'paused']
 
 /**
- * Nobody has worked a step yet in this revision: a plan journals one activity per step and starts no agent round, so a
- * step's only participant is the plan's owner, who is an approver on purpose. The step runner names the participants its
- * rounds ran as here, so the person who did a step's work is never one of its approvers.
+ * A step's work is done by agent turns, and `mayApprove` already refuses every non-person: the agent that did the work
+ * can never sign it off. What is left is a person who did the work by hand, which a plan does not track yet, so this
+ * list stays empty rather than guessing an approver out of somebody's way.
  */
 const noWorkers: ReadonlyArray<string> = []
 
@@ -70,12 +82,13 @@ const decodeRunInput = Schema.decodeUnknownEffect(PlanRunInput)
  * thread's plan. Setup needs the `SqlClient` and uses runs (start, pause, resume, cancel, signal, approve, reject,
  * watch), threads and the agent plan's todos. The step engine itself is `run-kind.ts`.
  */
-export const plansPlugin = () =>
+export const plansPlugin = (options: PlansOptions = {}) =>
   definePlugin({
     id: 'plans',
     version: '0.1.0',
     operations,
     setup: Effect.gen(function* () {
+      const settings = yield* Schema.decodeUnknownEffect(PlansOptions)(options)
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'plans', migrations })
       const store = makeStore(sql)
@@ -86,9 +99,9 @@ export const plansPlugin = () =>
       const definitionOf = (run: RunDetail) =>
         decodeRunInput(run.input).pipe(
           Effect.map(decoded => decoded.definition),
-          Effect.mapError(() =>
+          Effect.mapError(error =>
             refused(
-              `run ${run.runId} holds a plan this plugin cannot read`,
+              `run ${run.runId} holds a plan this plugin cannot read: ${error.message}`,
               'The plan definition is journaled as the run input; a run started by something else is not a plan. Start a new plan with plans.start.',
             ),
           ),
@@ -129,16 +142,25 @@ export const plansPlugin = () =>
               ),
             )
           const definition = yield* definitionOf(run)
+          const steps = PlanRules.stepViews({ definition, activities: run.activities, state: run.state })
           return {
             summary: summaryOf(row, run, definition),
             detail: {
               plan: row,
               run,
               definition,
-              steps: PlanRules.stepViews({ definition, activities: run.activities, state: run.state }),
+              steps,
             } satisfies PlanDetail,
           }
         })
+
+      /** What `plans.get` answers: the plan in full, plus the phase and the step lines a render and a script read flat. */
+      const projected = (row: PlanRow) =>
+        Effect.map(describe(row), found => ({
+          plan: found.detail,
+          phase: PlanRules.phaseOf({ state: found.detail.run.state, hasPlan: true }),
+          steps: PlanRules.stepLines(found.detail.steps),
+        }))
 
       const resolve = (target: { readonly id?: string | undefined; readonly threadId?: string | undefined }) =>
         Effect.gen(function* () {
@@ -211,6 +233,37 @@ export const plansPlugin = () =>
         return gate === null ? Effect.succeed(definition) : Effect.fail(gate)
       }
 
+      /**
+       * The plan's spend limit, as one `budgets.set` row scoped to its run: a guard then refuses an overspending call
+       * inside a step, whichever plugin makes it, instead of the engine counting what a round cost. Set before the run
+       * exists, so a refused budget starts nothing; an installation without the budgets plugin runs without one.
+       */
+      const setBudget = (input: { readonly planId: string; readonly runId: string; readonly limitMicros: number }) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          if (Option.isNone(yield* Effect.option(kernel.operation('budgets.set')))) return
+          yield* kernel
+            .invokeEncoded('budgets.set', {
+              budget: {
+                id: `plan-${input.planId.slice(0, 8)}`,
+                scope: 'run',
+                subject: input.runId,
+                metric: 'costMicros',
+                window: 'total',
+                limit: input.limitMicros,
+              },
+              resume: false,
+            })
+            .pipe(
+              Effect.mapError(() =>
+                refused(
+                  `the plan’s budget of ${input.limitMicros} micro-dollars could not be set`,
+                  'A budget is set by a person: ask them to start the plan (mao plans start), or start it without budgetMicros.',
+                ),
+              ),
+            )
+        })
+
       const start = (input: typeof plansStart.input.Type) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
@@ -241,6 +294,7 @@ export const plansPlugin = () =>
               ),
             ),
           )
+          if (definition.budgetMicros !== undefined) yield* setBudget({ planId: id, runId, limitMicros: definition.budgetMicros })
           yield* kernel.invoke(runsStart, { kind: planRunKind, input: runInput, threadId, runId })
           const row: PlanRow = {
             id,
@@ -262,16 +316,13 @@ export const plansPlugin = () =>
        */
       const detail = (input: typeof plansGet.input.Type) =>
         Effect.gen(function* () {
-          if (input.id !== undefined) {
-            const row = yield* resolve(input)
-            return { plan: (yield* describe(row)).detail }
-          }
+          if (input.id !== undefined) return yield* projected(yield* resolve(input))
           const found = yield* resolve({ threadId: input.threadId }).pipe(
             Effect.map(row => Option.some(row)),
             Effect.catchTag('PlanNotFound', () => Effect.succeed(Option.none<PlanRow>())),
           )
-          if (Option.isNone(found)) return { plan: null }
-          return { plan: (yield* describe(found.value)).detail }
+          if (Option.isNone(found)) return { plan: null, phase: 'none' as const, steps: [] }
+          return yield* projected(found.value)
         })
 
       const list = (input: typeof plansList.input.Type) =>
@@ -313,28 +364,28 @@ export const plansPlugin = () =>
           return (yield* describe(row)).summary
         })
 
-      /** Rounds are added through the journal (`plan.extend`), so the waiting step takes whatever it was given on replay. */
+      /** Rounds are added through the journal (`plan.extend`), so the parked step takes whatever it was given on replay. */
       const extended = (input: typeof plansExtend.input.Type) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const invocation = yield* CurrentInvocation
           const row = yield* resolve(input)
           const run = yield* kernel.invoke(runsGet, { runId: row.runId })
-          if (run.state !== 'waiting' || run.pendingWait?.event !== 'plan.extend')
+          if (run.state !== 'waiting' || run.pendingWait?.event !== planExtendEvent)
             return yield* refused(
-              `plan ${row.id} is ${run.state}, not out of rounds`,
-              'Extend only a step parked at its round cap. A plan waiting on a person or an event is not re-polled with more rounds.',
+              `plan ${row.id} is ${run.state} and parked on no step`,
+              'Extend only a step that parked: at its round cap, on a stall, on a condition this installation cannot run, or after a person rejected its gate (mao plans show says which).',
             )
           yield* kernel.invoke(runsSignal, {
-            event: 'plan.extend',
+            event: planExtendEvent,
             runId: row.runId,
             data: { rounds: input.rounds, justification: input.justification, by: invocation.participant.id },
           })
           return (yield* describe(row)).summary
         })
 
-      /** The gate a plan waits on: which step, and is the caller one of its approvers (and not the step's worker). */
-      const gateOf = (row: PlanRow) =>
+      /** The gate a plan waits on: which step (`key`, when the caller names one), and may this caller answer it. */
+      const gateOf = (row: PlanRow, key: string | undefined) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const invocation = yield* CurrentInvocation
@@ -342,7 +393,9 @@ export const plansPlugin = () =>
           if (run.pendingApproval === null)
             return yield* refused(
               `plan ${row.id} is ${run.state} and waits on no person`,
-              'Read it with plans.get (mao plans show): only a step parked on its Approval condition can be approved or rejected.',
+              run.pendingWait === null
+                ? 'Read it with plans.get (mao plans show): only a step parked on its Approval condition can be approved or rejected.'
+                : `It waits on the ${run.pendingWait.event ?? run.pendingWait.kind} event: continue it with plans.extend (mao plans extend), or cancel it. Only a step parked on its Approval condition can be approved or rejected.`,
             )
           const approval = run.pendingApproval.key
           const stepKey = PlanKeys.stepOfApprovalKey(approval)
@@ -353,32 +406,32 @@ export const plansPlugin = () =>
               `the approval ${approval} names no step of plan ${row.id}`,
               'That run parked on a wait this plugin does not own; read it with runs.get and answer it with runs.approve.',
             )
+          if (key !== undefined && key !== step.key)
+            return yield* refused(`plan ${row.id} waits on step ${step.key}, not ${key}`, 'Answer the gate that is waiting (mao plans show), or omit `key`.')
           const gate = PlanRules.mayApprove({
             participant: invocation.participant,
             owner: row.owner,
             approvers: PlanRules.approversOf({ owner: row.owner, step }),
-            // A step's workers are the participants its agent rounds ran as. This revision journals one activity per
-            // step and starts no round, so no participant has worked the step yet; the step runner names them here.
             workers: noWorkers,
           })
           if (gate !== null) return yield* gate
           return { approval }
         })
 
-      const approved = (input: { readonly id?: string | undefined; readonly threadId?: string | undefined }) =>
+      const approved = (input: typeof plansApprove.input.Type) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const row = yield* resolve(input)
-          const gate = yield* gateOf(row)
+          const gate = yield* gateOf(row, input.key)
           yield* kernel.invoke(runsApprove, { runId: row.runId, approval: gate.approval })
           return (yield* describe(row)).summary
         })
 
-      const rejected = (input: { readonly id?: string | undefined; readonly threadId?: string | undefined; readonly reason?: string | undefined }) =>
+      const rejected = (input: typeof plansReject.input.Type) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const row = yield* resolve(input)
-          const gate = yield* gateOf(row)
+          const gate = yield* gateOf(row, input.key)
           yield* kernel.invoke(
             runsReject,
             input.reason === undefined ? { runId: row.runId, approval: gate.approval } : { runId: row.runId, approval: gate.approval, reason: input.reason },
@@ -412,7 +465,10 @@ export const plansPlugin = () =>
         contribute(plansApprove).impl({ name: 'runs', strength: 'default', run: approved }),
         contribute(plansReject).impl({ name: 'runs', strength: 'default', run: rejected }),
         contribute(plansWatch).impl({ name: 'runs', strength: 'default', run: watch }),
-        ...planRun(),
+        ...planRun({
+          defaultStepRounds: settings.defaultStepRounds ?? defaultStepRounds,
+          stallRounds: settings.stallRounds ?? 3,
+        }),
         ...[exposeTools({ name: 'plans', entries: planExposures })].map(whenLoaded),
       ]
     }),
