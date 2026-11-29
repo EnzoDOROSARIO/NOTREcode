@@ -1,6 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
+import { presentation } from '@maocode/cli-plugin/presentation'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, type Scope } from 'effect'
+import { PageToolsLayout } from '@maocode/webmcp/cli/page'
 import { runCliIn, scratch } from './harness.ts'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
@@ -144,7 +146,7 @@ describe('exposed tools and MCP servers on the CLI', () => {
         assert.include(status.error, 'mcp.servers.refresh')
         assert.strictEqual(status.target, 'http://127.0.0.1:9/mcp')
         const listed = yield* run(['mcp', 'list'])
-        assert.match(listed.stdout, /^offline\tfailed\t0 tools\thttp:\/\/127\.0\.0\.1:9\/mcp/m)
+        assert.match(listed.stdout, /^offline\s+http\s+failed\s+MCP HTTP request failed/mu)
         const duplicate = yield* run(['mcp', 'add', 'offline', '--url', 'http://127.0.0.1:9/mcp'])
         assert.include(duplicate.failure?.message ?? '', 'replace')
         const refreshed = yield* run(['mcp', 'refresh', 'offline'])
@@ -157,4 +159,121 @@ describe('exposed tools and MCP servers on the CLI', () => {
       }),
     10_000,
   )
+
+  live(
+    '`mao mcp refresh` says what it refreshed, and names the add command when nothing is configured',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const run = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+        // A refresh with nothing to refresh said nothing at all: a successful command printed no line, so a person
+        // could not tell it ran.
+        const empty = yield* run(['mcp', 'refresh'])
+        assert.isTrue(empty.success, empty.output)
+        assert.strictEqual(empty.stdout, 'no MCP servers; next: mao mcp add <name> -- <command>\n')
+        const added = yield* run(['mcp', 'add', 'offline', '--url', 'http://127.0.0.1:9/mcp'])
+        assert.isTrue(added.success, added.output)
+        const refreshed = yield* run(['mcp', 'refresh'])
+        assert.isTrue(refreshed.success, refreshed.output)
+        const lines = refreshed.stdout.split('\n').filter(line => line.length > 0)
+        assert.strictEqual(lines[0], '✓ refreshed 1 server')
+        assert.deepStrictEqual(lines.slice(1, 2), ['offline: failed'])
+        assert.isTrue(
+          lines.every(line => presentation.cellWidth(line) <= 80),
+          `every line fits 80 columns:\n${refreshed.stdout}`,
+        )
+        // The machine output is the statuses the operation answered, unchanged by any of the human framing.
+        const json = yield* run(['mcp', 'refresh', '--json'])
+        assert.isTrue(json.success, json.output)
+        assert.deepStrictEqual(
+          parse<ReadonlyArray<{ name: string; state: string }>>(json.stdout).map(status => [status.name, status.state]),
+          [['offline', 'failed']],
+        )
+      }),
+    20_000,
+  )
+
+  live(
+    '`mao mcp servers config` prints a fitted table, and `--json` is byte for byte the stored report',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const run = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+        const target = 'http://127.0.0.1:9/mcp'
+        assert.isTrue((yield* run(['mcp', 'add', 'offline', '--url', target])).success)
+        // It printed the report as pretty JSON on a terminal, so finding one field meant reading a document.
+        const config = yield* run(['mcp', 'servers', 'config'])
+        assert.isTrue(config.success, config.output)
+        const lines = config.stdout.split('\n').filter(line => line.length > 0)
+        assert.match(lines[0] ?? '', /^SERVER\s+TRANSPORT\s+TARGET\s+STATE$/)
+        assert.match(lines[1] ?? '', new RegExp(`^offline\\s+http\\s+${target}\\s+configured$`, 'u'))
+        assert.isTrue(
+          lines.every(line => presentation.cellWidth(line) <= 80),
+          `every line fits 80 columns:\n${config.stdout}`,
+        )
+        // The report itself is what scripts read: the same bytes as before the table replaced it.
+        const json = yield* run(['mcp', 'servers', 'config', '--json'])
+        assert.isTrue(json.success, json.output)
+        assert.strictEqual(
+          json.stdout,
+          `${JSON.stringify([{ server: { name: 'offline', transport: { _tag: 'Http', url: target } }, redacted: [] }], null, 2)}\n`,
+        )
+      }),
+    20_000,
+  )
+
+  live(
+    '`mao mcp list` prints a table with the failure reason, and `--json` keeps the whole reason',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const run = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+        const target = 'http://127.0.0.1:9/mcp'
+        assert.isTrue((yield* run(['mcp', 'add', 'offline', '--url', target])).success)
+        // One tab-joined row with no header: the reason, which is the longest cell, ran off the terminal.
+        const listed = yield* run(['mcp', 'list'])
+        assert.isTrue(listed.success, listed.output)
+        assert.notInclude(listed.stdout, '\t')
+        const lines = listed.stdout.split('\n').filter(line => line.length > 0)
+        assert.match(lines[0] ?? '', /^SERVER\s+TRANSPORT\s+STATE\s+ERROR$/)
+        assert.match(lines[1] ?? '', /^offline\s+http\s+failed\s+MCP HTTP request failed/u)
+        assert.isTrue(
+          lines.every(line => presentation.cellWidth(line) <= 80),
+          `every line fits 80 columns:\n${listed.stdout}`,
+        )
+        // Prose gives way in the table alone: the machine output still carries every character of the reason.
+        const json = yield* run(['mcp', 'list', '--json'])
+        const [status] = parse<ReadonlyArray<{ target: string; error: string }>>(json.stdout)
+        assert.strictEqual(status?.target, target)
+        assert.include(status?.error ?? '', 'check the command, URL and secrets')
+      }),
+    20_000,
+  )
+})
+
+describe('page tools on the CLI', () => {
+  it('wraps each tool inside the terminal width instead of one unbounded tab row', () => {
+    const tool = (name: string, readOnly: boolean, description: string) => ({ name, readOnly, consequential: !readOnly, description })
+    const result = {
+      page: { id: 'p1', title: 'maocode', url: 'http://127.0.0.1:7340/' },
+      tools: [
+        tool(
+          'page.state',
+          true,
+          'The web UI as the user sees it now: connection, the panels of the layout (groups, tabs, the focused one), the thread the chrome acts on, and which overlays are open.',
+        ),
+        tool('page.layout.open', false, 'Opens a panel of a registered kind in the focused group.'),
+      ],
+    }
+    const lines = PageToolsLayout.lines(result, 80)
+    assert.strictEqual(lines[0], 'http://127.0.0.1:7340/')
+    assert.strictEqual(lines[1], '2 tools: 1 read, 1 write')
+    assert.isTrue(
+      lines.every(line => presentation.cellWidth(line) <= 80),
+      `every line fits 80 columns:\n${lines.join('\n')}`,
+    )
+    // The name is whole and its own line starts with the access, so a reader scans names first and prose second.
+    assert.match(lines[2] ?? '', /^\s+page\.state\s+read — The web UI as the user sees it now: /u)
+    assert.include(lines.join('\n'), 'page.layout.open')
+  })
 })

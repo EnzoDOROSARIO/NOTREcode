@@ -1,4 +1,5 @@
-import { Caller, type CallerShape, defineCliCommand, failure, Output, readInput, render } from '@maocode/cli-plugin'
+import { Caller, type CallerShape, CliSettings, defineCliCommand, failure, Output, readInput, render } from '@maocode/cli-plugin'
+import { presentation } from '@maocode/cli-plugin/presentation'
 import { Effect, Schema } from 'effect'
 import { pageCallOp, pageToolsOp } from '../contracts.ts'
 
@@ -50,6 +51,40 @@ const inputOf = (input: string | undefined) =>
         ),
       )
 
+type PageToolsResult = typeof pageToolsOp.output.Type
+
+/**
+ * What `mao page tools` prints: the page it read, how many tools it registered, and then one wrapped entry per tool —
+ * its name whole, whether it only reads, and what it does. The tab-joined rows this replaced put a whole paragraph on one
+ * line, so a description ran off the terminal and the columns could not be lined up by eye.
+ */
+export class PageToolsLayout {
+  static lines(result: PageToolsResult, width: number): ReadonlyArray<string> {
+    const tools = result.tools
+    if (tools.length === 0)
+      return [
+        result.page.url,
+        ...presentation.emptyState({
+          subject: 'no tools on this page',
+          next: { command: 'Pair WebMCP in the tab and pass the id it shows as --pairing <id>' },
+        }),
+      ]
+    const writes = tools.filter(tool => !tool.readOnly).length
+    const column = Math.max(...tools.map(tool => presentation.cellWidth(tool.name)))
+    return [
+      result.page.url,
+      `${tools.length} tools: ${tools.length - writes} read, ${writes} write`,
+      ...tools.flatMap(tool =>
+        presentation.keyValues([{ key: tool.name, value: `${tool.readOnly ? 'read' : 'write'} — ${tool.description ?? '(no description)'}` }], {
+          width,
+          indent: '  ',
+          column,
+        }),
+      ),
+    ]
+  }
+}
+
 /** `mao page tools`: the WebMCP tools the paired tab registered, each with whether it only reads. */
 const tools = (pairing: string | undefined) =>
   Effect.gen(function* () {
@@ -61,8 +96,11 @@ const tools = (pairing: string | undefined) =>
     yield* render(
       result,
       Effect.gen(function* () {
-        yield* out.line(result.page.url)
-        for (const tool of result.tools) yield* out.line(`${tool.name}\t${tool.readOnly ? 'read' : 'write'}\t${tool.description ?? ''}`)
+        const settings = yield* CliSettings
+        // A terminal that reports no columns (a pipe, or nothing measured one) gets the width these screens are drawn
+        // at, the same rule `mao status` follows.
+        const width = settings.width === undefined || settings.width <= 0 ? 80 : settings.width
+        for (const line of PageToolsLayout.lines(result, width)) yield* out.line(line)
       }),
     )
   })

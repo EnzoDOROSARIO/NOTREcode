@@ -1,11 +1,13 @@
+import { presentation } from '@maocode/cli-plugin/presentation'
 import { mcpServersAdd, type ServerConfig } from '@maocode/mcp/contracts'
 import { titleProcess } from '@maocode/host'
-import { Effect, Layer, Terminal } from 'effect'
+import { Effect, Layer } from 'effect'
 import { withCaller } from '../caller.ts'
 import { cliErrors } from '../errors.ts'
 import { Output, render } from '../output.ts'
 import type { RemoteTarget } from '../remote-flags.ts'
 import { withCliRuntime } from '../runtime.ts'
+import { CliSettings } from '../settings.ts'
 
 /** The MCP client and the tool catalog are a runtime built-in: the core profile serves them. */
 const core = { capabilities: [] } as const
@@ -78,56 +80,11 @@ const transportOf = (options: AddOptions) =>
     }
   })
 
-/** The label column both stacked fields share, so a value and its continuation lines line up. */
-const LABEL = '  target  '
-const ERROR_LABEL = '  error   '
-
-/** A terminal too narrow to say is treated as the usual 80 columns, the width every transcript is read at. */
-const widthOf = Effect.gen(function* () {
-  const terminal = yield* Terminal.Terminal
-  const columns = yield* terminal.columns.pipe(Effect.orElseSucceed(() => 0))
-  return columns >= 40 ? columns : 80
-})
-
-/**
- * `text` wrapped to fit `width` columns under `label`, its continuation lines indented to the value column so a wrapped
- * command reads as one field. A word wider than the room (a long path or URL) breaks rather than spilling, and nothing
- * is ever truncated: every character the operation reported is printed.
- */
-const wrap = (text: string, width: number, label: string): ReadonlyArray<string> => {
-  const room = Math.max(width - label.length, 16)
-  const lines: Array<string> = []
-  let current = ''
-  const flush = () => {
-    if (current.length > 0) lines.push(`${lines.length === 0 ? label : ' '.repeat(label.length)}${current}`)
-    current = ''
-  }
-  for (const word of text.split(/\s+/u).filter(part => part.length > 0)) {
-    if (current.length === 0 && word.length <= room) {
-      current = word
-      continue
-    }
-    if (`${current} ${word}`.length <= room) {
-      current = `${current} ${word}`
-      continue
-    }
-    flush()
-    let rest = word
-    while (rest.length > room) {
-      lines.push(`${lines.length === 0 ? label : ' '.repeat(label.length)}${rest.slice(0, room)}`)
-      rest = rest.slice(room)
-    }
-    current = rest
-  }
-  flush()
-  return lines
-}
-
 /**
  * One server as a person reads it: its name and whether it works on the first line, then the fields that run long — a
- * local command, a URL, the error — stacked under a label. The tab-joined row this replaced put all five on one line
- * with no header, so a local server whose command is longer than the terminal spilled across it and the reader had to
- * guess which field was which.
+ * local command, a URL, the error — under a label, wrapped to the terminal so a command longer than it breaks inside the
+ * value column instead of spilling. The block is the vocabulary's `keyValues`, with the label column fixed so the values
+ * start in one cell whether the target is a short path or a long URL.
  */
 const statusLines = (
   status: {
@@ -140,8 +97,13 @@ const statusLines = (
   width: number,
 ): ReadonlyArray<string> => [
   `${status.name}  ${status.state}  ${status.operations.length} tools`,
-  ...wrap(status.target, width, LABEL),
-  ...(status.error === null ? [] : wrap(status.error, width, ERROR_LABEL)),
+  ...presentation.keyValues(
+    [
+      { key: 'target', value: status.target },
+      { key: 'error', value: status.error },
+    ],
+    { width, indent: '  ', column: 7 },
+  ),
   ...status.operations.map(operation => `  ${operation}`),
 ]
 
@@ -159,7 +121,10 @@ const add = (target: RemoteTarget, options: AddOptions) =>
       yield* render(
         status,
         Effect.gen(function* () {
-          const width = yield* widthOf
+          // A terminal that reports no columns (a pipe, or nothing measured one) gets the width every transcript is
+          // read at, the same rule `mao status` follows.
+          const settings = yield* CliSettings
+          const width = settings.width === undefined || settings.width <= 0 ? 80 : settings.width
           for (const line of statusLines(status, width)) yield* out.line(line)
         }),
       )

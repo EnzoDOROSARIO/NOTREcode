@@ -17,7 +17,8 @@ const runArgument = { field: 'runId', env: 'MAO_RUN_ID' }
 
 const processLine = '{name}\t{status}\t{pid|default:-}\t{updatedAt|time}\t{command}[[\t{note}]]'
 
-const mcpServerLine = '{name}\t{state}\t{operations|count} tools\t{target}\t{error}'
+/** What every `mao mcp …` read and `refresh` say when the installation holds no server: the one command that adds one. */
+const mcpNoServers = 'no MCP servers; next: mao mcp add <name> -- <command>'
 
 const backlogItemLine = 'b:{id}\t{status}\t{priority|unless:none|default:-}\t{claim.holder.id|default:-}\t{title}'
 
@@ -1462,9 +1463,19 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     _tag: 'Tool',
     operation: 'mcp.servers.list',
     cli: { capabilities: [], path: ['mcp', 'list'], aliases: [['mcp', 'servers', 'list']] },
+    // A header and one server a row: the tab-joined line this replaced had no header, and the failure reason — the
+    // longest cell — ran off an 80-column terminal. A table gives the prose column the room it has and cuts it there,
+    // while `--json` keeps every character. The state and its reason are what this view is for; what a server runs is
+    // `mao mcp servers config`'s, which is where a command line stays whole.
     render: {
-      _tag: 'Text',
-      lines: [{ each: '', lines: [mcpServerLine], empty: 'no MCP servers; `mao mcp add <name> -- <command…>` or `--url <url>` adds one.' }],
+      _tag: 'Table',
+      columns: [
+        { label: 'SERVER', value: '{name}' },
+        { label: 'TRANSPORT', value: '{transport}' },
+        { label: 'STATE', value: '{state}' },
+        { label: 'ERROR', value: '{error}' },
+      ],
+      empty: mcpNoServers,
     },
   },
   { _tag: 'Tool', operation: 'mcp.servers.add' },
@@ -1473,15 +1484,44 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     operation: 'mcp.servers.remove',
     destructive: true,
     cli: { capabilities: [], path: ['mcp', 'remove'], aliases: [['mcp', 'servers', 'remove']], positional: ['name'] },
-    render: { _tag: 'Text', lines: ['removed {name}; `mao mcp add` adds it again'] },
+    render: { _tag: 'Text', lines: ['removed {name}; next: mao mcp add {name} -- <command>'] },
   },
   {
     _tag: 'Tool',
     operation: 'mcp.servers.refresh',
     cli: { capabilities: [], path: ['mcp', 'refresh'], aliases: [['mcp', 'servers', 'refresh']], positional: ['name'] },
-    render: { _tag: 'Text', lines: [{ each: '', lines: [mcpServerLine] }] },
+    // A refresh that reconnected nothing printed nothing, so a person could not tell it ran. The count says it
+    // happened, each server says how it came back, and the last line names where the reason and the retry are.
+    render: {
+      _tag: 'Text',
+      lines: [
+        { when: '{@count|map:0=,*=ok}', lines: ['✓ refreshed {@count} server{@count|map:1=,*=s}'] },
+        { each: '', lines: ['{name}: {state}'], empty: mcpNoServers },
+        {
+          when: '{@count|map:0=,*=ok}',
+          lines: ['mao mcp list says why a server failed; mao mcp refresh <name> retries one'],
+        },
+      ],
+    },
   },
-  { _tag: 'Tool', operation: 'mcp.servers.config' },
+  {
+    _tag: 'Tool',
+    operation: 'mcp.servers.config',
+    // The stored configuration as a table rather than the pretty JSON a terminal was printing. `state` is what the
+    // configuration itself says: a stored entry, so `configured`. Whether it connects is `mcp.servers.list`'s answer —
+    // this operation never contacts a server. The target is the command or the URL alone: arguments are `--json`'s, so
+    // every cell here is one word and a terminal has no reason to cut one.
+    render: {
+      _tag: 'Table',
+      columns: [
+        { label: 'SERVER', value: '{server.name}' },
+        { label: 'TRANSPORT', value: '{server.transport._tag|map:Stdio=stdio,Http=http}' },
+        { label: 'TARGET', value: '{server.transport.command}{server.transport.url}' },
+        { label: 'STATE', value: 'configured' },
+      ],
+      empty: mcpNoServers,
+    },
+  },
   { _tag: 'Tool', operation: 'events.publish' },
   {
     _tag: 'Tool',
