@@ -55,16 +55,26 @@ export interface BusTransport {
   readonly prune: Effect.Effect<number, BusTransportFailure>
 }
 
+interface SubscribeOptions {
+  /**
+   * Start after this offset instead of at the head: the last `offset` the subscriber saw. A transport that still holds
+   * the records replays them first, with the same offsets, so a client that comes back gets every event once. A range
+   * the transport or the topic's log dropped arrives as one `Lagged` before the retained events.
+   */
+  readonly after?: number | undefined
+}
+
 export interface EventBusShape {
   /** `in-process`, or the transport name (`sqlite`, …). */
   readonly backend: string
   /** Never fails: a value that cannot reach the transport is logged and dropped; watchers reconcile from their store. */
   readonly publish: <A>(topic: EventTopic<A>, value: A) => Effect.Effect<void>
   /**
-   * Starts delivery at the current head: open it before reading a snapshot, so nothing committed after the read is
-   * missed. Memory is bounded by the topic capacity; a subscriber that falls further behind gets one `Lagged`.
+   * Starts delivery at the current head, or after `options.after` (a resume cursor). Open it before reading a snapshot,
+   * so nothing committed after the read is missed. Memory is bounded by the topic capacity; a subscriber that falls
+   * further behind gets one `Lagged`.
    */
-  readonly subscribe: <A>(topic: EventTopic<A>) => Effect.Effect<Stream.Stream<Delivery<A>>, never, Scope.Scope>
+  readonly subscribe: <A>(topic: EventTopic<A>, options?: SubscribeOptions) => Effect.Effect<Stream.Stream<Delivery<A>>, never, Scope.Scope>
 }
 
 export class EventBus extends Context.Service<EventBus, EventBusShape>()('maocode/events-bus/EventBus') {}
@@ -140,11 +150,11 @@ const makeLogs = (capacity: number) => {
       return log
     })
 
-  const subscribe = <A>(topic: EventTopic<A>) =>
+  const subscribe = <A>(topic: EventTopic<A>, options?: SubscribeOptions) =>
     Effect.gen(function* () {
       const log = yield* logFor(topic)
       const signal = yield* PubSub.subscribe(log.signal)
-      let cursor = log.head
+      let cursor = options?.after ?? log.head
       const next: Effect.Effect<ReadonlyArray<Delivery<A>>> = Effect.suspend(() => {
         const batch = read<A>(log, cursor)
         cursor = batch.cursor
@@ -184,6 +194,9 @@ export interface TransportOptions extends InProcessOptions {
   /** Records one read returns. A longer backlog is read in further batches, in offset order. Default 256. */
   readonly batchSize?: number | undefined
 }
+
+/** The history read when the transport fails: the subscriber continues live instead of replaying. */
+const noRecords: ReadonlyArray<BusRecord> = []
 
 const warnDropped = (topic: string) =>
   Effect.catchCause(cause =>
@@ -248,6 +261,65 @@ const overTransport = (options: TransportOptions) =>
       Effect.repeat(Schedule.spaced(options.pruneEveryMs ?? 60_000)),
       Effect.forkScoped,
     )
+    /**
+     * What a subscriber that starts after `from` missed: the transport's own records for this topic, decoded and
+     * delivered with the offsets they were appended with, up to the head read when the subscription opened. Its range
+     * the transport already pruned arrives as one `Lagged`, so the subscriber re-reads its own store instead of waiting
+     * for events it will never see. Reads do not move `after`: only the follower and a publish do.
+     */
+    const history = <A>(topic: EventTopic<A>, from: number): Effect.Effect<ReadonlyArray<Delivery<A>>> =>
+      Effect.gen(function* () {
+        const log = yield* logs.logFor(topic)
+        const head = yield* transport.head.pipe(Effect.orElseSucceed(() => from))
+        const deliveries: Array<Delivery<A>> = []
+        let cursor = from
+        while (cursor < head) {
+          const rows = yield* transport
+            .readAfter(cursor, readBatch)
+            .pipe(
+              Effect.catch(error =>
+                Effect.andThen(
+                  Effect.logWarning('events-bus: reading a subscriber’s history failed; it continues live', { error: error.message }),
+                  Effect.succeed(noRecords),
+                ),
+              ),
+            )
+          const first = rows[0]
+          if (first === undefined) return deliveries
+          if (deliveries.length === 0 && first.offset > from + 1) deliveries.push({ _tag: 'Lagged', missedFrom: from + 1, resumeCursor: first.offset - 1 })
+          yield* Effect.forEach(
+            rows,
+            row =>
+              row.topic !== topic.name || row.offset > head
+                ? Effect.void
+                : log.decode(row.payload).pipe(
+                    Effect.map(value =>
+                      deliveries.push({
+                        _tag: 'Event' as const,
+                        offset: row.offset,
+                        // SAFETY: the record was appended by this topic's publisher, so it holds this topic's value.
+                        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- erased per-topic storage
+                        value: value as A,
+                      }),
+                    ),
+                    Effect.catch(error =>
+                      Effect.logWarning(`events-bus: skipped a ${topic.name} record that does not decode`, { offset: row.offset, error: error.message }),
+                    ),
+                  ),
+            { discard: true },
+          )
+          cursor = rows.at(-1)?.offset ?? head
+        }
+        return deliveries
+      })
+    const resumed = <A>(topic: EventTopic<A>, from: number) =>
+      Effect.gen(function* () {
+        const deliveries = yield* history(topic, from)
+        const last = deliveries.flatMap(delivery => (delivery._tag === 'Event' ? [delivery.offset] : [])).at(-1) ?? from
+        return Stream.concat(Stream.fromIterable(deliveries), yield* logs.subscribe(topic, { after: last }))
+      })
+    const subscribe = <A>(topic: EventTopic<A>, options?: SubscribeOptions) =>
+      options?.after === undefined ? logs.subscribe(topic) : resumed(topic, options.after)
     const shape: EventBusShape = {
       backend: transport.name,
       publish: (topic, value) =>
@@ -270,7 +342,7 @@ const overTransport = (options: TransportOptions) =>
             after = offset
           }).pipe(Semaphore.withPermit(lock))
         }).pipe(warnDropped(topic.name)),
-      subscribe: logs.subscribe,
+      subscribe,
     }
     return shape
   })

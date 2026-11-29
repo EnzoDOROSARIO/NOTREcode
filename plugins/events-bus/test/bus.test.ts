@@ -316,6 +316,67 @@ describe('events-bus', () => {
     }).pipe(Effect.scoped),
   )
 
+  it.effect('in process: a subscriber that starts after an offset gets every event after it, then live', () =>
+    Effect.gen(function* () {
+      const bus = yield* EventBuses.inProcess()
+      yield* Effect.forEach([1, 2, 3, 4, 5, 6], n => bus.publish(ticks, { n }), { discard: true })
+      const resumed = yield* bus.subscribe(ticks, { after: 3 })
+      yield* Effect.forEach([7, 8], n => bus.publish(ticks, { n }), { discard: true })
+      assert.deepStrictEqual(offsets(yield* Stream.runCollect(Stream.take(resumed, 5))), [
+        [4, 4],
+        [5, 5],
+        [6, 6],
+        [7, 7],
+        [8, 8],
+      ])
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('in process: a resume offset the topic dropped arrives as one Lagged, then the retained events', () =>
+    Effect.gen(function* () {
+      const bus = yield* EventBuses.inProcess({ capacity: 2 })
+      yield* Effect.forEach([1, 2, 3, 4, 5, 6, 7], n => bus.publish(ticks, { n }), { discard: true })
+      const resumed = yield* bus.subscribe(ticks, { after: 1 })
+      assert.deepStrictEqual(values(yield* Stream.runCollect(Stream.take(resumed, 3))), ['lagged 2..5', 6, 7])
+    }).pipe(Effect.scoped),
+  )
+
+  it.live('sqlite: a subscription after an offset replays records another process appended before it subscribed', () =>
+    Effect.gen(function* () {
+      const filename = yield* temporaryFile
+      const writer = yield* sqliteBus({ filename, follow: false })
+      yield* writer.publish(ticks, { n: 1 })
+      yield* writer.publish(ticks, { n: 2 })
+      yield* writer.publish(other, { n: 99 })
+      // A second process: it starts at the transport head, so only a resume cursor reaches the earlier rows.
+      const reader = yield* sqliteBus({ filename, follow: true })
+      const resumed = yield* reader.subscribe(ticks, { after: 0 })
+      yield* writer.publish(ticks, { n: 3 })
+      assert.deepStrictEqual(offsets(yield* Stream.runCollect(Stream.takeUntil(resumed, isLast(3)))), [
+        [1, 1],
+        [2, 2],
+        // The `test.other` record took offset 3: offsets are shared by every topic on one home, so the resume cursor
+        // names a position in the transport, not a count of this topic's events.
+        [4, 3],
+      ])
+    }).pipe(Effect.scoped),
+  )
+
+  it.live('sqlite: a resume cursor the transport pruned arrives as one Lagged before the retained records', () =>
+    Effect.gen(function* () {
+      const filename = yield* temporaryFile
+      const writer = yield* sqliteBus({ filename, follow: false })
+      yield* Effect.forEach([1, 2, 3, 4, 5], n => writer.publish(ticks, { n }), { discard: true })
+      // Retention keeps the last two rows, so offsets 1..3 are gone for anyone resuming from 0.
+      const transport = yield* sqliteTransport({ retention: { maxRows: 2 } }).pipe(Effect.provide(yield* Layer.build(node({ filename }))))
+      assert.strictEqual(yield* transport.prune, 3)
+      const reader = yield* sqliteBus({ filename, follow: true })
+      const resumed = yield* reader.subscribe(ticks, { after: 0 })
+      const deliveries = yield* Stream.runCollect(Stream.take(resumed, 3))
+      assert.deepStrictEqual(values(deliveries), ['lagged 1..3', 4, 5])
+    }).pipe(Effect.scoped),
+  )
+
   it.effect('without a provided bus, setups resolving with one key share one in-process bus', () =>
     Effect.gen(function* () {
       const key = {}
