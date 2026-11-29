@@ -75,6 +75,9 @@ const processReaders = [
   // A hand-run bus bench takes its event count and `--json` from `argv`, before any Effect runtime exists; every layer it
   // measures runs through Effect services.
   'plugins/events-bus/bench/append-breakdown.ts',
+  // The follow bench takes its follower count and window from `argv` and reads its own CPU time: the process it measures
+  // is the one it lives in, and the supervisor it drives runs in a child this number never covers.
+  'plugins/processes/bench/follow.ts',
   // Astro loads its config itself, outside any Effect runtime: the site URL and output directory come from the build's environment.
   'docs/site/astro.config.mjs',
   // The test config hands the acceptance run's bundle stamp to its `globalSetup`, which runs in the config's own process
@@ -109,6 +112,8 @@ const processReaders = [
   // The page bench spawns the web dev entry with the interpreter that runs it and sets the exit code for a failing run;
   // the page and the timeline it drives run through Effect services and Playwright.
   'bench/web-open/open.ts',
+  // The TUI timeline bench takes its message count from `argv`; the timeline it measures is the TUI's own plain function.
+  'bench/perf-hunt/tui-timeline.ts',
   // The agent-browser spike's two hand-run entry scripts print a table and set the exit code for a failing run before any
   // Effect runtime exists in the process; everything they measure runs through Effect services.
   'poc/agent-browser/bench.ts',
