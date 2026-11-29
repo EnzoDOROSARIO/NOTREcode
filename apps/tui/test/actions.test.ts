@@ -57,6 +57,7 @@ describe('the terminal action registry', () => {
       TuiActions.describe().map(tool => tool.name),
       [
         'tui.screen.open',
+        'tui.screen.close',
         'tui.thread.select',
         'tui.thread.rename',
         'tui.thread.archive',
@@ -101,6 +102,17 @@ describe('the terminal action registry', () => {
     const refused = call('tui.screen.open', { screen: 'nope' })
     assert.include(String(refused), 'unknown screen nope')
     assert.include(String(refused), 'health', 'the refusal names the screens in effect')
+  })
+
+  it('closes the screen it opened with the Message Escape sends, and refuses when none is open', () => {
+    const opened = applied(base(), call('tui.screen.open', { screen: 'health' }))
+    assert.strictEqual(opened.overlay._tag, 'Screen')
+    assert.strictEqual(applied(opened, call('tui.screen.close', {}, opened)).overlay._tag, 'None')
+    // A filtering screen closes too: the call sends the two presses a person's hand does, the filter first and the
+    // screen next, so no caller is left behind a filter line.
+    const filtering: Model = opened.overlay._tag === 'Screen' ? { ...opened, overlay: { ...opened.overlay, filtering: true } } : opened
+    assert.strictEqual(applied(filtering, call('tui.screen.close', {}, filtering)).overlay._tag, 'None')
+    assert.include(String(call('tui.screen.close', {}, base())), 'shows no screen', 'nothing to close is refused in words')
   })
 
   it('selects a thread the sidebar lists, and refuses one it does not', () => {

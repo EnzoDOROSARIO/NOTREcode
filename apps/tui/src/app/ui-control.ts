@@ -94,6 +94,8 @@ interface TuiCommandBinding {
 }
 
 const opened = (snapshot: UiSnapshot) => snapshot.overlays.length === 0
+/** An overlay is open: what `tui.screen.close` closes. */
+const covered = (snapshot: UiSnapshot) => !opened(snapshot)
 const listed = (list: string) => (snapshot: UiSnapshot) => snapshot.items.some(item => item.list === list)
 
 /** What one command adds to the action it binds: the state it moves, and the frame it needs. */
@@ -111,7 +113,8 @@ const threads = `items.${TuiItems.threads}`
  * a verb no driver can replay deterministically.
  */
 const specs = {
-  'tui.screen.open': { affects: ['place'] },
+  'tui.screen.open': { affects: ['place', 'overlays'] },
+  'tui.screen.close': { affects: ['place', 'overlays'], when: covered },
   'tui.thread.select': { affects: ['place', threads] },
   'tui.thread.rename': { affects: [threads] },
   'tui.thread.archive': { affects: [threads] },
@@ -147,7 +150,8 @@ const fromAction = (action: TuiAction & { readonly kind: 'dispatch' }): TuiComma
  * The terminal's commands. The ones an agent may take come from `TuiActions` -- one declaration, two channels, so a verb
  * in `tui.tools` is a command and the two lists cannot disagree. The two a person answers (ending a run, approving a
  * parked call) are commands with authority `human`: an agent is refused with `authority` instead of a policy string, and
- * the palette row a person presses is the same command.
+ * the palette row a person presses is the same command. `tui.screen.close` is what keeps a screen from being a dead end:
+ * the agent that opened one closes it, and `tui.composer.type` applies again once the thread is back.
  */
 const commandsOf = (): ReadonlyArray<TuiCommandBinding> => [
   ...TuiActions.list.filter(dispatches).map(fromAction),

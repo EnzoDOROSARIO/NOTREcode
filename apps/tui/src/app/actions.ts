@@ -139,6 +139,26 @@ const openScreen = dispatchAction({
   },
 })
 
+/** The Escape key's own Message: what closes the overlay this terminal has open. */
+const escape: Msg = { _tag: 'Input', event: { _tag: 'Key', key: { id: 'escape', text: '' } } }
+
+/**
+ * Closes the screen a call or a palette row opened, so a driver is never trapped behind it: the same Message Escape
+ * sends. A screen whose filter line is being typed in takes two presses (the filter first, the screen next), exactly as a
+ * person's do.
+ */
+const closeScreen = dispatchAction({
+  name: 'tui.screen.close',
+  title: 'Close the open screen',
+  description:
+    'Closes the screen or palette this terminal has open, exactly as pressing Escape does, and goes back to the thread it covered, so the composer and the keys come back. Runs only when the user asked.',
+  input: Schema.Struct({}),
+  messages: (_input, model) => {
+    if (model.overlay._tag === 'None') return 'this terminal shows no screen: the thread already has the keys'
+    return model.overlay._tag === 'Screen' && model.overlay.filtering ? [escape, escape] : [escape]
+  },
+})
+
 /** Opens one thread the sidebar already lists, the same as choosing its row. */
 const selectThread = dispatchAction({
   name: 'tui.thread.select',
@@ -246,6 +266,7 @@ const setPanes = dispatchAction({
 /** Every action a paired agent may take, in the order `tui.tools` lists them. */
 const tuiActions: ReadonlyArray<TuiAction> = [
   openScreen,
+  closeScreen,
   selectThread,
   renameThreadCommand,
   archiveThreadCommand,
