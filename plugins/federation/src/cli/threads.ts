@@ -1,4 +1,5 @@
 import { Caller, type CliFailure, defineCliCommand, isoTime, Output, render } from '@maocode/cli-plugin'
+import { presentation } from '@maocode/cli-plugin/presentation'
 import { Effect, Schema } from 'effect'
 import { capabilitiesList } from '../contracts.ts'
 import { federationOff, homeOf } from './federation-off.ts'
@@ -25,8 +26,14 @@ const remoteList = () =>
     yield* render(
       held.success,
       held.success.length === 0
-        ? out.line(
-            'no remote threads; ask another installation for an invitation and run `mao accept <invitation>`. You need a participant key here: `mao ops run identities.ensure \'{"name":"you"}\'`.',
+        ? Effect.forEach(
+            presentation.emptyState({
+              subject: 'no remote threads',
+              scope: 'shared with this installation',
+              next: { command: '`mao accept <invitation>`', why: 'an invitation from the installation that owns the thread' },
+            }),
+            line => out.line(line),
+            { discard: true },
           )
         : Effect.forEach(
             held.success,

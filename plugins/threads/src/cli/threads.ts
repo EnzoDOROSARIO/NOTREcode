@@ -1,7 +1,26 @@
-import { Caller, type CallerShape, defineCliCommand, failure, isoTime, Output, projectPath, readInput, render } from '@maocode/cli-plugin'
-import { Effect, FileSystem, Path, Schema } from 'effect'
+import { Caller, type CallerShape, CliSettings, defineCliCommand, failure, Output, projectPath, readInput, render } from '@maocode/cli-plugin'
+import { presentation } from '@maocode/cli-plugin/presentation'
+import { Clock, Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { messagesList, ModelChanges, ThreadExport, threadsCreate, threadsGet, threadsImport, threadsModel } from '../contracts.ts'
 import { messageText } from './message-text.ts'
+
+/** The columns a human screen is drawn for when nothing reports a width: a pipe, a CI log. */
+const fallback = 80
+
+/**
+ * A title as the heading of its own screen: wrapped to the width, never cut, because the name is what the reader came
+ * for. `keyValues` wraps a value where it stands, so a heading is a row with no key (its one leading cell trimmed).
+ */
+const heading = (title: string, width: number) => presentation.keyValues([{ key: '', value: title }], { width }).map(line => line.slice(1))
+
+/** `~/x` for a path under the user's home, so the block fits a narrow terminal and reads like the shell beside it. */
+const tildify = (value: string | null, home: string | undefined) => {
+  if (value === null) return null
+  if (home === undefined || home === '') return value
+  if (value === home) return '~'
+  const prefix = home.endsWith('/') ? home : `${home}/`
+  return value.startsWith(prefix) ? `~/${value.slice(prefix.length)}` : value
+}
 
 /**
  * `runtime.info` carries the server's own project, which a remote `threads new` files the thread under: this plugin cannot
@@ -75,6 +94,10 @@ const show = (thread: string) =>
   Effect.gen(function* () {
     const caller = yield* Caller
     const out = yield* Output
+    const settings = yield* CliSettings
+    const width = settings.width === undefined || settings.width <= 0 ? fallback : settings.width
+    const now = yield* Clock.currentTimeMillis
+    const home = Option.getOrUndefined(yield* Config.option(Config.String('HOME')).pipe(Effect.orElseSucceed(() => Option.none<string>())))
     const found = yield* caller.invoke(threadsGet, { thread })
     // Only `order: desc` answers the newest page; it is printed oldest first, so the preview still reads as a
     // transcript. `next` is the seq to read the earlier page from, unchanged.
@@ -85,16 +108,34 @@ const show = (thread: string) =>
     yield* render(
       { thread: found, messages: latest, next: page.next, model },
       Effect.gen(function* () {
-        // The id is the one thing a reader copies, so it stays whole and the title gives way.
-        yield* out.line(`${found.id}\t${messageText.fitCells(found.title, messageText.narrowColumns - messageText.cellWidth(found.id) - 1)}`)
-        yield* out.line(`created ${isoTime(found.createdAt)} · updated ${isoTime(found.updatedAt)} · project ${found.project ?? '(none)'}`)
+        // The title is the screen: whole, wrapped, and above the facts about the thread.
+        for (const line of heading(found.title, width)) yield* out.line(line)
         const current = model?.current ?? null
-        if (model !== null && current !== null) {
-          const origin = model.parent === null ? '' : ` · ${model.origin} from ${model.parent.threadId}`
-          const changed = model.changes.length > 1 ? ` · ${model.changes.length - 1} change(s): mao threads model ${found.id}` : ''
-          yield* out.line(`model ${ModelChanges.label(current)}${origin}${changed}`)
-        }
-        if (latest.length === 0) return yield* out.line('no messages yet.')
+        const origin = model === null || model.parent === null ? '' : ` · ${model.origin} from ${model.parent.threadId}`
+        const changed = model === null || model.changes.length <= 1 ? '' : ` · ${model.changes.length - 1} change(s): mao threads model ${found.id}`
+        const rows = [
+          { key: 'id', value: found.id },
+          { key: 'created', value: presentation.relativeAge({ now, at: found.createdAt }) },
+          {
+            key: 'updated',
+            value: `${presentation.relativeAge({ now, at: found.updatedAt })}${
+              found.archivedAt === null ? '' : ` · archived ${presentation.relativeAge({ now, at: found.archivedAt })}`
+            }`,
+          },
+          { key: 'project', value: tildify(found.project, home) },
+          { key: 'model', value: current === null ? null : `${ModelChanges.label(current)}${origin}${changed}` },
+        ]
+        // No `width`: a value is shown whole (an id, a path and a command are copied, not read as prose), so only the
+        // title above is laid out for the terminal. The keys align on their own widest one, which is why `archived` rides
+        // on `updated` instead of widening every row of the block.
+        for (const line of presentation.keyValues(rows, { indent: '  ' })) yield* out.line(line)
+        // What is missing, then the one command that fills it.
+        if (latest.length === 0)
+          return yield* Effect.forEach(
+            presentation.emptyState({ subject: 'no messages yet.', next: { command: `\`mao chat ${found.id} "<text>"\`` } }),
+            line => out.line(line),
+            { discard: true },
+          )
         const names = yield* messageText.authorNames(caller, latest)
         for (const message of latest) yield* out.line(messageText.line(message, names))
         if (page.next !== null)
@@ -153,7 +194,9 @@ export const newThread = defineCliCommand({
 })
 
 export const showThread = defineCliCommand({
-  args: Schema.Struct({ thread: Schema.String.annotate({ description: 'Thread id (default: $MAO_THREAD_ID).' }) }),
+  args: Schema.Struct({
+    thread: Schema.String.annotate({ description: 'Thread id, or its first 8 characters (default: $MAO_THREAD_ID).' }),
+  }),
   flags: noFields,
   env: { thread: 'MAO_THREAD_ID' },
   run: ({ args }) => show(args.thread),

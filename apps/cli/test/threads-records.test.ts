@@ -1,7 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { messageText } from '@maocode/threads/cli/message-text'
-import { Effect, type Scope } from 'effect'
+import { Effect, Schema, type Scope } from 'effect'
+import { cellWidth } from '../../../packages/cli-plugin/src/cell-width.ts'
 import { type CliResult, recordOutput, runCliIn, scratch, type Scratch } from './harness.ts'
 
 /**
@@ -136,10 +137,13 @@ describe('mao threads: search, export/import, archive and purge', () => {
         const shown = yield* transcript.run(['threads', 'show', thread])
         assert.isTrue(shown.success, shown.output)
         const preview = rows(shown.stdout)
-        // The title row is the row that must fit: the id stays whole and the title, which is prose about the row, gives way.
+        // The title leads, wrapped to fit rather than cut, and the id stays whole in the block below it.
         assert.isAtMost(messageText.cellWidth(preview[0] ?? ''), messageText.narrowColumns, preview[0])
-        assert.isTrue(preview[0]?.startsWith(`${thread}\t`), 'the id stays whole')
-        assert.isTrue(preview[0]?.endsWith('…'), 'the title is the prose that gives way')
+        assert.include(shown.stdout.replace(/\s+/gu, ''), title, 'the title is printed in full')
+        assert.isTrue(
+          preview.some(row => new RegExp(`^ {2}id +${thread}$`, 'u').test(row)),
+          'the id stays whole',
+        )
         assert.isTrue(
           preview.some(row => row.startsWith('1\thuman:local\t')),
           'the preview shows the messages',
@@ -251,5 +255,106 @@ describe('mao threads: search, export/import, archive and purge', () => {
         })
       }),
     45_000,
+  )
+})
+
+/** A title wide enough to prove the measurement: CJK and an emoji take two cells each, so `length` is not its width. */
+const longTitle = 'Audit café 表 👩🏽‍💻 — a deliberately long thread title to check how a wide CJK and emoji line is measured against the eighty column budget'
+
+/** The width a terminal has when nothing reports one, which is the width these screens are drawn for. */
+const columns = 80
+
+const fullId = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/u
+
+const newThreadOf = (dirs: Scratch, title: string) =>
+  Effect.gen(function* () {
+    const created = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'new', title] })
+    assert.isTrue(created.success, created.output)
+    const thread = created.stdout.trim().split('\n')[0] ?? ''
+    assert.match(thread, /^[0-9a-f-]{36}$/u, created.output)
+    return thread
+  })
+
+/** Every line of a capture, measured in the cells a terminal draws rather than in characters. */
+const overflowing = (text: string) =>
+  text
+    .split('\n')
+    .filter(line => line !== '')
+    .filter(line => cellWidth(line) > columns)
+
+describe('mao threads: the screens a person reads at 80 columns', () => {
+  live(
+    'threads show prints the title, a key/value block and the one command that adds a message',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const thread = yield* newThreadOf(dirs, longTitle)
+
+        const shown = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'show', thread] })
+        assert.isTrue(shown.success, shown.output)
+        // The only line allowed past the budget is the project path: an absolute path is shown whole (a value a person
+        // copies), and the terminal wraps it where it stands.
+        assert.deepStrictEqual(
+          overflowing(shown.stdout).filter(line => !line.startsWith('  project ')),
+          [],
+          'no line is wider than the terminal it was drawn for, except a path that is shown whole',
+        )
+        // The title leads, wrapped and whole: a heading is not shortened, it continues on the next line.
+        assert.match(shown.stdout.split('\n')[0] ?? '', /^Audit café 表 👩🏽‍💻/u, shown.stdout)
+        assert.include(shown.stdout.replace(/\s+/gu, ' '), longTitle.replace(/\s+/gu, ' '), 'the title is printed in full')
+        // The block: a whole id (the value a person copies), and an age instead of a timestamp.
+        assert.match(shown.stdout, /^ {2}id +[0-9a-f-]{36}$/mu, shown.stdout)
+        assert.match(shown.stdout, /^ {2}created +(?:now|\d+[mhd] ago|\w{3} \d+)$/mu, shown.stdout)
+        assert.match(shown.stdout, /^ {2}project \S/mu, shown.stdout)
+        assert.notMatch(shown.stdout, /\d{4}-\d\d-\d\dT\d\d:\d\d/u, 'a human screen prints an age, not a timestamp')
+        // The empty state says what is missing, then the one command that fills it, for this thread.
+        assert.match(shown.stdout, /^no messages yet\.$/mu, shown.stdout)
+        assert.match(shown.stdout, new RegExp(`^next: \`mao chat ${thread} "<text>"\`$`, 'mu'), shown.stdout)
+
+        // `--json` is the operation output, unchanged by the human screen: the same four keys as before this change.
+        const json = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'show', thread, '--json'] })
+        assert.isTrue(json.success, json.output)
+        assert.deepStrictEqual(Object.keys(Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)))(json.stdout)), [
+          'thread',
+          'messages',
+          'next',
+          'model',
+        ])
+      }),
+    30_000,
+  )
+
+  live(
+    'every thread command takes the 8-character prefix the prompt shows, list included',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const thread = yield* newThreadOf(dirs, 'hello there')
+
+        const listed = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'list'] })
+        assert.isTrue(listed.success, listed.output)
+        // A list row carries the whole id: it is the value a script feeds the next command, so it is never cut.
+        assert.include(listed.stdout, thread)
+        const shown = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'show', thread] })
+        assert.isTrue(shown.success, shown.output)
+
+        const json = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'list', '--json'] })
+        assert.deepStrictEqual(Object.keys(Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)))(json.stdout)), [
+          'threads',
+          'next',
+        ])
+
+        // The 8 characters the REPL prompt shows (and every list row used to) are an id each command resolves itself.
+        const short = thread.slice(0, 8)
+        const sent = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'send', short, 'hello from a prefix'] })
+        assert.isTrue(sent.success, sent.output)
+        const page = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'messages', short] })
+        assert.isTrue(page.success, page.output)
+        assert.include(page.stdout, 'hello from a prefix')
+        const prefixed = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'show', short] })
+        assert.isTrue(prefixed.success, prefixed.output)
+        assert.match(prefixed.stdout, fullId, prefixed.stdout)
+      }),
+    30_000,
   )
 })

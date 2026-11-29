@@ -1,4 +1,4 @@
-import { Caller, defineCliCommand, failure, Output, readInput, render, renderElement } from '@maocode/cli-plugin'
+import { Caller, type CallerShape, defineCliCommand, failure, Output, readInput, render, renderElement } from '@maocode/cli-plugin'
 import { Duration, Effect, Ref, Schema, Stream } from 'effect'
 import { type Message, messagesList, messagesSend, messagesWatch, threadsGet } from '../contracts.ts'
 import { type AuthorNames, messageText } from './message-text.ts'
@@ -17,6 +17,13 @@ const nextPage = (options: {
     options.order === 'desc' ? ' --order desc' : ''
   } --cursor ${options.next}`
 
+/**
+ * The id of the thread an argument names: the same 8-character prefix `threads list`, the REPL prompt and `--resume`
+ * show is an id here too (`threads.get` resolves a unique prefix), so every message command is handed the full id the
+ * read behind it wants, and prints the id it resolved.
+ */
+const resolved = (caller: CallerShape, thread: string) => Effect.map(caller.invoke(threadsGet, { thread }), found => found.id)
+
 /** One page of a thread's messages; `next` is the `--cursor` of the following page. */
 const messages = (options: {
   readonly thread: string
@@ -27,8 +34,9 @@ const messages = (options: {
   Effect.gen(function* () {
     const caller = yield* Caller
     const out = yield* Output
+    const thread = yield* resolved(caller, options.thread)
     const page = yield* caller.invoke(messagesList, {
-      thread: options.thread,
+      thread,
       ...(options.limit === undefined ? {} : { limit: options.limit }),
       ...(options.cursor === undefined ? {} : { cursor: options.cursor }),
       ...(options.order === undefined ? {} : { order: options.order }),
@@ -40,12 +48,12 @@ const messages = (options: {
         if (page.messages.length === 0)
           return yield* out.line(
             options.cursor === undefined
-              ? `no messages yet; post one with \`mao threads send ${options.thread} "<text>"\``
-              : `no messages on this page; the thread starts over with \`mao threads messages ${options.thread}\``,
+              ? `no messages yet; post one with \`mao threads send ${thread} "<text>"\``
+              : `no messages on this page; the thread starts over with \`mao threads messages ${thread}\``,
           )
         const names = yield* messageText.authorNames(caller, page.messages)
         for (const message of page.messages) yield* out.line(messageText.line(message, names))
-        if (page.next !== null) yield* out.status(`more messages: ${nextPage({ ...options, next: page.next })}`)
+        if (page.next !== null) yield* out.status(`more messages: ${nextPage({ ...options, thread, next: page.next })}`)
       }),
     )
   })
@@ -57,9 +65,10 @@ const send = (options: { readonly thread: string; readonly text: string }) =>
     const out = yield* Output
     const text = (yield* readInput(options.text)).trim()
     if (text.length === 0) return yield* failure('the message is empty', 'Pass the text as an argument, or - to read it from stdin.', 'invalid_value')
-    const message = yield* caller.invoke(messagesSend, { thread: options.thread, parts: [{ _tag: 'Text', text }] })
+    const thread = yield* resolved(caller, options.thread)
+    const message = yield* caller.invoke(messagesSend, { thread, parts: [{ _tag: 'Text', text }] })
     yield* render(message, out.line(`${message.seq}\t${message.id}`))
-    yield* out.status(`posted; no turn started. \`mao chat ${options.thread} "<text>"\` runs one, \`mao threads steer\` reaches a running one.`)
+    yield* out.status(`posted; no turn started. \`mao chat ${thread} "<text>"\` runs one, \`mao threads steer\` reaches a running one.`)
   })
 
 /**
@@ -73,8 +82,8 @@ const tail = (options: { readonly thread: string; readonly cursor: number | unde
   Effect.gen(function* () {
     const caller = yield* Caller
     const out = yield* Output
-    // Failing fast on an unknown id beats a silent stream that waits forever.
-    yield* caller.invoke(threadsGet, { thread: options.thread })
+    // Failing fast on an unknown id beats a silent stream that waits forever; a prefix resolves to the id the hints print.
+    const thread = yield* resolved(caller, options.thread)
     const seen = yield* Ref.make(options.cursor)
     const names = yield* Ref.make<AuthorNames>(new Map())
     const off = yield* Ref.make(false)
@@ -101,13 +110,11 @@ const tail = (options: { readonly thread: string; readonly cursor: number | unde
         )
       })
     const watched = caller
-      .stream(messagesWatch, { thread: options.thread, ...(options.cursor === undefined ? {} : { cursor: options.cursor }) })
+      .stream(messagesWatch, { thread, ...(options.cursor === undefined ? {} : { cursor: options.cursor }) })
       .pipe(Stream.flatMap(event => Stream.fromIterable(event._tag === 'Snapshot' ? event.messages : [event.message])))
     const polled = Stream.tick(Duration.millis(options.pollMs)).pipe(
       Stream.mapEffect(() =>
-        Effect.flatMap(Ref.get(seen), cursor =>
-          caller.invoke(messagesList, { thread: options.thread, limit: 500, ...(cursor === undefined ? {} : { cursor }) }),
-        ),
+        Effect.flatMap(Ref.get(seen), cursor => caller.invoke(messagesList, { thread, limit: 500, ...(cursor === undefined ? {} : { cursor }) })),
       ),
       Stream.flatMap(page => Stream.fromIterable(page.messages)),
     )
@@ -115,7 +122,7 @@ const tail = (options: { readonly thread: string; readonly cursor: number | unde
       Stream.runForEach(print),
       Effect.onInterrupt(() =>
         Effect.flatMap(Ref.get(seen), last =>
-          out.status(last === undefined ? 'stopped before any message.' : `stopped; resume with: mao threads tail ${options.thread} --cursor ${last}`),
+          out.status(last === undefined ? 'stopped before any message.' : `stopped; resume with: mao threads tail ${thread} --cursor ${last}`),
         ),
       ),
     )
@@ -123,7 +130,9 @@ const tail = (options: { readonly thread: string; readonly cursor: number | unde
 
 /** Mirrors `messages.list`'s `order` literals; the contract stays the source of truth. */
 const order = Schema.optionalKey(Schema.Literals(['asc', 'desc']).annotate({ description: 'asc (oldest first, default) | desc (newest first).' }))
-const threadArgument = Schema.String.annotate({ description: 'Thread id (default: $MAO_THREAD_ID).' })
+const threadArgument = Schema.String.annotate({
+  description: 'Thread id, or its first 8 characters (default: $MAO_THREAD_ID).',
+})
 
 export const listMessages = defineCliCommand({
   args: Schema.Struct({ thread: threadArgument }),

@@ -105,7 +105,12 @@ describe.concurrent('threads messages, send and tail', () => {
         const stopped = yield* tail.stop
         assert.include(stopped.stderr, `mao threads tail ${thread} --cursor 2`)
 
-        const resumed = yield* startCli({ home: dirs.home, project: dirs.project, args: ['threads', 'tail', thread, '--cursor', '1', '--poll-ms', '20'] })
+        // The 8 characters a list row shows are an id `tail` takes too, so a cursor can be resumed from what is on screen.
+        const resumed = yield* startCli({
+          home: dirs.home,
+          project: dirs.project,
+          args: ['threads', 'tail', thread.slice(0, 8), '--cursor', '1', '--poll-ms', '20'],
+        })
         assert.match(yield* resumed.nextLine, /\t2\thuman:local\tduring$/u)
         yield* resumed.stop
 

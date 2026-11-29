@@ -1,6 +1,9 @@
 $ mao threads show
-<id>	parity thread
-created <time> · updated <time> · project <root>/project
+parity thread
+  id      <id>
+  created now
+  updated now
+  project <root>/project
 1	human:local	hello parity
 2	human:local	second message
 
