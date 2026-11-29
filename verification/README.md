@@ -76,6 +76,46 @@ repository holds no machine of its own. Every worker needs the same Nix profile 
 plus the browser and binaries the selected tests use. Only send trusted workspaces: tests run as the remote SSH user,
 not in a sandbox.
 
+### Worker recipes
+
+Two more workers are proven, each with
+`MAOCODE_TEST_REMOTE_WORKER=<id> MAOCODE_TEST_REMOTE_SSH=<target> pnpm run test:remote -- system apps/cli/test/shared-server-daemon.system.test.ts`
+from a frozen workspace on `main` (6 tests, 4604 synced paths). Cold is a cache miss, warm a hit:
+
+| Worker                            | Target     | Cold              | Warm              |
+| --------------------------------- | ---------- | ----------------- | ----------------- |
+| a macOS arm64 worker              | `<target>` | 52 s, 73 s wall   | 32 s, 39 s wall   |
+| a Linux arm64 single-board worker | `<target>` | 603 s, 619 s wall | 209 s, 223 s wall |
+
+The macOS arm64 worker has node 24.20, pnpm 12.23, GNU `tar`, `flock` and `sha256sum`, and Playwright Chromium in
+`~/Library/Caches/ms-playwright`, so web system tests run there too. It still lacks two commands: `worker.sh` calls
+`sort -z` and `mktemp --`, which BSD userland does not have. Both come from nixpkgs coreutils, and `~/.local/bin` is
+already on the bootstrap `PATH`, so nothing outside the home directory changes:
+
+```sh
+nix build --out-link ~/.local/share/x-workers-tools/coreutils --print-out-paths nixpkgs#coreutils
+ln -sfn ~/.local/share/x-workers-tools/coreutils/bin/sort ~/.local/bin/sort
+ln -sfn ~/.local/share/x-workers-tools/coreutils/bin/mktemp ~/.local/bin/mktemp
+```
+
+Keep the laptop awake while it works (`caffeinate -dimsu`): it naps, the reverse tunnel dies with it, and a run started
+while it is away fails as `SSH ended before the worker joined (exit 255)`.
+
+The Linux arm64 single-board worker has node 24.11, pnpm 12.23, GNU tar/flock/sort/mktemp/sha256sum, `git` and `jj`. It
+has no `sqlite3` binary, which no test spawns: the stores use `node:sqlite`. Its SD card is the limit: pnpm copies across
+filesystems, so a cache miss builds a 1.7 GB tar of this workspace's `node_modules` against ~2 GB free. Point the
+worker's private store at the machine's pnpm store first, and a miss reuses the content already on disk instead of
+downloading it again:
+
+```sh
+ssh -o BatchMode=yes <target> \
+  'ln -sfn ~/.local/share/pnpm/store "$HOME/.cache/maocode/test-remote/store"'
+```
+
+That turns the miss into `reused 514, downloaded 0` in 1 min 55 s, and the archive still costs its 1.7 GB: keep 2 GB
+free on `/`. `/tmp` there is a 3.9 GB tmpfs and holds the run's own copy of `node_modules`, so a 7 GB machine runs one
+system file at a time. No Playwright Chromium is installed, so it takes server-side projects only.
+
 Each run starts a private loopback coordinator and one SSH reverse tunnel per worker, enrolls them, and drains them at
 the end.
 `fleet.exec` sends the current jj workspace files, including local edits and new non-ignored files, not a GitHub clone.
