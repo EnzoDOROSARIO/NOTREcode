@@ -13,7 +13,7 @@ interface SettingsSection {
   readonly label: string
 }
 
-export interface SettingsSectionGroupOf<Section extends SettingsSection> {
+interface SettingsSectionGroupOf<Section extends SettingsSection> {
   readonly title: SettingsGroup
   readonly sections: ReadonlyArray<Section>
 }

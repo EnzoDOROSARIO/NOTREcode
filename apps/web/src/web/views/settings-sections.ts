@@ -26,7 +26,7 @@ export const Message = defineMessageUnion({
   Filtered: { value: Schema.String },
   /** The address bar moved (Back or Forward): this filter is the one it names now. */
   UrlState: { value: Schema.String },
-  Focused: { index: Schema.Number, value: Schema.String },
+  Focused: { value: Schema.String },
   Opened: { value: Schema.String, push: Schema.Boolean },
   Back: {},
   /** A focus Command finished (its selector was drawn, or the row went away while it ran). */
