@@ -1,0 +1,70 @@
+2026-11-29 — macOS 26.5.1, arm64 (m1), Node v24.21.0. Output excerpt, color and this machine's paths removed.
+
+The ledger's SEC1 / V359 row: the macOS keychain backend, live, at the tip that added the opt-in proof
+(`plugins/secret-stores/test/keychain-live.system.test.ts`). Two disposable items, a uniquely named service and alias,
+deleted by the test; the run holds no value in any output.
+
+`MAOCODE_VERIFY_KEYCHAIN=1` rather than the fixture test's `MAOCODE_TEST_KEYCHAIN=1`, and the wrapper below, because this
+shell runs in a `Background` launchd session (`launchctl managername`): `security` there answers
+`SecKeychainItemCreateFromContent: User interaction is not allowed` (exit 36) for the login keychain, which is unlocked
+only for an `Aqua` session. The wrapper makes a scratch keychain the default for the run and restores the login keychain
+afterwards, so the store's own `security add-generic-password` path runs against a real keychain daemon. On a desktop
+session the login keychain is already the default and the wrapper is not needed:
+
+    $ security default-keychain
+        "login.keychain-db"
+
+    $ MAOCODE_VERIFY_KEYCHAIN=1 pnpm exec vitest run plugins/secret-stores/test/keychain-live.system.test.ts
+
+Wrapper used here (the trap restores the login keychain even when the run fails):
+
+    $ prev=$(security default-keychain | tr -d ' "'); scratch=$(mktemp -d /tmp/l17-keychain.XXXXXX)
+    $ kc="$scratch/verify.keychain-db"
+    $ trap 'security default-keychain -s "$prev"; security delete-keychain "$kc"; rm -rf "$scratch"' EXIT
+    $ security create-keychain -p l17-verify "$kc"; security unlock-keychain -p l17-verify "$kc"
+    $ security default-keychain -s "$kc"
+        "…/verify.keychain-db"
+    $ MAOCODE_VERIFY_KEYCHAIN=1 pnpm exec vitest run plugins/secret-stores/test/keychain-live.system.test.ts
+
+     RUN  v5.1.1
+
+     ✓  system  plugins/secret-stores/test/keychain-live.system.test.ts (1 test) 354ms
+        ✓ the macOS keychain, live (1)
+          ✓ writes two disposable items, resolves each one alone, removes them and reads no other item 353ms
+
+     Test Files  1 passed (1)
+          Tests  1 passed (1)
+
+    # the test's own final check, before the scratch keychain is deleted: no item survived the run
+    $ security find-generic-password -s "maocode-verify"
+    security: SecKeychainSearchCopyNext: The specified item could not be found in the keychain.
+
+    $ security default-keychain
+        "login.keychain-db"          # restored by the trap; the scratch keychain is gone
+
+Red, from the mutation the work order names — a fixed item name instead of this run's unique one, so both items collide on
+`security add-generic-password -U` (which updates in place) and the run cannot tell its two items apart, or delete one
+without the other:
+
+    $ # const alias = `L17_${unique}` / const sibling = `L17_${unique}_sibling`
+    $ #   → const alias = 'L17_FIXED' / const sibling = 'L17_FIXED'
+    $ MAOCODE_VERIFY_KEYCHAIN=1 pnpm exec vitest run plugins/secret-stores/test/keychain-live.system.test.ts
+
+     FAIL  system  plugins/secret-stores/test/keychain-live.system.test.ts
+       the macOS keychain, live > writes two disposable items, resolves each one alone, removes them and reads no other item
+     AssertionError: expected [ 'L17_FIXED' ] to deeply equal [ 'L17_FIXED', 'L17_FIXED' ]
+
+     Test Files  1 failed (1)
+          Tests  1 failed (1)
+
+Reverted, the same command is green again (the run above). Off macOS, and on macOS without the variable, the test skips
+with what to set:
+
+    $ pnpm exec vitest run plugins/secret-stores/test/keychain-live.system.test.ts
+
+     ↓  system  plugins/secret-stores/test/keychain-live.system.test.ts (1 test | 1 skipped)
+     Test Files  1 skipped (1)
+
+Limits: this proves the store's write, read, list and delete on this Mac's keychain daemon, not the login keychain's own
+ACL prompt (the item is created by the process that reads it, so nothing prompts either way), and not a macOS CI runner —
+the ledger row keeps that as its own item.
