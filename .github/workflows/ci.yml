@@ -160,7 +160,7 @@ jobs:
   # `gh run cancel` names a GitHub run; on CircleCI `github.run_id` is a pipeline UUID, so the job would only spend credits.
   cancel-siblings:
     name: cancel the other jobs
-    needs: [changes, checks, unit, secret-service, system, acceptance]
+    needs: [changes, checks, unit, secret-service, sandbox, system, acceptance]
     if: failure() && needs.changes.outputs.provider == 'github'
     runs-on: ${{ needs.changes.outputs.runner || 'ubuntu-latest' }}
     timeout-minutes: 2
@@ -400,6 +400,73 @@ jobs:
             sudo apt-get install -y libsecret-tools gnome-keyring dbus
           fi
           pnpm exec vitest run plugins/secret-stores/test/secret-service-live.system.test.ts
+
+  # The OS sandbox around `shell.run` (plans/work/os-sandbox.md) can only be proved where bubblewrap *and* unprivileged
+  # user namespaces exist, and the `system` job's runner has neither: five of the seven cases in
+  # `plugins/tools-core/test/sandbox.system.test.ts` skip there and the suite stays green, which made "proven against real
+  # bubblewrap" a laptop claim (plans/17 P6). This job builds the environment, then reads the report and fails when any
+  # case skipped: the exit code alone cannot tell "the sandbox held" from "there was no sandbox to run".
+  sandbox:
+    name: sandbox (bubblewrap, user namespaces)
+    needs: changes
+    if: needs.changes.outputs.selected == 'true' && (needs.changes.outputs.full-ci == 'true' || (needs.changes.outputs.docs-only != 'true' && needs.changes.outputs.system == 'true'))
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    # One package install plus seven cases, each spawning one or two shells: ten minutes ends a hung case instead of
+    # holding a runner for the system job's 35.
+    timeout-minutes: 10
+    steps:
+      - name: Check out the commit
+        uses: actions/checkout@v5
+
+      - name: Install dependencies
+        uses: ./.github/actions/install-deps
+        with:
+          provider: ${{ needs.changes.outputs.provider }}
+
+      # Ubuntu 24.04 confines unprivileged user namespaces to installed AppArmor profiles, which `bwrap` never is, so a
+      # stock runner refuses every case with `Operation not permitted`. The switch is a kernel setting inside this job's
+      # own VM, so it never leaves it. A self-hosted runner brings its own mechanism and the gate below states the verdict.
+      - name: Provide bubblewrap and unprivileged user namespaces
+        env:
+          CI_RUNNER: ${{ vars.CI_RUNNER }}
+        run: |
+          if [ "$CI_RUNNER" = self-hosted ]; then
+            echo "a self-hosted runner provides the sandbox itself; the next step decides"
+          else
+            sudo apt-get update
+            sudo apt-get install -y bubblewrap
+            if [ -f /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+              sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+            fi
+          fi
+
+      # The mechanism the cases need, proved before the suite is allowed to speak: the binary, `prlimit` (one case caps
+      # a file at 1 MiB), a user namespace, a read-only bind of `/` and a private network namespace. A host that cannot
+      # fails here with what it lacks, instead of reporting a green suite in which every real case skipped.
+      - name: Prove this host can sandbox before the suite may run
+        run: |
+          bwrap --version
+          prlimit --version
+          bwrap --ro-bind / / --unshare-user --unshare-pid --unshare-net --die-with-parent /bin/sh -c 'printf "the sandbox works\n"'
+
+      - name: Run the sandbox system test
+        run: |
+          set -o pipefail
+          mkdir -p test-reports
+          node --run test:system -- --reporter=default --reporter=json --outputFile.json=test-reports/sandbox.json plugins/tools-core/test/sandbox.system.test.ts 2>&1 | tee test-reports/sandbox.log
+
+      # Five cases need bubblewrap; the two that must hold everywhere (a missing binary refuses, `mode: off` runs
+      # unsandboxed) never skip. The counts come from the report, so this job cannot pass without the real sandbox.
+      - name: Refuse a run in which any sandbox case skipped
+        run: |
+          skipped=$(jq '.numPendingTests' test-reports/sandbox.json)
+          ran=$(jq '.numPassedTests' test-reports/sandbox.json)
+          total=$(jq '.numTotalTests' test-reports/sandbox.json)
+          if [ "$skipped" -ne 0 ]; then
+            echo "::error title=the OS sandbox was not proved::$skipped of $total cases skipped: this host has no bubblewrap, no prlimit or no unprivileged user namespaces, so the plan's 'proven against real bubblewrap' would be false."
+            exit 1
+          fi
+          echo "$ran of $total sandbox cases ran against real bubblewrap, none skipped"
 
   system:
     name: system (${{ matrix.shard }}/3)

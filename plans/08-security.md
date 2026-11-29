@@ -37,9 +37,13 @@ These cost almost nothing now and are expensive to retrofit:
    rewrites `shell.run` into `bwrap --ro-bind / / --bind <workspace> <workspace> --tmpfs /tmp --unshare-pid
    --unshare-net … -- /bin/sh -c <command>` through a `prepare` contribution, and appends the `allowWrite` hint to a
    command whose write the read-only view refused. No mechanism means a refusal naming the install command and
-   `mode: off`: there is no silent unsandboxed fallback. Proven with real bubblewrap in
-   `plugins/tools-core/test/sandbox.system.test.ts` (read-only disk, granted path, private netns, `RLIMIT_FSIZE`,
-   refusal when the binary is missing, `mode: off`). Design and follow-ups: [work/os-sandbox.md](work/os-sandbox.md).
+   `mode: off`: there is no silent unsandboxed fallback. `plugins/tools-core/test/sandbox.system.test.ts` covers the
+   contract (read-only disk, granted path, private netns, `RLIMIT_FSIZE`, refusal when the binary is missing,
+   `mode: off`), and the `sandbox` CI job is what proves it: it installs bubblewrap, enables unprivileged user
+   namespaces on a Linux runner and fails when any case skipped. Everywhere else five of the seven cases skip with
+   their reason, so they prove nothing until that job ran (2026-11-29: the `system` runner had neither, and the Mac has
+   no `bwrap` at all — [plans/17](17-verification-debt.md) P6). Design and follow-ups:
+   [work/os-sandbox.md](work/os-sandbox.md).
 
 ## Relay threat model
 
