@@ -255,11 +255,17 @@ const DiscoverDef = Html.component({ name: 'Discover', model: DiscoverModel, mes
 
 export const DiscoverNoDeps = DiscoverDef.make({
   init: $ =>
-    $.set({ plugins: [], steps: [], selected: PageUrl.read().discover === '' ? null : PageUrl.read().discover, entries: null, catalogNote: null, catalogRead: false, loaded: false, notice: null, error: '' }).run(
-      LoadPlugins.make(),
-      LoadSteps.make(),
-      LoadCatalog.make(),
-    ),
+    $.set({
+      plugins: [],
+      steps: [],
+      selected: PageUrl.read().discover === '' ? null : PageUrl.read().discover,
+      entries: null,
+      catalogNote: null,
+      catalogRead: false,
+      loaded: false,
+      notice: null,
+      error: '',
+    }).run(LoadPlugins.make(), LoadSteps.make(), LoadCatalog.make()),
   update: {
     LoadedPlugins: ($, { plugins }) => $.evolve({ plugins, loaded: true, error: '' }),
     LoadedSteps: ($, { steps }) => $.evolve({ steps }),
@@ -281,9 +287,7 @@ export const DiscoverNoDeps = DiscoverDef.make({
       'discoverUrl',
       typeof window === 'undefined'
         ? Stream.empty
-        : Stream.fromEventListener<PopStateEvent>(window, 'popstate').pipe(
-            Stream.map(() => DiscoverMessage.OpenedByUrl({ id: PageUrl.read().discover })),
-          ),
+        : Stream.fromEventListener<PopStateEvent>(window, 'popstate').pipe(Stream.map(() => DiscoverMessage.OpenedByUrl({ id: PageUrl.read().discover }))),
     ),
   ],
   view: (h, model) => {

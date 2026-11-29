@@ -65,10 +65,15 @@ describe('the typed URL state', () => {
         q: 'release notes',
       },
     )
-    assert.deepStrictEqual(
-      PageUrl.decode('?sort=oldest&filter=archived&board=1&boardFilter=attention&usageBy=account&usageRange=30d'),
-      { ...PageUrl.initial, sort: 'oldest', filter: 'archived', board: true, boardFilter: 'attention', usageBy: 'account', usageRange: '30d' },
-    )
+    assert.deepStrictEqual(PageUrl.decode('?sort=oldest&filter=archived&board=1&boardFilter=attention&usageBy=account&usageRange=30d'), {
+      ...PageUrl.initial,
+      sort: 'oldest',
+      filter: 'archived',
+      board: true,
+      boardFilter: 'attention',
+      usageBy: 'account',
+      usageRange: '30d',
+    })
   })
 
   it('falls back to the default for a value it cannot decode, instead of refusing the link', () => {

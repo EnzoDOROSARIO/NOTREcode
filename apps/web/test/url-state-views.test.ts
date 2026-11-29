@@ -69,8 +69,7 @@ describe('a view writes the choice it owns to the URL', () => {
   it.effect('the usage chart, and Back moving its window and breakdown', () =>
     Effect.gen(function* () {
       const chart = yield* Story.make(UsageNoDeps, {})
-      const loaded = (by: 'provider' | 'account', range: '7d' | '30d') =>
-        UsageMessage.SucceededLoadUsage({ by, range, groups: [], titles: {}, now: 0 })
+      const loaded = (by: 'provider' | 'account', range: '7d' | '30d') => UsageMessage.SucceededLoadUsage({ by, range, groups: [], titles: {}, now: 0 })
       chart.resolve(LoadUsage, loaded('provider', '7d'))
       chart.send(UsageMessage.ChoseRange({ range: '30d' }))
       chart.resolve(LoadUsage, loaded('provider', '30d'))
@@ -172,9 +171,7 @@ describe('a view writes the choice it owns to the URL', () => {
     Effect.gen(function* () {
       const traces = yield* Story.make(TracesNoDeps, {})
       traces.resolve(LoadTraces, TracesMessage.Loaded({ traces: [] }))
-      traces
-        .send(TracesMessage.Opened({ traceId: 'tr-1' }))
-        .expectExact(OpenTrace.make({ traceId: 'tr-1' }))
+      traces.send(TracesMessage.Opened({ traceId: 'tr-1' })).expectExact(OpenTrace.make({ traceId: 'tr-1' }))
       traces.resolve(OpenTrace, TracesMessage.Failed({ message: 'Disconnected: retry' }))
       assert.include(search(), 'trace=tr-1')
 
@@ -244,18 +241,12 @@ describe('a view writes the choice it owns to the URL', () => {
     Effect.gen(function* () {
       const panel = yield* Story.make(ActivityNoDeps, {})
       panel.resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [] }))
-      panel
-        .send(ActivityMessage.ClickedSince({ since: '2h' }))
-        .expectExact(LoadActivity.make({ since: '2h', level: '', kinds: [] }))
+      panel.send(ActivityMessage.ClickedSince({ since: '2h' })).expectExact(LoadActivity.make({ since: '2h', level: '', kinds: [] }))
       panel.resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [] }))
       assert.include(search(), 'activitySince=2h')
-      panel
-        .send(ActivityMessage.ClickedLevel({ level: 'error' }))
-        .expectExact(LoadActivity.make({ since: '2h', level: 'error', kinds: [] }))
+      panel.send(ActivityMessage.ClickedLevel({ level: 'error' })).expectExact(LoadActivity.make({ since: '2h', level: 'error', kinds: [] }))
       panel.resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [] }))
-      panel
-        .send(ActivityMessage.ToggledKind({ kind: 'run' }))
-        .expectExact(LoadActivity.make({ since: '2h', level: 'error', kinds: ['run'] }))
+      panel.send(ActivityMessage.ToggledKind({ kind: 'run' })).expectExact(LoadActivity.make({ since: '2h', level: 'error', kinds: ['run'] }))
       panel.resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [] }))
       assert.include(search(), 'activityKinds=run')
       panel.send(ActivityMessage.ClickedEntry({ id: 'run:r1' }))

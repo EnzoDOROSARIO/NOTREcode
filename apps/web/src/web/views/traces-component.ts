@@ -393,9 +393,7 @@ export const TracesNoDeps = TracesDef.make({
       return $.evolve({ busy: true, error: '' }).run(OpenTrace.make({ traceId }))
     },
     OpenedByUrl: ($, { traceId }) =>
-      traceId === ''
-        ? $.evolve({ selected: null, inspection: null, busy: false })
-        : $.evolve({ busy: true, error: '' }).run(OpenTrace.make({ traceId })),
+      traceId === '' ? $.evolve({ selected: null, inspection: null, busy: false }) : $.evolve({ busy: true, error: '' }).run(OpenTrace.make({ traceId })),
     ReceivedTrace: ($, { trace }) => $.evolve({ busy: false, selected: trace, inspection: null }),
     RunTyped: ($, { value }) => $.evolve({ runId: value }),
     Inspected: $ =>

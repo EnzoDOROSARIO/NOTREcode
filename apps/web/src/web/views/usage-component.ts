@@ -286,9 +286,7 @@ export const UsageNoDeps = UsageDef.make({
       return $.evolve({ range, loading: true, error: '' }).run(LoadUsage.make({ by: $.model.by, range }))
     },
     UrlState: ($, { by, range }) =>
-      by === $.model.by && range === $.model.range
-        ? $
-        : $.evolve({ by, range, loading: true, error: '' }).run(LoadUsage.make({ by, range })),
+      by === $.model.by && range === $.model.range ? $ : $.evolve({ by, range, loading: true, error: '' }).run(LoadUsage.make({ by, range })),
     ClickedStartThread: $ => $.emit(UsageEvents.RequestedNewThread()),
   },
   subscriptions: () => [
