@@ -455,6 +455,12 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
               `no browser session ${input.id}`,
               'List them with `mao web sessions --all` and extend one of those ids; a session that ended cannot be brought back, so sign in again with `mao web login`.',
             )
+          const caller = (yield* CurrentInvocation).participant.id
+          if (found.participant.id !== caller && options.owner?.participantId !== caller)
+            return yield* failure(
+              `the browser session ${found.id} belongs to ${found.participant.id}, not ${caller}`,
+              'Extend one of your own sessions (`mao web sessions` lists them), or ask that participant or the installation owner to extend it.',
+            )
           const extended = yield* store.extendSession({ id: found.id, expiresAt: Math.max(found.expiresAt, at + input.days * dayMillis), at })
           if (Option.isNone(extended))
             return yield* failure(
@@ -825,7 +831,15 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
                     `extending a browser session to ${String(input.days)} days from now is past plugins.builtin.web-app.config.sessionMaxDays (${String(settings.sessionMaxDays)} days); a person must approve`,
                   )
                 : Verdict.allow
-            }).pipe(Effect.catchTag('WebFailure', () => Effect.succeed(Verdict.allow))),
+            }).pipe(
+              Effect.catchTag('WebFailure', error =>
+                Effect.succeed(
+                  Verdict.deny(
+                    `the browser session ${input.id} could not be read to check its ceiling (${error.message}); retry, or run \`mao doctor\` if it keeps failing`,
+                  ),
+                ),
+              ),
+            ),
         }),
         contribute(webGuestLogin).impl({ name: 'web', strength: 'default', run: mintGuestLink }),
         contribute(webGuestSessions).impl({ name: 'sqlite', strength: 'default', run: listGuestSessions }),
