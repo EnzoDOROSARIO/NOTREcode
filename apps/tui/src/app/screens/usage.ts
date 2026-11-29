@@ -1,6 +1,23 @@
 import { Schema } from 'effect'
 import { type ScreenRow, type ScreenSpec, ScreenSpecs } from './spec.ts'
 
+/** What one row totals, in the order `g` walks it: the model, the provider that served it, the account that paid, the project the work belongs to, and the thread that holds it. */
+const GroupBy = Schema.Literals(['model', 'provider', 'account', 'project', 'thread'])
+type GroupBy = typeof GroupBy.Type
+
+const cycle = ['model', 'provider', 'account', 'project', 'thread'] as const satisfies ReadonlyArray<GroupBy>
+
+/**
+ * The grouping on screen, which is the one thing this screen remembers: `g` moves it and the read that follows reads it
+ * back, so the choice outlives the result view and a reopen. Nothing else holds it; the report itself is the operation's.
+ */
+let at = 0
+const grouping = (): GroupBy => cycle[at % cycle.length] ?? 'model'
+const advance = (): GroupBy => {
+  at = (at + 1) % cycle.length
+  return grouping()
+}
+
 const UsageGroup = Schema.Struct({
   key: Schema.NullOr(Schema.String),
   calls: Schema.Int,
@@ -30,42 +47,56 @@ const detailed = (group: Schema.Schema.Type<typeof UsageGroup>) =>
 
 const nameOf = (key: string | null, dimension: string) => key ?? `(no ${dimension})`
 
-const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> =>
-  ScreenSpecs.decode(Schema.Struct({ groups: Schema.Array(UsageGroup) }), output).groups.map(group => ({
+/**
+ * The rows, in the grouping the last read asked for: every row carries it as its section, which is what the title reads
+ * back, so the screen says `Usage · by account · 2` instead of leaving the reader to guess what a row is.
+ */
+const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
+  const by = grouping()
+  return ScreenSpecs.decode(Schema.Struct({ groups: Schema.Array(UsageGroup) }), output).groups.map(group => ({
     key: group.key ?? '',
-    label: nameOf(group.key, 'model'),
+    label: nameOf(group.key, by),
     detail: summary(group),
+    section: `by ${by}`,
     data: {},
   }))
+}
 
-/** The same report grouped by the other dimension, so one screen answers "which thread cost the most". */
-const byThreadText = (output: Schema.Json): string => {
+/** The same report the rows come from, in the wide view: one line per group with the cache hit, whose share of the prompt only fits there. */
+const reportText = (output: Schema.Json): string => {
+  const by = grouping()
   const groups = ScreenSpecs.decode(Schema.Struct({ groups: Schema.Array(UsageGroup) }), output).groups
   if (groups.length === 0) return 'no usage recorded yet: a model call records it (usage.record), or run a turn.'
   const calls = groups.reduce((total, group) => total + group.calls, 0)
   const cost = groups.reduce((total, group) => total + group.costMicros, 0)
-  return [
-    `by thread · ${groups.length} threads · ${calls} calls · ${dollars(cost)}`,
-    ...groups.map(group => `${nameOf(group.key, 'thread')} · ${detailed(group)}`),
-  ].join('\n')
+  const counted = `${groups.length} ${groups.length === 1 ? by : `${by}s`}`
+  return [`by ${by} · ${counted} · ${calls} calls · ${dollars(cost)}`, ...groups.map(group => `${nameOf(group.key, by)} · ${detailed(group)}`)].join('\n')
 }
 
-/** Tokens and cost already recorded, by model: `t` reads the same report by thread. */
+/** Tokens and cost already recorded: `g` walks the groupings and `t` reads the same report wide, with the cache hit. */
 export const usageScreen: ScreenSpec = {
   id: 'usage',
   title: 'Usage',
   slash: 'usage',
-  load: { operation: 'usage.report', input: () => ({ groupBy: 'model' }) },
+  load: { operation: 'usage.report', input: () => ({ groupBy: grouping() }) },
   rows,
   actions: [
     {
-      key: 't',
-      label: 'By thread',
+      key: 'g',
+      label: 'Group by',
       operation: 'usage.report',
-      input: () => ({ groupBy: 'thread' }),
+      input: () => ({ groupBy: advance() }),
+      confirm: false,
+      after: 'reload',
+    },
+    {
+      key: 't',
+      label: 'Details',
+      operation: 'usage.report',
+      input: () => ({ groupBy: grouping() }),
       confirm: false,
       after: 'result',
-      format: byThreadText,
+      format: reportText,
     },
   ],
 }
