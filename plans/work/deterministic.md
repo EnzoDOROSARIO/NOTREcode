@@ -1,4 +1,34 @@
-> Status (2026-11-27): **Partly landed**. A (regen), B (verified land), C (recording/screenshot stability) and E timeouts: mttpvlkp, mtylyotl, ykslztoy, zyyzplkw, xzulrnps, rlnvytxn; D and the rest of E are not established by those commits.
+> Status (2026-11-29): **D's first half landed** (`map --fix`); D2 (sorted review pins) and E's timeout scale are open.
+
+## Progress
+
+| Chunk | State | Evidence |
+| ----- | ----- | -------- |
+| A `regen` | landed | `tooling/regen/{main.ts,generated.ts}`, `node --run regen -- --check` |
+| B `land` | landed | `tooling/land/{main,jj,gates,queue,selection}.ts`, `tooling/land/test/land.system.test.ts` |
+| C recordings and screenshots | landed | `apps/cli/test/scrub.ts`, `apps/web/test/screenshot-write.ts` |
+| E1 affected tests (amended) | landed | `tooling/land/selection.ts`, `tooling/land/test/selection.test.ts` |
+| **D1 `map --fix`** | **landed 2026-11-29** | `verification/src/scratch/feature-map.ts` (`FeatureMap.fix`, `FeatureMap.todo`, `unwrap`), `node --run map`, `verification/test/feature-map.test.ts`, `verification/test/feature-map-fix.system.test.ts` (a real jj conflict in a scratch repo, resolved by regenerating) |
+| D2 sorted review pins (`// pin:` marker + `sorted-pin` rule + the sort pass) | **open** | nothing: no rule in `tooling/antislop/maocode/index.mjs`, no marker in `packages/runtime/src/exposure.ts` |
+| E2 timeout scale (`MAOCODE_TIMEOUT_SCALE`) | **open** | `vitest.config.ts` has a fixed `testTimeout: 10_000` |
+
+**Resume here (2026-11-29):** D1 landed; the land tool's map gate now has a real fixer (`tooling/land/gates.ts` used to print
+a hint for a command that did not exist). Next, in this order: (1) D2, as its own landing window — sorting
+`packages/runtime/src/exposure.ts` (348 permission lines) plus the four `remote-coverage.test.ts` lists, `guest-exposure.test.ts`
+and the `no-node-imports.test.ts` lists reorders every grant at once, so it is a conflict magnet itself while stacks are in
+flight, and the rule has no autofix until Oxlint supports one from a JS plugin (check `context.report({ fix })` against the
+installed 1.95 first; if unsupported, the rule reports the offending pair and a person moves it); (2) E2, the timeout scale
+of §E2, whose load reader must go through `Host`. D1's decisions are at the bottom of this file.
+
+Two findings from D1 worth keeping:
+
+1. `definedIn` is **not** registry data in this repo (no contract carries where an operation is defined; `mao ops --json`
+   lists ids only), so `--fix` writes the operations cell and the staged row's operations, and leaves `definedIn`, `cli` and
+   `evidence` as `TODO` for a person. D3's row for the map still holds for those cells.
+2. The committed map was ragged (columns aligned once, then rows appended unpadded) and four operations cells were
+   unsorted, so the first `map --fix` rewrote exactly those four cells (`cache`, `sessions`, `shell`, `workspaces`) and
+   nothing else: the fix rewrites a cell in place, keeping the padding the file already uses, and never re-pads the table.
+
 
 # deterministic — stop hand-resolving generated files, pins, churn and landing slips
 
@@ -301,3 +331,10 @@ Tests: config unit test that scale 3 gives 6 000 ms; affected-set unit test on a
 3. The merge queue is a lock file first (`tooling/land`). Using the integration-queue plugin is a later step, recorded in plans/31.
 4. Exposure and no-node-imports pins stay manual but sorted, with a lint autofix. They are never generated.
 5. Dispatch order: A (regen), B (land) and C (recordings) in parallel, on disjoint files. Then #6 (`map --fix`), #7 (sorted pins), #9 (stubs and autofixes) after A lands.
+
+## Lead decisions (2026-11-29, D1)
+
+1. `map --fix` writes the registry columns **in place**: a row's operations cell is replaced and keeps the padding the file already uses, the table is never re-padded, and rows keep the order the merge gave them (the committed map is not strictly sorted by feature, so a sort would rewrite every row). A second run reports `no change`.
+2. A namespace two rows claim stays untouched: `sideChat` lists `threads.side.*` on purpose, and only a person knows how the two rows split. One owner gets its missing operations written; a row whose namespaces all left the registry keeps its cell so `--check` reports it as stale.
+3. The fix stages `| <namespace> | TODO | <its operations> | TODO | TODO |` for a namespace no row claims, at its sorted position, and `--check` fails on a `TODO` cell: the registry answers the operations, a person answers where it is defined, how a user reaches it and which evidence proves it.
+4. A conflict is unwrapped, not solved per hunk: marker lines go, a `%%%%%%%` section's `+`/`-`/` ` prefixes go, a `|||||||` base section drops its lines, and the line union is then parsed — so both stacks' rows survive. `definedIn` is not registry data (finding 1 above), so it is not written.

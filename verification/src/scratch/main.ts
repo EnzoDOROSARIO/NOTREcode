@@ -32,15 +32,21 @@ const viewportsOf = (parsed: Parsed) =>
     if (known === 'desktop' || known === 'phone') return [known] satisfies ReadonlyArray<ViewportName>
     return yield* new UsageError({ message: `--viewport ${wanted} is not desktop, phone or both`, hint: usage })
   })
-
-const checkMap = (parsed: Parsed) =>
+/**
+ * `map --check` and `map --fix`: the feature map against the registry. `--fix` writes the map's registry columns (the
+ * operations cell of every row, plus a TODO row for a namespace nobody mapped) and then checks what it wrote, so a
+ * conflicted map is regenerated from source instead of merged by hand.
+ */
+const runMap = (parsed: Parsed) =>
   Effect.gen(function* () {
+    const fix = parsed.switches.has('--fix')
+    if (!fix && !parsed.switches.has('--check')) return yield* new UsageError({ message: 'map needs --check or --fix', hint: usage })
     const fs = yield* FileSystem.FileSystem
     const layout = yield* Scratch.layout
+    const file = parsed.flags.get('--map') ?? layout.featureMap
     const text = yield* fs
-      .readFileString(layout.featureMap)
-      .pipe(Effect.mapError(() => new ScratchFailure({ message: `${layout.featureMap} is missing`, hint: 'Restore the skill reference.' })))
-    const parsedMap = FeatureMap.parse(text)
+      .readFileString(file)
+      .pipe(Effect.mapError(() => new ScratchFailure({ message: `${file} is missing`, hint: 'Restore the skill reference, or pass --map <file>.' })))
     const registryFile = parsed.flags.get('--registry')
     const registryOut = parsed.flags.get('--registry-out')
     // Cached only on the plain run: a saved listing is the caller's input, and --registry-out writes on every run.
@@ -54,15 +60,27 @@ const checkMap = (parsed: Parsed) =>
       yield* fs
         .writeFileString(registryOut, `${JSON.stringify(operations.map(id => ({ id })))}\n`)
         .pipe(Effect.mapError(error => new ScratchFailure({ message: `could not write ${registryOut}: ${error.message}`, hint: 'Check --registry-out.' })))
+    const fixed = fix ? FeatureMap.fix({ text, operations }) : undefined
+    if (fixed !== undefined && fixed.text !== text)
+      yield* fs
+        .writeFileString(file, fixed.text)
+        .pipe(Effect.mapError(error => new ScratchFailure({ message: `could not write ${file}: ${error.message}`, hint: 'Check --map.' })))
+    if (fixed !== undefined)
+      yield* Console.log(
+        `map --fix: ${fixed.rewritten.length} operations cell(s) from the registry${fixed.rewritten.length > 0 ? ` (${fixed.rewritten.join(', ')})` : ''}, ${fixed.appended.length} staged row(s)${fixed.appended.length > 0 ? ` (${fixed.appended.join(', ')})` : ''}; ${fixed.text === text ? 'no change' : `wrote ${file}`}`,
+      )
+    const current = fixed?.text ?? text
+    const parsedMap = FeatureMap.parse(current)
     const findings = [
       ...parsedMap.findings,
+      ...FeatureMap.todo(current),
       ...FeatureMap.compare({ rows: parsedMap.rows, operations }),
       ...(yield* FeatureMap.evidence({ rows: parsedMap.rows, repoRoot: layout.root })),
     ]
     if (findings.length > 0)
       return yield* new FeatureMapDrift({
         message: `the feature map drifted from the operation registry (${findings.length} finding(s)):\n${FeatureMap.render(findings)}`,
-        hint: `Edit ${layout.featureMap}, then re-run \`node verification/src/scratch/main.ts map --check\`.`,
+        hint: `Run \`node --run map -- --fix\` to write the registry columns, then fill the cells it leaves as TODO in ${file}.`,
       })
     yield* Console.log(`✓ feature map: ${parsedMap.rows.length} features cover all ${operations.length} registered operations; every evidence path resolves`)
   })
@@ -604,8 +622,7 @@ const program = Effect.gen(function* () {
       return yield* Console.log(json ? JSON.stringify(report) : `✓ stopped and removed ${report.dir}; 0 processes name it`)
     }
     case 'map':
-      if (!parsed.switches.has('--check')) return yield* new UsageError({ message: 'map needs --check', hint: usage })
-      return yield* checkMap(parsed)
+      return yield* runMap(parsed)
     default:
       return yield* new UsageError({ message: `unknown command ${parsed.command}`, hint: usage })
   }

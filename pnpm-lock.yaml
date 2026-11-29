@@ -569,6 +569,9 @@ importers:
       '@maocode/skills':
         specifier: workspace:*
         version: link:../../plugins/skills
+      '@maocode/spaces':
+        specifier: workspace:*
+        version: link:../../plugins/spaces
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../../plugins/storage-sqlite
@@ -5170,9 +5173,18 @@ importers:
 
   plugins/spaces:
     dependencies:
+      '@maocode/artifacts':
+        specifier: workspace:*
+        version: link:../artifacts
       '@maocode/drafts':
         specifier: workspace:*
         version: link:../drafts
+      '@maocode/events-bus':
+        specifier: workspace:*
+        version: link:../events-bus
+      '@maocode/instructions':
+        specifier: workspace:*
+        version: link:../instructions
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel

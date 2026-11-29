@@ -31,7 +31,8 @@ Run each from the repo root and require exit 0:
 3. `node --run fmt:check`
 4. `node --run docs:build` then `node --run docs:check`
 5. `node --run sdk:gen -- --check` (generated SDK is in sync)
-6. `node verification/src/scratch/main.ts map --check` (the feature map still lists every operation)
+6. `node --run map -- --fix` then `node --run map -- --check` (the feature map still lists every operation; `--fix`
+   rewrites its registry columns, so a conflicted map is regenerated and never merged)
 7. `node --run features:check` (each plugin's `features.json` matches the files it names)
 8. Focused tests for every changed area: `pnpm exec vitest run <changed paths>`, the feature's system test, and the
    batch's unit set once.

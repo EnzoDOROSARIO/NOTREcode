@@ -3,6 +3,7 @@ import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
   type PageRevision,
+  type SpaceLink,
   type PageSummary,
   RevisionKind,
   type RevisionKind as RevisionKindType,
@@ -119,6 +120,8 @@ const RevisionRow = Schema.Struct({ rev: Count, at: Millis, author: Schema.Strin
 type RevisionRow = typeof RevisionRow.Type
 
 const HeadRow = Schema.Struct({ rev: Count, at: Millis, author: Schema.String })
+const PinRow = Schema.Struct({ thread: Schema.String, page_id: Schema.String, mode: Schema.String, pinned_by: Schema.String, at: Millis })
+type PinRow = typeof PinRow.Type
 const InsertedRevision = Schema.Struct({ rev: Count })
 const CountRow = Schema.Struct({ count: Schema.Number })
 
@@ -126,6 +129,7 @@ const decodeSpaces = Schema.decodeUnknownEffect(Schema.Array(SpaceRow))
 const decodePages = Schema.decodeUnknownEffect(Schema.Array(PageRow))
 const decodeRevisions = Schema.decodeUnknownEffect(Schema.Array(RevisionRow))
 const decodeHeads = Schema.decodeUnknownEffect(Schema.Array(HeadRow))
+const decodePins = Schema.decodeUnknownEffect(Schema.Array(PinRow))
 const decodeInsertedRevisions = Schema.decodeUnknownEffect(Schema.Array(InsertedRevision))
 const decodeCounts = Schema.decodeUnknownEffect(Schema.Array(CountRow))
 
@@ -408,6 +412,75 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       sql`SELECT rev, at, author, kind, text FROM space_page_revisions WHERE page_id = ${input.pageId} AND rev = ${input.rev}`.pipe(
         Effect.flatMap(decodeRevisions),
         Effect.map(rows => rows[0]),
+        Effect.mapError(storageFailure),
+      ),
+    /** Pages whose title or cached body mentions every term, with their path and body: the search's prefilter. */
+    search: (input: {
+      readonly terms: ReadonlyArray<string>
+      readonly spaceId: string | undefined
+      readonly limit: number
+    }): Effect.Effect<ReadonlyArray<{ readonly page: PageSummary; readonly text: string }>, SpacesStorageFailure> =>
+      Effect.gen(function* () {
+        const params: Array<string | number> = []
+        for (const term of input.terms) {
+          const like = `%${term}%`
+          params.push(like, like)
+        }
+        if (input.spaceId !== undefined) params.push(input.spaceId)
+        const terms = input.terms.map(() => '(LOWER(title) LIKE ? OR LOWER(text_cache) LIKE ?)').join(' AND ')
+        const scope = input.spaceId === undefined ? '' : ' AND space_id = ?'
+        const rows = yield* decodePages(
+          yield* sql.unsafe(`SELECT ${PAGE_COLUMNS} FROM space_pages WHERE ${terms}${scope} ORDER BY updated_at DESC LIMIT ${input.limit}`, params),
+        )
+        const spaceIds = [...new Set(rows.map(row => row.space_id))]
+        const read = yield* Effect.forEach(spaceIds, spaceId => Effect.map(readPages(spaceId), pages => ({ spaceId, pages })))
+        const paths = new Map<string, PageSummary>()
+        for (const group of read) {
+          const space = yield* readSpace(group.spaceId)
+          if (space === undefined) continue
+          for (const page of withPaths(space.slug, group.pages)) paths.set(page.id, page)
+        }
+        return rows.flatMap(row => {
+          const page = paths.get(row.id)
+          return page === undefined ? [] : [{ page, text: row.text_cache }]
+        })
+      }).pipe(Effect.catchTag('SqlError', failStorage), Effect.catchTag('SchemaError', failStorage)),
+    /** Pins one page into a thread's instructions, replacing the mode when it was already pinned. */
+    pin: (input: {
+      readonly thread: string
+      readonly pageId: string
+      readonly mode: string
+      readonly pinnedBy: string
+      readonly at: number
+    }): Effect.Effect<void, SpacesStorageFailure> =>
+      sql`INSERT INTO space_pins (thread, page_id, mode, pinned_by, at) VALUES (${input.thread}, ${input.pageId}, ${input.mode}, ${input.pinnedBy}, ${input.at})
+        ON CONFLICT (thread, page_id) DO UPDATE SET mode = ${input.mode}, pinned_by = ${input.pinnedBy}, at = ${input.at}`.pipe(
+        Effect.asVoid,
+        Effect.catchTag('SqlError', failStorage),
+      ),
+    unpin: (input: { readonly thread: string; readonly pageId: string }): Effect.Effect<void, SpacesStorageFailure> =>
+      sql`DELETE FROM space_pins WHERE thread = ${input.thread} AND page_id = ${input.pageId}`.pipe(Effect.asVoid, Effect.catchTag('SqlError', failStorage)),
+    /** A thread's pins, oldest first. */
+    pins: (thread: string): Effect.Effect<ReadonlyArray<PinRow>, SpacesStorageFailure> =>
+      sql`SELECT thread, page_id, mode, pinned_by, at FROM space_pins WHERE thread = ${thread} ORDER BY at`.pipe(
+        Effect.flatMap(decodePins),
+        Effect.mapError(storageFailure),
+      ),
+    /** Records that a thread used a page; the same thread and message link once. */
+    link: (input: {
+      readonly pageId: string
+      readonly thread: string
+      readonly message: string | undefined
+      readonly at: number
+    }): Effect.Effect<void, SpacesStorageFailure> =>
+      Effect.gen(function* () {
+        yield* sql`DELETE FROM space_links WHERE page_id = ${input.pageId} AND thread = ${input.thread} AND message IS ${input.message ?? null}`
+        yield* sql`INSERT INTO space_links (page_id, thread, message, at) VALUES (${input.pageId}, ${input.thread}, ${input.message ?? null}, ${input.at})`
+      }).pipe(sql.withTransaction, Effect.asVoid, Effect.catchTag('SqlError', failStorage)),
+    /** A page's backlinks, oldest first. */
+    links: (pageId: string): Effect.Effect<ReadonlyArray<SpaceLink>, SpacesStorageFailure> =>
+      sql`SELECT thread, message, at FROM space_links WHERE page_id = ${pageId} ORDER BY at, thread`.pipe(
+        Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ thread: Schema.String, message: Schema.NullOr(Schema.String), at: Millis })))),
         Effect.mapError(storageFailure),
       ),
     /** The newest revision's position and author: what a checkpoint decision needs, read at most once per page per boot. */

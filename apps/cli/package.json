@@ -54,6 +54,7 @@
     "@maocode/sdk": "workspace:*",
     "@maocode/sessions": "workspace:*",
     "@maocode/skills": "workspace:*",
+    "@maocode/spaces": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
     "@maocode/threads": "workspace:*",
     "@maocode/tools-core": "workspace:*",

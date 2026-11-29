@@ -54,6 +54,13 @@ describe('feature map', () => {
     expect(findings.map(finding => finding.kind).sort()).toEqual(['duplicate', 'stale'])
   })
 
+  it('fails on the TODO cells the fix leaves for a person, naming the row', () => {
+    const findings = FeatureMap.todo(map.replace('| `mao usage` | none |', '| TODO | TODO |'))
+    expect(findings.map(finding => [finding.kind, finding.message])).toEqual([
+      ['todo', '`TODO` in row usage (line 8) is still a stub: the fix writes the registry columns, a person writes the rest'],
+    ])
+  })
+
   it.effect('resolves files, directories and prefix globs; reports what does not resolve', () =>
     Effect.gen(function* () {
       const path = yield* Path.Path
@@ -69,11 +76,118 @@ describe('feature map', () => {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const repoRoot = path.resolve(import.meta.dirname, '..', '..')
-      const parsed = FeatureMap.parse(yield* fs.readFileString(path.join(repoRoot, '.agents', 'skills', 'verify-maocode', 'references', 'feature-map.md')))
+      const committed = yield* fs.readFileString(path.join(repoRoot, '.agents', 'skills', 'verify-maocode', 'references', 'feature-map.md'))
+      const parsed = FeatureMap.parse(committed)
       expect(parsed.findings).toEqual([])
       const ids = parsed.rows.flatMap(row => row.operations)
       expect(new Set(ids).size).toBe(ids.length)
       expect(yield* FeatureMap.evidence({ rows: parsed.rows, repoRoot })).toEqual([])
+      // The fix rewrites cells in place: the committed table (114 ragged rows) is already what it writes back.
+      expect(FeatureMap.fix({ text: committed, operations: ids.slice().sort() }).text).toBe(committed)
     }).pipe(Effect.provide(NodeServices.layer)),
   )
+})
+
+/**
+ * `map --fix` resolves a feature map two stacks both edited, the way `pnpm install --lockfile-only` resolves its
+ * lockfile: the operations cell is registry data, so it is written from the registry instead of merged by hand.
+ * `jjConflict` is the exact bytes jj 0.46 writes for a 2-sided conflict of this table in its `diff` style (a `+++++++`
+ * snapshot next to a `%%%%%%%` section whose lines carry `+`/`-`/` ` prefixes and a `\\\\\\` continuation line).
+ */
+const jjConflict = `# Feature map
+
+## Map
+
+| Feature | Defined in | Operations | CLI | Evidence |
+| ------- | ---------- | ---------- | --- | -------- |
+| goals | \`plugins/goals\` | \`goals.create\` | \`mao goals\` | none |
+<<<<<<< conflict 1 of 1
++++++++ tnxzlrut 82266c2f
+| threads | \`plugins/threads\` | \`threads.archive\` \`threads.create\` \`threads.list\` | \`mao threads new\` | \`apps/cli/artifacts/threads-*\` |
+| usage | \`plugins/observability\` | \`usage.report\` | \`mao usage\` | none |
+%%%%%%% diff from: smwlsxrm 3b85d051 "base"
+\\\\\\\\\\\\\\        to: squuplzo f6fd6a1a
++| lanterns | TODO | TODO | TODO | TODO |
+ | threads | \`plugins/threads\` | \`threads.create\` \`threads.list\` | \`mao threads new\` | \`apps/cli/artifacts/threads-*\` |
+-| usage | \`plugins/observability\` | \`usage.report\` | \`mao usage\` | none |
++| usage | \`plugins/observability\` | \`usage.report\` \`usage.record\` | \`mao usage\` | none |
+>>>>>>> conflict 1 of 1 ends
+`
+
+const conflictRegistry = ['goals.create', 'lanterns.light', 'threads.archive', 'threads.create', 'threads.list', 'usage.record', 'usage.report']
+
+describe('feature map fix', () => {
+  it('rewrites the operations cell of a row whose namespace gained an operation, in the padding the file uses', () => {
+    const drifted = map.replace('| `threads.create` `threads.list` |', '| `threads.create` |')
+    const fixed = FeatureMap.fix({ text: drifted, operations: ['threads.create', 'threads.list', 'usage.report'] })
+    expect(fixed.text).toBe(map)
+    expect(fixed).toMatchObject({ rewritten: ['threads'], appended: [] })
+  })
+
+  it('stages a TODO row, at its sorted position, for a namespace no row claims', () => {
+    const fixed = FeatureMap.fix({ text: map, operations: ['goals.create', 'threads.create', 'threads.list', 'usage.report'] })
+    expect(fixed.text).toBe(map.replace('| threads |', '| goals | TODO | `goals.create` | TODO | TODO |\n| threads |'))
+    expect(fixed.appended).toEqual(['goals'])
+  })
+
+  it('resolves a jj conflict: both sides survive, the operations cells come from the registry, no marker stays', () => {
+    const fixed = FeatureMap.fix({ text: jjConflict, operations: conflictRegistry })
+    expect(fixed.text).toBe(
+      `# Feature map
+
+## Map
+
+| Feature | Defined in | Operations | CLI | Evidence |
+| ------- | ---------- | ---------- | --- | -------- |
+| goals | \`plugins/goals\` | \`goals.create\` | \`mao goals\` | none |
+| threads | \`plugins/threads\` | \`threads.archive\` \`threads.create\` \`threads.list\` | \`mao threads new\` | \`apps/cli/artifacts/threads-*\` |
+| usage | \`plugins/observability\` | \`usage.record\` \`usage.report\` | \`mao usage\` | none |
+| lanterns | TODO | \`lanterns.light\` | TODO | TODO |
+`,
+    )
+    expect(fixed.appended).toEqual([])
+    expect(fixed.text).not.toMatch(/^(?:<{7,}|={7,}|>{7,}|\|{7,}|%{7,}|\+{7,}|-{7,}|\\{7,})/mu)
+    expect(FeatureMap.todo(fixed.text).map(finding => finding.message)).toEqual([
+      '`TODO` in row lanterns (line 10) is still a stub: the fix writes the registry columns, a person writes the rest',
+    ])
+  })
+
+  it('resolves a git diff3 conflict the same way, dropping the base section', () => {
+    const gitConflict = map.replace(
+      '| usage | `plugins/observability` | `usage.report` | `mao usage` | none |',
+      `<<<<<<< stack a
+| threads | \`plugins/threads\` | \`threads.archive\` \`threads.create\` \`threads.list\` | \`mao threads new\` | \`apps/cli/artifacts/threads-*\` |
+| usage | \`plugins/observability\` | \`usage.report\` | \`mao usage\` | none |
+||||||| base
+| threads | \`plugins/threads\` | \`threads.create\` | \`mao threads new\` | \`apps/cli/artifacts/threads-*\` |
+=======
+| threads | \`plugins/threads\` | \`threads.create\` \`threads.list\` | \`mao threads new\` | \`apps/cli/artifacts/threads-*\` |
+| usage | \`plugins/observability\` | \`usage.record\` \`usage.report\` | \`mao usage\` | none |
+>>>>>>> stack b`,
+    )
+    expect(FeatureMap.fix({ text: gitConflict, operations: conflictRegistry }).text).toBe(`# Feature map
+
+## Map
+
+| Feature | Defined in | Operations | CLI | Evidence |
+| ------- | ---------- | ---------- | --- | -------- |
+| goals | TODO | \`goals.create\` | TODO | TODO |
+| lanterns | TODO | \`lanterns.light\` | TODO | TODO |
+| threads | \`plugins/threads\` | \`threads.archive\` \`threads.create\` \`threads.list\` | \`mao threads new\` | \`apps/cli/artifacts/threads-*\` |
+| usage | \`plugins/observability\` | \`usage.record\` \`usage.report\` | \`mao usage\` | none |
+
+## After
+| not | a | row | of | the map |
+`)
+  })
+
+  it('leaves a map that already agrees with the registry byte for byte, and is idempotent on a conflict', () => {
+    expect(FeatureMap.fix({ text: map, operations: ['threads.create', 'threads.list', 'usage.report'] })).toEqual({
+      text: map,
+      appended: [],
+      rewritten: [],
+    })
+    const once = FeatureMap.fix({ text: jjConflict, operations: conflictRegistry }).text
+    expect(FeatureMap.fix({ text: once, operations: conflictRegistry })).toEqual({ text: once, appended: [], rewritten: [] })
+  })
 })

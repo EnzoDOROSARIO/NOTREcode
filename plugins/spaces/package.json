@@ -10,7 +10,10 @@
     "./settings": "./src/settings.ts"
   },
   "dependencies": {
+    "@maocode/artifacts": "workspace:*",
     "@maocode/drafts": "workspace:*",
+    "@maocode/events-bus": "workspace:*",
+    "@maocode/instructions": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/storage": "workspace:*",

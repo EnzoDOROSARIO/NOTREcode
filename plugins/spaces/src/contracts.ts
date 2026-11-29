@@ -23,6 +23,12 @@ export const maxHistoryLimit = 200
 /** Pages `spaces.page.history` returns by default. */
 export const defaultHistoryLimit = 50
 
+/** Hits `spaces.search` returns at most. */
+export const maxSearchLimit = 100
+
+/** Hits `spaces.search` returns by default. */
+export const defaultSearchLimit = 20
+
 /** The Markdown characters a page edit may add or remove in one call: the whole bound, shared with `drafts`. */
 const PageText = Schema.String.check(Schema.isMaxLength(maxPageCharacters))
 
@@ -88,6 +94,10 @@ export const PageSummary = Schema.Struct({
 })
 export type PageSummary = typeof PageSummary.Type
 
+/** A page another thread linked to, and the message that said why. */
+export const SpaceLink = Schema.Struct({ thread: Reference, message: Schema.NullOr(Schema.String), at: Millis })
+export type SpaceLink = typeof SpaceLink.Type
+
 /** A page and its whole body, at one version: what a read, a write and a restore all return. */
 export const PageView = Schema.Struct({
   page: PageSummary,
@@ -98,6 +108,8 @@ export const PageView = Schema.Struct({
   rev: Count,
   /** True when `maxChars` cut the body, so a caller never mistakes a prefix for the page. */
   truncated: Schema.Boolean,
+  /** The threads that linked to this page, oldest first: a backlink needs no separate read. */
+  links: Schema.Array(SpaceLink),
 })
 export type PageView = typeof PageView.Type
 
@@ -118,6 +130,53 @@ export type PageRevision = typeof PageRevision.Type
 /** A page and its revisions, newest first. */
 export const PageHistory = Schema.Struct({ page: PageSummary, revisions: Schema.Array(PageRevision) })
 export type PageHistory = typeof PageHistory.Type
+
+/** How a pinned page reaches a thread's agent: `index` a title, a path and a revision; `inline` that plus its text. */
+export const PinMode = Schema.Literals(['index', 'inline'])
+export type PinMode = typeof PinMode.Type
+
+/** One page pinned into one thread's instructions. */
+export const SpacePin = Schema.Struct({
+  thread: Reference,
+  page: PageSummary,
+  mode: PinMode,
+  /** The participant id that pinned it. */
+  pinnedBy: Schema.String,
+  at: Millis,
+})
+export type SpacePin = typeof SpacePin.Type
+
+/** One search hit: the page, how many term hits scored it, and a snippet of the body around the first match. */
+export const SearchHit = Schema.Struct({ page: PageSummary, score: Count, snippet: Schema.String })
+export type SearchHit = typeof SearchHit.Type
+
+/** What a page's media is stored as: an artifact id and the Markdown that points at it. */
+export const SpaceMedia = Schema.Struct({
+  id: Schema.String,
+  uri: Schema.String,
+  mediaType: Schema.String,
+  size: Count,
+  name: Schema.NullOr(Schema.String),
+  /** `![alt](artifact:sha256:…)`, the line a page body carries. */
+  markdown: Schema.String,
+})
+export type SpaceMedia = typeof SpaceMedia.Type
+
+/** What happened to a space, for `spaces.watch`: an identity and a kind, never the text. */
+export const SpaceChangeKind = Schema.Literals(['created', 'moved', 'renamed', 'removed', 'media'])
+export type SpaceChangeKind = typeof SpaceChangeKind.Type
+
+export const SpaceChange = Schema.Struct({
+  spaceId: Schema.String,
+  /** The page the change was about, or null when it was the space itself (created, deleted). */
+  pageId: Schema.NullOr(Schema.String),
+  kind: SpaceChangeKind,
+  at: Millis,
+})
+export type SpaceChange = typeof SpaceChange.Type
+
+/** Characters a search hit's snippet carries at most. */
+export const searchSnippetChars = 200
 
 export class SpaceNotFound extends Schema.TaggedError<SpaceNotFound>()('SpaceNotFound', {
   space: Schema.String,
@@ -350,8 +409,88 @@ export const spacesPageRename = defineOperation({
   error: Schema.Union([NotFound, SpacesDependencyMissing, SpacesStorageFailure]),
 })
 
-/** How members decides a `spaces.*` call: the scope of the space a page or a space id belongs to. */
-export const spacesScopeOf = defineOperation({
+/** The media kinds a page takes: a stored artifact, addressed as `artifact:sha256:…` in the Markdown. */
+export const spacesMediaPut = defineOperation({
+  id: 'spaces.media.put',
+  kind: 'mutation',
+  description:
+    'Store an image, a video or a file as an artifact and point the page at it. Runs only when the user asked. Exactly one of `path` (read on the server), `url` (fetched by the server) or `base64`. The artifact is pinned and held by the page (`space:<pageId>`), so it lives as long as the page; with `insert: "append"` (the default) the `![alt](artifact:…)` line lands at the end of the body as a normal edit, `"none"` stores the bytes and returns the Markdown for the caller to place. Returns the media, the Markdown and the body after the insert.',
+  input: Schema.Struct({
+    page: PageAddress,
+    path: Schema.optionalKey(Schema.NonEmptyString),
+    url: Schema.optionalKey(Schema.NonEmptyString),
+    base64: Schema.optionalKey(Schema.NonEmptyString),
+    name: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(255)),
+    alt: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(300))),
+    insert: Schema.optionalKey(Schema.Literals(['append', 'none'])),
+  }),
+  output: Schema.Struct({ media: SpaceMedia, page: PageView }),
+  error: Schema.Union([NotFound, Body, SpacesInputInvalid, SpacesDependencyMissing]),
+})
+
+export const spacesSearch = defineOperation({
+  id: 'spaces.search',
+  kind: 'query',
+  description:
+    'Search page titles and bodies across the spaces, one space with `space`. Read-only. Every query term must appear in the title or the body; a title hit weighs three times a body hit, and each hit carries a 200-character snippet around its first match.',
+  input: Schema.Struct({
+    query: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(200)),
+    space: Schema.optionalKey(SpaceAddress),
+    limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: maxSearchLimit }))),
+  }),
+  output: Schema.Struct({ hits: Schema.Array(SearchHit) }),
+  error: Schema.Union([SpaceNotFound, SpacesStorageFailure]),
+})
+
+export const spacesPin = defineOperation({
+  id: 'spaces.pin',
+  kind: 'mutation',
+  description:
+    'Pin a page into a thread\'s instructions, so the agent of that thread starts every turn with it. Runs only when the user asked. `mode: "index"` (the default) gives a title, a path and a revision; `"inline"` also carries the page\'s text as of its last revision. Returns the pin.',
+  input: Schema.Struct({ thread: Reference, page: PageAddress, mode: Schema.optionalKey(PinMode) }),
+  output: Schema.Struct({ pin: SpacePin }),
+  error: Schema.Union([NotFound, Storage]),
+})
+
+export const spacesUnpin = defineOperation({
+  id: 'spaces.unpin',
+  kind: 'mutation',
+  description: 'Stop pinning a page into a thread. Runs only when the user asked. Returns the pins the thread keeps.',
+  input: Schema.Struct({ thread: Reference, page: PageAddress }),
+  output: Schema.Struct({ thread: Reference, pins: Schema.Array(SpacePin) }),
+  error: Schema.Union([NotFound, Storage]),
+})
+
+export const spacesPins = defineOperation({
+  id: 'spaces.pins',
+  kind: 'query',
+  description: "The pages a thread pins into its agent's instructions, oldest first, each with its mode. Read-only.",
+  input: Schema.Struct({ thread: Reference }),
+  output: Schema.Struct({ thread: Reference, pins: Schema.Array(SpacePin) }),
+  error: Storage,
+})
+
+export const spacesLink = defineOperation({
+  id: 'spaces.link',
+  kind: 'mutation',
+  description:
+    'Record that a thread used a page, optionally naming the message that did. Runs only when the user asked: called once when an agent reads a page into its work, it is what the backlinks in `spaces.page.read` show. Returns the page and its links.',
+  input: Schema.Struct({ page: PageAddress, thread: Reference, message: Schema.optionalKey(Reference) }),
+  output: Schema.Struct({ page: PageSummary, links: Schema.Array(SpaceLink) }),
+  error: Schema.Union([PageNotFound, SpacesStorageFailure]),
+})
+
+export const spacesWatch = defineOperation({
+  id: 'spaces.watch',
+  kind: 'subscription',
+  description:
+    'Follow a space live: one element per change (a page created, moved, renamed or removed, media stored), carrying identities and a kind, never the text. Read-only. Reconnect and read the tree again (`spaces.get`) for the current state; the stream carries no cursor because nothing about a change is replayable.',
+  input: Schema.Struct({ space: SpaceAddress }),
+  output: SpaceChange,
+  error: Schema.Union([SpaceNotFound, SpacesStorageFailure]),
+})
+
+/** How members decides a `spaces.*` call: the scope of the space a page or a space id belongs to. */ export const spacesScopeOf = defineOperation({
   id: 'spaces.scopeOf',
   kind: 'query',
   description:
@@ -376,5 +515,12 @@ export const operations = [
   spacesPageRemove,
   spacesPageMove,
   spacesPageRename,
+  spacesMediaPut,
+  spacesSearch,
+  spacesPin,
+  spacesUnpin,
+  spacesPins,
+  spacesLink,
+  spacesWatch,
   spacesScopeOf,
 ]

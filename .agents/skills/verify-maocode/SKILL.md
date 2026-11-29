@@ -101,8 +101,10 @@ row before verifying a feature; a row with only a test directory has no recorded
 ## 5. Keep the map true
 
 `map --check` compares the map with every operation a boot with all built-ins on serves (~50 s) and fails on an unmapped operation, a removed one, a duplicate,
-or a path that does not resolve. Added or renamed an operation? Edit its row (or add one), name its evidence or write
-`none`, re-run the check. Never edit the check to pass.
+a `TODO` cell, or a path that does not resolve. Added or renamed an operation? Run `node --run map -- --fix`: it writes
+every row's operations cell from the registry, keeps one row per feature when a conflict left two, and stages a `TODO`
+row for a namespace nobody mapped — then name that row's evidence (or write `none`) and its CLI by hand, and re-run the
+check. A conflicted map is regenerated this way, never merged by hand. Never edit the check to pass.
 
 ## Gotchas
 

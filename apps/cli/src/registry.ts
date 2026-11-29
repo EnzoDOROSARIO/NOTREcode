@@ -56,6 +56,7 @@ import {
   runsStart,
   runsWatch,
 } from '@maocode/runs/contracts'
+import { operations as spacesOperations } from '@maocode/spaces/contracts'
 import { operations as threadsOperations } from '@maocode/threads/contracts'
 import { operations as triggersOperations } from '@maocode/triggers/contracts'
 import { operations as delegationOperations } from '@maocode/delegation/contracts'
@@ -82,6 +83,7 @@ const cliContracts = [
   trustGrant,
   trustRevoke,
   ...threadsOperations,
+  ...spacesOperations,
   runsStart,
   runsResume,
   runsRetry,

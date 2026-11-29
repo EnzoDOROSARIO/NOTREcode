@@ -145,7 +145,7 @@ const gateList = (input: Pick<GatesInput, 'regen' | 'budgetRange'>): ReadonlyArr
     name: 'map',
     command: ['node', 'verification/src/scratch/main.ts', 'map', '--check'],
     timeout: '600 seconds',
-    hint: 'Run `node --run map --fix` for registry columns, then fill the cli and evidence cells by hand.',
+    hint: 'Run `node --run map -- --fix` for the registry columns, then fill the cells it leaves as TODO by hand.',
     paths: mapInputs,
   },
   {

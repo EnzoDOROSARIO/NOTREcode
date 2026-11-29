@@ -9,10 +9,13 @@ import {
   DraftTooLarge,
   draftsUpdate,
 } from '@maocode/drafts'
+import { ArtifactNotFound, ArtifactRejected, ArtifactStorageFailure, artifactsPut, artifactsRelease } from '@maocode/artifacts/contracts'
+import { type EventBusShape, EventBuses, EventTopic } from '@maocode/events-bus'
+import { instructionsResolve } from '@maocode/instructions'
 import { contribute, CurrentInvocation, definePlugin, type InvokeError, Kernel, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { migrate } from '@maocode/storage'
-import { Clock, Context, Effect, Option, Result, Schema } from 'effect'
+import { Clock, Context, Effect, Option, Result, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { PageAddresses } from './address.ts'
 import { SpaceDocuments } from './apply.ts'
@@ -25,7 +28,13 @@ import {
   PageNotFound,
   PageTooLarge,
   RevisionNotFound,
+  type PinMode,
   type RevisionKind,
+  type SearchHit,
+  SpaceChange,
+  type SpaceLink,
+  type SpaceMedia,
+  type SpacePin,
   type SpaceScopeSummary,
   type SpaceSummary,
   spacesCreate,
@@ -42,6 +51,13 @@ import {
   spacesPageRemove,
   spacesPageRename,
   spacesPageRestore,
+  spacesLink,
+  spacesMediaPut,
+  spacesPin,
+  spacesPins,
+  spacesSearch,
+  spacesUnpin,
+  spacesWatch,
   spacesPageWrite,
   spacesRemove,
   spacesScopeOf,
@@ -49,7 +65,8 @@ import {
   SpaceNotFound,
   operations,
 } from './contracts.ts'
-import { defaultHistoryLimit } from './contracts.ts'
+import { defaultHistoryLimit, defaultSearchLimit, searchSnippetChars } from './contracts.ts'
+import { PageSearch } from './search.ts'
 import { defaultsOf, SpacesOptions } from './settings.ts'
 import { makeStore, migrations } from './store.ts'
 import { PageText } from './text-ops.ts'
@@ -171,6 +188,65 @@ const exposureEntries = [
   { _tag: 'Tool', operation: spacesPageMove.id, title: 'Move a page', cli: { positional: ['page'], capabilities: [] } },
   { _tag: 'Tool', operation: spacesPageRename.id, title: 'Rename a page', cli: { positional: ['page', 'title'], capabilities: [] } },
   {
+    _tag: 'Tool',
+    operation: spacesMediaPut.id,
+    title: 'Attach an image or a file to a page',
+    cli: { positional: ['page'], capabilities: [] },
+    render: { _tag: 'Text', lines: ['stored {media.id} ({media.size} bytes); the page reads {media.markdown}'] },
+  },
+  {
+    _tag: 'Tool',
+    operation: spacesSearch.id,
+    title: 'Search the pages',
+    cli: { capabilities: [] },
+    render: {
+      _tag: 'Table',
+      rows: 'hits',
+      columns: [
+        { label: 'SCORE', value: '{score}' },
+        { label: 'PAGE', value: '{page.path}' },
+        { label: 'SNIPPET', value: '{snippet}' },
+      ],
+      empty: 'no page matches; search with another word, or read the tree with `mao spaces get <space>`.',
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: spacesPin.id,
+    title: "Pin a page into a thread's instructions",
+    cli: { positional: ['thread', 'page'], capabilities: [] },
+    render: { _tag: 'Text', lines: ['pinned {pin.page.path} into {pin.thread} ({pin.mode})'] },
+  },
+  {
+    _tag: 'Tool',
+    operation: spacesUnpin.id,
+    title: 'Unpin a page',
+    cli: { positional: ['thread', 'page'], capabilities: [] },
+    render: { _tag: 'Text', lines: [{ each: 'pins', lines: ['{page.path}\t{mode}'], empty: 'the thread pins no page.' }] },
+  },
+  {
+    _tag: 'Tool',
+    operation: spacesPins.id,
+    title: "A thread's pinned pages",
+    cli: { positional: ['thread'], capabilities: [] },
+    render: {
+      _tag: 'Table',
+      rows: 'pins',
+      columns: [
+        { label: 'PAGE', value: '{page.path}' },
+        { label: 'MODE', value: '{mode}' },
+        { label: 'PINNED BY', value: '{pinnedBy}' },
+      ],
+      empty: 'the thread pins no page; pin one with `mao spaces pin <thread> <page>`.',
+    },
+  },
+  { _tag: 'Tool', operation: spacesLink.id, title: 'Link a page to a thread', cli: { positional: ['page', 'thread'], capabilities: [] } },
+  {
+    _tag: 'Internal',
+    operation: spacesWatch.id,
+    reason: 'subscription: the space panel and `mao spaces watch` follow it; spaces.get returns the same tree once',
+  },
+  {
     _tag: 'Internal',
     operation: spacesScopeOf.id,
     reason: 'guard seam: members resolves a page’s scope with it; no channel exposes it',
@@ -178,6 +254,31 @@ const exposureEntries = [
 ] as const
 
 const exposures = exposeTools({ name: 'spaces', entries: exposureEntries })
+
+/**
+ * The change feed. A notice carries identities and a kind, never text: a watcher re-reads the tree it can address, so a
+ * dropped notice costs a re-read, not a lost edit, and the bus rows stay small.
+ */
+export const spacesChangesTopic = EventTopic.make({ name: 'spaces.changes', schema: SpaceChange })
+
+/** The bus for one database, kept across kernel reloads by the shared `SqlClient` (as drafts does). */
+const buses = new WeakMap<SqlClient.SqlClient, EventBusShape>()
+
+const busFor = (sql: SqlClient.SqlClient) =>
+  Effect.gen(function* () {
+    const existing = buses.get(sql)
+    if (existing !== undefined) return existing
+    const bus = yield* EventBuses.resolve(sql)
+    buses.set(sql, bus)
+    return bus
+  })
+
+/** A content hash for change detection, not a security digest (FNV-1a, 32 bits). */
+const hashOf = (text: string) => {
+  let hash = 0x811c9dc5
+  for (let index = 0; index < text.length; index += 1) hash = Math.imul(hash ^ text.charCodeAt(index), 0x01000193)
+  return (hash >>> 0).toString(16).padStart(8, '0')
+}
 
 /**
  * The drafts operations a page body needs. A space can be listed and its tree read without drafts (the tree is here);
@@ -191,6 +292,22 @@ const requireDrafts: Effect.Effect<void, SpacesDependencyMissing, Kernel> = Effe
     new SpacesDependencyMissing({
       plugin: 'drafts',
       hint: 'run `mao plugins enable drafts`: a page body is a drafts document, so spaces cannot create or edit one without that plugin',
+    }),
+  )
+}).pipe(Effect.asVoid)
+
+/**
+ * The artifacts operations page media needs. A page with no media is unaffected; storing media, and removing a page
+ * (which releases its media), refuses with the command that enables the missing plugin and writes nothing.
+ */
+const requireArtifacts: Effect.Effect<void, SpacesDependencyMissing, Kernel> = Effect.gen(function* () {
+  const kernel = yield* Kernel
+  const found = yield* Effect.option(kernel.operation(artifactsPut.id))
+  if (Option.isSome(found)) return
+  return yield* Effect.fail(
+    new SpacesDependencyMissing({
+      plugin: 'artifacts',
+      hint: 'run `mao plugins enable artifacts`: a page stores its images, videos and files as artifacts, so spaces cannot keep or release media without that plugin',
     }),
   )
 }).pipe(Effect.asVoid)
@@ -222,6 +339,42 @@ const mapDraftErrors =
       }),
     )
 
+/** A stored pin mode, narrowed to the two the contract allows. */
+const pinModeOf = (mode: string): PinMode => (mode === 'inline' ? 'inline' : 'index')
+
+/** The bytes a `spaces.media.put` call names: exactly one of a path, a URL or base64, or nothing. */
+const mediaSourceOf = (input: { readonly path?: string | undefined; readonly url?: string | undefined; readonly base64?: string | undefined }) => {
+  if (input.path !== undefined) return { path: input.path }
+  if (input.url !== undefined) return { url: input.url }
+  if (input.base64 !== undefined) return { base64: input.base64 }
+  return undefined
+}
+
+/** The `artifacts.put` input a page's media stores, mutable so the thread is added only when the space has one. */
+interface MediaPutInput {
+  name: string
+  holder: string
+  thread?: string
+  path?: string
+  url?: string
+  base64?: string
+}
+
+/**
+ * The artifacts errors storing or releasing media can hit, reported as this plugin's own: a media failure is either bad
+ * input (a rejected file, with the artifact store's hint) or a storage failure, never a new shape for a caller to learn.
+ */
+const mapArtifactErrors = <A, R>(
+  effect: Effect.Effect<A, ArtifactNotFound | ArtifactRejected | ArtifactStorageFailure | InvokeError, R>,
+): Effect.Effect<A, SpacesInputInvalid | SpacesStorageFailure | InvokeError, R> =>
+  effect.pipe(
+    Effect.catchTags({
+      ArtifactStorageFailure: (error: ArtifactStorageFailure) => Effect.fail(storage(error.message, error.hint)),
+      ArtifactRejected: (error: ArtifactRejected) => Effect.fail(new SpacesInputInvalid({ message: error.message, hint: error.hint })),
+      ArtifactNotFound: (error: ArtifactNotFound) => Effect.fail(storage(`the media ${error.id} is missing`, error.hint)),
+    }),
+  )
+
 /**
  * The drafts errors a body removal can hit, all reported as storage failures: a removal has no page text to be too
  * large or too small, and a body that is already gone is not a removal failure.
@@ -250,6 +403,7 @@ const pageView = (input: {
   readonly text: string
   readonly version: number
   readonly rev: number
+  readonly links: ReadonlyArray<SpaceLink>
   readonly maxChars?: number | undefined
 }): PageView => {
   const capped = input.maxChars !== undefined && input.text.length > input.maxChars
@@ -259,6 +413,7 @@ const pageView = (input: {
     version: input.version,
     rev: input.rev,
     truncated: capped,
+    links: input.links,
   }
 }
 
@@ -274,6 +429,7 @@ export const makeSpacesPlugin = (options: SpacesOptions = {}) =>
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'spaces', migrations })
       const store = makeStore({ sql, bounds: boundsOf(settings) })
+      const bus = yield* busFor(sql)
       const checkpointSeconds = settings.checkpointSeconds ?? defaultsOf.checkpointSeconds
       /** Which page a draft holds, cached with a negative entry so an ordinary draft costs no read per keystroke. */
       const pageOfDraft = new Map<string, string | null>()
@@ -281,6 +437,22 @@ export const makeSpacesPlugin = (options: SpacesOptions = {}) =>
       const lastRevision = new Map<string, { readonly at: number; readonly author: string }>()
 
       const authorOf = Effect.map(CurrentInvocation, invocation => invocation.participant.id)
+
+      /** Tells every watcher of the space what changed: identities and a kind, never the text. */
+      const announce = (change: { readonly spaceId: string; readonly pageId: string | null; readonly kind: SpaceChange['kind'] }) =>
+        Effect.flatMap(Clock.currentTimeMillis, at => bus.publish(spacesChangesTopic, { ...change, at }))
+
+      /** Drops the media a page holds, before its rows go: a release that fails aborts the removal (fail closed). */
+      const releaseMedia = (page: PageSummary) =>
+        Effect.gen(function* () {
+          yield* requireArtifacts
+          const kernel = yield* Kernel
+          yield* kernel.invoke(artifactsRelease, { holder: `space:${page.id}`, confirm: true }).pipe(
+            mapArtifactErrors,
+            // A release takes no input, so a rejection cannot happen: report anything else as the storage failure it is.
+            Effect.catchTag('SpacesInputInvalid', error => Effect.fail(storage(error.message, error.hint))),
+          )
+        })
 
       const spaceOf = (ref: string): Effect.Effect<SpaceSummary, SpaceNotFound | SpacesStorageFailure> =>
         Effect.gen(function* () {
@@ -354,7 +526,14 @@ export const makeSpacesPlugin = (options: SpacesOptions = {}) =>
           const revision = yield* store.appendRevision({ pageId: input.page.id, at, author, kind: input.kind, text: merged.text })
           lastRevision.set(input.page.id, { at: revision.at, author: revision.author })
           const page = (yield* store.page(input.page.id)) ?? input.page
-          return pageView({ page, text: merged.text, version: merged.seq, rev: revision.rev, maxChars: input.maxChars })
+          return pageView({
+            page,
+            text: merged.text,
+            version: merged.seq,
+            rev: revision.rev,
+            links: yield* store.links(input.page.id),
+            maxChars: input.maxChars,
+          })
         })
 
       /** The page and its newest revision, the shape a read returns. */
@@ -363,7 +542,14 @@ export const makeSpacesPlugin = (options: SpacesOptions = {}) =>
           const draft = yield* bodyOf(page)
           const newest = yield* store.newestRevision(page.id)
           if (newest !== undefined) lastRevision.set(page.id, { at: newest.at, author: newest.author })
-          return pageView({ page, text: draft.text, version: draft.seq, rev: newest?.rev ?? 0, maxChars })
+          return pageView({
+            page,
+            text: draft.text,
+            version: draft.seq,
+            rev: newest?.rev ?? 0,
+            links: yield* store.links(page.id),
+            maxChars,
+          })
         })
 
       const pageIdForDraft = (draftId: string): Effect.Effect<string | null, SpacesStorageFailure> =>
@@ -411,6 +597,72 @@ export const makeSpacesPlugin = (options: SpacesOptions = {}) =>
           ),
       })
 
+      /** A thread's pins with their pages: the shape every pin operation returns. */
+      const pinsOf = (thread: string) =>
+        Effect.gen(function* () {
+          const rows = yield* store.pins(thread)
+          const resolved = yield* Effect.forEach(rows, row =>
+            Effect.map(store.page(row.page_id), page =>
+              page === undefined ? undefined : { thread: row.thread, page, mode: pinModeOf(row.mode), pinnedBy: row.pinned_by, at: row.at },
+            ),
+          )
+          return resolved.filter((pin): pin is SpacePin => pin !== undefined)
+        })
+
+      /**
+       * What a thread's pins add to its instructions: one line per page (title, path, revision, characters), then the
+       * text of the `inline` pins from their last revision, so the prefix moves only at a checkpoint. A thread with no
+       * pin gets no document at all, and a failed read leaves the instructions as they were rather than failing a turn.
+       */
+      const pinnedPages = contribute(instructionsResolve).finalize({
+        name: 'pinned-pages',
+        map: output =>
+          Effect.gen(function* () {
+            const thread = (yield* CurrentInvocation).scope.thread
+            if (thread === undefined) return output
+            const pins = yield* pinsOf(thread)
+            if (pins.length === 0) return output
+            // One read per pin, batched: the revision is what makes the document move only at a checkpoint.
+            const newest = yield* Effect.forEach(pins, pin => store.revisions({ pageId: pin.page.id, limit: 1 }))
+            const lines = [
+              'Pages pinned into this thread. Read one with `spaces_page_read` before changing it; edit with `spaces_page_append` or `spaces_page_patch`.',
+              '',
+            ]
+            pins.forEach((pin, index) => {
+              const head = newest[index]?.[0]
+              lines.push(
+                `- ${pin.page.path} — ${pin.page.title} (rev ${head?.rev ?? 0}, ${head?.text.length ?? 0} characters)${pin.mode === 'inline' ? ' [inline]' : ''}`,
+              )
+            })
+            let budget = settings.pinnedInlineChars ?? defaultsOf.pinnedInlineChars
+            pins.forEach((pin, index) => {
+              if (pin.mode !== 'inline' || budget <= 0) return
+              const inline = (newest[index]?.[0]?.text ?? '').slice(0, budget)
+              if (inline === '') return
+              budget -= inline.length
+              lines.push('', `## ${pin.page.path}`, '', inline)
+            })
+            const text = lines.join('\n')
+            return {
+              ...output,
+              documents: [
+                ...output.documents,
+                {
+                  path: `maocode:spaces/${thread}`,
+                  scope: 'project' as const,
+                  content: text,
+                  reason: { _tag: 'GlobalRoot' as const, root: 'spaces' },
+                  hash: hashOf(text),
+                },
+              ],
+            }
+          }).pipe(
+            Effect.catchTag('SpacesStorageFailure', error =>
+              Effect.as(Effect.logWarning('spaces: a thread’s pins could not be read; its instructions carry no pinned page', error), output),
+            ),
+          ),
+      })
+
       const spaceOfPage = (page: PageSummary) => spaceOf(page.spaceId)
 
       return [
@@ -424,6 +676,7 @@ export const makeSpacesPlugin = (options: SpacesOptions = {}) =>
               const slug = PageAddresses.uniqueSlug(PageAddresses.slugOf(input.title), yield* store.slugs())
               const scope: SpaceScopeSummary = { kind: input.scope.kind, ref: input.scope.kind === 'team' ? null : input.scope.ref }
               const space = yield* store.insertSpace({ id: crypto.randomUUID(), slug, title: input.title, scope, createdBy: author, at })
+              yield* announce({ spaceId: space.id, pageId: null, kind: 'created' })
               return { space }
             }),
         }),
@@ -451,13 +704,16 @@ export const makeSpacesPlugin = (options: SpacesOptions = {}) =>
               const space = yield* spaceOf(input.space)
               const pages = yield* store.pages(space)
               const kernel = yield* Kernel
-              // Bodies first: a failed removal leaves the tree as it was, never pages whose body has already gone.
+              // Media first, fail closed: a release that fails leaves the page and its bytes as they were.
+              yield* Effect.forEach(pages, page => releaseMedia(page), { discard: true, concurrency: 1 })
+              // Bodies next: a failed removal leaves the tree as it was, never pages whose body has already gone.
               yield* Effect.forEach(pages, page => kernel.invoke(draftsRemove, { draftId: page.draftId, confirm: true }).pipe(mapRemovalErrors(page.id)), {
                 discard: true,
                 concurrency: 1,
               })
               yield* store.deleteTree(space.id)
               for (const page of pages) forgetPage(page)
+              yield* announce({ spaceId: space.id, pageId: null, kind: 'removed' })
               return { removed: space, pages: pages.length }
             }),
         }),
@@ -517,7 +773,8 @@ export const makeSpacesPlugin = (options: SpacesOptions = {}) =>
                     'read the tree with spaces.get; if it is missing, remove the space and create it again',
                   ),
                 )
-              return pageView({ page, text, version: 0, rev: revision.rev })
+              yield* announce({ spaceId: space.id, pageId: id, kind: 'created' })
+              return pageView({ page, text, version: 0, rev: revision.rev, links: [] })
             }),
         }),
         contribute(spacesPageRead).impl({
@@ -616,12 +873,15 @@ export const makeSpacesPlugin = (options: SpacesOptions = {}) =>
               const page = yield* pageOf(input.page)
               const subtree = yield* store.subtree(page.id)
               const kernel = yield* Kernel
+              // Media first, fail closed: a release that fails leaves every page and its bytes as they were.
+              yield* Effect.forEach(subtree, each => releaseMedia(each), { discard: true, concurrency: 1 })
               yield* Effect.forEach(subtree, each => kernel.invoke(draftsRemove, { draftId: each.draftId, confirm: true }).pipe(mapRemovalErrors(each.id)), {
                 discard: true,
                 concurrency: 1,
               })
               yield* store.deletePages(subtree.map(each => each.id))
               for (const each of subtree) forgetPage(each)
+              yield* announce({ spaceId: page.spaceId, pageId: page.id, kind: 'removed' })
               return { removed: page, pages: subtree.length }
             }),
         }),
@@ -664,6 +924,7 @@ export const makeSpacesPlugin = (options: SpacesOptions = {}) =>
                 return yield* Effect.fail(
                   storage(`page ${page.id} was moved but cannot be read back`, 'read the tree with spaces.get; the move may not have applied'),
                 )
+              yield* announce({ spaceId: page.spaceId, pageId: page.id, kind: 'moved' })
               return { page: moved }
             }),
         }),
@@ -681,8 +942,126 @@ export const makeSpacesPlugin = (options: SpacesOptions = {}) =>
                 return yield* Effect.fail(
                   storage(`page ${page.id} was renamed but cannot be read back`, 'read the tree with spaces.get; the rename may not have applied'),
                 )
+              yield* announce({ spaceId: page.spaceId, pageId: page.id, kind: 'renamed' })
               return { page: renamed }
             }),
+        }),
+        contribute(spacesMediaPut).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              yield* requireDrafts
+              yield* requireArtifacts
+              const page = yield* pageOf(input.page)
+              const space = yield* spaceOfPage(page)
+              const kernel = yield* Kernel
+              const source = mediaSourceOf(input)
+              if (source === undefined)
+                return yield* Effect.fail(
+                  new SpacesInputInvalid({
+                    message: 'no bytes named',
+                    hint: 'pass exactly one of `path` (a file on the server), `url` (a public address) or `base64`; nothing was stored',
+                  }),
+                )
+              // Held by the page, not pinned: the hold keeps it for as long as the page exists, and releasing it (the
+              // page or the space removed) deletes what no other holder keeps. A pin would outlive the page.
+              const put: MediaPutInput = { ...source, name: input.name, holder: `space:${page.id}` }
+              if (space.scope.kind === 'thread' && space.scope.ref !== null) put.thread = space.scope.ref
+              const artifact = yield* kernel.invoke(artifactsPut, put).pipe(mapArtifactErrors)
+              const markdown = `![${input.alt ?? input.name}](${artifact.uri})`
+              const media: SpaceMedia = {
+                id: artifact.id,
+                uri: artifact.uri,
+                mediaType: artifact.mediaType,
+                size: artifact.size,
+                name: artifact.name,
+                markdown,
+              }
+              yield* announce({ spaceId: page.spaceId, pageId: page.id, kind: 'media' })
+              if (input.insert === 'none') return { media, page: yield* readView(page) }
+              const draft = yield* bodyOf(page)
+              const body = draft.text.replace(/\s+$/u, '')
+              const after = body === '' ? `${markdown}\n` : `${body}\n\n${markdown}\n`
+              return { media, page: yield* applyPageText({ page, after, kind: 'agent' }) }
+            }),
+        }),
+        contribute(spacesSearch).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const terms = PageSearch.termsOf(input.query)
+              if (terms.length === 0) return { hits: new Array<SearchHit>() }
+              const space = input.space === undefined ? undefined : yield* spaceOf(input.space)
+              const limit = input.limit ?? defaultSearchLimit
+              // The SQL prefilter takes a wide page of candidates; the ranking and the cap happen here.
+              const candidates = yield* store.search({ terms, spaceId: space?.id, limit: limit * 5 })
+              const hits = new Array<SearchHit>()
+              for (const candidate of candidates) {
+                const score = PageSearch.scoreOf({ title: candidate.page.title, text: candidate.text, terms })
+                if (score === 0) continue
+                hits.push({
+                  page: candidate.page,
+                  score,
+                  snippet: PageSearch.snippetOf({ text: candidate.text, terms, limit: searchSnippetChars }),
+                })
+              }
+              yield* Effect.annotateCurrentSpan({ 'spaces.search.terms': terms.length, 'spaces.search.hits': hits.length })
+              return { hits: hits.sort((first, second) => second.score - first.score || first.page.path.localeCompare(second.page.path)).slice(0, limit) }
+            }),
+        }),
+        contribute(spacesPin).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const page = yield* pageOf(input.page)
+              const at = yield* Clock.currentTimeMillis
+              const pinnedBy = yield* authorOf
+              const mode: PinMode = input.mode ?? 'index'
+              yield* store.pin({ thread: input.thread, pageId: page.id, mode, pinnedBy, at })
+              return { pin: { thread: input.thread, page, mode, pinnedBy, at } }
+            }),
+        }),
+        contribute(spacesUnpin).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const page = yield* pageOf(input.page)
+              yield* store.unpin({ thread: input.thread, pageId: page.id })
+              return { thread: input.thread, pins: yield* pinsOf(input.thread) }
+            }),
+        }),
+        contribute(spacesPins).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input => Effect.map(pinsOf(input.thread), pins => ({ thread: input.thread, pins })),
+        }),
+        contribute(spacesLink).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const page = yield* pageOf(input.page)
+              yield* store.link({ pageId: page.id, thread: input.thread, message: input.message, at: yield* Clock.currentTimeMillis })
+              return { page, links: yield* store.links(page.id) }
+            }),
+        }),
+        contribute(spacesWatch).impl({
+          name: 'bus',
+          strength: 'default',
+          run: input =>
+            Stream.unwrap(
+              Effect.gen(function* () {
+                const space = yield* spaceOf(input.space)
+                const deliveries = yield* bus.subscribe(spacesChangesTopic)
+                return deliveries.pipe(
+                  Stream.flatMap(delivery => (delivery._tag === 'Event' && delivery.value.spaceId === space.id ? Stream.make(delivery.value) : Stream.empty)),
+                )
+              }),
+            ),
         }),
         contribute(spacesScopeOf).impl({
           name: 'sqlite',
@@ -704,6 +1083,7 @@ export const makeSpacesPlugin = (options: SpacesOptions = {}) =>
             }),
         }),
         whenLoaded(checkpoint),
+        whenLoaded(pinnedPages),
         whenLoaded(exposures),
       ]
     }),

@@ -47,6 +47,13 @@ describe('members decide the spaces family on the space scope (spaces plan §3)'
         ['spaces.page.remove', 'manage'],
         ['spaces.page.move', 'queue'],
         ['spaces.page.rename', 'queue'],
+        ['spaces.media.put', 'queue'],
+        ['spaces.search', 'read'],
+        ['spaces.pin', 'queue'],
+        ['spaces.unpin', 'queue'],
+        ['spaces.pins', 'read'],
+        ['spaces.link', 'queue'],
+        ['spaces.watch', 'read'],
       ],
       'every exposed spaces operation is decided; spaces.scopeOf is not, because the guard itself calls it',
     )

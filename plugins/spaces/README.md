@@ -21,23 +21,30 @@ its path.
 Every operation is exposed through `exposeTools`: one declaration gives the agent tool, the MCP tool, `mao spaces …` and
 the palette action. `spaces.scopeOf` is internal: members decides a call's right on it, no channel exposes it.
 
-| Operation                                           | Kind                  | What it does                                                                                           |
-| --------------------------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------ |
-| `spaces.create {title, scope}`                      | mutation              | Creates a space for a thread, a project or the team.                                                   |
-| `spaces.list {scope?}`                              | query                 | Lists spaces without pages or bodies.                                                                  |
-| `spaces.get {space}`                                | query                 | One space and its whole page tree, no bodies.                                                          |
-| `spaces.remove {space, confirm: true}`              | mutation, destructive | Deletes the space, its pages and their bodies.                                                         |
-| `spaces.page.create {space, title, parent?, text?}` | mutation              | Creates a page and its body, at revision 1.                                                            |
-| `spaces.page.read {page, maxChars?}`                | query                 | Metadata, body, `version`, newest `rev`; `maxChars` returns a prefix and sets `truncated`.             |
-| `spaces.page.write {page, text, baseVersion}`       | mutation              | Replaces the whole body; fails `PageChangedSinceRead` when the page moved since the read.              |
-| `spaces.page.append {page, text, under?}`           | mutation              | Appends at the end, or at the end of the section a heading names.                                      |
-| `spaces.page.patch {page, edits[{find, replace}]}`  | mutation              | Replaces fragments that each match exactly once; otherwise `PatchAnchorFailed` and nothing is applied. |
-| `spaces.page.history {page, limit?}`                | query                 | Revisions newest first, each with its whole text.                                                      |
-| `spaces.page.restore {page, rev}`                   | mutation              | Applies an old revision's text as a new edit, so live editors stay in sync.                            |
-| `spaces.page.move {page, parent?}`                  | mutation              | Re-parents a page, or moves it back to the root.                                                       |
-| `spaces.page.rename {page, title}`                  | mutation              | Changes the title; the path stays.                                                                     |
-| `spaces.page.remove {page, confirm: true}`          | mutation, destructive | Deletes the page, its subtree and their bodies.                                                        |
-| `spaces.scopeOf {spaceId \| page}`                  | query, internal       | The thread or project a space belongs to, for a guard.                                                 |
+| Operation                                                         | Kind                   | What it does                                                                                                             |
+| ----------------------------------------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `spaces.create {title, scope}`                                    | mutation               | Creates a space for a thread, a project or the team.                                                                     |
+| `spaces.list {scope?}`                                            | query                  | Lists spaces without pages or bodies.                                                                                    |
+| `spaces.get {space}`                                              | query                  | One space and its whole page tree, no bodies.                                                                            |
+| `spaces.remove {space, confirm: true}`                            | mutation, destructive  | Deletes the space, its pages and their bodies.                                                                           |
+| `spaces.page.create {space, title, parent?, text?}`               | mutation               | Creates a page and its body, at revision 1.                                                                              |
+| `spaces.page.read {page, maxChars?}`                              | query                  | Metadata, body, `version`, newest `rev`; `maxChars` returns a prefix and sets `truncated`.                               |
+| `spaces.page.write {page, text, baseVersion}`                     | mutation               | Replaces the whole body; fails `PageChangedSinceRead` when the page moved since the read.                                |
+| `spaces.page.append {page, text, under?}`                         | mutation               | Appends at the end, or at the end of the section a heading names.                                                        |
+| `spaces.page.patch {page, edits[{find, replace}]}`                | mutation               | Replaces fragments that each match exactly once; otherwise `PatchAnchorFailed` and nothing is applied.                   |
+| `spaces.page.history {page, limit?}`                              | query                  | Revisions newest first, each with its whole text.                                                                        |
+| `spaces.page.restore {page, rev}`                                 | mutation               | Applies an old revision's text as a new edit, so live editors stay in sync.                                              |
+| `spaces.page.move {page, parent?}`                                | mutation               | Re-parents a page, or moves it back to the root.                                                                         |
+| `spaces.page.rename {page, title}`                                | mutation               | Changes the title; the path stays.                                                                                       |
+| `spaces.page.remove {page, confirm: true}`                        | mutation, destructive  | Deletes the page, its subtree and their bodies.                                                                          |
+| `spaces.media.put {page, path\|url\|base64, name, alt?, insert?}` | mutation               | Stores an image, a video or a file and appends the `![alt](artifact:…)` line; `insert: "none"` stores without inserting. |
+| `spaces.search {query, space?, limit?}`                           | query                  | Titles and cached bodies; every term must match, a title hit weighs three, each hit carries a snippet.                   |
+| `spaces.pin {thread, page, mode?}`                                | mutation               | Pins a page into a thread's instructions: `index` (a line) or `inline` (the line and its text).                          |
+| `spaces.unpin {thread, page}`                                     | mutation               | Removes a pin; returns the pins the thread keeps.                                                                        |
+| `spaces.pins {thread}`                                            | query                  | The pages a thread pins, with their mode.                                                                                |
+| `spaces.link {page, thread, message?}`                            | mutation               | Records that a thread used a page; `spaces.page.read` returns those backlinks.                                           |
+| `spaces.watch {space}`                                            | subscription, internal | One element per change in the space (identities and a kind, never text).                                                 |
+| `spaces.scopeOf {spaceId \| page}`                                | query, internal        | The thread or project a space belongs to, for a guard.                                                                   |
 
 ## Markdown in `Y.Text`
 
@@ -56,6 +63,40 @@ real Yjs client types while `append` and `patch` run, and both sides end on one 
 A whole-body `write` is the exception that needs a guard: it takes the `version` from `spaces.page.read` as `baseVersion`
 and fails `PageChangedSinceRead` (nothing written) when the page moved, so an agent never silently overwrites a person.
 `append` and `patch` need no base: they change one fragment that has not moved.
+
+## Media: artifacts a page holds
+
+`spaces.media.put` stores the bytes through `artifacts.put` with `holder: space:<pageId>` and **without** `pinned`: the
+hold is what keeps the file for as long as the page exists (`artifacts.prune` skips held artifacts), and releasing the
+hold deletes the bytes no other holder keeps. A pin would outlive the page, so a page's media could never be freed.
+`spaces.page.remove` and `spaces.remove` release the hold of every page they delete **before** deleting rows, and a
+release that fails aborts the whole removal: nothing is half-deleted, and a page never loses its bytes silently. The
+plan's `pinned: true` was written before `artifacts.release` existed; the hold expresses the same intent and stays
+releasable.
+
+## Pins: a thread's pages in its agent's context
+
+`spaces.pin {thread, page, mode}` is an `instructions.resolve` `finalize` named `pinned-pages` (the pattern
+`references` uses): when the calling thread pins anything, its instructions gain one document,
+`maocode:spaces/<thread>`, listing each page's title, path, revision and characters, followed by the text of the
+`inline` pins as of their **last revision** (capped in total by `pinnedInlineChars`, default 4000). A person's keystrokes
+only reach it through a checkpoint, so the prefix moves at most every `checkpointSeconds` and the prompt cache is not
+invalidated per character. A thread with no pin gets no document; a failed read leaves the instructions as they were
+rather than failing a turn. Pins for a thread with no workspace need an `agent-loop` prompt hook: `C8`, not v1.
+
+## Search
+
+`spaces.search` prefilters in SQL (every term appears in the title or in `text_cache`, lower-cased) and ranks in
+`src/search.ts`: a title hit weighs three, a body hit one, and each hit carries a 200-character snippet around its first
+match. `text_cache` is refreshed by every revision write, so an edit is findable as soon as its revision lands.
+
+## Changes: `spaces.watch`
+
+Every create, move, rename, remove and media store publishes `{spaceId, pageId, kind, at}` on the `spaces.changes`
+events-bus topic, and `spaces.watch {space}` filters that feed to one space. The bus is resolved per database
+(`EventBuses.resolve(sql)`), so a second process on the same file sees the change; the stream starts at the bus head, so
+a caller opens it before acting. Nothing about a change is replayable: a watcher that reconnects reads the tree again
+(`spaces.get`).
 
 ## History and checkpoints
 

@@ -17,9 +17,22 @@ interface FeatureRow {
 
 /** One disagreement, with the edit that resolves it. */
 interface MapFinding {
-  readonly kind: 'unmapped' | 'stale' | 'duplicate' | 'evidence' | 'format'
+  readonly kind: 'unmapped' | 'stale' | 'duplicate' | 'evidence' | 'format' | 'todo'
   readonly message: string
   readonly fix: string
+}
+
+/**
+ * What `map --fix` writes where a person decides: how the feature is reached (its commands) and its evidence. The
+ * registry cannot answer either, so the fix leaves the cell a stub and `--check` fails on it.
+ */
+const pending = 'TODO'
+
+/** One fixing run: the text to write back, the rows whose operations cell came from the registry, the rows it staged. */
+interface MapFix {
+  readonly text: string
+  readonly rewritten: ReadonlyArray<string>
+  readonly appended: ReadonlyArray<string>
 }
 
 export class FeatureMapDrift extends Schema.TaggedError<FeatureMapDrift>()('FeatureMapDrift', {
@@ -137,7 +150,7 @@ const evidence = Effect.fn('feature-map evidence')(function* (options: { readonl
     }).pipe(Effect.orElseSucceed(() => false))
   for (const row of options.rows)
     for (const entry of [...row.definedIn, ...row.evidence])
-      if (!(yield* resolves(entry)))
+      if (entry !== pending && !(yield* resolves(entry)))
         findings.push({
           kind: 'evidence',
           message: `\`${entry}\` (row ${row.feature}, line ${row.line}) does not resolve to a file`,
@@ -148,10 +161,129 @@ const evidence = Effect.fn('feature-map evidence')(function* (options: { readonl
 
 const render = (findings: ReadonlyArray<MapFinding>) => findings.map(finding => `✗ ${finding.kind}: ${finding.message}\n  → ${finding.fix}`).join('\n')
 
+/**
+ * The cells the fix stages for a person: `--fix` writes the registry columns, and a row reads `TODO` in the cells only
+ * a person can answer (where it is defined, the command that reaches it, its evidence) until someone writes them.
+ */
+const todo = (text: string): ReadonlyArray<MapFinding> => {
+  const lines = text.split('\n')
+  const start = lines.findIndex(line => line.trim() === '## Map')
+  const findings: Array<MapFinding> = []
+  for (let index = start + 1; start !== -1 && index < lines.length; index++) {
+    const line = lines[index] ?? ''
+    if (line.startsWith('## ')) break
+    if (!line.startsWith('|')) continue
+    const columns = cells(line)
+    if (!columns.includes(pending)) continue
+    findings.push({
+      kind: 'todo',
+      message: `\`${pending}\` in row ${columns[0] ?? '?'} (line ${index + 1}) is still a stub: the fix writes the registry columns, a person writes the rest`,
+      fix: `Name where \`${columns[0] ?? '?'}\` is defined and the command that reaches it, and its recorded evidence (or \`none\`).`,
+    })
+  }
+  return findings
+}
+
+/**
+ * A line that opens, separates or closes a conflict section. jj 0.46 writes `<<<<<<<`, `%%%%%%%`, `+++++++` and
+ * `>>>>>>>` in its `diff` style, `<<<<<<<`/`+++++++`/`-------`/`>>>>>>>` in its `snapshot` style, and escapes the
+ * rest of a section header with seven backslashes; git writes `<<<<<<<`, `|||||||`, `=======` and `>>>>>>>`.
+ */
+const markerLine = /^(?:<{7,}|={7,}|\|{7,}|%{7,}|\+{7,}|-{7,}|>{7,}|\\{7,})/u
+
+/**
+ * A conflicted file read as its two sides: marker lines go, a `%%%%%%%` section's `+`/`-`/` ` prefixes go, a base
+ * section drops its lines, and every other line is kept. The answer is a line union on purpose — both stacks' rows
+ * survive, and the cells that are registry data are then written from the registry instead of being merged.
+ */
+const unwrap = (text: string): ReadonlyArray<string> => {
+  const kept: Array<string> = []
+  let section: 'none' | 'diff' | 'side' | 'base' = 'none'
+  for (const line of text.split('\n')) {
+    if (markerLine.test(line)) {
+      // jj continues a section header on a line of its own, escaped with seven backslashes: it names a side, so it
+      // leaves the section alone.
+      if (line.startsWith('\\')) continue
+      if (line.startsWith('%%%%%%%')) section = 'diff'
+      else if (line.startsWith('|||||||')) section = 'base'
+      else if (line.startsWith('>>>>>>>')) section = 'none'
+      else section = 'side'
+      continue
+    }
+    if (section === 'base') continue
+    kept.push(section === 'diff' ? line.replace(/^[+ -]/u, '') : line)
+  }
+  return kept
+}
+
+const namespaceOf = (id: string) => id.split('.')[0] ?? id
+
+/** One row's operations cell, holding the padding the file already uses so a rewrite is a one-cell diff. */
+const withOperations = (line: string, operations: ReadonlyArray<string>) => {
+  const parts = line.split('|')
+  const cell = parts[3] ?? ''
+  const [, leading = ' ', , trailing = ' '] = /^(\s*)(.*?)(\s*)$/u.exec(cell) ?? []
+  parts[3] = `${leading}${operations.map(id => `\`${id}\``).join(' ')}${trailing}`
+  return parts.join('|')
+}
+
+/** A row the fix stages for a namespace nobody mapped: its operations from the registry, the rest a person decides. */
+const stagedRow = (namespace: string, operations: ReadonlyArray<string>) =>
+  `| ${namespace} | ${pending} | ${operations.map(id => `\`${id}\``).join(' ')} | ${pending} | ${pending} |`
+
+/**
+ * Write the derived columns from the registry: a row's operations cell holds exactly the registered operations of the
+ * namespaces it claims, sorted, one row per feature even when a conflict left two, and a staged row for every namespace
+ * no row claims. A namespace two rows claim stays as it is — a row may list another namespace's operations on purpose
+ * (`sideChat` lists `threads.side.*`) and only a person knows how the two split — and so does a cell whose namespaces
+ * left the registry; `--check` reports both.
+ */
+const fix = (options: { readonly text: string; readonly operations: ReadonlyArray<string> }): MapFix => {
+  const lines = [...unwrap(options.text)]
+  const parsed = parse(lines.join('\n'))
+  if (parsed.findings.length > 0) return { text: lines.join('\n'), rewritten: [], appended: [] }
+  const claimed = new Map<string, { readonly lines: ReadonlyArray<number>; readonly namespaces: ReadonlySet<string> }>()
+  for (const row of parsed.rows) {
+    const earlier = claimed.get(row.feature)
+    const namespaces = new Set([...(earlier?.namespaces ?? []), ...row.operations.map(namespaceOf)])
+    // A row named for its namespace claims that namespace even while its operations cell is still a stub.
+    namespaces.add(row.feature)
+    claimed.set(row.feature, { lines: [...(earlier?.lines ?? []), row.line], namespaces })
+  }
+  const owners = new Map<string, number>()
+  for (const row of claimed.values()) for (const namespace of row.namespaces) owners.set(namespace, (owners.get(namespace) ?? 0) + 1)
+  const rewritten: Array<string> = []
+  const dropped = new Set<number>()
+  for (const [feature, row] of claimed) {
+    for (const duplicate of row.lines.slice(1)) dropped.add(duplicate)
+    if ([...row.namespaces].some(namespace => (owners.get(namespace) ?? 0) > 1)) continue
+    const operations = options.operations.filter(id => row.namespaces.has(namespaceOf(id))).sort()
+    const line = row.lines[0] ?? 0
+    const current = parsed.rows.find(candidate => candidate.line === line)?.operations ?? []
+    if (operations.length === 0 || operations.join(' ') === current.join(' ')) continue
+    lines[line - 1] = withOperations(lines[line - 1] ?? '', operations)
+    rewritten.push(feature)
+  }
+  const kept = lines.filter((_, index) => !dropped.has(index + 1))
+  const covered = new Set([...claimed.values()].flatMap(row => [...row.namespaces]))
+  const staged = [...new Set(options.operations.map(namespaceOf))].filter(namespace => !covered.has(namespace)).sort()
+  for (const namespace of staged) {
+    const operations = options.operations.filter(id => namespaceOf(id) === namespace).sort()
+    const rows = parse(kept.join('\n')).rows
+    const at = rows.findIndex(row => row.feature.localeCompare(namespace) > 0)
+    // Before the first row that sorts after it, or after the last row when it sorts last.
+    const anchor = at === -1 ? (rows.at(-1)?.line ?? 0) : (rows[at]?.line ?? 1) - 1
+    kept.splice(anchor, 0, stagedRow(namespace, operations))
+  }
+  return { text: kept.join('\n'), rewritten, appended: staged }
+}
+
 /** Parse, compare with the registry, resolve evidence, render: the whole `map --check`. */
 export class FeatureMap {
   static readonly parse = parse
   static readonly compare = compare
   static readonly evidence = evidence
+  static readonly todo = todo
+  static readonly fix = fix
   static readonly render = render
 }

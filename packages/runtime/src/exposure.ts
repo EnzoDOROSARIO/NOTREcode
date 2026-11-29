@@ -207,6 +207,16 @@ export const clientOperations: ReadonlyArray<string> = [
   'spaces.page.restore',
   'spaces.page.move',
   'spaces.page.rename',
+  // Media lives as an artifact held by the page (released when the page or the space goes), the search is a read, and a
+  // pin or a link is an ordinary write on the space's scope. `spaces.watch` feeds the web panel the same tree the reads
+  // return.
+  'spaces.media.put',
+  'spaces.search',
+  'spaces.pin',
+  'spaces.unpin',
+  'spaces.pins',
+  'spaces.link',
+  'spaces.watch',
   // A paired phone sees itself and can revoke itself; listing or revoking other devices stays @admin.
   'devices.self',
   // Processes this installation runs: what is running. Its output is @admin (see below).

@@ -51,6 +51,10 @@ One scripted scratch maocode instance: web + kernel on --port 0, its own MAOCODE
                                            \`mao ops --json\` + \`tools.list {scope: all}\`; --registry reads a saved listing,
                                            --registry-out saves the one it used). The registry read is cached on the
                                            registry's sources: --no-cache boots it again
+  map --fix [--map <file>]                 write the map's registry columns from that same listing — the operations cell
+                                           of every row, sorted, one row per feature even when a conflict left two, and a
+                                           TODO row for a namespace nobody mapped — then check it. Never merge a
+                                           conflicted map by hand: run this
 
 --dir defaults to $MAOCODE_VERIFY_DIR. --json prints the result as JSON. Evidence defaults to verification/results/scratch/<time>/.
 --turns <file> replays that JSON array of turns instead of the default scripted replies, so a {"toolCalls": […]} turn draws a real tool row.
@@ -69,13 +73,14 @@ const valued = new Set([
   '--viewport',
   '--feature',
   '--registry',
+  '--map',
   '--registry-out',
   '--ready-timeout-ms',
   '--turns',
   '--url',
   '--token',
 ])
-const switched = new Set(['--json', '--dry-run', '--check', '--update', '--help', '--no-cache'])
+const switched = new Set(['--json', '--dry-run', '--check', '--fix', '--update', '--help', '--no-cache'])
 
 /** Commands that own a local scratch instance and have no remote equivalent. */
 const localOnlyCommands: ReadonlySet<string> = new Set(['up', 'down', 'doctor', 'mao', 'map', 'processes'])

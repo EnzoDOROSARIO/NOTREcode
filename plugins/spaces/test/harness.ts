@@ -1,12 +1,20 @@
+import { artifactsPlugin } from '@maocode/artifacts'
 import { draftsGet, draftsPlugin, draftsUpdate } from '@maocode/drafts'
-import { type Invocation, type KernelShape, withInvocation } from '@maocode/kernel'
+import { CurrentInvocation, type Invocation, type KernelShape, withInvocation } from '@maocode/kernel'
 import { temporaryDatabase } from '@maocode/kernel-test/database'
-import { Effect, Result } from 'effect'
+import { Effect, Result, Stream } from 'effect'
 import { Base64 } from 'effect/encoding'
 import * as Y from 'yjs'
 import {
   makeSpacesPlugin,
   spacesCreate,
+  spacesLink,
+  spacesMediaPut,
+  spacesPin,
+  spacesPins,
+  spacesSearch,
+  spacesUnpin,
+  spacesWatch,
   spacesGet,
   spacesList,
   spacesPageAppend,
@@ -27,8 +35,15 @@ import { agent, human } from '@maocode/kernel-test/invocation'
 /** A fresh SQLite file per test, scoped to the test that created it. */
 export const database = temporaryDatabase('spaces.db')
 
-/** The plugins a page body needs: drafts owns the document, spaces owns the tree and the history. */
-export const plugins = (options: Parameters<typeof makeSpacesPlugin>[0] = {}) => [draftsPlugin, makeSpacesPlugin(options)]
+/**
+ * The plugins a page needs: drafts owns the body, artifacts owns the media (bytes in SQLite here, so no directory), spaces
+ * owns the tree and the history. `artifacts: false` leaves it out, for the tests that prove a removal fails closed.
+ */
+export const plugins = (options: Parameters<typeof makeSpacesPlugin>[0] = {}, withArtifacts = true) => [
+  draftsPlugin,
+  ...(withArtifacts ? [artifactsPlugin({ expose: false, localParticipant: alice.participant })] : []),
+  makeSpacesPlugin(options),
+]
 
 export const alice = human('alice')
 export const bob = human('bob')
@@ -83,6 +98,26 @@ export const movePage = (kernel: KernelShape, input: typeof spacesPageMove.input
 
 export const renamePage = (kernel: KernelShape, input: typeof spacesPageRename.input.Type, as: Invocation = coder) =>
   kernel.invoke(spacesPageRename, input).pipe(withInvocation(as))
+
+export const putMedia = (kernel: KernelShape, input: typeof spacesMediaPut.input.Type, as: Invocation = coder) =>
+  kernel.invoke(spacesMediaPut, input).pipe(withInvocation(as))
+
+export const searchPages = (kernel: KernelShape, input: typeof spacesSearch.input.Type, as: Invocation = alice) =>
+  kernel.invoke(spacesSearch, input).pipe(withInvocation(as))
+
+export const pinPage = (kernel: KernelShape, input: typeof spacesPin.input.Type, as: Invocation = alice) =>
+  kernel.invoke(spacesPin, input).pipe(withInvocation(as))
+
+export const unpinPage = (kernel: KernelShape, input: typeof spacesUnpin.input.Type, as: Invocation = alice) =>
+  kernel.invoke(spacesUnpin, input).pipe(withInvocation(as))
+
+export const pinnedPages = (kernel: KernelShape, thread: string, as: Invocation = alice) => kernel.invoke(spacesPins, { thread }).pipe(withInvocation(as))
+
+export const linkPage = (kernel: KernelShape, input: typeof spacesLink.input.Type, as: Invocation = coder) =>
+  kernel.invoke(spacesLink, input).pipe(withInvocation(as))
+
+export const watchSpace = (kernel: KernelShape, space: string, as: Invocation = alice) =>
+  kernel.stream(spacesWatch, { space }).pipe(Stream.provideService(CurrentInvocation, as))
 
 const decode = (base64: string): Uint8Array => {
   const decoded = Base64.decode(base64)

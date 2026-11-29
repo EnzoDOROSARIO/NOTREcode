@@ -19,7 +19,10 @@
           "file": "plugins/spaces/test/address.test.ts",
           "test": "names the siblings in the hint when a segment is missing"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/spaces-session.txt" }
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/spaces-session.txt"
+        }
       ]
     },
     {
@@ -44,7 +47,10 @@
           "file": "plugins/spaces/test/spaces.test.ts",
           "test": "appends and patches text, and refuses an ambiguous patch anchor without changing the page"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/spaces-session.txt" }
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/spaces-session.txt"
+        }
       ]
     },
     {
@@ -65,7 +71,10 @@
           "file": "plugins/spaces/test/checkpoints.test.ts",
           "test": "writes one revision when the author changes or the window passed, never one per keystroke"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/spaces-session.txt" }
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/spaces-session.txt"
+        }
       ]
     },
     {
@@ -103,6 +112,93 @@
           "kind": "unit",
           "file": "plugins/members/test/spaces.test.ts",
           "test": "(e) a scope that cannot be resolved is refused, and nothing is written"
+        }
+      ]
+    },
+    {
+      "id": "media",
+      "title": "Images, video and files stored once and kept by their page",
+      "summary": "spaces.media.put stores an image, a video or a file as an artifact held by the page (space:<pageId>) and appends the `![alt](artifact:sha256:\u2026)` line as an ordinary edit, so it merges with a person typing. `insert: \"none\"` returns the Markdown and leaves the body alone. Deleting the page or the space releases the hold first, which deletes the bytes nothing else holds, and a failed release removes nothing (fail closed).",
+      "surfaces": ["cli", "agent", "mcp"],
+      "operations": ["spaces.media.put"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/spaces/test/media.test.ts",
+          "test": "stores an image as an artifact the page holds and appends the Markdown that points at it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/spaces/test/media.test.ts",
+          "test": "insert: none stores the bytes and leaves the body alone"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/spaces/test/media.test.ts",
+          "test": "removing a page releases its media, and removing a page without the artifacts plugin deletes nothing"
+        }
+      ]
+    },
+    {
+      "id": "search",
+      "title": "Find a page by a word, ranked by title first",
+      "summary": "spaces.search searches titles and the cached body of the last revision, one space with `space`. Every term must appear; a title hit weighs three body hits, and each hit carries a 200-character snippet around its first match.",
+      "surfaces": ["cli", "agent", "mcp"],
+      "operations": ["spaces.search"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/spaces/test/context.test.ts",
+          "test": "ranks a title hit above body hits, keeps every term, and carries a snippet"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/spaces/test/context.test.ts",
+          "test": "narrows to one space, and reads a body it cached at the last revision"
+        }
+      ]
+    },
+    {
+      "id": "context",
+      "title": "A thread pins pages into its agent's context",
+      "summary": "spaces.pin adds a page to a thread's instructions as an index line (title, path, revision) or, with mode \"inline\", with its text as of the last revision, so the prefix moves only at a checkpoint; spaces.pins lists them and spaces.unpin removes one. spaces.link records which thread used a page, and spaces.page.read returns those backlinks.",
+      "surfaces": ["cli", "agent", "mcp"],
+      "operations": ["spaces.pin", "spaces.unpin", "spaces.pins", "spaces.link"],
+      "settings": ["spaces.pinnedInlineChars"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/spaces/test/context.test.ts",
+          "test": "a thread's pinned pages reach its instructions: an index line, and the text of an inline pin"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/spaces/test/context.test.ts",
+          "test": "the pinned document moves at a human checkpoint, not at every keystroke"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/spaces/test/context.test.ts",
+          "test": "a link records which thread used a page, once per message, and the page read shows it"
+        }
+      ]
+    },
+    {
+      "id": "live-tree",
+      "title": "The tree updates itself as people and agents change it",
+      "summary": "spaces.watch follows one space: a page created, moved, renamed or removed and media stored, each carrying identities and a kind, never the text. The notice travels on the events-bus, so a second process on the same database sees it.",
+      "surfaces": ["web", "cli"],
+      "operations": ["spaces.watch"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/spaces/test/watch.test.ts",
+          "test": "a second kernel on the same database sees a change in the space it follows, and no other space"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/spaces/test/watch.test.ts",
+          "test": "watching a space that does not exist fails with a hint, without a stream"
         }
       ]
     }
