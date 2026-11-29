@@ -1,5 +1,8 @@
-import { Clock, Console, Duration, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
+import { Clock, Console, Duration, Effect, FileSystem, Option, Path, Schema, Stdio, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { type CacheContext } from '../cache/cache.ts'
+import { readTree, type Tree } from '../cache/inputs.ts'
+import { gateTask, openCache, passFor, recordPass } from './cache.ts'
 import { exitCodes } from './jj.ts'
 import type { LandSelection } from './selection.ts'
 
@@ -24,7 +27,7 @@ export interface GateOutcome {
   readonly detail: string
 }
 
-interface Gate {
+export interface Gate {
   readonly name: string
   readonly command: ReadonlyArray<string>
   readonly timeout: Duration.Input
@@ -34,6 +37,11 @@ interface Gate {
    * moved base reruns only what it invalidated. Absent means the whole tree: any move invalidates such a gate.
    */
   readonly paths?: ReadonlyArray<string> | undefined
+  /**
+   * `never` marks a gate the result cache must not serve: one whose verdict depends on more than the tree it is run on
+   * (`budget-ratchet` reads two commits). Absent means the gate is a function of its `paths` and may be cached.
+   */
+  readonly cache?: 'never' | undefined
 }
 
 /** What `tsrs --noEmit` and the three lint passes read: a docs-only move cannot invalidate either. */
@@ -99,6 +107,8 @@ const gateList = (input: Pick<GatesInput, 'regen' | 'budgetRange'>): ReadonlyArr
     timeout: '120 seconds',
     hint: 'Lower the budgets or explain each justified increase in a Budget-Raise: <reason> trailer.',
     paths: budgetFiles,
+    // It compares two commits, so no tree of one checkout keys it.
+    cache: 'never',
   },
   {
     name: 'typecheck',
@@ -265,7 +275,8 @@ const runCommand = (input: {
     ),
   )
 
-const runGate = (input: { readonly gate: Gate; readonly cwd: string; readonly env?: Record<string, string | undefined> | undefined }) =>
+/** One gate in its own process: the exit code, and the tail of what it printed when it failed. */
+const runGateOnce = (input: { readonly gate: Gate; readonly cwd: string; readonly env?: Record<string, string | undefined> | undefined }) =>
   Effect.gen(function* () {
     const [command = '', ...args] = input.gate.command
     const started = yield* Clock.currentTimeMillis
@@ -278,6 +289,46 @@ const runGate = (input: { readonly gate: Gate; readonly cwd: string; readonly en
         ? `timed out after ${String(input.gate.timeout)}`
         : limited(result.stderr === '' ? result.stdout : `${result.stdout}\n${result.stderr}`)
     return { name: input.gate.name, ok, millis, detail } satisfies GateOutcome
+  })
+
+/** The tree as content ids, or `None` when git cannot read it: a cache that cannot key a gate never skips it. */
+const treeAt = (cwd: string) =>
+  readTree(cwd).pipe(
+    Effect.map(Option.some),
+    Effect.orElseSucceed(() => Option.none<Tree>()),
+  )
+
+/**
+ * One gate with the shared result cache asked first: a pass a trusted key signed for exactly this tree, on this OS and
+ * architecture, skips the process and reports `cached <key> from <machine>`; a fresh pass is written back only when the
+ * inputs did not move while it ran, because a pass for other bytes proves nothing. A gate with no key, a failing gate and
+ * a cache this machine cannot use all fall through to the process.
+ */
+const runGate = (input: {
+  readonly gate: Gate
+  readonly cwd: string
+  readonly env?: Record<string, string | undefined> | undefined
+  readonly cache?: CacheContext | undefined
+}) =>
+  Effect.gen(function* () {
+    const cache = input.cache
+    if (cache === undefined || gateTask(input.gate) === undefined) return yield* runGateOnce(input)
+    const before = yield* treeAt(input.cwd)
+    if (Option.isNone(before)) return yield* runGateOnce(input)
+    const pass = yield* passFor({ gate: input.gate, tree: before.value, context: cache })
+    if (Option.isSome(pass)) {
+      const line = `cached ${pass.value.key.slice(0, 12)} from ${pass.value.machine}`
+      yield* Console.log(line)
+      return { name: input.gate.name, ok: true, millis: 0, detail: line } satisfies GateOutcome
+    }
+    const outcome = yield* runGateOnce(input)
+    if (!outcome.ok) return outcome
+    const after = yield* treeAt(input.cwd)
+    if (Option.isNone(after)) return outcome
+    const stable = after.value.size === before.value.size && [...after.value].every(([file, id]) => before.value.get(file) === id)
+    if (!stable) return outcome
+    yield* recordPass({ gate: input.gate, tree: after.value, context: cache, millis: outcome.millis, log: '' })
+    return outcome
   })
 
 const assertionSchema = Schema.Struct({
@@ -507,7 +558,24 @@ const runTests = (input: TestsInput) =>
 interface GatesInput extends TestsInput {
   readonly budgetRange: { readonly base: string; readonly tip: string }
   readonly regen: boolean
+  /** `false` forces every gate to run; absent reads `--no-cache` off the land's own command line. */
+  readonly cache?: boolean | undefined
 }
+
+/** `--no-cache` on the land's own command line: every gate runs as a process, and the pass it earns is still written back. */
+const cacheEnabled = (args: ReadonlyArray<string>) => !args.includes('--no-cache')
+
+/**
+ * The cache this run reads and writes, or `undefined` when it must not: `--no-cache` forces the process for every gate,
+ * and a machine whose enrolled keys do not decode runs cold rather than failing a land over an optimisation.
+ */
+const cacheOf = (input: GatesInput) =>
+  Effect.gen(function* () {
+    if (input.cache === false) return undefined
+    const stdio = yield* Stdio.Stdio
+    if (!cacheEnabled(yield* stdio.args)) return undefined
+    return Option.getOrUndefined(yield* openCache({ cwd: input.cwd }))
+  })
 
 interface GatesOutcome {
   readonly outcomes: ReadonlyArray<GateOutcome>
@@ -535,12 +603,9 @@ const heavyGate = (selection: LandSelection): ReadonlyArray<Gate> =>
 const runAll = (input: GatesInput) =>
   Effect.gen(function* () {
     const gates = gateList(input)
+    const cache = yield* cacheOf(input)
     if (input.selection.notice !== '') yield* Console.error(input.selection.notice)
-    const outcomes = yield* Effect.forEach(
-      gates,
-      gate => Effect.map(runGate({ gate, cwd: input.cwd, env: input.env }), outcome => ({ gate, outcome })).pipe(Effect.map(({ outcome }) => outcome)),
-      { concurrency: 3 },
-    )
+    const outcomes = yield* Effect.forEach(gates, gate => runGate({ gate, cwd: input.cwd, env: input.env, cache }), { concurrency: 3 })
     const failed = outcomes.filter(outcome => !outcome.ok)
     if (failed.length > 0) {
       return yield* new GatesFailed({
@@ -574,10 +639,11 @@ const runAll = (input: GatesInput) =>
 const runAgain = (input: GatesInput & { readonly previous: ReadonlyArray<GateOutcome>; readonly movedPaths: ReadonlyArray<string> }) =>
   Effect.gen(function* () {
     const gates = gateList(input)
+    const cache = yield* cacheOf(input)
     const rerun = new Set(reusable({ previous: input.previous, movedPaths: input.movedPaths, declared: gates }).rerun)
     const earned = yield* Effect.forEach(
       gates.filter(gate => rerun.has(gate.name)),
-      gate => runGate({ gate, cwd: input.cwd, env: input.env }),
+      gate => runGate({ gate, cwd: input.cwd, env: input.env, cache }),
       {
         concurrency: 3,
       },
@@ -613,4 +679,6 @@ export const Gates = {
   runTests,
   runAll,
   runAgain,
+  runGate,
+  cacheEnabled,
 } as const
