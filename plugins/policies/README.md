@@ -32,6 +32,36 @@ Each is an agent tool, an MCP tool, a `mao` command and a palette action from on
 
 The built-in entry is **off by default** (`mao plugins enable policies`): an `admit` guard on every operation means no operation compiles to its bare implementation while it is on (AGENTS.md "the fast path stays fast"), and nothing should pay that before it has a rule.
 
+## Cost per call
+
+`node plugins/policies/bench/noop.ts [iterations=200000] [runs=3]` calls one operation whose impl is `Effect.succeed`
+through the kernel, with and without the plugin, and times the pieces between them. Median ns per call of three runs of
+100 000 calls on an AMD Ryzen 7 3800X (8 cores, 16 threads), 25 GB RAM, WSL2 on Linux 6.18.58.1, Node 24.22.3, load
+average 6.7:
+
+| Variant                                             | ns per call |
+| --------------------------------------------------- | ----------- |
+| `kernel.invoke`, no contributions                   | 1 929       |
+| one `admit` that allows                             | 6 607       |
+| that `admit` inside a span, as `policies` wraps it  | 19 248      |
+| `policies` enabled, person at the keyboard (exempt) | 12 952      |
+| `policies` enabled, agent caller, no rules          | 29 825      |
+| `policies` enabled, agent caller, five rules        | 32 904      |
+| `PRAGMA data_version` on its own                    | 7 388       |
+
+So an **agent** call pays ~30–33 µs with the plugin on against ~1.9 µs bare: 15× the call path, not a rounding error.
+The two pieces the design named are there and cost about what they look like — the `admit` guard is ~4.7 µs over the bare
+call, and the `PRAGMA data_version` that decides whether another process saved a rule is 7.4–11 µs on its own, a SQLite
+round trip inside every guarded call. Together they are ~40 % of the agent path. The rest is the
+`Effect.withSpan('policies check')` the guard wraps itself in, which allocates a span per call to make a refusal visible
+in `mao traces`; the row that isolates it was the noisiest of the run (14.2 µs once, 19.2 µs the next), so read it as
+"a span per call, several µs" rather than a constant. The five-rule scan adds ~3 µs. A **person** is exempt and stops
+before the SQL at ~13 µs: that is what the default `exempt: ['human']` buys, and the reason a `mao` command a person
+types is cheaper than the same operation called by an agent.
+
+The numbers move with the machine: a second run at load average 8.6 measured 2 475 / 6 953 / 14 197 / 20 969 / 31 027 /
+37 233 / 11 206 ns, averaging ~20 % higher with no row stable to better than that. Read the ratio inside one run.
+
 ## Design decisions and deltas from upstream
 
 1. **One `admit` on every operation** (`contributeEach`, all operations but `policies.list` / `policies.check`), not a hook on "tool calls": maocode has no separate tool-call seam, and an admit covers agent tools, MCP callers, generated commands and code-mode inner calls alike. Verdicts combine Deny > Ask > Allow, so no approval lets a denied call through (DSH's "monotonic guard").
