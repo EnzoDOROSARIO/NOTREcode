@@ -54,6 +54,7 @@ export interface PageUrlState {
   readonly plugin: string
   readonly configQ: string
   readonly configOnly: boolean
+  readonly trace: string
   readonly q: string
   readonly sort: ThreadSort
   readonly filter: ThreadFilter
@@ -73,6 +74,7 @@ const initial: PageUrlState = {
   plugin: '',
   configQ: '',
   configOnly: false,
+  trace: '',
   q: '',
   sort: 'recent',
   filter: 'all',
@@ -111,6 +113,7 @@ export class PageUrl {
       plugin: raw(params, 'plugin'),
       configQ: raw(params, 'configQ'),
       configOnly: decoded(Flag, raw(params, 'configOnly'), '') === '1',
+      trace: raw(params, 'trace'),
       q: raw(params, 'q'),
       sort: decoded(ThreadSort, raw(params, 'sort'), initial.sort),
       filter: decoded(ThreadFilter, raw(params, 'filter'), initial.filter),

@@ -12,6 +12,7 @@ import { DiscoverMessage, DiscoverNoDeps, LoadCatalog, LoadSteps } from '../src/
 import { LoadPlugins as DiscoverLoadPlugins } from '../src/web/views/discover-component.ts'
 import { LoadPluginDetail, LoadPlugins, PluginManagerMessage, PluginManagerNoDeps } from '../src/web/views/plugin-manager-component.ts'
 import { ConfigMessage, ConfigNoDeps, LoadConfig } from '../src/web/views/config-component.ts'
+import { LoadTraces, OpenTrace, TracesMessage, TracesNoDeps } from '../src/web/views/traces-component.ts'
 
 /**
  * Every view that owns a shareable choice writes it to the address bar, through `PageUrl`: this drives each view's own
@@ -159,6 +160,32 @@ describe('a view writes the choice it owns to the URL', () => {
       reloaded.resolve(LoadConfig, ConfigMessage.Loaded({ plugins: [], settings: [] }))
       assert.strictEqual(reloaded.model.query, 'memory')
       assert.isTrue(reloaded.model.modifiedOnly)
+    }),
+  )
+
+  it.effect('the trace Settings › Traces has open, and Back closing it', () =>
+    Effect.gen(function* () {
+      const traces = yield* Story.make(TracesNoDeps, {})
+      traces.resolve(LoadTraces, TracesMessage.Loaded({ traces: [] }))
+      traces
+        .send(TracesMessage.Opened({ traceId: 'tr-1' }))
+        .expectExact(OpenTrace.make({ traceId: 'tr-1' }))
+      traces.resolve(OpenTrace, TracesMessage.Failed({ message: 'Disconnected: retry' }))
+      assert.include(search(), 'trace=tr-1')
+
+      // Back: the address bar names the list again, and the panel follows it without another click.
+      globalThis.history.replaceState(null, '', '/')
+      traces.send(TracesMessage.OpenedByUrl({ traceId: '' }))
+      assert.isNull(traces.model.selected)
+
+      // A reload boots on the URL it names: the waterfall loads with the list.
+      globalThis.history.replaceState(null, '', '/?trace=tr-1')
+      const reloaded = yield* Story.make(TracesNoDeps, {})
+      reloaded
+        .resolve(LoadTraces, TracesMessage.Loaded({ traces: [] }))
+        .expectExact(OpenTrace.make({ traceId: 'tr-1' }))
+        .resolve(OpenTrace, TracesMessage.Failed({ message: 'Disconnected: retry' }))
+      assert.isFalse(reloaded.model.busy)
     }),
   )
 

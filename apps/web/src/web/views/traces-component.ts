@@ -1,14 +1,15 @@
-import { Command, Component, UiSchema } from '@effect/ui'
+import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { configSet } from '@maocode/config/contracts'
 import { runsInspect, tracesGet, tracesList } from '@maocode/observability/traces'
 import { type InspectorEvent, RunInspection, TraceDetail, type TraceSpan, TraceSummary } from '@maocode/observability/traces-schemas'
-import { Context, Effect, Schema } from 'effect'
+import { Context, Effect, Schema, Stream } from 'effect'
 import { classes, inlineError, settingsNote, settingsPanel, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
+import { PageUrl } from '../url-state.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
 
 /**
@@ -22,6 +23,8 @@ export const TracesMessage = UiSchema.TaggedEnum({
   Off: {},
   Failed: { message: Schema.String },
   Opened: { traceId: Schema.String },
+  /** The address bar moved (Back or Forward): open the trace it names, or the list when it names none. */
+  OpenedByUrl: { traceId: Schema.String },
   ReceivedTrace: { trace: TraceDetail },
   RunTyped: { value: Schema.String },
   Inspected: {},
@@ -371,14 +374,28 @@ const inspectionView = TracesDef.fragment((h, inspection: RunInspection) =>
 )
 
 export const TracesNoDeps = TracesDef.make({
-  init: $ => $.set({ available: 'loading', traces: [], selected: null, inspection: null, runId: '', busy: false, error: '' }).run(LoadTraces.make()),
+  init: $ => {
+    // A link may name the trace it wants open: it loads with the list, so the page lands on the waterfall.
+    const opened = PageUrl.read().trace
+    return $.set({ available: 'loading', traces: [], selected: null, inspection: null, runId: '', busy: opened !== '', error: '' }).run(
+      LoadTraces.make(),
+      ...(opened === '' ? [] : [OpenTrace.make({ traceId: opened })]),
+    )
+  },
   update: {
     Refresh: $ => $.run(LoadTraces.make()),
     StartThread: $ => $.emit(TracesEvents.RequestedNewThread()),
     Loaded: ($, { traces }) => $.evolve({ available: 'on', traces, busy: false, error: '' }),
     Off: $ => $.evolve({ available: 'off', busy: false }),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
-    Opened: ($, { traceId }) => $.evolve({ busy: true, error: '' }).run(OpenTrace.make({ traceId })),
+    Opened: ($, { traceId }) => {
+      PageUrl.write({ trace: traceId === '' ? null : traceId }, 'push')
+      return $.evolve({ busy: true, error: '' }).run(OpenTrace.make({ traceId }))
+    },
+    OpenedByUrl: ($, { traceId }) =>
+      traceId === ''
+        ? $.evolve({ selected: null, inspection: null, busy: false })
+        : $.evolve({ busy: true, error: '' }).run(OpenTrace.make({ traceId })),
     ReceivedTrace: ($, { trace }) => $.evolve({ busy: false, selected: trace, inspection: null }),
     RunTyped: ($, { value }) => $.evolve({ runId: value }),
     Inspected: $ =>
@@ -386,9 +403,21 @@ export const TracesNoDeps = TracesDef.make({
         ? $.evolve({ error: 'Paste a run id (from `mao runs list` or the run card) to inspect it.' })
         : $.evolve({ busy: true, error: '' }).run(InspectRun.make({ runId: $.model.runId.trim() })),
     ReceivedInspection: ($, { inspection }) => $.evolve({ busy: false, inspection, selected: null }),
-    Closed: $ => $.evolve({ selected: null, inspection: null }).run(LoadTraces.make()),
+    Closed: $ => {
+      PageUrl.write({ trace: null }, 'replace')
+      return $.evolve({ selected: null, inspection: null }).run(LoadTraces.make())
+    },
     TurnedOn: $ => $.evolve({ busy: true, error: '' }).run(TurnOnTracing.make()),
   },
+  subscriptions: () => [
+    // A trace's waterfall is a place a link can name, so Back and Forward are that choice again.
+    Subscription.make(
+      'traceUrl',
+      typeof window === 'undefined'
+        ? Stream.empty
+        : Stream.fromEventListener<PopStateEvent>(window, 'popstate').pipe(Stream.map(() => TracesMessage.OpenedByUrl({ traceId: PageUrl.read().trace }))),
+    ),
+  ],
   view: (h, model) => {
     const body = (() => {
       if (model.available === 'off')
