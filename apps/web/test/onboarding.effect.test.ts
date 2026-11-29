@@ -179,6 +179,56 @@ describe('the first-run card', () => {
     }),
   )
 
+  it.effect('story: Offer again is the same onboarding.skip, back to skipped: false, then the list reloads', () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(OnboardingNoDeps, { report: JSON.stringify(given) })
+      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+      s.send(OnboardingMessage.Skipped({ plugin: 'ai-accounts', step: 'adopt-logins', skipped: false })).expectExact(
+        SkipOnboardingStep.make({ plugin: 'ai-accounts', step: 'adopt-logins', skipped: false }),
+      )
+      assert.strictEqual(s.model.running, 'ai-accounts/adopt-logins')
+      s.resolve(SkipOnboardingStep, OnboardingMessage.Done())
+      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+    }),
+  )
+
+  it.effect('scene: Skip sends skipped: true, and Offer again on the reloaded step sends skipped: false', () =>
+    Effect.gen(function* () {
+      // The card with the account steps behind it: the open step is one that runs an action, so it carries both buttons
+      // (an account step draws the Accounts view in their place).
+      const pending = report([
+        { ...essentials[0], status: 'done', action: null },
+        { ...essentials[1], status: 'done', action: null },
+        { ...essentials[2], status: 'done', action: null },
+        essentials[3],
+        essentials[4],
+        ...extras,
+      ])
+      // What the server answers once the person skipped that step: the row keeps its status, the card opens the next one.
+      const skipped = report([...pending.steps.slice(0, 3), { ...essentials[3], status: 'skipped' }, essentials[4], ...extras])
+      const s = yield* HtmlScene.make(OnboardingNoDeps, { report: JSON.stringify(pending) })
+      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: pending }))
+        .click(inStep('harness/default-model', button('Skip')))
+        .expectExact(SkipOnboardingStep.make({ plugin: 'harness', step: 'default-model', skipped: true }))
+        .resolve(SkipOnboardingStep, OnboardingMessage.Done())
+        .resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: skipped }))
+        // Skipping is the person's own setup state, so the row opens again with the one way to undo it.
+        .expect(inStep('harness/default-model', button('Offer again')))
+        .toBeAbsent()
+        .click(inStep('harness/default-model', button(/Pick a default model/u)))
+        .expect(inStep('harness/default-model', button('Offer again')))
+        .toExist()
+        .click(inStep('harness/default-model', button('Offer again')))
+        .expectExact(SkipOnboardingStep.make({ plugin: 'harness', step: 'default-model', skipped: false }))
+        .resolve(SkipOnboardingStep, OnboardingMessage.Done())
+        .resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: pending }))
+        .expect(inStep('harness/default-model', button('Skip')))
+        .toExist()
+        .expect(inStep('harness/default-model', button('Offer again')))
+        .toBeAbsent()
+    }),
+  )
+
   it.effect('scene: an account step draws the Accounts view inline, and a write reloads the checklist', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(OnboardingNoDeps, { report: JSON.stringify(given) })
