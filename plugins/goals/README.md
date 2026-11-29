@@ -57,7 +57,8 @@ mao goals block <id> --reason '…' | extend <id> --rounds 5 --justification '�
    3. a failed turn whose reason is a guard refusal (a budget): **paused** (`budget`);
    4. the round's output (`goals.progress`) is compared with the previous round's: nothing, or exactly the same text
       and tool calls, is an idle round; `stallRounds` (3) idle rounds in a row: **paused** (`stalled`) and the owner
-      gets an inbox notification;
+      gets an inbox notification — unless `stallAdvice` is `decide` and the judge sees progress on that round, which
+      defers the pause by exactly one round (the history line says `deferred`, next to the judge's reason);
    5. all `maxRounds` used: **blocked** (`round-limit`), notification with the `mao goals extend` command;
    6. otherwise the next `<goal_round>` prompt (objective, `Round: n/max`, the tool rules) is posted by the trigger and
       `agent.run` starts the turn with the agent and model of the thread's last turn. A refused `agent.run` pauses
@@ -84,7 +85,15 @@ they are not loaded (once per thread: loaded tools stay loaded). An agent with i
 
 `plugins.builtin.goals.config` (built-in `goals`, on by default: two tables are migrated at boot, nothing runs until a
 goal exists): `defaultMaxRounds` (20), `blockedAfterRounds` (3, DSH `blockedAfterConsecutiveRounds`), `stallRounds` (3,
-goal-stall-guard's `stallThreshold`), `roundsPerHour` (120, the trigger's rate limit).
+goal-stall-guard's `stallThreshold`), `roundsPerHour` (120, the trigger's rate limit), `stallAdvice` (`off`).
+
+`stallAdvice: 'decide'` asks `decide.ask` — by operation id, so nothing here depends on the decide plugin — whether
+meaningful progress occurred, on the round that first reaches the stall threshold and at most once per stall episode (a
+resume resets the count). The judge reads only the objective and how many rounds produced nothing new, never the thread,
+so the agent that did the work does not grade itself. A `pass` defers the pause by one round, and the next idle round
+stalls anyway: the advice moves a stall, never lifts it, and the round limit still wins when the goal is out of rounds.
+A failing, abstaining, refused (budget, timeout) or absent judge leaves the stall rule's result untouched. Off by
+default because it spends model tokens on every stall.
 
 ## Design decisions
 
@@ -116,7 +125,7 @@ goal-stall-guard's `stallThreshold`), `roundsPerHour` (120, the trigger's rate l
 
 ## Tests
 
-`pnpm exec vitest run plugins/goals` — 16 tests on the local runtime with the scripted model, real SQLite:
+`pnpm exec vitest run plugins/goals` — 29 tests on the local runtime with the scripted model, real SQLite:
 
 1. Rounds continue on each turn end until the agent calls `goals_complete` with evidence (round 3); history, round
    prompts posted by the trigger, trigger disabled after.
@@ -137,6 +146,10 @@ goal-stall-guard's `stallThreshold`), `roundsPerHour` (120, the trigger's rate l
     removed).
 11. `rules.test.ts`: idle counting, block-report counting, who may complete, the stall message, the round prompt, the
     render specs, JSON-Schema inputs.
+12. `stall-advice.test.ts`: with `stallAdvice: 'decide'`, a judge that sees progress defers the stall by one round (the
+    `idle` history line records its reason) and the goal stalls on the round after; a judge whose answer no verdict can
+    be read from, and the default `off`, both stall on time and the second asks nobody; a deferred stall at the round
+    limit blocks on `round-limit` instead of running another round.
 
 Also `apps/cli/test/goals.test.ts` (recorded session), `apps/web/test/goals.system.test.ts` (desktop and phone
 screenshots `apps/web/artifacts/{desktop,phone}-goal-*.png`) and the TUI screen `thread-goal`.
