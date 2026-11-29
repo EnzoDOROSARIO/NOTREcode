@@ -95,7 +95,7 @@
   "plugins/skills dependencies": 1,
   "plugins/skills types": 2,
   "plugins/threads exports": 4,
-  "plugins/tools-core exports": 4,
+  "plugins/tools-core exports": 3,
   "plugins/watchtower exports": 38,
   "plugins/watchtower types": 2,
   "plugins/web-app exports": 1,

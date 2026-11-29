@@ -79,6 +79,7 @@ describe('toolsCoreFsPlugin', () => {
           './fs': './src/fs-plugin.ts',
           './notification': './src/notification.ts',
           './patch': './src/patch.ts',
+          './sandbox-settings': './src/sandbox-settings.ts',
           './workspace': './src/workspace.ts',
         })
 

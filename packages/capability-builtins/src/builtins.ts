@@ -9,6 +9,7 @@ import { ModelsSettings } from '@maocode/models/settings'
 import { builtin, resolveSetting, RuntimeConfig, type BuiltinPlugin, type RuntimeServices } from '@maocode/runtime'
 import { SessionsSettings } from '@maocode/sessions/contracts'
 import { ApprovalMode, approvalOperations, shellMutations } from '@maocode/tools-core/contracts'
+import { SandboxOptions } from '@maocode/tools-core/sandbox-settings'
 import type { ShellJobs, Workspace } from '@maocode/tools-core'
 import { WatchtowerOptions, WeeklyOptions } from '@maocode/watchtower/options'
 import { watchtowerOperations } from '@maocode/watchtower/contracts'
@@ -98,13 +99,19 @@ const modelsEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
     },
   })
 
+const ToolsConfig = Schema.Struct({
+  sandbox: Schema.optionalKey(SandboxOptions).annotate({
+    description: 'The OS sandbox around `shell.run`: `off` by default, `enforce` to run every command confined and refuse when the mechanism is missing.',
+  }),
+})
+
 const toolsEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
   builtin({
     id: 'tools',
     description: 'File and shell tools, scoped to the project (or the thread workspace when workspace-jj records one).',
     enabledByDefault: withProject(options, 'tools'),
-    config: NoConfig,
-    load: async () => {
+    config: ToolsConfig,
+    load: async config => {
       const extra = options.toolsPlugins === undefined ? [] : await options.toolsPlugins()
       if (options.project === null) return extra
       const project = options.project
@@ -130,7 +137,7 @@ const toolsEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
       })
       return [
         withSetupServices<never, Workspace | ShellJobs | PlatformServices>(
-          toolsCorePlugin(),
+          toolsCorePlugin(config.sandbox === undefined ? {} : { sandbox: config.sandbox }),
           Layer.mergeAll(Workspace.layer(project), ShellJobs.layer, options.platform),
         ),
         configApprovals,

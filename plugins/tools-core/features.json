@@ -63,6 +63,51 @@
           "test": "a thread's configured mode (threadMode) sits under approvals.setMode for the thread and over the project"
         }
       ]
+    },
+    {
+      "id": "sandboxed-shell",
+      "title": "A shell command runs inside an OS sandbox, or does not run",
+      "summary": "`plugins.builtin.tools.config.sandbox` is off by default; `mode: enforce` runs every `shell.run` in bubblewrap: the whole disk read-only except the workspace and the paths `allowWrite` names, a private `/tmp`, its own PID/IPC/UTS namespaces, no network unless `network: true`, and the caps `memoryMb`, `fileSizeMb`, `openFiles` and `processes` through `prlimit`. A write the read-only view refuses comes back with the `allowWrite` line that grants it. With no mechanism the call is refused, naming the install command and `mode: off`: the only unsandboxed run is an explicit `mode: off`.",
+      "surfaces": ["agent", "mcp", "server"],
+      "operations": ["shell.run"],
+      "vision": ["13.8"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/tools-core/test/sandbox.test.ts",
+          "test": "defaults to off: no network, no extra writable path, no cap, no binary pinned"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tools-core/test/sandbox.test.ts",
+          "test": "quotes one shell word per argument, so a quote in the command cannot break out"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/tools-core/test/sandbox.system.test.ts",
+          "test": "mode enforce makes the rest of the disk read-only, and the output names the setting that grants a path"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/tools-core/test/sandbox.system.test.ts",
+          "test": "the network is refused unless it is granted: a private network namespace sees its downed loopback only"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/tools-core/test/sandbox.system.test.ts",
+          "test": "a configured cap is enforced: a write past the file-size limit fails, and the file stops at the cap"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/tools-core/test/sandbox.system.test.ts",
+          "test": "mode enforce refuses to run anything when the sandbox binary is missing, instead of falling back"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/tools-core/test/sandbox.system.test.ts",
+          "test": "mode off is the only unsandboxed run, and it behaves exactly as before"
+        }
+      ]
     }
   ]
 }

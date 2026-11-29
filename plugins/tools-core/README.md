@@ -28,7 +28,13 @@ Every error is a `Schema.TaggedError` with a `hint` that says what to do next (`
 
 - `toolsCorePlugin(options?)`: the tools. Setup needs `FileSystem`, `Path`, `ChildProcessSpawner` (all in
   `NodeServices.layer`), `Workspace` and `ShellJobs`. Options: `limits` (partial `ToolLimits`, see `defaultLimits`),
-  `shell.environment` (base environment; defaults to the host's), `shell.shell` (`true` = `/bin/sh`, or a shell path).
+  `shell.environment` (base environment; defaults to the host's), `shell.shell` (`true` = `/bin/sh`, or a shell path),
+  `sandbox` (`SandboxOptions` from `@maocode/tools-core/sandbox-settings`; `mode: 'off'` by default).
+- `sandboxContributions` (through `toolsCorePlugin({ sandbox })`): one `prepare` on `shell.run` that rewrites the command
+  into a bubblewrap invocation, and one `finalize` that appends the `allowWrite` hint to a write the read-only view
+  refused. Off unless `mode` is `enforce`; with no mechanism it refuses each call (naming the install command and
+  `mode: off`) instead of running unsandboxed. Contract, follow-ups and measurements:
+  [plans/work/os-sandbox.md](../../plans/work/os-sandbox.md).
 - `approvalsPlugin(options?)`: admit guards on the mutating tools. Options: `defaultMode` (`ask`), `projects` / `threads`
   (configured modes), `exempt` participant kinds (`['human']`), `edits` / `commands` (operation ids each mode covers;
   add other plugins' tools here).
@@ -83,6 +89,11 @@ program.pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, Wo
    `processes.start/stop/restart`) run unasked only in `full-access`. The installation sets it with
    `mao config set approvals.mode full-access`; the MCP plugin's caller-writes guard and code mode's inner calls follow
    the same mode.
+7. **The OS sandbox is a contribution, not a fork of the spawn.** `sandboxContributions` rewrites `shell.run`'s input in
+   the `prepare` phase (`band: 'policy'`) into `bwrap … -- /bin/sh -c <command>`, so `shell.ts` is untouched and a
+   third-party sandbox replaces it with its own contribution. Nothing is built while `mode` is `off`; a missing
+   mechanism refuses the call rather than spawning it (no silent unsandboxed run); the caps are `prlimit` limits inside
+   the sandbox, not a cgroup, and none is set by default.
 
 ## Tests
 
@@ -94,6 +105,10 @@ program.pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, Wo
 - `test/shell.system.test.ts`: real shells: exit code and streams, cwd, secret stripping, tail truncation, timeout
   killing a grandchild, background output and kill, spawn failure; terminal notification escapes (OSC 9 on stdout, OSC
   777 on stderr) stripped from the output and recorded through `notifications.terminal` with the command and thread.
+- `test/sandbox.test.ts`, `test/sandbox.system.test.ts`: the option defaults and the `bwrap`/`prlimit` argv, then real
+  bubblewrap: the disk read-only outside the workspace, a granted path writable, a private network namespace, an
+  enforced `RLIMIT_FSIZE`, the refusal when the binary is missing (the command never runs), a missing `allowWrite` path,
+  and `mode: off` as the only unsandboxed run.
 
 `shell.run` strips terminal notification escapes (OSC 9, 99, 777; `@maocode/inbox/osc`) from both streams as they
 arrive, a sequence split across chunks included, and records each one through `notifications.terminal` with source
