@@ -131,7 +131,9 @@ const profilesIn = (profileRoot: string) =>
 const processesOn = (profileDir: string) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const handle = yield* spawner.spawn(ChildProcess.make('ps', ['-A', '-o', 'pid=,args=']))
+    // `-ww`: with `COLUMNS` set, `ps` cuts the arguments to the terminal width, and the profile directory sits at the
+    // end of the sidecar's command line.
+    const handle = yield* spawner.spawn(ChildProcess.make('ps', ['-ww', '-A', '-o', 'pid=,args=']))
     const [code, out] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout))], { concurrency: 'unbounded' })
     if (Number(code) !== 0) return yield* Effect.die(`ps exited ${code}`)
     return out.split('\n').filter(line => line.includes(profileDir))
