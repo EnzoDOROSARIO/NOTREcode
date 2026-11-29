@@ -2,6 +2,7 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
+import type { DiscoverEntry, DiscoverFeature } from '@maocode/discover-ui/catalog'
 import type { OnboardingReport, OnboardingStepStatus } from '@maocode/plugin-manager/contracts'
 import { Effect } from 'effect'
 import {
@@ -85,6 +86,43 @@ const given = report([...essentials, ...extras])
 
 const inStep = (key: string, locator: Locator.Locator) => Locator.inside(Locator.attr('data-step', key), locator)
 const button = (name: string | RegExp) => HtmlLocator.role('button', { name })
+
+/** One feature of a plugin's `features.json`, as the shared projection serves it: the user-facing line and its proof. */
+const catalogFeature = (id: string, title: string, summary: string, surfaces: ReadonlyArray<string>): DiscoverFeature => ({
+  id,
+  title,
+  summary,
+  surfaces,
+  operations: [],
+  settings: [],
+  requirements: { permissions: [], programs: [], accounts: [], keys: [] },
+  proof: [],
+  missing: [],
+})
+
+/** One catalog entry: the plugin's manifest summary and, when it has one, its feature list. */
+const catalogEntry = (id: string, over: Partial<DiscoverEntry> & Pick<DiscoverEntry, 'description'>): DiscoverEntry => ({
+  id,
+  source: 'builtin',
+  pitch: null,
+  readme: null,
+  version: '0.0.0',
+  enabledByDefault: true,
+  permissions: [],
+  operations: [],
+  settings: [],
+  keySettings: [],
+  useCases: [],
+  screenshots: [],
+  recordings: [],
+  features: [],
+  featuresSource: 'none',
+  missing: [],
+  ...over,
+})
+
+/** The projection keyed as the card reads it: one entry per plugin id, never a second copy of the catalog. */
+const catalog = (entries: ReadonlyArray<DiscoverEntry>) => Object.fromEntries(entries.map(entry => [entry.id, entry]))
 
 describe('the first-run card', () => {
   /** The card as the page mounts it: the checklist the page read, no step open yet. */
@@ -266,6 +304,93 @@ describe('the first-run card', () => {
       s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
       s.send(OnboardingMessage.Dismissed()).emitted(OnboardingEvents.Dismissed()).expectNone()
       assert.isTrue(s.model.dismissed)
+    }),
+  )
+
+  /**
+   * VISION §2.12: a plugin step says what the plugin does for you, where it lives and how to try it, from the same
+   * projection Discover reads — one catalog, never a second list written for the card.
+   */
+  it.effect('scene: a pending plugin step shows that plugin’s own feature lines, not only its generic hint', () =>
+    Effect.gen(function* () {
+      const entries = catalog([
+        catalogEntry('ai-accounts', {
+          description: 'The model accounts this installation may use.',
+          featuresSource: 'declared',
+          features: [
+            catalogFeature(
+              'adopt-logins',
+              'Use the subscriptions already signed in',
+              'Adopts the Claude Code and Codex logins this machine already has; `mao accounts adopt` lists what it found first.',
+              ['web', 'cli', 'agent'],
+            ),
+            catalogFeature(
+              'runtimes',
+              'Run a subscription through its official CLI',
+              'Turns a signed-in subscription into an agent at no cost per call, one profile per account.',
+              ['agent'],
+            ),
+          ],
+        }),
+      ])
+      const s = yield* HtmlScene.make(OnboardingNoDeps, { report: JSON.stringify(given) })
+      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given, features: entries }))
+        // Both lines of the plugin's own list, where the open step belongs to that plugin.
+        .expect(Locator.attr('data-features', 'ai-accounts'))
+        .toHaveText(/Use the subscriptions already signed in[\s\S]*Run a subscription through its official CLI/u)
+        .expect(Locator.attr('data-feature', 'adopt-logins'))
+        .toExist()
+        // Where it lives, in the reader's words, and the one place its summaries are written in full.
+        .expect(inStep('ai-accounts/adopt-logins', Locator.text('Where it lives: Web, CLI, agent tools')))
+        .toExist()
+        .expect(Locator.attr('data-features-more', 'ai-accounts'))
+        .toHaveText(/^What each one does, and how to try it: press (⌘K|Ctrl\+K) and pick Discover$/u)
+    }),
+  )
+
+  /** A card is a card: three lines say what the plugin does, and the rest are one line and one keypress away. */
+  it.effect('scene: a plugin with more features than the card shows ends on a line naming where the rest live', () =>
+    Effect.gen(function* () {
+      const features = catalog([
+        catalogEntry('ai-accounts', {
+          description: 'The model accounts this installation may use.',
+          featuresSource: 'declared',
+          features: [1, 2, 3, 4].map(index =>
+            catalogFeature(`feature-${index}`, `Feature number ${index}`, `What feature ${index} does, and how to try it.`, ['agent']),
+          ),
+        }),
+      ])
+      const s = yield* HtmlScene.make(OnboardingNoDeps, { report: JSON.stringify(given) })
+      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given, features }))
+        .expect(Locator.attr('data-feature', 'feature-3'))
+        .toExist()
+        .expect(Locator.attr('data-feature', 'feature-4'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-features-more', 'ai-accounts'))
+        .toHaveText(/^1 more\. What each one does, and how to try it: press (⌘K|Ctrl\+K) and pick Discover$/u)
+    }),
+  )
+
+  /** A plugin whose folder ships no `features.json` still says what it is: its manifest summary, never an empty block. */
+  it.effect('scene: a plugin with no feature list falls back to its manifest summary, and a page with no catalog to the step’s hint', () =>
+    Effect.gen(function* () {
+      const features = catalog([catalogEntry('sessions', { description: 'Imports the sessions other harnesses left on this machine.' })])
+      const s = yield* HtmlScene.make(OnboardingNoDeps, { report: JSON.stringify(given) })
+      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given, features }))
+        .click(button(/More \(optional\)/u))
+        .click(button('Import your most recent sessions'))
+        .expect(Locator.attr('data-features', 'sessions'))
+        .toHaveText('Imports the sessions other harnesses left on this machine.')
+      // A build that serves no catalog adds nothing: the step's own hint is still the card's one line.
+      const none = yield* HtmlScene.make(OnboardingNoDeps, { report: JSON.stringify(given) })
+      none
+        .resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+        .click(button(/More \(optional\)/u))
+        .click(button('Import your most recent sessions'))
+        .expect(Locator.attr('data-features', 'sessions'))
+        .toBeAbsent()
+        .expect(inStep('sessions/import-recent', Locator.text('Import your most recent sessions hint.')))
+        .toExist()
     }),
   )
 })
