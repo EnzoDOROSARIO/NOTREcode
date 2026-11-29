@@ -70,7 +70,17 @@ import { ThreadCarry } from './carry.ts'
 import { federationExposures } from './exposures.ts'
 import { KeyIdentities } from './identity.ts'
 import { PeerClient } from './peer-client.ts'
-import { peersAsk, peersAuthorize, peersCall, peersDiscover, peersOffers, peersOperations, peersRedact, peersWatch } from './peer-contracts.ts'
+import {
+  peersAsk,
+  peersAuthorize,
+  peersCall,
+  peersDiscover,
+  peersOffers,
+  peersOperations,
+  peersRedact,
+  peersWatch,
+  remoteThreadsCached,
+} from './peer-contracts.ts'
 import { type RedactionSettings, makeRedactor } from './redaction.ts'
 import { peersThreadAct, peersThreadApprove, peersThreadRead, peersThreadWatch } from './remote-thread-contracts.ts'
 import { remoteThreadContributions } from './remote-thread-routes.ts'
@@ -173,6 +183,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
       peersOffers,
       peersAsk,
       peersDiscover,
+      remoteThreadsCached,
       agentsShare,
       workersShare,
       sharesList,
@@ -594,6 +605,42 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                   host: host?.record.url ?? local.url,
                 })),
               )
+            }),
+        }),
+
+        // The shared threads this installation already holds: readable with the owner unreachable, and never a refresh.
+        contribute(remoteThreadsCached).impl({
+          name: 'cache',
+          strength: 'default',
+          run: () =>
+            Effect.gen(function* () {
+              if (options.remoteThreads?.enabled === false) return []
+              const invocation = yield* CurrentInvocation
+              const signer = yield* PeerClient.resolveSigner(deps, invocation.participant)
+              if (signer === undefined) return []
+              const at = yield* now
+              const held = new Set(
+                (yield* store.heldCapabilities())
+                  .filter(
+                    capacity =>
+                      capacity.capability.grantee === signer.key.did &&
+                      capacity.capability.operations.includes('messages.list') &&
+                      capacity.capability.expiresAt > at,
+                  )
+                  .map(capacity => capacity.capability.resource),
+              )
+              // Only this caller's grantee: a cached row naming a resource its key does not hold stays invisible.
+              const rows = (yield* store.remoteThreads(signer.key.did)).flatMap(row => {
+                const parsed = ResourceIds.parse(row.resource)
+                return held.has(row.resource) && parsed !== undefined ? [{ row, owner: parsed.owner }] : []
+              })
+              return yield* Effect.forEach(rows, ({ row, owner }) =>
+                // A cached row that no longer decodes is left out, never the whole answer.
+                Effect.map(
+                  Effect.option(decodeThread(row.thread)),
+                  Option.map(thread => ({ resource: row.resource, title: thread.title, owner, fetchedAt: row.fetchedAt })),
+                ),
+              ).pipe(Effect.map(decoded => decoded.flatMap(Option.toArray)))
             }),
         }),
 

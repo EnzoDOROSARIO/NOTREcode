@@ -77,6 +77,30 @@ export const peersOffers = defineOperation({
   output: Schema.Array(Offer),
 })
 
+/** One thread another installation shared with the calling participant, as this installation already holds it. */
+const CachedRemoteThread = Schema.Struct({
+  resource: ResourceId,
+  title: Schema.String,
+  owner: Did,
+  /** When the owner last answered `threads.get` for this resource here. */
+  fetchedAt: Schema.Int,
+})
+
+/**
+ * The shared threads this installation already knows, read from its own cache: what a caller can name while the owner
+ * is unreachable, since a cached title is enough to open or cite a thread. It never refreshes — asking an owner is
+ * `threads.list`'s job — and it carries titles only, never messages.
+ */
+export const remoteThreadsCached = defineOperation({
+  id: 'federation.remoteThreads.cached',
+  kind: 'query',
+  description:
+    "The threads other installations shared with the calling participant, read from this installation's own cache: resource id, title, owner and when the owner last answered. Never asks an owner, so it answers the same with the peer unreachable, and it holds titles only, never messages.",
+  input: Schema.Struct({}),
+  output: Schema.Array(CachedRemoteThread),
+  error: FederationStorageFailure,
+})
+
 export const peersDiscover = defineOperation({
   id: 'peers.discover',
   kind: 'mutation',
