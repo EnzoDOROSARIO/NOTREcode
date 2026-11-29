@@ -1,13 +1,14 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { definePlugin, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { definePlugin, type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
 import { memoryList, memoryPlugin } from '@maocode/memory'
 import { modelsPlugin, scriptedModels } from '@maocode/models'
+import { memoryUsageStore, usagePlugin, usageRecord, usageReport } from '@maocode/observability'
 import { awaitApproval, runKind, runsPlugin, runsReject, runsRetry, runsStart } from '@maocode/runs'
 import { threadsPlugin } from '@maocode/threads'
 import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
-import { Effect, Fiber, FileSystem, Layer, Path, Schema } from 'effect'
+import { Clock, Effect, Fiber, FileSystem, Layer, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
 import { improveApply, improveDismiss, improveProposals, improveRecord, improveReview, improveSignals, improveVerdict, operations } from '../src/contracts.ts'
@@ -267,6 +268,116 @@ describe('review', () => {
         ['rules'],
       )
       assert.include(reviewed.warnings[0] ?? '', 'review.enabled')
+    }).pipe(Effect.provide(database)),
+  )
+})
+
+const dayMillis = 86_400_000
+
+describe('retro ceiling', () => {
+  /** The retro's own participant: what its model calls are charged to, whatever the caller. */
+  const retro = 'self-improve:retro'
+  /** How a trigger fire calls an operation (`plugins/triggers`): an automation, with no person behind it. */
+  const asTrigger = (id: string): Invocation => ({
+    participant: { id: `trigger:${id}`, kind: 'automation' },
+    scope: {},
+    correlationId: `trigger:${id}:1`,
+  })
+
+  it.effect('charges the retro model call to its own participant, not to the agent or trigger that asked', () =>
+    Effect.gen(function* () {
+      const answer = JSON.stringify({ proposals: [{ key: failKey, target: 'agents-md', title: 'Check disk space', rationale: 'Disks fill.', patch: null }] })
+      const kernel = yield* makeKernel([
+        demoPlugin,
+        makeSelfImprovePlugin({ review: { enabled: true, model: 'scripted/default', dailyCeilingMicros: 1_000_000 } }),
+        modelsPlugin(),
+        scriptedModels({
+          turns: [{ text: [answer], usage: { inputTokens: 1_000, outputTokens: 100 } }],
+          price: { inputPerMillion: 1_000_000, outputPerMillion: 2_000_000 },
+        }),
+        usagePlugin,
+      ]).pipe(Effect.provide(memoryUsageStore))
+      yield* Effect.forEach(['t1', 't2', 't3'], thread => failIn(kernel, thread), { discard: true })
+      const reviewed = yield* kernel.invoke(improveReview, {}).pipe(withInvocation(inThread('retro')))
+      assert.strictEqual(reviewed.model, 'scripted/default', 'an agent acting for a person runs the paid retro when a ceiling is set')
+      assert.isNull(reviewed.skipped)
+
+      const byParticipant = yield* kernel.invoke(usageReport, { groupBy: 'participant' })
+      assert.deepStrictEqual(
+        byParticipant.groups.map(group => [group.key, group.calls]),
+        [[retro, 1]],
+        'the call is charged to the plugin’s own participant, never to the caller (coder) or the trigger',
+      )
+      assert.isAtLeast(byParticipant.groups[0]?.costMicros ?? 0, 1)
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('skips the retro once the day is spent, recording why and when the ceiling resets', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([
+        demoPlugin,
+        makeSelfImprovePlugin({ review: { enabled: true, model: 'scripted/default', dailyCeilingMicros: 1_000 } }),
+        modelsPlugin(),
+        // An exhausted script: any model call would fail, so a skip is the only way the review still returns rules.
+        scriptedModels({ turns: [] }),
+        usagePlugin,
+      ]).pipe(Effect.provide(memoryUsageStore))
+      const now = yield* Clock.currentTimeMillis
+      yield* kernel.invoke(usageRecord, {
+        provider: 'scripted',
+        model: 'scripted/default',
+        participant: retro,
+        inputTokens: 10,
+        outputTokens: 10,
+        cachedTokens: 0,
+        costMicros: 1_000,
+        measured: true,
+      })
+      yield* Effect.forEach(['t1', 't2', 't3'], thread => failIn(kernel, thread), { discard: true })
+
+      const reviewed = yield* kernel.invoke(improveReview, {}).pipe(withInvocation(inThread('retro')))
+      assert.strictEqual(reviewed.model, null)
+      assert.deepStrictEqual(
+        reviewed.proposals.map(item => item.source),
+        ['rules'],
+        'the free half of the review still runs',
+      )
+      const skipped = reviewed.skipped
+      assert.isNotNull(skipped)
+      assert.include(skipped?.reason ?? '', 'self-improve:retro')
+      assert.include(skipped?.reason ?? '', 'ceiling')
+      assert.strictEqual(skipped?.spentMicros, 1_000)
+      assert.strictEqual(skipped?.ceilingMicros, 1_000)
+      assert.isAtLeast(skipped?.resetsAt ?? 0, now, 'the next reset is named, never a retry loop')
+      assert.strictEqual((skipped?.resetsAt ?? 1) % dayMillis, 0, 'the ceiling window is one UTC day')
+      assert.isTrue(reviewed.warnings.some(warning => warning.includes('ceiling')))
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('runs no automatic retro when no ceiling is set: only a person spends', () =>
+    Effect.gen(function* () {
+      const answer = JSON.stringify({ proposals: [{ key: failKey, target: 'agents-md', title: 'Check disk space', rationale: 'Disks fill.', patch: null }] })
+      const kernel = yield* makeKernel([
+        demoPlugin,
+        makeSelfImprovePlugin({ review: { enabled: true, model: 'scripted/default' } }),
+        modelsPlugin({ usage: false }),
+        scriptedModels({ turns: [{ text: [answer] }] }),
+      ])
+      yield* Effect.forEach(['t1', 't2', 't3'], thread => failIn(kernel, thread), { discard: true })
+
+      const automatic = yield* kernel.invoke(improveReview, {}).pipe(withInvocation(asTrigger('si-nightly')))
+      assert.strictEqual(automatic.model, null)
+      assert.isNotNull(automatic.skipped)
+      assert.include(automatic.skipped?.reason ?? '', 'dailyCeilingMicros')
+      assert.isNull(automatic.skipped?.ceilingMicros)
+      assert.deepStrictEqual(
+        automatic.proposals.map(item => item.source),
+        ['rules'],
+      )
+
+      const byPerson = yield* kernel.invoke(improveReview, {})
+      assert.strictEqual(byPerson.model, 'scripted/default', 'a person at the keyboard may still run the review')
+      assert.isNull(byPerson.skipped)
     }).pipe(Effect.provide(database)),
   )
 })

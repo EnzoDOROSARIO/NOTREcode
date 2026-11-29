@@ -2,7 +2,7 @@
 readme: plugins/self-improve/README.md
 ---
 
-The harness watching itself: records friction (failed and slow calls, rejected approvals, retries, corrections) and session patterns, turns recurring signals into proposals with a proof you can run, and records whether the change helped. Model review off by default.
+The harness watching itself: records friction (failed and slow calls, rejected approvals, retries, corrections) and session patterns, turns recurring signals into proposals with a proof you can run, and records whether the change helped. Model review off by default, and paid for by the plugin's own participant under a daily ceiling when it is on.
 
 ## Use cases
 
@@ -13,4 +13,4 @@ The harness watching itself: records friction (failed and slow calls, rejected a
 ## Key settings
 
 1. `self-improve.slowMs`: a call slower than this counts as friction.
-2. `self-improve.review`: `maxProposals` (3: the rest wait, named in the warnings) and `watchDays` (14: the canary window before a `helped` verdict is demoted to `confounded`).
+2. `self-improve.review`: `maxProposals` (3: the rest wait, named in the warnings), `watchDays` (14: the canary window before a `helped` verdict is demoted to `confounded`) and `dailyCeilingMicros` (unset: no automatic retro at all; set, the model half of a review spends up to this many micro-dollars per UTC day, charged to the plugin's own `self-improve:retro` participant and skipped with the reason and the reset time once spent).

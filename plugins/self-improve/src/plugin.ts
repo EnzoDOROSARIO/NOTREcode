@@ -4,10 +4,13 @@ import {
   contributeEach,
   CurrentInvocation,
   definePlugin,
+  delegationChain,
   invoke,
   Kernel,
   type OperationDenied,
+  type Participant,
   whenLoaded,
+  withInvocation,
 } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { modelsInvoke } from '@maocode/models/contracts'
@@ -36,6 +39,7 @@ import {
   ProposalNotFound,
   ProposalNotOpen,
   ProposalRejected,
+  type RetroSkip,
   type Signal,
   type SignalKind,
 } from './contracts.ts'
@@ -49,6 +53,22 @@ export { SelfImproveOptions } from './settings.ts'
 export const defaultReviewModel = 'deepseek/deepseek-chat'
 
 const decodeOptions = Schema.decodeUnknownEffect(SelfImproveOptions)
+
+/**
+ * The retro's own participant: its model calls are charged here, never to the trigger that fired the review nor to the
+ * person (or their agent) who asked for it. A `budgets` definition scoped to this participant bounds it from outside;
+ * `review.dailyCeilingMicros` bounds it here, per installation and UTC day.
+ */
+const retroParticipant: Participant = { id: 'self-improve:retro', kind: 'service' }
+
+const dayMillis = 86_400_000
+
+/** The UTC day `now` falls in, the same window `budgets` calls `day`. */
+const utcDayStart = (now: number) => Math.floor(now / dayMillis) * dayMillis
+
+/** `usage.report` is another plugin's operation, so it is called by id and read as the two fields the ceiling needs. */
+const RetroUsage = Schema.Struct({ groups: Schema.Array(Schema.Struct({ costMicros: Schema.Number })) })
+const decodeRetroUsage = Schema.decodeUnknownOption(RetroUsage)
 
 /** Threads whose last author kind the correction collector remembers; the oldest is forgotten beyond it. */
 const maxTrackedThreads = 1_000
@@ -129,6 +149,12 @@ const exposures = exposeTools({
         _tag: 'Text' as const,
         lines: [
           ...proposalLines,
+          {
+            when: 'skipped.reason',
+            lines: [
+              { status: '[[skipped the paid retro: {skipped.spentMicros|dollars} spent of {skipped.ceilingMicros|dollars}, resets {skipped.resetsAt|time}]]' },
+            ],
+          },
           { each: 'warnings', lines: [{ status: 'warning: {.}' }] },
           { status: '[[{proposals|count|unless:0} open proposal(s): `mao improve apply <id> --yes` or `mao improve dismiss <id> --reason …`]]' },
         ],
@@ -173,6 +199,7 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
       const collectors = options.collectors ?? {}
       const reviewOptions = options.review
       const review = reviewOptions?.enabled === true ? reviewOptions : undefined
+      const ceilingMicros = reviewOptions?.dailyCeilingMicros
       const ignoredErrors = new Set(options.ignoreErrors ?? ['RunSuspended'])
       // Optional: the review then skips its duplicate-rule check, and apply names the workspace root when it has one.
       const workspace = yield* Effect.serviceOption(Workspace)
@@ -378,9 +405,25 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
           )
         })
 
+      /**
+       * What the retro's own participant spent since `from`, from `usage.report`. 0 when no usage store records calls
+       * (nothing was counted, so nothing is claimed) and 0 when the report fails: a broken meter must not lose a review
+       * that already has a ceiling.
+       */
+      const retroSpendSince = (from: number) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const report = yield* Effect.result(kernel.invokeEncoded('usage.report', { groupBy: 'participant', from, participant: retroParticipant.id }))
+          if (report._tag === 'Failure') return 0
+          const decoded = decodeRetroUsage(report.success)
+          if (Option.isNone(decoded)) return 0
+          return decoded.value.groups.reduce((total, group) => total + group.costMicros, 0)
+        })
+
       const runReview = (reviewInput: typeof improveReview.input.Type) =>
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis
+          const invocation = yield* CurrentInvocation
           const warnings: Array<string> = []
           yield* demoteHelped({ now, watchDays: reviewOptions?.watchDays ?? 14, warnings })
           const { signals } = yield* store.signals({ since: reviewInput.since, recurringOnly: true, limit: reviewInput.limit ?? 20, thresholds })
@@ -436,10 +479,33 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
             }),
           )
           let usedModel: string | null = null
+          let skipped: RetroSkip | null = null
           if (review !== undefined && proposals.size > 0) {
+            const dayStart = utcDayStart(now)
+            const resetsAt = dayStart + dayMillis
+            const spentMicros = yield* retroSpendSince(dayStart)
+            // A person at the keyboard may spend on their own review; an automatic one only inside a ceiling.
+            const automatic = !delegationChain(invocation.participant).some(hop => hop.kind === 'human')
+            const blocked = ceilingMicros === undefined ? automatic : spentMicros >= ceilingMicros
+            if (blocked)
+              skipped = {
+                reason:
+                  ceilingMicros === undefined
+                    ? 'no automatic retro: review.dailyCeilingMicros is unset, so nothing would bound an unattended review. Set plugins.builtin.self-improve.config.review.dailyCeilingMicros, or run `mao improve review` yourself; the rules-only proposals are kept.'
+                    : `${retroParticipant.id} spent ${spentMicros} of its ${ceilingMicros} µ$ daily ceiling already, so the retro is skipped; the ceiling resets at ${new Date(resetsAt).toISOString()}. Raise review.dailyCeilingMicros to spend more today; the rules-only proposals are kept.`,
+                spentMicros,
+                ceilingMicros: ceilingMicros ?? null,
+                resetsAt,
+              }
+            if (skipped !== null) warnings.push(skipped.reason)
+          }
+          if (review !== undefined && proposals.size > 0 && skipped === null) {
             const model = review.model ?? defaultReviewModel
             const sent = candidates.slice(0, review.maxSignals ?? 10).map(candidate => candidate.signal)
-            const answer = yield* Effect.result(askModel(sent, model, review.maxOutputTokens ?? 1_200))
+            // Charged to the retro's own participant, so the day's ceiling and any budget see the plugin's spend.
+            const answer = yield* Effect.result(
+              askModel(sent, model, review.maxOutputTokens ?? 1_200).pipe(withInvocation({ ...invocation, participant: retroParticipant })),
+            )
             const parsed = answer._tag === 'Success' ? Friction.parseModelAnswer(answer.success) : undefined
             if (answer._tag === 'Failure')
               warnings.push(
@@ -493,7 +559,7 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
                 `no signal is recurring yet: ${below.signals.length} key(s) were seen in fewer than ${thresholds.threads} threads and fewer than ${thresholds.hits} times. \`improve.signals\` lists them; plugins.builtin.self-improve.config.recurring lowers the bar.`,
               )
           }
-          return { proposals: stored, model: usedModel, warnings }
+          return { proposals: stored, model: usedModel, skipped, warnings }
         }).pipe(Effect.withSpan('self-improve review'))
 
       const openProposal = (store: Store, id: string) =>

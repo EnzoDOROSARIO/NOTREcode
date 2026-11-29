@@ -5105,6 +5105,9 @@ importers:
       '@maocode/memory':
         specifier: workspace:*
         version: link:../memory
+      '@maocode/observability':
+        specifier: workspace:*
+        version: link:../observability
 
   plugins/server-clients:
     dependencies:

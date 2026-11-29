@@ -232,6 +232,23 @@ export const improvePatterns = defineOperation({
   error: Schema.Union([ImproveRefused, ImproveStorageFailure]),
 })
 
+/**
+ * Why the paid half of a review did not run: the day's ceiling is spent, or none is configured and nobody with a person
+ * behind the call asked for it. Recorded with what the day already spent and when the ceiling resets, so the skip is a
+ * fact a reader can check and wait on, never a silent no-op.
+ */
+export const RetroSkip = Schema.Struct({
+  /** A sentence in a person's words: what was skipped, and the setting or command that changes it. */
+  reason: Schema.String,
+  /** Micro-dollars the retro's own participant spent in the day the review ran, as `usage.report` counts them. */
+  spentMicros: Count,
+  /** The day's ceiling in micro-dollars, or `null` when `review.dailyCeilingMicros` is unset. */
+  ceilingMicros: Schema.NullOr(Count),
+  /** Epoch milliseconds at which the day's ceiling resets (the next UTC midnight). */
+  resetsAt: Millis,
+})
+export type RetroSkip = typeof RetroSkip.Type
+
 export const improveReview = defineOperation({
   id: 'improve.review',
   kind: 'mutation',
@@ -242,6 +259,8 @@ export const improveReview = defineOperation({
     proposals: Schema.Array(Proposal),
     /** The model that refined them; null when the review ran on rules only. */
     model: Schema.NullOr(Schema.String),
+    /** Set when the model half was skipped: why, what the day spent and when the ceiling resets. */
+    skipped: Schema.NullOr(RetroSkip),
     warnings: Schema.Array(Schema.String),
   }),
   error: ImproveStorageFailure,

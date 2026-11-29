@@ -192,3 +192,13 @@ Done: `pnpm exec vitest run plugins/self-improve` → 20 tests green (14 existin
 1. A1: rules only first; a cheap-model nightly review comes after the rules prove useful.
 2. A2: `si-after-failures` wakes the retro thread; nothing changes unattended.
 3. A3: a hard budget ceiling that pauses the loop.
+4. A4 (chunk 3, the ceiling, 2026-12-01): **DECIDED** the retro's model calls are charged to the self-improve plugin's own
+   participant (`self-improve:retro`, kind `service`), never to the trigger that fired the review nor to the agent or
+   person who asked, so one `usage.report groupBy: participant` number and one participant-scoped `budgets` definition
+   bound the loop without either plugin knowing the other. The ceiling is per installation per UTC day
+   (`review.dailyCeilingMicros`, off by default, which means no automatic retro at all: a trigger, automation or agent
+   acting for a person never reaches the model, only a person's own `improve.review`). Past the ceiling the retro is
+   skipped and the skip is recorded in `improve.review`'s `skipped` (`reason`, `spentMicros`, `ceilingMicros`,
+   `resetsAt`) and in `warnings`; the free rules half still runs. Proof: `plugins/self-improve/test/self-improve.test.ts`
+   (`retro ceiling`: charge attribution, the skip, and the no-ceiling case). Triggers (A1–A3) remain chunk 3's other
+   half and are not built here.

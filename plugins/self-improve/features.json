@@ -24,7 +24,10 @@
           "file": "plugins/self-improve/test/self-improve.test.ts",
           "test": "records rejected approvals and retried runs by run kind"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/improve-signals.txt" }
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/improve-signals.txt"
+        }
       ]
     },
     {
@@ -45,7 +48,10 @@
           "file": "plugins/self-improve/test/self-improve.test.ts",
           "test": "turns recurring signals into one rule proposal per key, re-proposing a dismissed key only on new evidence"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/improve-review.txt" }
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/improve-review.txt"
+        }
       ]
     },
     {
@@ -103,6 +109,31 @@
           "kind": "unit",
           "file": "plugins/self-improve/test/self-improve.test.ts",
           "test": "redacts credential shapes and clips excerpts"
+        }
+      ]
+    },
+    {
+      "id": "retro-ceiling",
+      "title": "The retro pays for itself, from its own pocket, up to a daily ceiling",
+      "summary": "The model half of a review is charged to the plugin's own participant (`self-improve:retro`), never to the trigger that fired it or the agent that asked, so `usage.report` and a participant-scoped budget see one number. `review.dailyCeilingMicros` caps that spend per UTC day, installation-wide; unset (the default) no automatic retro reaches the model at all, and past the ceiling the retro is skipped with the recorded reason and the next reset time while the free rules proposals still land.",
+      "surfaces": ["agent"],
+      "operations": ["improve.review"],
+      "settings": ["self-improve.review"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/self-improve/test/self-improve.test.ts",
+          "test": "charges the retro model call to its own participant, not to the agent or trigger that asked"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/self-improve/test/self-improve.test.ts",
+          "test": "skips the retro once the day is spent, recording why and when the ceiling resets"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/self-improve/test/self-improve.test.ts",
+          "test": "runs no automatic retro when no ceiling is set: only a person spends"
         }
       ]
     }

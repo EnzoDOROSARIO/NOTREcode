@@ -80,6 +80,15 @@ export const SelfImproveOptions = Schema.Struct({
       minEvents: Schema.optionalKey(PositiveInt).annotate({
         description: 'New friction events since the last fire before a trigger runs the review. Default 5.',
       }),
+      /**
+       * Micro-dollars the retro may spend per UTC day, installation-wide, charged to its own participant
+       * (`self-improve:retro`). Unset (the default): no automatic retro — a trigger, automation or agent acting for a
+       * person never reaches the model, only a person's own `improve.review` call does.
+       */
+      dailyCeilingMicros: Schema.optionalKey(PositiveInt).annotate({
+        description:
+          'Micro-dollars the retro may spend per UTC day, installation-wide, charged to its own participant (`self-improve:retro`). Unset (the default): no automatic retro — a trigger, automation or agent acting for a person never reaches the model, only a person’s own `improve.review` call does.',
+      }),
     }).annotate({ description: 'The model review that turns recorded friction into proposals: off until it is enabled.' }),
   ),
 })
