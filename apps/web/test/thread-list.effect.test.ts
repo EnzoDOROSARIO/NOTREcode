@@ -16,6 +16,7 @@ import {
   ThreadListEvents,
   ThreadListMessage,
   ThreadListNoDeps,
+  UnarchiveThread,
   UndoSelected,
 } from '../src/web/views/thread-list-component.ts'
 
@@ -438,6 +439,48 @@ describe('the thread list puts the rows a run is working on first', () => {
         .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
       assert.deepStrictEqual(drawn(s), ['idle', 'busy'])
       s.expect(chip('busy')).toBeAbsent()
+    }),
+  )
+})
+
+/**
+ * VISION 418's archived half: the filter the list already offered drew nothing, because `threads.list` hides archived
+ * threads unless it is asked for them. The Archived view asks, and its rows offer Restore — the one action an archived
+ * thread can take — instead of Archive.
+ */
+describe('the thread list archived view', () => {
+  it.effect('scene: the Archived filter reads the archived page and a row there offers Restore, which restores it once', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('open', 2)])
+      s.change(Locator.attr('id', 'thread-filter'), 'archived')
+        .expectExact(LoadThreadsPage.make({ append: false, includeArchived: true }))
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('gone', 1, 900), thread('open', 2)], next: null, append: false }))
+        .expectExact(ReadClock.make())
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      // The scope is the filter's, not the page's: only the archived thread is drawn.
+      s.expect(Locator.attr('data-thread', 'gone')).toExist()
+      s.expect(Locator.attr('data-thread', 'open')).toBeAbsent()
+      // An archived row cannot be archived again, and cannot be picked for a batch: it offers its one way back.
+      s.expect(Locator.attr('id', 'thread-select')).toBeAbsent()
+      s.click(Locator.attr('data-row-actions', 'gone'))
+      s.expect(HtmlLocator.role('menuitem', { name: 'Restore' })).toExist()
+      s.expect(HtmlLocator.role('menuitem', { name: 'Archive' })).toBeAbsent()
+      s.click(HtmlLocator.role('menuitem', { name: 'Restore' }))
+        .expectExact(UnarchiveThread.make({ threadId: 'gone' }))
+        .resolve(UnarchiveThread, ThreadListMessage.Unarchived({ threadId: 'gone' }))
+        .expectExact(LoadThreadsPage.make({ append: false, includeArchived: true }))
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('open', 2)], next: null, append: false }))
+        .expectExact(ReadClock.make())
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      // Restored, the row leaves the Archived view: the page it comes back on no longer holds it.
+      s.expect(Locator.attr('data-thread', 'gone')).toBeAbsent()
+      // Leaving the view asks for the plain page again, so an unarchived thread is not drawn from a stale archive.
+      s.change(Locator.attr('id', 'thread-filter'), 'all')
+        .expectExact(LoadThreadsPage.make({ append: false }))
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('open', 2), thread('gone', 1)], next: null, append: false }))
+        .expectExact(ReadClock.make())
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      s.expect(Locator.attr('data-thread', 'gone')).toExist()
     }),
   )
 })

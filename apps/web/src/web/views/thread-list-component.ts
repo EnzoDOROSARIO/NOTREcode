@@ -72,6 +72,8 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   ArchiveThread: { threadId: Schema.String },
   Archived: { threadId: Schema.String },
   UndoArchive: { threadId: Schema.String },
+  /** Restore, from an archived row's menu: the same `threads.unarchive` the toast's Undo runs. */
+  RestoreThread: { threadId: Schema.String },
   Unarchived: { threadId: Schema.String },
   /** Selection mode and the rows it holds: component-local presentation, never in the URL or on disk. */
   ToggledSelecting: {},
@@ -148,20 +150,40 @@ const activeFirst = (threads: ReadonlyArray<Thread>, activity: ReadonlyArray<Thr
 }
 
 export class LoadThreadsPage extends Command.Service<LoadThreadsPage>()('thread-list-island/LoadThreadsPage', {
-  args: { cursor: Schema.optionalKey(Schema.String), append: Schema.Boolean },
+  args: {
+    cursor: Schema.optionalKey(Schema.String),
+    append: Schema.Boolean,
+    /** The Archived view is the only one that asks for them: `threads.list` hides archived threads by default. */
+    includeArchived: Schema.optionalKey(Schema.Boolean),
+  },
   success: ThreadListMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      return ({ cursor, append }: { readonly cursor?: string; readonly append: boolean }) =>
-        client.invoke(threadsList, cursor === undefined ? { limit: pageSize } : { limit: pageSize, cursor }).pipe(
-          Effect.map(page => ThreadListMessage.ReceivedPage({ threads: page.threads, next: page.next, append })),
-          Effect.catch(error => Effect.succeed(ThreadListMessage.Failed({ message: describeError(error) }))),
-        )
+      return ({ cursor, append, includeArchived }: { readonly cursor?: string; readonly append: boolean; readonly includeArchived?: boolean }) =>
+        client
+          .invoke(threadsList, {
+            limit: pageSize,
+            ...(cursor === undefined ? {} : { cursor }),
+            ...(includeArchived === true ? { includeArchived: true } : {}),
+          })
+          .pipe(
+            Effect.map(page => ThreadListMessage.ReceivedPage({ threads: page.threads, next: page.next, append })),
+            Effect.catch(error => Effect.succeed(ThreadListMessage.Failed({ message: describeError(error) }))),
+          )
     }),
   )
 }
+
+/**
+ * The page read a filter draws: the Archived view asks `threads.list` for archived threads, every other view asks for
+ * the plain page. Returning the same args an unfiltered reload always sent keeps the rest of the list unchanged.
+ */
+const pageRequest = (filter: ThreadFilter) => (filter === 'archived' ? { append: false, includeArchived: true } : { append: false })
+
+/** Whether two filters draw from different pages: only the Archived view asks `threads.list` for archived threads. */
+const crossesArchive = (from: ThreadFilter, to: ThreadFilter): boolean => (from === 'archived') !== (to === 'archived')
 
 /** Typing restarts the run, so the delay debounces: only the query that rests for 150 ms reaches the kernel. */
 export class SearchThreads extends Command.Service<SearchThreads>()('thread-list-island/SearchThreads', {
@@ -218,7 +240,7 @@ class ArchiveThread extends Command.Service<ArchiveThread>()('thread-list-island
   )
 }
 
-class UnarchiveThread extends Command.Service<UnarchiveThread>()('thread-list-island/UnarchiveThread', {
+export class UnarchiveThread extends Command.Service<UnarchiveThread>()('thread-list-island/UnarchiveThread', {
   args: { threadId: Schema.String },
   success: ThreadListMessage,
 }) {
@@ -765,7 +787,7 @@ export const ThreadListNoDeps = ThreadListDef.make({
       selected: [],
       batch: null,
     }).run(
-      LoadThreadsPage.make({ append: false }),
+      LoadThreadsPage.make(pageRequest(PageUrl.read().filter)),
       ReadClock.make(),
       ...(PageUrl.read().q.trim() === '' ? [] : [SearchThreads.make({ query: PageUrl.read().q })]),
     ),
@@ -862,8 +884,9 @@ export const ThreadListNoDeps = ThreadListDef.make({
         .run(ExpireToast.make({ id: toasted.toast.id }))
     },
     UndoArchive: ($, { threadId }) => $.evolve({ toast: null }).run(UnarchiveThread.make({ threadId })),
+    RestoreThread: ($, { threadId }) => $.evolve({ menu: '' }).run(UnarchiveThread.make({ threadId })),
     // The restored thread comes back through `threads.watch`; reading the page again keeps the age and order honest.
-    Unarchived: $ => $.evolve({ toast: null }).run(LoadThreadsPage.make({ append: false })),
+    Unarchived: $ => $.evolve({ toast: null }).run(LoadThreadsPage.make(pageRequest($.model.filter))),
     ToggledSelecting: $ => $.evolve({ selecting: !$.model.selecting, selected: [] }),
     ToggledSelection: ($, { threadId }) => {
       // Only a row the list draws now, and only one that can be archived: a fold, a filter or a search takes a row
@@ -901,7 +924,7 @@ export const ThreadListNoDeps = ThreadListDef.make({
       })
       // The shell hears one `Archived` per affected row, so it closes exactly the tabs those rows owned.
       const withEvents = archived.length === 0 ? next : next.emit(...archived.map(threadId => ThreadListEvents.Archived({ threadId })))
-      return withEvents.run(LoadThreadsPage.make({ append: false }))
+      return withEvents.run(LoadThreadsPage.make(pageRequest($.model.filter)))
     },
     UndoSelected: $ =>
       $.model.batch === null || $.model.batch.undo.length === 0
@@ -924,11 +947,11 @@ export const ThreadListNoDeps = ThreadListDef.make({
       // Nothing left to restore: the notice has said what it came to say and goes. A refusal keeps its ids, so the
       // person can press Undo again instead of hunting the row down in the Archived view.
       return $.evolve({ batch: remaining.length === 0 && refusedThreadId === null ? null : { message, undo: remaining } }).run(
-        LoadThreadsPage.make({ append: false }),
+        LoadThreadsPage.make(pageRequest($.model.filter)),
       )
     },
     DismissedBatch: $ => $.evolve({ batch: null }),
-    Refresh: $ => $.evolve({}).run(LoadThreadsPage.make({ append: false })),
+    Refresh: $ => $.evolve({}).run(LoadThreadsPage.make(pageRequest($.model.filter))),
     ReceivedPage: ($, { threads, next, append }) =>
       $.evolve({ threads: append ? mergePage($.model.threads, threads) : threads, next, loadingMore: false, error: '' }).run(ReadClock.make()),
     TypedQuery: ($, { value }) => {
@@ -953,7 +976,9 @@ export const ThreadListNoDeps = ThreadListDef.make({
         selected: [],
         selecting: filter === 'archived' ? false : $.model.selecting,
       })
-      return q.trim() === '' ? next : next.run(SearchThreads.make({ query: q }))
+      // Back and Forward cross the same boundary the filter's own control does.
+      const reloaded = crossesArchive($.model.filter, filter) ? next.run(LoadThreadsPage.make(pageRequest(filter))) : next
+      return q.trim() === '' ? reloaded : reloaded.run(SearchThreads.make({ query: q }))
     },
     ChoseSort: ($, { sort }) => {
       PageUrl.write({ sort: sort === 'recent' ? null : sort }, 'push')
@@ -962,18 +987,26 @@ export const ThreadListNoDeps = ThreadListDef.make({
     ChoseFilter: ($, { filter }) => {
       PageUrl.write({ filter: filter === 'all' ? null : filter }, 'push')
       // Another scope draws other rows, so a pick taken in the old one would name a row nobody can see.
-      return $.evolve({ filter, selected: [], selecting: filter === 'archived' ? false : $.model.selecting })
+      const next = $.evolve({ filter, selected: [], selecting: filter === 'archived' ? false : $.model.selecting })
+      // Only the Archived view asks for archived threads, so crossing that boundary needs a page of its own.
+      return crossesArchive($.model.filter, filter) ? next.run(LoadThreadsPage.make(pageRequest(filter))) : next
     },
     FoundHits: ($, { hits }) => $.evolve({ hits, searching: false, error: '' }),
     SearchFailed: ($, { message }) => $.evolve({ searching: false, error: message }),
     ReachedEnd: $ =>
       $.model.next === null || $.model.loadingMore || $.model.query.trim() !== ''
         ? $.evolve({})
-        : $.evolve({ loadingMore: true }).run(LoadThreadsPage.make({ cursor: $.model.next, append: true })),
+        : $.evolve({ loadingMore: true }).run(
+            LoadThreadsPage.make({
+              cursor: $.model.next,
+              append: true,
+              ...($.model.filter === 'archived' ? { includeArchived: true } : {}),
+            }),
+          ),
     Ticked: ($, { now }) => $.evolve({ now }),
     TurnProgress: ($, { event }) => {
       const next = $.evolve({ activity: withRunState($.model.activity, event.threadId, runStateOf(event)) })
-      return ThreadRow.refreshesOn(event) ? next.run(LoadThreadsPage.make({ append: false })) : next
+      return ThreadRow.refreshesOn(event) ? next.run(LoadThreadsPage.make(pageRequest($.model.filter))) : next
     },
     Failed: ($, { message }) => $.evolve({ searching: false, loadingMore: false, menu: '', renaming: null, error: message }),
     ToggledRowMenu: ($, { threadId }) => $.evolve({ menu: $.model.menu === threadId ? '' : threadId, renaming: null }),
@@ -1048,7 +1081,7 @@ export const ThreadListNoDeps = ThreadListDef.make({
     const menuItem = (label: string, message: ThreadListMessage) =>
       h.button.attr('type', 'button').attr('role', 'menuitem').class(styles.menuItem).on('click', message).children(label)
 
-    /** The row's `⋯` menu: Rename (inline), Fork, Archive, Open to the side. */
+    /** The row's `⋯` menu: Rename (inline), Fork, Archive (Restore on an archived row), Open to the side. */
     const rowMenu = (thread: Thread) =>
       h.div
         .attr('role', 'menu')
@@ -1057,7 +1090,10 @@ export const ThreadListNoDeps = ThreadListDef.make({
         .children(
           menuItem('Rename', ThreadListMessage.BeganRename({ threadId: thread.id, title: thread.title })),
           menuItem('Fork', ThreadListMessage.ForkThread({ threadId: thread.id })),
-          menuItem('Archive', ThreadListMessage.ArchiveThread({ threadId: thread.id })),
+          // An archived thread cannot be archived again: in the Archived view its own way back is Restore.
+          thread.archivedAt === null
+            ? menuItem('Archive', ThreadListMessage.ArchiveThread({ threadId: thread.id }))
+            : menuItem('Restore', ThreadListMessage.RestoreThread({ threadId: thread.id })),
           menuItem('Open to the side', ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: true })),
         )
 
