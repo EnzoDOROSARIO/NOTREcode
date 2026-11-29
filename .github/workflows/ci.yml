@@ -18,11 +18,13 @@ permissions:
   # spent once, and one run answers the whole question instead of four jobs each burning their budget on a known-red tree.
   actions: write
 
-# A newer push supersedes an in-flight run on the same ref, including main. Keep full-run triggers separate so a
-# routine push cannot cancel the nightly or a maintainer's explicit dispatch.
+# A newer push supersedes an in-flight run on a branch. On main an in-flight run finishes: the land queue pushes main
+# every few minutes, and cancelling there meant no run on main completed for a night while five tests went red on it.
+# GitHub keeps one pending run per group, so the newest push still runs next. Full-run triggers stay in their own group
+# so a routine push cannot cancel the nightly or a maintainer's explicit dispatch.
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   changes:
