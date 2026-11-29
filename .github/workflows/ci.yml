@@ -23,21 +23,26 @@ permissions:
 
 # A newer push supersedes an in-flight run on a branch. On main an in-flight run finishes: the land queue pushes main
 # every few minutes, and cancelling there meant no run on main completed for a night while five tests went red on it.
-# GitHub keeps one pending run per group, so the newest push still runs next. Full-run triggers stay in their own group
+# Each main run has its own group: a run stuck waiting for a spent runner held the shared group and every later push for
+# 3 h 40 on 2026-11-29, and the `changes` job already skips a push a newer one replaced. Full-run triggers stay in their own group
 # so a routine push cannot cancel the nightly or a maintainer's explicit dispatch. CircleCI ignores `concurrency`; its
 # project setting "Auto-cancel redundant workflows" does the same off the default branch.
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  # The one label that never waits: GitHub-hosted runs it, or refuses it at once when the month's minutes are spent. The
+  # lane it picks gives every later job its `runs-on` (`ci-provider.sh`).
   changes:
     name: changes
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       provider: ${{ steps.provider.outputs.provider }}
       selected: ${{ steps.provider.outputs.selected }}
+      lane: ${{ steps.provider.outputs.lane }}
+      runner: ${{ steps.provider.outputs.runner }}
       docs-only: ${{ steps.paths.outputs.docs-only }}
       full-ci: ${{ steps.paths.outputs.full-ci }}
       unit-base: ${{ steps.paths.outputs.unit-base }}
@@ -53,6 +58,12 @@ jobs:
 
       - name: Select the CI provider that runs this push
         id: provider
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_RUNNER: ${{ vars.CI_RUNNER }}
+          CI_LANE_GITHUB_TOKEN: ${{ secrets.CI_LANE_GITHUB_TOKEN }}
+          CI_GITHUB_FREE_MINUTES: ${{ vars.CI_GITHUB_FREE_MINUTES }}
+          CI_QUEUE_LIMIT_MINUTES: ${{ vars.CI_QUEUE_LIMIT_MINUTES }}
         run: bash .github/scripts/ci-provider.sh
 
       - name: Classify changes
@@ -148,7 +159,7 @@ jobs:
     name: cancel the other jobs
     needs: [changes, checks, unit, secret-service, system, acceptance]
     if: failure() && needs.changes.outputs.provider == 'github'
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ needs.changes.outputs.runner || 'ubuntu-latest' }}
     timeout-minutes: 2
     steps:
       - name: Cancel this run's remaining jobs
@@ -161,7 +172,7 @@ jobs:
     name: checks
     needs: changes
     if: needs.changes.outputs.selected == 'true'
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ needs.changes.outputs.runner || 'ubuntu-latest' }}
     # Measured on the Sengi runner: 167 s green (run 45993495457). A 30 % margin over the slowest observed pass, so a
     # regression that hangs fails the job in this time instead of holding a runner for the old 20 minutes.
     timeout-minutes: 6
@@ -218,7 +229,7 @@ jobs:
     name: unit (${{ matrix.shard }}/3)
     needs: changes
     if: needs.changes.outputs.selected == 'true' && (needs.changes.outputs.full-ci == 'true' || needs.changes.outputs.docs-only != 'true')
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ needs.changes.outputs.runner || 'ubuntu-latest' }}
     # Measured: 446 s on the Sengi runner (run 45993495457, red) against 1031 s at `--maxWorkers=2` on a 10-core M4 with
     # the suite green. 12 min is that 1031 s plus the 30 % margin; a 2-core runner that overruns it fails fast instead of
     # holding the job for the old 20. Each of the three shards now owns a third of the files, so the wall clock drops to
@@ -307,7 +318,7 @@ jobs:
     name: quarantine
     needs: changes
     if: needs.changes.outputs.selected == 'true' && (needs.changes.outputs.full-ci == 'true' || needs.changes.outputs.docs-only != 'true')
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ needs.changes.outputs.runner || 'ubuntu-latest' }}
     continue-on-error: true
     timeout-minutes: 15
     steps:
@@ -358,7 +369,7 @@ jobs:
     name: secret-service
     needs: changes
     if: needs.changes.outputs.selected == 'true' && (needs.changes.outputs.full-ci == 'true' || (needs.changes.outputs.docs-only != 'true' && needs.changes.outputs.secret-service == 'true'))
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ needs.changes.outputs.runner || 'ubuntu-latest' }}
     # Measured: 107 s on the Sengi runner (run 45984452145). 4 min covers apt, the keyring daemon and one test file.
     timeout-minutes: 4
     steps:
@@ -378,7 +389,7 @@ jobs:
       # local-only (no macOS runner): plans/17 records it.
       - name: Run the Secret Service backend test against a real keyring
         env:
-          CI_RUNNER: ${{ vars.CI_RUNNER }}
+          CI_RUNNER: ${{ needs.changes.outputs.runner }}
         run: |
           if [ "$CI_RUNNER" != self-hosted ]; then
             sudo apt-get update
@@ -393,7 +404,7 @@ jobs:
     name: system (${{ matrix.shard }}/3)
     needs: changes
     if: needs.changes.outputs.selected == 'true' && (needs.changes.outputs.full-ci == 'true' || (needs.changes.outputs.docs-only != 'true' && needs.changes.outputs.system == 'true'))
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ needs.changes.outputs.runner || 'ubuntu-latest' }}
     # Measured: 26.5 min on the Sengi runner with 81 files red (run 45984452145); 35 min keeps the 30 % margin over the
     # longest real run and ends a hang before the old 45. Three shards divide the files, not the setup: each still pays
     # Bun, jj, Chromium and `pnpm install` before its third starts.
@@ -447,7 +458,7 @@ jobs:
       # The web, docs and dock-layout system tests launch Chromium through Playwright; the browser is not on the image.
       - name: Install Playwright Chromium
         env:
-          CI_RUNNER: ${{ vars.CI_RUNNER }}
+          CI_RUNNER: ${{ needs.changes.outputs.runner }}
         run: |
           if [ "$CI_RUNNER" = self-hosted ]; then
             pnpm exec playwright install chromium
@@ -486,7 +497,7 @@ jobs:
     name: acceptance
     needs: changes
     if: needs.changes.outputs.selected == 'true' && (needs.changes.outputs.full-ci == 'true' || (needs.changes.outputs.docs-only != 'true' && needs.changes.outputs.acceptance == 'true'))
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ needs.changes.outputs.runner || 'ubuntu-latest' }}
     # Measured with the bundle built once per run: 152-190 s of test files on an M4 laptop, against the 45 min this job
     # used when every file built its own copy. 6 min is that plus the 30 % margin.
     timeout-minutes: 6

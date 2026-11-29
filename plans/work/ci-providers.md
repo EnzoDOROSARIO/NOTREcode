@@ -21,20 +21,46 @@ free plan is a third, zero-spend lane for the same gate. Researched against Circ
 | 6   | `release-cli.yml` stays GitHub-only: CircleCI does not emulate Releases or GitHub attestations.                                                                                                                                                                                                                                                                                                                       | `DECIDED` |
 | 7   | A native `.circleci/config.yml` on the Arm Docker Gen 2 medium class (6 credits/min instead of 10) is not built: it would duplicate every step. Revisit if CircleCI becomes the main lane ([31-deferred](../31-deferred.md)).                                                                                                                                                                                         | `DEFERRED` |
 | 8   | Batching several landings into one push (each push costs at least one `changes` + `checks`) is proposed, not built ([31-deferred](../31-deferred.md)).                                                                                                                                                                                                                                                                | `OPEN`    |
+| 9   | A push to `main` that is no longer main's head skips every job after `changes`: `ci-provider.sh` asks `GET /repos/{repo}/commits/main` (`Accept: application/vnd.github.sha`) and the newer push runs the same jobs on a tree that contains this one. Schedules, dispatches, `[full-ci]` tips, pull requests and an unanswered API always run. No state service, same rule on both providers. | `DECIDED` |
 
 `tooling/ci-provider/test/ci-provider.test.ts` runs the real script with each provider's environment and fails when a
 job after `changes` is not gated on the switch (it failed with seven ungated jobs on the previous `ci.yml`).
 
-## 2. Flip the provider
+## 2. Lanes, automatic fallback and the switch
 
-1. Write `circleci` (or `github`) as the only content of `.github/ci-provider` and land it. The commit that flips it
-   already runs on the new provider: both read the file at the commit they test.
-2. Nothing else changes: `CI_RUNNER` still picks GitHub-hosted, Blacksmith or Sengi inside the GitHub provider.
-3. While `circleci` is selected, GitHub still starts each push's `changes` job (it decides to skip the rest). With the
-   GitHub quota spent, that run fails to start; that costs nothing. `gh workflow disable ci` silences it if the red runs
-   bother you, `gh workflow enable ci` before flipping back.
-4. While `github` is selected, CircleCI still runs `changes` once per push, about 10 credits. Pause the CircleCI trigger
-   if GitHub stays the provider for long.
+Status: `DECIDED` 2026-11-29, after GitHub runs on `main` waited 3 h 40 for a Sengi runner on a spent allowance and held
+the queue. Sources: [Sengi guide](https://sengi.run/guide) (3,000 free credits per UTC calendar month; once spent, new
+free jobs are refused and stay in GitHub's queue), [GitHub billing usage API](https://docs.github.com/en/rest/billing/usage)
+(`GET /users/{username}/settings/billing/usage`; the old `/settings/billing/actions` answers 404), the CircleCI GitHub
+App's permissions (`gh api /apps/circleci-app`: contents, issues, metadata, pull requests, statuses, no Actions).
+
+| #   | Decision                                                                                                                                                                                                                                                                                                                                                               | Status    |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| L1  | Three lanes: `sengi` (the label in `vars.CI_RUNNER`), `github` (GitHub-hosted `ubuntu-latest`), `circleci`. `.github/ci-provider` holds `auto` (first lane with allowance left, in that order) or one lane to force it.                                                                                                                                           | `DECIDED` |
+| L2  | GitHub's `changes` job runs on `ubuntu-latest`, the one label that never waits: GitHub runs it, or refuses it at once when the minutes are spent. Every later job takes its `runs-on` from the lane `changes` picked, never from `vars.CI_RUNNER` directly (the unit test fails on a job that does).                                                             | `DECIDED` |
+| L3  | Sengi exposes no usage API, so a job on its label that waited 5 minutes (`CI_QUEUE_LIMIT_MINUTES`) without a runner this UTC month marks it out until a later job on it gets a runner. The month filter is the reset; a stuck job leaving the last ten runs tries Sengi again (one push waits 5 minutes). The `changes` job cancels runs stuck past the limit. | `DECIDED` |
+| L4  | GitHub-hosted is out when a hosted job was refused this month, or, with `CI_LANE_GITHUB_TOKEN` (Plan: read), when the account's billed Linux minutes reach `CI_GITHUB_FREE_MINUTES` (2000) less `CI_GITHUB_RESERVE_MINUTES` (60).                                                                                                                              | `DECIDED` |
+| L5  | CircleCI needs no reading: its API has no month-to-date credit balance (insights report rolling 1–90-day windows only), and at 0 credits CircleCI refuses its own jobs, so its `changes` never runs. No CircleCI token is stored.                                                                                                                                | `DECIDED` |
+| L6  | Both providers compute the same lane from the same Actions history; CircleCI reads it with `CI_LANE_GITHUB_TOKEN`, because its own token cannot. Without it CircleCI never selects itself in `auto` and warns. At a transition one push may run on two lanes or none; the next push corrects it.                                                                | `DECIDED` |
+| L7  | Each `main` run has its own concurrency group, so a stuck run no longer holds every later push; the superseded-head rule (decision 9) does the collapsing instead.                                                                                                                                                                                              | `DECIDED` |
+| L8  | When GitHub refuses `changes`, Sengi is unreachable too (GitHub schedules it through that job), so the rest of the month runs on CircleCI. Putting `changes` on Sengi would make it wait forever on a spent Sengi instead.                                                                                                                                       | `DECIDED` |
+
+Flip it: write one of `auto`, `sengi`, `github`, `circleci` as the only content of `.github/ci-provider` and land it;
+the commit that flips it already runs on the new lane. A forced `sengi` needs `vars.CI_RUNNER`. While another lane runs,
+GitHub's `changes` still costs 1 GitHub minute a push (or is refused for free when the minutes are spent) and CircleCI's
+about 10 credits; pause the CircleCI trigger if it stays unused for long.
+
+Owner setup for `auto`:
+
+1. Create a fine-grained token at **GitHub → Settings → Developer settings → Fine-grained tokens**: resource owner
+   `astahmer`, repository `astahmer/maocode` only, repository permission **Actions: Read and write**, account
+   permission **Plan: Read**, expiry as short as you like. No other permission.
+2. Store it under the name `CI_LANE_GITHUB_TOKEN` twice: as a repository secret (**maocode → Settings → Secrets and
+   variables → Actions → New repository secret**) and as a CircleCI project environment variable (**CircleCI → Project
+   Settings → Environment Variables → Add**).
+3. Keep `CI_RUNNER` = `sengi-basic-2-ubuntu-2404` as a repository variable. Optional variables, only to change
+   defaults: `CI_GITHUB_FREE_MINUTES` (3000 on GitHub Pro).
+4. Write `auto` in `.github/ci-provider` and land it.
 
 ## 3. Owner steps left in the CircleCI dashboard
 
@@ -50,8 +76,8 @@ Nothing here can be done from the repository; none of it needs a card or a paid 
 4. Trigger: **Pushes to default branch** only. Not "All pushes" (CircleCI ignores `on.push.branches`), not a PR preset
    (it would double every PR branch push), and no schedule trigger: a daily full run is 30 × 430 = 12,900 credits, 43 %
    of the month. A weekly one (4 × 430 = 1,720) is affordable if you want it.
-5. Do not create a `CI_RUNNER` variable or any environment variable in the CircleCI project: `ci.yml` reads no secrets,
-   and CircleCI rejects every `runs-on` label other than `ubuntu-*` and `self-hosted`.
+5. The only CircleCI environment variable is `CI_LANE_GITHUB_TOKEN` (section 2, for `auto`). Do not create `CI_RUNNER`
+   there: CircleCI rejects every `runs-on` label other than `ubuntu-*` and `self-hosted`.
 6. Optional: **Project Settings → Advanced → Auto-cancel redundant workflows** on. It never cancels `main` (same as the
    GitHub `concurrency` rule), so it only matters if you later trigger other branches.
 7. Flip `.github/ci-provider` to `circleci` and land. On the first run, open one job: note the **resource class** in the
@@ -82,9 +108,23 @@ README's 30-minute full run split by shard), rounded **up** per job, a ceiling.
 A code push that touches the lockfile or a test configuration runs the whole unit suite: 14 min, 140 credits, 214 a
 month. An unselected provider's `changes` job: 1 min, 10 credits.
 
-The push rate decides what CircleCI can carry: 455 `ci` push runs in the 7 days to 2026-11-29, about 65 a day. At 80
-credits that is 5,200 credits a day, so **the free month lasts about 6 days** as the only lane. Use it to bridge a spent
-GitHub/Sengi quota, not as the main lane, unless pushes are batched (decision 8).
+The push rate decides what CircleCI can carry. On 2026-11-29 between 00:01 and 16:22 UTC, `main` got 160 pushes (the
+`ci` push runs' creation times): median gap 134 s, a quarter under 74 s. The superseded-head rule (decision 9) skips a
+push only if the next one arrives before `changes` asks for the head. On GitHub that answer came 50–117 s after the push
+(four runs today); CircleCI's start delay is not measured yet. Share of today's pushes a newer push had already
+replaced by then:
+
+| Push → head check | Superseded | Credits for the 160 pushes (80 run, 10 skipped) | Free month at this rate |
+| ----------------- | ---------- | ------------------------------------------------ | ----------------------- |
+| no rule           | 0          | 160 × 80 = 12,800                                | 30,000 / 12,800 ≈ 2.3 d |
+| 60 s              | 22         | 138 × 80 + 22 × 10 = 11,260                      | ≈ 2.7 d                 |
+| 90 s              | 54         | 106 × 80 + 54 × 10 = 9,020                       | ≈ 3.3 d                 |
+| 120 s             | 76         | 84 × 80 + 76 × 10 = 7,480                        | ≈ 4.0 d                 |
+
+That is 16.4 hours of pushes. Extrapolated to 24 hours (×1.46), the 90 s row is ~13,200 credits a day. The rule saves
+about 30 %, not whole bursts, because the land queue spaces pushes further apart than the check delay. At today's pace
+CircleCI carries about 2–4 days of a spent month; batching (decision 8) is still the lever that changes the order of
+magnitude. Use CircleCI to bridge a spent GitHub/Sengi quota, not as the main lane.
 
 Cache storage, measured on this repository's lockfile (Apple M4, a fresh store): the pnpm store is 2.8 GB on disk,
 0.58 GB as zstd-3 and 0.71 GB as gzip-1. CircleCI keeps a cache 15 days on Free (custom retention is paid-only), so one

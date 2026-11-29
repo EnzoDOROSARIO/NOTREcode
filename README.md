@@ -145,9 +145,10 @@ measurements, not measured Blacksmith performance.
 #### Switch CI providers
 
 CircleCI's free plan can run the same [ci.yml](.github/workflows/ci.yml) as its pipeline. The one word in
-[.github/ci-provider](.github/ci-provider) (`github` or `circleci`) picks the provider that runs a push; the other skips
-every job after `changes`. [plans/work/ci-providers.md](plans/work/ci-providers.md) has the CircleCI dashboard setup,
-the credits per run and what CircleCI does not honour.
+[.github/ci-provider](.github/ci-provider) picks the lane that runs a push: `auto` (Sengi, then GitHub-hosted, then
+CircleCI, each while its free allowance lasts) or `sengi`, `github`, `circleci` to force one; the other provider skips
+every job after `changes`. [plans/work/ci-providers.md](plans/work/ci-providers.md) has the token `auto` needs, the
+CircleCI dashboard setup, the credits per run and what CircleCI does not honour.
 
 #### Switch CI runners
 

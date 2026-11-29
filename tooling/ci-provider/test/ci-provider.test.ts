@@ -4,16 +4,70 @@ import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 /**
- * `.github/ci-provider` is the one switch between GitHub Actions and CircleCI: both run `.github/workflows/ci.yml`, and
- * `.github/scripts/ci-provider.sh` in its `changes` job says whether this provider runs the push. These run the real
- * script with each provider's environment, then hold the workflow to gating every later job on the answer, so one push
- * never pays two providers.
+ * `.github/ci-provider` picks the CI lane: `auto`, `sengi`, `github` or `circleci`. Both providers run
+ * `.github/workflows/ci.yml`, and `.github/scripts/ci-provider.sh` in its `changes` job says whether this provider runs the
+ * push and on which runner. These run the real script with each provider's environment against a `file://` stand-in for
+ * the GitHub API (curl drops the query string of a `file://` URL, so each endpoint is one file), then hold the workflow
+ * to gating and placing every later job on the answer, so one push never pays two providers or waits on a spent label.
  */
 const root = new URL('../../../', import.meta.url).pathname
 const githubRunId = '46266026291'
 const circleRunId = '5034460f-c7c4-4c43-9457-de07e2029e7b'
+const builtSha = 'a'.repeat(40)
+const sengiLabel = 'sengi-basic-2-ubuntu-2404'
+const now = Date.parse('2026-11-29T17:00:00Z') / 1000
 
-const select = (input: { readonly switchValue: string; readonly runId: string; readonly event: string }) =>
+type Job = {
+  readonly labels: ReadonlyArray<string>
+  readonly runner: string
+  readonly created: string
+  readonly status: string
+  readonly conclusion: string | null
+  readonly completed?: string
+}
+
+const job = (input: Job) => ({
+  labels: input.labels,
+  runner_name: input.runner,
+  created_at: input.created,
+  started_at: input.created,
+  completed_at: input.completed ?? null,
+  status: input.status,
+  conclusion: input.conclusion,
+})
+const stuckOnSengi = job({ labels: [sengiLabel], runner: '', created: '2026-11-29T16:50:00Z', status: 'queued', conclusion: null })
+const refusedOnGithub = job({
+  labels: ['ubuntu-latest'],
+  runner: '',
+  created: '2026-11-29T16:55:00Z',
+  status: 'completed',
+  conclusion: 'failure',
+  completed: '2026-11-29T16:55:02Z',
+})
+const ranOnSengi = job({
+  labels: [sengiLabel],
+  runner: 'sengi-1',
+  created: '2026-11-29T16:40:00Z',
+  status: 'completed',
+  conclusion: 'success',
+  completed: '2026-11-29T16:41:00Z',
+})
+
+/** Runs 7 and 8, with these jobs, are the stand-in API's recent and waiting `ci` runs; run 7 can be cancelled. */
+const history = (input: { readonly run7: ReadonlyArray<object>; readonly run8?: ReadonlyArray<object> }) => ({
+  'repos/o/r/actions/workflows/ci.yml/runs': JSON.stringify({ workflow_runs: [{ id: 7 }, { id: 8 }] }),
+  'repos/o/r/actions/runs/7/jobs': JSON.stringify({ jobs: input.run7 }),
+  'repos/o/r/actions/runs/8/jobs': JSON.stringify({ jobs: input.run8 ?? [] }),
+  'repos/o/r/actions/runs/7/cancel': '',
+})
+
+const select = (input: {
+  readonly switchValue: string
+  readonly runId: string
+  readonly event: string
+  readonly env?: Record<string, string>
+  readonly api?: Record<string, string>
+}) =>
   Effect.scoped(
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
@@ -21,8 +75,25 @@ const select = (input: { readonly switchValue: string; readonly runId: string; r
       const dir = yield* fs.makeTempDirectoryScoped()
       const switchFile = path.join(dir, 'ci-provider')
       const output = path.join(dir, 'output')
+      const api = path.join(dir, 'api')
       yield* fs.writeFileString(switchFile, `${input.switchValue}\n`)
       yield* fs.writeFileString(output, '')
+      const env = {
+        PATH: process.env.PATH,
+        CI_PROVIDER_FILE: switchFile,
+        CI_LANE_NOW: String(now),
+        GITHUB_OUTPUT: output,
+        GITHUB_RUN_ID: input.runId,
+        GITHUB_EVENT_NAME: input.event,
+        GITHUB_REPOSITORY: 'o/r',
+        GITHUB_API_URL: `file://${api}`,
+        GH_TOKEN: 'job-token',
+        ...input.env,
+      }
+      for (const [file, text] of Object.entries(input.api ?? {})) {
+        yield* fs.makeDirectory(path.dirname(path.join(api, file)), { recursive: true })
+        yield* fs.writeFileString(path.join(api, file), text)
+      }
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
       const handle = yield* spawner.spawn(
         ChildProcess.make('bash', [path.join(root, '.github/scripts/ci-provider.sh')], {
@@ -30,13 +101,7 @@ const select = (input: { readonly switchValue: string; readonly runId: string; r
           stdin: 'ignore',
           // A clean environment: a run on CircleCI itself must not leak its own `CIRCLECI` into the GitHub cases.
           extendEnv: false,
-          env: {
-            PATH: process.env.PATH,
-            CI_PROVIDER_FILE: switchFile,
-            GITHUB_OUTPUT: output,
-            GITHUB_RUN_ID: input.runId,
-            GITHUB_EVENT_NAME: input.event,
-          },
+          env,
         }),
       )
       const [code, stdout] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout))], { concurrency: 'unbounded' })
@@ -48,60 +113,157 @@ const select = (input: { readonly switchValue: string; readonly runId: string; r
       )
       return { code: Number(code), stdout, outputs }
     }),
-  )
+  ).pipe(Effect.provide(NodeServices.layer))
 
-describe('ci provider switch', () => {
-  it.effect('runs on GitHub when the switch names github', () =>
-    Effect.gen(function* () {
-      const result = yield* select({ switchValue: 'github', runId: githubRunId, event: 'push' })
-      assert.strictEqual(result.code, 0)
-      assert.deepStrictEqual(result.outputs, { provider: 'github', selected: 'true' })
-    }).pipe(Effect.provide(NodeServices.layer)),
-  )
+const onMain = { GITHUB_REF: 'refs/heads/main', GITHUB_SHA: builtSha }
+const onGithub = { provider: 'github' }
+const onCircle = { provider: 'circleci' }
 
-  it.effect('skips GitHub and runs CircleCI, recognised by its UUID run id, when the switch names circleci', () =>
+describe('ci lane switch', () => {
+  it.effect('a forced lane runs on its own provider only, and an explicit dispatch runs where it was asked', () =>
     Effect.gen(function* () {
-      const onGithub = yield* select({ switchValue: 'circleci', runId: githubRunId, event: 'push' })
-      assert.deepStrictEqual(onGithub.outputs, { provider: 'github', selected: 'false' })
-      assert.include(onGithub.stdout, '::notice title=CI runs on circleci::')
-      const onCircle = yield* select({ switchValue: 'circleci', runId: circleRunId, event: 'push' })
-      assert.deepStrictEqual(onCircle.outputs, { provider: 'circleci', selected: 'true' })
-    }).pipe(Effect.provide(NodeServices.layer)),
-  )
-
-  it.effect('skips a CircleCI push while github is selected, but runs an explicit dispatch there', () =>
-    Effect.gen(function* () {
-      const push = yield* select({ switchValue: 'github', runId: circleRunId, event: 'push' })
-      assert.deepStrictEqual(push.outputs, { provider: 'circleci', selected: 'false' })
+      const github = yield* select({ switchValue: 'github', runId: githubRunId, event: 'push' })
+      assert.strictEqual(github.code, 0)
+      assert.deepStrictEqual(github.outputs, { ...onGithub, lane: 'github', selected: 'true', runner: 'ubuntu-latest' })
+      const circleOnGithub = yield* select({ switchValue: 'circleci', runId: githubRunId, event: 'push' })
+      assert.deepStrictEqual(circleOnGithub.outputs, { ...onGithub, lane: 'circleci', selected: 'false', runner: 'ubuntu-latest' })
+      assert.include(circleOnGithub.stdout, '::notice title=CI runs on circleci::')
+      const circle = yield* select({ switchValue: 'circleci', runId: circleRunId, event: 'push' })
+      assert.deepStrictEqual(circle.outputs, { ...onCircle, lane: 'circleci', selected: 'true', runner: 'ubuntu-latest' })
+      const githubOnCircle = yield* select({ switchValue: 'github', runId: circleRunId, event: 'push' })
+      assert.strictEqual(githubOnCircle.outputs.selected, 'false')
       const dispatch = yield* select({ switchValue: 'github', runId: circleRunId, event: 'workflow_dispatch' })
-      assert.deepStrictEqual(dispatch.outputs, { provider: 'circleci', selected: 'true' })
-    }).pipe(Effect.provide(NodeServices.layer)),
+      assert.strictEqual(dispatch.outputs.selected, 'true')
+      const sengi = yield* select({ switchValue: 'sengi', runId: githubRunId, event: 'push', env: { CI_RUNNER: sengiLabel } })
+      assert.deepStrictEqual(sengi.outputs, { ...onGithub, lane: 'sengi', selected: 'true', runner: sengiLabel })
+    }),
   )
 
-  it.effect('fails on an unknown provider and names the two values it accepts', () =>
+  it.effect('fails on an unknown switch, or on sengi with no label, and names the fix', () =>
     Effect.gen(function* () {
-      const result = yield* select({ switchValue: 'travis', runId: githubRunId, event: 'push' })
-      assert.strictEqual(result.code, 1)
-      assert.include(result.stdout, "holds 'travis'; write github or circleci in it")
-      assert.deepStrictEqual(result.outputs, {})
-    }).pipe(Effect.provide(NodeServices.layer)),
+      const unknown = yield* select({ switchValue: 'travis', runId: githubRunId, event: 'push' })
+      assert.strictEqual(unknown.code, 1)
+      assert.include(unknown.stdout, "holds 'travis'; write auto, sengi, github or circleci in it")
+      assert.deepStrictEqual(unknown.outputs, {})
+      const unlabelled = yield* select({ switchValue: 'sengi', runId: githubRunId, event: 'push' })
+      assert.strictEqual(unlabelled.code, 1)
+      assert.include(unlabelled.stdout, 'the CI_RUNNER repository variable is unset')
+    }),
   )
 
-  it.effect('commits a switch the script accepts, and gates every job after `changes` on it', () =>
+  it.effect('auto runs on Sengi while it places jobs, and CircleCI stays out', () =>
+    Effect.gen(function* () {
+      const api = history({ run7: [ranOnSengi] })
+      const github = yield* select({ switchValue: 'auto', runId: githubRunId, event: 'push', env: { CI_RUNNER: sengiLabel }, api })
+      assert.deepStrictEqual(github.outputs, { ...onGithub, lane: 'sengi', selected: 'true', runner: sengiLabel })
+      const circle = yield* select({ switchValue: 'auto', runId: circleRunId, event: 'push', env: { CI_LANE_GITHUB_TOKEN: 'owner-token' }, api })
+      assert.deepStrictEqual(circle.outputs, { ...onCircle, lane: 'sengi', selected: 'false', runner: 'ubuntu-latest' })
+    }),
+  )
+
+  it.effect('a Sengi job queued past the limit sends auto to GitHub-hosted and cancels the stuck run', () =>
+    Effect.gen(function* () {
+      const api = history({ run7: [stuckOnSengi], run8: [ranOnSengi] })
+      const result = yield* select({ switchValue: 'auto', runId: githubRunId, event: 'push', env: { CI_RUNNER: sengiLabel }, api })
+      assert.deepStrictEqual(result.outputs, { ...onGithub, lane: 'github', selected: 'true', runner: 'ubuntu-latest' })
+      assert.include(result.stdout, '::notice title=stuck run cancelled::run 7 waited over 5 min')
+      const young = yield* select({
+        switchValue: 'auto',
+        runId: githubRunId,
+        event: 'push',
+        env: { CI_RUNNER: sengiLabel, CI_QUEUE_LIMIT_MINUTES: '30' },
+        api,
+      })
+      assert.strictEqual(young.outputs.lane, 'sengi', 'a job queued under the limit is not evidence yet')
+    }),
+  )
+
+  it.effect('Sengi stuck and GitHub refusing its runners sends auto to CircleCI on both providers', () =>
+    Effect.gen(function* () {
+      const api = history({ run7: [stuckOnSengi, refusedOnGithub] })
+      const github = yield* select({ switchValue: 'auto', runId: githubRunId, event: 'push', env: { CI_RUNNER: sengiLabel }, api })
+      assert.deepStrictEqual(github.outputs, { ...onGithub, lane: 'circleci', selected: 'false', runner: 'ubuntu-latest' })
+      const circle = yield* select({ switchValue: 'auto', runId: circleRunId, event: 'push', env: { CI_LANE_GITHUB_TOKEN: 'owner-token' }, api })
+      assert.deepStrictEqual(circle.outputs, { ...onCircle, lane: 'circleci', selected: 'true', runner: 'ubuntu-latest' })
+      const blind = yield* select({ switchValue: 'auto', runId: circleRunId, event: 'push', api })
+      assert.strictEqual(blind.outputs.selected, 'false')
+      assert.include(blind.stdout, 'add CI_LANE_GITHUB_TOKEN to the CircleCI project')
+    }),
+  )
+
+  it.effect("billed GitHub minutes inside the reserve count as spent; last month's stuck Sengi job does not", () =>
+    Effect.gen(function* () {
+      const usage = JSON.stringify({ usageItems: [{ product: 'actions', sku: 'actions_linux', unitType: 'Minutes', quantity: 1950 }] })
+      const spent = yield* select({
+        switchValue: 'auto',
+        runId: githubRunId,
+        event: 'push',
+        env: { CI_RUNNER: sengiLabel, CI_LANE_GITHUB_TOKEN: 'owner-token' },
+        api: { ...history({ run7: [stuckOnSengi] }), 'users/o/settings/billing/usage': usage },
+      })
+      assert.strictEqual(spent.outputs.lane, 'circleci')
+      const lastMonth = job({
+        labels: [sengiLabel],
+        runner: '',
+        created: '2026-10-31T23:00:00Z',
+        status: 'completed',
+        conclusion: 'cancelled',
+        completed: '2026-11-01T02:00:00Z',
+      })
+      const renewed = yield* select({
+        switchValue: 'auto',
+        runId: githubRunId,
+        event: 'push',
+        env: { CI_RUNNER: sengiLabel },
+        api: history({ run7: [lastMonth] }),
+      })
+      assert.deepStrictEqual(renewed.outputs, { ...onGithub, lane: 'sengi', selected: 'true', runner: sengiLabel })
+    }),
+  )
+
+  it.effect('skips a push to main once main moved past it, and runs it while it is the head or the head is unknown', () =>
+    Effect.gen(function* () {
+      const superseded = yield* select({
+        switchValue: 'circleci',
+        runId: circleRunId,
+        event: 'push',
+        env: onMain,
+        api: { 'repos/o/r/commits/main': 'b'.repeat(40) },
+      })
+      assert.strictEqual(superseded.outputs.selected, 'false')
+      assert.include(superseded.stdout, '::notice title=superseded::')
+      const current = yield* select({ switchValue: 'circleci', runId: circleRunId, event: 'push', env: onMain, api: { 'repos/o/r/commits/main': builtSha } })
+      assert.strictEqual(current.outputs.selected, 'true')
+      const unknown = yield* select({ switchValue: 'github', runId: githubRunId, event: 'push', env: onMain })
+      assert.strictEqual(unknown.outputs.selected, 'true')
+      const dispatch = yield* select({
+        switchValue: 'github',
+        runId: githubRunId,
+        event: 'workflow_dispatch',
+        env: onMain,
+        api: { 'repos/o/r/commits/main': 'b'.repeat(40) },
+      })
+      assert.strictEqual(dispatch.outputs.selected, 'true')
+    }),
+  )
+
+  it.effect('commits a switch the script accepts, gates every job after `changes` on it and places each on its runner', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
-      assert.oneOf((yield* fs.readFileString(`${root}.github/ci-provider`)).trim(), ['github', 'circleci'])
+      assert.oneOf((yield* fs.readFileString(`${root}.github/ci-provider`)).trim(), ['auto', 'sengi', 'github', 'circleci'])
       const workflow = yield* fs.readFileString(`${root}.github/workflows/ci.yml`)
       const jobs = workflow
         .slice(workflow.indexOf('\njobs:\n'))
         .split(/\n {2}(?=[a-z][a-z-]*:\n)/)
         .slice(1)
-      const ungated = jobs
-        .filter(job => !job.startsWith('changes:'))
-        .filter(job => !/\n {4}if: .*needs\.changes\.outputs\.(selected == 'true'|provider == 'github')/.test(job))
-        .map(job => job.slice(0, job.indexOf(':')))
+      const later = jobs.filter(job => !job.startsWith('changes:'))
+      const name = (job: string) => job.slice(0, job.indexOf(':'))
+      const ungated = later.filter(job => !/\n {4}if: .*needs\.changes\.outputs\.(selected == 'true'|provider == 'github')/.test(job)).map(name)
+      const unplaced = later.filter(job => !job.includes("\n    runs-on: ${{ needs.changes.outputs.runner || 'ubuntu-latest' }}\n")).map(name)
       assert.isAbove(jobs.length, 5)
       assert.deepStrictEqual(ungated, [])
+      assert.deepStrictEqual(unplaced, [], 'a job reading vars.CI_RUNNER directly waits forever once Sengi is spent')
+      assert.include(jobs.find(job => job.startsWith('changes:')) ?? '', '\n    runs-on: ubuntu-latest\n')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 })
