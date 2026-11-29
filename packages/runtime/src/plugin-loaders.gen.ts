@@ -13,6 +13,7 @@ type PluginModules = {
   '@maocode/agent-presets': typeof import('@maocode/agent-presets')
   '@maocode/artifacts': typeof import('@maocode/artifacts')
   '@maocode/backlog': typeof import('@maocode/backlog')
+  '@maocode/best-of': typeof import('@maocode/best-of')
   '@maocode/budgets': typeof import('@maocode/budgets')
   '@maocode/cache': typeof import('@maocode/cache')
   '@maocode/carrier-iroh': typeof import('@maocode/carrier-iroh')
@@ -94,6 +95,7 @@ export const pluginLoaders: PluginLoaders = {
   '@maocode/agent-presets': () => import('@maocode/agent-presets'),
   '@maocode/artifacts': () => import('@maocode/artifacts'),
   '@maocode/backlog': () => import('@maocode/backlog'),
+  '@maocode/best-of': () => import('@maocode/best-of'),
   '@maocode/budgets': () => import('@maocode/budgets'),
   '@maocode/cache': () => import('@maocode/cache'),
   '@maocode/carrier-iroh': () => import('@maocode/carrier-iroh'),

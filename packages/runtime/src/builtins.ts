@@ -33,6 +33,7 @@ import { decideBuiltin } from './decide-builtin.ts'
 import { plansBuiltin } from './plans-builtin.ts'
 import { integrationQueueBuiltin } from './integration-queue-builtin.ts'
 import { cacheBuiltin } from './cache-builtin.ts'
+import { bestOfBuiltin } from './best-of-builtin.ts'
 import { handoffBuiltin } from './handoff-builtin.ts'
 import { advisorBuiltin } from './advisor-builtin.ts'
 import { webToolsBuiltin } from './web-tools-builtin.ts'
@@ -576,6 +577,8 @@ const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
   integrationQueueBuiltin(),
   // Off by default: a shared result cache serves the fleet from this installation, so a server opts in.
   cacheBuiltin(),
+  // Off by default: one batch spends N model turns and N workspaces on one task, and picks nothing on its own.
+  bestOfBuiltin(),
   // After triggers, threads and the backlog: agent messages wake turns; tasks claim backlog items.
   ...collabBuiltins(),
   ...ContentRuntime.builtins(),

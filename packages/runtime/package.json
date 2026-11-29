@@ -26,6 +26,7 @@
     "@maocode/ai-accounts": "workspace:*",
     "@maocode/artifacts": "workspace:*",
     "@maocode/backlog": "workspace:*",
+    "@maocode/best-of": "workspace:*",
     "@maocode/budgets": "workspace:*",
     "@maocode/cache": "workspace:*",
     "@maocode/carrier-iroh": "workspace:*",
