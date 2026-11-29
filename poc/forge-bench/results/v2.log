@@ -1,0 +1,38 @@
+version          node-bundle            wallMs=30.4 [29.3–31.8]  rssMiB=48 [47.9–48]  cpuMs=20 [10–20]
+version          node+compile-cache     wallMs=29.2 [28.4–32.3]  rssMiB=48.1 [48–48.2]  cpuMs=20 [14–20]
+version          bun-bytecode           wallMs=40.4 [37.3–43.4]  rssMiB=55.8 [55.6–55.9]  cpuMs=30 [30–36]
+version          snapshot-none          wallMs=130 [127.3–139.2]  rssMiB=101 [101–101]  cpuMs=120 [110–126]
+version          snapshot-trace         wallMs=200.5 [192.3–204.3]  rssMiB=125.9 [125.8–126]  cpuMs=190 [180–190]
+help             node-bundle            wallMs=230.5 [225.1–236.3]  rssMiB=108.8 [108.4–109.1]  cpuMs=270 [264–280]
+help             node+compile-cache     wallMs=188.3 [187.5–191.5]  rssMiB=95.2 [94.5–95.5]  cpuMs=230 [230–236]
+help             bun-bytecode           wallMs=115.9 [113.8–118.4]  rssMiB=115.2 [114.1–115.8]  cpuMs=200 [190–200]
+help             snapshot-none          wallMs=266.7 [264.6–274.2]  rssMiB=138.7 [138.4–139.3]  cpuMs=320 [310–330]
+help             snapshot-trace         wallMs=297 [295.2–308.9]  rssMiB=154.3 [154.1–155]  cpuMs=360 [350–370]
+status           node-bundle            wallMs=550.9 [543.1–567.9]  rssMiB=148.2 [147–148.7]  cpuMs=670 [664–706]
+status           node+compile-cache     wallMs=468.4 [462–473.9]  rssMiB=140.1 [139.9–141]  cpuMs=590 [580–606]
+status           bun-bytecode           wallMs=243 [238.8–252.5]  rssMiB=144.2 [142.8–145.6]  cpuMs=410 [400–430]
+status           snapshot-none          wallMs=474.4 [468.1–486.8]  rssMiB=161.2 [160.5–161.7]  cpuMs=590 [580–616]
+status           snapshot-trace         wallMs=391.6 [384.9–406.6]  rssMiB=161.3 [160.7–162.2]  cpuMs=490 [474–522]
+threads-list     node-bundle            wallMs=399.2 [393–407.5]  rssMiB=120.8 [120.6–121.2]  cpuMs=490 [480–500]
+threads-list     node+compile-cache     wallMs=335.8 [333.5–345.7]  rssMiB=109.8 [109.6–110.3]  cpuMs=420 [420–430]
+threads-list     bun-bytecode           wallMs=193.8 [184.9–210.5]  rssMiB=132.5 [132–132.8]  cpuMs=330 [320–350]
+threads-list     snapshot-none          wallMs=363.2 [359.6–374.1]  rssMiB=138.9 [133.5–139.5]  cpuMs=440 [430–470]
+threads-list     snapshot-trace         wallMs=322.4 [317.1–330.1]  rssMiB=149.4 [149.1–154.9]  cpuMs=340 [330–350]
+turn             node-bundle            wallMs=906.7 [900–916.2]  rssMiB=182.7 [182.2–182.9]  cpuMs=1065 [1059–1071]
+turn             node+compile-cache     wallMs=818.5 [809.2–829.2]  rssMiB=177.4 [177.2–177.6]  cpuMs=970 [960–983]
+turn             bun-bytecode           wallMs=487.2 [477.4–501.1]  rssMiB=183.1 [182.4–184.5]  cpuMs=775 [759–792]
+turn             snapshot-none          wallMs=786.9 [777.9–793.2]  rssMiB=183.8 [183.6–184.1]  cpuMs=930 [919–941]
+turn             snapshot-trace         wallMs=716.8 [706.7–721.9]  rssMiB=178.9 [178.8–179.1]  cpuMs=830 [820–841]
+file:///tmp/forge/repo/poc/forge-bench/bench.mjs:70
+        reject(new Error(`${variant.name} serve exited ${code}: ${stderr.slice(-800)}`))
+               ^
+
+Error: bun-bytecode serve exited 1: error: `mao serve` (pid 131591) already serves /tmp/forge/bench/home-c at http://127.0.0.1:37641; two servers on one home would run its triggers and schedules twice
+hint: Open it with `MAOCODE_HOME=/tmp/forge/bench/home-c mao web login`, stop it with `kill 131591`, or serve another installation with `MAOCODE_HOME=<another directory> mao serve`.
+
+    at ChildProcess.<anonymous> (file:///tmp/forge/repo/poc/forge-bench/bench.mjs:70:16)
+    at ChildProcess.wrapper (node:events:639:12)
+    at ChildProcess.emit (node:events:514:28)
+    at ChildProcess._handle.onexit (node:internal/child_process:324:12)
+
+Node.js v24.22.3

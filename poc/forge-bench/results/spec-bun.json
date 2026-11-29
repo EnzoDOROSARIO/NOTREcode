@@ -1,0 +1,24 @@
+{
+  "cpus": "4-7",
+  "runs": 15,
+  "warmup": 3,
+  "cwd": "/tmp/forge/bench/project",
+  "env": {
+    "MAOCODE_PROJECT": "/tmp/forge/bench/project",
+    "NODE_NO_WARNINGS": "1",
+    "MAOCODE_SCRIPTED_MODEL": "/tmp/forge/bench/script.json",
+    "MAOCODE_SECRET_BENCH_TOKEN": "bench-only"
+  },
+  "variants": [
+    { "name": "bun-bytecode", "command": ["/tmp/forge/out/baseline/mao-bun-bytecode"], "env": { "MAOCODE_HOME": "/tmp/forge/bench/home-f" } },
+    { "name": "bun-single-graph", "command": ["/tmp/forge/out/single/mao-bun-single"], "env": { "MAOCODE_HOME": "/tmp/forge/bench/home-g" } }
+  ],
+  "workloads": [
+    { "id": "version", "args": ["--version"] },
+    { "id": "help", "args": ["--help"] },
+    { "id": "status", "args": ["status", "--json"] },
+    { "id": "threads-list", "args": ["threads", "list", "--json"] },
+    { "id": "turn", "args": ["-p", "hi"], "runs": 10 },
+    { "id": "serve", "args": ["serve", "--host", "127.0.0.1", "--port", "0"], "serve": true, "runs": 6, "warmup": 1, "settleMs": 3000 }
+  ]
+}

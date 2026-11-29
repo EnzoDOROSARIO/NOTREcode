@@ -1,0 +1,6 @@
+serve            node-bundle            wallMs=594 [588.7–597.9]  rssMiB=154.8 [153.5–156.1]  pssMiB=111.9 [110.5–113.1]  readyRssMiB=145.7 [145–146.5]
+serve            node+compile-cache     wallMs=502.3 [498.3–512.9]  rssMiB=149.4 [149–150.5]  pssMiB=106.4 [106–107.5]  readyRssMiB=139.6 [138.5–140.4]
+serve            bun-bytecode           wallMs=259.2 [251–266.9]  rssMiB=153.2 [152.7–154.4]  pssMiB=150.8 [150.3–152]  readyRssMiB=152.6 [152.2–155.6]
+serve            snapshot-none          wallMs=478.7 [473.5–483]  rssMiB=172.3 [172.1–172.6]  pssMiB=133.8 [133.7–134.1]  readyRssMiB=164.1 [164–164.4]
+serve            snapshot-trace         wallMs=404 [401.1–419.2]  rssMiB=169.4 [168.9–169.4]  pssMiB=131.4 [130.9–131.5]  readyRssMiB=161 [160.9–161.2]
+load 0.98 2.77 3.12 1/444 137359 → 0.55 1.98 2.78 2/441 137787
