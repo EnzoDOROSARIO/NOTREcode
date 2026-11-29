@@ -194,6 +194,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 12. ◐ Workflow definitions that work on any durability backend, plus a visual workflow editor and inspector. Missing: the editor. Goals stay their own plugin ([plans/32](plans/32-plans-as-steps.md) decision 2), so folding them into a one-step plan is not missing: it is rejected.
 13. ◐ Replay a run from its record without repeating side effects, and fork a live "what if" from any point (done). Deterministic simulation of workflows is not built.
 14. ○ Other durability backends (Effect Workflow and Durable Objects are candidates).
+15. ✓ A turn keeps running when the client that started it exits, and another client attaches to it and streams it from its own cursor without a lost or repeated event. The turn run is durable, the progress log is offset-addressed, and `mao chat --follow --after <cursor>` attaches from a second process (`plans/05-execution-durability.md`, `plans/work/turns-survive-cli.md`).
 
 ## 8. Work management
 
