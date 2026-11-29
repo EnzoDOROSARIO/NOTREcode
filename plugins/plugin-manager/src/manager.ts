@@ -47,6 +47,9 @@ export const managerId = 'plugin-manager'
 
 type Manifest = Omit<PluginManifest, 'id'>
 
+/** A lock entry with writable fields, so `kind` and `command` are set only when present. */
+type LockEntryFields = { -readonly [Key in keyof LockEntry]: LockEntry[Key] }
+
 /** One config file change inside a transaction: `update` maps the file's current object to the new one. */
 export interface Edit {
   readonly file: string
@@ -414,11 +417,12 @@ export const makeManager = (options: ManagerOptions) =>
             ),
           )
         const url = yield* path.toFileUrl(path.join(directory, known.lock.entry))
-        const module: Readonly<Record<string, unknown>> = yield* Effect.tryPromise({
+        const module = yield* Effect.tryPromise({
           try: () => import(url.href),
           catch: error => Store.failed(`the entry of ${known.id} could not be imported: ${String(error)}`, `Reinstall it: mao plugins update ${known.id}.`),
         })
-        const value = module[exportName]
+        // The export is external data: `Schema.isSchema` is the boundary that decides it is a schema.
+        const value: Schema.Json = module[exportName]
         return Schema.isSchema(value) ? Option.some(value) : Option.none<Schema.Top>()
       })
 
@@ -716,15 +720,15 @@ export const makeManager = (options: ManagerOptions) =>
               'The source changed under the same commit or version (a force-push, a republished package or an edited directory): review it, then `mao plugins update` to accept the new content.',
             )
           const foreign = manifest.kind === undefined || manifest.kind === 'typescript' ? undefined : manifest.kind
-          const declared: LockEntry = {
+          const declared: LockEntryFields = {
             source: parsed,
             resolved: fetched.resolved,
             integrity,
             version: manifest.version ?? '0.0.0',
             entry: manifest.entry,
-            ...(foreign === undefined ? {} : { kind: foreign }),
-            ...(foreign === 'stdio' ? { command: manifest.command ?? [manifest.entry] } : {}),
           }
+          if (foreign !== undefined) declared.kind = foreign
+          if (foreign === 'stdio') declared.command = manifest.command ?? [manifest.entry]
           // Only a non-local placement is recorded: `local` is the default everywhere and the lockfile stays byte-stable.
           const placement = manifest.placement
           const entry: LockEntry = placement === undefined || placement === 'local' ? declared : { ...declared, placement }
@@ -1064,6 +1068,13 @@ export const makeManager = (options: ManagerOptions) =>
       })
       const refused = present || network.allowUnenforced ? [] : lacking.map(known => known.id)
       const ok = refused.length === 0
+      const isolationHint = () => {
+        if (present) return 'Plugins not granted net run without the network.'
+        if (network.allowUnenforced) return 'No sandbox: plugins not granted net still have the network (plugins.isolationNetwork.allowUnenforced is set).'
+        if (refused.length === 0)
+          return 'No sandbox, but no installed plugin needs one yet; a plugin installed without net will be refused until you grant it or set allowUnenforced.'
+        return `No sandbox: ${refused.join(', ')} ${refused.length === 1 ? 'is' : 'are'} refused. Grant net (mao plugins enable <id> --grant net) or set plugins.isolationNetwork.allowUnenforced.`
+      }
       return {
         sandbox: present ? 'available' : 'unavailable',
         detail: present ? wrapper.pipe(Option.getOrElse((): ReadonlyArray<string> => [])).join(' ') : `no network sandbox was found for ${host.platform}`,
@@ -1071,13 +1082,7 @@ export const makeManager = (options: ManagerOptions) =>
         refused,
         ok,
         choices: ok ? [] : [...refused, 'allowUnenforced'],
-        hint: present
-          ? 'Plugins not granted net run without the network.'
-          : network.allowUnenforced
-            ? 'No sandbox: plugins not granted net still have the network (plugins.isolationNetwork.allowUnenforced is set).'
-            : refused.length === 0
-              ? 'No sandbox, but no installed plugin needs one yet; a plugin installed without net will be refused until you grant it or set allowUnenforced.'
-              : `No sandbox: ${refused.join(', ')} ${refused.length === 1 ? 'is' : 'are'} refused. Grant net (mao plugins enable <id> --grant net) or set plugins.isolationNetwork.allowUnenforced.`,
+        hint: isolationHint(),
       } satisfies IsolationStatus
     })
 
