@@ -53,12 +53,13 @@ describe('the typed URL state', () => {
     assert.deepStrictEqual(PageUrl.decode(''), PageUrl.initial)
     assert.deepStrictEqual(
       PageUrl.decode(
-        '?thread=t1&panel=p2&settings=island:health&q=release+notes&sort=oldest&filter=archived&board=1&boardFilter=attention&usageBy=account&usageRange=30d',
+        '?thread=t1&panel=p2&settings=island:health&discover=goals&q=release+notes&sort=oldest&filter=archived&board=1&boardFilter=attention&usageBy=account&usageRange=30d',
       ),
       {
         thread: 't1',
         panel: 'p2',
         settings: 'island:health',
+        discover: 'goals',
         q: 'release notes',
         sort: 'oldest',
         filter: 'archived',

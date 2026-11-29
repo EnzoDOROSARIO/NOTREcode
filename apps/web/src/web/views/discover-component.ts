@@ -1,4 +1,4 @@
-import { Command, Component, UiSchema } from '@effect/ui'
+import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { DiscoverEntry, decodeProjection } from '@maocode/discover-ui/catalog'
@@ -12,12 +12,13 @@ import {
   pluginsEnable,
   pluginsList,
 } from '@maocode/plugin-manager/contracts'
-import { Effect, Option, Schema } from 'effect'
+import { Effect, Option, Schema, Stream } from 'effect'
 import { settingsNote, settingsPanel } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { IslandEvents } from '../effect-ui/island.ts'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
+import { PageUrl } from '../url-state.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
 import { DiscoverRows, type DiscoverRow } from './discover-panel.ts'
 import { render } from './discover-render.ts'
@@ -43,6 +44,8 @@ export const DiscoverMessage = UiSchema.TaggedEnum({
   /** The page serves no catalog: why, and the one thing to do about it. */
   CatalogUnreachable: { hint: Schema.String },
   Selected: { id: Schema.String },
+  /** The address bar moved (Back or Forward): show the plugin's page it names now, or the list when it names none. */
+  OpenedByUrl: { id: Schema.String },
   /** The write to run: the row's own switch, off to on or on to off. */
   Toggle: { id: Schema.String, enable: Schema.Boolean },
   Toggled: { id: Schema.String, result: ChangeResult },
@@ -252,7 +255,7 @@ const DiscoverDef = Html.component({ name: 'Discover', model: DiscoverModel, mes
 
 export const DiscoverNoDeps = DiscoverDef.make({
   init: $ =>
-    $.set({ plugins: [], steps: [], selected: null, entries: null, catalogNote: null, catalogRead: false, loaded: false, notice: null, error: '' }).run(
+    $.set({ plugins: [], steps: [], selected: PageUrl.read().discover === '' ? null : PageUrl.read().discover, entries: null, catalogNote: null, catalogRead: false, loaded: false, notice: null, error: '' }).run(
       LoadPlugins.make(),
       LoadSteps.make(),
       LoadCatalog.make(),
@@ -262,12 +265,27 @@ export const DiscoverNoDeps = DiscoverDef.make({
     LoadedSteps: ($, { steps }) => $.evolve({ steps }),
     CatalogAnswered: ($, { json }) => $.evolve({ ...catalogOf(json), catalogRead: true }),
     CatalogUnreachable: ($, { hint }) => $.evolve({ entries: null, catalogNote: { message: 'no catalog in this build', hint }, catalogRead: true }),
-    Selected: ($, { id }) => $.evolve({ selected: id, notice: null }),
+    Selected: ($, { id }) => {
+      PageUrl.write({ discover: id === '' ? null : id }, 'push')
+      return $.evolve({ selected: id, notice: null })
+    },
+    OpenedByUrl: ($, { id }) => $.evolve({ selected: id === '' ? null : id, notice: null }),
     Toggle: ($, { id, enable }) => $.run(Toggle.make({ id, enable })),
     Toggled: ($, { result }) => $.evolve({ notice: { tone: 'info', message: wroteText(result) } }).run(LoadPlugins.make()),
     FailedWrite: ($, { message }) => $.evolve({ notice: { tone: 'error', message } }),
     Failed: ($, { message }) => $.evolve({ loaded: true, error: message }),
   },
+  subscriptions: () => [
+    // The open plugin's page is a place a link can name, so Back and Forward are that choice again.
+    Subscription.make(
+      'discoverUrl',
+      typeof window === 'undefined'
+        ? Stream.empty
+        : Stream.fromEventListener<PopStateEvent>(window, 'popstate').pipe(
+            Stream.map(() => DiscoverMessage.OpenedByUrl({ id: PageUrl.read().discover })),
+          ),
+    ),
+  ],
   view: (h, model) => {
     const listed = DiscoverRows.of({ entries: model.entries ?? [], plugins: model.plugins, cataloged: model.entries !== null })
     const selected = model.selected === null ? undefined : listed.find(row => row.id === model.selected)

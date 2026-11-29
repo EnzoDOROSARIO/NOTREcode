@@ -49,6 +49,7 @@ export interface PageUrlState {
   readonly thread: string
   readonly panel: string
   readonly settings: string
+  readonly discover: string
   readonly q: string
   readonly sort: ThreadSort
   readonly filter: ThreadFilter
@@ -63,6 +64,7 @@ const initial: PageUrlState = {
   thread: '',
   panel: '',
   settings: '',
+  discover: '',
   q: '',
   sort: 'recent',
   filter: 'all',
@@ -96,6 +98,7 @@ export class PageUrl {
       thread: raw(params, 'thread'),
       panel: raw(params, 'panel'),
       settings: decoded(SettingsSection, raw(params, 'settings'), ''),
+      discover: raw(params, 'discover'),
       q: raw(params, 'q'),
       sort: decoded(ThreadSort, raw(params, 'sort'), initial.sort),
       filter: decoded(ThreadFilter, raw(params, 'filter'), initial.filter),

@@ -33,6 +33,8 @@ export const UsageMessage = UiSchema.TaggedEnum({
   FailedLoadUsage: { by: UsageChartBy, range: UsageRange, message: Schema.String },
   ChoseBreakdown: { by: UsageChartBy },
   ChoseRange: { range: UsageRange },
+  /** The address bar moved (Back or Forward): the chart follows the window and breakdown it names now. */
+  UrlState: { by: UsageChartBy, range: UsageRange },
   ClickedStartThread: {},
 })
 
@@ -283,9 +285,22 @@ export const UsageNoDeps = UsageDef.make({
       PageUrl.write({ usageRange: range === PageUrl.initial.usageRange ? null : range }, 'push')
       return $.evolve({ range, loading: true, error: '' }).run(LoadUsage.make({ by: $.model.by, range }))
     },
+    UrlState: ($, { by, range }) =>
+      by === $.model.by && range === $.model.range
+        ? $
+        : $.evolve({ by, range, loading: true, error: '' }).run(LoadUsage.make({ by, range })),
     ClickedStartThread: $ => $.emit(UsageEvents.RequestedNewThread()),
   },
   subscriptions: () => [
+    // The chart writes its window and breakdown to the URL, so Back and Forward are the same two choices again.
+    Subscription.make(
+      'usageUrl',
+      typeof window === 'undefined'
+        ? Stream.empty
+        : Stream.fromEventListener<PopStateEvent>(window, 'popstate').pipe(
+            Stream.map(() => UsageMessage.UrlState({ by: PageUrl.read().usageBy, range: PageUrl.read().usageRange })),
+          ),
+    ),
     Subscription.make(
       'turns',
       Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(agentEvents, {})))).pipe(

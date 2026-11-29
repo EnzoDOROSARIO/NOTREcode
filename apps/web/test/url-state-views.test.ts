@@ -7,6 +7,8 @@ import { Story } from '@effect/ui/testing'
 import { Effect } from 'effect'
 import { LoadThreadsPage, ReadClock, SearchThreads, ThreadListMessage, ThreadListNoDeps } from '../src/web/views/thread-list-component.ts'
 import { Message as BacklogMessage } from '../src/web/views/backlog.ts'
+import { LoadUsage, UsageMessage, UsageNoDeps } from '../src/web/views/usage-component.ts'
+import { DiscoverMessage, DiscoverNoDeps, LoadCatalog, LoadPlugins, LoadSteps } from '../src/web/views/discover-component.ts'
 
 /**
  * Every view that owns a shareable choice writes it to the address bar, through `PageUrl`: this drives each view's own
@@ -52,6 +54,54 @@ describe('a view writes the choice it owns to the URL', () => {
       list.resolve(SearchThreads, ThreadListMessage.FoundHits({ hits: [] }))
       list.send(ThreadListMessage.ClearedQuery())
       assert.isFalse(search().includes('q='))
+    }),
+  )
+
+  it.effect('the usage chart, and Back moving its window and breakdown', () =>
+    Effect.gen(function* () {
+      const chart = yield* Story.make(UsageNoDeps, {})
+      const loaded = (by: 'provider' | 'account', range: '7d' | '30d') =>
+        UsageMessage.SucceededLoadUsage({ by, range, groups: [], titles: {}, now: 0 })
+      chart.resolve(LoadUsage, loaded('provider', '7d'))
+      chart.send(UsageMessage.ChoseRange({ range: '30d' }))
+      chart.resolve(LoadUsage, loaded('provider', '30d'))
+      assert.include(search(), 'usageRange=30d')
+      chart.send(UsageMessage.ChoseBreakdown({ by: 'account' }))
+      chart.resolve(LoadUsage, loaded('account', '30d'))
+      assert.include(search(), 'usageBy=account')
+
+      // Back: the address bar names the last window again, and the chart follows it without another choice.
+      globalThis.history.replaceState(null, '', '/?usageRange=30d')
+      chart.send(UsageMessage.UrlState({ by: 'provider', range: '30d' }))
+      assert.strictEqual(chart.model.by, 'provider')
+      assert.strictEqual(chart.model.range, '30d')
+      chart.resolve(LoadUsage, loaded('provider', '30d'))
+    }),
+  )
+
+  it.effect('the plugin page Discover has open, and Back closing it again', () =>
+    Effect.gen(function* () {
+      const panel = yield* Story.make(DiscoverNoDeps, {})
+      panel
+        .resolve(LoadPlugins, DiscoverMessage.LoadedPlugins({ plugins: [] }))
+        .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+        .resolve(LoadCatalog, DiscoverMessage.CatalogUnreachable({ hint: 'Serve /catalog.json beside the app.' }))
+      panel.send(DiscoverMessage.Selected({ id: 'goals' }))
+      assert.include(search(), 'discover=goals')
+
+      // Back: the address bar names the list again, and the panel follows it without another click.
+      globalThis.history.replaceState(null, '', '/')
+      panel.send(DiscoverMessage.OpenedByUrl({ id: '' }))
+      assert.isNull(panel.model.selected)
+
+      // A reload boots on the URL: the plugin page it names is open without a click.
+      globalThis.history.replaceState(null, '', '/?discover=backlog')
+      const reloaded = yield* Story.make(DiscoverNoDeps, {})
+      reloaded
+        .resolve(LoadPlugins, DiscoverMessage.LoadedPlugins({ plugins: [] }))
+        .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
+        .resolve(LoadCatalog, DiscoverMessage.CatalogUnreachable({ hint: 'Serve /catalog.json beside the app.' }))
+      assert.strictEqual(reloaded.model.selected, 'backlog')
     }),
   )
 
