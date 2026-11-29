@@ -1,13 +1,12 @@
-import { describe, it } from '@effect/vitest'
+import { assert, describe, it } from '@effect/vitest'
 import { Scene } from 'foldkit/test'
-import { body } from '../src/web/views/profiles-body.ts'
-import type { Message, Model } from '../src/web/views/profiles.ts'
+import { body, ProfilesIsland } from '../src/web/views/profiles-body.ts'
+import { Message, type Model } from '../src/web/views/profiles.ts'
 
 /**
- * Settings › Profile's headline (QA #19): a refused `profiles.list` used to read "The defaults (minimal): no profile
- * applies here", which is a claim about the installation the page never got to make. The headline only names the
- * defaults once a list came back with no active profile; a refusal says the read failed and the alert below carries the
- * server's reason.
+ * Settings › Profile's Foldkit half: the body draws nothing but the island (`views/profiles-component.ts`), so the page's
+ * own model keeps only what it acts on — the active profile's look, which its theme and layout subscriptions apply. The
+ * rows, the badge and the switch live in the island and are proved in `profiles.effect.test.ts`.
  */
 
 const model = (fields: Partial<Model> = {}): Model => ({
@@ -23,50 +22,36 @@ const view = body.view
 if (view === undefined) throw new Error('the profiles body has no view')
 
 const scene = (given: Model, ...steps: ReadonlyArray<Scene.SceneStep<Model, Message, undefined>>) =>
-  Scene.scene<Model, Message>({ update: given => ({ model: given }), view }, Scene.given(given), ...steps)
+  Scene.scene<Model, Message>({ update: body.update, view }, Scene.given(given), ...steps)
 
 describe('web: Settings › Profile', () => {
-  it('a refused profiles.list says the read failed instead of claiming no profile applies', () => {
+  it('the body mounts the profiles island and draws no rows of its own', () => {
     scene(
-      model({ error: 'OperationDenied: the server does not expose profiles.list' }),
-      Scene.expect(Scene.text('The active profile could not be read; the profiles are not shown.')).toExist(),
-      Scene.expect(Scene.text('The defaults (minimal): no profile applies here.')).not.toExist(),
-      Scene.expect(Scene.text('Reading profiles…')).not.toExist(),
+      model(),
+      Scene.expect(Scene.selector('#profiles-island')).toExist(),
+      // The rows and the headline belong to the island: a second copy here would fight it for the same ids.
+      Scene.expect(Scene.selector('#profiles')).not.toExist(),
+      Scene.expect(Scene.selector('#profile-active')).not.toExist(),
+      // The island reads the profiles itself; what it reports back is the one message the page takes from it.
+      Scene.Mount.expectHas(ProfilesIsland),
+      Scene.Mount.resolve(
+        ProfilesIsland,
+        Message.Loaded({ list: { active: null, chosen: false, profiles: [] }, look: { profile: null, theme: null, layout: null } }),
+      ),
+      Scene.expect(Scene.selector('#profiles-island')).toExist(),
     )
   })
 
-  it('a list that answered with no active profile names the defaults', () => {
-    scene(
-      model({ list: { active: null, chosen: false, profiles: [] } }),
-      Scene.expect(Scene.text('The defaults (minimal): no profile applies here.')).toExist(),
-      Scene.expect(Scene.text('Reading profiles…')).not.toExist(),
-    )
+  it('a load the island reports hands the page the look its theme and layout apply', () => {
+    const list = { active: null, chosen: false, profiles: [] }
+    const look = { profile: 'tester', theme: 'dusk', layout: 'focus' }
+    const loaded = body.update(model(), Message.Loaded({ list, look }))
+    assert.deepStrictEqual(loaded.model, { list, look, busy: '', notice: '', error: '' })
   })
 
-  it('a list that answered names the active profile and where it came from', () => {
-    scene(
-      model({
-        list: {
-          active: { name: 'alex', selectedBy: 'installation', source: 'home' },
-          chosen: true,
-          profiles: [{ name: 'alex', description: '', source: 'home', active: true, shadowed: false }],
-        },
-      }),
-      Scene.expect(Scene.text('alex, the installation default.')).toExist(),
-      Scene.expect(Scene.selector('#profile-active')).toHaveAttr('data-active-profile', 'alex'),
-    )
-  })
-
-  it('names the flag and the environment when they chose the profile', () => {
-    scene(
-      model({
-        list: {
-          active: { name: 'alex', selectedBy: 'invocation', source: 'home' },
-          chosen: true,
-          profiles: [{ name: 'alex', description: '', source: 'home', active: true, shadowed: false }],
-        },
-      }),
-      Scene.expect(Scene.text('alex, chosen with --profile or MAOCODE_PROFILE.')).toExist(),
-    )
+  it('a load the island itself owns starts no read in the page', () => {
+    // The island reads on mount; the page asking for a read again would show a second, disagreeing answer.
+    const asked = body.update(model(), Message.Load())
+    assert.isUndefined(asked.commands)
   })
 })
