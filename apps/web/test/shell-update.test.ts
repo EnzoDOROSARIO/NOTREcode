@@ -1,0 +1,223 @@
+import { Component } from '@effect/ui'
+import { assert, describe, it } from '@effect/vitest'
+import { browserStore, LayoutStore } from '@maocode/docklayout'
+import { createRegistry } from '@maocode/docklayout/ui/body'
+import { LayoutMessage } from '@maocode/docklayout/ui/model'
+import { Effect, Layer } from 'effect'
+import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
+import { KernelClient } from '../src/web/kernel-client.ts'
+import { SettingsSectionsMessage } from '../src/web/shell/settings-sections-part.ts'
+import { type ShellBodyRequirements, ShellLayout } from '../src/web/shell/shell-layout.ts'
+import { ShellMessage, type ShellModel } from '../src/web/shell/shell-model.ts'
+import { ShellRead } from '../src/web/shell/shell-read.ts'
+import { makePlaceWriter } from '../src/web/shell/shell-subscriptions.ts'
+import { makeShellActions, makeShellUpdate, shellCommands } from '../src/web/shell/shell-update.ts'
+// @vitest-environment happy-dom
+
+/**
+ * The URL half of the Effect UI shell's update, ported from `url-back.test.ts`: the page writes one history entry per
+ * place the person opens, closes or switches to, and follows the entry the browser lands on. The update, the Commands it
+ * issues (run through their real layers over a browser layout store), and the place writer the subscription calls are
+ * the real ones; only the thread panels' first read of the kernel (`LoadContext`) is left out.
+ */
+
+const layoutKey = 'maocode.layout.shell-update-test'
+const store = Layer.succeed(LayoutStore, browserStore({ key: layoutKey, storage: globalThis.localStorage }))
+
+const registry = createRegistry<ShellBodyRequirements>()
+ShellLayout.registerKinds(registry)
+const shell = makeShellUpdate({ registry, shellActions: makeShellActions(Effect.succeed([])) })
+
+const search = (): string => globalThis.location.search
+const entries = (): number => globalThis.history.length
+
+const fresh = (): void => {
+  globalThis.history.go(-(entries() - 1))
+  globalThis.history.replaceState(null, '', '/')
+  globalThis.localStorage.removeItem(layoutKey)
+}
+
+/** The page's place writer and the layers its Commands run with, for one case. */
+const harness = Effect.gen(function* () {
+  const scene = yield* SceneKernel.make({ scene: 'shell-update', fixtures: [] })
+  const layer = shellCommands.pipe(Layer.provideMerge(Layer.mergeAll(store, Layer.succeed(KernelClient, KernelClient.of(scene.client)))))
+  const write = makePlaceWriter()
+
+  /** One Message and everything the update does with it: each Command's own Effect, and the Messages those produce. */
+  const settle = (model: ShellModel, message: ShellMessage) =>
+    Effect.gen(function* () {
+      let current = model
+      const pending: Array<ShellMessage> = [message]
+      for (const next of pending) {
+        const applied = shell.update(current, next)
+        current = applied.model
+        for (const command of applied.commands) {
+          if (command._tag !== 'Effect' || command.name === 'LoadContext') continue
+          const produced = yield* Effect.provide(command.effect, layer)
+          if (!Component.isNoop(produced)) pending.push(produced)
+        }
+      }
+      return current
+    })
+
+  const step = (model: ShellModel, message: ShellMessage) => settle(model, message).pipe(Effect.tap(next => Effect.sync(() => write(ShellRead.placeOf(next)))))
+
+  const pressBack = (model: ShellModel) =>
+    Effect.suspend(() => {
+      globalThis.history.back()
+      return step(model, ShellMessage.ChangedUrl({ search: search().replace(/^\?/u, '') }))
+    })
+
+  const pressForward = (model: ShellModel) =>
+    Effect.suspend(() => {
+      globalThis.history.forward()
+      return step(model, ShellMessage.ChangedUrl({ search: search().replace(/^\?/u, '') }))
+    })
+
+  /** The page a phone boots: connected, its saved layout restored (there is none), phone-sized. */
+  const booted = settle(shell.init('').model, ShellMessage.ReceivedStatus({ status: 'connected' })).pipe(
+    Effect.flatMap(model => settle(model, ShellMessage.GotPanelsMessage({ message: LayoutMessage.Restored({ document: null, notice: '' }) }))),
+    Effect.flatMap(model => settle(model, ShellMessage.GotPanelsMessage({ message: LayoutMessage.ChangedViewport({ phone: true }) }))),
+    Effect.tap(model => Effect.sync(() => write(ShellRead.placeOf(model)))),
+  )
+
+  const withThreadA = booted.pipe(
+    Effect.flatMap(model => step(model, ShellMessage.RequestedThreadPanel({ request: { threadId: 'tA', title: 'A', newTab: false, panel: 'p1' } }))),
+    Effect.flatMap(model => step(model, ShellMessage.SyncedThreadPanels())),
+  )
+
+  const openSecondThread = (model: ShellModel) =>
+    step(model, ShellMessage.RequestedThreadPanel({ request: { threadId: 'tB', title: 'B', newTab: true, panel: '' } })).pipe(
+      Effect.flatMap(next => step(next, ShellMessage.SyncedThreadPanels())),
+    )
+
+  return { step, pressBack, pressForward, booted, withThreadA, openSecondThread }
+})
+
+const shownPanel = (model: ShellModel) => {
+  const group = model.panels.layout.groups[model.panels.layout.active ?? '']
+  return group === undefined ? undefined : model.panels.layout.panels[group.active]
+}
+
+const shownThread = (model: ShellModel) => {
+  const panel = shownPanel(model)
+  return panel === undefined ? '' : (model.threads[panel.id]?.threadView.threadId ?? '') || ShellLayout.threadOf(panel)
+}
+
+describe('the Effect UI shell writes one entry per place, and Back returns to it', () => {
+  it.effect('opening a thread from another writes one entry naming it, and Back shows the thread before it', () =>
+    Effect.gen(function* () {
+      fresh()
+      const page = yield* harness
+      const first = yield* page.withThreadA
+      assert.strictEqual(search(), '?panel=p1&view=thread&thread=tA')
+      const mark = entries()
+
+      const second = yield* page.openSecondThread(first)
+      assert.strictEqual(entries(), mark + 1, 'a second thread is exactly one more entry')
+      assert.include(search(), 'thread=tB')
+      const panelB = shownPanel(second)?.id
+      assert.isDefined(panelB)
+
+      const back = yield* page.pressBack(second)
+      assert.strictEqual(shownThread(back), 'tA', 'Back shows the thread that was open before it')
+      assert.strictEqual(shownPanel(back)?.id, 'p1')
+
+      const forward = yield* page.pressForward(back)
+      assert.strictEqual(shownThread(forward), 'tB')
+      assert.strictEqual(shownPanel(forward)?.id, panelB)
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('closing the shown tab writes one entry naming the tab shown next, and Back shows the closed tab again', () =>
+    Effect.gen(function* () {
+      fresh()
+      const page = yield* harness
+      const opened = yield* page.openSecondThread(yield* page.withThreadA)
+      const panelB = shownPanel(opened)?.id ?? ''
+      const mark = entries()
+
+      const closed = yield* page.step(opened, ShellMessage.GotPanelsMessage({ message: LayoutMessage.ClosedTab({ panel: panelB }) }))
+      assert.isUndefined(closed.panels.layout.panels[panelB])
+      assert.strictEqual(entries(), mark + 1)
+      assert.strictEqual(search(), '?panel=p1&view=thread&thread=tA')
+
+      const back = yield* page.pressBack(closed)
+      assert.strictEqual(shownThread(back), 'tB')
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('a tab that is not a thread, and a Settings section, are one entry each', () =>
+    Effect.gen(function* () {
+      fresh()
+      const page = yield* harness
+      const thread = yield* page.withThreadA
+      let mark = entries()
+
+      const usage = yield* page.step(thread, ShellMessage.GotPanelsMessage({ message: LayoutMessage.ActivatedTab({ panel: 'p3' }) }))
+      assert.strictEqual(search(), '?panel=p3&view=usage')
+      assert.strictEqual(entries(), mark + 1)
+
+      mark = entries()
+      const traces = yield* page.step(usage, ShellMessage.GotPanelsMessage({ message: LayoutMessage.ActivatedTab({ panel: 'p4' }) }))
+      assert.strictEqual(entries(), mark + 1)
+
+      const back = yield* page.pressBack(traces)
+      assert.strictEqual(shownPanel(back)?.id, 'p3')
+      const forward = yield* page.pressForward(back)
+      assert.strictEqual(shownPanel(forward)?.id, 'p4')
+
+      mark = entries()
+      const settings = yield* page.step(forward, ShellMessage.OpenedSettingsTab())
+      assert.strictEqual(entries(), mark + 1, 'opening the Settings tab is exactly one entry')
+      assert.include(search(), 'settings=general')
+
+      mark = entries()
+      const section = yield* page.step(
+        settings,
+        ShellMessage.GotSettingsSectionsMessage({ message: SettingsSectionsMessage.Opened({ value: 'usage', push: true }) }),
+      )
+      assert.strictEqual(section.settingsTab, 'usage')
+      assert.strictEqual(entries(), mark + 1, 'a Settings section is exactly one entry')
+      assert.include(search(), 'settings=usage')
+
+      const sectionBack = yield* page.pressBack(section)
+      assert.strictEqual(sectionBack.settingsTab, 'general')
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('Back onto a tab this device has since closed refines that entry to the tab it shows instead', () =>
+    Effect.gen(function* () {
+      fresh()
+      const page = yield* harness
+      const opened = yield* page.openSecondThread(yield* page.withThreadA)
+      const panelB = shownPanel(opened)?.id ?? ''
+      const closed = yield* page.step(opened, ShellMessage.GotPanelsMessage({ message: LayoutMessage.ClosedTab({ panel: panelB }) }))
+
+      const back = yield* page.pressBack(closed)
+      assert.strictEqual(shownThread(back), 'tB')
+      assert.include(search(), 'thread=tB')
+      assert.notInclude(search(), `panel=${panelB}`)
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('a link from another device lands on the kind of panel it names, since that device minted the id', () =>
+    Effect.gen(function* () {
+      fresh()
+      const page = yield* harness
+      const booted = yield* page.booted
+      const mark = entries()
+      globalThis.history.replaceState(null, '', '/?panel=p9&view=usage')
+      const landed = yield* page.step(booted, ShellMessage.ChangedUrl({ search: 'panel=p9&view=usage' }))
+      assert.strictEqual(shownPanel(landed)?.kind, 'usage')
+      assert.strictEqual(shownPanel(landed)?.id, 'p3')
+      assert.include(search(), 'panel=p3')
+      assert.strictEqual(entries(), mark, 'a link is not a step of its own: the entry it landed on is refined')
+
+      const elsewhere = yield* page.booted
+      globalThis.history.replaceState(null, '', '/?panel=p9&view=nope')
+      const unchanged = yield* page.step(elsewhere, ShellMessage.ChangedUrl({ search: 'panel=p9&view=nope' }))
+      assert.strictEqual(shownPanel(unchanged)?.id, shownPanel(elsewhere)?.id)
+    }).pipe(Effect.scoped),
+  )
+})

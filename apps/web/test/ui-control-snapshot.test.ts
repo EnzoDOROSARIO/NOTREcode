@@ -1,10 +1,14 @@
 import { assert, describe, it } from '@effect/vitest'
+import { createRegistry } from '@maocode/docklayout/ui/body'
 import { decodeUiSnapshot, uiSnapshotFindings } from '@maocode/ui-control'
 import { Effect } from 'effect'
 import { threadsApplication } from '../src/web/main.ts'
 import { ThreadPanel } from '../src/web/thread-panel.ts'
 import { WebItems, WebOverlays, webPlaceOf, webUiSnapshot } from '../src/web/ui-control/snapshot.ts'
 import { pageUrl } from './fixtures/url.ts'
+import { showThread, ThreadPanelPart } from '../src/web/shell/thread/thread-panel-part.ts'
+import type { ShellBodyRequirements } from '../src/web/shell/shell-layout.ts'
+import { makeShellActions, makeShellUpdate } from '../src/web/shell/shell-update.ts'
 
 /**
  * The frame the web surface publishes (golden rule 12): the rows a driver addresses by id, the overlays it may close, and
@@ -109,5 +113,21 @@ describe('the web surface as a snapshot', () => {
     assert.equal(frame.focus, null)
     assert.deepEqual(frame.items, [])
     assert.deepEqual(frame.place, { _tag: 'web', url: '/', route: '/' })
+  })
+
+  it('reads the Effect UI shell root’s Model unchanged: its first Model, and one thread tab on it', async () => {
+    const shell = makeShellUpdate({ registry: createRegistry<ShellBodyRequirements>(), shellActions: makeShellActions(Effect.succeed([])) }).init('').model
+    const empty = webUiSnapshot(shell, place, 0)
+    assert.deepEqual(uiSnapshotFindings(empty), [])
+    await Effect.runPromise(decodeUiSnapshot(empty))
+    assert.equal(empty.focus, null)
+    assert.deepEqual(empty.overlays, [])
+    const tab = showThread(ThreadPanelPart.init().model, { threadId: 't1', title: 'Fix the watcher', choice: undefined, runId: '' })
+    const frame = webUiSnapshot({ ...shell, currentPanel: 'p1', threads: { p1: { ...tab, threadView: { ...tab.threadView, draft: 'go' } } } }, place, 1)
+    assert.deepEqual(
+      frame.items.map(item => `${item.list}:${item.id}`),
+      ['tabs:p1'],
+    )
+    assert.equal(frame.composerLength, 2)
   })
 })
