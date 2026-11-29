@@ -7,14 +7,14 @@ import { usageReport } from '@maocode/observability/contracts'
 import { runsGet, runsWatch, type RunState } from '@maocode/runs/contracts'
 import { messagesList, threadsCreate, threadsFork, threadsGet, threadsList, type Thread } from '@maocode/threads/contracts'
 import { threadsHandoff } from '@maocode/handoff/contracts'
-import { shellRun } from '@maocode/tools-core/contracts'
+import { fsMentions, shellRun } from '@maocode/tools-core/contracts'
 import { Cause, Clock, Deferred, Effect, Fiber, FileSystem, Option, Path, Queue, Ref, Schema, Stdio, Stream, Terminal } from 'effect'
 import { commandTable, replCommands } from './command-table.ts'
 import { cliErrors, type CliFailure } from './errors.ts'
 import { exposedManifest } from './exposed/manifest.ts'
 import { exposedPlan } from './exposed/plan.ts'
 import { type EditorKey, type EditorState, lineEditor } from './line-editor.ts'
-import { expandMentions } from './mentions.ts'
+import { expandMentions, mentionCandidates, mentionLimit } from './mentions.ts'
 import { itemLine } from '@maocode/inbox/lines'
 import { Output } from './output.ts'
 import type { CliRequirements } from './runtime.ts'
@@ -286,6 +286,40 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
       const editor = yield* Ref.make<EditorState>(lineEditor.empty(history))
       const prompt = Effect.map(Ref.get(session), current => (current.threadId === null ? 'mao › ' : `mao ${current.threadId.slice(0, 8)} › `))
 
+      /**
+       * What one Tab offers for the mention being typed: the paths `fs.mentions` ranks for it, this project's threads
+       * (by title or id) and the agents — read once per Tab, never per keystroke, and each source's failure just drops
+       * its rows. Nothing is read unless an `@` word sits at the cursor.
+       */
+      const mentionRows = (state: EditorState) =>
+        Effect.gen(function* () {
+          const typing = lineEditor.mentionTyping(state)
+          if (typing === null) return []
+          const current = yield* Ref.get(session)
+          const wanted = (kind: 'file' | 'thread' | 'agent') => typing.kind === null || typing.kind === kind
+          const [files, threads, agents] = yield* Effect.all(
+            [
+              wanted('file')
+                ? calls.invoke(fsMentions, { query: typing.target, limit: mentionLimit }).pipe(
+                    Effect.map(found => found.paths),
+                    Effect.orElseSucceed((): ReadonlyArray<string> => []),
+                  )
+                : Effect.succeed<ReadonlyArray<string>>([]),
+              wanted('thread')
+                ? calls.invoke(threadsList, { project: current.project, limit: mentionLimit }).pipe(
+                    Effect.map(page => page.threads),
+                    Effect.orElseSucceed((): ReadonlyArray<Thread> => []),
+                  )
+                : Effect.succeed<ReadonlyArray<Thread>>([]),
+              wanted('agent')
+                ? calls.invoke(agentsList, {}).pipe(Effect.orElseSucceed((): ReadonlyArray<{ readonly id: string }> => []))
+                : Effect.succeed<ReadonlyArray<{ readonly id: string }>>([]),
+            ] as const,
+            { concurrency: 3 },
+          )
+          return mentionCandidates({ kind: typing.kind, files, threads, agents })
+        })
+
       /** Raw mode: the line editor. Line mode (pipes, `mao repl` without a terminal): Terminal.readLine. */
       const readLine: Effect.Effect<Read> = Effect.gen(function* () {
         const shown = yield* prompt
@@ -314,7 +348,10 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
               yield* out.diagnostic(`\n(Ctrl-C again to leave; threads and runs stay)\n${lineEditor.render(shown, step.state)}`)
               break
             case 'Complete': {
-              const completed = lineEditor.complete(step.state, step.state.buffer.startsWith('/') ? slashNames : [])
+              const completed =
+                lineEditor.mentionTyping(step.state) === null
+                  ? lineEditor.complete(step.state, step.state.buffer.startsWith('/') ? slashNames : [])
+                  : lineEditor.completeMention(step.state, yield* mentionRows(step.state))
               yield* Ref.set(editor, completed)
               yield* out.diagnostic(lineEditor.render(shown, completed))
               break

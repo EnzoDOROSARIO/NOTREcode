@@ -9,6 +9,17 @@ export interface EditorKey {
   readonly meta: boolean
 }
 
+/** A row the `@` completion offers: the token a composer inserts, and what it is matched on. */
+export interface MentionCandidate {
+  readonly token: string
+  /** What the row reads as: the path, the thread's title, the agent's id. */
+  readonly label: string
+  /** What the token points at; an id, so a short id completes too. */
+  readonly target: string
+  /** The source already matched this row against the typed text (a fuzzy path search), so no prefix filter applies. */
+  readonly ranked: boolean
+}
+
 export interface EditorState {
   readonly buffer: string
   readonly cursor: number
@@ -100,18 +111,62 @@ const editorStep = (state: EditorState, key: EditorKey): { readonly state: Edito
   return { state: edit(state, before + text + after, state.cursor + text.length), action: { _tag: 'Redraw' } }
 }
 
-/** Completes the word under the cursor to the longest common prefix of the candidates. */
-const completeWith = (state: EditorState, candidates: ReadonlyArray<string>): EditorState => {
+/** The word the cursor ends, and where it starts: what Tab completes. */
+const wordAt = (state: EditorState) => {
   const before = state.buffer.slice(0, state.cursor)
   const word = /\S*$/u.exec(before)?.[0] ?? ''
-  const matching = candidates.filter(candidate => candidate.startsWith(word))
+  return { word, start: before.length - word.length }
+}
+
+/** The line with the word under the cursor replaced, the cursor after the replacement; no shorter text, no edit. */
+const replaceWord = (state: EditorState, completed: string): EditorState => {
+  const word = wordAt(state)
+  if (completed.length <= word.word.length) return state
+  return edit(state, state.buffer.slice(0, word.start) + completed + state.buffer.slice(state.cursor), word.start + completed.length)
+}
+
+/** Completes the word under the cursor to the longest common prefix of the candidates. */
+const completeWith = (state: EditorState, candidates: ReadonlyArray<string>): EditorState => {
+  const word = wordAt(state)
+  const matching = candidates.filter(candidate => candidate.startsWith(word.word))
   const [first] = matching
   if (first === undefined) return state
   let prefix = first
   for (const candidate of matching) while (!candidate.startsWith(prefix)) prefix = prefix.slice(0, -1)
-  const completed = matching.length === 1 ? `${prefix} ` : prefix
-  const start = before.length - word.length
-  return edit(state, before.slice(0, start) + completed + state.buffer.slice(state.cursor), start + completed.length)
+  return replaceWord(state, matching.length === 1 ? `${prefix} ` : prefix)
+}
+
+/** What is typed after an `@`: the kind a `file:`-style prefix names (null until one is typed), and the rest. */
+const mentionTyping = (state: EditorState): { readonly kind: string | null; readonly target: string } | null => {
+  const word = wordAt(state)
+  if (!word.word.startsWith('@')) return null
+  const typed = word.word.slice(1)
+  const colon = typed.indexOf(':')
+  const kind = colon === -1 ? null : typed.slice(0, colon)
+  if (kind !== null && kind !== 'file' && kind !== 'thread' && kind !== 'agent') return null
+  return { kind, target: colon === -1 ? typed : typed.slice(colon + 1) }
+}
+
+/**
+ * Completes the `@` mention being typed: rows whose label or target starts with what follows the `@` (a row a source
+ * already ranked matches as is), narrowed to one kind by a typed `file:`/`thread:`/`agent:` prefix. A unique row inserts
+ * its whole token and a space, several insert their common prefix, and nothing longer than what was typed leaves the line
+ * alone — a completion never eats the `@` it started from.
+ */
+const completeMention = (state: EditorState, candidates: ReadonlyArray<MentionCandidate>): EditorState => {
+  const typing = mentionTyping(state)
+  if (typing === null) return state
+  const typed = typing.target.toLowerCase()
+  const matching = candidates.filter(
+    candidate =>
+      (typing.kind === null || candidate.token.startsWith(`@${typing.kind}:`)) &&
+      (candidate.ranked || candidate.label.toLowerCase().startsWith(typed) || candidate.target.toLowerCase().startsWith(typed)),
+  )
+  const [first] = matching
+  if (first === undefined) return state
+  let prefix = first.token
+  for (const candidate of matching) while (!candidate.token.startsWith(prefix)) prefix = prefix.slice(0, -1)
+  return replaceWord(state, matching.length === 1 ? `${prefix} ` : prefix)
 }
 
 /** The ANSI sequence that redraws the prompt line with the cursor in place. */
@@ -120,5 +175,15 @@ const renderLine = (prompt: string, state: EditorState) => {
   return `\r\u001b[2K${prompt}${state.buffer}${back > 0 ? `\u001b[${back}D` : ''}`
 }
 
-/** The editor as one namespace: an empty state, the key reducer, tab completion and the redraw sequence. */
-export const lineEditor = { empty: emptyEditor, step: editorStep, complete: completeWith, render: renderLine }
+/**
+ * The editor as one namespace: an empty state, the key reducer, tab completion for a word (`/` commands) and for an `@`
+ * mention, the mention being typed, and the redraw sequence.
+ */
+export const lineEditor = {
+  empty: emptyEditor,
+  step: editorStep,
+  complete: completeWith,
+  completeMention,
+  mentionTyping,
+  render: renderLine,
+}

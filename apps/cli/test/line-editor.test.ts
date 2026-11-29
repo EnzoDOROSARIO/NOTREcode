@@ -1,7 +1,17 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { Effect, FileSystem, Path, type Scope } from 'effect'
 import { type EditorKey, type EditorState, lineEditor } from '../src/line-editor.ts'
+import { expandMentions, mentionCandidates } from '../src/mentions.ts'
 
-const { empty: emptyEditor, step: editorStep, complete: completeWith, render: renderLine } = lineEditor
+const { empty: emptyEditor, step: editorStep, complete: completeWith, completeMention, mentionTyping, render: renderLine } = lineEditor
+
+/** A case that reads the disk (a mentioned file) or a scratch project. */
+const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
+  it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
+
+/** A thread id as the store writes them. */
+const threadId = '01JABCDEFGHJKMNPQRSTVWXYZ0'
 
 const key = (name: string, options: Partial<EditorKey> = {}): EditorKey => ({ input: undefined, name, ctrl: false, meta: false, ...options })
 const typed = (text: string): EditorKey => ({ input: text, name: text, ctrl: false, meta: false })
@@ -60,4 +70,72 @@ describe('line editor', () => {
     const state = press(emptyEditor([]), typed('abc'), key('left'), key('left')).state
     assert.strictEqual(renderLine('> ', state), '\r\u001b[2K> abc\u001b[2D')
   })
+
+  it('tab completes an @ mention to the token the web and TUI composers insert', () => {
+    const state = press(emptyEditor([]), typed('look at @wor')).state
+    // A thread titled `workspace audit`: the row its title matches, and the token `Mentions.token` writes for it.
+    const rows = mentionCandidates({ kind: null, files: [], threads: [{ id: threadId, title: 'workspace audit' }], agents: [] })
+    assert.deepStrictEqual(
+      rows.map(row => row.token),
+      [`@thread:${threadId}`],
+    )
+    assert.strictEqual(completeMention(state, rows).buffer, `look at @thread:${threadId} `)
+  })
+})
+
+describe('the @ completion rows', () => {
+  it('names the kinds a typed prefix narrows, and null while none is typed', () => {
+    const state = press(emptyEditor([]), typed('look at @wor')).state
+    assert.deepStrictEqual(mentionTyping(state), { kind: null, target: 'wor' })
+    assert.deepStrictEqual(mentionTyping(press(emptyEditor([]), typed('@thread:abc')).state), { kind: 'thread', target: 'abc' })
+    assert.isNull(mentionTyping(press(emptyEditor([]), typed('an email@example.com')).state), 'an @ inside a word is no mention')
+    assert.isNull(mentionTyping(press(emptyEditor([]), typed('meet @peer:x')).state), 'an unknown kind completes nothing')
+  })
+
+  it('completes a thread by its title and by its short id, and an agent by its id', () => {
+    const byTitle = mentionCandidates({ kind: null, files: [], threads: [{ id: threadId, title: 'workspace audit' }], agents: [] })
+    assert.strictEqual(completeMention(press(emptyEditor([]), typed('@workspace audit')).state, byTitle).buffer, '@workspace audit', 'a space ends the mention')
+    assert.strictEqual(completeMention(press(emptyEditor([]), typed('@01JABC')).state, byTitle).buffer, `@thread:${threadId} `)
+    const byAgent = mentionCandidates({ kind: 'agent', files: [], threads: [], agents: [{ id: 'build' }] })
+    assert.strictEqual(completeMention(press(emptyEditor([]), typed('@agent:bu')).state, byAgent).buffer, '@agent:build ')
+  })
+
+  it('inserts a path with a space as the %20 a composer writes', () => {
+    const spaced = mentionCandidates({ kind: null, files: ['my notes.md'], threads: [], agents: [] })
+    assert.strictEqual(completeMention(press(emptyEditor([]), typed('@my')).state, spaced).buffer, '@file:my%20notes.md ')
+  })
+
+  it('a row per kind carries its kind, so a second kind never eats the @ it was typed from', () => {
+    const both = mentionCandidates({
+      kind: null,
+      files: ['src/world.ts'],
+      threads: [{ id: threadId, title: 'workspace audit' }],
+      agents: [],
+    })
+    assert.deepStrictEqual(
+      both.map(row => row.token),
+      ['@file:src/world.ts', `@thread:${threadId}`],
+      'files first, as mentionKinds orders them',
+    )
+    const buffer = completeMention(press(emptyEditor([]), typed('look at @wor')).state, both).buffer
+    assert.strictEqual(buffer, 'look at @wor', 'nothing longer is offered, so the line keeps what was typed')
+  })
+})
+
+describe('a mentioned token', () => {
+  live('a composer’s @file: token inlines the path it names, and a thread or agent token is left to the loop', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const project = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-mention-' })
+      yield* fs.writeFileString(path.join(project, 'spec.md'), 'remember the word banana\n')
+      const file = yield* expandMentions({ text: 'look at @file:spec.md', project })
+      assert.deepStrictEqual(file.attached, ['spec.md'], 'the token names the same file @spec.md does')
+      assert.include(file.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n'), 'banana', 'the file’s text reaches the turn')
+      const peer = yield* expandMentions({ text: 'compare @thread:01JABCDEFGHJKMNPQRSTVWXYZ0 and @agent:build', project })
+      assert.deepStrictEqual(peer.attached, [], 'a thread and an agent are resolved by the loop, not read from disk')
+      assert.deepStrictEqual(peer.missing, [], 'a token is never a missing file')
+      assert.strictEqual(peer.parts.length, 1, 'no file part is made up for a token')
+    }),
+  )
 })
