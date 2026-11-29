@@ -1,4 +1,4 @@
-> Status (2026-11-29, revised): **Decided.** The static first pass builds on `@astahmer/module-graph` (oxc-based, the owner's, measured equal to `vitest related`); the runtime record stays the precision layer, with one borrowed idea (record every file a test unit reads, not only the source it executes). Nothing lands from this plan yet; the runtime prototype it reviews lives on the `p4-test-select` branch, which is not on this line.
+> Status (2026-11-29, revised): **Decided.** The static first pass builds on `@astahmer/module-graph` (oxc-based, the owner's, measured equal to `vitest related`); the runtime record stays the precision layer, rebuilt on land's look model and carry rule (§6 Ataraxy combo): every look a unit makes, missing paths and listings included, plus the bodies of the functions it executed. Nothing lands from this plan yet; the runtime prototype it reviews lives on the `p4-test-select` branch, which is not on this line.
 
 # Plan: test selection — which tool it builds on
 
@@ -68,3 +68,61 @@ Selection is an operation (`tests.select`), not a script only: the CLI, an agent
 2. **Cache invalidation.** The static graph's cache and the runtime record must key on content hash, not mtime, or a rebase carries a stale answer.
 3. **Open:** whether the runtime record lives in the repo, in the result cache (`VISION` 30) or in a per-machine store.
 4. **Open:** whether the record covers `plugins/*` at all, given a plugin loaded at runtime is reached by no test's import graph but by the plugin loader's own directory scan.
+
+## 6. Ataraxy combo
+
+The owner asked for the `ataraxy-labs` organization to be read properly and combined with the static graph and the runtime record. All 17 repos were cloned on `emi-wsl` (WSL2 x86_64, 16 cores, Node 24.22.3) under `~/scratch/ataraxy/`, the prebuilt release binaries were checksum-verified and run there, never on the Mac. Per-repo verdicts are rows TS1–TS5 and TS14–TS28 in [plans/15](../15-inspiration.md#test-selection-2026-11-29); this section holds what was measured and the design.
+
+### 6.1 What they built
+
+One idea in three layers. **land** records, per test unit, every look the process makes in the kernel (eBPF, or `strace` without root), values each look by hash, and carries the stored verdict when every look hashes the same (`merge-laws/MergeLaws/Carry.lean` proves that sound for a hermetic unit). **sem** and **weave** parse code into entities with tree-sitter: sem answers impact and diff questions, weave merges per entity. **inspect** scores a diff's entities by risk. The recorder ships only as a 13 MB static binary inside `land-action` (no license file); `sem`, `weave` and `merge-laws` are MIT/Apache; `inspect` is FSL-1.1.
+
+The recorder's data model (`inspect observe … --json`): a global `looked` list of strings and, per unit, indices into it plus `outcome`, `complete`, `escapes`, `wrote_tree`, `wrote_out`. A look is `file:<path>` (content read), `dir:<path>` (a listing), `kind:<path>` (an existence or type probe, a missing path included), `meta:<path>` (a stat) inside the tree, and `out:b|m|l:<path>` outside it. The state directory holds `record.json`, `facts/`, `hashes/` and `listing.json` (496 KB for three Python units).
+
+### 6.2 Measured on `emi-wsl`
+
+| Run | Result |
+| --- | --- |
+| land recorder, `land-action-example` (3 pytest units, `--sensor strace`) | record 0.8 s; edit `shop/receipt.py` → 1 ran, 2 carried; add `tests/new_helper.py` → 3 ran (`dir:tests` changed) |
+| land entity layer, two tests over `src/math.ts` (`f`, `g`), edit `g`'s body | `node test/*.test.ts`: `f` carried; `vitest run --pool=forks`: `f` carried; `--pool=threads`: both reran; `node --test` (a child per file): both reran |
+| same, trailing newline / a line inserted above `g` / a type-only edit in `g`'s signature | both reran (the skeleton keeps line positions) |
+| `sem impact --diff 98163256~1..98163256 --tests` | 199 test files in 0.14 s: `pnpm-workspace.yaml` is not read, so every `@maocode/*` edge is lost |
+| same with a scratch `workspaces` field in `package.json` | 962 in 0.12 s, a superset of `vitest related`'s 929 (+33, unattributed) |
+| `sem impact --entity-id … --tests` per changed entity (29) | union 1 195 test files in 14 s: name-based entity edges (`Notice::id` → 864) are coarser than files |
+| `inspect diff 98163256` | 53 entity reviews; `runtime.ts::boot` Critical, blast radius 10 000 |
+
+Two conclusions. Static entity-level impact does not beat the file graph on TypeScript; function-level precision comes from what a unit *executed*, which is what land's entity layer reads from V8 and what our prototype already records. And the look model closes the two holes §1 left open: a `kind:` probe of a missing path or a `dir:` listing makes a new file rerun the units that looked for it, and a `file:` look on a fixture or `apps/cli/artifacts/*.txt` makes a data change rerun the units that read it.
+
+### 6.3 The combo
+
+```
+change ──► static pass (@astahmer/module-graph, TS7) ──► candidate units
+                                                         │
+             record of each unit on its base ◄───────────┤
+             (looks + executed bodies, §6.1 model)       ▼
+                                          carry rule (Carry.lean, TS14):
+                                          every look hashes the same,
+                                          skeleton + executed bodies unchanged,
+                                          last verdict passed, never flipped,
+                                          record complete (no escapes)
+                                                         │
+                         carried ◄───────────────────────┴──────► run (and re-record)
+```
+
+1. **Static pass first, as the bound.** module-graph names the units that can reach the change. A unit outside that set and without a record still runs (no record means no proof), so the static pass never removes a unit on its own; it orders and bounds.
+2. **Record per unit, land's model, our recorders.** In-process: the existing Vitest setup hook keeps its V8 coverage and adds, per touched file, the skeleton hash (oxc: the file with function bodies blanked) and the hash of each executed body. Out-of-process reads (fixtures, artifacts, children, missing-path probes): a Linux adapter that runs the unit under `strace -f -e trace=%file,getdents64` through `effect/process` and maps syscalls to `file:` / `dir:` / `kind:` / `meta:` looks; on macOS, no read adapter, so any change that is not a TS source the V8 record covers runs the static set.
+3. **Carry rule, proven shape.** The decision function is a pure function over (record, current hashes) whose property tests state `carry_sound` and `unrelated_change` from `Carry.lean`. Refusals name the look that changed, as land's `why` does.
+4. **Hermeticity and flakes.** Vitest stays on `pool: 'forks'` (measured: threads loses the entity layer). A unit that writes outside its scratch home is an escape, not carried. A failed unit is never carried; one that fails beside others is rerun alone, and a flip goes to quarantine.
+5. **Records per workspace.** Each jj workspace keeps its record beside `main@origin`'s; only the land queue's green run writes main's.
+6. **Not taken:** land's binary (no license; asking is an open row in [31-deferred](../31-deferred.md#test-selection-ataraxy-combo)), the hosted product, `sem` as a selector (a cross-check at most), weave (deferred, merge not selection), inspect (FSL, review not selection).
+
+### 6.4 First work order
+
+**WO1 — `tooling/test-select`: record format and carry decision, no recorder yet.**
+
+1. `tooling/test-select/src/record.ts`: Effect Schema for `UnitRecord { unit, tree, verdict: passed | failed | flaky, complete, escapes, looks: Array<{ kind: file | dir | kind | meta, path, hash }>, functions: Array<{ path, skeleton, bodies: Array<{ start, end, hash }> }> }`, one JSON file per unit under the workspace's record directory.
+2. `tooling/test-select/src/carry.ts`: `decide({ record, current })` → `Carried` or `Run { reason: no-record | look-changed(path) | skeleton-changed(path) | body-changed(path, start) | failed | flaky | incomplete }`. `current` hashes come from `FileSystem` and oxc; no `node:*`.
+3. Tests, all failing first: the property pair from `Carry.lean` over generated snapshots; the five fixtures measured above as unit cases (edit `g`'s body carries `f`; trailing newline reruns both; a new file in a listed directory reruns; a missing-path probe that now exists reruns; a failed record never carries).
+4. Acceptance: `pnpm exec vitest run tooling/test-select` green; the decision on the `math.ts` fixture matches land's recorder on `emi-wsl` case for case.
+
+WO2 wires the V8 hook to write `functions`; WO3 the Linux `strace` adapter for `looks`; WO4 the `tests.select` operation over module-graph + records. Each lands behind the off-by-default switch of §3.
