@@ -2,6 +2,7 @@ import { Host } from '@maocode/host'
 import { contribute, definePlugin } from '@maocode/kernel'
 import { Effect } from 'effect'
 import { shellEnvironment, toolOperations, workspaceRoot } from './contracts.ts'
+import { type FileChangedOptions, makeFileChanged, resolveFileChanged } from './file-changed.ts'
 import { fsContributions } from './fs-tools.ts'
 import { defaultLimits, type ToolLimits } from './limits.ts'
 import { makeReadLedger } from './read-ledger.ts'
@@ -15,6 +16,8 @@ export interface ToolsCoreOptions {
   readonly shell?: Partial<ShellOptions>
   /** The OS sandbox around `shell.run`. Absent or `mode: off` adds nothing to the call. */
   readonly sandbox?: SandboxOptions
+  /** Tell the next step which files it read changed on disk since. Off by default: `enabled` adds the contribution. */
+  readonly fileChanged?: FileChangedOptions
 }
 
 /**
@@ -31,7 +34,11 @@ export const toolsCorePlugin = (options: ToolsCoreOptions = {}) =>
       const limits = { ...defaultLimits, ...options.limits }
       const resolve = yield* makeResolver
       const root = contribute(workspaceRoot).impl({ name: 'installation-root', strength: 'default', run: () => Effect.succeed({ root: workspace.root }) })
-      const files = yield* fsContributions({ resolve, ledger: makeReadLedger(), limits })
+      const fileChanged = resolveFileChanged(options.fileChanged)
+      // Off: the ledger is the plain one, so a step costs no `stat` and the generation gets no contribution.
+      const changed = fileChanged.enabled ? yield* makeFileChanged(fileChanged) : undefined
+      const ledger = makeReadLedger()
+      const files = yield* fsContributions({ resolve, ledger: changed === undefined ? ledger : changed.tracking(ledger), limits })
       const shell = yield* shellContributions({ resolve, limits, shell: options.shell })
       const sandbox: ResolvedSandbox = resolveSandbox(options.sandbox)
       const sandboxed = yield* sandboxContributions({ resolve, sandbox })
@@ -45,6 +52,6 @@ export const toolsCorePlugin = (options: ToolsCoreOptions = {}) =>
             return { env: Object.fromEntries(Object.entries(env).flatMap(([name, value]) => (value === undefined ? [] : [[name, value]]))) }
           }),
       })
-      return [root, ...files, ...shell, ...sandboxed, environment]
+      return [root, ...files, ...shell, ...sandboxed, environment, ...(changed?.contributions ?? [])]
     }),
   })
