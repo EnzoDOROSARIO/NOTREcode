@@ -22,8 +22,8 @@ const configGet = defineOperation({
   output: Schema.Struct({ settings: Schema.Array(Schema.Struct({ value: Schema.Json })) }),
 })
 
-/** The agent runtimes that are loaded (`codex` only: OpenCode has none), and the configured default agent. */
-const harness = (options: { readonly defaultAgent?: string }) =>
+/** The agent runtimes that are loaded (`codex` unless a test turns another on: OpenCode has none at all). */
+const harness = (options: { readonly defaultAgent?: string; readonly loaded?: ReadonlyArray<string> }) =>
   definePlugin({
     id: 'harness',
     version: '1.0.0',
@@ -31,13 +31,13 @@ const harness = (options: { readonly defaultAgent?: string }) =>
     setup: Effect.succeed([
       contribute(agentsGet).impl({
         name: 'runtimes',
-        run: input => (input.id === 'codex' ? Effect.succeed({ id: input.id }) : Effect.fail({ _tag: 'AgentNotFound' as const })),
+        run: input => ((options.loaded ?? ['codex']).includes(input.id) ? Effect.succeed({ id: input.id }) : Effect.fail({ _tag: 'AgentNotFound' as const })),
       }),
       contribute(configGet).impl({ name: 'config', run: () => Effect.succeed({ settings: [{ value: options.defaultAgent ?? 'default' }] }) }),
     ]),
   })
 
-const view = (id: string, kind: 'codex' | 'opencode' | 'claude', auth: AuthState | null): AccountView => ({
+const view = (id: string, kind: 'codex' | 'opencode' | 'claude' | 'vibe', auth: AuthState | null): AccountView => ({
   account: {
     id,
     kind,
@@ -60,6 +60,10 @@ const kernelWith = (options: {
   readonly accounts: ReadonlyArray<AccountView>
   readonly defaultAgent?: string
   readonly checked?: Array<string>
+  /** The agent runtimes that are loaded; `codex` when a test does not say. */
+  readonly loaded?: ReadonlyArray<string>
+  /** What a probe-capable kind's own status command answers, when the test needs something other than the default. */
+  readonly probe?: (account: string) => AuthState
   /** A replayed script (`MAOCODE_SCRIPTED_MODEL`), loaded beside the providers as the CLI loads it. */
   readonly scripted?: boolean
 }) =>
@@ -72,10 +76,15 @@ const kernelWith = (options: {
       version: '1.0.0',
       setup: Effect.succeed([
         subscriptionRoute({
-          agents: { 'claude-code': 'claude', codex: 'codex' },
+          // The shipped `agent-loop.agents` default, Vibe included: `mao accounts adopt` creates `vibe-default` there.
+          agents: { 'claude-code': 'claude', codex: 'codex', vibe: 'vibe' },
           list: Effect.succeed(options.accounts),
-          // The CLI's own status command, as `accounts.status` runs it: the adopted Codex login is signed in.
-          status: account => Effect.sync(() => (options.checked?.push(account), { state: account.startsWith('codex') ? 'authenticated' : 'unknown' })),
+          // The CLI's own status command, as `accounts.status` runs it: the adopted Codex login is signed in, and a kind
+          // with no status command at all answers `unknown`.
+          status: account =>
+            Effect.sync(
+              () => (options.checked?.push(account), { state: options.probe?.(account) ?? (account.startsWith('codex') ? 'authenticated' : 'unknown') }),
+            ),
         }),
       ]),
     }),
@@ -118,6 +127,63 @@ describe('models.recommend with adopted subscriptions (dogfooding F7)', () => {
       assert.deepStrictEqual([recommended.agents, recommended.runtimesMissing], [[], []])
       assert.notInclude(recommended.reason, 'subscription')
       assert.strictEqual(recommended.recommended, 'scripted/default')
+    }),
+  )
+
+  it.effect('offers a Mistral Vibe login whose CLI cannot be asked, and names it as the runtime to turn on first', () =>
+    Effect.gen(function* () {
+      // The Linux first run: the only login on the machine is Vibe, and `mao accounts status vibe-default` can only
+      // answer `unknown` (the driver has no status command), so keeping only `authenticated` dropped the one account
+      // there was and the fresh machine was told nothing could answer.
+      const unchecked: Array<string> = []
+      const unloaded = yield* kernelWith({ accounts: [view('vibe-default', 'vibe', null)], checked: unchecked })
+      const missing = yield* unloaded.invoke(modelsRecommend, {})
+      assert.deepStrictEqual([missing.agents, missing.runtimesMissing], [[], ['vibe']])
+      assert.isFalse(missing.usable, 'a login whose runtime is off cannot answer yet')
+      assert.include(missing.reason, 'your vibe subscription is not a model')
+      assert.include(missing.reason, '`mao plugins enable agent-runtimes`')
+      assert.deepStrictEqual(unchecked, [], 'a kind with no status command is not asked: the answer is always `unknown`')
+
+      const loadedChecked: Array<string> = []
+      const loaded = yield* kernelWith({ accounts: [view('vibe-default', 'vibe', null)], loaded: ['vibe'], checked: loadedChecked })
+      const offered = yield* loaded.invoke(modelsRecommend, {})
+      assert.deepStrictEqual(offered.agents, ['vibe'])
+      assert.isTrue(offered.usable, 'the vibe runtime answers, so the offline fallback is not the only route')
+      assert.strictEqual(offered.recommended, 'offline/default', 'Vibe stays an agent, never an API model')
+      assert.include(offered.reason, 'your vibe subscription runs turns through its official CLI as agent vibe')
+      assert.include(offered.reason, '`mao config set agent-loop.defaultAgent vibe`')
+      assert.deepStrictEqual(loadedChecked, [])
+    }),
+  )
+
+  it.effect('keeps a Vibe login once checked or selected, and still drops the one that said it is signed out', () =>
+    Effect.gen(function* () {
+      // The `unknown` a check recorded is "could not ask", so the second read offers it without asking again.
+      const cached = yield* kernelWith({ accounts: [view('vibe-default', 'vibe', 'unknown')], loaded: ['vibe'] })
+      const again = yield* cached.invoke(modelsRecommend, {})
+      assert.deepStrictEqual(again.agents, ['vibe'])
+      assert.isTrue(again.usable)
+
+      // Once it is the default agent the offer is done: no repeated hint, and the route still counts as usable.
+      const selected = yield* kernelWith({ accounts: [view('vibe-default', 'vibe', null)], loaded: ['vibe'], defaultAgent: 'vibe' })
+      const settled = yield* selected.invoke(modelsRecommend, {})
+      assert.deepStrictEqual(settled.agents, [])
+      assert.isTrue(settled.usable)
+
+      const signedOut = yield* kernelWith({ accounts: [view('vibe-default', 'vibe', 'unauthenticated')], loaded: ['vibe'] })
+      const dropped = yield* signedOut.invoke(modelsRecommend, {})
+      assert.deepStrictEqual([dropped.agents, dropped.runtimesMissing], [[], []], 'an explicit sign-out always excludes')
+    }),
+  )
+
+  it.effect('still takes a kind that has a status command at its word: `unknown` there is not a login', () =>
+    Effect.gen(function* () {
+      const checked: Array<string> = []
+      const timedOut = yield* kernelWith({ accounts: [view('codex-default', 'codex', null)], checked, probe: () => 'unknown' })
+      assert.deepStrictEqual((yield* timedOut.invoke(modelsRecommend, {})).agents, [], 'a probe that answered nothing is not a login')
+      assert.deepStrictEqual(checked, ['codex-default'], 'a probe-capable kind is asked once')
+      const signedOut = yield* kernelWith({ accounts: [view('codex-default', 'codex', null)], probe: () => 'unauthenticated' })
+      assert.deepStrictEqual((yield* signedOut.invoke(modelsRecommend, {})).agents, [])
     }),
   )
 

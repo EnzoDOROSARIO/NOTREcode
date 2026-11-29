@@ -3,7 +3,7 @@ import { usageReport } from '@maocode/observability'
 import { Effect, Stream, Tracer } from 'effect'
 import { modelsAccount, modelsInvoke, modelsList, modelsRecommend, type ModelRequest } from '../src/contracts.ts'
 import { type ModelsSettings } from '../src/settings.ts'
-import { offlineModels, offlineReply, scriptedModels } from '../src/scripted.ts'
+import { offlineModels, scriptedModels } from '../src/scripted.ts'
 import { anthropicProvider } from '../src/anthropic.ts'
 import { deepseekProvider } from '../src/deepseek.ts'
 import { ask, collect, modelsKernel, recordingTracer, textOf } from './harness.ts'
@@ -375,7 +375,15 @@ describe('models.recommend', () => {
       const pick = yield* kernel.invoke(modelsRecommend, {})
       assert.deepInclude(pick, { recommended: 'offline/default', fallback: true, usable: false, choices: ['offline/default'] })
       assert.include(pick.reason, 'mao setup')
-      for (const _ of [1, 2]) assert.strictEqual(textOf(yield* collect(kernel, ask('offline/default', 'hi'))), offlineReply)
+      // The reply is what a first-time user reads: it must name the two commands that recover, and not enumerate
+      // providers the machine may not have (`mao models recommend` answers which ones are there).
+      for (const _ of [1, 2]) {
+        const reply = textOf(yield* collect(kernel, ask('offline/default', 'hi')))
+        assert.include(reply, 'offline fallback answering')
+        assert.include(reply, '`mao setup`')
+        assert.include(reply, '`mao models recommend`')
+        assert.notInclude(reply, 'OpenCode')
+      }
     }),
   )
 })

@@ -2,6 +2,7 @@ import { contribute, Kernel, whenLoaded } from '@maocode/kernel'
 import { type ModelRecommendation, modelsRecommend } from '@maocode/models'
 import { Effect, Option, Schema } from 'effect'
 import type { AccountKind, AccountView, AuthState } from './contracts.ts'
+import { drivers } from './drivers.ts'
 
 const DefaultAgent = Schema.Struct({ settings: Schema.Array(Schema.Struct({ value: Schema.Json })) })
 
@@ -32,12 +33,21 @@ const scriptedOnly = Effect.flatMap(Effect.service(Kernel), kernel =>
 )
 
 /**
+ * A kind whose driver has no status command cannot be asked whether it is signed in: `accounts.status` answers `unknown`
+ * for it every time, which is "could not ask", never "signed out". Mistral Vibe is such a kind (the Copilot driver has no
+ * status command either, and answers from its recorded login outcome), and counting only `authenticated` dropped the one
+ * account a first-run Linux machine had while the CLI cannot know the truth without asking interactively.
+ */
+const answersNoStatus = (kind: AccountKind) => kind !== 'api' && drivers[kind].status === null
+
+/**
  * Dogfooding F7: `mao setup --yes` adopted the Codex and OpenCode logins and still picked `offline/default`, because a
  * subscription is not a model route: its turns run through the official CLI as an external agent. `models.recommend`
- * now names those agents (`agents`) while one is usable (an enabled account its CLI reports signed in, its runtime
- * loaded) and is not already the default agent, and says why in `reason`; the setup step then makes it the default
- * agent. A signed-in subscription whose runtime is not loaded is named in `runtimesMissing`, so setup can turn the
- * runtimes on first. A login never checked (just adopted) is checked once through its CLI's own status command.
+ * now names those agents (`agents`) while one is usable (an enabled account its CLI reports signed in, or cannot be asked
+ * about at all, its runtime loaded) and is not already the default agent, and says why in `reason`; the setup step then
+ * makes it the default agent. A signed-in subscription whose runtime is not loaded is named in `runtimesMissing`, so
+ * setup can turn the runtimes on first. A login never checked (just adopted) is checked once through its CLI's own status
+ * command, unless that kind has no status command to run.
  */
 export const subscriptionRoute = (options: {
   readonly agents: Readonly<Record<string, Exclude<AccountKind, 'api'>>>
@@ -51,11 +61,17 @@ export const subscriptionRoute = (options: {
         Effect.gen(function* () {
           const kinds = new Set<AccountKind>(Object.values(options.agents))
           const enabled = (yield* Effect.orElseSucceed(options.list, () => [])).filter(view => view.account.enabled && kinds.has(view.account.kind))
-          const signedIn = yield* Effect.filter(enabled, view =>
-            view.auth !== null
-              ? Effect.succeed(view.auth.state === 'authenticated')
-              : Effect.map(Effect.option(options.status(view.account.id)), checked => Option.isSome(checked) && checked.value.state === 'authenticated'),
-          )
+          /** `unknown` is "could not ask" for a kind with no status command, and a timeout or a crash for one with it. */
+          const countsAsSignedIn = (kind: AccountKind, state: AuthState) => state === 'authenticated' || (state === 'unknown' && answersNoStatus(kind))
+          const signedIn = yield* Effect.filter(enabled, view => {
+            const kind = view.account.kind
+            return view.auth !== null
+              ? Effect.succeed(countsAsSignedIn(kind, view.auth.state))
+              : answersNoStatus(kind)
+                ? // Never probe a kind that has nothing to answer with: the call could only return `unknown`.
+                  Effect.succeed(true)
+                : Effect.map(Effect.option(options.status(view.account.id)), checked => Option.isSome(checked) && countsAsSignedIn(kind, checked.value.state))
+          })
           const current = yield* defaultAgent
           // A scripted replay is the whole point of the run: a subscription would answer instead of it.
           if (yield* scriptedOnly) return { ...recommendation, agents: [], runtimesMissing: [] }
