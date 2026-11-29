@@ -257,7 +257,7 @@ export const makeServerClientsPlugin = (options: ServerClientsOptions = {}) =>
                   slot: 'statusbar.items',
                   id: 'server-clients.remote',
                   title: 'Connected clients',
-                  source: { _tag: 'Module', path: 'ui/clients-chip.js' },
+                  source: { _tag: 'Module', path: 'ui/clients-chip.js', version: 2 },
                 },
                 {
                   _tag: 'PanelKind',
