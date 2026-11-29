@@ -40,6 +40,21 @@ run is left half-started. Runtime built-in `delegation`
 (`plugins.builtin.delegation.config`). The supervisor (`triggers.run`) must run for the wake: `mao serve` or
 `mao triggers run`.
 
+## A settled child reaches its coordinator's context (`injectSettled`, off by default)
+
+With `injectSettled` on, every child run that reached `completed`, `failed` or `cancelled` becomes one
+`agent.context.inject` entry of kind `child-settled` on the coordinator's next model step: key = the child run id, text =
+`apples — completed: apples: 3` (title, state, one line of the child's own answer, at most 300 characters), source
+`delegation/child-settled`. The agent loop posts it as a system reminder **after** the cached prompt prefix, once: the
+next step of the same turn reads an unchanged snapshot and adds no bytes. So a coordinator woken by `delegation.report`
+sees what settled without calling `agent.children`, and a child that never answers costs one status line. The
+contribution is built with `contributeEach` by operation id (`agent.context.inject` belongs to the agent-loop plugin,
+which delegation does not depend on) and only appends: no entry of another plugin is removed or changed.
+
+**Off by default**, because it writes new bytes into every prompt where `delegation.report` already carries the same
+results; turn it on with `delegationPlugin({ injectSettled: true })`, and measure the prompt-cache effect before making it
+the default ([plans/work/kv-batch.v2026-11-27.md](../../plans/work/kv-batch.v2026-11-27.md)).
+
 ## Tests
 
 `pnpm exec vitest run plugins/delegation`: a scripted coordinator delegates two scripted workers, its first turn
@@ -54,6 +69,11 @@ reported as a real difference and the child's tools are checked to be a subset o
 widened it). On a virtual clock (`TestClock`): child N starts exactly N staggers after the batch, the default spacing is
 three seconds and a singleton never waits, a cancelled batch cuts the wait and disables its trigger, a refused start
 stops the batch without starting the rest, and every child starts with its wake trigger already existing.
+`test/child-settled.test.ts`: one coordinator delegates one child and is woken; with `injectSettled` on, the first
+coordinator request after the child settled carries `<system-reminder>` naming `child-settled (<run id>)` with
+`apples — completed: apples: 3`, the system prompt and every earlier message are byte-identical (the entry lands outside
+the cached prefix), the entry is at most 300 characters, and the thread holds exactly one such reminder however many
+steps follow; with the plugin's defaults (the setting off) no request names the child at all.
 
 ## Open
 
@@ -61,3 +81,6 @@ stops the batch without starting the rest, and every child starts with its wake 
    `waitingApproval` wake per child is possible with `wake: 'each'` and a custom trigger, not offered by default.
 2. Only the first turn of each child is tracked; a child that keeps working in later turns is reported after its first.
 3. Remote delegation (a child on another installation or worker) is not wired: `agent.run` is local.
+4. `injectSettled` is a plugin option only: the settings registry key `delegation.injectSettled` needs the field in the
+   runtime's `DelegationConfig` (`packages/runtime/src/triggers-builtin.ts`), which decides what
+   `plugins.builtin.delegation.config` accepts. Until then it is set where the plugin is constructed.
