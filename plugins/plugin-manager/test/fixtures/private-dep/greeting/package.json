@@ -1,0 +1,9 @@
+{
+  "name": "maocode-private-greeting",
+  "version": "0.4.1",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./index.js"
+  }
+}

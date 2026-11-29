@@ -1,0 +1,11 @@
+{
+  "id": "private-greeter",
+  "name": "Private greeter",
+  "description": "Greets with a package installed beside it, which no registry publishes.",
+  "version": "3.1.0",
+  "entry": "src/greeter.mjs",
+  "capabilities": {
+    "operations": ["private-greeter.greet"],
+    "permissions": []
+  }
+}
