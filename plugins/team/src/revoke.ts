@@ -1,5 +1,5 @@
 import { FederatedRequest } from '@maocode/federation/contracts'
-import { contribute, CurrentInvocation, OperationDenied } from '@maocode/kernel'
+import { contribute, CurrentInvocation, Kernel, OperationDenied } from '@maocode/kernel'
 import { messagesWatch } from '@maocode/threads/contracts'
 import { Clock, Effect, Option, Schedule, Stream } from 'effect'
 import type { TeamGrantRow } from './store.ts'
@@ -15,9 +15,9 @@ import type { TeamGrantRow } from './store.ts'
  * capability this installation did not issue is another plugin's to revoke.
  */
 
-/** The rows a watch reads: `makeTeamStore().grants` answers them. */
+/** The rows a watch reads: the shares this installation signed, as `shares.list` answers them. */
 export interface GrantRows {
-  readonly grants: () => Effect.Effect<ReadonlyArray<TeamGrantRow>, unknown>
+  readonly grants: () => Effect.Effect<ReadonlyArray<TeamGrantRow>, unknown, Kernel>
 }
 
 /** How often an open watch asks whether its grant still stands. Cheap: one indexed read per live peer stream. */
@@ -65,7 +65,8 @@ export const revocationWatch = (options: { readonly rows: GrantRows; readonly po
           const check = Effect.gen(function* () {
             const at = yield* Clock.currentTimeMillis
             const stands = yield* stillStands({ rows: options.rows, grant, at })
-            if (!stands) return yield* revoked(grant.team, `${grant.grantee} no longer holds this team’s grant: a removal, a downgrade or an expiry revoked it`)
+            if (!stands)
+              return yield* revoked(grant.thread, `${grant.grantee} no longer holds this team’s grant: a removal, a downgrade or an expiry revoked it`)
           })
           const cut = check.pipe(Effect.repeat(Schedule.spaced(options.pollMillis ?? revocationPollMillis)))
           return inner.pipe(Stream.interruptWhen(cut))

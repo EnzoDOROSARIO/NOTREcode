@@ -6,6 +6,7 @@ import { messagesList, messagesWatch, threadsCreate } from '@maocode/threads/con
 import { Effect, Exit, Fiber, FileSystem, Option, Path, Queue, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { teamCreate, teamFeed, teamInvite, teamJoin, teamLeave, teamRemove, teamVisibility } from '../src/contracts.ts'
+import { makeMembersPlugin } from '../../members/src/plugin.ts'
 import { teamPlugin } from '../src/plugin.ts'
 
 /**
@@ -48,8 +49,8 @@ const installations = (prefix: string) =>
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const directory = yield* fs.makeTempDirectoryScoped({ prefix })
-    const a = yield* startInstallation({ databasePath: path.join(directory, 'a.sqlite'), plugins: [teamPlugin] })
-    const b = yield* startInstallation({ databasePath: path.join(directory, 'b.sqlite'), plugins: [teamPlugin] })
+    const a = yield* startInstallation({ databasePath: path.join(directory, 'a.sqlite'), plugins: [makeMembersPlugin(), teamPlugin] })
+    const b = yield* startInstallation({ databasePath: path.join(directory, 'b.sqlite'), plugins: [makeMembersPlugin(), teamPlugin] })
     const project = path.join(directory, 'app')
     yield* fs.makeDirectory(project, { recursive: true })
     yield* run(project, 'git', ['init'])

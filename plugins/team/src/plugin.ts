@@ -1,17 +1,7 @@
 import { KeyIdentities, LocalInstallation } from '@maocode/federation'
-import {
-  FederatedRequest,
-  Invitation,
-  type PeerError,
-  ResourceIds,
-  allowPeerOperations,
-  capabilitiesAccept,
-  peersAsk,
-  peersCall,
-} from '@maocode/federation/contracts'
+import { FederatedRequest, type PeerError, ResourceIds, allowPeerOperations, peersAsk, peersCall, peersDiscover } from '@maocode/federation/contracts'
 import { CallerGrant, contribute, CurrentInvocation, definePlugin, type InvokeError, Kernel, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
-import { resolveSetting } from '@maocode/runtime-contracts/config-resolve'
 import { type Thread, threadsGet, threadsList } from '@maocode/threads/contracts'
 import { ChildProcessSpawner } from 'effect/process'
 import { Clock, Effect, Option, Result, Schema, Semaphore } from 'effect'
@@ -54,12 +44,11 @@ import {
 import { Comments } from './comments.ts'
 import { Feed, type FeedRow, type FeedRun } from './feed.ts'
 import { Presence } from './presence.ts'
-import { reconcile } from './grants.ts'
+import { type IssuedShareRow, issuedShares, reconcile } from './grants.ts'
 import { Resolve } from './resolve.ts'
 import { revocationWatch } from './revoke.ts'
 import { Roster, readRepoKey } from './roster.ts'
-import { defaultGrantTtlDays, grantTtlSetting } from './settings.ts'
-import { makeTeamStore, migrateTeam, type TeamRow } from './store.ts'
+import { makeTeamStore, migrateTeam, type TeamGrantRow, type TeamRow } from './store.ts'
 import { Visibility } from './visibility.ts'
 
 const defaultInviteTtlMs = 7 * 24 * 60 * 60 * 1_000
@@ -375,8 +364,8 @@ export const teamPlugin = definePlugin({
                   'Remove the other members first (`mao team remove <team> <member>`); the installation that owns a team ends it once it is alone.',
                 )
             }
-            // Forgetting a team revokes the grants this installation issued for it, then drops its rows.
-            yield* reconcile({ team: row.team, kernel: yield* Kernel, store, now: yield* now, ttlMs: yield* grantTtlMs, wanted: [] })
+            // Forgetting a team takes back every share this installation issued for it, then drops its rows.
+            yield* revokeTeam(row)
             yield* store.deleteTeam(row.team)
             return { team: row.team, left: true }
           }),
@@ -512,13 +501,6 @@ export const teamPlugin = definePlugin({
         return { roster, signature: row.signature }
       })
 
-    /** How long a reconciled grant lasts: the setting (default 30 days), kept inside the contract's 1 s – 90 d window. */
-    const grantTtlMs = Effect.gen(function* () {
-      const days = yield* resolveSetting({ key: grantTtlSetting, schema: Schema.Number })
-      const chosen = Option.getOrElse(days, () => defaultGrantTtlDays)
-      return Math.round(Math.min(90, Math.max(1, chosen)) * 24 * 60 * 60 * 1_000)
-    })
-
     /** Pages of 200 a team project is listed in; a project past 2000 threads is reported, never silently cut. */
     const maxThreadPages = 10
 
@@ -599,20 +581,43 @@ export const teamPlugin = definePlugin({
       })
 
     /**
-     * Brings one team's grants in line with its visibility: every visible thread times every roster member but this
-     * installation. Runs under the roster write permit, so two reconciliations never issue competing capabilities.
+     * Brings one team's shares in line with its visibility: every visible thread times every roster member but this
+     * installation, handed to members through `threads.share`. `threads` is every thread this installation puts under the
+     * team, private ones included, so hiding one takes its share back. Runs under the roster write permit, so two
+     * reconciliations never share competing rights.
      */
     const reconcileTeam = (row: TeamRow) =>
       Effect.gen(function* () {
         const kernel = yield* Kernel
         const roster = yield* currentRoster(row)
-        const shown = Feed.shown(yield* teamThreads(row))
+        const threads = yield* teamThreads(row)
+        const shown = Feed.shown(threads)
         const teammates = roster.members.filter(member => member.installation !== local.identity.did)
-        const wanted = shown.flatMap(each => teammates.map(member => ({ thread: each.resource, grantee: member.participant, level: each.level })))
-        const at = yield* now
-        const ttlMs = yield* grantTtlMs
-        return yield* reconcile({ team: row.team, kernel, store, now: at, ttlMs, wanted })
+        const wanted = shown.flatMap(each =>
+          teammates.map(member => ({ thread: each.resource, participant: member.participant, rights: Visibility.rights(each.level), level: each.level })),
+        )
+        return yield* reconcile({ team: row.team, kernel, threads: threads.map(each => each.resource), now: yield* now, wanted })
       })
+
+    /** Takes back every share this installation issued for one team's threads: leaving, or ending a team. */
+    const revokeTeam = (row: TeamRow) =>
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const threads = yield* teamThreads(row)
+        return yield* reconcile({ team: row.team, kernel, threads: threads.map(each => each.resource), now: yield* now, wanted: [] })
+      })
+
+    /**
+     * The shares this installation signed for teammates, in the shape the revocation watch reads: a share that members
+     * takes back, or that expires, leaves the list, which is what cuts a live watch it authorized.
+     */
+    const teamShareRows = Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const issued = yield* issuedShares(kernel).pipe(Effect.orElseSucceed((): ReadonlyArray<IssuedShareRow> => []))
+      return issued
+        .filter(share => !share.revoked)
+        .map((share): TeamGrantRow => ({ thread: share.resource, grantee: share.grantee, capabilityId: share.capabilityId, expiresAt: share.expiresAt }))
+    })
 
     /** The row a visibility call names: a project whose remote is the team's repository, or one of this installation's threads. */
     const visibilityTargetOf = (input: typeof teamVisibility.input.Type, row: TeamRow) =>
@@ -712,8 +717,9 @@ export const teamPlugin = definePlugin({
       })
 
     /**
-     * A teammate's rows of one team, and the invitations it needs: one signed call per member, and a member that does not
-     * answer becomes an entry with its reason, never a silently short list.
+     * A teammate's rows of one team: one signed call per member, and a member that does not answer becomes an entry with
+     * its reason, never a silently short list. The shares behind those rows are signed here when the level changes, and
+     * the teammate accepts them itself through `peers.discover`, so the answer carries no invitation.
      */
     const peerFeed = (input: typeof teamPeerFeed.input.Type) =>
       Effect.gen(function* () {
@@ -727,21 +733,7 @@ export const teamPlugin = definePlugin({
             `${who.installation} is not a member of ${input.team}`,
             'Ask the team owner for an invite code (`mao team invite <team>`), then join it with `mao team join <url> <code>`.',
           )
-        // Serving a feed is when a member's grants are brought up to date: a raise, a renewal or a revocation is seen here.
-        yield* write(reconcileTeam(row))
-        const grants = (yield* store.grants()).filter(grant => grant.team === row.team && grant.grantee === member.participant)
-        const invitations = yield* Effect.forEach(grants, grant =>
-          Schema.decodeUnknownEffect(Schema.fromJsonString(Invitation))(grant.invitation).pipe(
-            Effect.mapError(error =>
-              failure(
-                'invalid',
-                `the signed invitation of grant ${grant.capabilityId} is unreadable: ${error.message}`,
-                `Set the level again (\`mao team visibility ${row.team} team\`) so the reconciliation issues a fresh invitation.`,
-              ),
-            ),
-          ),
-        )
-        return { rows: yield* myFeedRows(row, roster.members), invitations }
+        return { rows: yield* myFeedRows(row, roster.members), invitations: [] }
       })
 
     const feed = (input: typeof teamFeed.input.Type) =>
@@ -807,10 +799,21 @@ export const teamPlugin = definePlugin({
               roster = signed.success.roster
             }
           }
+          // Serving a feed is when this installation's own shares are brought up to date: a raise, a renewal or a
+          // revocation of the threads it hosts is seen here, before any teammate is asked about them.
+          if (row.own) yield* write(reconcileTeam(row))
           rows.push(...(yield* myFeedRows(row, roster.members)))
           // One signed call per teammate, in roster order: a slow member must not reorder the problems a person reads.
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
           for (const member of roster.members.filter(each => each.installation !== local.identity.did)) {
+            // What that teammate shares with this participant is signed by it: discovering its offers is what makes the
+            // team's threads readable here, and refusing one keeps the refusal as a problem instead of a silent gap.
+            const offered = yield* Effect.result(
+              kernel.invoke(peersDiscover, { url: member.url, kind: 'thread', accept: true }).pipe(Effect.mapError(asTeamFailure(peersDiscover.id))),
+            )
+            if (Result.isFailure(offered))
+              problems.push({ member: member.installation, url: member.url, problem: offered.failure.message, hint: offered.failure.hint })
+            else accepted += offered.success.accepted
             const answered = yield* Effect.result(
               kernel
                 .invoke(peersAsk, { url: member.url, operation: teamPeerFeed.id, input: { team: row.team } })
@@ -820,27 +823,14 @@ export const teamPlugin = definePlugin({
               problems.push({ member: member.installation, url: member.url, problem: answered.failure.message, hint: answered.failure.hint })
               continue
             }
+            // A teammate never hands out an invitation here: it signs its own shares, and this installation accepted
+            // them above. The field stays in the contract so an older installation still decodes the answer.
             const answer = yield* Effect.result(
-              decodeAnswer(Schema.Struct({ rows: Schema.Array(TeamFeedRow), invitations: Schema.Array(Invitation) }), teamPeerFeed.id)(answered.success),
+              decodeAnswer(Schema.Struct({ rows: Schema.Array(TeamFeedRow), invitations: Schema.Array(Schema.Unknown) }), teamPeerFeed.id)(answered.success),
             )
             if (Result.isFailure(answer)) {
               problems.push({ member: member.installation, url: member.url, problem: answer.failure.message, hint: answer.failure.hint })
               continue
-            }
-            // Each invitation is accepted before the rows it unlocks are used: order matters, so not a batch.
-            // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
-            for (const invitation of answer.success.invitations) {
-              const taken = yield* Effect.result(kernel.invoke(capabilitiesAccept, invitation))
-              if (Result.isFailure(taken)) {
-                problems.push({
-                  member: member.installation,
-                  url: member.url,
-                  problem: `a grant for ${invitation.capability.capability.resource} could not be accepted: ${taken.failure._tag}`,
-                  hint: 'The participant that joined the team must hold its key on this installation; ask the owner to renew the level once it does.',
-                })
-                continue
-              }
-              accepted += 1
             }
             rows.push(...answer.success.rows)
           }
@@ -864,8 +854,8 @@ export const teamPlugin = definePlugin({
       contribute(teamComment).impl({ name: 'comment', strength: 'default', run: comment }),
       contribute(teamComments).impl({ name: 'comment', strength: 'default', run: comments }),
       contribute(teamPeerFeed).impl({ name: 'feed', strength: 'default', run: peerFeed }),
-      // A revoked grant also ends the live watches it authorized: the stream is cut as soon as its row is gone.
-      whenLoaded(revocationWatch({ rows: store })),
+      // A revoked share also ends the live watches it authorized: the stream is cut as soon as the capability is gone.
+      whenLoaded(revocationWatch({ rows: { grants: () => teamShareRows } })),
       contribute(teamResolve).impl({
         name: 'resolve',
         strength: 'default',
@@ -954,9 +944,9 @@ export const teamPlugin = definePlugin({
             { operation: teamPeerJoin.id },
             { operation: teamPeerRoster.id },
             { operation: teamPeerFeed.id },
-            // Comments ride the level's grant and name the thread itself, so a capability over it authorizes them.
-            { operation: teamComment.id, resourceKind: 'thread', resourceField: 'thread' },
-            { operation: teamComments.id, resourceKind: 'thread', resourceField: 'thread' },
+            // Comments ride the level's read right and name the thread itself: a capability to read it authorizes them.
+            { operation: teamComment.id, resourceKind: 'thread', resourceField: 'thread', requires: 'messages.list' },
+            { operation: teamComments.id, resourceKind: 'thread', resourceField: 'thread', requires: 'messages.list' },
           ],
         }),
       ),

@@ -200,7 +200,7 @@
         {
           "kind": "unit",
           "file": "plugins/team/test/visibility.test.ts",
-          "test": "grants exactly the peer operations of each level, and approving a run never rides one"
+          "test": "names the rights of each level, and approving a run never rides one"
         }
       ]
     },

@@ -1,70 +1,54 @@
-import { type FederationError, Invitation, capabilitiesGrant, capabilitiesRevoke } from '@maocode/federation/contracts'
-import type { InvokeError, KernelShape } from '@maocode/kernel'
-import { Effect, Schema } from 'effect'
+import type { KernelShape, WireError } from '@maocode/kernel'
+import { Effect, Option, Schema } from 'effect'
 import { TeamFailure, type TeamVisibilityLevel } from './contracts.ts'
-import type { TeamGrantRow } from './store.ts'
-import { Visibility } from './visibility.ts'
+import { type ShareRight, Visibility } from './visibility.ts'
 
 /**
- * Grants are reconciled, never hand-issued: the wanted set is every team-visible thread times every roster member except
- * this installation, and the reconciliation issues what is missing, renews what is close to expiry and revokes what is no
- * longer wanted. A downgrade or a removal revokes first, so the wider capability never outlives the decision.
+ * Shares are reconciled, never hand-issued: the wanted set is every team-visible thread times every roster member except
+ * this installation, and the reconciliation diffs it against the grants this installation already signed, shares what is
+ * missing through `threads.share` and takes back what is no longer wanted through `threads.unshare`. Members owns the
+ * grant and the federation capability it carries, so a downgrade or a removal revokes the wider capability first: it
+ * never outlives the decision.
  */
 
-/** How close to expiry a grant is renewed, so a teammate never loses access in the middle of a session. */
+/** How close to expiry a share is renewed, so a teammate never loses access in the middle of a session. */
 const renewalWindowMs = 7 * 24 * 60 * 60 * 1_000
 
-const encodeInvitation = Schema.encodeSync(Schema.fromJsonString(Invitation))
-
-/** One grant that should exist now: a teammate participant, one of this installation's threads, and the level it carries. */
-export interface WantedGrant {
+/** One share that should exist now: a teammate participant, one of this installation's threads, and the rights it carries. */
+export interface WantedShare {
   /** The owner-keyed thread resource id. */
   readonly thread: string
-  /** The teammate participant did the capability is signed for. */
-  readonly grantee: string
+  /** The teammate participant did the rights are shared with. */
+  readonly participant: string
+  readonly rights: ReadonlyArray<ShareRight>
   readonly level: TeamVisibilityLevel
 }
 
 /** What one reconciliation changed, for the operation that ran it. */
-export interface GrantReport {
+export interface ShareReport {
   readonly granted: number
   readonly renewed: number
   readonly revoked: number
 }
 
-/** The rows the reconciliation reads and writes; `makeTeamStore` answers it. */
-export interface GrantStore {
-  readonly grants: () => Effect.Effect<ReadonlyArray<TeamGrantRow>, TeamFailure>
-  readonly putGrant: (row: TeamGrantRow) => Effect.Effect<void, TeamFailure>
-  readonly dropGrant: (options: { readonly team: string; readonly thread: string; readonly grantee: string }) => Effect.Effect<void, TeamFailure>
-}
-
 const failure = (reason: TeamFailure['reason'], message: string, hint: string) => new TeamFailure({ reason, message, hint })
 
-/** A failed grant or revocation, mapped at the call so its own meaning and recovery path stay. */
-const asGrantFailure =
+/** A failed share or revocation, mapped at the call so its own meaning and recovery path stay. */
+const asShareFailure =
   (operation: string) =>
-  (error: FederationError | InvokeError): TeamFailure => {
+  (error: WireError): TeamFailure => {
     switch (error._tag) {
-      case 'UnknownResource':
-        return failure('forbidden', `${operation} failed: ${error.reason}`, error.hint)
-      case 'HostUnreachable':
-        return failure('unreachable', `${operation} failed: ${error.reason}`, error.hint)
-      case 'InvalidRecord':
-        return failure('invalid', `${operation} failed: ${error.reason}`, error.hint)
-      case 'FederationStorageFailure':
-        return failure('storage', `${operation} failed: ${error.message}`, error.hint)
       case 'OperationDenied':
-        return failure('forbidden', `${operation} was refused: ${error.reason}`, error.hint ?? 'Ask the installation that owns the team to allow it.')
+        return failure('forbidden', `${operation} was refused: ${error.reason}`, error.hint ?? 'Ask the owner of this installation for the right, then retry.')
       case 'ApprovalRequired':
         return failure('forbidden', `${operation} waits for an approval: ${error.reason}`, error.hint ?? 'Approve it, then retry.')
       case 'InvalidInput':
         return failure('invalid', `${operation}: ${error.message}`, error.hint ?? 'Check the team and the thread, then retry.')
       case 'ResolutionError':
         return failure(
-          'unreachable',
-          `${operation} needs the federation plugin on this installation: ${error.message}`,
-          error.hint ?? 'Enable federation (plugins.builtin.federation.enabled), then retry.',
+          'forbidden',
+          `${operation} needs the members plugin on this installation: ${error.message}`,
+          error.hint ?? 'Enable it (`mao plugins enable members`), then set the visibility again.',
         )
       case 'PlanDrift':
         return failure(
@@ -72,69 +56,94 @@ const asGrantFailure =
           `${operation} is pinned to a plan this kernel no longer has (${error.expected} → ${error.actual})`,
           'Re-run without a pinned plan, then retry.',
         )
+      case 'OperationFailed':
+        return failure(
+          'storage',
+          `${operation} failed: ${String(error.error)}`,
+          error.hint ?? 'Retry; if it keeps failing, check that the maocode data directory is writable.',
+        )
     }
   }
 
-const operationsOf = (level: TeamVisibilityLevel): readonly [string, ...string[]] | undefined => {
-  const [first, ...rest] = Visibility.operations(level)
-  return first === undefined ? undefined : [first, ...rest]
-}
+/** One grant this installation signed, as `shares.list` answers it: the operations it carries say which level it is. */
+const IssuedShare = Schema.Struct({
+  capabilityId: Schema.String,
+  resource: Schema.String,
+  grantee: Schema.String,
+  operations: Schema.Array(Schema.String),
+  expiresAt: Schema.Number,
+  revoked: Schema.Boolean,
+})
+
+/** One share as `shares.list` answers it. */
+export type IssuedShareRow = typeof IssuedShare.Type
+
+/** Every share this installation signed for a thread, revoked and expired ones included, as `shares.list` answers them. */
+export const issuedShares = (kernel: KernelShape): Effect.Effect<ReadonlyArray<IssuedShareRow>, TeamFailure> =>
+  Effect.gen(function* () {
+    const answer = yield* kernel.invokeEncoded('shares.list', { kind: 'thread' }).pipe(Effect.mapError(asShareFailure('shares.list')))
+    return yield* Schema.decodeUnknownEffect(Schema.Array(IssuedShare))(answer).pipe(
+      Effect.mapError(error =>
+        failure(
+          'storage',
+          `shares.list answered with a value this installation cannot read: ${error.message}`,
+          'Both installations must run the same @maocode/federation contract; update the lagging one, then retry.',
+        ),
+      ),
+    )
+  })
 
 /**
- * Brings the grants of one team in line with what its visibility wants now. Revocations run first: a lowered level or a
- * removed member loses its wider capability before the narrower one is issued. A failed revocation fails the whole
- * reconciliation and keeps its row, so the next `team.feed` retries it instead of pretending the access is gone.
+ * Brings the shares of one team in line with what its visibility wants now. Revocations run first: a lowered level or a
+ * removed member loses its wider capability before the narrower one is issued, and a failed revocation fails the whole
+ * reconciliation so the next pass retries it instead of pretending the access is gone. `threads` is every thread this
+ * installation puts under the team, private ones included: a share on any of them that the wanted set no longer names is
+ * taken back, so hiding a thread reaches the teammates that were reading it.
  */
 export const reconcile = (options: {
   readonly team: string
   readonly kernel: KernelShape
-  readonly store: GrantStore
   readonly now: number
-  readonly ttlMs: number
-  readonly wanted: ReadonlyArray<WantedGrant>
-}): Effect.Effect<GrantReport, TeamFailure> =>
+  readonly threads: ReadonlyArray<string>
+  readonly wanted: ReadonlyArray<WantedShare>
+}): Effect.Effect<ShareReport, TeamFailure> =>
   Effect.gen(function* () {
-    const key = (grant: { readonly thread: string; readonly grantee: string }) => `${grant.thread}\u0000${grant.grantee}`
-    const wanted = new Map(options.wanted.filter(grant => Visibility.visible(grant.level)).map(grant => [key(grant), grant]))
-    const existing = (yield* options.store.grants()).filter(row => row.team === options.team)
+    const kernel = options.kernel
+    if (Option.isNone(yield* Effect.option(kernel.operation('threads.share'))))
+      return yield* failure(
+        'forbidden',
+        `${options.team} cannot be shared: this installation has no members plugin, which owns the grants a team hands out`,
+        'Enable it (`mao plugins enable members`), then set the visibility again.',
+      )
+    const key = (share: { readonly thread: string; readonly participant: string }) => `${share.thread}\u0000${share.participant}`
+    const wanted = new Map(options.wanted.filter(share => Visibility.visible(share.level)).map(share => [key(share), share]))
+    const scope = new Set(options.threads)
+    const issued = (yield* issuedShares(kernel)).filter(share => scope.has(share.resource))
     const kept = new Set<string>()
     let revoked = 0
-    // A row stays when its level still matches and it is not inside the renewal window; everything else is revoked, then
-    // dropped, so the wanted pass below reissues it when it is still wanted.
-    // Revoking one by one is the point: the first failure stops the run so the caller sees it, and the rows already
-    // revoked stay revoked.
+    // A share stays when its level still matches and it is not inside the renewal window; everything else is taken back
+    // first, so the wanted pass below shares it again when it is still wanted.
     // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
-    for (const row of existing) {
-      const want = wanted.get(key(row))
-      if (want !== undefined && want.level === row.level && row.expiresAt - options.now > renewalWindowMs) {
-        kept.add(key(row))
+    for (const share of issued) {
+      if (share.revoked) continue
+      const want = wanted.get(key({ thread: share.resource, participant: share.grantee }))
+      if (want !== undefined && want.level === Visibility.levelOf(share.operations) && share.expiresAt - options.now > renewalWindowMs) {
+        kept.add(key({ thread: share.resource, participant: share.grantee }))
         continue
       }
-      yield* options.kernel
-        .invoke(capabilitiesRevoke, { resource: row.thread, capabilityId: row.capabilityId })
-        .pipe(Effect.mapError(asGrantFailure('capabilities.revoke')))
-      yield* options.store.dropGrant({ team: row.team, thread: row.thread, grantee: row.grantee })
+      yield* kernel.invokeEncoded('threads.unshare', { thread: share.resource, with: share.grantee }).pipe(Effect.mapError(asShareFailure('threads.unshare')))
       revoked += 1
     }
     let granted = 0
     let renewed = 0
-    const had = new Set(existing.map(row => key(row)))
+    const had = new Set(issued.map(share => key({ thread: share.resource, participant: share.grantee })))
+    // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
     for (const want of options.wanted) {
       if (kept.has(key(want))) continue
-      const operations = operationsOf(want.level)
-      if (operations === undefined) continue
-      const invitation: typeof Invitation.Type = yield* options.kernel
-        .invoke(capabilitiesGrant, { resource: want.thread, grantee: want.grantee, operations: [...operations], ttlMs: options.ttlMs })
-        .pipe(Effect.mapError(asGrantFailure('capabilities.grant')))
-      yield* options.store.putGrant({
-        team: options.team,
-        thread: want.thread,
-        grantee: want.grantee,
-        level: want.level,
-        capabilityId: invitation.capability.capability.id,
-        expiresAt: invitation.capability.capability.expiresAt,
-        invitation: encodeInvitation(invitation),
-      })
+      if (!Visibility.visible(want.level)) continue
+      yield* kernel
+        .invokeEncoded('threads.share', { thread: want.thread, with: want.participant, rights: [...want.rights] })
+        .pipe(Effect.mapError(asShareFailure('threads.share')))
       if (had.has(key(want))) renewed += 1
       else granted += 1
     }

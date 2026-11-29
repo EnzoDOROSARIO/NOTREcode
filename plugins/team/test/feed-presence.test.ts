@@ -9,6 +9,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { TeamFeedRow, teamCreate, teamFeed, teamInvite, teamJoin, teamVisibility } from '../src/contracts.ts'
 import { Feed } from '../src/feed.ts'
 import { Presence } from '../src/presence.ts'
+import { makeMembersPlugin } from '../../members/src/plugin.ts'
 import { teamPlugin } from '../src/plugin.ts'
 
 /** Runs an operation as one participant: the shape `withInvocation` takes, so a Participant is never an Invocation. */
@@ -37,9 +38,9 @@ const world = (prefix: string) =>
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const directory = yield* fs.makeTempDirectoryScoped({ prefix })
-    const a = yield* startInstallation({ databasePath: path.join(directory, 'a.sqlite'), plugins: [teamPlugin, presencePlugin] })
-    const b = yield* startInstallation({ databasePath: path.join(directory, 'b.sqlite'), plugins: [teamPlugin] })
-    const c = yield* startInstallation({ databasePath: path.join(directory, 'c.sqlite'), plugins: [teamPlugin] })
+    const a = yield* startInstallation({ databasePath: path.join(directory, 'a.sqlite'), plugins: [makeMembersPlugin(), teamPlugin, presencePlugin] })
+    const b = yield* startInstallation({ databasePath: path.join(directory, 'b.sqlite'), plugins: [makeMembersPlugin(), teamPlugin] })
+    const c = yield* startInstallation({ databasePath: path.join(directory, 'c.sqlite'), plugins: [makeMembersPlugin(), teamPlugin] })
     const project = path.join(directory, 'app')
     yield* fs.makeDirectory(project, { recursive: true })
     yield* run(project, 'git', ['init'])

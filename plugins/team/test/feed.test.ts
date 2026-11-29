@@ -7,6 +7,7 @@ import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/cont
 import { Deferred, Effect, Exit, Fiber, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { teamComment, teamComments, teamCreate, teamFeed, teamInvite, teamJoin, teamPeerFeed, teamRemove, teamVisibility } from '../src/contracts.ts'
+import { makeMembersPlugin } from '../../members/src/plugin.ts'
 import { teamPlugin } from '../src/plugin.ts'
 
 /** Runs an operation as one participant: the shape `withInvocation` takes, so a Participant is never passed as an Invocation. */
@@ -36,9 +37,9 @@ const installations = (prefix: string) =>
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const directory = yield* fs.makeTempDirectoryScoped({ prefix })
-    const a = yield* startInstallation({ databasePath: path.join(directory, 'a.sqlite'), plugins: [teamPlugin] })
-    const b = yield* startInstallation({ databasePath: path.join(directory, 'b.sqlite'), plugins: [teamPlugin] })
-    const c = yield* startInstallation({ databasePath: path.join(directory, 'c.sqlite'), plugins: [teamPlugin] })
+    const a = yield* startInstallation({ databasePath: path.join(directory, 'a.sqlite'), plugins: [makeMembersPlugin(), teamPlugin] })
+    const b = yield* startInstallation({ databasePath: path.join(directory, 'b.sqlite'), plugins: [makeMembersPlugin(), teamPlugin] })
+    const c = yield* startInstallation({ databasePath: path.join(directory, 'c.sqlite'), plugins: [makeMembersPlugin(), teamPlugin] })
     const project = path.join(directory, 'app')
     yield* fs.makeDirectory(project, { recursive: true })
     yield* run(project, 'git', ['init'])
@@ -239,14 +240,14 @@ describe('team space over federation', () => {
         const owner = yield* Effect.forkChild(
           Effect.scoped(
             Effect.gen(function* () {
-              const started = yield* startInstallation({ databasePath: path.join(directory, 'a.sqlite'), plugins: [teamPlugin] })
+              const started = yield* startInstallation({ databasePath: path.join(directory, 'a.sqlite'), plugins: [makeMembersPlugin(), teamPlugin] })
               yield* Deferred.succeed(ready, started)
               return yield* Effect.never
             }),
           ),
         )
         const a = yield* Deferred.await(ready)
-        const b = yield* startInstallation({ databasePath: path.join(directory, 'b.sqlite'), plugins: [teamPlugin] })
+        const b = yield* startInstallation({ databasePath: path.join(directory, 'b.sqlite'), plugins: [makeMembersPlugin(), teamPlugin] })
         const project = path.join(directory, 'app')
         yield* fs.makeDirectory(project, { recursive: true })
         yield* run(project, 'git', ['init'])

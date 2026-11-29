@@ -214,9 +214,6 @@ const coreDefinition =
  * `description` / `default` annotations win; this table fills the gap for the built-ins that predate the registry.
  */
 const builtinFieldNotes: Readonly<Record<string, { readonly description: string; readonly default?: Schema.Json }>> = {
-  'team.grantTtlDays': {
-    description: 'How many days a capability issued to a teammate lasts before the team reconcile renews it; a downgrade or a removal revokes it at once.',
-  },
   'runs.pollIntervalMillis': { description: 'How often a parked run checks for its approval or cancellation, in milliseconds.' },
   'runs.retention': { description: 'Prune settled runs daily: older than olderThanDays (30), keeping the keepLatest newest. Unset: nothing is deleted.' },
   'runs.storageWarning': { description: 'Warn in the inbox once a week when the run journal passes maxRuns (10 000) or maxHeldMegabytes (512).' },

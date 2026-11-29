@@ -36,18 +36,17 @@ export interface TeamVisibilityRow {
   readonly updatedAt: number
 }
 
-/** One reconciled grant: the capability a teammate participant holds for one of this installation's threads. */
+/**
+ * One share this installation signed for a teammate, as the revocation watch reads it: `shares.list` answers it with the
+ * thread's resource id and the capability behind it, and a revoked or expired one is gone from the list.
+ */
 export interface TeamGrantRow {
-  readonly team: string
   /** The owner-keyed thread resource id the capability covers. */
   readonly thread: string
   /** The teammate participant did the capability is signed for. */
   readonly grantee: string
-  readonly level: TeamVisibilityLevelValue
   readonly capabilityId: string
   readonly expiresAt: number
-  /** The signed invitation JSON, handed to the grantee through `team.peer.feed` so it can accept it. */
-  readonly invitation: string
 }
 
 /** One comment a teammate left on a thread this installation hosts; never a thread message, so an agent never reads it. */
@@ -77,12 +76,10 @@ const tables = [
     used_at INTEGER)`,
 ]
 
-/** The team-space tables: visibility rows, the grants they reconcile into, and the comments teammates left here. */
+/** The team-space tables: visibility rows and the comments teammates left here. The grants live in members. */
 const teamSpaceTables = [
   `CREATE TABLE IF NOT EXISTS team_visibility (team TEXT NOT NULL, scope TEXT NOT NULL, key TEXT NOT NULL, level TEXT NOT NULL, updated_at INTEGER NOT NULL,
     PRIMARY KEY (team, scope, key)) WITHOUT ROWID`,
-  `CREATE TABLE IF NOT EXISTS team_grants (team TEXT NOT NULL, thread TEXT NOT NULL, grantee TEXT NOT NULL, level TEXT NOT NULL,
-    capability_id TEXT NOT NULL, expires_at INTEGER NOT NULL, invitation TEXT NOT NULL, PRIMARY KEY (team, thread, grantee)) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS team_comments (id TEXT PRIMARY KEY, thread TEXT NOT NULL, author TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL)`,
 ]
 
@@ -98,6 +95,12 @@ const migrations: ReadonlyArray<Migration> = [
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
       Effect.forEach(teamSpaceTables, statement => sql.unsafe(statement), { discard: true, concurrency: 1 }),
     ),
+  },
+  {
+    // A level is a preset of the rights `threads.share` grants, and the grant rows belong to members now: the table held
+    // a copy of what the federation store already keeps, and nothing reads it again.
+    id: '003-team-shares',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql.unsafe('DROP TABLE IF EXISTS team_grants').pipe(Effect.asVoid)),
   },
 ]
 
@@ -129,16 +132,6 @@ const VisibilityRowSchema = Schema.Struct({
   key: Schema.String,
   level: Schema.String,
   updated_at: Schema.Number,
-})
-
-const GrantRowSchema = Schema.Struct({
-  team: Schema.String,
-  thread: Schema.String,
-  grantee: Schema.String,
-  level: Schema.String,
-  capability_id: Schema.String,
-  expires_at: Schema.Number,
-  invitation: Schema.String,
 })
 
 const CommentRowSchema = Schema.Struct({
@@ -191,17 +184,6 @@ const toVisibility = (row: typeof VisibilityRowSchema.Type): Effect.Effect<TeamV
     key: row.key,
     level,
     updatedAt: row.updated_at,
-  }))
-
-const toGrant = (row: typeof GrantRowSchema.Type): Effect.Effect<TeamGrantRow, TeamFailure> =>
-  Effect.map(Schema.decodeUnknownEffect(TeamVisibilityLevelSchema)(row.level).pipe(Effect.mapError(decodeFailure('a grant level'))), level => ({
-    team: row.team,
-    thread: row.thread,
-    grantee: row.grantee,
-    level,
-    capabilityId: row.capability_id,
-    expiresAt: row.expires_at,
-    invitation: row.invitation,
   }))
 
 const toComment = (row: typeof CommentRowSchema.Type): TeamCommentRow => ({
@@ -337,31 +319,6 @@ export const makeTeamStore = (options: { readonly sql: SqlClient.SqlClient }) =>
     /** The local project path a joined team adopted, so its own threads become visible without re-joining. */
     setProject: (options: { readonly team: string; readonly project: string }) =>
       sql`UPDATE teams SET project = ${options.project} WHERE team = ${options.team}`.pipe(Effect.asVoid, Effect.mapError(failure('record a project'))),
-
-    /** Every grant this installation issued, across teams: the reconciliation compares them with what visibility wants now. */
-    grants: () =>
-      Effect.gen(function* () {
-        const rows =
-          yield* sql`SELECT team, thread, grantee, level, capability_id, expires_at, invitation FROM team_grants ORDER BY team, thread, grantee`.pipe(
-            Effect.mapError(failure('be read')),
-          )
-        return yield* Effect.forEach(rows, row =>
-          Effect.flatMap(Schema.decodeUnknownEffect(GrantRowSchema)(row).pipe(Effect.mapError(decodeFailure('a grant row'))), toGrant),
-        )
-      }),
-    putGrant: (row: TeamGrantRow) =>
-      sql`INSERT OR REPLACE INTO team_grants (team, thread, grantee, level, capability_id, expires_at, invitation)
-        VALUES (${row.team}, ${row.thread}, ${row.grantee}, ${row.level}, ${row.capabilityId}, ${row.expiresAt}, ${row.invitation})`.pipe(
-        Effect.asVoid,
-        Effect.mapError(failure('save a grant')),
-      ),
-    dropGrant: (options: { readonly team: string; readonly thread: string; readonly grantee: string }) =>
-      sql`DELETE FROM team_grants WHERE team = ${options.team} AND thread = ${options.thread} AND grantee = ${options.grantee}`.pipe(
-        Effect.asVoid,
-        Effect.mapError(failure('drop a grant')),
-      ),
-    dropGrantsOfTeam: (team: string) =>
-      sql`DELETE FROM team_grants WHERE team = ${team}`.pipe(Effect.asVoid, Effect.mapError(failure('drop the grants of a team'))),
 
     /** Comments, oldest first: stored here and never turned into thread messages, so no agent reads them. */
     comments: (thread: string) =>

@@ -74,22 +74,28 @@ wins over its project's row, and a scope with no row is `private`.
 
 | level       | what a teammate gets                                                                       |
 | ----------- | ------------------------------------------------------------------------------------------ |
-| `private`   | nothing: the thread never appears in a feed, and no grant exists                           |
+| `private`   | nothing: the thread never appears in a feed, and no share exists                           |
 | `team`      | sees it in `team.feed`, reads it (`messages.list`, `messages.watch`) and comments on it    |
 | `steerable` | the same, plus `messages.send`: a prompt goes through directly, gated by the owner's roles |
 
 Approving a run is never part of a level: `peers.thread.approve` needs its own grant, so the owner keeps it.
 
-Grants are reconciled, never hand-issued. Whenever visibility, membership or a level changes, and every time a feed is
-served, the plugin compares what the rows want (each visible thread × each roster member but this installation) with the
-grants it issued: it issues what is missing, renews a grant inside its last 7 days (`team.grantTtlDays`, 30 by default)
-and revokes what is no longer wanted. A downgrade or a removal revokes first, so the wider capability never outlives the
-decision; the narrower invitation reaches the teammate through its next feed, which is also when it accepts it.
+A level is a preset of member rights — `team` is `read`, `steerable` is `read`, `queue` and `steer` — and the team hands
+them out through `threads.share` of `@maocode/members`, which also signs the federation capability a teammate's calls
+carry. Team rows are a signed roster, never a second copy of the grants.
 
-`team.feed` calls every member once, signed as this installation. Each answer holds only the threads the caller may see
-(the rows carry the owner-keyed thread id, the title, the shared repository key, the level and the run going on) plus the
-signed invitations the caller still has to accept. A member that does not answer is an entry with its reason and the
-next step, never a silently short list. `private` threads are absent, and no transcript is included.
+Shares are reconciled, never hand-issued. Whenever visibility, membership or a level changes, and every time a feed of a
+team this installation owns is served, the plugin compares what the rows want (each visible thread × each roster member
+but this installation) with the shares it already signed (`shares.list`): it shares what is missing, renews a share
+inside its last 7 days and takes back what is no longer wanted with `threads.unshare`, which revokes the capability
+behind it. A downgrade or a removal revokes first, so the wider capability never outlives the decision; the teammate
+accepts the replacement itself through `peers.discover` on its next feed.
+
+`team.feed` calls every member once, signed as this installation, and first discovers the offers each of them shares
+with the caller so the invitations behind their threads are accepted here. Each answer holds only the threads the caller
+may see (the rows carry the owner-keyed thread id, the title, the shared repository key, the level and the run going on).
+A member that does not answer is an entry with its reason and the next step, never a silently short list. `private`
+threads are absent, and no transcript is included.
 
 Comments live in the owner's own table and never become thread messages, so the agent loop, which reads messages, never
 sees one. They travel over federation with the grant a `team` level issues, keyed by the owner-keyed thread id.
