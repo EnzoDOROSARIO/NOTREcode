@@ -5,9 +5,10 @@ import { durableObject } from '@maocode/storage-sqlite/durable-object'
 import { makePortableThreadsPlugin } from '@maocode/threads/portable'
 import { type Authenticated, layerStaticTokens, makeTransportApp } from '@maocode/transport/server'
 import { Effect, Layer } from 'effect'
-import { HttpRouter, HttpServerResponse } from 'effect/http'
+import { HttpRouter, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import type { SqlClient } from 'effect/sql'
 import { runKernelProbe } from './kernel-probe.ts'
+import { makeUploadsHandler, type UploadsOptions, uploadsCryptoLayer } from './uploads.ts'
 
 /**
  * The operations this profile serves over HTTP. `makeTransportApp` reaches every registered operation, so the list is
@@ -35,6 +36,12 @@ export interface WorkerAppOptions {
   readonly expose?: ReadonlyArray<string>
   /** Mounts the kernel probe at `GET /probe`. Off by default: a deployment should not expose kernel internals. */
   readonly probe?: boolean
+  /**
+   * Mounts the upload routes: `POST /uploads` answers a short-lived presigned R2 PUT, and
+   * `POST /uploads/<participant>/<id>/complete` records the artifact. Omitted: no route, and no URL is ever signed —
+   * the token and the participant come from this app's own options, so a key can only name the caller.
+   */
+  readonly uploads?: Omit<UploadsOptions, 'token' | 'participant'> | undefined
 }
 
 const participantOf = (id: string): Authenticated['participant'] => ({ id, kind: 'service' })
@@ -55,6 +62,17 @@ export const makeWorkerApp = (options: WorkerAppOptions) => {
   // The transport app is built per request from the services in the route's context; building it costs two lookups.
   // `GET /health` is the transport's own (`health: true`), so the Worker and the VPS answer it identically.
   const transportRoute = HttpRouter.add('*', '/*', () => Effect.flatMap(makeTransportApp({ expose, health: true }), handler => handler))
+  // Uploads sign their own URLs and never touch the kernel: two routes, registered before the catch-all. The signing
+  // services are provided per request, which is how `HttpRouter.add` hands a handler what only it needs.
+  const uploads = options.uploads
+  const uploadRoutes =
+    uploads === undefined
+      ? Layer.empty
+      : (() => {
+          const handler = makeUploadsHandler({ ...uploads, token, participant: options.participantId ?? 'cloudflare-worker' })
+          const served = (request: HttpServerRequest.HttpServerRequest) => handler(request).pipe(Effect.provide(uploadsCryptoLayer))
+          return Layer.mergeAll(HttpRouter.add('*', '/uploads', served), HttpRouter.add('*', '/uploads/*', served))
+        })()
   // The kernel probe is opt-in; registered before the catch-all so its path always wins.
   const routes =
     options.probe === true
@@ -64,8 +82,9 @@ export const makeWorkerApp = (options: WorkerAppOptions) => {
             '/probe',
             Effect.map(runKernelProbe, results => HttpServerResponse.jsonUnsafe(results)),
           ),
+          uploadRoutes,
           transportRoute,
         )
-      : transportRoute
+      : Layer.mergeAll(uploadRoutes, transportRoute)
   return HttpRouter.toWebHandler(routes.pipe(Layer.provideMerge(Layer.mergeAll(kernel, layerStaticTokens(tokens)))), { disableLogger: true })
 }
