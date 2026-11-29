@@ -14,8 +14,10 @@ export interface DelegationOptions {
   /** Children one thread may have unreported at once. Default 6. */
   readonly maxChildren?: number
   /**
-   * Wait between starting two children of one `agent.delegate` call, so their first model calls do not all miss the cold
-   * prompt cache at the same instant. Default 0: off. Only a batch of two or more is spaced, the first child starts at once.
+   * Wait between starting two children of one `agent.delegate` call, so their first model calls do not all race the
+   * provider's prompt cache at the same instant: the first child starts the prefix, the next ones read it warm. Default
+   * 0: off. Only a batch of two or more is spaced; a singleton never waits. The wait is interruptible: a cancelled
+   * `agent.delegate` stops it and leaves no run behind (the children already started keep their trigger and report).
    */
   readonly staggerMillis?: number
 }
@@ -103,7 +105,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
       const sql = yield* SqlClient.SqlClient
       const maxDepth = options.maxDepth ?? 2
       const maxChildren = options.maxChildren ?? 6
-      const staggerMillis = Math.max(0, options.staggerMillis ?? 0)
+      const staggerMillis = Math.max(0, options.staggerMillis ?? 3_000)
       const storage = (what: string) => (cause: unknown) =>
         new DelegationFailure({ message: `${what}: ${String(cause)}`, hint: 'Check the installation database, then retry.' })
 
@@ -223,30 +225,36 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           // the coordinator, and its report can disable the trigger once every sibling reported.
           const trigger = yield* kernel.invoke(triggersCreate, triggerSpec(runIds)).pipe(Effect.mapError(failure('triggers.create')))
           yield* sql`UPDATE delegations SET trigger_id = ${trigger.id} WHERE ${sql.in('run_id', runIds)}`.pipe(Effect.mapError(storage('record delegation')))
-          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- ordered, fail-fast starts
-          for (const [index, entry] of pending.entries()) {
-            // A batch of two or more is spaced so their cold first calls do not race each other for the cache; a singleton never waits.
-            if (index > 0 && staggerMillis > 0) yield* Effect.sleep(`${staggerMillis} millis`)
-            const child = entry.child
-            const started = yield* kernel
-              .invokeEncoded('agent.run', {
-                threadId: child.threadId,
-                runId: child.runId,
-                ...(child.agent === null ? {} : { agent: child.agent }),
-                ...(entry.model === undefined ? {} : { model: entry.model }),
-              })
-              .pipe(
-                Effect.flatMap(decodeAgentRun),
-                Effect.mapError(error => describeFailure('agent.run', error, 'Check agents.list and the agent-loop plugin, then delegate again.')),
-                // Nothing will report for runs that never started: the trigger stops watching them.
-                Effect.tapError(() => Effect.ignore(kernel.invoke(triggersDisable, { id: trigger.id }))),
-              )
-            // An agent.run implementation that does not honor runId: record the id it chose and watch that one instead.
-            if (started.runId !== child.runId) {
-              yield* sql`UPDATE delegations SET run_id = ${started.runId} WHERE run_id = ${child.runId}`.pipe(Effect.mapError(storage('record delegation')))
-              children.push({ ...child, runId: started.runId })
-            } else children.push(child)
-          }
+          const starts = Effect.gen(function* () {
+            // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- ordered, fail-fast starts with a stagger
+            for (const [index, entry] of pending.entries()) {
+              // Children start in task order, one `staggerMillis` after the previous: the first pays the cold prefix and every
+              // later sibling reads that same cache entry warm. A singleton (index 0 only) never waits.
+              if (index > 0 && staggerMillis > 0) yield* Effect.sleep(`${staggerMillis} millis`)
+              const child = entry.child
+              const started = yield* kernel
+                .invokeEncoded('agent.run', {
+                  threadId: child.threadId,
+                  runId: child.runId,
+                  ...(child.agent === null ? {} : { agent: child.agent }),
+                  ...(entry.model === undefined ? {} : { model: entry.model }),
+                })
+                .pipe(
+                  Effect.flatMap(decodeAgentRun),
+                  Effect.mapError(error => describeFailure('agent.run', error, 'Check agents.list and the agent-loop plugin, then delegate again.')),
+                  // Nothing will report for runs that never started: the trigger stops watching them.
+                  Effect.tapError(() => Effect.ignore(kernel.invoke(triggersDisable, { id: trigger.id }))),
+                )
+              // An agent.run implementation that does not honor runId: record the id it chose and watch that one instead.
+              if (started.runId !== child.runId) {
+                yield* sql`UPDATE delegations SET run_id = ${started.runId} WHERE run_id = ${child.runId}`.pipe(Effect.mapError(storage('record delegation')))
+                children.push({ ...child, runId: started.runId })
+              } else children.push(child)
+            }
+          })
+          // Cancelling `agent.delegate` mid-batch stops the wait, and no run will report for the children that never
+          // started: the trigger stops watching them so it never sits enabled forever waiting for a run nobody starts.
+          yield* Effect.onInterrupt(starts, () => Effect.ignore(kernel.invoke(triggersDisable, { id: trigger.id })))
           if (children.some((child, index) => child.runId !== runIds[index]))
             yield* kernel
               .invoke(triggersUpdate, { id: trigger.id, ...triggerSpec(children.map(child => child.runId)) })

@@ -41,6 +41,15 @@ const DelegationConfig = Schema.Struct({
   maxChildren: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 32 }))).annotate({
     description: 'Children one thread may have unreported at once. Default 6.',
   }),
+  /**
+   * Wait between starting two children of one `agent.delegate` call, in milliseconds, so their first model calls do not
+   * all race the provider's prompt cache at once. Default 3000 (a few seconds); 0 turns it off. A batch of one never
+   * waits.
+   */
+  staggerMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 600_000 }))).annotate({
+    description:
+      'Wait between starting two children of one agent.delegate call, so their first model calls do not all race the prompt cache. Default 3000; 0 is off. A batch of one never waits.',
+  }),
 })
 
 /**

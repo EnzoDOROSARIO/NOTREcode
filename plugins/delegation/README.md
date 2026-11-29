@@ -32,9 +32,11 @@ workers and ends its turn; the runtime wakes it when a worker reports" (OR2), DS
    input; `agent.run` on a thread with an active turn joins it, so a fast child never starts a second coordinator turn.
 
 Bounds: `maxDepth` (2: a coordinator's children are depth 1, theirs 2) and `maxChildren` (6 unreported children per
-thread); both refuse with `DelegationRefused` and a hint. `staggerMillis` (default 0, off) waits that long between
-starting two children of one batch, so their cold first calls do not all miss the provider's prompt cache at the same
-instant; a singleton never waits. Runtime built-in `delegation`
+thread); both refuse with `DelegationRefused` and a hint. `staggerMillis` (default 3000) waits that long between
+starting two children of one batch, so their first calls do not all race the provider's prompt cache at the same
+instant: the first child sends the prefix cold and the next siblings read that same entry warm. A singleton never waits;
+`0` turns it off. The wait is interruptible — a cancelled `agent.delegate` stops it and disables the wake trigger, so no
+run is left half-started. Runtime built-in `delegation`
 (`plugins.builtin.delegation.config`). The supervisor (`triggers.run`) must run for the wake: `mao serve` or
 `mao triggers run`.
 
@@ -45,11 +47,13 @@ completes without waiting, the batched trigger fires once (`all 2 runs finished 
 woken and its summary contains both results; `agent.children` reports both as reported with their answers; fan-out is
 refused past `maxChildren`; with an `around` on `agent.run` that runs each child to completion inside `agent.delegate`,
 each child starts with its trigger already in place (fails when the trigger is created after the starts) and the
-coordinator is still woken with both results. `test/spawn-cache.test.ts`: a child running the same agent and tools
-repeats every byte of the coordinator's system prompt and tool schemas (its lineage is a later user turn, outside the prefix), a deeper child
-names both ancestors, a different agent keeps its own prefix rather than being widened, the child's exact serialized
-request starts with the coordinator's prompt for the same agent, two children start `staggerMillis` apart, and a
-singleton never waits for the stagger.
+coordinator is still woken with both results. `test/spawn-cache.test.ts`: the real serialized `models.invoke` requests are
+diffed part by part (`test/shared-prefix.ts`), so a child repeats every byte of the coordinator's system prompt and tool
+schemas (its lineage is a later `<thread-lineage>` user turn, outside the prefix) while a deliberately different agent is
+reported as a real difference and the child's tools are checked to be a subset of the coordinator's (matching never
+widened it). On a virtual clock (`TestClock`): child N starts exactly N staggers after the batch, the default spacing is
+three seconds and a singleton never waits, a cancelled batch cuts the wait and disables its trigger, a refused start
+stops the batch without starting the rest, and every child starts with its wake trigger already existing.
 
 ## Open
 
