@@ -14,6 +14,7 @@ export const contributedScreens: ReadonlyArray<ContributedScreen> = [
   { screen: "drafts", title: "Drafts", slash: "drafts", operations: ["drafts.list","drafts.get","drafts.create","drafts.remove"], load: () => import('@maocode/drafts/tui/drafts').then(module => module.default) },
   { screen: "federation", title: "Federation", slash: "federation", operations: ["shares.list","capabilities.list","capabilities.revoke"], load: () => import('@maocode/federation/tui/federation').then(module => module.default) },
   { screen: "goals", title: "Goals", slash: "goals", operations: ["goals.list","goals.get","goals.pause","goals.resume"], load: () => import('@maocode/goals/tui/goals').then(module => module.default) },
+  { screen: "queue", title: "Landing queue", slash: "queue", operations: ["integrations.list","integrations.cancel"], load: () => import('@maocode/integration-queue/tui/queue').then(module => module.default) },
   { screen: "leftovers", title: "Leftovers", slash: "leftovers", operations: ["leftovers.list","leftovers.remove"], load: () => import('@maocode/leftovers/tui/leftovers').then(module => module.default) },
   { screen: "memory", title: "Memory", slash: "memory", operations: ["memory.list","memory.search","memory.note","memory.forget"], load: () => import('@maocode/memory/tui/memory').then(module => module.default) },
   { screen: "decisions", title: "Decisions", slash: "decisions", operations: ["decisions.recent"], load: () => import('@maocode/observability/tui/decisions').then(module => module.default) },
