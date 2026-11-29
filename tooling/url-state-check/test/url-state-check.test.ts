@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path } from 'effect'
+import { Effect, Path } from 'effect'
 import { PageUrl } from '../../../apps/web/src/web/url-state.ts'
 import { UrlStateCheck, type ViewFile } from '../main.ts'
 
@@ -19,7 +19,6 @@ const keys = ['q', 'sort', 'filter', 'boardFilter', 'settingsQ', 'configQ', 'plu
 describe('a view keeps its shareable choices in the URL', () => {
   it.effect('every view module of this checkout does', () =>
     Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const root = path.resolve(import.meta.dirname, '../../..')
       const files = yield* UrlStateCheck.read({ root })
