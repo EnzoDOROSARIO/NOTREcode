@@ -4,6 +4,7 @@ import { contribute, defineOperation, definePlugin, makeKernel } from '@maocode/
 import { modelsPlugin, scriptedModels } from '@maocode/models'
 import { runsGet, runsPlugin, runsStart } from '@maocode/runs'
 import { Effect, FileSystem, Schema } from 'effect'
+import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
 import { watchtowerDiff, watchtowerFeaturemap, watchtowerReport, watchtowerScan, watchtowerSources } from '../src/contracts.ts'
 import { watchtowerPlugin, watchtowerWeeklyPlugin, WeeklyResult } from '../src/index.ts'
@@ -183,6 +184,21 @@ describe('watchtower', () => {
       assert.strictEqual(failed._tag, 'ReportWriteFailed')
       const unknown = yield* Effect.flip(kernel.invoke(watchtowerScan, { sources: ['nope'] }))
       assert.strictEqual(unknown._tag, 'UnknownSource')
+    }).pipe(Effect.provide(database), Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('names the database’s own reason when a scan cannot be written', () =>
+    Effect.gen(function* () {
+      const world = yield* fixtureWorld
+      const sql = yield* SqlClient.SqlClient
+      const kernel = yield* makeKernel([watchtowerPlugin(world.options)])
+      // The database lost a table the scan writes to (a damaged or half-migrated file): the driver says which.
+      yield* sql`DROP TABLE watchtower_snapshots`
+      const failure = yield* Effect.flip(kernel.invoke(watchtowerScan, { offline: true }))
+      assert.strictEqual(failure._tag, 'WatchtowerStorageFailure')
+      assert.match(failure.message, /no such table/)
+      assert.match(failure.message, /watchtower_snapshots/)
+      assert.match(failure.hint ?? '', /mao doctor/)
     }).pipe(Effect.provide(database), Effect.provide(NodeServices.layer)),
   )
 

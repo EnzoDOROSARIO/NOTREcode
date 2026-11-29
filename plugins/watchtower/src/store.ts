@@ -1,6 +1,7 @@
 import type { Migration } from '@maocode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
+import { isSqlError } from 'effect/sql/SqlError'
 import { Commit, FeatureMap, Signal, WatchtowerStorageFailure } from './contracts.ts'
 
 export const migrations: ReadonlyArray<Migration> = [
@@ -94,11 +95,16 @@ export interface StoredReport {
   readonly featuremap: FeatureMap
 }
 
-const storageFailure = (cause: { readonly message: string }) =>
-  new WatchtowerStorageFailure({
-    message: `the watchtower database could not be read or written: ${cause.message}`,
-    hint: 'check that the SQLite database file is writable and not locked by another process, then retry; earlier scans are unchanged',
+const storageFailure = (error: { readonly message: string }) => {
+  // The SQLite adapter keeps the driver's words under `reason.cause`, and `message` is only "Failed to execute
+  // statement": a full disk reads as a broken database without this, and the hint then points at the wrong cause.
+  const driver = isSqlError(error) ? error.reason.cause : null
+  const detail = driver instanceof Error && driver.message !== '' && driver.message !== error.message ? ` (${driver.message})` : ''
+  return new WatchtowerStorageFailure({
+    message: `the watchtower database could not be read or written: ${error.message}${detail}`,
+    hint: 'run `mao doctor` to check the data directory is writable and has free space, then retry; earlier scans are unchanged',
   })
+}
 
 const toSnapshot = (row: typeof SnapshotRow.Type): Snapshot => ({
   scanId: row.scan_id,

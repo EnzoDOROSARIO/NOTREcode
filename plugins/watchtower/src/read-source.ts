@@ -75,6 +75,9 @@ export const readSource = (context: ReaderContext, source: Source, options: { re
         return null
       }
       yield* fs.makeDirectory(context.cacheDirectory, { recursive: true }).pipe(Effect.ignore)
+      // A clone killed by the command timeout leaves its directory behind without `.git`, and git refuses to clone
+      // into a non-empty directory: that source would never be read again. It is watchtower's own cache, so clear it.
+      if (!cachedExists) yield* fs.remove(cached, { recursive: true, force: true }).pipe(Effect.ignore)
       const synced = yield* context.git.sync({ repo: source.repo, directory: cached, exists: cachedExists }).pipe(
         Effect.as(true),
         Effect.catch(error =>

@@ -38,6 +38,10 @@ describe('watchtower scan over git', () => {
         yield* commitRemote('README.md', '# Remote\n\n## Usage\n', 'chore: initial')
         yield* inLocal(['init', '--quiet', '-b', 'main'])
         yield* commitLocal('README.md', '# Local\n\n## Skills\n', 'chore: initial')
+        // A clone killed by the command timeout leaves the cache directory behind without `.git`; the next scan must
+        // clone into it instead of failing on a directory git will not write into.
+        yield* fs.makeDirectory(`${home}/watchtower/sources/remote`, { recursive: true })
+        yield* fs.writeFileString(`${home}/watchtower/sources/remote/leftover.txt`, 'left by an interrupted clone')
 
         const kernel = yield* makeKernel([
           watchtowerPlugin({
