@@ -7,14 +7,33 @@
   "exports": {
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
-    "./settings": "./src/plugin-options.ts"
+    "./settings": "./src/plugin-options.ts",
+    "./tui/agents": "./src/tui/agents.ts"
   },
   "dependencies": {
     "@maocode/agent-loop": "workspace:*",
+    "@maocode/cli-plugin": "workspace:*",
     "@maocode/docklayout": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/runtime-contracts": "workspace:*",
     "effect": "catalog:"
+  },
+  "maocode": {
+    "id": "agent-presets",
+    "tui": [
+      {
+        "screen": "agents",
+        "title": "Agents",
+        "slash": "agents",
+        "module": "./tui/agents",
+        "operations": [
+          "agentPresets.list",
+          "agentPresets.resolve",
+          "agentPresets.show",
+          "agentPresets.set"
+        ]
+      }
+    ]
   }
 }

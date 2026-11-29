@@ -1,0 +1,24 @@
+┌─ threads 1 ──────────┐┌─ review the storefront change ───────────────────────┐
+│/ search              ││ you                                                  │
+│● review the storefro…││  review the storefront change                        │
+│                      ││  ── Model scripted/default ──                        │
+│                      ││                                                      │
+│ ┌─ Agents · 2 ─────────────────────────────────────────────────────────────┐ │
+│ │   ○ planner  model inherit · approvals inherit · 12 tools                │ │
+│ │ › ● reviewer model inherit · approvals ask · 12 tools · this thread      │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │ [⏎] Show  [u] Use  [esc] close                                           │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ✓ done  default · scripted/default  pair <lease>   esc close · ↑↓ move

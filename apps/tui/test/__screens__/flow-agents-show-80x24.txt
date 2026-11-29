@@ -1,0 +1,24 @@
+┌─ threads 1 ──────────┐┌─ review the storefront change ───────────────────────┐
+│/┌─ agentPresets.show ──────────────────────────────────────────────────────┐ │
+│●│ planner · Planner · builtin                                              │ │
+│ │ Explores the code and answers with a step-by-step plan; never edits.     │ │
+│ │ model inherit · approvals inherit · 12 tools · steps 30                  │ │
+│ │ tags plan, read-only                                                     │ │
+│ │                                                                          │ │
+│ │ You are planning, not building. Explore what you need, then answer with  │ │
+│ │ a plan: the goal, the changes file by file, how each is verified, and    │ │
+│ │ the open questions. Do not edit files or run commands that change the    │ │
+│ │ workspace.                                                               │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │ ↑↓ scroll · c copy · [esc] close                                         │─┘
+│ └──────────────────────────────────────────────────────────────────────────┘─┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ✓ done  default · scripted/default  pair <lease>  esc back · ↑↓ scroll
