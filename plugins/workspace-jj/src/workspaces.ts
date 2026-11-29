@@ -1,5 +1,5 @@
-import { contribute, CurrentInvocation, type Contribution, type InvokeError, Kernel } from '@maocode/kernel'
-import { messagesSend, threadsArchive, threadsCreate, ThreadsStorageFailure } from '@maocode/threads/contracts'
+import { contribute, CurrentInvocation, type Contribution, type EachContribution, type InvokeError, Kernel, whenLoaded } from '@maocode/kernel'
+import { messagesSend, threadsArchive, threadsArchiveHolds, threadsCreate, ThreadsStorageFailure } from '@maocode/threads/contracts'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
 import { Clock, Effect, type FileSystem, Option, type Path } from 'effect'
 import type { HttpClient } from 'effect/http'
@@ -151,7 +151,7 @@ export const workspaceContributions = ({
   autoWorkspace,
   setupTimeoutMs,
   pullRequests,
-}: WorkspaceDependencies): ReadonlyArray<Contribution> => {
+}: WorkspaceDependencies): ReadonlyArray<Contribution | EachContribution> => {
   const directoryOf = (project: string, name: string, explicit: string | undefined): string => {
     if (explicit !== undefined) return path.resolve(explicit)
     const parent = workspacesDirectory === undefined ? path.join(path.dirname(project), `${path.basename(project)}-threads`) : path.resolve(workspacesDirectory)
@@ -511,7 +511,45 @@ export const workspaceContributions = ({
     return create
   }
 
+  /** Revisions a thread's workspace holds above its base were never landed: auto-archive would hide them. */
+  const unlandedHold = whenLoaded(
+    contribute(threadsArchiveHolds).finalize({
+      name: 'workspace-unlanded',
+      map: (output, input) =>
+        Effect.gen(function* () {
+          const workspace = yield* load(input.thread).pipe(
+            Effect.map(Option.some),
+            Effect.catchTag('WorkspaceNotFound', () => Effect.succeed(Option.none<Workspace>())),
+          )
+          if (Option.isNone(workspace) || !(yield* directoryExists(workspace.value.path))) return output
+          const pending = yield* pendingRevisions(workspace.value)
+          const count = pending.reduce((total, entry) => total + entry.revisions.length, 0)
+          if (count === 0) return output
+          return {
+            holds: [
+              ...output.holds,
+              {
+                by: 'workspace-jj',
+                reason: `${count} unlanded revision${count === 1 ? '' : 's'} in ${workspace.value.path}`,
+                hint: `Land them with workspaces.integrate { thread: "${input.thread}" }, or drop them with workspaces.remove (force: true), then archive.`,
+              },
+            ],
+          }
+        }).pipe(
+          Effect.catch(error =>
+            Effect.succeed({
+              holds: [
+                ...output.holds,
+                { by: 'workspace-jj', reason: `the workspace could not be read: ${error._tag}`, hint: 'Check it with workspaces.status.' },
+              ],
+            }),
+          ),
+        ),
+    }),
+  )
+
   return [
+    unlandedHold,
     // Opt-in: a thread created with autoWorkspace gets its workspace in the same call, and an archived thread when that
     // fails, so no caller keeps working in the project root believing it is isolated.
     ...(autoWorkspace === undefined

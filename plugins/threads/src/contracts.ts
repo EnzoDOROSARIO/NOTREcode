@@ -461,6 +461,14 @@ export const threadsPurge = defineOperation({
   error: ThreadsStorageFailure,
 })
 
+/** One reason a thread still holds unfinished work: the plugin that knows it, what it is, and how to release it. */
+export const ArchiveHold = Schema.Struct({
+  by: Schema.String.check(Schema.isMaxLength(100)),
+  reason: Schema.String.check(Schema.isMaxLength(500)),
+  hint: Schema.String.check(Schema.isMaxLength(500)),
+})
+export type ArchiveHold = typeof ArchiveHold.Type
+
 /** One thread past its settle delay: when it archives, and why it is being kept instead. */
 export const HousekeepingThread = Schema.Struct({
   thread: Thread,
@@ -468,9 +476,26 @@ export const HousekeepingThread = Schema.Struct({
   settledAt: Millis,
   /** The thread's last write plus the archive threshold: the first sweep at or after this instant archives it. */
   archivesAt: Millis,
-  kept: Schema.NullOr(Schema.Literals(['queued', 'run', 'setting'])),
+  kept: Schema.NullOr(Schema.Literals(['queued', 'run', 'setting', 'held'])),
+  /** What `threads.archiveHolds` reported when `kept` is `held`; empty otherwise. */
+  holds: Schema.Array(ArchiveHold),
 })
 export type HousekeepingThread = typeof HousekeepingThread.Type
+
+/**
+ * The extension seam of auto-archive: the threads plugin answers with no hold, and every plugin that owns unfinished work
+ * on a thread (an open goal, a failed last turn, a pending question, unlanded revisions) appends its own with a
+ * `finalize`. The sweep skips a thread with any hold and `threads.housekeeping` lists them.
+ */
+export const threadsArchiveHolds = defineOperation({
+  id: 'threads.archiveHolds',
+  kind: 'query',
+  description:
+    'Why a thread must not be archived automatically yet: each plugin holding unfinished work on it (an open goal, a failed last turn, a pending question, unlanded revisions) with the way to release it. Read-only.',
+  input: Schema.Struct({ thread: Schema.String.annotate({ description: 'The thread to check.' }) }),
+  output: Schema.Struct({ holds: Schema.Array(ArchiveHold) }),
+  error: ThreadsStorageFailure,
+})
 
 export const threadsHousekeeping = defineOperation({
   id: 'threads.housekeeping',
@@ -608,6 +633,7 @@ export const operations = [
   threadsPurgeable,
   threadsPurge,
   threadsHousekeeping,
+  threadsArchiveHolds,
   messagesSend,
   messagesList,
   messagesWatch,

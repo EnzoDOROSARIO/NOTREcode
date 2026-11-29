@@ -6,7 +6,7 @@ import { inboxList } from '@maocode/inbox/contracts'
 import { Kernel, withInvocation } from '@maocode/kernel'
 import type { ScriptedTurn } from '@maocode/models'
 import type { ModelRequest } from '@maocode/models/contracts'
-import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
+import { messagesList, messagesSend, threadsArchiveHolds, threadsCreate } from '@maocode/threads/contracts'
 import { triggersGet, triggersHistory } from '@maocode/triggers'
 import { Effect, FileSystem, Queue, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -29,6 +29,31 @@ const completesAt =
 const live = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem | Scope.Scope>) => effect.pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 
 describe('goals', () => {
+  it.live('an open goal holds its thread out of auto-archive until it completes', () =>
+    live(
+      Effect.gen(function* () {
+        const home = yield* tempHome
+        yield* session({
+          home,
+          script: () => ({ text: ['working'] }),
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'held' })
+            const goal = yield* kernel.invoke(goalsCreate, { threadId: thread.id, objective: 'Ship the parser fix', start: false })
+            const held = (yield* kernel.invoke(threadsArchiveHolds, { thread: thread.id })).holds
+            assert.deepStrictEqual(
+              held.map(hold => hold.by),
+              ['goals'],
+            )
+            assert.include(held[0]?.reason ?? '', 'Ship the parser fix')
+            yield* kernel.invoke(goalsComplete, { id: goal.id, evidence: 'the parser suite passes on this branch' })
+            assert.deepStrictEqual((yield* kernel.invoke(threadsArchiveHolds, { thread: thread.id })).holds, [])
+          }),
+        })
+      }),
+    ),
+  )
+
   it.live(
     'rounds continue whenever a turn ends until the agent completes the goal with evidence',
     () =>

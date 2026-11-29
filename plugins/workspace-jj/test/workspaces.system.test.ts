@@ -12,9 +12,34 @@ import {
   workspacesSnapshot,
   workspacesStatus,
 } from '../src/contracts.ts'
-import { asThread, initRepo, installationRoot, services, workspaceKernel } from './harness.ts'
+import { asThread, autoWorkspaceKernel, initRepo, installationRoot, services, workspaceKernel } from './harness.ts'
+import { threadsArchiveHolds } from '@maocode/threads/contracts'
 
 describe.concurrent('jj thread workspaces', () => {
+  it.live(
+    'unlanded revisions hold the thread out of auto-archive until they are integrated',
+    () =>
+      Effect.gen(function* () {
+        const { root } = yield* initRepo
+        const kernel = yield* autoWorkspaceKernel()
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const workspace = yield* kernel.invoke(workspacesCreate, { thread: 'held', project: root })
+        assert.deepStrictEqual((yield* kernel.invoke(threadsArchiveHolds, { thread: 'held' })).holds, [], 'an empty workspace holds nothing')
+        yield* fs.writeFileString(path.join(workspace.path, 'feature.txt'), 'work\n')
+        yield* kernel.invoke(workspacesSnapshot, { thread: 'held', message: 'feature work' })
+        const held = (yield* kernel.invoke(threadsArchiveHolds, { thread: 'held' })).holds
+        assert.deepStrictEqual(
+          held.map(hold => hold.by),
+          ['workspace-jj'],
+        )
+        assert.include(held[0]?.hint ?? '', 'workspaces.integrate')
+        yield* kernel.invoke(workspacesIntegrate, { thread: 'held' })
+        assert.deepStrictEqual((yield* kernel.invoke(threadsArchiveHolds, { thread: 'held' })).holds, [], 'landed work releases the thread')
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
   it.live(
     'inspects JJ origin and working copy without publishing',
     () =>

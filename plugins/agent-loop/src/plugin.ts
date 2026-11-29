@@ -8,10 +8,11 @@ import {
   Kernel,
   type ResolutionError,
   Verdict,
+  whenLoaded,
 } from '@maocode/kernel'
 import { runKind } from '@maocode/runs/authoring'
 import { runsApprove, runsCancel, runsGet, runsList, runsStart, type RunSummary } from '@maocode/runs/contracts'
-import { messagesSend, type ThreadArchived, type ThreadNotFound, type ThreadsStorageFailure, threadsGet } from '@maocode/threads/contracts'
+import { messagesSend, type ThreadArchived, threadsArchiveHolds, type ThreadNotFound, type ThreadsStorageFailure, threadsGet } from '@maocode/threads/contracts'
 import { EventBuses, EventTopic } from '@maocode/events-bus'
 import { Deferred, Effect, Option, Schema, Semaphore, Stream } from 'effect'
 import { exposeTools } from '@maocode/mcp/contracts'
@@ -363,9 +364,42 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
       const turnSummary = yield* turnSummaryContributions(decoded.turnSummary ?? {})
       const questions = decoded.questions?.enabled === false ? [] : yield* questionContributions(decoded.questions ?? {})
 
+      /** A thread whose last turn failed has work nobody finished: auto-archive would hide the failure. */
+      const failedTurnHold = whenLoaded(
+        contribute(threadsArchiveHolds).finalize({
+          name: 'agent-loop-failed-turn',
+          map: (output, input) =>
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const [last] = yield* kernel.invoke(runsList, { kind: turnRunKind, threadId: input.thread, limit: 1 })
+              if (last === undefined || last.state !== 'failed') return output
+              return {
+                holds: [
+                  ...output.holds,
+                  {
+                    by: 'agent-loop',
+                    reason: `the last turn (${last.runId}) failed${last.reason === null ? '' : `: ${last.reason.slice(0, 300)}`}`,
+                    hint: 'Read it with mao runs inspect, then send the thread a message to retry, or archive it by hand.',
+                  },
+                ],
+              }
+            }).pipe(
+              Effect.catchTag(['JournalError', 'RunNotFound', 'RunStateConflict', 'StaleEpoch', 'UnknownRunKind'], error =>
+                Effect.succeed({
+                  holds: [
+                    ...output.holds,
+                    { by: 'agent-loop', reason: `the last turn could not be read: ${error._tag}`, hint: 'Check it with mao runs list.' },
+                  ],
+                }),
+              ),
+            ),
+        }),
+      )
+
       const contributions = [
         ...turnSummary,
         ...questions,
+        failedTurnHold,
         ...runKind({
           kind: turnRunKind,
           description: 'One native agent turn: model calls and tool calls on a thread until the model stops.',

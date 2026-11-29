@@ -124,10 +124,19 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       lines: [
         {
           each: 'threads',
-          lines: ['{thread.id}\tarchives {archivesAt|time}[[\tkept: {kept}]]\t{thread.title}'],
+          lines: ['{thread.id}\tarchives {archivesAt|time}[[\tkept: {kept}]]\t{thread.title}', { each: 'holds', lines: ['  held by {by}: {reason} → {hint}'] }],
           empty: 'no thread has settled yet.',
         },
       ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'threads.archiveHolds',
+    cli: { capabilities: [], positional: [threadArgument('thread')] },
+    render: {
+      _tag: 'Text',
+      lines: [{ each: 'holds', lines: ['{by}: {reason} → {hint}'], empty: 'nothing holds this thread; auto-archive may archive it once idle.' }],
     },
   },
   // The export document is the artifact: pretty JSON in every mode (`mao threads export <id> > thread.json`).

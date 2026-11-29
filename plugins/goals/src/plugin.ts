@@ -3,7 +3,7 @@ import { contribute, CurrentInvocation, definePlugin, Kernel, minIdPrefix, type 
 import { exposeTools } from '@maocode/mcp/contracts'
 import { type RunState, runsGet, runsList } from '@maocode/runs'
 import { migrate } from '@maocode/storage'
-import { messagesList, messagesSend, threadsGet } from '@maocode/threads/contracts'
+import { messagesList, messagesSend, threadsArchiveHolds, threadsGet } from '@maocode/threads/contracts'
 import { triggersAdmit, triggersCreate, triggersDisable, triggersEnable, triggersFire } from '@maocode/triggers/contracts'
 import { Clock, Effect, Option, PubSub, Schema, Semaphore, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -766,6 +766,34 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
         contribute(goalsWatch).impl({ name: 'pubsub', strength: 'default', run: watch }),
         contribute(goalsContinue).impl({ name: 'sqlite', strength: 'default', run: continueGoal }),
         contribute(goalsProgress).impl({ name: 'messages', strength: 'default', run: progress }),
+        // A goal not yet complete is unfinished work: auto-archive would hide it from its owner.
+        whenLoaded(
+          contribute(threadsArchiveHolds).finalize({
+            name: 'goals-open-goal',
+            map: (output, input) =>
+              Effect.gen(function* () {
+                const stored = yield* resolve({ threadId: input.thread }).pipe(
+                  Effect.map(found => (found.goal.phase === 'complete' ? Option.none() : Option.some(found.goal))),
+                  Effect.catchTag('GoalNotFound', () => Effect.succeed(Option.none())),
+                  Effect.catchTag(['GoalIdInvalid', 'GoalsStorageFailure'], error =>
+                    Effect.succeed(Option.some({ id: 'unknown', phase: 'unreadable', objective: error.message })),
+                  ),
+                )
+                if (Option.isNone(stored)) return output
+                const goal = stored.value
+                return {
+                  holds: [
+                    ...output.holds,
+                    {
+                      by: 'goals',
+                      reason: `goal ${goal.id.slice(0, 8)} is ${goal.phase}: ${goal.objective.slice(0, 300)}`,
+                      hint: `Finish or complete it (mao goals get ${goal.id.slice(0, 8)}), or archive the thread by hand with mao threads archive.`,
+                    },
+                  ],
+                }
+              }),
+          }),
+        ),
         contribute(triggersAdmit).observe({
           name: 'goals-refused-round',
           tap: event => (event._tag === 'Denied' || event._tag === 'Asked' ? onAdmitDenied(event.input.triggerId, event.reason) : Effect.void),

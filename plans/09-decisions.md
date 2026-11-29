@@ -193,6 +193,8 @@
 
 | A child's question and goal stop reach its lead | `DECIDED` | thread-notify tells a subscribed thread (creator or `watch`) about a child's question when `questions.ask` starts and about a goal that completes, blocks or pauses (`goals.complete`, `goals.block` once blocked, an automatic stop from `goals.continue`), through the same claim table and wake as a turn end; each is an `observe` contribution, switchable by `questions` and `goals` in the plugin config (default on, because a lead that only hears turn ends waits forever on a child parked on a person). Delegation children keep reporting through delegation. See [plugins/thread-notify](../plugins/thread-notify/README.md#questions-and-goals). | agent-notify-settle 2026-11-29 |
 
+| Auto-archive skips a thread with unfinished work | `DECIDED` | `threads.archiveHolds` (query) is the seam: the threads plugin answers with no hold and each plugin that owns unfinished work appends one (`by`, `reason`, `hint`) with a `finalize`: goals for a goal that is not complete, the agent loop for a failed last turn and a pending question, workspace-jj for unlanded revisions (a read failure holds too, so a broken read never archives). The sweep skips a held thread, logs one line with the reason and each hold, and `threads.housekeeping` reports `kept: held` with the holds. `threads.respectHolds: false` turns it off; a person can always archive by hand. Mechanism in threads, policy in the plugin that knows the work. | agent-notify-settle 2026-11-29 |
+
 ## Open questions
 
 1. Smallest viable kernel; what is truly bootstrap-critical.

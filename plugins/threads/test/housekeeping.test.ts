@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { contribute, definePlugin, makeKernel } from '@maocode/kernel'
 import { Duration, Effect, Option, Queue, Ref } from 'effect'
 import { TestClock } from 'effect/testing'
-import { threadsArchive, threadsHousekeeping } from '../src/contracts.ts'
+import { threadsArchive, threadsArchiveHolds, threadsHousekeeping } from '../src/contracts.ts'
 import type { ThreadsHousekeepingOptions } from '../src/housekeeping.ts'
 import { makeThreadsPlugin, threadsPlugin } from '../src/index.ts'
 import { createThread, database, send } from './harness.ts'
@@ -16,6 +16,22 @@ const observeArchives = (archived: Queue.Queue<string>) =>
       contribute(threadsArchive).observe({
         name: 'record',
         tap: event => (event._tag === 'Succeeded' ? Effect.asVoid(Queue.offer(archived, event.output.id)) : Effect.void),
+      }),
+    ]),
+  })
+
+/** A plugin holding one thread: what a goal, a failed turn or unlanded revisions contribute to `threads.archiveHolds`. */
+const holdThread = (held: Ref.Ref<string>) =>
+  definePlugin({
+    id: 'fixture-archive-hold',
+    version: '1.0.0',
+    setup: Effect.succeed([
+      contribute(threadsArchiveHolds).finalize({
+        name: 'fixture-hold',
+        map: (output, input) =>
+          Effect.map(Ref.get(held), id =>
+            id === input.thread ? { holds: [...output.holds, { by: 'fixture', reason: 'unfinished work', hint: 'Finish it first.' }] } : output,
+          ),
       }),
     ]),
   })
@@ -105,6 +121,53 @@ describe('auto-archive housekeeping', () => {
       assert.strictEqual(row.archivesAt, kept.updatedAt + 7 * 24 * 60 * 60 * 1000, 'total idle, not settle plus the archive delay')
       assert.strictEqual(row.kept, 'setting')
     }).pipe(Effect.provide(database)),
+  )
+
+  it.effect(
+    'a thread a plugin holds is never archived, and the state says who holds it and why',
+    () =>
+      Effect.gen(function* () {
+        const archived = yield* Queue.unbounded<string>()
+        const heldId = yield* Ref.make('')
+        const kernel = yield* makeKernel([makeThreadsPlugin({ housekeeping: housekeepingOptions() }), holdThread(heldId), observeArchives(archived)])
+        const held = yield* createThread(kernel, { title: 'Unfinished branch' })
+        yield* Ref.set(heldId, held.id)
+        const free = yield* createThread(kernel, { title: 'Finished branch' })
+
+        yield* TestClock.adjust('7 days')
+        yield* TestClock.adjust('1 hour')
+        assert.strictEqual(yield* Queue.take(archived), free.id)
+        yield* TestClock.adjust('1 day')
+        assert.isTrue(Option.isNone(yield* Queue.poll(archived)), 'the held thread outlives every sweep')
+
+        const state = yield* kernel.invoke(threadsHousekeeping, {})
+        const row = state.threads.find(thread => thread.thread.id === held.id)
+        assert.strictEqual(row?.kept, 'held')
+        assert.deepStrictEqual(row?.holds, [{ by: 'fixture', reason: 'unfinished work', hint: 'Finish it first.' }])
+        assert.deepStrictEqual((yield* kernel.invoke(threadsArchiveHolds, { thread: free.id })).holds, [])
+      }).pipe(Effect.provide(database)),
+    // 193 hourly sweeps under TestClock: same reason as the first test.
+    5000,
+  )
+
+  it.effect(
+    'respectHolds: false archives a held thread like any other',
+    () =>
+      Effect.gen(function* () {
+        const archived = yield* Queue.unbounded<string>()
+        const heldId = yield* Ref.make('')
+        const kernel = yield* makeKernel([
+          makeThreadsPlugin({ housekeeping: { ...housekeepingOptions(), respectHolds: false } }),
+          holdThread(heldId),
+          observeArchives(archived),
+        ])
+        const held = yield* createThread(kernel, { title: 'Unfinished branch' })
+        yield* Ref.set(heldId, held.id)
+        yield* TestClock.adjust('7 days')
+        yield* TestClock.adjust('1 hour')
+        assert.strictEqual(yield* Queue.take(archived), held.id)
+      }).pipe(Effect.provide(database)),
+    5000,
   )
 
   it.effect('without housekeeping options there is no sweeper: a thread idle for a year is never archived', () =>

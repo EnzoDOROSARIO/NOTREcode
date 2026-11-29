@@ -341,6 +341,11 @@ const ThreadsConfig = Schema.Struct({
     description: 'How often the sweep looks for settled threads. Default 60.',
     default: 60,
   }),
+  respectHolds: Schema.optionalKey(Schema.Boolean).annotate({
+    description:
+      'Never auto-archive a thread that still holds unfinished work (an open goal, a failed last turn, a pending question, unlanded revisions). Default true.',
+    default: true,
+  }),
 })
 
 type ThreadsConfigShape = typeof ThreadsConfig.Type
@@ -354,6 +359,7 @@ const threadsOptions = (config: ThreadsConfigShape) =>
           settleAfter: Duration.hours(config.settleAfterHours ?? 24),
           archiveAfter: Duration.days(config.archiveAfterDays ?? 7),
           sweepEvery: Duration.minutes(config.sweepEveryMinutes ?? 60),
+          respectHolds: config.respectHolds !== false,
           keep: (thread: string) =>
             resolveSetting({ key: 'threads.autoArchive', threadId: thread, schema: Schema.Boolean }).pipe(
               Effect.map(setting => Option.getOrElse(setting, () => true) === false),

@@ -18,6 +18,7 @@ import {
   threadExportFormat,
   type ThreadProjectUnavailable,
   threadsArchive,
+  threadsArchiveHolds,
   threadsCreate,
   threadsDiff,
   threadsLink,
@@ -396,6 +397,8 @@ export const makePortableThreadsPlugin = (
           strength: 'default',
           run: input => Housekeeping.state({ store, config: options.housekeeping, project: input.project }),
         }),
+        // No hold of its own: each plugin that owns unfinished work on a thread appends one with a finalize.
+        contribute(threadsArchiveHolds).impl({ name: 'none', strength: 'default', run: () => Effect.succeed({ holds: [] }) }),
 
         contribute(messagesSend).impl({
           name: 'sqlite',

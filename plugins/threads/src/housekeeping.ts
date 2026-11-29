@@ -1,7 +1,7 @@
 import { Kernel, withInvocation } from '@maocode/kernel'
 import { Clock, Duration, Effect, Option } from 'effect'
-import type { HousekeepingThread, Thread, ThreadsStorageFailure } from './contracts.ts'
-import { threadsArchive } from './contracts.ts'
+import type { ArchiveHold, HousekeepingThread, Thread, ThreadsStorageFailure } from './contracts.ts'
+import { threadsArchive, threadsArchiveHolds } from './contracts.ts'
 import type { ThreadsStore } from './store.ts'
 
 /** Auto-archive: a thread idle long enough is settled, then archived once the archive threshold (total idle) passes. */
@@ -14,6 +14,8 @@ export interface ThreadsHousekeepingOptions {
   readonly sweepEvery: Duration.Input
   /** A per-thread decision (the `threads.autoArchive` setting): `true` keeps the thread out of this sweep. */
   readonly keep: (thread: string) => Effect.Effect<boolean, never, Kernel>
+  /** Skip a thread a plugin reports unfinished work on (`threads.archiveHolds`). Default true. */
+  readonly respectHolds?: boolean
 }
 
 /** The defaults the built-in wires and `threads.housekeeping` reports when no sweeper runs. */
@@ -35,23 +37,53 @@ const settlementOf = (input: { readonly updatedAt: number; readonly settleAfter:
   archivesAt: input.updatedAt + millis(input.archiveAfter),
 })
 
-/** Why a settled thread is kept out of a sweep, or `null` when nothing keeps it. */
+type KeptReason = 'queued' | 'run' | 'setting' | 'held'
+
+const unreadableHolds: ArchiveHold = {
+  by: 'threads',
+  reason: 'the archive holds could not be read',
+  hint: 'Check the logs for the failing plugin; the next sweep asks again.',
+}
+
+/** Why a settled thread is kept out of a sweep (`kept: null` when nothing keeps it), with the holds plugins reported. */
 const keepReason = (input: {
   readonly thread: Thread
   readonly store: ThreadsStore
   readonly keep: (thread: string) => Effect.Effect<boolean, never, Kernel>
-}): Effect.Effect<'queued' | 'run' | 'setting' | null, ThreadsStorageFailure, Kernel> =>
+  readonly respectHolds: boolean
+}): Effect.Effect<{ readonly kept: KeptReason | null; readonly holds: ReadonlyArray<ArchiveHold> }, ThreadsStorageFailure, Kernel> =>
   Effect.gen(function* () {
-    if (yield* input.store.hasQueued(input.thread.id)) return 'queued' as const
-    if (yield* input.keep(input.thread.id)) return 'setting' as const
+    const none: ReadonlyArray<ArchiveHold> = []
+    if (yield* input.store.hasQueued(input.thread.id)) return { kept: 'queued' as const, holds: none }
+    if (yield* input.keep(input.thread.id)) return { kept: 'setting' as const, holds: none }
     const kernel = yield* Kernel
+    const holds = input.respectHolds
+      ? yield* kernel.invoke(threadsArchiveHolds, { thread: input.thread.id }).pipe(
+          Effect.map(found => found.holds),
+          Effect.catchCause(cause =>
+            Effect.as(Effect.logWarning('threads: reading the archive holds of a thread failed; keeping it this sweep', cause), [unreadableHolds]),
+          ),
+        )
+      : none
+    if (holds.length > 0) return { kept: 'held' as const, holds }
     // Only asked when something answers it: a bare threads plugin runs without the runs plugin.
-    if (Option.isNone(yield* Effect.option(kernel.operation('runs.list')))) return null
+    if (Option.isNone(yield* Effect.option(kernel.operation('runs.list')))) return { kept: null, holds: none }
     const runs = yield* kernel
       .invokeEncoded('runs.list', { threadId: input.thread.id, states: [...liveRunStates] })
       .pipe(Effect.catchCause(cause => Effect.as(Effect.logWarning('threads: reading the live runs of a thread failed; keeping it this sweep', cause), [])))
-    return Array.isArray(runs) && runs.length > 0 ? ('run' as const) : null
+    return { kept: Array.isArray(runs) && runs.length > 0 ? ('run' as const) : null, holds: none }
   })
+
+const keptText = {
+  queued: 'it has queued messages',
+  run: 'a run of it is still live',
+  setting: 'its threads.autoArchive setting is off',
+  held: 'it holds unfinished work',
+} satisfies Record<KeptReason, string>
+
+/** The one log line a skipped archive leaves: the reason, and each hold with its way out. */
+const skipText = (kept: KeptReason, holds: ReadonlyArray<ArchiveHold>) =>
+  [keptText[kept], ...holds.map(hold => `${hold.by}: ${hold.reason} (${hold.hint})`)].join('; ')
 
 /** One sweep: archive every thread idle past the archive threshold that nothing holds, oldest write first. */
 const sweep = (config: ThreadsHousekeepingOptions & { readonly store: ThreadsStore }) =>
@@ -64,7 +96,11 @@ const sweep = (config: ThreadsHousekeepingOptions & { readonly store: ThreadsSto
       candidates,
       thread =>
         Effect.gen(function* () {
-          if ((yield* keepReason({ thread, store: config.store, keep: config.keep })) !== null) return null
+          const verdict = yield* keepReason({ thread, store: config.store, keep: config.keep, respectHolds: config.respectHolds !== false })
+          if (verdict.kept !== null) {
+            yield* Effect.logInfo(`threads: auto-archive skipped thread ${thread.id}: ${skipText(verdict.kept, verdict.holds)}`)
+            return null
+          }
           yield* (yield* Kernel).invoke(threadsArchive, { thread: thread.id })
           return thread.id
         }),
@@ -98,8 +134,11 @@ const housekeepingState = (input: {
       (thread): Effect.Effect<HousekeepingThread, ThreadsStorageFailure, Kernel> =>
         Effect.gen(function* () {
           const { settledAt, archivesAt } = settlementOf({ updatedAt: thread.updatedAt, settleAfter, archiveAfter })
-          const kept = input.config === undefined ? null : yield* keepReason({ thread, store: input.store, keep: input.config.keep })
-          return { thread, settledAt, archivesAt, kept }
+          const verdict =
+            input.config === undefined
+              ? { kept: null, holds: [] }
+              : yield* keepReason({ thread, store: input.store, keep: input.config.keep, respectHolds: input.config.respectHolds !== false })
+          return { thread, settledAt, archivesAt, kept: verdict.kept, holds: [...verdict.holds] }
         }),
       { concurrency: 1 },
     )

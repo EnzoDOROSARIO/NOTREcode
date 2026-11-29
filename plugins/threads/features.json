@@ -195,10 +195,10 @@
     {
       "id": "archive-and-purge",
       "title": "Archive, then purge what is old",
-      "summary": "threads.archive hides a thread and makes it read-only without deleting anything, and unarchive reverses it. The auto-archive sweep archives idle threads, skipping a thread that keeps itself, one with queued messages and one with a live run; threads.housekeeping reports each settled thread and why it is kept. threads.purgeable previews archived threads past olderThanDays before threads.purge deletes only those still archived, with confirm: true.",
+      "summary": "threads.archive hides a thread and makes it read-only without deleting anything, and unarchive reverses it. The auto-archive sweep archives idle threads, skipping a thread that keeps itself, one with queued messages and one with a live run; threads.housekeeping reports each settled thread and why it is kept. threads.purgeable previews archived threads past olderThanDays before threads.purge deletes only those still archived, with confirm: true. A plugin holding unfinished work on a thread (open goal, failed last turn, pending question, unlanded revisions) appends a hold to threads.archiveHolds; the sweep skips it and housekeeping lists who holds it and why.",
       "surfaces": ["cli", "agent", "server"],
-      "operations": ["threads.archive", "threads.unarchive", "threads.purgeable", "threads.purge", "threads.housekeeping"],
-      "settings": ["threads.autoArchive", "threads.settleAfterHours", "threads.archiveAfterDays", "threads.sweepEveryMinutes"],
+      "operations": ["threads.archive", "threads.unarchive", "threads.purgeable", "threads.purge", "threads.housekeeping", "threads.archiveHolds"],
+      "settings": ["threads.autoArchive", "threads.settleAfterHours", "threads.archiveAfterDays", "threads.sweepEveryMinutes", "threads.respectHolds"],
       "proof": [
         {
           "kind": "unit",
@@ -225,7 +225,17 @@
           "file": "plugins/threads/test/purge.test.ts",
           "test": "a thread unarchived since the preview is skipped, and a purge without confirm never runs"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/threads-archive-purge.txt" }
+        { "kind": "cli", "recording": "apps/cli/artifacts/threads-archive-purge.txt" },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/housekeeping.test.ts",
+          "test": "a thread a plugin holds is never archived, and the state says who holds it and why"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/housekeeping.test.ts",
+          "test": "respectHolds: false archives a held thread like any other"
+        }
       ]
     },
     {
@@ -322,11 +332,11 @@
           "file": "apps/tui/test/timeline.test.ts",
           "test": "draws a model change as a notice row, old → new with the reason"
         },
+        { "kind": "cli", "recording": "apps/cli/artifacts/threads-model.txt" },
         {
-          "kind": "cli",
-          "recording": "apps/cli/artifacts/threads-model.txt"
-        },
-        { "kind": "debt", "id": "MV1" }
+          "kind": "debt",
+          "id": "MV1"
+        }
       ]
     }
   ]
