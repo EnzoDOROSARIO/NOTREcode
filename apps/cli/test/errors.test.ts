@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { GenerationRejected, generationRejectedMessage, InvalidInput, resolutionError } from '@maocode/kernel'
+import { ApprovalRequired, GenerationRejected, generationRejectedMessage, InvalidInput, OperationDenied, resolutionError } from '@maocode/kernel'
 import { cliErrors } from '../src/errors.ts'
 
 /**
@@ -55,5 +55,40 @@ describe('an input failure names the command, not the operation', () => {
   it('keeps a hint the operation wrote itself', () => {
     const failure = render(new InvalidInput({ operationId: 'runs.retry', by: 'operation', message: 'Expected string', hint: 'Pass a run id and retry it.' }))
     assert.strictEqual(failure.hint, 'Pass a run id and retry it.')
+  })
+})
+
+/**
+ * A recovery path is something a person types, and `approvals.setMode` is an operation id: the registry's spelling, not a
+ * command, and `mao approvals` refuses it as an unknown group. A peer built before the wire carried a `hint` sends none,
+ * so the CLI's own wording must land on a command that exists — `mao runs approve` for the parked call, `mao config set
+ * approvals.mode` for the thread's mode (OO4).
+ */
+describe('an approval refusal names a command a person can run', () => {
+  const refused = (hint: string | undefined) =>
+    new OperationDenied({ operationId: 'fs.write', by: 'approvals', reason: 'shell:write outside the workspace', hint })
+  const parked = (hint: string | undefined) => new ApprovalRequired({ operationId: 'fs.write', by: 'approvals', reason: 'write awaits a person', hint })
+
+  it('a denial without a server hint names the command that changes the mode', () => {
+    const failure = cliErrors.renderError(refused(undefined))
+    assert.notInclude(failure.hint, 'approvals.setMode')
+    assert.include(failure.hint, 'mao config set approvals.mode')
+  })
+
+  it('a parked call without a server hint names the same two commands', () => {
+    const failure = cliErrors.renderError(parked(undefined))
+    assert.notInclude(failure.hint, 'approvals.setMode')
+    assert.include(failure.hint, 'mao runs approve')
+    assert.include(failure.hint, 'mao config set approvals.mode')
+  })
+
+  it('keeps the wording a peer sent, and the classification either way', () => {
+    const kept = cliErrors.renderError(refused('Ask the workspace owner to widen the guard.'))
+    assert.strictEqual(kept.hint, 'Ask the workspace owner to widen the guard.')
+    for (const failure of [kept, cliErrors.renderError(parked(undefined)), cliErrors.renderError(refused(undefined))]) {
+      assert.strictEqual(failure.code, 'operation_failed')
+      assert.strictEqual(cliErrors.exitCodeOf(failure), 1)
+      assert.include(failure.message, 'fs.write')
+    }
   })
 })

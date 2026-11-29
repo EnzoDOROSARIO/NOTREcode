@@ -49,6 +49,17 @@ const describeTagged = (tag: string, value: unknown): string => {
   return parts.length === 0 ? tag : `${tag} (${parts.join(', ')})`
 }
 
+/**
+ * A recovery path is something a person types, and `approvals.setMode` is the registry's spelling of an operation: `mao
+ * approvals` refuses it as an unknown group, and a mode lives in config anyway. The fallbacks name the commands that do
+ * exist (`mao config set`, `mao runs approve`) for a peer built before the wire carried a `hint`.
+ */
+const deniedHint =
+  'Ask a person to change the guard, or set the mode this run needs with `mao config set approvals.mode <ask|auto-edit|full-access> --thread <thread-id>`.'
+
+const approvalHint =
+  'Approve the parked call with `mao runs approve <run-id>`, or re-run with --permission-mode auto-edit (or --yes) and keep it for the thread with `mao config set approvals.mode auto-edit --thread <thread-id>`.'
+
 /** A tagged error without a `message` field still has the empty `Error.message`; its fields then say what went wrong. */
 const messageOf = (value: unknown): string => {
   const detail = detailOf(value)
@@ -87,15 +98,9 @@ const unknownOperationHint = (operationId: string): string => {
 const renderWireError = (error: WireError): CliFailure => {
   switch (error._tag) {
     case 'OperationDenied':
-      return failure(
-        `${error.operationId} was refused by ${error.by}: ${error.reason}`,
-        error.hint ?? 'Ask a person to approve the call, or change the approval mode with `approvals.setMode`.',
-      )
+      return failure(`${error.operationId} was refused by ${error.by}: ${error.reason}`, error.hint ?? deniedHint)
     case 'ApprovalRequired':
-      return failure(
-        `${error.operationId} needs approval from ${error.by}: ${error.reason}`,
-        error.hint ?? 'Approve it from the run (`mao runs approve <id>`), or lower the approval mode with `approvals.setMode`.',
-      )
+      return failure(`${error.operationId} needs approval from ${error.by}: ${error.reason}`, error.hint ?? approvalHint)
     case 'ResolutionError':
       return failure(
         `${error.operationId}: ${error.kind} — ${error.message}`,
