@@ -10,6 +10,7 @@ import type { RunState, RunSummary } from '@maocode/runs/contracts'
 import type { Message, MessagesEvent, Thread, ThreadSearchHit, ThreadsEvent } from '@maocode/threads/contracts'
 import type { Schema } from 'effect'
 import type { InputEvent } from '../input/keys.ts'
+import type { Drafts } from './draft-history.ts'
 import type { HelpPage } from './key-help.ts'
 import type { PaneIntent } from './pane-policy.ts'
 import type { ScreenRow } from './screens/spec.ts'
@@ -218,6 +219,8 @@ export interface Model {
   readonly timeline: { readonly view: ViewportState; readonly selected: number | null; readonly expanded: ReadonlyArray<string> }
   /** Find in this thread (`transcript-find.ts`): the query, which match the reader is on, and how to get back. */
   readonly find: FindState
+  /** The unsent text of the threads this session left (`draft-history.ts`); the open thread's lives in `composer`. */
+  readonly drafts: Drafts
   /** The transcript text selection (a mouse drag), or null. */
   readonly selection: Selection | null
   /** Long bracketed pastes, kept as a marker in the composer until expanded or sent. */
@@ -277,6 +280,7 @@ const initialModel = (options: {
   mentions: { index: 0, dismissed: false, query: null, files: [], error: '' },
   timeline: { view: TranscriptViewport.make(), selected: null, expanded: [] },
   find: { searching: false, query: emptyField, index: -1, restore: null },
+  drafts: { slots: [] },
   selection: null,
   pastes: [],
   agents: [],

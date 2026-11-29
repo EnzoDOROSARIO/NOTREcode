@@ -33,6 +33,7 @@ import { Slash, type SlashRow } from './slash.ts'
 import { ScreenRegistry } from './screens/index.ts'
 import { ScreenSpecs, type ScreenSpec } from './screens/spec.ts'
 import { type PaneIntent, PanePolicy } from './pane-policy.ts'
+import { DraftHistory } from './draft-history.ts'
 import { type FindMatch, TranscriptFind } from './transcript-find.ts'
 import { TranscriptViewport } from './transcript-viewport.ts'
 import { darkTheme } from './theme.ts'
@@ -127,8 +128,14 @@ const applyAgentEvent = (model: Model, event: AgentEvent): Model => {
 
 /** Opens a thread: its messages, events and run arrive through the subscriptions and `FindRun`. */
 const openThread = (model: Model, id: string | null, focus: Focus = 'composer'): Next => {
+  // The draft belongs to the thread it was typed in: leave it there, and pick up whatever that thread still holds.
+  const drafts = DraftHistory.keep(model.drafts, model.selected, { text: model.composer.text, caret: model.composer.caret, pastes: model.pastes })
+  const arriving = DraftHistory.of(drafts, id)
   const base: Model = {
     ...model,
+    drafts,
+    composer: arriving === undefined ? emptyField : { text: arriving.text, caret: Math.min(arriving.caret, arriving.text.length) },
+    pastes: arriving === undefined ? [] : arriving.pastes,
     selected: id,
     panes: Layout.of(model).mode === 'threads' ? { intent: 'auto' } : model.panes,
     messages: [],
@@ -142,7 +149,6 @@ const openThread = (model: Model, id: string | null, focus: Focus = 'composer'):
     timeline: { view: TranscriptViewport.make(), selected: null, expanded: [] },
     find: { searching: false, query: emptyField, index: -1, restore: null },
     selection: null,
-    pastes: [],
     overlay: { _tag: 'None' },
     focus,
     budget: null,
