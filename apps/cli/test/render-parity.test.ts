@@ -219,7 +219,7 @@ describe('the second wave of retired commands prints what the hand-written ones 
         yield* check('triggers-sources', ['triggers', 'sources'])
         const thread = (yield* mao(dirs, ['threads', 'new', 'deploy watch'], env)).stdout.split('\n')[0] ?? ''
         const timer = yield* mao(dirs, ['wake', thread, 'on', 'timer', '30m', '--message', 'Check the deploy.'], env)
-        const trigger = /^(trg_\S+)\t/mu.exec(timer.stdout)?.[1] ?? '<none>'
+        const trigger = /(trg_\w+)/u.exec(timer.stdout)?.[1] ?? '<none>'
         yield* check('triggers-list', ['triggers', 'list'])
         yield* check('triggers-list-thread', ['triggers', 'list', '--thread', thread, '--enabled'])
         yield* check('triggers-show', ['triggers', 'show', trigger])

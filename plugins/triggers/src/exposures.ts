@@ -13,21 +13,41 @@ import {
   wakeMe,
 } from './contracts.ts'
 
-const triggerLine = '{id}\t{enabled|yes:on}{enabled|no:off}\t{source.type}\t{summary}\t{fires} fire{fires|map:1=,*=s}\t{name}'
+/**
+ * One trigger as prose, for the commands that change exactly one (`mao triggers enable`, `disable`): the state word
+ * first, because that is what the command did, then what the trigger watches.
+ */
+const triggerLine = '{enabled|yes:on}{enabled|no:off} {id} · {source.type} · {summary} · {fires} fire{fires|map:1=,*=s} · {name}'
 
-const fireLine = '{at|time}\t{outcome}\t{triggerId}\t{reason}'
+/** One fire: what happened, to which trigger, and why it happened (or did not). */
+const fireLine = '{outcome} · {triggerId} · {reason}'
 
 /**
  * The triggers offered as tools, with how `mao triggers …` (and the TUI and web palette) show them. `wake.me` is
  * `mao wake <thread> on …` (hand-written: its source word and target are positional); `triggers.remove` is the generated
  * `mao triggers remove <id> --yes`.
+ *
+ * The lists are `Table` specs: the CLI pads the columns to the terminal it has, the palette draws the same rows as a
+ * table, and an id or a trigger's type is never the column a narrow terminal shortens. Ages stay out of these templates
+ * (`triggers.list` prints no clock, `triggers.history` the ISO instant), because a template is data the server renders:
+ * a relative age is the reader's clock, and `--json` carries the instant for anything that needs to do that arithmetic.
  */
 export const triggerExposures: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
     operation: triggersList.id,
     cli: { capabilities: [], flags: { threadId: 'thread' } },
-    render: { _tag: 'Text', lines: [{ each: '', lines: [triggerLine], empty: 'no triggers yet; `mao wake <thread> on timer 30m` creates one.' }] },
+    render: {
+      _tag: 'Table',
+      columns: [
+        { label: 'ID', value: '{id}' },
+        { label: 'STATE', value: '{enabled|yes:on}{enabled|no:off}' },
+        { label: 'SOURCE', value: '{source.type}' },
+        { label: 'FIRES', value: '{fires}' },
+        { label: 'WHAT FIRES IT', value: '{summary}' },
+      ],
+      empty: 'no triggers yet; next: mao wake <thread> on timer 30m',
+    },
   },
   // The whole definition, source config included: pretty JSON is its rendering.
   { _tag: 'Tool', operation: triggersGet.id, cli: { capabilities: [], path: ['triggers', 'show'], aliases: [['triggers', 'get']] } },
@@ -35,13 +55,28 @@ export const triggerExposures: ReadonlyArray<Exposure> = [
     _tag: 'Tool',
     operation: triggersHistory.id,
     cli: { capabilities: [], positional: ['id'] },
-    render: { _tag: 'Text', lines: [{ each: '', lines: [fireLine], empty: 'nothing fired yet.' }] },
+    render: {
+      _tag: 'Table',
+      columns: [
+        { label: 'FIRED', value: '{at|time}' },
+        { label: 'OUTCOME', value: '{outcome}' },
+        { label: 'TRIGGER', value: '{triggerId}' },
+        { label: 'WHY', value: '{reason}' },
+      ],
+      empty: 'nothing has fired yet; next: mao triggers fire {@input.id|default:<id>} --dry-run',
+    },
   },
   {
     _tag: 'Tool',
     operation: triggersSources.id,
     cli: { capabilities: [] },
-    render: { _tag: 'Text', lines: [{ each: '', sort: 'type', lines: ['{type}\t{description}'] }] },
+    render: {
+      _tag: 'Table',
+      columns: [
+        { label: 'SOURCE', value: '{type}' },
+        { label: 'WHAT FIRES IT', value: '{description}' },
+      ],
+    },
   },
   { _tag: 'Tool', operation: triggersCreate.id },
   { _tag: 'Tool', operation: triggersUpdate.id },

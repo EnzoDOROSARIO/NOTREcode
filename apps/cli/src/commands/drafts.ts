@@ -7,18 +7,22 @@ import { CliSettings } from '../settings.ts'
 
 const core = { capabilities: [] } as const
 
-/** One line per event: the log position, then what changed. `--json` prints the event, CRDT bytes and all. */
+/**
+ * One line per event: the log position, then what changed. Fields are separated by ` · ` rather than a tab, so the line
+ * reads the same in a terminal, a pipe and the web console, and every value keeps the room it needs (a title is not
+ * padded into a column the reader has to realign). `--json` prints the event, CRDT bytes and all.
+ */
 const describeEvent = (event: DraftEvent): string => {
   switch (event._tag) {
     case 'Snapshot':
-      return `${event.seq}\tsnapshot\t${event.draft.title}\t${event.draft.characters} characters`
+      return `${event.seq} · snapshot · ${event.draft.title} · ${event.draft.characters} characters`
     case 'Updated':
-      return `${event.seq}\tupdated\t${event.title}\t${event.text.length} characters`
+      return `${event.seq} · updated · ${event.title} · ${event.text.length} characters`
     case 'Removed':
-      return 'removed'
+      return `${event.draftId} · removed · the draft is gone`
     case 'Cursor':
       // Live carets are ephemeral: print who moved, with no log position and no stored row.
-      return `cursor\t${event.participant.id}\t${event.session}\tanchor ${event.anchor ?? '-'}\thead ${event.head ?? '-'}`
+      return `${event.participant.id} · caret in ${event.session} · anchor ${event.anchor ?? '-'} · head ${event.head ?? '-'}`
   }
 }
 

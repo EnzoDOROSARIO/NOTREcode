@@ -106,14 +106,14 @@ const exposures = exposeTools({
       render: {
         _tag: 'Table',
         rows: 'drafts',
+        // The three things a person scanning a shared draft needs: which one, whose it is, and how stale it is. The
+        // editors still in it are live presence (`drafts.watch` carets), which a stored summary cannot answer.
         columns: [
-          { label: 'ID', value: '{id}' },
-          { label: 'TITLE', value: '{title}' },
-          { label: 'CHARACTERS', value: '{characters}' },
-          { label: 'SEQ', value: '{seq}' },
+          { label: 'DRAFT', value: '{title}' },
+          { label: 'EDITORS', value: '{createdBy}' },
           { label: 'UPDATED', value: '{updatedAt|time}' },
         ],
-        empty: 'No shared drafts.',
+        empty: 'no shared drafts; next: mao drafts create --text "…"',
       },
     },
     {

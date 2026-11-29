@@ -1,3 +1,4 @@
 $ mao triggers list
-<trg>	on	timer	after 30 minutes	0 fires	wake <id> on timer 30m
+ID            STATE  SOURCE  FIRES  WHAT FIRES IT
+<trg>  on     timer   0      after 30 minutes
 

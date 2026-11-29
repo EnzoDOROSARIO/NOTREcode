@@ -78,7 +78,7 @@ const seed = (dirs: Scratch): Effect.Effect<Seeded, unknown, FileSystem.FileSyst
     assert.isTrue(envelope.success, envelope.output)
     const woken = yield* mao(dirs, ['wake', thread, 'on', 'timer', '30m', '--message', 'Check the deploy.'])
     assert.isTrue(woken.success, woken.output)
-    const trigger = /^(trg_\S+)\t/mu.exec(woken.stdout)?.[1] ?? ''
+    const trigger = /(trg_\w+)/u.exec(woken.stdout)?.[1] ?? ''
     assert.notStrictEqual(trigger, '', 'the trigger the remove cases delete')
     return { dirs, env: {}, thread, reviewThread, trigger }
   })
@@ -200,7 +200,7 @@ describe('the same commands reach a running `mao serve` and print the same thing
         })
         const replacement = yield* Effect.gen(function* () {
           const woken = yield* mao(dirs, ['wake', seeded.thread, 'on', 'timer', '30m', '--message', 'Check the deploy.'])
-          return /^(trg_\S+)\t/mu.exec(woken.stdout)?.[1] ?? ''
+          return /(trg_\w+)/u.exec(woken.stdout)?.[1] ?? ''
         })
         yield* consumed({
           parity,
