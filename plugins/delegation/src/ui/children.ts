@@ -1,0 +1,265 @@
+import { Command, Component, UiSchema } from '@effect/ui'
+import { Html } from '@effect/ui/html'
+import { Button } from '@effect/ui-kit'
+import { css } from '@maocode/design/css'
+import { IslandEvents, IslandParams, type IslandModule } from '@maocode/web-plugin'
+import { buttonClasses } from '@maocode/web-plugin/button-classes'
+import { KernelClient } from '@maocode/web-plugin/client'
+import { inlineError, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
+import { describeError } from '@maocode/web-plugin/errors'
+import { Effect, Schema } from 'effect'
+import { agentChildren, ChildStatus } from '../contracts.ts'
+
+/**
+ * The Subagents panel: the children one coordinator thread delegated to (`agent.children`), each with its task, the
+ * agent that ran it, its run state, whether it reported back and the first line of its latest result. Open shows the
+ * child's thread through the island's one upward event (`IslandEvents.OpenPanel`) and starts nothing; Stop interrupts
+ * the child's run (`agent.interrupt`) behind a confirm, because stopping a subagent is a person's decision.
+ *
+ * An Effect UI island (`effect-ui/island.ts`): it reads and writes through the page's own connection, and the shell
+ * gives it a panel kind from the plugin's own `ui-metadata.ts` (`contributeUi`), never a line in `apps/web`. The thread
+ * is the panel's `threadId` param (`IslandParams`), so two panels of two coordinators stay apart.
+ *
+ * The list is read when the panel mounts and when the person asks for it (Refresh): a child that reports while the
+ * panel is open is described to the coordinator through `plugins/delegation/src/child-settled.ts`.
+ */
+
+/** The thread the panel draws: its `threadId` panel param, `''` for a panel the palette opened without one. */
+const threadOf = (params: Readonly<Record<string, string>>): string => params['threadId'] ?? ''
+
+/** The states a run never leaves: a child in one of them has settled, so its row needs no live watch. */
+const settledStates: ReadonlySet<string> = new Set(['completed', 'failed', 'cancelled'])
+
+/** How much of the child's task and latest result one row shows: an index of children, never a transcript. */
+const lineLimit = 200
+
+const oneLine = (text: string, max: number): string => {
+  const flat = text.replaceAll(/\s+/gu, ' ').trim()
+  return flat.length <= max ? flat : `${flat.slice(0, Math.max(0, max - 1))}…`
+}
+
+/** The interrupt's answer, decoded here so this island holds no contract of the agent loop (an optional plugin). */
+const Interrupted = Schema.Struct({ runId: Schema.String, state: Schema.String })
+const decodeInterrupted = Schema.decodeUnknownEffect(Interrupted)
+
+export const SubagentsMessage = UiSchema.TaggedEnum({
+  Loaded: { threadId: Schema.String, children: Schema.Array(ChildStatus) },
+  Failed: { message: Schema.String },
+  /** Show the child's thread: the shell opens or focuses that thread's tab. */
+  ClickedOpen: { threadId: Schema.String },
+  /** Stop was pressed: the row asks once more before anything is interrupted. */
+  ClickedStop: { runId: Schema.String },
+  ClickedKeep: {},
+  ConfirmedStop: { runId: Schema.String },
+  Stopped: { runId: Schema.String, state: Schema.String },
+  Refreshed: {},
+})
+
+/** `agent.children` for the panel's thread: the children, their state and whether they reported. */
+export class LoadChildren extends Command.Service<LoadChildren>()('subagents-island/LoadChildren', {
+  args: {},
+  success: SubagentsMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      const params = yield* IslandParams
+      const threadId = threadOf(params)
+      return () =>
+        threadId === ''
+          ? Effect.succeed(SubagentsMessage.Loaded({ threadId: '', children: [] }))
+          : client.invoke(agentChildren, { threadId }).pipe(
+              Effect.match({
+                onSuccess: children => SubagentsMessage.Loaded({ threadId, children }),
+                onFailure: error => SubagentsMessage.Failed({ message: describeError(error) }),
+              }),
+            )
+    }),
+  )
+}
+
+/**
+ * `agent.interrupt` on one child's run, by operation id: the agent loop is an optional plugin of a kernel that runs
+ * delegation (a coordinator can be driven by an external agent runtime), and a kernel without it answers the call as
+ * unexposed, which the notice names.
+ */
+export class StopChild extends Command.Service<StopChild>()('subagents-island/StopChild', {
+  args: { runId: Schema.String },
+  success: SubagentsMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ runId }: { readonly runId: string }) =>
+        client.invokeById('agent.interrupt', { runId, reason: 'Stopped from the Subagents panel.' }).pipe(
+          Effect.flatMap(value => decodeInterrupted(value)),
+          Effect.match({
+            onSuccess: run => SubagentsMessage.Stopped({ runId: run.runId, state: run.state }),
+            onFailure: error => SubagentsMessage.Failed({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
+const styles = {
+  list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
+  row: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1,
+    paddingBlock: 1.25,
+    paddingInline: 1.75,
+    '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
+  }),
+  head: css.class({ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap' }),
+  title: css.class({ fontWeight: 'medium', fontSize: 'sm', overflowWrap: 'anywhere' }),
+  facts: css.class({ color: 'fg-muted', fontSize: 'sm', fontVariantNumeric: 'tabular-nums' }),
+  task: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
+  result: css.class({ margin: 0, fontSize: 'sm', fontFamily: 'mono', overflowWrap: 'anywhere' }),
+  actions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1 }),
+  confirm: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1.5,
+    paddingBlock: 1.25,
+    paddingInline: 1.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'danger',
+    borderRadius: 'md',
+  }),
+}
+
+const SubagentsModel = Schema.Struct({
+  threadId: Schema.String,
+  children: Schema.Array(ChildStatus),
+  /** The child whose Stop is waiting for its confirm: nothing is interrupted until this row's own button is pressed. */
+  confirming: Schema.NullOr(Schema.String),
+  notice: Schema.String,
+  error: Schema.String,
+  busy: Schema.Boolean,
+})
+
+type SubagentsModel = typeof SubagentsModel.Type
+
+const SubagentsDef = Html.component({ name: 'Subagents', model: SubagentsModel, message: SubagentsMessage, events: IslandEvents })
+
+/** What the row says under its title: the run state, the agent that ran it, and whether it reported back. */
+const facts = (row: ChildStatus): string => `${row.state} · ${row.agent ?? 'no agent named'} · ${row.reported ? 'reported' : 'not reported'}`
+
+/** One child: its title and facts, its task, the first line it answered with, and the two things a person decides. */
+const rowView = SubagentsDef.fragment((h, model: SubagentsModel, row: ChildStatus) =>
+  h.li
+    .key(row.runId)
+    .attr('data-child', row.runId)
+    .attr('data-child-state', row.state)
+    .attr('data-child-reported', String(row.reported))
+    .class(styles.row)
+    .children(
+      h.div.class(styles.head).children(h.span.class(styles.title).children(row.title), h.span.class(styles.facts).children(facts(row))),
+      h.p.class(styles.task).children(oneLine(row.task, lineLimit)),
+      row.result === null ? [] : h.p.attr('data-child-result', row.runId).class(styles.result).children(oneLine(row.result, lineLimit)),
+      h.div.class(styles.actions).children(
+        Button(h, { props: { type: 'button', disabled: model.busy }, onPress: SubagentsMessage.ClickedOpen({ threadId: row.threadId }) })
+          .attr('data-child-open', row.runId)
+          .attr('aria-label', `Open the thread of ${row.title}`)
+          .class(buttonClasses.secondarySm)
+          // Enter is handled here, with the button's own native activation cancelled, so a keyboard and a click open the
+          // thread once, never twice.
+          .on('keydown', ({ key }) => (key === 'Enter' ? SubagentsMessage.ClickedOpen({ threadId: row.threadId }) : undefined), { preventDefault: true })
+          .children('Open'),
+        settledStates.has(row.state)
+          ? []
+          : Button(h, { props: { type: 'button', disabled: model.busy }, onPress: SubagentsMessage.ClickedStop({ runId: row.runId }) })
+              .attr('data-child-stop', row.runId)
+              .attr('aria-label', `Stop ${row.title}`)
+              .class(buttonClasses.secondarySm)
+              .children('Stop'),
+      ),
+      model.confirming === row.runId
+        ? h.div.class(styles.confirm).children(
+            h.p.class(settingsNote).children(`Stop “${row.title}”? It ends cancelled at its next step, and its thread keeps what it wrote.`),
+            h.div.class(styles.actions).children(
+              Button(h, { props: { type: 'button', disabled: model.busy }, onPress: SubagentsMessage.ConfirmedStop({ runId: row.runId }) })
+                .attr('data-child-confirm', row.runId)
+                .class(buttonClasses.danger)
+                .children('Stop the child'),
+              Button(h, { props: { type: 'button' }, onPress: SubagentsMessage.ClickedKeep() })
+                .attr('data-child-cancel', row.runId)
+                .class(buttonClasses.secondarySm)
+                .children('Keep running'),
+            ),
+          )
+        : [],
+    ),
+)
+
+export const SubagentsNoDeps = SubagentsDef.make({
+  init: $ => $.set({ threadId: '', children: [], confirming: null, notice: '', error: '', busy: false }).run(LoadChildren.make()),
+  update: {
+    Loaded: ($, { threadId, children }) => $.evolve({ threadId, children, busy: false, error: '', confirming: null }),
+    Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
+    ClickedOpen: ($, { threadId }) =>
+      // The shell's thread kind: the child's thread opens in a thread tab, or focuses the one it already has.
+      $.emit(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId } })),
+    ClickedStop: ($, { runId }) => $.evolve({ confirming: runId, notice: '', error: '' }),
+    ClickedKeep: $ => $.evolve({ confirming: null }),
+    ConfirmedStop: ($, { runId }) => $.evolve({ confirming: null, busy: true, notice: '', error: '' }).run(StopChild.make({ runId })),
+    Stopped: ($, { runId, state }) =>
+      $.evolve({
+        busy: false,
+        notice: 'Stopping the child: it ends cancelled at its next step, and its thread keeps what it wrote.',
+        children: $.model.children.map(row => (row.runId === runId ? { ...row, state } : row)),
+      }),
+    Refreshed: $ => $.evolve({ busy: true, error: '', notice: '' }).run(LoadChildren.make()),
+  },
+  view: (h, model) =>
+    h.section
+      .attr('id', 'subagents-panel')
+      .attr('aria-busy', String(model.busy))
+      .class(settingsPanel)
+      .children(
+        model.error === ''
+          ? h.p.attr('id', 'subagents-error').attr('data-subagents-error', '')
+          : h.p.attr('id', 'subagents-error').attr('data-subagents-error', '').attr('role', 'alert').class(inlineError).children(model.error),
+        model.notice === ''
+          ? []
+          : h.p.attr('id', 'subagents-notice').attr('data-subagents-notice', '').attr('role', 'status').class(settingsNote).children(model.notice),
+        // A panel the palette opened has no thread to read, and the recovery is the command that gives it one.
+        model.threadId === ''
+          ? h.p
+              .attr('data-subagents-untargeted', '')
+              .class(settingsNote)
+              .children(
+                'This panel shows one thread’s subagents. Open it for a thread with the page command page.layout.open (kind subagents, params.threadId): the palette row opens it without one.',
+              )
+          : model.children.length === 0
+            ? model.error === ''
+              ? h.p
+                  .attr('data-subagents-empty', '')
+                  .class(settingsNote)
+                  .children('No subagent yet: an agent starts them with agent.delegate, and each one appears here as it starts.')
+              : []
+            : h.ul
+                .attr('id', 'subagents-list')
+                .attr('data-subagents-list', '')
+                .class(styles.list)
+                .children(...model.children.map(row => rowView(h, model, row))),
+        h.div.class(styles.actions).children(
+          Button(h, { props: { type: 'button', disabled: model.busy || model.threadId === '' }, onPress: SubagentsMessage.Refreshed() })
+            .attr('data-subagents-refresh', '')
+            .class(buttonClasses.secondarySm)
+            .children('Refresh'),
+        ),
+      ),
+})
+
+/** What the panel tells the shell: the one upward event an island has (`effect-ui/island.ts`). */
+export const SubagentsEvents = IslandEvents
+
+/** Subagents on Effect UI: its read, its interrupt and its navigation all run through the page's connection. */
+export const Subagents = SubagentsNoDeps.pipe(Component.provide([LoadChildren.layer, StopChild.layer]))
+
+export default { component: Subagents, events: SubagentsEvents } satisfies IslandModule

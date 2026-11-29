@@ -26,6 +26,7 @@
     "@maocode/checkpoints": "workspace:*",
     "@maocode/code-intel": "workspace:*",
     "@maocode/config": "workspace:*",
+    "@maocode/delegation": "workspace:*",
     "@maocode/design": "workspace:*",
     "@maocode/discover-ui": "workspace:*",
     "@maocode/docklayout": "workspace:*",

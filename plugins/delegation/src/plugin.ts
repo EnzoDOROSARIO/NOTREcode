@@ -1,4 +1,4 @@
-import { contribute, CurrentInvocation, definePlugin, Kernel, withInvocation, whenLoaded } from '@maocode/kernel'
+import { contribute, contributeEach, CurrentInvocation, definePlugin, Kernel, withInvocation, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { runsGet, runsList } from '@maocode/runs'
 import { type Migration, migrate } from '@maocode/storage'
@@ -9,6 +9,7 @@ import { SqlClient } from 'effect/sql'
 import { childSettled } from './child-settled.ts'
 import { HandbackAdvice, type HandbackAdviceMode } from './handback-advice.ts'
 import { agentChildren, agentDelegate, type Child, type ChildStatus, DelegationFailure, DelegationRefused, delegationReport, operations } from './contracts.ts'
+import { subagentsPanel } from './ui-metadata.ts'
 
 export interface DelegationOptions {
   /** How deep delegation may nest: a coordinator's children are depth 1, their children depth 2. Default 2. */
@@ -498,6 +499,19 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         contribute(agentChildren).impl({ name: 'threads', run: children }),
         // Off by default: it adds prompt bytes where `delegation.report` already carries the same results.
         ...(injectSettled ? [childSettled({ sql, result: lastResult })] : []),
+        // Its panel: one coordinator thread's children, with Open (that child's thread) and Stop (its run, behind a
+        // confirm). Selected by id rather than through `@maocode/docklayout/contracts`, which would close the
+        // docklayout → mcp → tools-core → … → delegation workspace cycle; a kernel without the layout plugin simply
+        // keeps no entry.
+        contributeEach({
+          select: operation => operation.id === 'ui.contributions',
+          build: () => ({
+            phase: 'finalize',
+            name: 'ui-subagents',
+            map: (entries: ReadonlyArray<unknown>, input: { readonly slot?: string | undefined }) =>
+              Effect.succeed(input.slot === undefined ? [...entries, subagentsPanel] : entries),
+          }),
+        }),
         ...[
           exposeTools({
             name: 'delegation',
