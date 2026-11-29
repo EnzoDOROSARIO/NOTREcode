@@ -1,0 +1,21 @@
+$ mao browser screenshot --thread-id <thread> --remote-url <url> --json
+$ mao help shot
+error: unknown command "shot"
+hint: To send it as a prompt: mao -- shot (or quote it: mao "shot"). Run mao --help for every command; a plugin's own commands appear once its plugin is installed and enabled (mao plugins list).
+$ mao help verify
+error: unknown command "verify"
+hint: To send it as a prompt: mao -- verify (or quote it: mao "verify"). Run mao --help for every command; a plugin's own commands appear once its plugin is installed and enabled (mao plugins list).
+$ mao browser screenshot --help
+  Capture the thread browser page as a PNG.
+  --remote               Call it on this installation's running `mao serve` (server.host:server.port); work it starts keeps running there.
+  --remote-url string    Like --remote, at this `mao serve` address (e.g. after `mao serve --port 0`).
+  --server string        Like --remote, at a server `mao servers add` paired: its address and its own token, never this installation’s first one.
+$ mao threads show <thread>          # this home: the thread the server made is not here
+error: ThreadNotFound (thread <thread>)
+$ mao browser navigate <thread> <page> --remote-url <url>
+opened <thread>
+$ mao browser snapshot <thread> --remote-url <url>
+<page>/
+g1e1  button  capture me
+$ mao browser screenshot <thread> --remote-url <url> --json
+{ "base64": "<~14600 base64 characters of PNG, starting iVBORw0KGgo…>" }
