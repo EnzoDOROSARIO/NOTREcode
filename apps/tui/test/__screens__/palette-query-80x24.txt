@@ -14,6 +14,7 @@
 │ │   Open Side chat                 /side · threads.side.open               │ │
 │ │   runs.list                      Runs, most recently updated first, fil… │ │
 │ │   Why is startup slow on Linux?  thread                                  │ │
+│ │   Open Federation                /federation · shares.list               │ │
 │ │   Port the inbox to the TUI      thread                                  │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      ││ [a] approve  [r] reject  [esc] later                 │
