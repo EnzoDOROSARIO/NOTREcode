@@ -39,6 +39,7 @@ import {
   workspaceRepos,
 } from './contracts.ts'
 import type { Git } from './git.ts'
+import { fileListLimit } from './ignored-files.ts'
 import type { Jj } from './jj.ts'
 import { projectValue, resolveProject, type ResolvedProject, type ResolvedRepo } from './project.ts'
 import { WorkspaceRecipes, type RecipeDefinition } from './recipe.ts'
@@ -232,8 +233,8 @@ export const workspaceContributions = ({
       const root = repo.vcs === 'jj' ? yield* jj.root({ cwd: repo.project }) : repo.project
       const listed =
         repo.vcs === 'jj'
-          ? yield* jj.files('@', { cwd: repo.project })
-          : (yield* git.text(['ls-files'], { cwd: repo.project }))
+          ? yield* jj.files('@', { cwd: repo.project, maxOutputBytes: fileListLimit })
+          : (yield* git.text(['ls-files'], { cwd: repo.project, maxOutputBytes: fileListLimit }))
               .split('\n')
               .map(line => line.trim())
               .filter(line => line.length > 0)

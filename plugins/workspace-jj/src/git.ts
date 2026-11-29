@@ -17,6 +17,8 @@ export interface GitRunOptions {
   readonly cwd: string
   /** Extra environment for this one command, on top of the plugin's. */
   readonly environment?: Readonly<Record<string, string | undefined>>
+  /** Overrides the 64 KiB stdout bound for this call: `git ls-files` on a large repository prints far more. */
+  readonly maxOutputBytes?: number
 }
 
 export interface GitOptions {
@@ -112,9 +114,14 @@ export const makeGit = (options: GitOptions = {}) =>
               forceKillAfter: '1 second',
             }),
           )
-          return yield* Effect.all([handle.exitCode, output.capture(handle.stdout), output.capture(handle.stderr)], { concurrency: 'unbounded' }).pipe(
-            Effect.map(([exitCode, stdout, stderr]): GitResult => ({ stdout, stderr, exitCode: Number(exitCode) })),
-          )
+          return yield* Effect.all(
+            [
+              handle.exitCode,
+              (runOptions.maxOutputBytes === undefined ? output : boundedOutput({ maxBytes: runOptions.maxOutputBytes })).capture(handle.stdout),
+              output.capture(handle.stderr),
+            ],
+            { concurrency: 'unbounded' },
+          ).pipe(Effect.map(([exitCode, stdout, stderr]): GitResult => ({ stdout, stderr, exitCode: Number(exitCode) })))
         }),
       ).pipe(
         Effect.mapError((error: PlatformError.PlatformError) =>

@@ -20,7 +20,7 @@ const regenerableFolders: ReadonlySet<string> = new Set([
 const jjInternals: ReadonlySet<string> = new Set(['.jj', '.git'])
 
 /** `jj file list` on a monorepo prints far more paths than the plugin's default bound, and a truncated list must not read as "untracked". */
-const fileListLimit = 8 * 1024 * 1024
+export const fileListLimit = 8 * 1024 * 1024
 
 /** The marker `makeJj` puts in front of a command's output when it printed more than the bound it compared against. */
 const truncated = '… ('
