@@ -27,11 +27,22 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    // Additive and guarded: an existing database keeps its rows, and a rebuild would drop the FTS index with them.
+    id: '002-memory-supersedes',
+    run: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const columns = yield* sql<{ readonly name: string }>`PRAGMA table_info(memory_notes)`
+      if (columns.some(column => column.name === 'supersedes')) return
+      yield* sql`ALTER TABLE memory_notes ADD COLUMN supersedes TEXT NOT NULL DEFAULT '[]'`
+    }),
+  },
 ]
 
-const noteColumns = 'id, scope, kind, text, tags, project, thread, redactions, created_at'
+const noteColumns = 'id, scope, kind, text, tags, project, thread, redactions, supersedes, created_at'
 
 const TagsJson = Schema.fromJsonString(Schema.Array(Schema.String))
+const SupersedesJson = Schema.fromJsonString(Schema.Array(Schema.String))
 
 const NoteFields = {
   id: Schema.String,
@@ -42,6 +53,7 @@ const NoteFields = {
   project: Schema.NullOr(Schema.String),
   thread: Schema.NullOr(Schema.String),
   redactions: Schema.Number,
+  supersedes: SupersedesJson,
   created_at: Schema.Number,
 }
 
@@ -51,6 +63,7 @@ const RankedNoteRow = Schema.Struct({ ...NoteFields, bm25: Schema.Number })
 const decodeNotes = Schema.decodeUnknownEffect(Schema.Array(NoteRow))
 const decodeRankedNotes = Schema.decodeUnknownEffect(Schema.Array(RankedNoteRow))
 const encodeTags = Schema.encodeEffect(TagsJson)
+const encodeSupersedes = Schema.encodeEffect(SupersedesJson)
 
 const storageFailure = (cause: { readonly message: string }) =>
   new MemoryStorageFailure({
@@ -60,17 +73,20 @@ const storageFailure = (cause: { readonly message: string }) =>
 
 const failStorage = (cause: { readonly message: string }) => Effect.fail(storageFailure(cause))
 
-const toNote = (row: typeof NoteRow.Type): Note => ({
-  id: row.id,
-  scope: row.scope,
-  kind: row.kind,
-  text: row.text,
-  tags: row.tags,
-  project: row.project,
-  thread: row.thread,
-  redactions: row.redactions,
-  createdAt: row.created_at,
-})
+const toNote = (row: typeof NoteRow.Type): Note => {
+  const note: Note = {
+    id: row.id,
+    scope: row.scope,
+    kind: row.kind,
+    text: row.text,
+    tags: row.tags,
+    project: row.project,
+    thread: row.thread,
+    redactions: row.redactions,
+    createdAt: row.created_at,
+  }
+  return row.supersedes.length === 0 ? note : { ...note, supersedes: row.supersedes }
+}
 
 export interface NewNote {
   readonly id: string
@@ -151,6 +167,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
           project: note.project,
           thread: note.thread,
           redactions: note.redactions,
+          supersedes: [],
           created_at: note.createdAt,
         })
       }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage)),
@@ -163,6 +180,15 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
           ...(input.project === undefined ? [] : [sql`n.project = ${input.project}`]),
         ])} ORDER BY n.created_at DESC, n.id DESC LIMIT ${input.limit}`,
       ),
+
+    /** Records which older notes a judge said this one replaces. The older notes are untouched: a suggestion, not a delete. */
+    recordSupersedes: (id: string, supersedes: ReadonlyArray<string>) =>
+      Effect.gen(function* () {
+        const encoded = yield* encodeSupersedes(supersedes).pipe(Effect.mapError(storageFailure))
+        const [updated] = yield* notes(sql`UPDATE memory_notes SET supersedes = ${encoded} WHERE id = ${id} RETURNING ${noteFields}`)
+        if (updated === undefined) return yield* failStorage({ message: `note ${id} vanished while its suggestion was recorded` })
+        return updated
+      }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage)),
 
     /** Deletes the note and its index row in one transaction; an unknown id is a typed, recoverable error. */
     forgetNote: (id: string) =>

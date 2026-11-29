@@ -20,6 +20,14 @@ export interface MemoryOptions {
    * measurement shows it pays.
    */
   readonly rerank?: 'off' | 'decide'
+  /**
+   * `off` (default) saves a note and suggests nothing. `decide` asks a judge — the same `decide.ask` seam, by operation
+   * id — whether the new note contradicts and replaces each of the three closest older notes, and records the ones it
+   * named as `supersedes` on the new note; `memory.list` and `memory.search` show them. Nothing is ever deleted for the
+   * user: a person removes an old note with `memory.forget`. It spends up to three judge calls per note saved, so it
+   * stays off until a measurement shows it pays.
+   */
+  readonly supersedeAdvice?: 'off' | 'decide'
   /** Extra literal secrets to redact on top of the ported credential shapes; short literals are ignored. */
   readonly redactLiterals?: ReadonlyArray<string>
 }

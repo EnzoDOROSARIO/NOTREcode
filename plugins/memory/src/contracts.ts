@@ -28,6 +28,11 @@ export const Note = Schema.Struct({
   thread: Schema.NullOr(Schema.String),
   /** How many credential patterns the redaction pass replaced in `text` and `tags`. */
   redactions: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  /**
+   * Ids of older notes a judge said this note contradicts and replaces. Advisory only: the note stays, the older ones
+   * stay too, and a person removes one with `memory.forget`. Absent when nothing was suggested.
+   */
+  supersedes: Schema.optionalKey(Schema.Array(Schema.String)),
   createdAt: Millis,
 })
 export type Note = typeof Note.Type
