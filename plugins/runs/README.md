@@ -218,11 +218,22 @@ Closes VT10/VT11 (X2/X14) in [plans/14](../../plans/14-gap-audit.md). Decision r
    `outsideReplay(effect)` (the agent loop's `TurnFinished` events and `markEnded`).
 4. **Plan drift** is reported, not refused: the record's plugins (or, without a record, the pin's `id@version` list)
    against the current generation, so a divergence comes with the plugin change that likely caused it.
-5. **Cost** (`node plugins/runs/bench/records.ts 200`, Apple M4, load average ≈ 68 during the run, best of 3
-   alternated rounds of 3×200 steps): fingerprint of a ~40 KB prompt 444 µs; a step with records off 337 µs, on 836 µs
-   (+0.5 ms per step, two prompt-sized hashes and one SQLite row). A model call takes seconds, so records stay on by
+5. **Cost** (`node plugins/runs/bench/records.ts 200`, best of 3 alternated rounds of 3×200 steps). Measured twice,
+   newest first; the claim tracks the newest line.
+
+   - 2026-11-29, Apple M1 Pro (MacBookPro18,1, 10 cores), Node 24.21.0, load average 16.71 / 15.94 / 15.46 (1-minute
+     at the start of the three rounds). This Mac never dropped below 15 while the batch ran — other agents' processes
+     held it up — so an idle machine reads faster; the delta is what the claim is about, and it held. Fingerprint of a ~40 KB
+     prompt 288–311 µs; a step with records off 261–302 µs, on 665–728 µs (**+0.40 to 0.43 ms per step**, two
+     prompt-sized hashes and one SQLite row). Three earlier rounds at load 18–20 on the same machine read +0.44 to
+     +0.56 ms, so load moves the delta by ~0.1 ms and not more.
+   - 2026-11-25, Apple M4, load average ≈ 68 during the run: fingerprint 444 µs; a step with records off 337 µs, on
+     836 µs (+0.5 ms per step). Kept as history: the M1 Pro at a third of that load reproduces the per-step delta.
+
+   A model call takes seconds, so records stay on by
    default; `plugins.builtin.runs.config.records: false` (or `runsPlugin({ records: false })`) stores nothing and skips
    the hashing. Replay itself costs nothing until called.
+
 6. **Channels**: the three operations are exposed (`plugins/mcp/src/harness-exposures.ts`): agent tools, MCP tools,
    `mao runs record|replay|diff-records` with text renders, palette actions, and listed in the runtime's client
    operations. `mao runs replay` loads the full profile (the run kind's plugin must be there to replay its body).
