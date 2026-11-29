@@ -57,6 +57,7 @@ import {
   runsForkInput,
   runsPrune,
   runsStorage,
+  runsElsewhere,
   type RunForked,
   type RunTreeEntry,
   type SignalDelivery,
@@ -66,6 +67,7 @@ import {
 } from './contracts.ts'
 import { runActivity } from './activity.ts'
 import { describe } from './run-control.ts'
+import { elsewhere } from './elsewhere.ts'
 import { runLeftovers } from './leftovers.ts'
 import { Housekeeping, type RunsRetention, type RunsStorageWarning } from './housekeeping.ts'
 import { buildTimeline } from './timeline.ts'
@@ -1601,6 +1603,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
       runsPrune,
       runsStorage,
       runsSimulate,
+      runsElsewhere,
       runsDrive,
       runsBody,
     ],
@@ -1864,6 +1867,8 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         }),
         // The seeded simulator (runs.simulate): pure, so it takes nothing from this setup.
         ...simulateRuns,
+        // Where else work could be: local reads only, each by operation id so a plugin this home leaves off costs a lookup.
+        contribute(runsElsewhere).impl({ name: 'elsewhere', run: () => elsewhere }),
         // Its leftover kind: contributed only when the leftovers plugin is in the generation too.
         ...runLeftovers,
         // Its activity kind: contributed only when the activity plugin is in the generation too.

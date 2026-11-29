@@ -40,6 +40,23 @@ const decodeRunning = Schema.decodeUnknownSync(Schema.fromJsonString(Running))
 const Where = Schema.Struct({ mode: Schema.Literals(['local', 'server', 'worker']) })
 const decodeWhere = Schema.decodeUnknownSync(Schema.fromJsonString(Where))
 
+/**
+ * What `runs.elsewhere` reported, as `--json` carries it beside `running`: the places this installation names and
+ * whether a run elsewhere is known at all. `null` for a read whose plugin is not served.
+ */
+const Elsewhere = Schema.Struct({
+  servers: Schema.NullOr(Schema.Array(Schema.Struct({ name: Schema.String }))),
+  machines: Schema.NullOr(Schema.Array(Schema.Struct({ peerId: Schema.String, kind: Schema.String }))),
+  workers: Schema.NullOr(Schema.Array(Schema.Struct({ id: Schema.String }))),
+  shared: Schema.NullOr(Schema.Array(Schema.Unknown)),
+  team: Schema.NullOr(Schema.Array(Schema.Unknown)),
+  runs: Schema.NullOr(Schema.Array(Schema.Unknown)),
+  unreachable: Schema.Array(Schema.Unknown),
+})
+
+const Decoded = Schema.Struct({ running: RunningHere, elsewhere: Schema.NullOr(Elsewhere) })
+const decodeStatus = Schema.decodeUnknownSync(Schema.fromJsonString(Decoded))
+
 describe('mao status', () => {
   live(
     'opens with the verdict and the one command a fresh installation needs, then one aligned key block per section',
@@ -73,9 +90,10 @@ describe('mao status', () => {
         assert.match(status.stdout, /^Model & approvals$/mu)
         assert.match(status.stdout, /^ {2}model +offline\/default — nothing answers yet$/mu)
         assert.match(status.stdout, /^ {2}approvals +ask: \S.*$/mu)
-        // Nothing runs here: no empty section, one line, so an installation doing nothing still fits a screen.
+        // Nothing runs here: no empty section, one line, so an installation doing nothing still fits a screen. The
+        // line says what it did not check: this installation names nowhere else, and nothing else was probed.
         assert.notInclude(status.stdout, 'Activity')
-        assert.match(status.stdout, /^· nothing runs here$/mu)
+        assert.match(status.stdout, /^· nothing runs here · elsewhere not checked \(mao status --peers\)$/mu)
       }),
     20_000,
   )
@@ -125,7 +143,7 @@ describe('mao status', () => {
         const idle = yield* status(['status'])
         assert.isTrue(idle.success, idle.output)
         assert.notInclude(idle.stdout, 'Activity')
-        assert.match(idle.stdout, /^· nothing runs here$/mu)
+        assert.match(idle.stdout, /^· nothing runs here · elsewhere not checked \(mao status --peers\)$/mu)
 
         yield* dirs.write('notes.txt', 'hello world\n')
         const turn = yield* status(['-p', 'change hello', '--output-format', 'json'], yield* withScript(dirs, editScript, 'edit.json'))
@@ -217,5 +235,58 @@ describe('mao status', () => {
         assert.match(profiles.stdout, /^active: /mu)
       }),
     20_000,
+  )
+
+  live(
+    'Elsewhere names the servers this installation signs into, and says that nothing elsewhere was checked',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const mao = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+
+        // This installation names nowhere else: the section has nothing to list, and the idle line says how little was
+        // checked instead of claiming nothing runs anywhere.
+        const alone = yield* mao(['status'])
+        assert.isTrue(alone.success, alone.output)
+        assert.notInclude(alone.stdout, 'Elsewhere')
+        assert.match(alone.stdout, /^· nothing runs here · elsewhere not checked \(mao status --peers\)$/mu)
+        const fresh = decodeStatus((yield* mao(['status', '--json'])).stdout)
+        // No server is named, which is a fact; `runs` is `null`, which is the different fact that nothing was checked.
+        assert.deepStrictEqual(fresh.elsewhere?.servers, [])
+        assert.isNull(fresh.elsewhere?.runs)
+        assert.deepStrictEqual(fresh.elsewhere?.unreachable, [])
+
+        // One paired server is a place this installation could ask: the name is listed, the address and the token
+        // reference are not — a status screen is not a credential store.
+        yield* fs.writeFileString(
+          path.join(dirs.home, 'config.json'),
+          JSON.stringify({
+            plugins: { builtin: { 'web-app': { config: { servers: [{ name: 'linux', url: 'https://linux.example:3000', token: 'secret:VPS' }] } } } },
+          }),
+        )
+        const paired = yield* mao(['status'])
+        assert.isTrue(paired.success, paired.output)
+        assert.match(paired.stdout, /^Elsewhere$/mu)
+        assert.match(paired.stdout, /^ {2}server linux · mao servers list$/mu)
+        assert.notInclude(paired.stdout, 'linux.example')
+        assert.notInclude(paired.stdout, 'secret:VPS')
+        yield* recordOutput({
+          name: 'status-elsewhere',
+          command: 'mao status',
+          text: paired.stdout,
+          replace: [
+            [dirs.home, '<home>'],
+            [dirs.project, '<project>'],
+          ],
+        })
+
+        // The same reading as data: a script never parses the block.
+        const json = decodeStatus((yield* mao(['status', '--json'])).stdout)
+        assert.deepStrictEqual(json.elsewhere?.servers, [{ name: 'linux' }])
+        assert.isNull(json.elsewhere?.runs)
+      }),
+    40_000,
   )
 })

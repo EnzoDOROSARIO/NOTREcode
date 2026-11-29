@@ -1,0 +1,20 @@
+$ mao status
+! needs setup — run mao setup to pick a model
+
+Installation
+  profile   local
+  home      ~
+  project   <project>
+  who       local (human)
+  plugins   off: no plugin files load
+  builtins  48 (--verbose lists them)
+  trust     trusted
+
+Model & approvals
+  model     offline/default — nothing answers yet
+  approvals ask: a change waits for you
+
+· nothing runs here · elsewhere not checked (mao status --peers)
+
+Elsewhere
+  server linux · mao servers list

@@ -1,5 +1,6 @@
 import { inboxCounts } from '@maocode/inbox/contracts'
 import { modelsRecommend } from '@maocode/models/contracts'
+import { type ElsewhereReport, ElsewhereReport as ElsewhereReportSchema } from '@maocode/runs/contracts'
 import { runtimeInfo } from '@maocode/runtime'
 import { presentation } from '@maocode/cli-plugin/presentation'
 import { Clock, Config, Effect, Option, Schema } from 'effect'
@@ -205,9 +206,24 @@ const runLines = (runs: ReadonlyArray<RunRow>, now: number) => {
 }
 
 /**
+ * One line per place that could hold work, each naming the command that lists the rest of it: what `runs.elsewhere`
+ * reports as names and counts. A place this installation names is not a claim that anything runs there — that is the
+ * `runs` field, which stays `null` until something is asked.
+ */
+const elsewhereLines = (report: ElsewhereReport) => [
+  ...(report.servers ?? []).map(server => `  server ${server.name} · mao servers list`),
+  ...(report.machines ?? []).map(machine => `  machine ${machine.peerId} (${machine.kind}) · mao harness peers`),
+  ...(report.workers ?? []).map(
+    worker =>
+      `  worker ${worker.id} ${worker.slots} ${worker.slots === 1 ? 'slot' : 'slots'}, ${worker.outstanding} outstanding${worker.draining ? ', draining' : ''} · mao fleet workers`,
+  ),
+]
+
+/**
  * One screen a person can read in a glance: a verdict first — can a turn answer, and if not the one command that fixes
  * it — then `Installation` (paths shortened with `~`, the builtins counted, what the plugin setting switches off),
- * `Model & approvals`, and `Activity` (what runs on this machine, or one line saying that nothing does). `--verbose`
+ * `Model & approvals`, `Activity` (what runs on this machine, or one line saying that nothing does) and `Elsewhere`
+ * (the servers, machines and workers this installation could ask, one row each). `--verbose`
  * adds the diagnosis a bug report needs (the database file, the boot time, the builtin names in columns); `--json` is
  * the same reading as data, unchanged.
  *
@@ -215,7 +231,9 @@ const runLines = (runs: ReadonlyArray<RunRow>, now: number) => {
  * as); the `MAO_*` variables stay this shell's, because they say where this command ran.
  */
 export const runStatus = (target: RemoteTarget) =>
-  withCaller(target, { capabilities: [] }, caller =>
+  // Only the config capability: the `Elsewhere` block names the servers this installation pairs, and that setting is
+  // what `mao servers list` already reads this way. Everything else a status line shows comes from the runtime.
+  withCaller(target, { capabilities: ['config'] }, caller =>
     Effect.gen(function* () {
       const out = yield* Output
       const info = yield* caller.invoke(runtimeInfo, {})
@@ -231,13 +249,15 @@ export const runStatus = (target: RemoteTarget) =>
           )
         : null
       const context = (yield* contextFromEnvironment).filter(([, value]) => value !== undefined)
-      // What runs here, by operation id so a plugin this installation leaves off costs one failed call of nothing.
-      const [runs, processes, keepAwake, leftovers] = yield* Effect.all(
+      // What runs here, by operation id so a plugin this installation leaves off costs one failed call of nothing —
+      // and, from the same local reads, where else work could be.
+      const [runs, processes, keepAwake, leftovers, elsewhere] = yield* Effect.all(
         [
           readRunning(caller, 'runs.list', { states: occupiedRunStates }, Schema.Array(RunRow)),
           readRunning(caller, 'processes.list', {}, Schema.Array(ProcessRow)),
           readRunning(caller, 'keepAwake.status', {}, KeepAwakeRow),
           readRunning(caller, 'leftovers.list', {}, LeftoversRow),
+          readRunning(caller, 'runs.elsewhere', {}, ElsewhereReportSchema),
         ],
         { concurrency: 'unbounded' },
       )
@@ -254,7 +274,7 @@ export const runStatus = (target: RemoteTarget) =>
         leftovers: leftovers === null || leftovers.items.length === 0 ? null : leftovers,
       }
       yield* render(
-        { ...runtime, mode, inbox, model: modelJson(model), running },
+        { ...runtime, mode, inbox, model: modelJson(model), running, elsewhere },
         Effect.gen(function* () {
           const settings = yield* CliSettings
           // A terminal that reports no columns (`0`, or nothing measured one) gets the width these screens are drawn at.
@@ -328,7 +348,24 @@ export const runStatus = (target: RemoteTarget) =>
           } else if (running.runs === null)
             // Nothing was readable: say that, never that nothing runs — the two are different answers.
             yield* out.line(presentation.statusLabel('warning', { color: settings.color, word: 'activity is unreadable: runs.list is not served here' }))
-          else yield* out.line(presentation.statusLabel('idle', { color: settings.color, word: 'nothing runs here' }))
+          else
+            yield* out.line(
+              presentation.statusLabel('idle', {
+                color: settings.color,
+                // This machine is idle, which says nothing about the others: unless a probe reported what runs
+                // elsewhere, the line names the check it did not do rather than implying a quiet world.
+                word: elsewhere === null || elsewhere.runs === null ? 'nothing runs here · elsewhere not checked (mao status --peers)' : 'nothing runs here',
+              }),
+            )
+
+          // The places this installation could ask, after what runs here: one row each, and nothing at all when it
+          // names none — an empty section says less than the idle line already did.
+          const places = elsewhere === null ? [] : elsewhereLines(elsewhere)
+          if (places.length > 0) {
+            yield* out.line('')
+            yield* out.line('Elsewhere')
+            yield* print(places)
+          }
 
           // Where this command ran, when a turn exported it into an agent's shell.
           for (const [name, value] of context) yield* out.line(`${name} ${value}`)

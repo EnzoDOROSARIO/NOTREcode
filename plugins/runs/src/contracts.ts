@@ -710,6 +710,69 @@ export const runsStorage = defineOperation({
   error: JournalError,
 })
 
+/** A server this installation pairs: the name it is known by, never its address and never its token reference. */
+const ElsewhereServer = Schema.Struct({ name: Schema.String })
+
+/** A machine this installation may coordinate (`harness.peers`): how it is reached here, and which machine it is. */
+const ElsewhereMachine = Schema.Struct({
+  peerId: Schema.String,
+  kind: Schema.Literals(['worker', 'server']),
+  machineId: Schema.String,
+})
+
+/** A connected fleet worker: the slots it holds, the requests it has not answered, and whether it is being released. */
+const ElsewhereWorker = Schema.Struct({
+  id: Schema.String,
+  slots: Schema.Int,
+  outstanding: Schema.Int,
+  draining: Schema.Boolean,
+})
+
+/**
+ * A thread that lives somewhere other than this machine, as its owner reported it: `owner` names the server, machine
+ * or team the row came from. A `null` field of `ElsewhereReport` means nothing checked that place — never that nothing
+ * runs there.
+ */
+const ElsewhereThread = Schema.Struct({
+  owner: Schema.String,
+  threadId: Schema.String,
+  title: Schema.NullOr(Schema.String),
+  state: Schema.NullOr(RunState),
+  updatedAt: Schema.Number,
+})
+
+/** What runs elsewhere, and where it could run: one field per source, each `null` when that source does not answer. */
+export const ElsewhereReport = Schema.Struct({
+  /** The servers this installation pairs, by name: `null` when no config plugin answers here. */
+  servers: Schema.NullOr(Schema.Array(ElsewhereServer)),
+  /** The enrolled machines, from `harness.peers`: admin only, so a caller that is not the owner installation reads `null`. */
+  machines: Schema.NullOr(Schema.Array(ElsewhereMachine)),
+  /** Connected fleet workers; `null` when no coordinator answers here. */
+  workers: Schema.NullOr(Schema.Array(ElsewhereWorker)),
+  /** Threads another installation shared with this one, as the federation cache holds them. */
+  shared: Schema.NullOr(Schema.Array(ElsewhereThread)),
+  /** Teammates' threads, as the team cache holds them. */
+  team: Schema.NullOr(Schema.Array(ElsewhereThread)),
+  /** What a probe found running elsewhere: `null` until one asks, since "not checked" is not "nothing runs". */
+  runs: Schema.NullOr(Schema.Array(ElsewhereThread)),
+  /** A peer that did not answer, with what to check: empty while nothing was probed. */
+  unreachable: Schema.Array(Schema.Struct({ name: Schema.String, reason: Schema.String })),
+})
+export type ElsewhereReport = typeof ElsewhereReport.Type
+
+export const runsElsewhere = defineOperation({
+  id: 'runs.elsewhere',
+  kind: 'query',
+  description:
+    'What runs somewhere other than this machine, from this installation’s own data: the servers it pairs (names only), the machines it may coordinate, the connected fleet workers, and the shared and team threads it has cached. Nothing here touches the network, and `null` marks a place nothing answered for or nothing checked — never that nothing runs. `probe` (2 s per peer, 5 s in all) is not wired yet.',
+  input: Schema.Struct({
+    probe: Schema.optionalKey(Schema.Boolean).annotate({
+      description: 'Ask the peers what they run, instead of reporting this installation’s own data only. Not wired yet: the read stays local.',
+    }),
+  }),
+  output: ElsewhereReport,
+})
+
 /** Internal: drives a claimed run on its pin. Its version names the lifecycle machine, so a machine change is drift too. */
 export const runsDrive = defineOperation({
   id: 'runs.drive',

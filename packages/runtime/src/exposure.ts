@@ -75,6 +75,9 @@ export const clientOperations: ReadonlyArray<string> = [
   'runs.fork',
   'runs.prune',
   'runs.storage',
+  // What runs elsewhere: names, counts and cached titles only — the places a caller's own installation already names,
+  // so a client reads them without the network and without @admin.
+  'runs.elsewhere',
   'plugins.history',
   'plugins.outcomes',
   // The plugin manager's reads: what the Plugins page and the first-run screen show.
