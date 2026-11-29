@@ -2,11 +2,14 @@ import { Host } from '@maocode/host'
 import { Duration, Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { type CreateInput, type CreateResult, PluginOperationFailed } from './contracts.ts'
+import { providerTemplateFiles, providerTemplateOperation, providerTemplatePackages } from './templates/provider/index.ts'
 
 /**
- * `plugins.create`: a plugin scaffold an agent (or a person) can test and activate in one call. The template is the
- * smallest complete maocode plugin: a manifest, a contract (`defineOperation`), an implementation kept apart from the
+ * `plugins.create`: a plugin scaffold an agent (or a person) can test and activate in one call. The default template is
+ * the smallest complete maocode plugin: a manifest, a contract (`defineOperation`), an implementation kept apart from the
  * wiring so it can be tested alone, the plugin, a test that calls the operation through a real kernel, and a README.
+ * `template: 'provider'` writes the same shape for a CLI this installation does not know yet: a protocol adapter, the
+ * `agent-runtimes` plugin that drives it, and the conformance test every adapter passes.
  */
 
 const camel = (text: string) => text.replaceAll(/-([a-z0-9])/g, (_, letter: string) => letter.toUpperCase())
@@ -94,23 +97,39 @@ Scaffolded by \`plugins.create\`. Operations: \`${options.operation}\` (\`src/co
 /** Packages the scaffold imports, linked from the maocode that created it so its test and plugin resolve them anywhere. */
 const linkedPackages = ['effect', '@maocode/kernel', 'vitest', '@effect/vitest']
 
-const packageDirectory = (name: string) =>
+/**
+ * The provider scaffold also imports the runtime that drives its adapter and the contract suite it is checked against.
+ * Neither is a dependency of this plugin, so they are looked for beside `@maocode/kernel` (the workspace layout holds
+ * `packages/agent-runtime-contracts` and `plugins/agent-runtimes` there); when they cannot be found the scaffold is still
+ * written, and its README names what to install.
+ */
+const providerLinkedPackages = [...linkedPackages, ...providerTemplatePackages]
+
+const packageDirectory = (name: string, anchors: ReadonlyArray<string> = []) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
+    const exists = (directory: string) => fs.exists(path.join(directory, 'package.json')).pipe(Effect.orElseSucceed(() => false))
     const resolved = yield* Effect.try(() => import.meta.resolve(`${name}/package.json`)).pipe(
       Effect.catch(() => Effect.try(() => import.meta.resolve(name))),
       Effect.option,
     )
-    if (Option.isNone(resolved)) return Option.none<string>()
-    let directory = path.dirname(yield* path.fromFileUrl(new URL(resolved.value)).pipe(Effect.orDie))
-    // `effect` resolves to a file under dist/: walk up to the directory that holds its package.json.
-    while (!(yield* fs.exists(path.join(directory, 'package.json')).pipe(Effect.orElseSucceed(() => false)))) {
-      const parent = path.dirname(directory)
-      if (parent === directory) return Option.none<string>()
-      directory = parent
+    if (Option.isSome(resolved)) {
+      let directory = path.dirname(yield* path.fromFileUrl(new URL(resolved.value)).pipe(Effect.orDie))
+      // `effect` resolves to a file under dist/: walk up to the directory that holds its package.json.
+      while (!(yield* exists(directory))) {
+        const parent = path.dirname(directory)
+        if (parent === directory) return Option.none<string>()
+        directory = parent
+      }
+      return Option.some(directory)
     }
-    return Option.some(directory)
+    // Not a dependency of this plugin: a sibling of one it does have, by the unscoped name (`@maocode/x` → `x`).
+    for (const anchor of anchors) {
+      const sibling = path.join(anchor, name.slice(name.indexOf('/') + 1))
+      if (yield* exists(sibling)) return Option.some(sibling)
+    }
+    return Option.none<string>()
   })
 
 const failed = (message: string, hint: string) => new PluginOperationFailed({ message, hint })
@@ -170,14 +189,21 @@ export const scaffold = Effect.fn('plugin scaffold')(function* (options: {
       `${directory} already exists and is not empty`,
       `Pick another id or pass an empty \`directory\`; to reload an existing plugin after editing it, run \`mao plugins update ${input.id}\`.`,
     )
-  const operation = input.operation ?? `${input.id}.hello`
-  const files = templateFiles({ id: input.id, operation, description: input.description ?? `What ${input.id} does.` })
+  const provider = input.template === 'provider'
+  const operation = provider ? providerTemplateOperation(input.id) : (input.operation ?? `${input.id}.hello`)
+  const description = input.description ?? (provider ? `An adapter for the ${input.id} CLI.` : `What ${input.id} does.`)
+  const files = provider ? yield* providerTemplateFiles({ id: input.id, description }) : templateFiles({ id: input.id, operation, description })
   for (const [relative, content] of Object.entries(files)) {
     const target = path.join(directory, relative)
     yield* fs.makeDirectory(path.dirname(target), { recursive: true }).pipe(Effect.mapError(io))
     yield* fs.writeFileString(target, content).pipe(Effect.mapError(io))
   }
-  const resolved = yield* Effect.forEach(linkedPackages, name => Effect.map(packageDirectory(name), target => ({ name, target })))
+  // The workspace layout (`packages/<name>`, `plugins/<name>`) beside the kernel this maocode resolves: where the
+  // provider template's two packages live when they are not dependencies of this plugin.
+  const kernel = yield* packageDirectory('@maocode/kernel')
+  const anchors = Option.isNone(kernel) ? [] : [path.dirname(kernel.value), path.join(path.dirname(path.dirname(kernel.value)), 'plugins')]
+  const packages = provider ? providerLinkedPackages : linkedPackages
+  const resolved = yield* Effect.forEach(packages, name => Effect.map(packageDirectory(name, anchors), target => ({ name, target })))
   const links = resolved.flatMap(each => (Option.isSome(each.target) ? [{ name: each.name, target: each.target.value }] : []))
   yield* Effect.forEach(
     links,

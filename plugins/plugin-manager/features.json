@@ -171,6 +171,11 @@
           "file": "plugins/plugin-manager/test/conformance.test.ts",
           "test": "an installed plugin is checked from what it serves and loaded again isolated with what its manifest requests"
         },
+        {
+          "kind": "system",
+          "file": "plugins/plugin-manager/test/provider-template.test.ts",
+          "test": "plugins.create with template: 'provider' scaffolds an adapter whose own test passes in a temporary home"
+        },
         { "kind": "cli", "recording": "apps/cli/artifacts/plugins-create.txt" },
         { "kind": "cli", "recording": "apps/cli/artifacts/plugins-conformance.txt" }
       ]
