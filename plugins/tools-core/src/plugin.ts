@@ -35,10 +35,11 @@ export const toolsCorePlugin = (options: ToolsCoreOptions = {}) =>
       const resolve = yield* makeResolver
       const root = contribute(workspaceRoot).impl({ name: 'installation-root', strength: 'default', run: () => Effect.succeed({ root: workspace.root }) })
       const fileChanged = resolveFileChanged(options.fileChanged)
-      // Off: the ledger is the plain one, so a step costs no `stat` and the generation gets no contribution.
-      const changed = fileChanged.enabled ? yield* makeFileChanged(fileChanged) : undefined
-      const ledger = makeReadLedger()
-      const files = yield* fsContributions({ resolve, ledger: changed === undefined ? ledger : changed.tracking(ledger), limits })
+      // One ledger for both: the guard reads it, and the reminder reads the same receipts. Off, no receipt carries a
+      // read time and the generation gets no contribution.
+      const ledger = makeReadLedger({ readAt: fileChanged.enabled })
+      const changed = fileChanged.enabled ? yield* makeFileChanged(fileChanged, ledger) : undefined
+      const files = yield* fsContributions({ resolve, ledger, limits })
       const shell = yield* shellContributions({ resolve, limits, shell: options.shell })
       const sandbox: ResolvedSandbox = resolveSandbox(options.sandbox)
       const sandboxed = yield* sandboxContributions({ resolve, sandbox })

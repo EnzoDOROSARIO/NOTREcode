@@ -3,6 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { contribute, defineOperation, definePlugin, type KernelShape, withInvocation } from '@maocode/kernel'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { fsEdit, fsRead, fsWrite } from '../src/contracts.ts'
+import { makeReadLedger } from '../src/read-ledger.ts'
 import { agentIn, workspace } from './harness.ts'
 
 /**
@@ -117,6 +118,37 @@ describe('the file-changed injection', () => {
       assert.isFalse(used.text.includes('tracking('), 'wrapping the ledger wrote every receipt a second time')
       assert.isFalse(/\.mtime\s*===|\.size\s*===/u.test(used.text), 'the metadata comparison belongs to the ledger')
     }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  /**
+   * The one map has one way out: a copy, so the next step reads receipts and cannot drop one, which is what would
+   * silently turn a stale write into a legal one. The read time is there only when someone asked for it, and it arrives
+   * in the record the guard already makes, from the same `File.Info`.
+   */
+  it.live('hands out a copy of the receipts, with a read time only when it was asked for', () =>
+    Effect.gen(function* () {
+      const { fs, path, root } = yield* workspace({ files: { 'a.txt': 'alpha\n' } })
+      const absolute = path.join(root, 'a.txt')
+      const info = yield* fs.stat(absolute)
+
+      const keeping = makeReadLedger({ readAt: true })
+      yield* keeping.record(absolute, info).pipe(withInvocation(agentIn('thread-a')))
+      const first = keeping.snapshot('thread-a')
+      assert.isFalse(first instanceof Map, 'a map would let a caller drop a receipt and allow a blind write')
+      assert.deepStrictEqual(
+        first.map(([file]) => file),
+        [absolute],
+        'the receipt names the absolute path the tools resolve to',
+      )
+      assert.notStrictEqual(first, keeping.snapshot('thread-a'), 'every call is a fresh copy')
+      assert.deepStrictEqual(keeping.snapshot('thread-b'), [], 'receipts are per thread, as the write guard reads them')
+      assert.isNumber(first[0]?.[1].readAt, 'enabled, a receipt carries the moment it was read')
+
+      // Off: the same map, the same record, and no clock read at all.
+      const plain = makeReadLedger()
+      yield* plain.record(absolute, info).pipe(withInvocation(agentIn('thread-a')))
+      assert.isUndefined(plain.snapshot('thread-a')[0]?.[1].readAt, 'off, a receipt carries no time')
+    }),
   )
 
   it.live('is off by default, so a step that never enabled it reads nothing extra', () =>
