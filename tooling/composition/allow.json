@@ -114,11 +114,6 @@
       "file": "apps/cli/src/repl-loop.ts",
       "specifier": "@maocode/observability/usage-lines",
       "reason": "The REPL prints the usage line every turn, through the observability plugin's line formatter."
-    },
-    {
-      "file": "apps/cli/src/scripted.ts",
-      "specifier": "@maocode/models",
-      "reason": "`MAOCODE_SCRIPTED_MODEL` decodes its turn script with the models plugin's own `ScriptFile`/`toTurn`, so the CLI's scripted path and the scripted provider agree on the format — the same seam the web dev server reads. Moving that Schema and `toTurn` into the plugin's `contracts` subpath is what removes this review."
     }
   ],
   "runtimeStatic": [

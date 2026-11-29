@@ -1,7 +1,8 @@
 import { contribute, definePlugin, invoke, type Kernel } from '@maocode/kernel'
 import { Clock, Effect, Option, type Redacted, Result, Schema, Stream } from 'effect'
 import { type AiError, LanguageModel, type Prompt, type Response, Tool, type Toolkit } from 'effect/ai'
-import { type Account, currentSettings } from './config.ts'
+import { type Account } from './contracts.ts'
+import { currentSettings } from './config.ts'
 import {
   type FinishReason,
   type ModelMessage,

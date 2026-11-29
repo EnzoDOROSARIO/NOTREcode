@@ -4,8 +4,8 @@ import { ConfigProvider, Deferred, Effect, Fiber, Layer } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { TestClock } from 'effect/testing'
 import { anthropicProvider } from '../src/anthropic.ts'
-import type { ModelsSettings } from '../src/config.ts'
-import { type ScriptedTurn, scriptedModels } from '../src/scripted.ts'
+import type { ModelsSettings, ScriptedTurn } from '../src/contracts.ts'
+import { scriptedModels } from '../src/scripted.ts'
 import { ask, collect, modelsKernel, modelsKernelWith, textOf } from './harness.ts'
 
 /** A key for the anthropic account below: the test server never checks it. */

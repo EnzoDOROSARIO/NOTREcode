@@ -217,7 +217,6 @@ fails on an entry that no longer matches an import, so this list cannot rot sile
 | `apps/cli/src/main.ts` | `@maocode/processes/supervisor/daemon` |
 | `apps/cli/src/registry.ts` | `@maocode/agent-loop/context`, `@maocode/agent-loop/modes` |
 | `apps/cli/src/repl-loop.ts` | `@maocode/agent-loop/modes`, `@maocode/inbox/lines`, `@maocode/observability/usage-lines` |
-| `apps/cli/src/scripted.ts` | `@maocode/models` |
 
 Two patterns in that list are worth naming for chunk 3, because they are helpers, not plugins: `@maocode/mcp/render`,
 `/kebab`, `/schema-fields`, `/cli-naming` (9 imports, four files) are pure functions over a Schema or a string that the
@@ -274,6 +273,24 @@ Cost, measured on this checkout (medians of 5 runs of the built Node bundle; ent
 files and 10 918 571 to 10 971 606 bytes (+0.5%): consolidating the loads into one shared module loses the bundler's
 inline-into-the-importer saving for about fifty small dynamic targets. The same packages load at the same moment, so
 behaviour is identical.
+
+### What a boot reads of a plugin, and where it lives
+
+`DECIDED` — a boot reads a plugin's settings Schema and the formats it decodes before any plugin loads from the plugin's
+`contracts` subpath, never from its root entry. A module that a static chunk and the loader's `import('@maocode/models')`
+both reach is assigned to one chunk, and the static edge names it: two boot sources did that for `@maocode/models`, so
+`apps/cli/test/cli.system.test.ts`'s budget ("the chunk holding `Check the account plugin, or configure
+models.accounts.` stays out of the profile's static closure", `plans/03-harness.md`) failed.
+`packages/capability-builtins/src/builtins.ts` read `ModelsSettings` from `@maocode/models/settings`, and
+`apps/cli/src/scripted.ts` read `ScriptFile`/`toTurn` from the package root — the crossing `allow.json` reviewed with
+"moving that Schema and `toTurn` into the plugin's `contracts` subpath is what removes this review".
+
+Both now live in `@maocode/models/contracts`, the module the boot already imports for the operation contracts and
+`ModelId`; `plugins/models/src/config.ts` keeps the service and the layer, `scripted.ts` keeps the provider, and the
+`./settings` subpath is gone with the Schema nothing imports any more. Measured on this checkout (a rolldown build of
+`apps/cli/src/main.ts`, walking the static imports the test's `eagerChunks` walks): before,
+`profile-*.mjs` imported `{m as ye}` from the models chunk (the entry's `config`) and `scripted-*.mjs` imported it too;
+after, no static path from the profile chunk reaches it (`src-9Qt3B82o.mjs: not in the boot's closure`).
 
 ### Gate
 

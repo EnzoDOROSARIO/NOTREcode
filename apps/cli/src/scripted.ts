@@ -1,4 +1,4 @@
-import { type ModelRequest, type ScriptedStep, type ScriptedTurn, ScriptFile, SerializedTurn, toTurn } from '@maocode/models'
+import { type ModelRequest, type ScriptedStep, type ScriptedTurn, ScriptFile, SerializedTurn, toTurn } from '@maocode/models/contracts'
 import { Config, Effect, FileSystem, Option, Schema } from 'effect'
 import { cliErrors, type CliFailure } from './errors.ts'
 
