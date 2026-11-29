@@ -1,0 +1,68 @@
+{
+  "plugin": "agent-browser",
+  "features": [
+    {
+      "id": "thread-browser",
+      "title": "A browser per thread that an agent reads and drives",
+      "summary": "browser.navigate opens a URL in that thread's own Chromium, browser.snapshot reads the page as roles, names and refs, and browser.click and browser.fill act on one ref of the latest snapshot; a stale ref is refused with \"take a new snapshot\". browser.screenshot returns a PNG, browser.console and browser.network read the bounded console messages and request metadata (never a body), and browser.close ends it. Try it with `mao browser navigate <thread> http://127.0.0.1:3000/`, then `mao browser snapshot <thread>`.",
+      "surfaces": ["agent", "mcp"],
+      "operations": [
+        "browser.navigate",
+        "browser.snapshot",
+        "browser.click",
+        "browser.fill",
+        "browser.screenshot",
+        "browser.console",
+        "browser.network",
+        "browser.close"
+      ],
+      "settings": ["agent-browser.adapter", "agent-browser.profileRoot"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/agent-browser/test/sidecar.system.test.ts",
+          "test": "navigates, snapshots refs, clicks, reads the result and leaves no process behind, one browser per thread"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/agent-browser/test/channels.system.test.ts",
+          "test": "is off by default, and `mao plugins enable agent-browser` puts its eight operations on every channel"
+        }
+      ]
+    },
+    {
+      "id": "isolated-profile",
+      "title": "A fresh profile per thread, never the browser you are signed into",
+      "summary": "Every thread gets a directory this installation makes, and it is removed when the thread's browser closes. A `profileRoot` that points at a browser people sign in to is refused with the setting named, and a browser that cannot start is a refusal with its own fix: it never borrows the one on your desktop. Navigating off loopback asks a person first, because leaving this machine is a decision.",
+      "surfaces": ["agent", "mcp"],
+      "operations": ["browser.navigate", "browser.close"],
+      "settings": ["agent-browser.profileRoot"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/agent-browser/test/sidecar.system.test.ts",
+          "test": "never opens a profile a person signs in to, and a worker browser that cannot run refuses instead of borrowing one"
+        }
+      ]
+    },
+    {
+      "id": "off-by-default",
+      "title": "Off until you turn it on, and gone when the thread is archived",
+      "summary": "A browser is a process and machine time this installation chooses to spend, so a default profile leaves the plugin disabled: every operation refuses with `mao plugins enable agent-browser` as the one step, and enabling it puts the eight operations on the agent, MCP, the CLI and the palette from one declaration. Archiving or purging a thread closes its browser and removes its profile.",
+      "surfaces": ["server"],
+      "operations": ["browser.close"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/agent-browser/test/sidecar.system.test.ts",
+          "test": "is off by default: every operation refuses and names how to turn it on"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/agent-browser/test/channels.system.test.ts",
+          "test": "navigates and snapshots a real page through the generated commands, and archiving the thread leaves no browser"
+        }
+      ]
+    }
+  ]
+}
