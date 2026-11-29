@@ -74,6 +74,11 @@ const decodeAgentRun = Schema.decodeUnknownEffect(AgentRunOutput)
 
 const ErrorDetail = Schema.Struct({ _tag: Schema.String, reason: Schema.optionalKey(Schema.String), message: Schema.optionalKey(Schema.String) })
 const decodeErrorDetail = Schema.decodeUnknownOption(ErrorDetail)
+
+/** What a read of `decide.ask`'s encoded output keeps: the verdict and the judge's reason. */
+const StallAdviceVerdict = Schema.Struct({ verdict: Schema.Literals(['pass', 'fail']), reason: Schema.String })
+const decodeStallAdviceVerdict = Schema.decodeUnknownOption(StallAdviceVerdict)
+
 const detailOf = (error: unknown) =>
   Option.match(decodeErrorDetail(error), {
     onNone: () => ({ tag: 'Error', text: String(error) }),
@@ -101,6 +106,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
       const settings = yield* Schema.decodeUnknownEffect(GoalsOptions)(options)
       const blockedAfter = settings.blockedAfterRounds ?? 3
       const stallRounds = settings.stallRounds ?? 3
+      const stallAdvice = settings.stallAdvice ?? 'off'
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'goals', migrations })
       const store = makeStore(sql)
@@ -208,6 +214,30 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
           )
         })
 
+      /**
+       * A second opinion before pausing a stalled goal, through the `decide.ask` seam by id (the goals plugin depends on no
+       * judge plugin, and a kernel without one still runs goals). It returns the judge's reason when it saw progress; a
+       * missing implementation, an abstain, a refusal (budget, timeout) or an unreadable answer returns `None`, and the
+       * stall rule stands unchanged.
+       */
+      const askStallAdvice = (stored: StoredGoal, idleRounds: number) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const answer = yield* kernel
+            .invokeEncoded('decide.ask', {
+              question: 'Has meaningful progress occurred on this goal while it ran?',
+              criteria:
+                'The rounds produced new messages, tool calls, evidence or a diff that advances the objective. Repeating the same work, or reporting the same status again, is not progress.',
+              evidence: `${idleRounds} rounds in a row produced no new messages, tool calls, evidence or diff, of ${stored.goal.maxRounds} rounds this goal has. Objective: ${stored.goal.objective.slice(0, 500)}`,
+            })
+            .pipe(
+              Effect.timeoutOption('30 seconds'),
+              Effect.catchCause(cause => Effect.logDebug(`goal ${stored.goal.id}: the stall advice abstained`, cause).pipe(Effect.as(Option.none<unknown>()))),
+            )
+          if (Option.isNone(answer)) return Option.none<string>()
+          return Option.flatMap(decodeStallAdviceVerdict(answer.value), verdict => (verdict.verdict === 'pass' ? Option.some(verdict.reason) : Option.none()))
+        }).pipe(Effect.withSpan('goal stall advice', { attributes: { goalId: stored.goal.id } }))
+
       /** The agent and model of the thread's last turn, so every round runs with what the person chose. */
       const lastTurn = (threadId: string) =>
         Effect.gen(function* () {
@@ -292,19 +322,32 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
                     fingerprint: produced.fingerprint,
                     goal: { ...stored.goal, idleRounds: account.idleRounds, blockReports: reportedThisRound ? stored.goal.blockReports : 0 },
                   }
+                  let recordedIdle = false
                   if (account.stalled) {
-                    const failure =
-                      input.state === 'failed'
-                        ? Option.getOrNull(Option.flatMap(yield* Effect.option(kernel.invoke(runsGet, { runId })), run => Option.fromNullishOr(run.reason)))
-                        : null
-                    yield* settle(stored, {
-                      phase: 'paused',
-                      reason: { code: 'stalled', message: GoalRules.stallMessage({ idleRounds: account.idleRounds, failure }) },
+                    const advice = GoalRules.stallAdviceDue({ advice: stallAdvice, idleRounds: account.idleRounds, threshold: stallRounds })
+                      ? yield* askStallAdvice(stored, account.idleRounds)
+                      : Option.none<string>()
+                    if (Option.isNone(advice)) {
+                      const failure =
+                        input.state === 'failed'
+                          ? Option.getOrNull(Option.flatMap(yield* Effect.option(kernel.invoke(runsGet, { runId })), run => Option.fromNullishOr(run.reason)))
+                          : null
+                      yield* settle(stored, {
+                        phase: 'paused',
+                        reason: { code: 'stalled', message: GoalRules.stallMessage({ idleRounds: account.idleRounds, failure }) },
+                        by,
+                      })
+                      return outcome('paused', `stalled after ${account.idleRounds} idle rounds`, runId)
+                    }
+                    // The judge saw progress: the goal gets this one round to show it, and the next idle round stalls.
+                    stored = yield* commit(stored, {
+                      kind: 'idle',
                       by,
+                      detail: `round ${stored.goal.rounds} produced nothing new (${account.idleRounds}/${stallRounds}); the stall advice deferred the pause: ${advice.value.slice(0, 300)}`,
                     })
-                    return outcome('paused', `stalled after ${account.idleRounds} idle rounds`, runId)
+                    recordedIdle = true
                   }
-                  if (account.idle)
+                  if (account.idle && !recordedIdle)
                     stored = yield* commit(stored, {
                       kind: 'idle',
                       by,
