@@ -4,6 +4,7 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import type { Fire, Trigger } from '@maocode/triggers/contracts'
 import { Effect } from 'effect'
+import { PageUrl } from '../src/web/url-state.ts'
 import { LoadHistory, LoadTriggers, SetEnabled, TriggersMessage, TriggersNoDeps } from '../src/web/views/islands/triggers-component.ts'
 
 /**
@@ -174,6 +175,36 @@ describe('Settings › Triggers on Effect UI', () => {
         .expect(Locator.attr('id', 'triggers-empty'))
         .toBeAbsent()
       assert.lengthOf(failed.all(Locator.attr('data-trigger', 't-wait')), 0)
+    }),
+  )
+
+  it.effect('scene: a history that failed to read says nothing fired only when it read, so a failure is an alert alone', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(TriggersNoDeps, {})
+      s.resolve(LoadTriggers, twoTriggers)
+        .click(Locator.attr('data-trigger-history', 't-wait'))
+        .expectExact(LoadHistory.make({ id: 't-wait' }))
+        .resolve(LoadHistory, TriggersMessage.Failed({ message: 'OperationDenied: triggers.history is not exposed by this server' }))
+        // A failed read knows nothing about the fires: the alert says why, and no empty state claims there are none.
+        .expect(Locator.attr('data-history', 't-wait'))
+        .toExist()
+        .expect(Locator.attr('data-fire-empty'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-fire-list'))
+        .toBeAbsent()
+        .expect(HtmlLocator.role('alert'))
+        .toHaveText('OperationDenied: triggers.history is not exposed by this server')
+      // And a history that did read, with no fire, still says so. The address bar named the trigger the first scene
+      // opened; clearing it makes the second scene start collapsed.
+      PageUrl.write({ trigger: null })
+      const empty = yield* HtmlScene.make(TriggersNoDeps, {})
+      empty
+        .resolve(LoadTriggers, twoTriggers)
+        .click(Locator.attr('data-trigger-history', 't-wait'))
+        .expectExact(LoadHistory.make({ id: 't-wait' }))
+        .resolve(LoadHistory, TriggersMessage.LoadedHistory({ id: 't-wait', fires: [] }))
+        .expect(Locator.attr('data-fire-empty'))
+        .toHaveText('Nothing has fired yet.')
     }),
   )
 })

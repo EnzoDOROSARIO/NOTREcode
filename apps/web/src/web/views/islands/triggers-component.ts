@@ -163,6 +163,8 @@ const TriggersModel = Schema.Struct({
   /** The trigger whose history is open; `''` when every row is collapsed. */
   open: Schema.String,
   fires: Schema.Array(Fire),
+  /** The trigger whose fires were read: `''` until `triggers.history` answers, so a failed read claims nothing. */
+  firesFor: Schema.String,
   /** The trigger whose switch waits for its confirmation; `''` when none does. */
   pending: Schema.String,
   notice: Schema.String,
@@ -215,7 +217,7 @@ const triggerRow = TriggersDef.fragment((h, model: TriggersModel, trigger: Trigg
       ),
       model.open === trigger.id
         ? h.div.attr('data-history', trigger.id).children(
-            model.pending === trigger.id
+            model.pending === trigger.id || model.firesFor !== trigger.id
               ? []
               : model.fires.length === 0
                 ? h.p.attr('data-fire-empty', '').class(classes(settingsNote, styles.reason)).children('Nothing has fired yet.')
@@ -271,20 +273,20 @@ const confirmView = TriggersDef.fragment((h, trigger: Trigger) =>
 )
 
 const open = (model: TriggersModel, id: string): TriggersModel =>
-  id === '' ? { ...model, open: '', fires: [] } : { ...model, open: id, fires: [], busy: true }
+  id === '' ? { ...model, open: '', fires: [], firesFor: '' } : { ...model, open: id, fires: [], firesFor: '', busy: true }
 
 export const TriggersNoDeps = TriggersDef.make({
   init: $ => {
     // A link names the trigger whose history is open: the panel opens it and reads the list and that history.
     const id = PageUrl.read().trigger
-    return $.set({ triggers: [], open: id, fires: [], pending: '', notice: '', error: '', busy: true }).run(
+    return $.set({ triggers: [], open: id, fires: [], firesFor: '', pending: '', notice: '', error: '', busy: true }).run(
       LoadTriggers.make({}),
       ...(id === '' ? [] : [LoadHistory.make({ id })]),
     )
   },
   update: {
     Loaded: ($, { triggers }) => $.evolve({ triggers, busy: false, error: '' }),
-    LoadedHistory: ($, { fires }) => $.evolve({ fires, busy: false, error: '' }),
+    LoadedHistory: ($, { id, fires }) => $.evolve({ fires, firesFor: id, busy: false, error: '' }),
     // One confirmation at a time: choosing another row's switch asks about that row instead, and the same row's switch
     // again withdraws the question.
     ClickedSwitch: ($, { id }) => $.evolve({ pending: $.model.pending === id ? '' : id, notice: '' }),
