@@ -1,3 +1,8 @@
 $ mao devices revoke dev_revoked
-dev_revoked	old-phone	@default	seen 2023-11-14T22:20:00Z	expires 2025-06-15T15:06:40Z	no approvals	confirmed	revoked 2024-03-09T16:00:00Z
+dev_revoked · revoked Mar 9
+  name      old-phone
+  grants    @default
+  last seen Nov 14
+  expires   expired Jun 15, 2025
+  approvals you answer them
 

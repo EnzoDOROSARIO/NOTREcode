@@ -1,5 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { presentation } from '@maocode/cli-plugin/presentation'
 import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
 import { runCliIn, scratch, type Scratch, startCli } from './harness.ts'
 
@@ -82,6 +83,13 @@ describe('mao servers: pairing a remote serve instead of hand-building a home', 
         assert.isTrue(listed.success, listed.output)
         assert.deepStrictEqual(Schema.decodeUnknownSync(Servers)(listed.stdout).servers, [{ name: 'vps', url }])
 
+        // The human read is one row per server, name in one column and the address whole beside it: a tab has no width,
+        // so a tab-separated row lines up on no terminal (plans/work/cli-output.md).
+        const listedHuman = yield* mao(client, ['servers', 'list'])
+        assert.isTrue(listedHuman.success, listedHuman.output)
+        assert.include(listedHuman.stdout, `vps ${url}`)
+        assert.notInclude(listedHuman.stdout, '\t')
+
         // The bug the trial hit: a home that already has its own token would send that one to another host. `--server`
         // must send the paired server's token instead; `--remote-url` from this home sends the wrong one and is refused.
         const here = yield* mao(client, ['status', '--server', 'vps', '--json'])
@@ -109,7 +117,8 @@ describe('mao servers: pairing a remote serve instead of hand-building a home', 
         assert.isTrue(removed.success, removed.output)
         assert.deepStrictEqual(Schema.decodeUnknownSync(Servers)((yield* mao(client, ['servers', 'list', '--json'])).stdout).servers, [])
         const gone = yield* mao(client, ['servers', 'list'])
-        assert.include(gone.stdout, 'no server paired')
+        assert.match(gone.stdout, /^no server is paired/u)
+        assert.match(gone.stdout, /\nnext: `mao servers add` — the `#login=` code/u)
         const unknown = yield* mao(client, ['status', '--server', 'vps'])
         assert.isFalse(unknown.success)
         assert.include(unknown.failure?.message ?? '', 'no server is named vps')
@@ -145,5 +154,47 @@ describe('mao servers: pairing a remote serve instead of hand-building a home', 
       }),
     // One server boot, then four CLI boots.
     120_000,
+  )
+})
+
+/** `mao server status --json`, whose shape `--json` keeps even when the human form changed (`plans/work/cli-output.md`). */
+const ServerStatus = Schema.fromJsonString(Schema.Struct({ home: Schema.String, servers: Schema.Array(Schema.Unknown) }))
+
+describe('an empty read says what is empty, where, and the one command that fills it', () => {
+  // Two CLI boots each, on a home that holds nothing.
+  live(
+    'mao servers list names the command that pairs one, in one column per value',
+    () =>
+      Effect.gen(function* () {
+        const client = yield* clientHome
+        const listed = yield* mao(client, ['servers', 'list'])
+        assert.isTrue(listed.success, listed.output)
+        assert.match(listed.stdout, /^no server is paired on this installation\nnext: `mao servers add` — the `#login=` code/u)
+        assert.deepStrictEqual(Schema.decodeUnknownSync(Servers)((yield* mao(client, ['servers', 'list', '--json'])).stdout).servers, [])
+      }),
+    60_000,
+  )
+
+  live(
+    'mao server status reports the idle home and the command that starts one, in 80 cells',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const shown = yield* mao(dirs, ['server', 'status'])
+        assert.isTrue(shown.success, shown.output)
+        const lines = shown.stdout.trimEnd().split('\n')
+        assert.deepStrictEqual(lines.slice(0, 2), [
+          `· no shared server for ${dirs.home}`,
+          'next: `mao server restart` — starts one now (or run `mao` in a project)',
+        ])
+        // The vocabulary holds at the narrowest width the recorder drives, once the scratch path reads as a person's own
+        // home (`~/s` is what the recorder substitutes): no line needs a second row to say its piece.
+        for (const line of lines) assert.isAtMost(presentation.cellWidth(line.replaceAll(dirs.home, '~/s')), 80, `80 cells: ${line}`)
+        assert.deepStrictEqual(Schema.decodeUnknownSync(ServerStatus)((yield* mao(dirs, ['server', 'status', '--json'])).stdout), {
+          home: dirs.home,
+          servers: [],
+        })
+      }),
+    60_000,
   )
 })

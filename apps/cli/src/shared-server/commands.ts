@@ -1,3 +1,4 @@
+import { presentation } from '@maocode/cli-plugin/presentation'
 import { Host } from '@maocode/host'
 import { Clock, Config, Effect, FileSystem, Option, Path, Schedule, Schema } from 'effect'
 import { confirm } from '../confirm.ts'
@@ -5,6 +6,7 @@ import { cliErrors, type CliFailure } from '../errors.ts'
 import { Output, render } from '../output.ts'
 import { projectPath } from '../project.ts'
 import type { CliRequirements } from '../runtime.ts'
+import { CliSettings } from '../settings.ts'
 import { type DaemonTarget, type SharedServerAttached, sharedServer, sharedServerSlots } from './attach.ts'
 import type { ServerInfo } from './server-plugin.ts'
 import { envKey } from './environment.ts'
@@ -113,11 +115,58 @@ export interface ServerStatusReport {
   }>
 }
 
+/** The terminal's columns, or the 80 these screens are drawn at when nothing reported a width. */
+const widthOf = (settings: { readonly width?: number | undefined }) => (settings.width === undefined || settings.width <= 0 ? 80 : settings.width)
+
+/** One daemon as a person reads it: the state as a word first, then the facts in one column, home included. */
+const daemonLines = (server: ServerStatusReport['servers'][number], home: string, width: number): ReadonlyArray<string> => {
+  const state = server.reachable
+    ? presentation.statusLabel(server.draining ? 'warning' : 'ok', { word: server.draining ? 'draining' : 'running' })
+    : presentation.statusLabel('warning', { word: 'not answering' })
+  return [
+    `${state} · pid ${server.pid}`,
+    ...presentation.keyValues(
+      [
+        { key: 'build', value: server.build },
+        { key: 'url', value: server.url },
+        { key: 'up', value: uptime(server.uptimeMs) },
+        { key: 'home', value: home },
+      ],
+      { width, indent: '  ' },
+    ),
+  ]
+}
+
+/** What one hosted project occupies, one row per count, so a long project path never crowds the numbers off the line. */
+const projectLines = (project: ServerStatusReport['servers'][number]['projects'][number], width: number): ReadonlyArray<string> => [
+  `  ${project.project}`,
+  ...presentation.keyValues(
+    [
+      { key: 'sessions', value: String(project.sessions) },
+      { key: 'connections', value: String(project.connections) },
+      { key: 'driving', value: String(project.driving.length) },
+      { key: 'generation', value: String(project.generation) },
+      { key: 'loaded', value: clockOf(project.loadedAt) },
+      { key: 'restarting', value: project.pendingRestart.length === 0 ? undefined : project.pendingRestart.join(', ') },
+    ],
+    { width, indent: '    ' },
+  ),
+]
+
 const status = (): Effect.Effect<void, never, CliRequirements> =>
   Effect.gen(function* () {
     const out = yield* Output
     const { home } = yield* installation
-    if (home === undefined) return yield* out.line('no shared server: neither MAOCODE_HOME nor HOME is set, so there is no installation home to look in.')
+    const width = widthOf(yield* CliSettings)
+    const lines = (lines: ReadonlyArray<string>) => Effect.forEach(lines, line => out.line(line), { discard: true })
+    if (home === undefined)
+      return yield* lines(
+        presentation.emptyState({
+          subject: presentation.statusLabel('idle', { word: 'no shared server' }),
+          scope: 'in this shell',
+          next: { command: 'set MAOCODE_HOME', why: 'neither MAOCODE_HOME nor HOME is set, so there is no installation home to look in' },
+        }),
+      )
     const slots = yield* sharedServerSlots.allSlots(home)
     const now = yield* Clock.currentTimeMillis
     const servers = yield* Effect.forEach(
@@ -145,30 +194,30 @@ const status = (): Effect.Effect<void, never, CliRequirements> =>
       report,
       Effect.gen(function* () {
         if (servers.length === 0) {
-          yield* out.line(`no shared server runs for ${home}`)
-          yield* out.line('hint: `mao` starts one on demand (cli.sharedServer auto); `mao server restart` starts one now.')
+          yield* lines(
+            presentation.emptyState({
+              subject: presentation.statusLabel('idle', { word: 'no shared server' }),
+              scope: `for ${home}`,
+              next: { command: '`mao server restart`', why: 'starts one now (or run `mao` in a project)' },
+            }),
+          )
           return
         }
         for (const server of servers) {
-          const state = server.reachable ? (server.draining ? ' · draining' : '') : ' · not answering'
-          yield* out.line(`pid ${server.pid} · ${server.build} · up ${uptime(server.uptimeMs)}${state} · ${server.url}`)
+          yield* lines(daemonLines(server, home, width))
           if (!server.reachable) {
-            yield* out.line(`  its slot is stale: see ${server.log}, or stop it with \`mao server stop --now --yes\``)
+            yield* out.line(`  its slot is stale: read ${server.log}`)
+            yield* out.line('  next: `mao server stop --now --yes` signals only that pid')
             continue
           }
           for (const project of server.projects) {
-            const restart = project.pendingRestart.length === 0 ? '' : ` · restart: ${project.pendingRestart.join(', ')}`
-            yield* out.line(
-              `  ${project.project} · sessions ${project.sessions} · connections ${project.connections} · driving ${project.driving.length} · generation ${project.generation} · loaded ${clockOf(project.loadedAt)}${restart}`,
-            )
+            yield* lines(projectLines(project, width))
             // A project keeps the config and scripted-model files it read at boot: name the command that applies an edit.
             if (project.changedConfig.length > 0)
               yield* out.line(`    config changed since it loaded (${project.changedConfig.join(', ')}): \`mao server reload ${project.project}\``)
           }
           if (server.projects.length === 0) yield* out.line('  no project is loaded; the next attach boots one')
         }
-        if (servers.some(server => !server.reachable))
-          yield* out.line('a daemon that does not answer is stopped with `mao server stop --now --yes`, which signals only its own pid.')
       }),
     )
   })

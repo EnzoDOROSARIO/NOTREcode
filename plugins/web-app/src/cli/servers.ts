@@ -1,4 +1,5 @@
-import { type CallerShape, type CliFailure, Caller, Confirm, defineCliCommand, failure, Output, render } from '@maocode/cli-plugin'
+import { type CallerShape, type CliFailure, Caller, CliSettings, Confirm, defineCliCommand, failure, Output, render } from '@maocode/cli-plugin'
+import { presentation } from '@maocode/cli-plugin/presentation'
 import { secretsRemove, secretsSet } from '@maocode/runtime-contracts/secret-backends'
 import { ServerList, serversConfigKey, WebServer, WebUrl } from '@maocode/runtime-contracts/servers'
 import { Effect, Option, Redacted, Schema } from 'effect'
@@ -16,6 +17,9 @@ import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
  * plugin's package, which the runtime depends on in turn and would close a cycle through this plugin.
  */
 const ConfigSettings = Schema.Struct({ settings: Schema.Array(Schema.Struct({ key: Schema.String, value: Schema.Json })) })
+
+/** The terminal's columns, or the 80 these screens are drawn at when nothing reported a width. */
+const widthOf = (settings: { readonly width?: number | undefined }) => (settings.width === undefined || settings.width <= 0 ? 80 : settings.width)
 
 /** The server answers the one-time code with the browser session token that replaces it. */
 const Redeemed = Schema.Struct({ token: Schema.String, participant: Schema.Unknown, expiresAt: Schema.Int })
@@ -187,9 +191,22 @@ const list = () =>
     const servers = yield* configured(caller)
     yield* render(
       { servers: servers.map(entry => ({ name: entry.name, url: entry.url })) },
-      servers.length === 0
-        ? out.line('no server paired; pair one with `mao servers add <name> <url> --code <code>`')
-        : Effect.forEach(servers, entry => out.line(`${entry.name}\t${entry.url}`), { discard: true }),
+      Effect.gen(function* () {
+        // One column per name and the address whole beside it: a tab has no width, so a tab-separated row never lined
+        // up on a terminal, and a URL is the one value a person copies out of this read.
+        const lines =
+          servers.length === 0
+            ? presentation.emptyState({
+                subject: 'no server is paired',
+                scope: 'on this installation',
+                next: { command: '`mao servers add`', why: 'the `#login=` code `mao web login` printed' },
+              })
+            : presentation.keyValues(
+                servers.map(entry => ({ key: entry.name, value: entry.url })),
+                { width: widthOf(yield* CliSettings) },
+              )
+        yield* Effect.forEach(lines, line => out.line(line), { discard: true })
+      }),
     )
   })
 

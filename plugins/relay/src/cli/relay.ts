@@ -10,6 +10,7 @@ import {
   Output,
   render,
 } from '@maocode/cli-plugin'
+import { presentation } from '@maocode/cli-plugin/presentation'
 import { type PairingGrant, pairingOffer } from '@maocode/pairing/contracts'
 import { Clock, Effect, Schema } from 'effect'
 import { describeCarrierPath } from '../carrier.ts'
@@ -44,10 +45,52 @@ const withRelay = <A>(use: (caller: CallerShape) => Effect.Effect<A, CliFailure,
 
 const ask = (options: ConfirmOptions) => Effect.flatMap(Confirm, confirm => confirm(options))
 
-const since = (at: number | null) => (at === null ? 'never' : new Date(at).toISOString().replace(/\.\d+Z$/, 'Z'))
+const since = (at: number) => new Date(at).toISOString().replace(/\.\d+Z$/, 'Z')
 
-const deviceLine = (device: Device) =>
-  `${device.id}\t${device.name}\t${device.expose.join(',')}\tseen ${since(device.lastSeenAt)}\t${device.expiresAt === null ? 'no expiry' : `expires ${since(device.expiresAt)}`}\t${device.approve ? 'may approve runs' : 'no approvals'}\t${device.confirmedAt === null ? `awaiting confirmation: mao devices confirm ${device.id} --code ${device.sas ?? 'XXXX-XXXX'}` : 'confirmed'}${device.revokedAt === null ? '' : `\trevoked ${since(device.revokedAt)}`}`
+/**
+ * The day an expiry falls on, in the shape a person reads: an expiry is a date to plan around, never an age that reads
+ * `now` for a device that is still valid, and never the ISO stamp only `--json` should carry.
+ */
+const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const
+const dayOf = (at: number) => {
+  const day = new Date(at)
+  return `${months[day.getUTCMonth()]} ${day.getUTCDate()}, ${day.getUTCFullYear()}`
+}
+
+/**
+ * One device as a person reads it: the state as a word, then the facts in one column — the id whole on its own line, the
+ * ages through `relativeAge` (an ISO stamp is what `--json` carries, not what a list row shows). A device nobody confirmed
+ * is waiting on this person, so its block ends with the one command that admits it.
+ */
+const deviceLines = (device: Device, now: number): ReadonlyArray<string> => {
+  const state =
+    device.revokedAt !== null
+      ? presentation.statusLabel('idle', { glyph: false, word: `revoked ${presentation.relativeAge({ now, at: device.revokedAt })}` })
+      : device.confirmedAt === null
+        ? presentation.statusLabel('warning', { word: 'awaiting confirmation' })
+        : presentation.statusLabel('ok', { word: 'confirmed' })
+  const expires =
+    device.expiresAt === null
+      ? 'never; `mao devices revoke` ends it'
+      : device.expiresAt <= now
+        ? `expired ${dayOf(device.expiresAt)}`
+        : `on ${dayOf(device.expiresAt)}`
+  const lines = [
+    `${device.id} · ${state}`,
+    ...presentation.keyValues(
+      [
+        { key: 'name', value: device.name },
+        { key: 'grants', value: device.expose.join(', ') },
+        { key: 'last seen', value: presentation.relativeAge({ now, at: device.lastSeenAt }) },
+        { key: 'expires', value: expires },
+        { key: 'approvals', value: device.approve ? 'it may approve runs' : 'you answer them' },
+      ],
+      { indent: '  ' },
+    ),
+  ]
+  if (device.confirmedAt === null && device.revokedAt === null) lines.push(`  next: \`mao devices confirm ${device.id} --code ${device.sas ?? 'XXXX-XXXX'}\``)
+  return lines
+}
 
 /** A grant the flags fill in one field at a time: the contract's shape, with its optional keys writable. */
 type WritableGrant = { -readonly [Key in keyof PairingGrant]: PairingGrant[Key] }
@@ -119,8 +162,22 @@ const list = (options: { readonly all: boolean }) =>
       yield* render(
         result,
         Effect.gen(function* () {
-          if (result.devices.length === 0) return yield* out.status('No paired devices. Pair a phone with `mao pair`.')
-          for (const device of result.devices) yield* out.line(deviceLine(device))
+          if (result.devices.length === 0)
+            return yield* Effect.forEach(
+              presentation.emptyState({
+                subject: 'no paired device',
+                scope: options.all ? 'on this installation, revoked ones included' : 'on this installation',
+                next: { command: '`mao pair`', why: 'prints the QR code a phone scans, then `mao serve` keeps it reachable' },
+              }),
+              line => out.line(line),
+              { discard: true },
+            )
+          const now = yield* Clock.currentTimeMillis
+          // One block per device, a blank line between them: a device's facts never read as the next one's.
+          for (const [index, device] of result.devices.entries()) {
+            if (index > 0) yield* out.line()
+            for (const line of deviceLines(device, now)) yield* out.line(line)
+          }
         }),
       )
     }),
@@ -132,7 +189,11 @@ const confirmDevice = (options: { readonly id: string; readonly code: string }) 
     Effect.gen(function* () {
       const out = yield* Output
       const device = yield* caller.invoke(devicesConfirm, { id: options.id, code: options.code })
-      yield* render(device, out.line(deviceLine(device)))
+      const now = yield* Clock.currentTimeMillis
+      yield* render(
+        device,
+        Effect.forEach(deviceLines(device, now), line => out.line(line), { discard: true }),
+      )
     }),
   )
 
@@ -147,7 +208,11 @@ const revoke = (options: { readonly id: string; readonly yes: boolean }) =>
       })
       if (!accepted) return yield* failure(`${options.id} stays paired`, 'Run `mao devices revoke <id>` again when you want to cut it off.')
       const device = yield* caller.invoke(devicesRevoke, { id: options.id, confirm: true } as const)
-      yield* render(device, out.line(deviceLine(device)))
+      const now = yield* Clock.currentTimeMillis
+      yield* render(
+        device,
+        Effect.forEach(deviceLines(device, now), line => out.line(line), { discard: true }),
+      )
     }),
   )
 
@@ -165,7 +230,11 @@ const self = (options: { readonly revoke: boolean; readonly yes: boolean }) =>
         if (!accepted) return yield* failure('this device stays paired', 'Run `mao devices self --revoke` again when you want to cut it off.')
       }
       const device = yield* caller.invoke(devicesSelf, options.revoke ? { revoke: true } : {})
-      yield* render(device, out.line(deviceLine(device)))
+      const now = yield* Clock.currentTimeMillis
+      yield* render(
+        device,
+        Effect.forEach(deviceLines(device, now), line => out.line(line), { discard: true }),
+      )
     }),
   )
 
@@ -174,19 +243,25 @@ const status = () =>
     Effect.gen(function* () {
       const out = yield* Output
       const result = yield* caller.invoke(relayStatus, {})
+      // Every value in one column, aligned on the widest key: the ids and URLs a person copies out of this read never run
+      // into a label, and a row the installation does not fill (no `peer url`) is left out instead of printed blank.
+      const rows = [
+        { key: 'relay', value: result.relay ?? '(relay.url not set)' },
+        { key: 'rendezvous', value: result.rendezvous },
+        { key: 'installation', value: result.installation },
+        { key: 'peer url', value: result.peerUrl },
+        { key: 'devices', value: `${result.devices} paired, ${result.pendingPairings} pairing link(s) open` },
+        { key: 'connection', value: result.connection ?? 'held by `mao serve`, not this command' },
+        ...result.direct.map(reach => ({
+          key: 'direct',
+          value: `${reach.kind} ${reach.addresses.join(', ')}${reach.relayUrl === undefined ? '' : ` (relay ${reach.relayUrl})`}`,
+        })),
+        ...result.devicePaths.map(each => ({ key: 'path', value: `${each.deviceId} ${describeCarrierPath(each.path)}` })),
+      ]
+      const lines = presentation.keyValues(rows, { column: presentation.cellWidth('installation') })
       yield* render(
         result,
-        Effect.gen(function* () {
-          yield* out.line(`relay        ${result.relay ?? '(relay.url not set)'}`)
-          yield* out.line(`rendezvous   ${result.rendezvous}`)
-          yield* out.line(`installation ${result.installation}`)
-          if (result.peerUrl !== null) yield* out.line(`peer url     ${result.peerUrl}`)
-          yield* out.line(`devices      ${result.devices} paired, ${result.pendingPairings} pairing link(s) open`)
-          yield* out.line(`connection   ${result.connection ?? 'held by `mao serve`, not this command'}`)
-          for (const reach of result.direct)
-            yield* out.line(`direct       ${reach.kind} ${reach.addresses.join(', ')}${reach.relayUrl === undefined ? '' : ` (relay ${reach.relayUrl})`}`)
-          for (const each of result.devicePaths) yield* out.line(`path         ${each.deviceId} ${describeCarrierPath(each.path)}`)
-        }),
+        Effect.forEach(lines, line => out.line(line), { discard: true }),
       )
     }),
   )
