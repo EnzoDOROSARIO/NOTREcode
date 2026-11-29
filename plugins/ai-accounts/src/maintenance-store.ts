@@ -73,6 +73,14 @@ export const maintenanceMigrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    // An enrollment recorded before this migration has no address, which is exactly what a null endpoint means: a machine
+    // nothing is sent to until its owner enrolls where it answers.
+    id: '007-ai-accounts-maintenance-peer-endpoints',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(sql`ALTER TABLE ai_harness_peers ADD COLUMN url TEXT`.pipe(Effect.andThen(sql`ALTER TABLE ai_harness_peers ADD COLUMN token_ref TEXT`))),
+    ),
+  },
 ]
 
 const storeFailure = (what: string) => () =>
@@ -97,6 +105,8 @@ const PeerRow = Schema.Struct({
   kind: MaintenancePeer.fields.kind,
   principal: Schema.String,
   machine_id: Schema.String,
+  url: Schema.NullOr(Schema.String),
+  token_ref: Schema.NullOr(Schema.String),
   added_at: Schema.Number,
   note: Schema.String,
 })
@@ -174,7 +184,7 @@ export const makeMaintenanceStore = (sql: SqlClient.SqlClient) => {
   })
 
   const listPeers = Effect.fn('maintenance peers')(function* (): Effect.fn.Return<ReadonlyArray<MaintenancePeer>, MaintenanceStoreFailure> {
-    const rows = yield* sql`SELECT peer_id, kind, principal, machine_id, added_at, note FROM ai_harness_peers ORDER BY added_at ASC`.pipe(
+    const rows = yield* sql`SELECT peer_id, kind, principal, machine_id, url, token_ref, added_at, note FROM ai_harness_peers ORDER BY added_at ASC`.pipe(
       Effect.mapError(storeFailure('read the enrolled machines')),
     )
     return yield* Effect.forEach(rows, row =>
@@ -184,6 +194,7 @@ export const makeMaintenanceStore = (sql: SqlClient.SqlClient) => {
           kind: each.kind,
           principal: each.principal,
           machineId: each.machine_id,
+          endpoint: each.url === null || each.token_ref === null ? null : { url: each.url, tokenRef: each.token_ref },
           addedAt: each.added_at,
           note: each.note,
         })),
@@ -193,8 +204,8 @@ export const makeMaintenanceStore = (sql: SqlClient.SqlClient) => {
   })
 
   const putPeer = (peer: MaintenancePeer) =>
-    sql`INSERT OR REPLACE INTO ai_harness_peers (peer_id, kind, principal, machine_id, added_at, note)
-      VALUES (${peer.peerId}, ${peer.kind}, ${peer.principal}, ${peer.machineId}, ${peer.addedAt}, ${peer.note})`.pipe(
+    sql`INSERT OR REPLACE INTO ai_harness_peers (peer_id, kind, principal, machine_id, url, token_ref, added_at, note)
+      VALUES (${peer.peerId}, ${peer.kind}, ${peer.principal}, ${peer.machineId}, ${peer.endpoint === null ? null : peer.endpoint.url}, ${peer.endpoint === null ? null : peer.endpoint.tokenRef}, ${peer.addedAt}, ${peer.note})`.pipe(
       Effect.asVoid,
       Effect.mapError(storeFailure('enroll the machine')),
     )

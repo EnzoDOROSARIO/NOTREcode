@@ -39,6 +39,16 @@ export const MaintenancePeer = Schema.Struct({
   principal: Schema.String,
   /** The peer's own installation id, learned when it enrolled: a row naming another machine's id is not that machine. */
   machineId: Schema.String,
+  /**
+   * How to reach it: the address its `mao serve` listens on, and the token this installation authenticates with there as
+   * a `secret:ALIAS` reference. Null when the enrollment named neither, which is a machine nothing is sent to.
+   */
+  endpoint: Schema.NullOr(
+    Schema.Struct({
+      url: Schema.String,
+      tokenRef: Schema.String,
+    }),
+  ),
   addedAt: Schema.Number,
   note: Schema.String,
 })
@@ -228,6 +238,12 @@ export const harnessPeerEnroll = defineOperation({
     kind: MaintenancePeer.fields.kind,
     principal: Schema.String.annotate({ description: 'The principal this installation is known as there, as its channel authenticates it.' }),
     machineId: Schema.String.annotate({ description: 'The peer installation id (`mao harness grants --json` on that machine prints it).' }),
+    url: Schema.optionalKey(Schema.String).annotate({
+      description: 'The address its `mao serve` listens on (`ws://host:port`, as `mao serve` prints it). Without it the machine is enrolled but unreachable.',
+    }),
+    tokenRef: Schema.optionalKey(Schema.String).annotate({
+      description: 'The token this installation authenticates with there, as `secret:ALIAS`. Never the token itself: a credential stays a reference.',
+    }),
     note: Schema.optionalKey(Schema.String).annotate({ description: 'A label a person recognizes (`the CachyOS box`).' }),
     confirm: Confirm,
   }),

@@ -2322,6 +2322,9 @@ importers:
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite
+      '@maocode/transport':
+        specifier: workspace:*
+        version: link:../../packages/transport
       effect:
         specifier: 'catalog:'
         version: 4.1.5

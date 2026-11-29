@@ -26,10 +26,11 @@ export type MaintenancePeerOperation = 'harness.grants' | 'harness.updatePlan' |
 /**
  * A channel to another machine, or why there is none. `unreachable` means nothing was sent; `lost` means the request went
  * out and the answer did not arrive, which is an unknown outcome to reconcile — never a reason to replay an installer.
+ * `refused` means the machine answered and declined: its own words are the row.
  */
 export class MaintenanceChannelFailure extends Schema.TaggedError<MaintenanceChannelFailure>()('MaintenanceChannelFailure', {
   peerId: Schema.String,
-  kind: Schema.Literals(['unreachable', 'lost']),
+  kind: Schema.Literals(['unreachable', 'lost', 'refused']),
   message: Schema.String,
   hint: Schema.String,
 }) {}
@@ -37,8 +38,9 @@ export class MaintenanceChannelFailure extends Schema.TaggedError<MaintenanceCha
 export interface MaintenancePeersShape {
   /**
    * Answers one operation on one enrolled machine, as an authenticated transport would: the peer sees the calling
-   * principal its channel authenticated, never a value this input names. Pairing, the fleet worker channel and federation
-   * provide an implementation; without one, a plan reports every machine unreachable instead of falling back to a shell.
+   * principal its channel authenticated, never a value this input names. The transport channel (`maintenance-channel.ts`)
+   * reaches a peer's `mao serve` over its address; without a channel, a plan reports every machine unreachable instead of
+   * falling back to a shell.
    */
   readonly invoke: (request: {
     readonly peer: MaintenancePeer
@@ -193,13 +195,24 @@ export const makeMaintenance = (deps: { readonly store: MaintenanceStore; readon
     readonly kind: MaintenancePeer['kind']
     readonly principal: string
     readonly machineId: string
+    readonly url?: string | undefined
+    readonly tokenRef?: string | undefined
     readonly note?: string | undefined
   }) {
+    if ((input.url === undefined) !== (input.tokenRef === undefined))
+      return yield* new MaintenanceRefused({
+        machineId: deps.machineId,
+        recipient: input.principal,
+        verdict: 'missing',
+        message: `enrolling ${input.peerId} needs both the address it answers on and the token reference, and only one was given, so nothing was recorded.`,
+        hint: `Pass both: \`mao harness peer-enroll --peer-id ${input.peerId} --kind ${input.kind} --principal ${input.principal} --machine-id ${input.machineId} --url ws://HOST:PORT --token-ref secret:ALIAS --yes\`.`,
+      })
     const peer: MaintenancePeer = {
       peerId: input.peerId,
       kind: input.kind,
       principal: input.principal,
       machineId: input.machineId,
+      endpoint: input.url === undefined || input.tokenRef === undefined ? null : { url: input.url, tokenRef: input.tokenRef },
       addedAt: yield* now,
       note: input.note ?? '',
     }
@@ -242,6 +255,17 @@ export const makeMaintenance = (deps: { readonly store: MaintenanceStore; readon
     const unreachable = (message: string, hint: string) =>
       rowOf(peer, { reachable: false, grant: 'missing', state: 'unreachable', planId: null, targets: [], summary: emptySummary, hint: `${message} ${hint}` })
     const answered = yield* Effect.result(dispatch({ peer, operation: 'harness.grants', payload: {} }))
+    // A machine that answered and declined is not offline: its own words are the row, and its state is unsupported.
+    if (answered._tag === 'Failure' && answered.failure.kind === 'refused')
+      return rowOf(peer, {
+        reachable: true,
+        grant: 'missing',
+        state: 'unsupported',
+        planId: null,
+        targets: [],
+        summary: emptySummary,
+        hint: `${answered.failure.message} ${answered.failure.hint}`,
+      })
     if (answered._tag === 'Failure') return unreachable(answered.failure.message, answered.failure.hint)
     const grantsAnswer = yield* Effect.option(Schema.decodeUnknownEffect(GrantsAnswer)(answered.success))
     if (Option.isNone(grantsAnswer))
@@ -330,6 +354,10 @@ export const makeMaintenance = (deps: { readonly store: MaintenanceStore; readon
     return plan
   })
 
+  /** How a channel failure reads as a machine's state: a lost answer is an unknown outcome, a refusal is not offline. */
+  const stateOfFailure = (kind: MaintenanceChannelFailure['kind']): FleetMachineState =>
+    kind === 'lost' ? 'unknown-outcome' : kind === 'refused' ? 'unsupported' : 'unreachable'
+
   const stateOf = (outcomes: ReadonlyArray<HarnessUpdateOutcome>): FleetMachineState => {
     if (outcomes.some(outcome => outcome.state === 'failed')) return 'failed'
     if (outcomes.some(outcome => outcome.state === 'updated')) return 'updated'
@@ -386,20 +414,22 @@ export const makeMaintenance = (deps: { readonly store: MaintenanceStore; readon
     if (machine.state === 'nothing-to-do')
       return yield* remember(outcome({ state: 'already-current', message: `${machine.peerId} has nothing to update.`, hint: machine.hint }))
     if (machine.planId === null) return yield* remember(outcome({ state: 'failed', message: `${machine.peerId} has no plan to run.`, hint: machine.hint }))
-    const peer: MaintenancePeer = {
-      peerId: machine.peerId,
-      kind: machine.kind,
-      principal: machine.principal,
-      machineId: machine.machineId,
-      addedAt: 0,
-      note: '',
-    }
+    // The machine as it is enrolled now, address included: a peer removed between the plan and the run is not asked.
+    const peer = (yield* deps.store.listPeers()).find(enrolled => enrolled.peerId === machine.peerId)
+    if (peer === undefined)
+      return yield* remember(
+        outcome({
+          state: 'refused',
+          message: `${machine.peerId} is no longer enrolled here, so it was not asked to update.`,
+          hint: 'Plan again with the machines this installation still coordinates: `mao harness peers` lists them.',
+        }),
+      )
     // A revocation after the plan must stop queued work: the grant is read again right before the side effect, here.
     const grantsRecheck = yield* Effect.result(dispatch({ peer, operation: 'harness.grants', payload: {} }))
     if (grantsRecheck._tag === 'Failure')
       return yield* remember(
         outcome({
-          state: grantsRecheck.failure.kind === 'lost' ? 'unknown-outcome' : 'unreachable',
+          state: stateOfFailure(grantsRecheck.failure.kind),
           message: `the grant of ${machine.peerId} could not be read again: ${grantsRecheck.failure.message}`,
           hint: 'Plan again once the machine answers: nothing was dispatched without re-reading its grant.',
         }),
@@ -434,7 +464,7 @@ export const makeMaintenance = (deps: { readonly store: MaintenanceStore; readon
     if (fresh._tag === 'Failure')
       return yield* remember(
         outcome({
-          state: fresh.failure.kind === 'lost' ? 'unknown-outcome' : 'unreachable',
+          state: stateOfFailure(fresh.failure.kind),
           message: `${machine.peerId} did not answer a fresh plan: ${fresh.failure.message}`,
           hint: 'Nothing was dispatched: a machine whose plan cannot be read is not updated.',
         }),
@@ -460,7 +490,7 @@ export const makeMaintenance = (deps: { readonly store: MaintenanceStore; readon
     if (run._tag === 'Failure')
       return yield* remember(
         outcome({
-          state: run.failure.kind === 'lost' ? 'unknown-outcome' : 'unreachable',
+          state: stateOfFailure(run.failure.kind),
           message: `the update of ${machine.peerId} did not answer: ${run.failure.message}`,
           hint:
             run.failure.kind === 'lost'

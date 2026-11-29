@@ -75,7 +75,8 @@ import {
   type MaintenanceStoreFailure,
   maintenanceOperations,
 } from './maintenance-contract.ts'
-import { makeMaintenance } from './maintenance.ts'
+import { makeMaintenance, MaintenancePeers } from './maintenance.ts'
+import { transportMaintenancePeers } from './maintenance-channel.ts'
 import { localMachineId, makeMaintenanceStore, maintenanceMigrations } from './maintenance-store.ts'
 import { makeReleaseTrust, releaseTrustSettings } from './release-trust.ts'
 import { releasesVerify } from './release-trust-contract.ts'
@@ -98,6 +99,14 @@ const minute = 60_000
  * here. A refusal is reported through the operation's own error type, so the CLI, the web UI and an agent read one
  * message and one hint, and nothing is attempted.
  */
+/**
+ * The fleet's channel to enrolled machines: the one an installation already provides (a test, a future pairing channel),
+ * else the transport every peer's own `mao serve` answers on. Provided only when absent, so a channel chosen elsewhere is
+ * never overridden by this default.
+ */
+const withFleetChannel = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+  Effect.flatMap(Effect.serviceOption(MaintenancePeers), provided => (Option.isSome(provided) ? effect : Effect.provide(effect, transportMaintenancePeers)))
+
 const grantGate = (check: Effect.Effect<void, MaintenanceRefused | MaintenanceStoreFailure>) =>
   check.pipe(Effect.mapError(error => new HarnessUpdateUnavailable({ message: error.message, hint: error.hint })))
 
@@ -289,10 +298,10 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           run: input => maintenance.requireOwner().pipe(Effect.andThen(maintenance.removePeer(input.peerId)), Effect.as({ removed: true })),
         }),
         contribute(harnessReceipts).impl({ name: 'sqlite', run: input => maintenance.receiptsOf(input.limit) }),
-        contribute(harnessFleetPlan).impl({ name: 'peers', run: input => maintenance.fleetPlan(input) }),
+        contribute(harnessFleetPlan).impl({ name: 'peers', run: input => withFleetChannel(maintenance.fleetPlan(input)) }),
         contribute(harnessFleetUpdate).impl({
           name: 'peers',
-          run: input => maintenance.fleetUpdate({ planId: input.planId, peers: input.peers }),
+          run: input => withFleetChannel(maintenance.fleetUpdate({ planId: input.planId, peers: input.peers })),
         }),
         contribute(releasesVerify).impl({ name: 'sha256-sum', run: input => releaseTrust.verify(input) }),
         contribute(accountsRank).impl({ name: 'priority', match: { keys: ['priority'] }, run: input => Effect.succeed(rankBy.priority(input.candidates)) }),

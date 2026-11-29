@@ -756,7 +756,8 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
         {
           each: '',
           lines: ['{peerId}\t{kind}\t{principal}\t{machineId}[[\t{note}]]'],
-          empty: 'no machine is enrolled; `mao harness peer-enroll` names one this installation may ask to update itself.',
+          empty:
+            'no machine is enrolled; `mao harness peer-enroll --url ws://HOST:PORT --token-ref secret:ALIAS` names one this installation may ask to update itself.',
         },
       ],
     },
