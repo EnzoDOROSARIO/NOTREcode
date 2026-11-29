@@ -1,0 +1,93 @@
+# `test:remote` on several machines: wall time, shard balance, slowest shard
+
+`pnpm run test:remote -- system` runs one vitest shard per enrolled worker (`tooling/test-remote/shards.ts`). Its merged
+report already prints the three numbers this bench is about, per run:
+
+```
+[remote] shard 1/2 on worker-a: exit 0 in 214.6s
+[remote] shard 2/2 on worker-b: exit 0 in 268.1s
+[remote] 2 shards in 271.4s (parallel, snapshot + run)
+```
+
+So the measurement is the run itself, not a script: wall time is the `N shards in Xs` line, each shard's own time is the
+`in Xs` of its line, balance is `slowest / fastest` across shards, and the slowest shard is the one named. The threshold
+that decides the next change is a 30 % gap: above it, shard by recorded per-file duration instead of by file count.
+
+```sh
+node bench/test-remote/probe.ts worker-a=you@worker-a worker-b=you@worker-b   # is every worker ready?
+# baseline: one worker, the reference a second machine has to beat
+MAOCODE_TEST_REMOTE_WORKERS='worker-a=you@worker-a' pnpm run test:remote -- system
+# three rounds on two workers
+MAOCODE_TEST_REMOTE_WORKERS='worker-a=you@worker-a,worker-b=you@worker-b' pnpm run test:remote -- system
+```
+
+Write one row per round below: wall seconds, each shard's seconds, balance, slowest shard and its host.
+
+| round | workers   | wall | shard 1 | shard 2 | balance | slowest shard |
+| ----- | --------- | ---- | ------- | ------- | ------- | ------------- |
+| —     | baseline  | —    | —       | —       | —       | —             |
+| 1     | 2 workers | —    | —       | —       | —       | —             |
+| 2     | 2 workers | —    | —       | —       | —       | —             |
+| 3     | 2 workers | —    | —       | —       | —       | —             |
+
+**Not measured yet.** The attempt on 2026-11-29 reached no run: on every machine this Mac can reach, at least one of the
+four prerequisites below failed (the work order names `emi` + `m1`). No number above is a placeholder to be trusted —
+the table is the shape the run fills in.
+
+## What a worker needs, in the order the run checks it
+
+`verification/README.md` has the operator's version of this list; `node bench/test-remote/probe.ts` checks all four in
+one command, seconds per worker, and leaves the run to fail on a worker that passes nothing else. The run enforces them
+in this order, so a worker that fails one costs a message in the report and never a silent fallback to the Mac.
+
+1. **A POSIX shell over ssh.** The bootstrap in `tooling/test-remote/main.ts` is one multi-line script handed to the
+   account's shell, so sh, bash or zsh runs it; PowerShell and cmd do not.
+2. **GNU tools on the PATH the bootstrap exports** (`$HOME/.nix-profile/bin:$HOME/.local/bin:$PATH`): `node`, `pnpm`,
+   `bash`, `tar`, `flock`, `sha256sum`, `mktemp`, `sort`. `tooling/test-remote/worker.sh` uses `--null -T -`, `flock 9`,
+   `sort -z` and `mktemp --`, so BSD `tar`, `sort` and `mktemp` are not enough.
+3. **Not the machine running the coordinator.** The worker dials a port tunneled by `-R 127.0.0.1:<port>:…`, which
+   binds that port on the worker: on the coordinator's own host the listener is already there.
+4. **Room under the worker's `/tmp`.** The bootstrap hardcodes `/tmp/maocode-test-remote.XXXXXXXX`; a node_modules cache
+   miss unpacks 2–3 GiB there, so a small or full `/tmp` fails the first shard with `No space left on device`.
+
+## The machines, probed 2026-11-29 22:45–23:00 CET
+
+`node bench/test-remote/probe.ts m1=astahmer@m1-perso cachyos=astahmer@cachyos-x8664-alex emi=emi@emi-fixe`, exit 1
+(4 failing steps):
+
+| host                  | posix shell       | GNU tools                    | not this host          | `/tmp` space  |
+| --------------------- | ----------------- | ---------------------------- | ---------------------- | ------------- |
+| `m1-perso`            | ok: `/bin/zsh`    | ok: GNU tar 1.35             | **no**: it is this Mac | ok: 24 GiB    |
+| `cachyos-x8664-alex`  | ok: `/bin/bash`   | ok: GNU tar 1.35             | ok                     | **no**: 877 MiB |
+| `emi-fixe` (Windows)  | **no**: PowerShell | **no**: nothing on PATH     | ok                     | **no**: no `df` |
+
+Each failure, as the run and the probe reported it:
+
+- `m1-perso` — `ssh m1-perso scutil --get LocalHostName` prints `Alexandres-MacBook-Pro`, the local host. Every attempt
+  ended in `Error: remote port forwarding failed for listen port 60483` (then 60398, 60451, 60485, 60488, 60511: one per
+  attempt, deterministic), and the same port forwards fine when the coordinator is not listening on it: the reverse
+  forward binds the port this Mac already holds. Its GNU tools needed `flock` and GNU `tar` linked into `~/.local/bin`
+  first — the nixfiles `gnuUserland` module provides them, this profile had not.
+- `emi-fixe` — `ssh emi@emi-fixe 'uname -a'` answers `uname : Le terme «uname» n'est pas reconnu…` from PowerShell, so
+  the bootstrap's first line (`set -eu`) never runs. `ssh emi@emi-fixe 'bash -lc …'` does reach WSL2
+  (`Linux 6.18.58.1-microsoft-standard-WSL2`, 16 cores, node 24, pnpm, GNU tar, flock), which is a ready worker behind a
+  shell that ssh does not use by default.
+- `cachyos-x8664-alex` — `node_modules cache miss (a661aefafe66)` → `failed to import …/knip@6.48.0/…: No space left on
+  device (os error 28)`. `/tmp` is a 7.8 GiB tmpfs at 89 %, held by other agents' checkouts (`/tmp/main-check`,
+  `/tmp/mcx`, `/tmp/oldmain`, 1.9 GiB each) that this run does not own.
+
+Two other hosts were tried and did not answer: `actual`, `m4-work` and `ops-pi` refuse `:22`; `raspberrypi` rejects the
+key; `dokploy-ubuntu-4gb-fsn1-2` fails host-key verification.
+
+## What unblocks the numbers
+
+1. `emi-fixe`: point the Windows OpenSSH default shell at bash (or expose WSL's sshd on a port of its own) — then it is
+   a ready 16-core worker, no repository change.
+2. `m1-perso`: use a second *machine* instead of this Mac; nothing in the harness can make the coordinator's own host a
+   worker.
+3. `cachyos-x8664-alex`: free its `/tmp` — then it is a ready 12-core worker. Letting the worker bootstrap honour
+   `TMPDIR` would need a change in `tooling/test-remote/main.ts`, outside this bench.
+
+With (1) and (2) satisfied, the four commands above are the whole measurement. Above a 30 % balance the follow-up is a
+duration-aware split in `tooling/test-remote/shard.ts`, tested against a skewed per-file duration fixture; until then
+`shards.ts` keeps its one-shard-per-worker split, because nothing measured justifies changing it.
