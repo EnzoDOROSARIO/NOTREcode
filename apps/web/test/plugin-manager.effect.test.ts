@@ -205,7 +205,7 @@ describe('Settings › Plugins on Effect UI', () => {
   it.effect('story: save sends the edited value the form built', () =>
     Effect.gen(function* () {
       const s = yield* Story.make(PluginManagerNoDeps, {})
-      assert.deepStrictEqual(s.subscriptions, ['generations'])
+      assert.deepStrictEqual(s.subscriptions, ['pluginUrl', 'generations'])
       s.resolve(LoadPlugins, loaded([summary({ id: 'greeter' })]))
         .send(PluginManagerMessage.Opened({ id: 'greeter' }))
         .expectExact(LoadPluginDetail.make({ id: 'greeter' }))

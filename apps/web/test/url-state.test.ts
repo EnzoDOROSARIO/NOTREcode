@@ -52,22 +52,22 @@ describe('the typed URL state', () => {
   it('decodes every parameter it owns, and the new-thread page from an empty search', () => {
     assert.deepStrictEqual(PageUrl.decode(''), PageUrl.initial)
     assert.deepStrictEqual(
-      PageUrl.decode(
-        '?thread=t1&panel=p2&settings=island:health&discover=goals&q=release+notes&sort=oldest&filter=archived&board=1&boardFilter=attention&usageBy=account&usageRange=30d',
-      ),
+      PageUrl.decode('?thread=t1&panel=p2&settings=island:health&discover=goals&pluginsQ=git&plugin=goals&q=release+notes'),
+      // Spelled from the defaults, so a new parameter states its own case here instead of failing this one.
       {
+        ...PageUrl.initial,
         thread: 't1',
         panel: 'p2',
         settings: 'island:health',
         discover: 'goals',
+        pluginsQ: 'git',
+        plugin: 'goals',
         q: 'release notes',
-        sort: 'oldest',
-        filter: 'archived',
-        board: true,
-        boardFilter: 'attention',
-        usageBy: 'account',
-        usageRange: '30d',
       },
+    )
+    assert.deepStrictEqual(
+      PageUrl.decode('?sort=oldest&filter=archived&board=1&boardFilter=attention&usageBy=account&usageRange=30d'),
+      { ...PageUrl.initial, sort: 'oldest', filter: 'archived', board: true, boardFilter: 'attention', usageBy: 'account', usageRange: '30d' },
     )
   })
 

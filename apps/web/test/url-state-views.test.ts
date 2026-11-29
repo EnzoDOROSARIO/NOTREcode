@@ -8,7 +8,9 @@ import { Effect } from 'effect'
 import { LoadThreadsPage, ReadClock, SearchThreads, ThreadListMessage, ThreadListNoDeps } from '../src/web/views/thread-list-component.ts'
 import { Message as BacklogMessage } from '../src/web/views/backlog.ts'
 import { LoadUsage, UsageMessage, UsageNoDeps } from '../src/web/views/usage-component.ts'
-import { DiscoverMessage, DiscoverNoDeps, LoadCatalog, LoadPlugins, LoadSteps } from '../src/web/views/discover-component.ts'
+import { DiscoverMessage, DiscoverNoDeps, LoadCatalog, LoadSteps } from '../src/web/views/discover-component.ts'
+import { LoadPlugins as DiscoverLoadPlugins } from '../src/web/views/discover-component.ts'
+import { LoadPluginDetail, LoadPlugins, PluginManagerMessage, PluginManagerNoDeps } from '../src/web/views/plugin-manager-component.ts'
 
 /**
  * Every view that owns a shareable choice writes it to the address bar, through `PageUrl`: this drives each view's own
@@ -83,7 +85,7 @@ describe('a view writes the choice it owns to the URL', () => {
     Effect.gen(function* () {
       const panel = yield* Story.make(DiscoverNoDeps, {})
       panel
-        .resolve(LoadPlugins, DiscoverMessage.LoadedPlugins({ plugins: [] }))
+        .resolve(DiscoverLoadPlugins, DiscoverMessage.LoadedPlugins({ plugins: [] }))
         .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
         .resolve(LoadCatalog, DiscoverMessage.CatalogUnreachable({ hint: 'Serve /catalog.json beside the app.' }))
       panel.send(DiscoverMessage.Selected({ id: 'goals' }))
@@ -98,10 +100,39 @@ describe('a view writes the choice it owns to the URL', () => {
       globalThis.history.replaceState(null, '', '/?discover=backlog')
       const reloaded = yield* Story.make(DiscoverNoDeps, {})
       reloaded
-        .resolve(LoadPlugins, DiscoverMessage.LoadedPlugins({ plugins: [] }))
+        .resolve(DiscoverLoadPlugins, DiscoverMessage.LoadedPlugins({ plugins: [] }))
         .resolve(LoadSteps, DiscoverMessage.LoadedSteps({ steps: [] }))
         .resolve(LoadCatalog, DiscoverMessage.CatalogUnreachable({ hint: 'Serve /catalog.json beside the app.' }))
       assert.strictEqual(reloaded.model.selected, 'backlog')
+    }),
+  )
+
+  it.effect('the plugin search and the plugin sheet Settings › Plugins has open', () =>
+    Effect.gen(function* () {
+      const manager = yield* Story.make(PluginManagerNoDeps, {})
+      manager.resolve(LoadPlugins, PluginManagerMessage.Loaded({ plugins: [], packs: [] }))
+      manager.send(PluginManagerMessage.Typed({ value: 'git' }))
+      assert.include(search(), 'pluginsQ=git')
+      manager
+        .send(PluginManagerMessage.Opened({ id: 'goals' }))
+        .expectExact(LoadPluginDetail.make({ id: 'goals' }))
+        .resolve(LoadPluginDetail, PluginManagerMessage.Failed({ message: 'Disconnected: retry' }))
+      assert.include(search(), 'plugin=goals')
+
+      // Back: the address bar names the closed sheet again, and the search it kept is still there.
+      globalThis.history.replaceState(null, '', '/?pluginsQ=git')
+      manager.send(PluginManagerMessage.OpenedByUrl({ query: 'git', id: '' }))
+      assert.strictEqual(manager.model.selected, '')
+      assert.strictEqual(manager.model.query, 'git')
+
+      // A reload boots on the search and the sheet the URL names.
+      globalThis.history.replaceState(null, '', '/?pluginsQ=git&plugin=goals')
+      const reloaded = yield* Story.make(PluginManagerNoDeps, {})
+      reloaded
+        .resolve(LoadPlugins, PluginManagerMessage.Loaded({ plugins: [], packs: [] }))
+        .resolve(LoadPluginDetail, PluginManagerMessage.Failed({ message: 'Disconnected: retry' }))
+      assert.strictEqual(reloaded.model.query, 'git')
+      assert.strictEqual(reloaded.model.selected, 'goals')
     }),
   )
 

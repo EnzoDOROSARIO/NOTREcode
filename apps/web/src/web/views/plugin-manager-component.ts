@@ -28,6 +28,7 @@ import { describeError } from '../errors.ts'
 import { iconMasks } from '../icons.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
+import { PageUrl } from '../url-state.ts'
 import { shapeControl } from './setting-controls.ts'
 import { type Shape, SettingShape } from './setting-shape.ts'
 
@@ -43,6 +44,8 @@ export const PluginManagerMessage = UiSchema.TaggedEnum({
   Typed: { value: Schema.String },
   Toggled: { id: Schema.String, enabled: Schema.Boolean },
   Opened: { id: Schema.String },
+  /** The address bar moved (Back or Forward): this search and this open sheet are the ones it names now. */
+  OpenedByUrl: { query: Schema.String, id: Schema.String },
   ReceivedDetail: { detail: PluginDetail },
   Closed: {},
   /** Text typed into the field at `path` of the config (a property, a list item, a record entry). */
@@ -1030,12 +1033,13 @@ const sheetView = PluginManagerDef.fragment((h, model: PluginManagerModel) => {
 })
 
 export const PluginManagerNoDeps = PluginManagerDef.make({
-  init: $ =>
-    $.set({
+  init: $ => {
+    const opened = PageUrl.read().plugin
+    return $.set({
       plugins: [],
       packs: [],
-      query: '',
-      selected: '',
+      query: PageUrl.read().pluginsQ,
+      selected: opened,
       detail: null,
       pending: null,
       drafts: {},
@@ -1051,15 +1055,29 @@ export const PluginManagerNoDeps = PluginManagerDef.make({
       busy: true,
       notice: '',
       error: '',
-    }).run(LoadPlugins.make()),
+    }).run(LoadPlugins.make(), ...(opened === '' ? [] : [LoadPluginDetail.make({ id: opened })]))
+  },
   update: {
     Loaded: ($, { plugins, packs }) => $.evolve({ plugins, packs, busy: false }),
-    Typed: ($, { value }) => $.evolve({ query: value }),
+    Typed: ($, { value }) => {
+      PageUrl.write({ pluginsQ: value.trim() === '' ? null : value })
+      return $.evolve({ query: value })
+    },
+    /** The address bar moved (Back or Forward): the search and the open sheet are the ones it names now. */
+    OpenedByUrl: ($, { query, id }) => {
+      const next = $.evolve({ query, selected: id, detail: null, pending: null, drafts: {}, fieldErrors: {}, confirming: '', error: '' })
+      return id === '' ? next : next.run(LoadPluginDetail.make({ id }))
+    },
     Toggled: ($, { id, enabled }) => $.evolve({ busy: true, error: '' }).run(SetPluginEnabled.make({ id, enabled, open: $.model.selected })),
-    Opened: ($, { id }) =>
-      $.evolve({ selected: id, detail: null, pending: null, drafts: {}, fieldErrors: {}, confirming: '', error: '' }).run(LoadPluginDetail.make({ id })),
+    Opened: ($, { id }) => {
+      PageUrl.write({ plugin: id === '' ? null : id }, 'push')
+      return $.evolve({ selected: id, detail: null, pending: null, drafts: {}, fieldErrors: {}, confirming: '', error: '' }).run(LoadPluginDetail.make({ id }))
+    },
     ReceivedDetail: ($, { detail }) => ($.model.selected === detail.id ? $.evolve({ detail, busy: false }) : $),
-    Closed: $ => $.evolve({ selected: '', detail: null, pending: null, drafts: {}, fieldErrors: {}, confirming: '' }),
+    Closed: $ => {
+      PageUrl.write({ plugin: null }, 'replace')
+      return $.evolve({ selected: '', detail: null, pending: null, drafts: {}, fieldErrors: {}, confirming: '' })
+    },
     EditedAt: ($, { path, text }) => $.evolve({ drafts: { ...$.model.drafts, [path.join('/')]: text } }),
     CommittedAt: ($, { path, text }) => step($, committedAt($.model, path, text)),
     SetAt: ($, { path, value }) => step($, setAt($.model, path, value)),
@@ -1135,6 +1153,15 @@ export const PluginManagerNoDeps = PluginManagerDef.make({
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
   },
   subscriptions: () => [
+    // The search and the open plugin's sheet are what a link carries, so Back and Forward are the same two choices.
+    Subscription.make(
+      'pluginUrl',
+      typeof window === 'undefined'
+        ? Stream.empty
+        : Stream.fromEventListener<PopStateEvent>(window, 'popstate').pipe(
+            Stream.map(() => PluginManagerMessage.OpenedByUrl({ query: PageUrl.read().pluginsQ, id: PageUrl.read().plugin })),
+          ),
+    ),
     // Another client (the CLI, an agent, a file edit picked up by the host) changing plugins is a new generation.
     Subscription.make(
       'generations',
