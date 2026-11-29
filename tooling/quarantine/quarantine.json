@@ -1,12 +1,3 @@
 {
-  "entries": [
-    {
-      "file": "apps/cli/test/headless.test.ts",
-      "name": null,
-      "owner": "lead",
-      "since": "2026-11-28",
-      "reason": "Reported as five timeouts on main (wave-5 queue, 2026-11-28 20:10) with no assertion failing: every test boots the real CLI in-process and a loaded runner reaches the test budget before the child answers.",
-      "issue": "plans/17-verification-debt.md Q1"
-    }
-  ]
+  "entries": []
 }

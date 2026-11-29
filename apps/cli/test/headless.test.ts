@@ -92,7 +92,12 @@ const decodeResult = Schema.decodeUnknownSync(Schema.fromJsonString(Result))
 
 const decodeLine = Schema.decodeUnknownSync(Schema.fromJsonString(Line))
 
-describe.concurrent('mao -p', () => {
+/**
+ * Serial on purpose: every test here boots the real CLI in this process, and eight of them at once on a loaded runner
+ * starved each other past their own budgets (Q1: five timeouts with no assertion failing, 3 of 10 loaded runs). Each
+ * test still takes a fresh scratch, so nothing is shared but the time.
+ */
+describe('mao -p', () => {
   live(
     'stream-json from a stdin prompt: system, then deltas, tool_call, tool_result, and a completed result; seq strictly increasing',
     () =>
