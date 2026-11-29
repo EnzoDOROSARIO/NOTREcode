@@ -3,6 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { contribute, defineOperation, definePlugin, Kernel } from '@maocode/kernel'
 import type { ModelRequest } from '@maocode/models/contracts'
 import { scriptedModels } from '@maocode/models'
+import { runsGet } from '@maocode/runs'
 import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { Deferred, Effect, Option, type Scope, Schema } from 'effect'
 import { Conversation } from '../src/history.ts'
@@ -303,6 +304,74 @@ describe('context compaction', () => {
           const context = yield* kernel.invoke(agentContext, { threadId: thread.id })
           assert.strictEqual(context.window.size, 1_000_000, 'the window comes from the model catalog')
           assert.isFalse(context.compaction.wouldRun, '30 000 tokens fit a 1 000 000-token window')
+        }),
+      )
+    }),
+  )
+
+  // The DSH loop of 2026-11-28: the part of the prompt a summary never replaces (system prompt, tool specs, kept turns)
+  // already passes the threshold, so every compaction is a model call that cannot bring the prompt under it.
+  live('does not spend a summary when the part a summary keeps already passes the threshold', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const summaryRequests: Array<ModelRequest> = []
+      const answer = (request: ModelRequest) => {
+        if (request.system?.startsWith('You summarize') === true) {
+          summaryRequests.push(request)
+          return { text: ['DOOMED-SUMMARY'] }
+        }
+        return { text: ['answer'] }
+      }
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          // About 600 tokens of system prompt against a 500-token threshold: no history is left to blame.
+          agentLoop: { agents: [{ id: 'default', model, tools: [], systemPrompt: `FIXED ${'s'.repeat(2_400)}` }], compaction },
+          turns: Array.from({ length: 8 }, () => answer),
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'fixed overhead' })
+          for (const text of ['one', 'two', 'three', 'four']) {
+            yield* say(thread.id, text)
+            assert.strictEqual((yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })).state, 'completed')
+          }
+          assert.strictEqual(summaryRequests.length, 0, 'no summary can bring the prompt under the threshold, so none is requested')
+
+          const refused = yield* kernel.invoke(contextCompact, { threadId: thread.id })
+          assert.deepInclude(refused, { compacted: false, markerSeq: null })
+          assert.include(refused.refusal ?? '', 'cannot bring')
+          assert.include(refused.refusal ?? '', 'larger context window')
+        }),
+      )
+    }),
+  )
+
+  live('fails the turn with a recovery hint when the part a summary keeps passes the whole window', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const requests: Array<ModelRequest> = []
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          // About 1 250 tokens of system prompt in a 1 000-token window: no provider accepts the request.
+          agentLoop: { agents: [{ id: 'default', model, tools: [], systemPrompt: `HUGE ${'s'.repeat(5_000)}` }], compaction },
+          turns: Array.from({ length: 4 }, () => (request: ModelRequest) => {
+            requests.push(request)
+            return { text: ['should not run'] }
+          }),
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'over the window' })
+          yield* say(thread.id, 'hi')
+          const run = yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })
+          assert.strictEqual(run.state, 'failed')
+          assert.strictEqual(requests.length, 0, 'neither a summary nor a doomed turn reaches the model')
+          const detail = yield* kernel.invoke(runsGet, { runId: run.runId })
+          assert.include(detail.reason ?? '', 'larger context window')
         }),
       )
     }),

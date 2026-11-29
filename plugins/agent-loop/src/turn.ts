@@ -18,10 +18,10 @@ import { Deferred, Effect, Ref, Schema } from 'effect'
 import { toolsSearch } from '@maocode/mcp/contracts'
 import { assemblePrompt } from './context.ts'
 import { StoredContextInjection } from './context-injection.ts'
-import { type AgentEvent, type AgentMode, contextCompact } from './contracts.ts'
+import { type AgentEvent, AgentLoopFailure, type AgentMode, contextCompact } from './contracts.ts'
 import { DeferredTools } from './deferred.ts'
 import { callModel, postOnce } from './engine.ts'
-import { partKinds, type StepMeta } from './history.ts'
+import { Conversation, partKinds, type StepMeta } from './history.ts'
 import { memoryForPrompt } from './memory.ts'
 import type { FrozenPrefixes } from './prompt-prefix.ts'
 import { AgentPresets } from './presets.ts'
@@ -291,6 +291,9 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
     if (!replaying) yield* Effect.addFinalizer(() => deps.unregisterAbort(runId))
     const base = { runId, threadId: input.threadId }
     const recorder = makeStepRecorder()
+    // Set once a compaction this turn could not bring the prompt under the threshold: a retry each step would only burn
+    // a summary per step for the same result, so the turn stops asking.
+    const stalledCompaction = yield* Ref.make<string | undefined>(undefined)
     const params = { cache: cache.enabled ? { key: input.threadId, ttl: cache.ttl ?? null } : null, maxSteps: agent.maxSteps, approvalMode: agent.approvalMode }
 
     const modelStep = (step: number, key: string) =>
@@ -300,8 +303,9 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         const options = { ...promptOptions, readMemory }
         let assembled = yield* assemblePrompt(options)
         const window = yield* invoke(modelsLimits, { model: input.model })
-        const limit = Math.floor(compaction.windowOf(input.model, window?.contextWindow ?? null) * compaction.threshold)
-        if (compaction.enabled && assembled.prompt.estimatedTokens > limit) {
+        const windowTokens = compaction.windowOf(input.model, window?.contextWindow ?? null)
+        const limit = Math.floor(windowTokens * compaction.threshold)
+        if (compaction.enabled && assembled.prompt.estimatedTokens > limit && (yield* Ref.get(stalledCompaction)) === undefined) {
           const result = yield* kernel
             .invoke(contextCompact, { threadId: input.threadId, agent: agent.id, model: input.model, idempotencyKey: `${key}/compact` })
             .pipe(withInvocation(as))
@@ -309,7 +313,21 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
             yield* deps.publish({ _tag: 'Compacted', ...base, step, pruned: result.pruned.length, summarizedThrough: result.summarizedThrough })
             assembled = yield* assemblePrompt(options)
           }
+          if (result.refusal !== undefined || assembled.prompt.estimatedTokens > limit)
+            yield* Ref.set(
+              stalledCompaction,
+              result.refusal ??
+                `Compaction left about ${assembled.prompt.estimatedTokens} tokens, over the ${limit}-token threshold. Next: start a new thread with a handoff, or switch to a model with a larger context window.`,
+            )
         }
+        const stalled = yield* Ref.get(stalledCompaction)
+        // With no history at all the request would still not fit: no provider accepts it, so the turn stops here.
+        const fixedTokens = Conversation.estimateTokens({ system: assembled.prompt.system, messages: [], tools: assembled.prompt.tools })
+        if (stalled !== undefined && fixedTokens > windowTokens)
+          return yield* new AgentLoopFailure({
+            message: `The system prompt and tool specs alone take about ${fixedTokens} tokens, more than the ${windowTokens}-token context window of ${input.model}.`,
+            hint: stalled,
+          })
         const currentMemory = cache.enabled && deps.settings.memory.enabled ? (yield* readMemory)?.text : undefined
         const frozenMemory = assembled.prompt.systemParts.memory
         const updatedMemory = cache.enabled && deps.settings.memory.enabled && frozenMemory !== currentMemory

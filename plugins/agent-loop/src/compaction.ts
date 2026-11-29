@@ -29,6 +29,9 @@ export interface CompactInput {
   readonly frozen: FrozenPrefixes | undefined
 }
 
+const refusalOf = (input: { readonly keptTokens: number; readonly limit: number; readonly model: string }) =>
+  `The system prompt, tool specs and recent turns a summary keeps already take about ${input.keptTokens} tokens, over the ${input.limit}-token compaction threshold of ${input.model}, so a summary cannot bring the prompt under it. Next: give the agent fewer tools, shorten its system prompt or AGENTS.md, lower the compaction setting keepRecentTurns, or switch to a model with a larger context window.`
+
 /** The invocation the marker and the summary call run as: the agent, for whoever asked. */
 const asAgent = (agent: ResolvedAgent, caller: Invocation, threadId: string, correlationId: string): Invocation => ({
   participant:
@@ -80,7 +83,7 @@ export const compactThread = (input: CompactInput) =>
 
     const history = prompt.history
     const keep = { headChars: input.settings.pruneHeadChars, tailChars: input.settings.pruneTailChars }
-    const { head } = Conversation.split(history.entries, input.settings.keepRecentTurns)
+    const { head, tail } = Conversation.split(history.entries, input.settings.keepRecentTurns)
     // Only results outside the live cached window: pruning one inside it would rewrite the bytes a provider cache holds.
     const window = new Set(Conversation.windowResults(history.entries))
     const newlyPruned = Conversation.largeResults(head, input.settings.pruneMinChars).filter(id => !history.pruned.has(id) && !window.has(id))
@@ -88,6 +91,9 @@ export const compactThread = (input: CompactInput) =>
     const estimate = (messagesAfter: ReadonlyArray<ModelMessage>) =>
       Math.ceil(JSON.stringify({ system: prompt.system, messages: messagesAfter, tools: prompt.tools }).length / 4)
     const afterPruning = estimate(Conversation.toModelMessages({ ...history, pruned }))
+    // A summary replaces only the head: what it keeps is the floor no summary can go below.
+    const keptTokens = estimate(Conversation.toModelMessages({ entries: tail, summary: undefined, pruned }))
+    const refusal = !input.force && afterPruning > limit && keptTokens > limit ? refusalOf({ keptTokens, limit, model: input.model }) : undefined
 
     const correlationId = input.idempotencyKey ?? caller.correlationId
     const as = asAgent(input.agent, caller, input.threadId, correlationId)
@@ -110,9 +116,11 @@ export const compactThread = (input: CompactInput) =>
           }) satisfies CompactResult,
       )
 
-    if (head.length === 0 || (!input.force && afterPruning <= limit)) {
-      if (newlyPruned.length === 0) return unchanged
-      return yield* write({ summary: null, throughSeq: null, pruned: newlyPruned, kept: keep, tokensBefore, tokensAfter: afterPruning })
+    if (head.length === 0 || refusal !== undefined || (!input.force && afterPruning <= limit)) {
+      const refused = refusal === undefined ? {} : { refusal }
+      if (newlyPruned.length === 0) return { ...unchanged, ...refused }
+      const prunedOnly = yield* write({ summary: null, throughSeq: null, pruned: newlyPruned, kept: keep, tokensBefore, tokensAfter: afterPruning })
+      return { ...prunedOnly, ...refused }
     }
 
     const transcript = Conversation.transcript(Conversation.toModelMessages({ entries: head, summary: history.summary, pruned }))

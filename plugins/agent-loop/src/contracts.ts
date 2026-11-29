@@ -155,6 +155,8 @@ export const CompactResult = Schema.Struct({
   tokensAfter: Count,
   /** Seq of the compaction marker message, null when nothing changed. */
   markerSeq: Schema.NullOr(Count),
+  /** Why no summary could bring the prompt under the threshold, and what to change instead. */
+  refusal: Schema.optionalKey(Schema.String),
 })
 export type CompactResult = typeof CompactResult.Type
 
