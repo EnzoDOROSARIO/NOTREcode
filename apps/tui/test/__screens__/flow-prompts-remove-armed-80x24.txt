@@ -1,0 +1,24 @@
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/ search              ││                                                      │
+│ no threads yet       ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│ ┌─ Prompts · 3 ────────────────────────────────────────────────────────────┐ │
+│ │ / filter                                                                 │ │
+│ │ › Check the changelog before tagging. 35 characters · edited <time>  │ │
+│ │   Review the diff before merging.     72 characters · edited <time>  │ │
+│ │   Release notes                       41 characters · edited <time>  │ │
+│ │ press x again to run it · any other key cancels                          │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ new thread · enter sends ───────────────────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>      any key cancels · x again to run it
