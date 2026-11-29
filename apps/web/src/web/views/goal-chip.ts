@@ -1,5 +1,5 @@
-import { Goal, goalsPause, goalsResume, goalsWatch } from '@maocode/goals/contracts'
-import { Effect, Schema, Stream } from 'effect'
+import type { Goal, GoalPhase } from '@maocode/goals/contracts'
+import { Effect, Option, Schema, Stream } from 'effect'
 import { Command, Subscription, type Update } from 'foldkit'
 import { defineMessageUnion } from 'foldkit/message'
 import { defineView } from 'foldkit/submodel'
@@ -14,18 +14,41 @@ import { makeKeptStreams } from '../kept-streams.ts'
 import { ButtonStyles } from '../ui/button.ts'
 import { scopedId } from '../id-scope.ts'
 
+/**
+ * The fields the chip draws, decoded where it draws them: the goals contract (its phases, its checks and its prose) is
+ * weight the page does not need before a goal exists, so `views/theme.ts`'s pattern applies — the contract loads with
+ * the first `goals.*` call, and `phases` is checked against the contract's own `GoalPhase` at compile time.
+ */
+const phases = ['active', 'paused', 'blocked', 'complete'] as const satisfies ReadonlyArray<GoalPhase>
+const Phase = Schema.Literals(phases)
+const GoalRow = Schema.Struct({
+  id: Schema.String,
+  objective: Schema.String,
+  phase: Phase,
+  rounds: Schema.Int,
+  maxRounds: Schema.Int,
+  reason: Schema.NullOr(Schema.Struct({ code: Schema.String, message: Schema.String })),
+})
+type GoalRow = typeof GoalRow.Type
+
+/** The contract's operations, imported where they are called. */
+const contract = () => import('@maocode/goals/contracts')
+
+/** A goal the chip can draw, or null: an absent goal, or a payload these six fields do not describe. */
+const rowOf = (goal: Goal | null): GoalRow | null => (goal === null ? null : Option.getOrNull(Schema.decodeUnknownOption(GoalRow)(goal)))
+
 const Model = Schema.Struct({
   threadId: Schema.String,
-  goal: Schema.NullOr(Goal),
+  goal: Schema.NullOr(GoalRow),
   busy: Schema.Boolean,
   error: Schema.String,
 })
 type Model = typeof Model.Type
 
 const Message = defineMessageUnion({
-  Watched: { goal: Schema.NullOr(Goal) },
+  Watched: { goal: Schema.NullOr(GoalRow) },
   Toggled: {},
-  Answered: { goal: Goal },
+  Answered: { goal: GoalRow },
   Failed: { message: Schema.String },
 })
 type Message = typeof Message.Type
@@ -34,14 +57,22 @@ const Toggle = Command.define('ToggleGoal', {
   args: { id: Schema.String, pause: Schema.Boolean },
   messages: [Message.Answered, Message.Failed],
   execute: ({ id, pause }: { readonly id: string; readonly pause: boolean }) =>
-    KernelClient.use(client => (pause ? client.invoke(goalsPause, { id, reason: 'paused from the thread header' }) : client.invoke(goalsResume, { id }))).pipe(
-      Effect.map(goal => Message.Answered({ goal })),
+    Effect.promise(contract).pipe(
+      Effect.flatMap(({ goalsPause, goalsResume }) =>
+        KernelClient.use(client => (pause ? client.invoke(goalsPause, { id, reason: 'paused from the thread header' }) : client.invoke(goalsResume, { id }))),
+      ),
+      Effect.map(goal => {
+        const row = rowOf(goal)
+        return row === null
+          ? Message.Failed({ message: 'The goals plugin answered a goal this page cannot draw: run `mao plugins status goals`.' })
+          : Message.Answered({ goal: row })
+      }),
       Effect.catch(error => Effect.succeed(Message.Failed({ message: describeError(error) }))),
     ),
 })
 
 /** A paused goal resumes; an active one pauses; a goal out of rounds, blocked by the agent or complete has no button. */
-const actionOf = (goal: Goal | null): 'pause' | 'resume' | null => {
+const actionOf = (goal: GoalRow | null): 'pause' | 'resume' | null => {
   if (goal === null) return null
   if (goal.phase === 'active') return 'pause'
   if (goal.phase === 'paused') return 'resume'
@@ -75,8 +106,12 @@ const subscriptions = () =>
             ? Stream.empty
             : liveStreams.stream(
                 `goals:${threadId}`,
-                Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(goalsWatch, { threadId })))).pipe(
-                  Stream.map(event => Message.Watched({ goal: event.goal })),
+                Stream.unwrap(
+                  Effect.promise(contract).pipe(
+                    Effect.flatMap(({ goalsWatch }) => KernelClient.use(client => Effect.succeed(client.stream(goalsWatch, { threadId })))),
+                  ),
+                ).pipe(
+                  Stream.map(event => Message.Watched({ goal: rowOf(event.goal) })),
                   Stream.catch(() => Stream.empty),
                 ),
               ),
@@ -113,7 +148,7 @@ const styles = {
   word: css.class({ phone: { display: 'none' } }),
 }
 
-const words = { active: 'Goal', paused: 'Goal paused', blocked: 'Goal blocked', complete: 'Goal done' } satisfies Record<Goal['phase'], string>
+const words = { active: 'Goal', paused: 'Goal paused', blocked: 'Goal blocked', complete: 'Goal done' } satisfies Record<GoalRow['phase'], string>
 
 const view = defineView<Model, Message>((model, h) => {
   const goal = model.goal
