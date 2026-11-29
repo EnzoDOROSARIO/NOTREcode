@@ -147,7 +147,7 @@ const facts = (goal: Goal): string => {
 }
 
 /** The open goal: its objective, the same facts, the evidence it completed with, and its recent history. */
-const detailView = GoalsDef.fragment((h, model: GoalsModel, detail: NonNullable<GoalsModel['detail']>) =>
+const detailView = GoalsDef.fragment((h, detail: NonNullable<GoalsModel['detail']>) =>
   h.div
     .attr('data-goal-detail', detail.goal.id)
     .class(styles.detail)
@@ -171,7 +171,6 @@ const detailView = GoalsDef.fragment((h, model: GoalsModel, detail: NonNullable<
           .attr('data-action', 'close-goal')
           .class(buttonClasses.secondarySm)
           .children('Close'),
-        model.error === '' ? [] : h.p.attr('role', 'alert').class(inlineError).children(model.error),
       ),
     ),
 )
@@ -210,7 +209,8 @@ export const GoalsNoDeps = GoalsDef.make({
       const rows = $.model.rows.map(row => (row.id === goal.id ? goal : row))
       return $.evolve({ rows, detail })
     },
-    Failed: ($, { message }) => $.evolve({ error: message }),
+    // A read that failed leaves no open goal behind: the alert says why, and reopening reads it again.
+    Failed: ($, { message }) => $.evolve({ openId: '', detail: null, error: message }),
   },
   subscriptions: ({ model }) => [
     // The open goal follows `goals.watch` of its own thread: rounds, a pause, a block and the evidence arrive live.
@@ -241,7 +241,7 @@ export const GoalsNoDeps = GoalsDef.make({
               .attr('id', 'goals-list')
               .class(styles.list)
               .children(...model.rows.map(goal => rowView(h, model, goal))),
-        model.detail === null ? [] : detailView(h, model, model.detail),
+        model.detail === null ? [] : detailView(h, model.detail),
       ),
 })
 
