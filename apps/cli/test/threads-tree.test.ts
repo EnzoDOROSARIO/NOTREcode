@@ -93,7 +93,7 @@ describe('mao threads tree / diff / brief / handoff', () => {
       Effect.gen(function* () {
         const dirs = yield* scratch
         const scriptFile = dirs.file('turns.json')
-        yield* dirs.writeFile(scriptFile, script)
+        yield* dirs.writeFile(scriptFile, JSON.stringify([{ text: ['The cookie path is wrong.'] }, { text: ['Continuing after the handoff.'] }]))
         const repl = yield* runCliIn({
           home: dirs.home,
           project: dirs.project,
