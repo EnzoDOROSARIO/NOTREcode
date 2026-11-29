@@ -1,35 +1,32 @@
-// A panel body: its default export receives the plugin UI API (Schema, defineView, hosted, invoke…) from the page.
-// Each open Scratchpad tab gets its own State, saved with the layout and checked against `State` when restored.
+// A panel body, written for the plugin UI API v2: the page hands it the namespaces it draws with (`api.ui` for
+// `UiSchema`, `api.html` for `Html`) and it answers an Effect UI component plus the events it emits. The page mounts
+// that component as an island, one per open Scratchpad tab, so each tab keeps its own model in the page (a reload starts
+// empty: what must outlive the page belongs in an operation). The module bundles neither framework.
 export default api => {
-  const State = api.Schema.Struct({ text: api.Schema.String })
-  const Message = api.defineMessageUnion({ Edited: { text: api.Schema.String } })
-  const Input = api.Schema.Record(api.Schema.String, api.Schema.Json)
-  const view = api.defineView((state, _input, h) =>
-    h.textarea([
-      h.AriaLabel('Scratchpad'),
-      h.Value(state.text),
-      h.OnInput(text => Message.Edited({ text })),
-      h.DataAttribute('scratchpad', ''),
-      h.Style({
-        boxSizing: 'border-box',
-        width: '100%',
-        height: '100%',
-        padding: '16px',
-        border: '0',
-        resize: 'none',
-        background: 'var(--mao-color-bg)',
-        color: 'var(--mao-color-fg)',
-        font: '14px/1.6 var(--mao-font-mono, ui-monospace, monospace)',
-        outline: 'none',
-      }),
-    ]),
-  )
-  return api.hosted({
-    State,
-    Message,
-    Input,
+  const Model = api.Schema.Struct({ text: api.Schema.String })
+  const Message = api.ui.UiSchema.TaggedEnum({ Edited: { text: api.Schema.String } })
+  const Events = api.ui.UiSchema.TaggedEnum({})
+  const Note = api.html.Html.component({ name: 'ScratchpadNote', model: Model, message: Message, events: Events }).make({
     init: () => ({ text: '' }),
-    update: (_state, message) => ({ model: { text: message.text } }),
-    render: o => o.h.submodel({ slotId: o.slotId, view, model: o.state, viewInputs: o.input, toParentMessage: o.wrap }),
+    update: { Edited: ($, { text }) => $.set({ text }) },
+    view: (h, state) =>
+      h.textarea
+        .attr('aria-label', 'Scratchpad')
+        .attr('data-scratchpad', '')
+        .value(state.text)
+        .on('input', ({ value }) => Message.Edited({ text: value }))
+        .style({
+          boxSizing: 'border-box',
+          width: '100%',
+          height: '100%',
+          padding: '16px',
+          border: '0',
+          resize: 'none',
+          background: 'var(--mao-color-bg)',
+          color: 'var(--mao-color-fg)',
+          font: '14px/1.6 var(--mao-font-mono, ui-monospace, monospace)',
+          outline: 'none',
+        }),
   })
+  return { component: Note, events: Events }
 }
