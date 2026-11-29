@@ -70,6 +70,44 @@ publish visible to local subscribers before it returns. The same message text st
 (`messages.parts`, `thread_search_entries.text`, `bus_events.payload`); they are not the same bytes, so no content id
 collapses them (see the plugin README).
 
+**Where a one-shot boot goes, re-measured (2026-11-29, perf session on emi-wsl).** AMD Ryzen 7 3800X, WSL2/ext4, Node
+24.22.3, cores 0-3, load average 6-12, `node bench/forge/f1-f5/measure-boot.ts --dist <bundle> --runs 10 --pin 0-3`.
+The bundle is `node apps/cli/build.ts --no-web`; wall medians, then the phase rows:
+
+| command        | wall ms | boot ms | pre-runtime | plugin resolution | plugin setups (rows) | registry build | DB open | command dispatch |
+| -------------- | ------- | ------- | ----------- | ----------------- | -------------------- | -------------- | ------- | ---------------- |
+| `--version`    | 33      | -       | -           | -                 | - (-)                | -              | -       | -                |
+| `--help`       | 340-390 | 363     | 146         | -                 | - (-)                | -              | -       | 198              |
+| `threads list` | 620     | 592     | 153         | 48                | 3 (5)                | 4              | 10      | 428              |
+| `config get`   | 700-900 | 864     | 208         | 41                | 2 (4)                | 3              | 10      | 635              |
+
+Two things follow. First, **no regression**: every row is at or below the numbers the F5 work recorded on this box
+(`plans/03` decisions table, 2026-11-29: 662 ms `threads list`, 730 ms `config get`). Second, **the remaining cost is
+not ours to narrow**: a `--cpu-prof` of `--help` spends 78 ms in `compileSourceTextModule` and 43 ms in GC before the
+command reads anything, and the chunk-evaluation tail is `chunks/start-*.mjs` plus the Effect platform chunk; plugin
+resolution, plugin setup and registry build together are 25 ms of `threads list` and 46 ms of `config get`. The levers
+that could move a 1 MiB chunk graph — a V8 compile cache, per-package chunks — are measured and rejected in
+[plans/20-build.md](20-build.md) (no instruction win) and [plans/work/cli-fast.v2026-11-27.md](work/cli-fast.v2026-11-27.md)
+(T2, no CPU win), so this session changed no boot code.
+
+Also measured in the same pass, and left alone:
+
+1. `mao serve` idle RSS 216 MB on this box at Node's default young-generation cap (the bundle's shebang passes
+   `--max-semi-space-size=2`, which a bare `node mao.mjs` does not), with no web assets in the build. That is RSS on
+   Linux, not the `phys_footprint` the budget in this section is written against, so it is a reading, not a verdict;
+   [bench/memory](../bench/memory/README.md) is the instrument for a comparison.
+2. Per-turn retention: `node --expose-gc bench/memory/growth.ts --turns 40` gives heap after GC 69.5 → 70.9 MB over 30
+   turns (+1.4 MB, bound 8 MB), so a turn leaks nothing worth a change.
+3. A streamed turn of 20 model calls × 50 deltas costs ~0.3 ms per delta and ~28 ms per model call; the profile puts
+   SQLite statement execution at 11 % of the turn and Effect runtime machinery across the rest, with the first
+   `tools.list` of the process paying the one-time JSON Schema build that
+   [bench/perf-hunt](../bench/perf-hunt/README.md) item 8 already made per-codec.
+4. Two benches were measuring the wrong thing and are fixed instead of the product:
+   [bench/steady-state](../bench/steady-state/README.md) (`received: 0` on every run, and `--subscribers 0` silently
+   running five) and the new [plugins/events-bus/bench/append-breakdown.ts](../plugins/events-bus/bench/append-breakdown.ts)
+   layer table. The bus append measured at 26-32 µs per event with the WAL commit as ~14 µs of it; batching appends
+   into one transaction would halve that and is left as a design decision, not a drive-by change.
+
 **Warm start is stale (2026-11-26).** The row above predates the argv fast path that landed the same night: `--version` is answered before any chunk loads ([`apps/cli/src/main.ts`](../apps/cli/src/main.ts)), hand-written commands no longer read the per-project manifest, and a generated command plans only its own subtree ([`apps/cli/src/exposed/load.ts`](../apps/cli/src/exposed/load.ts)). Re-measure with the per-project manifest present (one `--help` wrote it) on an idle machine before quoting the Node number; plans/17 T2 carries the exact command.
 
 **Memory options not taken** (from the 2026-11-26 comparison, [`bench/memory`](../bench/memory/README.md)):

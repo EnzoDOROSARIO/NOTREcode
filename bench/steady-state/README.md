@@ -35,3 +35,27 @@ End to end through `mao serve` (bundle, WebSocket subscribers, 40 calls × 50 de
 Why `synchronous = NORMAL` matters on Linux: under FULL every autocommit write fsyncs the WAL. The bus appends one
 `bus_events` row per streamed agent event, so a run's text deltas each paid an fsync (traced: 1 161 inserts, 4.2 s of a
 10.8 s run). macOS `fsync` does not flush the drive cache, which is why the Mac never showed it.
+
+## What `stream-turn.ts` was not measuring (2026-11-29)
+
+Two defects in the bench itself, found while profiling a turn on emi-wsl (AMD Ryzen 7 3800X, WSL2/ext4, Node 24.22.3,
+cores 0-3, load average 8-26 during the pass). Both are fixed; neither was a product regression, both made a claim
+unmeasurable.
+
+1. **`received` was always 0.** `agent.events` delivers `Delivery` values (`{_tag: 'Delivery', cursor, event}`), and a
+   subscriber that fell behind a pruned offset gets one `Lagged` instead of the events it missed. The counter read `_tag` on the wrapper, so it matched nothing and every run printed `received: 0` — the
+   fan-out cost was measured, delivery was not. It now unwraps the delivery, counts `Lagged` separately, and prints
+   `received/expected`: 4 model calls × 5 deltas × 2 subscribers reads `40/40` where the old counter read `0/40`.
+2. **`--subscribers 0` silently ran five.** The flag parser took only values above 0 and fell back to the default, so
+   the control run that measures a turn with no fan-out did not exist.
+
+With both fixed, the fan-out is visible and paired: 6 interleaved rounds of `--steps 10 --deltas 25 --runs 2` at 0 and
+5 subscribers, median of the per-round deltas **+290 ms for 2 500 delivered deltas, about 116 µs per delivery**, five of
+six rounds slower with subscribers (the sixth ran while the box went from load 18 to 26). A per-delivery cost two orders
+of magnitude above the bus's own pull (~1 µs/event, `plugins/events-bus/bench/README.md`) is the Effect-to-Promise
+crossing `Stream.toAsyncIterable` pays once per element per subscriber, plus one Schema encode per element on the SDK's
+string-address path; nothing here says which of the two dominates, so no change is claimed.
+
+Enabling the Schema JIT in this bench (as `apps/cli/src/start.ts` does for the shipped CLI) moved every number by more
+than the effect it was meant to isolate, in both directions across passes: dropped as noise, the bench stays as the
+runtime path runs it.

@@ -46,6 +46,9 @@ const processReaders = [
   'plugins/agent-browser/src/sidecar.ts',
   // The DSH compatibility child: reads its spec path from argv and exits after `--describe`, before any Effect runtime exists.
   'plugins/dsh-compat/src/runner.ts',
+  // A hand-run bus bench takes its event count and `--json` from `argv`, before any Effect runtime exists; every layer it
+  // measures runs through Effect services.
+  'plugins/events-bus/bench/append-breakdown.ts',
   // Astro loads its config itself, outside any Effect runtime: the site URL and output directory come from the build's environment.
   'docs/site/astro.config.mjs',
   // The test config hands the acceptance run's bundle stamp to its `globalSetup`, which runs in the config's own process
