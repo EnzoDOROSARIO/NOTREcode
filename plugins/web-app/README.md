@@ -22,6 +22,13 @@ ever holding a `server.tokens` value.
   brings it back. Settings › Session is the page's own way in: it shows when this browser signs out and extends it by a
   day or a week; the command line (`mao web extend <id> --days 7`), the agent tool and the MCP tool are the same
   operation.
+- **Idle window** (`plugins.builtin.web-app.config.sessionIdleHours`, unset by default): a session that nobody used for
+  that many hours is signed out, counted from its last authenticated call (or its creation, if it was never used). A
+  session passed its window is refused by the resolver — a browser already connected is told `signed out after N hours
+  idle; open the link again or run mao web login` on its next call — and `web.sessions` keeps listing it with the moment
+  it went idle (`idleAt`, also in `--json`) until a sweep ends it. Unset, nothing changes: a session lives until it
+  expires however long it sits unused. The owner/CLI token is not a browser session and is never idled out. Extending a
+  session does not wake it: `web.extend` moves the expiry and still asks a person past `sessionMaxDays`.
 - **Ask the owner** (the sign-in page's Request access button, with an optional name): `web.requestAccess` creates a
   pending request that expires in five minutes and shows a two-word match code while the page polls
   `web.requestStatus`. The owner gets a `web.access-request` notification (neutral contract, kind owned by this plugin, audience the configured owner) with Approve and Deny actions that run `web.approveAccess` / `web.denyAccess` with the request id as the clicker, re-checked when they run; deciding the request anywhere closes it. The owner also sees the request in `mao web requests` (or the Access
@@ -51,6 +58,7 @@ redeems a minute per address.
 | `loginTtlSeconds`        | `600`         | How long a login link stays redeemable (30–3600).                                                        |
 | `sessionDays`            | `30`          | How long a browser session lives (1–365).                                                                |
 | `sessionMaxDays`         | `sessionDays` | The longest a session may live, and what `web.extend` may reach without a person's approval (1–365).     |
+| `sessionIdleHours`       | —             | Hours a session may go unused before it is signed out (1–720). Unset: no idle window, today's behaviour. |
 | `requestTtlSeconds`      | `300`         | How long an owner-approved sign-in request waits (1–3600).                                               |
 | `requestLimitPerAddress` | `5`           | Pending sign-in requests one address may hold; more are refused with HTTP 429.                           |
 | `requestLimit`           | `20`          | Pending sign-in requests the installation may hold; more are refused with HTTP 429.                      |

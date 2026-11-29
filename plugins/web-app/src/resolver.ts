@@ -4,7 +4,7 @@ import { migrate } from '@maocode/storage'
 import { Clock, Context, Effect, Layer, Option } from 'effect'
 import { Digest, SecureRandom } from 'effect/crypto'
 import { SqlClient } from 'effect/sql'
-import { lastSeenEveryMillis, makeWebStore, migrations, type WebStore } from './store.ts'
+import { idleAtOf, lastSeenEveryMillis, type LiveSession, makeWebStore, migrations, type WebStore } from './store.ts'
 
 /**
  * A browser session as the transport's credential resolver: the runtime asks it after `server.tokens` misses, so the
@@ -41,6 +41,9 @@ export interface WebResolverOptions {
   readonly ceilingOf?: ((name: string) => ReadonlySet<string> | undefined) | undefined
 }
 
+/** `WebCredentialsOptions` with its optionals writable, so the host's own answer is added only when it gave one. */
+type MutableCredentials = { -readonly [Key in keyof WebCredentialsOptions]: WebCredentialsOptions[Key] }
+
 /** The platform's hashing and randomness: one build per process, shared by the plugin and a host wiring the resolver. */
 const platformCrypto = Effect.gen(function* () {
   const services = yield* Layer.build(Layer.mergeAll(Digest.layerWebCrypto, SecureRandom.layerWebCrypto))
@@ -48,20 +51,32 @@ const platformCrypto = Effect.gen(function* () {
 })
 type PlatformCrypto = Effect.Success<typeof platformCrypto>
 
-/** The session a token names, `null` once it is revoked or expired (or was never issued). */
-const liveSession = (options: WebCredentialsOptions, token: string) =>
+/** The hint a person reads when their browser was signed out for sitting unused; names the window and the way back. */
+const idleHint = (hours: number) => `signed out after ${String(hours)} hour${hours === 1 ? '' : 's'} idle; open the link again or run \`mao web login\``
+
+/**
+ * What one presented token names right now: the live session, the session an idle window has ended (`Idle`, so the
+ * person learns why), or nothing at all (unknown, revoked or expired).
+ */
+type Resolution = { readonly _tag: 'Live'; readonly session: LiveSession } | { readonly _tag: 'Idle'; readonly hours: number } | { readonly _tag: 'Ended' }
+
+/** The session a token names, once it is revoked, expired or past its idle window it resolves to nothing. */
+const liveSession = (options: WebCredentialsOptions, token: string): Effect.Effect<Resolution> =>
   Effect.gen(function* () {
     const hash = yield* options.hash(token)
     const at = yield* options.now
     const session = yield* options.store.byTokenHash(hash)
-    if (session === null) return null
-    if (session.revokedAt !== null || session.expiresAt <= at) return null
+    if (session === null) return { _tag: 'Ended' } as const
+    if (session.revokedAt !== null || session.expiresAt <= at) return { _tag: 'Ended' } as const
+    // An unused session is a door nobody is watching: past the window it is refused, and still listed until swept.
+    const idleAt = idleAtOf(session, options.idleHours)
+    if (idleAt !== null && at > idleAt) return { _tag: 'Idle', hours: options.idleHours ?? 0 } as const
     yield* options.store.touchSession({ id: session.id, at, staleBefore: at - lastSeenEveryMillis })
-    return session
+    return { _tag: 'Live', session } as const
   }).pipe(
     // A lookup that cannot read the row refuses the token (unauthenticated, never authenticated): a broken database must
     // not let a session through, and any other failure keeps its own path to the caller.
-    Effect.catchTag('WebFailure', () => Effect.succeed(null)),
+    Effect.catchTag('WebFailure', () => Effect.succeed<Resolution>({ _tag: 'Ended' })),
   )
 
 /** The ceiling a session's stored name stands for; a name the host does not resolve refuses the session (fail closed). */
@@ -75,18 +90,19 @@ export const webCredentials =
     Effect.gen(function* () {
       const resolve = () =>
         Effect.gen(function* () {
-          const session = yield* liveSession(options, token)
-          if (session === null) return null
-          const ceiling = ceilingOfSession(options, session.ceiling)
+          const found = yield* liveSession(options, token)
+          if (found._tag !== 'Live') return found
+          const ceiling = ceilingOfSession(options, found.session.ceiling)
           // A capped session whose ceiling name nobody resolves is refused, never admitted with the server's exposure.
-          if (ceiling === null) return null
-          return { session, ceiling }
+          if (ceiling === null) return { _tag: 'Ended' } as const
+          return { _tag: 'Live', session: found.session, ceiling } as const
         })
       const found = yield* resolve()
-      if (found === null) return Option.none()
+      if (found._tag !== 'Live') return Option.none()
       const recheck = Effect.gen(function* () {
         const again = yield* resolve()
-        if (again === null)
+        if (again._tag === 'Idle') return yield* new Unauthenticated({ reason: idleHint(again.hours) })
+        if (again._tag === 'Ended')
           return yield* new Unauthenticated({ reason: 'this browser session was revoked or expired; sign in again with a link from `mao web login`' })
       })
       const base: Authenticated = { participant: found.session.participant, scope: {}, recheck }
@@ -111,11 +127,13 @@ export class WebSessions {
     Effect.gen(function* () {
       yield* migrate({ plugin: 'web-app', migrations })
       const digest = options.digest ?? (yield* WebSessions.crypto).digest
-      const credentials = { store: makeWebStore(options.sql), hash: WebSessions.hash(digest), now: options.now ?? Clock.currentTimeMillis }
-      return webCredentials({
-        ...credentials,
-        ...(options.idleHours === undefined ? {} : { idleHours: options.idleHours }),
-        ...(options.ceilingOf === undefined ? {} : { ceilingOf: options.ceilingOf }),
-      })
+      const credentials: MutableCredentials = {
+        store: makeWebStore(options.sql),
+        hash: WebSessions.hash(digest),
+        now: options.now ?? Clock.currentTimeMillis,
+      }
+      if (options.idleHours !== undefined) credentials.idleHours = options.idleHours
+      if (options.ceilingOf !== undefined) credentials.ceilingOf = options.ceilingOf
+      return webCredentials(credentials)
     })
 }
