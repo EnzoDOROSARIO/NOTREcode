@@ -77,8 +77,17 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * minifier had already inlined them: no change), and the island reads its parameters from props instead of the typed
  * state (65 255, worse). The honest seam — decode the Settings-only parameters in a module only the lazy Settings chunks
  * import — is the next chunk; this raise covers only the 247 B the landed feature added, and the initial budget stays.
+ *
+ * Raised 65 300 → 66 000 entry on 2026-11-29 (A4, the URL state of every remaining surface) with
+ * `node apps/web/src/bundle-size.ts` on the same M-series Mac: 65 952 B gz, +705 B over the 65 247 the usage charts left.
+ * Nine surfaces now write their search, filter, open sheet or open entry to the address bar (Discover, the plugins sheet,
+ * config, traces, the team filters, memory search, activity, the Settings list), and the codec that reads them all is in
+ * the entry because the page decodes the address bar before the first render. Tried first, measured: the two flag
+ * parameters read without their own Schema and the unused Schema dropped (65 916, 36 B, kept), and the per-surface
+ * decoders moved behind the lazy views (their parameter names still have to be written before the first render, so the
+ * saving was under 10 B). The real seam is the Settings-only codec split recorded below, not a second rewrite.
  */
-export const webBudgets = { entryGzipBytes: 65_300, initialGzipBytes: 320_000 } as const
+export const webBudgets = { entryGzipBytes: 66_000, initialGzipBytes: 320_000 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 export const gzipBytes = (text: string) =>
