@@ -1,0 +1,215 @@
+import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { Console, Effect, FileSystem, Path, Schema, Stdio } from 'effect'
+import { type CallExpression, type Expression, type MemberExpression, type ObjectExpression, parseSync, type Property, Visitor } from 'oxc-parser'
+import { PageUrl } from '../../apps/web/src/web/url-state.ts'
+
+/**
+ * A view's shareable filter, sort and search belong in the address bar (`apps/web/src/web/url-state.ts`), so a link
+ * carries them and a reload, Back and Forward land on the same view. This check reads every view module of the web app
+ * and fails on the two ways that rule gets broken without anyone noticing:
+ *
+ * 1. A module whose Model declares a filter, sort or search field keeps it to itself: it never reads or writes `PageUrl`.
+ *    A field that must stay out of the URL (a popover's own search) is listed in `outsideTheUrl` with its reason.
+ * 2. A module writes or reads a parameter name `url-state.ts` does not declare, so the link it writes opens
+ *    nothing anywhere else.
+ *
+ * It is pure apart from reading the files, and it takes the text it judges, so the test that runs it needs no runtime.
+ * `node tooling/url-state-check/main.ts` is the command; the unit suite runs the same cases.
+ */
+
+/** One view module, as the check reads it: its repository-relative path and its text. */
+export interface ViewFile {
+  readonly path: string
+  readonly text: string
+}
+
+/** What the check found, with the line that says it. */
+export interface Finding {
+  readonly path: string
+  readonly line: number
+  readonly rule: 'unshared-choice' | 'unknown-parameter'
+  /** The Model field or the URL parameter the finding names. */
+  readonly name: string
+  /** What to do about it, in the words of a person reading the check's output. */
+  readonly hint: string
+}
+
+/** The Model field names a link has to carry: a filter, a sort, a search, or a window over one of them. */
+const shareable = new Set(['filter', 'filters', 'sort', 'sortBy', 'query', 'q', 'search', 'kindsFilter', 'since', 'level', 'range'])
+
+/**
+ * A shareable field that stays out of the URL on purpose, by module path, with the reason. A module is exempt as a whole:
+ * the field's home is a popover or a derived copy, and the exemption says which.
+ */
+const outsideTheUrl: ReadonlyMap<string, string> = new Map([
+  ['apps/web/src/web/views/palette.ts', "the command palette's query is a popover: it is gone when it closes"],
+  ['apps/web/src/web/views/palette-component.ts', 'the palette island draws that same popover query from `palette.ts`'],
+  ['apps/web/src/web/views/picker.ts', "the agent and model picker's query is a popover over a pending choice"],
+  ['apps/web/src/web/views/picker-component.ts', 'the picker island draws that same popover query from `picker.ts`'],
+  ['apps/web/src/web/views/shortcuts-component.ts', "the shortcuts sheet's search is a help overlay, closed with it"],
+  [
+    'apps/web/src/web/views/settings-sections-component.ts',
+    'the Settings list island draws the query `settings-sections.ts` keeps in the URL (`settingsQ`) as props, not as its own state',
+  ],
+  ['apps/web/src/web/views/settings-sections-facts.ts', 'these are facts derived from that model: `settings-sections.ts` is where `settingsQ` lives'],
+])
+
+/** The hint a module that keeps a shareable choice to itself gets. */
+const unsharedHint =
+  'read it with `PageUrl.read().<key>` and write a change with `PageUrl.write({ <key>: … })`, declaring the key in `apps/web/src/web/url-state.ts`; a field that must stay out of the URL goes in `outsideTheUrl` here with its reason'
+
+/** The hint a module naming a parameter `url-state.ts` does not declare gets. */
+const unknownHint = 'declare the parameter in `apps/web/src/web/url-state.ts`: `PageUrlState`, the decode and the initial state are its one home'
+
+const lineStarts = (text: string): ReadonlyArray<number> => {
+  const starts = [0]
+  for (let index = 0; index < text.length; index++) if (text[index] === '\n') starts.push(index + 1)
+  return starts
+}
+
+const lineAt = (starts: ReadonlyArray<number>, offset: number): number => {
+  let low = 0
+  let high = starts.length - 1
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2)
+    if ((starts[middle] ?? 0) <= offset) low = middle
+    else high = middle - 1
+  }
+  return low + 1
+}
+
+/** The last name of a member chain's property, `write` in `PageUrl.write`, or nothing for a computed access. */
+const memberName = (node: Expression | MemberExpression | Property['key'] | undefined): string | undefined =>
+  node !== undefined && node.type === 'MemberExpression' && !node.computed && node.property.type === 'Identifier' ? node.property.name : undefined
+
+/** The object a call was given first, when it was given an object literal. */
+const objectArgument = (call: CallExpression): ObjectExpression | undefined => {
+  const first = call.arguments[0]
+  return first !== undefined && first.type === 'ObjectExpression' ? first : undefined
+}
+
+/** The name of a property's key, `filter` in `filter: ThreadFilter`, or nothing for a computed or spread key. */
+const propertyName = (property: Property | ObjectExpression['properties'][number]): string | undefined => {
+  if (property.type === 'SpreadElement' || property.computed) return undefined
+  const key = property.key
+  if (key.type === 'Identifier') return key.name
+  return key.type === 'Literal' && typeof key.value === 'string' ? key.value : undefined
+}
+
+/** Whether a call is a `Schema.Struct(…)`/`UiSchema.Struct(…)`: a Model's fields live in its first object. */
+const isStructCall = (node: Expression | undefined): node is CallExpression =>
+  node !== undefined && node.type === 'CallExpression' && memberName(node.callee) === 'Struct'
+
+/** Whether an expression is `PageUrl.<method>(…)` for one of the methods that reads or writes the address bar. */
+const pageUrlMethod = (node: CallExpression): string | undefined =>
+  node.callee.type === 'MemberExpression' && node.callee.object.type === 'Identifier' && node.callee.object.name === 'PageUrl'
+    ? node.callee.property.type === 'Identifier' && !node.callee.computed
+      ? node.callee.property.name
+      : undefined
+    : undefined
+
+/** Reading view state out of the address bar, and judging what a view module does with it. Pure: the test hands it the sources. */
+export class UrlStateCheck {
+  /** The module paths a shareable field may stay out of the URL in, with the reason each one gives. */
+  static readonly outsideTheUrl = outsideTheUrl
+
+  /** The findings of a set of view modules, given the parameter names `url-state.ts` declares. */
+  static findings(options: { readonly files: ReadonlyArray<ViewFile>; readonly keys: ReadonlyArray<string> }): ReadonlyArray<Finding> {
+    const declared = new Set(options.keys)
+    return options.files.flatMap(file => findingsIn(file, declared))
+  }
+
+  /** Every view module of a checkout, sorted by path: what the command judges and the test proves is clean. */
+  static read(options: { readonly root: string }) {
+    return Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const directory = path.join(options.root, 'apps/web/src/web/views')
+      const entries = yield* fs.readDirectory(directory, { recursive: true })
+      const files: Array<ViewFile> = []
+      for (const entry of entries.filter(name => name.endsWith('.ts') && !name.endsWith('.gen.ts')).toSorted()) {
+        const relative = path.join('apps/web/src/web/views', entry)
+        files.push({ path: relative, text: yield* fs.readFileString(path.join(directory, entry)) })
+      }
+      return files
+    })
+  }
+
+  /** One finding as a line a person reads: the file, the line, what it names, and what to do. */
+  static describe(finding: Finding): string {
+    return `${finding.path}:${finding.line} ${finding.rule} \`${finding.name}\` — ${finding.hint}`
+  }
+}
+
+/** The findings of one module: the choices it keeps to itself, and the parameters it names that the page does not know. */
+const findingsIn = (file: ViewFile, declared: ReadonlySet<string>): ReadonlyArray<Finding> => {
+  if (!file.text.includes('Schema') && !file.text.includes('PageUrl')) return []
+  const found: Array<Finding> = []
+  const starts = lineStarts(file.text)
+  const at = (offset: number) => lineAt(starts, offset)
+  const exempt = outsideTheUrl.get(file.path)
+  const writesUrl = /\bPageUrl\s*\.\s*(?:read|write)\b/u.test(file.text)
+  const models: Array<ObjectExpression> = []
+  const parameters: Array<{ readonly name: string; readonly line: number }> = []
+
+  new Visitor({
+    VariableDeclarator(node) {
+      if (node.id.type !== 'Identifier' || !/(?:Model|State)$/u.test(node.id.name)) return
+      if (isStructCall(node.init)) models.push(...(objectArgument(node.init) === undefined ? [] : [objectArgument(node.init)!]))
+    },
+    Property(node) {
+      const name = propertyName(node)
+      if (name !== 'model') return
+      const value = 'value' in node ? node.value : undefined
+      if (isStructCall(value)) models.push(...(objectArgument(value) === undefined ? [] : [objectArgument(value)!]))
+    },
+    CallExpression(node) {
+      const method = pageUrlMethod(node)
+      if (method !== 'write' && method !== 'patch') return
+      for (const property of objectArgument(node)?.properties ?? []) {
+        const name = propertyName(property)
+        if (name !== undefined) parameters.push({ name, line: at(property.start) })
+      }
+    },
+    MemberExpression(node) {
+      if (node.computed || node.property.type !== 'Identifier') return
+      if (node.object.type !== 'CallExpression' || pageUrlMethod(node.object) !== 'read') return
+      parameters.push({ name: node.property.name, line: at(node.start) })
+    },
+  }).visit(parseSync(file.path, file.text, { lang: 'ts' }).program)
+
+  for (const parameter of parameters)
+    if (!declared.has(parameter.name)) found.push({ path: file.path, line: parameter.line, rule: 'unknown-parameter', name: parameter.name, hint: unknownHint })
+
+  for (const model of models)
+    for (const property of model.properties) {
+      const name = propertyName(property)
+      if (name === undefined || !shareable.has(name)) continue
+      if (writesUrl || exempt !== undefined) continue
+      found.push({ path: file.path, line: at(property.start), rule: 'unshared-choice', name, hint: unsharedHint })
+    }
+
+  return found.toSorted((left, right) => left.line - right.line)
+}
+
+class ViewStateFindings extends Schema.TaggedError<ViewStateFindings>()('ViewStateFindings', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+const program = Effect.gen(function* () {
+  const path = yield* Path.Path
+  const args = yield* (yield* Stdio.Stdio).args
+  const root = args.find(argument => !argument.startsWith('--')) ?? path.resolve(import.meta.dirname, '../..')
+  const files = yield* UrlStateCheck.read({ root })
+  const findings = UrlStateCheck.findings({ files, keys: Object.keys(PageUrl.initial) })
+  for (const finding of findings) yield* Console.log(UrlStateCheck.describe(finding))
+  if (findings.length === 0) return yield* Console.log(`${files.length} view modules keep their shareable choices in the URL.`)
+  return yield* new ViewStateFindings({
+    message: `${findings.length} view module(s) break the URL-state rule`,
+    hint: 'fix the findings listed above, or add the module to `outsideTheUrl` in tooling/url-state-check/main.ts with the reason its choice stays out of the URL',
+  })
+})
+
+if (import.meta.main) program.pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain)
