@@ -635,6 +635,22 @@ const pluginManagerCommands = [
   Command.make('onboarding', { id: pluginIdArgument, ...remoteFlags }, config =>
     run(pluginsModule, module => module.plugins.onboarding({ id: config.id, target: targetOf(config) })),
   ).pipe(described('plugins onboarding')),
+  Command.make(
+    'discover',
+    {
+      query: Argument.optional(Argument.String('query')).pipe(
+        Argument.withDescription('An id (`mao plugins discover reviews`) or words to filter names, tasks and feature text.'),
+      ),
+      catalog: Flag.optional(Flag.String('catalog')).pipe(
+        Flag.withDescription('Read this catalog projection instead of the one `node --run docs:build` writes in this checkout.'),
+      ),
+    },
+    config =>
+      run(
+        () => import('./commands/discover.ts'),
+        module => module.discover({ query: Option.getOrUndefined(config.query), catalog: Option.getOrUndefined(config.catalog) }),
+      ),
+  ).pipe(described('plugins discover')),
 ]
 
 const plugins = (generated: Generated) =>
