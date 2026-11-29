@@ -35,11 +35,33 @@ const defaults = { mode: 'auto', maxTools: 40, maxTokens: 10_000, flatClients: [
 
 const matches = (pattern: string, id: string) => (pattern.endsWith('.*') ? id.startsWith(pattern.slice(0, -1)) : pattern === id)
 
-/** The definition a model reads for one tool on MCP and WebMCP: name, description and input schema. */
-const definitionOf = (tool: ToolDescriptor) => ({ name: tool.operation, description: tool.description, inputSchema: tool.inputSchema })
+/**
+ * The JSON length of one input schema. `tools.list` builds a fresh descriptor per call, so a descriptor is not a stable
+ * key, but its schema is: `catalog.ts` holds one JSON Schema document per codec. 533 descriptors are 300 KB of JSON.
+ */
+const schemaLengths = new WeakMap<object, number>()
 
-/** Tokens of tool definitions at 4 characters per token, the estimate agent-loop uses (o200k measured 4.1 on this catalog, plans/26). */
-const estimateTokens = (tools: ReadonlyArray<ToolDescriptor>) => Math.ceil(JSON.stringify(tools.map(definitionOf)).length / 4)
+const schemaLength = (schema: Schema.Json) => {
+  // A schema is a document object in practice; a bare `true`/`false`/null has no identity to key on.
+  if (typeof schema !== 'object' || schema === null) return JSON.stringify(schema).length
+  const known = schemaLengths.get(schema)
+  if (known !== undefined) return known
+  const length = JSON.stringify(schema).length
+  schemaLengths.set(schema, length)
+  return length
+}
+
+/** `{"name":N,"description":D,"inputSchema":S}`: the keys and punctuation of one definition, 39 characters. */
+const definitionLength = (tool: ToolDescriptor) =>
+  39 + JSON.stringify(tool.operation).length + JSON.stringify(tool.description).length + schemaLength(tool.inputSchema)
+
+/**
+ * Tokens of tool definitions at 4 characters per token, the estimate agent-loop uses (o200k measured 4.1 on this catalog,
+ * plans/26). `JSON.stringify` of the array adds one pair of brackets and one comma between definitions, so the lengths
+ * add up to the same number without rebuilding 300 KB of JSON per call.
+ */
+const estimateTokens = (tools: ReadonlyArray<ToolDescriptor>) =>
+  tools.length === 0 ? 0 : Math.ceil((tools.reduce((total, tool) => total + definitionLength(tool), 0) + tools.length + 1) / 4)
 
 /** `threads` and `thread` name the same view; a panel kind names the operations under its id. */
 const singular = (word: string) => (word.endsWith('s') ? word.slice(0, -1) : word)

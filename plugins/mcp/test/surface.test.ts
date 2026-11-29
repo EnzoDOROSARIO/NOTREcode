@@ -110,6 +110,18 @@ describe('ToolSurfaces.select', () => {
     assert.strictEqual(ToolSurfaces.select({ channel: 'mcp', tools: large, surface: { mode: 'flat' } }).tools.length, large.length)
   })
 
+  it('estimates the same tokens as serializing the definitions, without serializing them', () => {
+    // `tools.list` returns fresh descriptors per call, so the measured path keys its lengths on the shared input schema.
+    const fresh = large.map(tool => ({ ...tool }))
+    assert.strictEqual(
+      ToolSurfaces.estimateTokens(fresh),
+      Math.ceil(JSON.stringify(fresh.map(tool => ({ name: tool.operation, description: tool.description, inputSchema: tool.inputSchema }))).length / 4),
+    )
+    assert.strictEqual(ToolSurfaces.estimateTokens([]), 0, 'no tools is no tokens, not the brackets')
+    // The estimate is what the surface reports for the flat mode it decides on.
+    assert.strictEqual(ToolSurfaces.select({ channel: 'mcp', tools: large }).flatEstimatedTokens, ToolSurfaces.estimateTokens(large))
+  })
+
   it('stays flat when search, describe or call is not exposed: a hidden tool would be unreachable', () => {
     const withoutCall = large.filter(tool => tool.operation !== 'tools.call')
     const surface = ToolSurfaces.select({ channel: 'mcp', tools: withoutCall, surface: { mode: 'progressive' } })
