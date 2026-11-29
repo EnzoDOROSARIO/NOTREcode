@@ -101,7 +101,15 @@ describe('federation: sharing an agent with another installation', () => {
         const followed = yield* Stream.runCollect(Stream.fromQueue(events))
         const tags = followed.map(event => (event !== null && typeof event === 'object' && '_tag' in event ? String(event._tag) : ''))
         assert.include(tags, 'RunEnded', 'the journal ended the stream')
-        assert.include(tags, 'ToolFinished', 'the approved write streamed back as it finished on B')
+        // B's progress crosses as `agent.events` deliveries: the envelope every reader of that operation unwraps.
+        const progress = followed.map(event =>
+          event !== null && typeof event === 'object' && '_tag' in event && event._tag === 'Delivery' && 'event' in event ? event.event : null,
+        )
+        assert.include(
+          progress.map(event => (event !== null && typeof event === 'object' && '_tag' in event ? String(event._tag) : '')),
+          'ToolFinished',
+          'the approved write streamed back as it finished on B',
+        )
         assert.deepInclude(
           followed.find(event => event !== null && typeof event === 'object' && '_tag' in event && event._tag === 'RunEnded'),
           { state: 'completed' },
