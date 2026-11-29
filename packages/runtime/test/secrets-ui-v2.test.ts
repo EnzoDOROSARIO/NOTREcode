@@ -1,8 +1,8 @@
-import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import * as HtmlModule from '@effect/ui/html'
-import { Locator, TestHost, type TestNode } from '@effect/ui/testing'
+import { Locator, TestHost } from '@effect/ui/testing'
 import * as Ui from '@effect/ui'
+import type { Component } from '@effect/ui'
 import { uiContributions } from '@maocode/docklayout/contracts'
 import { Kernel } from '@maocode/kernel'
 import { Effect, Exit, Layer, Option, Schema } from 'effect'
@@ -55,31 +55,30 @@ const RemoveInput = Schema.Struct({ alias: Schema.String, confirm: Schema.Litera
 const server = (initial: ReadonlyArray<Row>) => {
   const rows = [...initial]
   const calls: Array<{ readonly operation: string; readonly input: unknown }> = []
-  const invoke = (operation: string, input: Schema.Json): Effect.Effect<Schema.Json, unknown> => {
-    calls.push({ operation, input })
-    if (operation === 'secrets.list')
-      return Effect.sync(() => ({
-        secrets: rows.map(row => ({
-          alias: row.alias,
-          variable: row.variable,
-          state: row.store === null ? 'missing' : 'set',
-          store: row.store,
-          uses: row.uses,
-        })),
-        problems: [],
-      }))
-    if (operation === 'secrets.remove') {
-      const asked = Option.getOrThrow(Schema.decodeUnknownOption(RemoveInput)(input))
-      return Effect.sync(() => {
+  const invoke = (operation: string, input: Schema.Json): Effect.Effect<Schema.Json, unknown> =>
+    Effect.sync(() => {
+      calls.push({ operation, input })
+      if (operation === 'secrets.list')
+        return {
+          secrets: rows.map(row => ({
+            alias: row.alias,
+            variable: row.variable,
+            state: row.store === null ? 'missing' : 'set',
+            store: row.store,
+            uses: row.uses,
+          })),
+          problems: [],
+        }
+      if (operation === 'secrets.remove') {
+        const asked = Option.getOrThrow(Schema.decodeUnknownOption(RemoveInput)(input))
         const index = rows.findIndex(row => row.alias === asked.alias)
         const stored = rows[index]
         if (stored === undefined || stored.store === null) throw new Error(`${asked.alias} holds nothing`)
         rows[index] = { ...stored, store: null }
         return { alias: stored.alias, store: stored.store }
-      })
-    }
-    return Effect.die(new Error(`the secrets section called ${operation}, which it never should`))
-  }
+      }
+      throw new Error(`the secrets section called ${operation}, which it never should`)
+    })
   return { calls, invoke }
 }
 
@@ -95,11 +94,12 @@ interface SecretsApi {
 
 /** The island a v2 module answers with: the component to mount, and the events it emits. */
 interface Island {
-  readonly component: Parameters<typeof TestHost.mount>[0]
+  readonly component: Component.Members<string, {}, unknown, unknown, unknown, never, any, any>
   readonly events: Schema.Top
 }
 
-const isFactory = (candidate: unknown): candidate is { readonly default: (api: SecretsApi) => unknown } =>
+/** A module's default export: the v2 island here, the v1 hosted body on an older page (both objects). */
+const isFactory = (candidate: unknown): candidate is { readonly default: (api: SecretsApi) => object } =>
   typeof candidate === 'object' && candidate !== null && 'default' in candidate && typeof candidate.default === 'function'
 
 const isIsland = (candidate: unknown): candidate is Island =>
@@ -111,16 +111,14 @@ const isIsland = (candidate: unknown): candidate is Island =>
   Schema.isSchema(candidate.events)
 
 /** Every string the tree holds: each text, and each attribute name and value an element carries. */
-const strings = (node: TestNode): ReadonlyArray<string> =>
+const strings = (node: TestHost.TestNode): ReadonlyArray<string> =>
   node._tag === 'Text'
     ? [node.text]
     : [...Object.entries(node.attrs).flatMap(([name, text]) => [name, text]), ...node.children.flatMap(child => strings(child))]
 
 /** The row an alias is drawn on, or nothing once the read stops naming it. */
-const rowOf = (root: TestHost.TestRoot<unknown, unknown, unknown>, alias: string) => {
-  const node = Locator.query(root.container, Locator.attr('data-secret-alias', alias))
-  return node === undefined || node._tag === 'Text' ? {} : node.attrs
-}
+const rowOf = (root: TestHost.TestRoot<unknown, unknown, unknown>, alias: string) =>
+  Locator.query(root.container, Locator.attr('data-secret-alias', alias))?.attrs ?? {}
 
 /** The one element a locator matches, or `undefined`. */
 const one = (root: TestHost.TestRoot<unknown, unknown, unknown>, locator: Locator.Locator) => Locator.query(root.container, locator)

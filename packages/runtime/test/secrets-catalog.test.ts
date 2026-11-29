@@ -1,12 +1,10 @@
 import { assert, describe, it } from '@effect/vitest'
-import { createRegistry, slotItemKey } from '@maocode/docklayout'
-import { uiContributions } from '@maocode/docklayout/contracts'
-import { PluginUi } from '@maocode/docklayout/sources'
+import { uiContributions, uiModule } from '@maocode/docklayout/contracts'
 import { Kernel, contribute, defineOperation, definePlugin } from '@maocode/kernel'
 import { toolsList } from '@maocode/mcp/contracts'
 import { renderOutput } from '@maocode/mcp/render'
 import { secretsSet } from '@maocode/runtime-contracts/secret-backends'
-import { Effect, Layer, Option, Redacted, Schema } from 'effect'
+import { Effect, Layer, Redacted, Schema } from 'effect'
 import { local, type ProfileOptions, Runtime } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
 
@@ -183,18 +181,13 @@ describe('secrets.list', () => {
               slot: 'settings.sections',
               title: 'Secrets',
               icon: 'key',
-              source: { _tag: 'Module', path: 'ui/secrets.js' },
+              source: { _tag: 'Module', path: 'ui/secrets.js', version: 2 },
             })
-            // The page loads the module the runtime serves, and its first command is the read the section shows.
-            const registry = createRegistry()
-            PluginUi.registerContributions({ registry, entries, builtins: {}, invoke: (operation, input) => kernel.invoke(operation, input) })
-            const body = yield* Effect.promise(() => registry.load(slotItemKey({ slot: 'settings.sections', id: 'secrets.settings' })))
-            const started = Option.getOrThrow(body?.init({}) ?? Option.none())
-            const [loaded] = yield* Effect.forEach(started.commands, command => command.effect)
-            assert.deepInclude(loaded, { _tag: 'Loaded' })
-            const wire = JSON.stringify(loaded)
-            assert.notInclude(wire, value, 'the settings section never shows a secret value')
-            assert.include(wire, 'VAPID')
+            // The page reads the module the runtime serves over `ui.module`; it declares itself a v2 body, so its
+            // scene (`secrets-ui-v2.test.ts`) mounts the island with its reads answered.
+            const served = yield* kernel.invoke(uiModule, { plugin: 'secrets', path: 'ui/secrets.js' })
+            assert.strictEqual(served.contentType, 'text/javascript')
+            assert.include(served.source, 'api.version === 2')
           }),
         })
       }).pipe(Effect.provide(platform)),

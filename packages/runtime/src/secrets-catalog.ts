@@ -216,7 +216,8 @@ const settingsSection = {
   id: 'secrets.settings',
   title: 'Secrets',
   icon: 'key',
-  source: { _tag: 'Module', path: 'ui/secrets.js' },
+  // An Effect UI body on the plugin UI API v2; the module keeps a Foldkit body for a page that has not moved yet.
+  source: { _tag: 'Module', path: 'ui/secrets.js', version: 2 },
 } as const
 
 /**
