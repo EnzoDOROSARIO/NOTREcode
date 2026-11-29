@@ -1,0 +1,698 @@
+import { Command, Subscription } from '@effect/ui'
+import { Duration, Effect, Layer, Queue, Schema, Stream } from 'effect'
+import { stepGesture } from '../gesture.ts'
+import { type GestureState, idleGesture } from '../gesture-schema.ts'
+import { documentVersion, LayoutDocument } from '../layout/document.ts'
+import { Layouts } from '../layout/ops.ts'
+import { type DockSide, type DropTarget, emptyLayout, type Layout, minimumFraction, type Panel, type SplitNode } from '../layout/schema.ts'
+import { LayoutStore } from '../store.ts'
+import { panelRequestOf, type Registry } from './body.ts'
+import { type GroupAction, type KeyCommand, LayoutMessage, type LayoutModel } from './model.ts'
+
+/** The preset's `phone` condition: below it the layout shows one panel at a time with a switcher. */
+const phoneQuery = '(max-width: 767px)'
+
+/** Moves DOM focus to a selector; exported so a test can resolve the focus a tab activation runs. */
+export const FocusSelector = Command.make('FocusSelector', { args: { selector: Schema.String } }, ({ selector }) =>
+  Effect.sync(() => {
+    const element = document.querySelector(selector)
+    if (element instanceof HTMLElement) element.focus()
+    return LayoutMessage.FocusedElement()
+  }),
+)
+
+export class LoadLayout extends Command.Service<LoadLayout>()('maocode/docklayout/LoadLayout', { args: {}, success: LayoutMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const store = yield* LayoutStore
+      return () =>
+        store.load.pipe(
+          Effect.map(document => LayoutMessage.Restored({ document, notice: '' })),
+          Effect.catch(notice => Effect.succeed(LayoutMessage.Restored({ document: null, notice }))),
+        )
+    }),
+  )
+}
+
+export class SaveLayout extends Command.Service<SaveLayout>()('maocode/docklayout/SaveLayout', {
+  args: { revision: Schema.Int, document: LayoutDocument },
+  success: LayoutMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const store = yield* LayoutStore
+      return ({ revision, document }: { readonly revision: number; readonly document: LayoutDocument }) =>
+        store.save(document).pipe(
+          Effect.as(LayoutMessage.Saved({ revision })),
+          Effect.catch(message => Effect.succeed(LayoutMessage.SaveFailed({ message }))),
+        )
+    }),
+  )
+}
+
+const noPresets = 'This page keeps no named layouts.'
+
+export class LoadPresets extends Command.Service<LoadPresets>()('maocode/docklayout/LoadPresets', { args: {}, success: LayoutMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const store = yield* LayoutStore
+      return () => {
+        if (store.presets === undefined) return Effect.succeed(LayoutMessage.LoadedPresets({ presets: [] }))
+        return store.presets.list.pipe(
+          Effect.map(presets => LayoutMessage.LoadedPresets({ presets: presets.map(preset => ({ name: preset.name, panels: preset.panels })) })),
+          Effect.catch(notice => Effect.succeed(LayoutMessage.PresetDone({ notice }))),
+        )
+      }
+    }),
+  )
+}
+
+export class SavePreset extends Command.Service<SavePreset>()('maocode/docklayout/SavePreset', {
+  args: { name: Schema.String, document: LayoutDocument },
+  success: LayoutMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const store = yield* LayoutStore
+      return ({ name, document }: { readonly name: string; readonly document: LayoutDocument }) => {
+        if (store.presets === undefined) return Effect.succeed(LayoutMessage.PresetDone({ notice: noPresets }))
+        return store.presets.save(name, document).pipe(
+          Effect.as(LayoutMessage.PresetDone({ notice: '' })),
+          Effect.catch(notice => Effect.succeed(LayoutMessage.PresetDone({ notice }))),
+        )
+      }
+    }),
+  )
+}
+
+export class ApplyPreset extends Command.Service<ApplyPreset>()('maocode/docklayout/ApplyPreset', {
+  args: { name: Schema.String },
+  success: LayoutMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const store = yield* LayoutStore
+      return ({ name }: { readonly name: string }) => {
+        if (store.presets === undefined) return Effect.succeed(LayoutMessage.PresetDone({ notice: noPresets }))
+        return store.presets.get(name).pipe(
+          Effect.map(document => LayoutMessage.AppliedDocument({ document })),
+          Effect.catch(notice => Effect.succeed(LayoutMessage.PresetDone({ notice }))),
+        )
+      }
+    }),
+  )
+}
+
+/** The store Commands' implementations over the page's `LayoutStore`, for the root to provide. */
+export const layoutCommands = Layer.mergeAll(LoadLayout.layer, SaveLayout.layer, LoadPresets.layer, SavePreset.layer, ApplyPreset.layer)
+
+type LayoutCommands = LoadLayout | SaveLayout | LoadPresets | SavePreset | ApplyPreset
+
+export interface LayoutStep {
+  readonly model: LayoutModel
+  readonly commands: ReadonlyArray<Command.Command<LayoutMessage, LayoutCommands>>
+}
+
+/** The persisted document: a v2 body keeps its own state, so the layout writes none. */
+const documentOf = (model: LayoutModel): LayoutDocument => ({ version: documentVersion, layout: model.layout, states: {} })
+
+const tabSelector = (panel: string) => `[data-wb-tab="${panel}"]`
+
+/** A dock's width resize rides the splitter gesture under a negative path, so the FSM needs no second resize state. */
+const dockPath = { left: [-1], right: [-2] } as const
+const dockOfPath = (path: ReadonlyArray<number>): DockSide | undefined => (path[0] === -1 ? 'left' : path[0] === -2 ? 'right' : undefined)
+
+const callbackStream = <A>(register: (emit: (value: A) => void) => () => void): Stream.Stream<A> =>
+  Stream.callback<A>(queue =>
+    Effect.gen(function* () {
+      yield* Effect.acquireRelease(
+        Effect.sync(() => register(value => Queue.offerUnsafe(queue, value))),
+        unregister => Effect.sync(unregister),
+      )
+      return yield* Effect.never
+    }),
+  )
+
+const mediaChanges = (query: string) =>
+  callbackStream<boolean>(emit => {
+    const list = window.matchMedia(query)
+    const listener = (event: MediaQueryListEvent) => emit(event.matches)
+    emit(list.matches)
+    list.addEventListener('change', listener)
+    return () => list.removeEventListener('change', listener)
+  })
+
+const editable = (target: EventTarget | null) =>
+  target instanceof HTMLElement &&
+  (target.isContentEditable || target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]') !== null)
+
+/**
+ * The layout's keyboard commands, from the document: never while typing in a field (the composer keeps Enter,
+ * ⌘Enter and Escape), never on ⌘ (⌘K stays the shell's). Escape closes an open layout menu.
+ */
+const keyStream = (
+  dependencies: { readonly menuOpen: boolean; readonly zen: boolean },
+  commandFor: typeof import('../keys.ts').commandFor,
+): Stream.Stream<LayoutMessage> =>
+  callbackStream<LayoutMessage>(emit => {
+    const listener = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || editable(event.target)) return
+      if (event.key === 'Escape' && dependencies.zen && !dependencies.menuOpen) {
+        event.preventDefault()
+        emit(LayoutMessage.Pressed({ command: 'zen' }))
+        return
+      }
+      if (event.key === 'Escape' && dependencies.menuOpen) {
+        event.preventDefault()
+        emit(LayoutMessage.ToggledMenu({ menu: null }))
+        return
+      }
+      const command = commandFor(event.code, event)
+      if (command === undefined) return
+      event.preventDefault()
+      emit(LayoutMessage.Pressed({ command }))
+    }
+    document.addEventListener('keydown', listener)
+    return () => document.removeEventListener('keydown', listener)
+  })
+
+const keyCommands = (dependencies: { readonly menuOpen: boolean; readonly zen: boolean }): Stream.Stream<LayoutMessage> =>
+  Stream.unwrap(Effect.promise(() => import('../keys.ts')).pipe(Effect.map(keys => keyStream(dependencies, keys.commandFor))))
+
+/** Pointer events while a gesture runs; the drop-target reading loads with the first gesture. */
+const pointerMessages = (dependencies: { readonly value: GestureState; readonly path: string }): Stream.Stream<LayoutMessage> => {
+  if (dependencies.value === 'idle') return Stream.empty
+  const path = dependencies.path === '' ? [] : dependencies.path.split('.').map(Number)
+  const tracking = dependencies.value === 'pressed' || dependencies.value === 'dragging'
+  return Stream.unwrap(
+    Effect.promise(() => import('../dom.ts')).pipe(
+      Effect.map(dom => {
+        const moves = Stream.fromEventListener<PointerEvent>(document, 'pointermove').pipe(
+          Stream.map(event => {
+            const size = dom.LayoutDom.rootSize()
+            return LayoutMessage.PointerMoved({
+              x: event.clientX,
+              y: event.clientY,
+              target: tracking ? dom.LayoutDom.dropTargetAt(event.clientX, event.clientY) : null,
+              extent: dependencies.value === 'resizing' ? dom.LayoutDom.branchExtent(path) : 0,
+              width: size.width,
+              height: size.height,
+            })
+          }),
+        )
+        const releases = Stream.merge(Stream.fromEventListener(document, 'pointerup'), Stream.fromEventListener(window, 'blur')).pipe(
+          Stream.map(() => LayoutMessage.PointerReleased()),
+        )
+        const cancels = Stream.merge(
+          Stream.fromEventListener(document, 'pointercancel'),
+          Stream.fromEventListener<KeyboardEvent>(document, 'keydown').pipe(Stream.filter(event => event.key === 'Escape')),
+        ).pipe(Stream.map(() => LayoutMessage.GestureCancelled()))
+        const streams: ReadonlyArray<Stream.Stream<LayoutMessage>> = [moves, releases, cancels]
+        return Stream.mergeAll(streams, { concurrency: streams.length })
+      }),
+    ),
+  )
+}
+
+/**
+ * Zen stays while its panel is open and the shown panel is it or unchanged (a retargeted thread); opening or showing
+ * another panel leaves it.
+ */
+const stillZen = (model: LayoutModel, layout: Layout): string | null => {
+  if (model.zen === null || layout.panels[model.zen] === undefined) return null
+  const shown = Layouts.activePanel(layout)?.id
+  return shown === model.zen || shown === Layouts.activePanel(model.layout)?.id ? model.zen : null
+}
+
+/** The shown panel goes first, after the one shown before it, so a first switch already has a way back; closed ones drop. */
+const remember = (recent: ReadonlyArray<string>, before: string | undefined, after: string | undefined, layout: Layout) =>
+  [after, before, ...recent]
+    .filter((id): id is string => id !== undefined && layout.panels[id] !== undefined)
+    .filter((id, index, all) => all.indexOf(id) === index)
+    .slice(0, 16)
+
+const branchAt = (root: SplitNode | null, path: ReadonlyArray<number>) => {
+  const node = path.reduce<SplitNode | null>((current, index) => (current?._tag === 'Branch' ? (current.children[index]?.node ?? null) : null), root)
+  return node?._tag === 'Branch' ? node : undefined
+}
+
+const branchSizes = (layout: Layout, path: ReadonlyArray<number>): ReadonlyArray<number> => branchAt(layout.root, path)?.children.map(child => child.size) ?? []
+
+export interface LayoutPartOptions<R> {
+  readonly registry: Registry<R>
+  /** What a device with no saved layout (and Reset) shows. Default: nothing open. */
+  readonly defaultDocument?: () => LayoutDocument
+  /** Milliseconds a change waits before it is saved; later changes restart the wait. Default 400. */
+  readonly saveDelay?: number
+  /** Every restored or applied layout passes through it before it is shown (see `LayoutOptions.upgrade`). */
+  readonly upgrade?: (layout: Layout) => Layout
+}
+
+type Opened = Extract<LayoutMessage, { readonly _tag: 'OpenedPanel' }>
+type Moved = Extract<LayoutMessage, { readonly _tag: 'PointerMoved' }>
+
+/**
+ * The layout part (`plans/work/effect-ui-phase4.md` §6): `layoutInit`, `layoutUpdate` and `layoutSubscriptions`, the
+ * Foldkit `update.ts` and the Commands and Subscriptions of `panels.ts` on Effect UI. The root holds the Model and
+ * wraps the Commands (`Command.map`) and the Subscriptions (`wrap`) into its own messages.
+ */
+export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
+  const registry = options.registry
+  const defaultDocument = options.defaultDocument ?? (() => ({ version: documentVersion, layout: emptyLayout, states: {} }))
+  const upgrade = options.upgrade ?? ((layout: Layout) => layout)
+  const saveDelay = Duration.millis(options.saveDelay ?? 400)
+
+  const LoadBody = Command.make('LoadBody', { args: { key: Schema.String } }, ({ key }) =>
+    Effect.tryPromise(() => registry.load(key)).pipe(
+      Effect.map(body =>
+        body === undefined ? LayoutMessage.FailedBody({ key, message: `nothing is registered under ${key}` }) : LayoutMessage.LoadedBody({ key }),
+      ),
+      Effect.catch(error => Effect.succeed(LayoutMessage.FailedBody({ key, message: String(error.cause) }))),
+    ),
+  )
+
+  /** The Model before the saved layout is read: the default arrangement, nothing loaded, not yet restored. */
+  const layoutInit = (): LayoutStep => ({
+    model: {
+      layout: defaultDocument().layout,
+      loaded: [],
+      failed: {},
+      gesture: idleGesture,
+      phone: false,
+      menu: null,
+      restored: false,
+      revision: 0,
+      saved: 0,
+      notice: '',
+      kinds: registry.version(),
+      presets: [],
+      presetName: '',
+      mainGroup: null,
+      recent: [],
+      zen: null,
+    },
+    commands: [LoadLayout.make()],
+  })
+
+  const step = (model: LayoutModel, commands: LayoutStep['commands'] = []): LayoutStep => ({ model, commands })
+
+  /** A layout change worth saving: bumps the revision the save subscription debounces on. */
+  const commit = (model: LayoutModel, layout: Layout, commands: LayoutStep['commands'] = []): LayoutStep =>
+    layout === model.layout
+      ? step(model, commands)
+      : step(
+          {
+            ...model,
+            layout,
+            revision: model.revision + 1,
+            mainGroup: layout.active !== null && Layouts.mainGroups(layout).includes(layout.active) ? layout.active : model.mainGroup,
+            recent: remember(model.recent, Layouts.activePanel(model.layout)?.id, Layouts.activePanel(layout)?.id, layout),
+            zen: stillZen(model, layout),
+          },
+          commands,
+        )
+
+  /** Where a panel opened without a target goes: the focused group, or the main area when a dock or nothing has focus. */
+  const openTarget = (model: LayoutModel): string | undefined => {
+    const active = model.layout.active
+    const main = Layouts.mainGroups(model.layout)
+    if (active !== null && Layouts.dockOf(model.layout, active) === undefined) return active
+    return model.mainGroup !== null && main.includes(model.mainGroup) ? model.mainGroup : main[0]
+  }
+
+  /** Zen shows one panel alone: the given group's, else the main area's focused one. Leaving focuses its tab again. */
+  const toggleZen = (model: LayoutModel, group?: string): LayoutStep => {
+    if (model.zen !== null) return step({ ...model, zen: null }, [FocusSelector.make({ selector: tabSelector(model.zen) })])
+    const into = group ?? openTarget(model)
+    const panel = into === undefined ? undefined : model.layout.groups[into]?.active
+    return panel === undefined ? step(model) : step({ ...model, zen: panel, menu: null })
+  }
+
+  /** Which open panel this one duplicates: its kind when single-instance, else its kind and instance key. */
+  const identity = (panel: Panel): string | undefined => {
+    const kind = registry.kind(panel.kind)
+    if (kind?.multiple === false) return panel.kind
+    const key = kind?.instanceKey?.(panel.params)
+    return key === undefined ? undefined : `${panel.kind}/${key}`
+  }
+
+  /** A layout from storage, a preset or an older build can hold a second instance of a single-instance kind or key: later copies close. */
+  const singleInstances = (layout: Layout): Layout => {
+    const seen = new Set<string>()
+    return Layouts.panelOrder(layout).reduce((next, panel) => {
+      const id = identity(panel)
+      if (id === undefined) return next
+      if (seen.has(id)) return Layouts.closePanel(next, { panel: panel.id })
+      seen.add(id)
+      return next
+    }, layout)
+  }
+
+  const focusActiveTab = (layout: Layout) => {
+    const panel = Layouts.activePanel(layout)
+    return panel === undefined ? [] : [FocusSelector.make({ selector: tabSelector(panel.id) })]
+  }
+
+  const keyCommand = (layout: Layout, command: KeyCommand): Layout => {
+    switch (command) {
+      case 'focusNext':
+        return Layouts.focusAdjacent(layout, { step: 1 })
+      case 'focusPrevious':
+        return Layouts.focusAdjacent(layout, { step: -1 })
+      case 'nextTab':
+        return Layouts.cycleTab(layout, { step: 1 })
+      case 'previousTab':
+        return Layouts.cycleTab(layout, { step: -1 })
+      case 'splitRight':
+      case 'moveRight':
+        return Layouts.splitActive(layout, { edge: 'right' })
+      case 'splitDown':
+      case 'moveDown':
+        return Layouts.splitActive(layout, { edge: 'bottom' })
+      case 'moveLeft':
+        return Layouts.splitActive(layout, { edge: 'left' })
+      case 'moveUp':
+        return Layouts.splitActive(layout, { edge: 'top' })
+      case 'closeTab': {
+        const panel = Layouts.activePanel(layout)
+        return panel === undefined ? layout : Layouts.closePanel(layout, { panel: panel.id })
+      }
+      case 'maximize':
+        return layout.active === null ? layout : Layouts.toggleMaximize(layout, { group: layout.active })
+      case 'float':
+        if (layout.active === null) return layout
+        return Layouts.isFloating(layout, layout.active)
+          ? Layouts.dockGroup(layout, { group: layout.active })
+          : Layouts.floatGroup(layout, { group: layout.active })
+      case 'toggleLeft':
+        return Layouts.toggleDock(layout, { side: 'left' })
+      case 'toggleRight':
+        return Layouts.toggleDock(layout, { side: 'right' })
+      case 'zen':
+        return layout
+    }
+  }
+
+  /** Moves a group's shown tab into a dock or out of one into the split tree (the menu's keyboard way to do a drag). */
+  const moveShown = (layout: Layout, group: string, action: 'toLeft' | 'toRight' | 'toMain'): Layout => {
+    const panel = layout.groups[group]?.active
+    if (panel === undefined) return layout
+    if (action === 'toMain') return Layouts.movePanel(layout, { panel, to: { _tag: 'Root', edge: 'right' } })
+    const side = action === 'toLeft' ? 'left' : 'right'
+    const dockGroup = Layouts.docksOf(layout)[side].group
+    const index = dockGroup === null ? 0 : (layout.groups[dockGroup]?.panels.length ?? 0)
+    return Layouts.movePanel(layout, { panel, to: { _tag: 'Dock', side, index } })
+  }
+
+  const fallbackTarget = (into: string | undefined): DropTarget => (into === undefined ? { _tag: 'Root', edge: 'right' } : { _tag: 'Center', group: into })
+
+  /** A group menu's action: closing, moving the shown tab, docking, or the key command of the same name on that group. */
+  const groupAction = (layout: Layout, group: string, action: Exclude<GroupAction, 'zen'>): Layout => {
+    if (action === 'close') return Layouts.closeGroup(layout, { group })
+    if (action === 'toLeft' || action === 'toRight' || action === 'toMain') return moveShown(layout, group, action)
+    if (action === 'dock') return Layouts.dockGroup(layout, { group })
+    return keyCommand(Layouts.focusGroup(layout, { group }), action)
+  }
+
+  /** Opening a kind that is single-instance, or an instance whose key is already open, focuses the open panel. */
+  const open = (opened: LayoutModel, message: Opened): LayoutStep => {
+    // Chosen from a group's menu: the menu closes like after any of its actions.
+    const model = opened.menu === null ? opened : { ...opened, menu: null }
+    const kind = registry.kind(message.kind)
+    const key = kind?.instanceKey?.(message.params)
+    const existing = Object.values(model.layout.panels).find(
+      panel => panel.kind === message.kind && (kind?.multiple === false || (key !== undefined && kind?.instanceKey?.(panel.params) === key)),
+    )
+    if (existing !== undefined)
+      return commit(model, Layouts.activatePanel(model.layout, { panel: existing.id }), [FocusSelector.make({ selector: tabSelector(existing.id) })])
+    const into = openTarget(model)
+    const group = into === undefined ? undefined : model.layout.groups[into]
+    const focused = group === undefined ? undefined : model.layout.panels[group.active]
+    const target = message.panel === undefined ? (message.replace === true ? focused : undefined) : model.layout.panels[message.panel]
+    if (target?.kind === message.kind)
+      return commit(
+        model,
+        // The retargeted panel is shown, also when another area had the focus (a phone showing Usage).
+        Layouts.activatePanel(
+          Layouts.retargetPanel(
+            model.layout,
+            message.title === undefined ? { panel: target.id, params: message.params } : { panel: target.id, params: message.params, title: message.title },
+          ),
+          { panel: target.id },
+        ),
+      )
+    const id = Layouts.nextPanelId(model.layout)
+    const placed = { kind: message.kind, params: message.params, to: message.to ?? fallbackTarget(into) }
+    const layout = Layouts.openPanel(model.layout, message.title === undefined ? placed : { ...placed, title: message.title })
+    return commit(model, layout, [FocusSelector.make({ selector: tabSelector(id) })])
+  }
+
+  const pointerMoved = (model: LayoutModel, message: Moved): LayoutStep => {
+    const gesture = stepGesture(model.gesture, { type: 'move', x: message.x, y: message.y, target: message.target })
+    const context = gesture.context
+    const side = dockOfPath(context.path)
+    if (gesture.value === 'resizing' && side !== undefined) {
+      const start = context.startSizes[0] ?? 0
+      const along = message.x - context.startX
+      return step({ ...model, gesture, layout: Layouts.resizeDock(model.layout, { side, width: side === 'left' ? start + along : start - along }) })
+    }
+    if (gesture.value === 'resizing' && message.extent > 0) {
+      const start = { before: context.startSizes[context.index] ?? 0, after: context.startSizes[context.index + 1] ?? 0 }
+      const along = branchAt(model.layout.root, context.path)?.orientation === 'column' ? message.y - context.startY : message.x - context.startX
+      const pair = start.before + start.after
+      const before = Math.min(Math.max(start.before + along / message.extent, minimumFraction), pair - minimumFraction)
+      const sizes = context.startSizes.map((size, index) => (index === context.index ? before : index === context.index + 1 ? pair - before : size))
+      return step({ ...model, gesture, layout: Layouts.setSizes(model.layout, { path: context.path, sizes }) })
+    }
+    if (gesture.value === 'movingFloat' && context.startRect !== null && context.group !== null && message.width > 0 && message.height > 0) {
+      const rect = Layouts.clampRect({
+        ...context.startRect,
+        x: context.startRect.x + (message.x - context.startX) / message.width,
+        y: context.startRect.y + (message.y - context.startY) / message.height,
+      })
+      return step({ ...model, gesture, layout: Layouts.moveFloating(model.layout, { group: context.group, rect }) })
+    }
+    return step(gesture === model.gesture ? model : { ...model, gesture })
+  }
+
+  const released = (model: LayoutModel): LayoutStep => {
+    const gesture = model.gesture
+    const next = { ...model, gesture: stepGesture(gesture, { type: 'release' }) }
+    if (gesture.value === 'dragging' && gesture.context.panel !== null && gesture.context.target !== null)
+      return commit(next, Layouts.movePanel(model.layout, { panel: gesture.context.panel, to: gesture.context.target }))
+    if (gesture.value === 'resizing' || gesture.value === 'movingFloat') return step({ ...next, revision: model.revision + 1 })
+    return step(next)
+  }
+
+  const cancelled = (model: LayoutModel): LayoutStep => {
+    const context = model.gesture.context
+    const gesture = stepGesture(model.gesture, { type: 'cancel' })
+    const side = dockOfPath(context.path)
+    if (model.gesture.value === 'resizing' && side !== undefined)
+      return step({ ...model, gesture, layout: Layouts.resizeDock(model.layout, { side, width: context.startSizes[0] ?? 0 }) })
+    if (model.gesture.value === 'resizing')
+      return step({ ...model, gesture, layout: Layouts.setSizes(model.layout, { path: context.path, sizes: context.startSizes }) })
+    if (model.gesture.value === 'movingFloat' && context.group !== null && context.startRect !== null)
+      return step({ ...model, gesture, layout: Layouts.moveFloating(model.layout, { group: context.group, rect: context.startRect }) })
+    return step({ ...model, gesture })
+  }
+
+  const applied = (model: LayoutModel, document: { readonly layout: Layout }): LayoutModel => ({
+    ...model,
+    layout: singleInstances(upgrade(document.layout)),
+    menu: null,
+    zen: null,
+    revision: model.revision + 1,
+  })
+
+  const layoutUpdate = (model: LayoutModel, message: LayoutMessage): LayoutStep => {
+    switch (message._tag) {
+      case 'Restored': {
+        // A change made before the saved layout arrived wins: it is newer than what was stored.
+        if (model.revision > 0) return step({ ...model, restored: true, notice: message.notice })
+        const restored = message.document ?? defaultDocument()
+        return step({ ...model, layout: singleInstances(upgrade(restored.layout)), restored: true, notice: message.notice, zen: null })
+      }
+      case 'SaveDue':
+        return message.revision === model.revision && model.restored
+          ? step(model, [SaveLayout.make({ revision: message.revision, document: documentOf(model) })])
+          : step(model)
+      case 'Saved':
+        return step({
+          ...model,
+          saved: Math.max(model.saved, message.revision),
+          notice: model.notice.startsWith('The layout was not saved') ? '' : model.notice,
+        })
+      case 'SaveFailed':
+        return step({ ...model, notice: message.message })
+      case 'OpenedPanel':
+        return open(model, message)
+      case 'PressedTab': {
+        if (message.button !== 0) return step(model)
+        // A rail item is shown by its click (`ClickedRail`), which also collapses the dock it already shows.
+        const group = Layouts.groupOf(model.layout, message.panel)
+        const inDock = group !== undefined && Layouts.dockOf(model.layout, group.id) !== undefined
+        const activated = inDock ? model : commit(model, Layouts.activatePanel(model.layout, { panel: message.panel })).model
+        return step({ ...activated, gesture: stepGesture(model.gesture, { type: 'pressTab', panel: message.panel, x: message.x, y: message.y }), menu: null })
+      }
+      case 'ActivatedTab':
+        return commit({ ...model, menu: null }, Layouts.activatePanel(model.layout, { panel: message.panel }), [
+          FocusSelector.make({ selector: tabSelector(message.panel) }),
+        ])
+      case 'ClosedTab': {
+        const closed = Layouts.closePanel(model.layout, { panel: message.panel })
+        // On a phone, closing the shown panel goes back to the one shown before it, not to its group neighbour.
+        const back =
+          model.phone && Layouts.activePanel(model.layout)?.id === message.panel
+            ? model.recent.find(id => id !== message.panel && closed.panels[id] !== undefined)
+            : undefined
+        const layout = back === undefined ? closed : Layouts.activatePanel(closed, { panel: back })
+        return commit({ ...model, menu: null }, layout, focusActiveTab(layout))
+      }
+      case 'ClickedRail': {
+        const group = Layouts.groupOf(model.layout, message.panel)
+        const side = group === undefined ? undefined : Layouts.dockOf(model.layout, group.id)
+        if (group === undefined || side === undefined) return step(model)
+        const shown = group.active === message.panel && !Layouts.docksOf(model.layout)[side].collapsed
+        return commit(
+          { ...model, menu: null },
+          shown ? Layouts.toggleDock(model.layout, { side, collapsed: true }) : Layouts.activatePanel(model.layout, { panel: message.panel }),
+        )
+      }
+      case 'ToggledDock':
+        return commit({ ...model, menu: null }, Layouts.toggleDock(model.layout, { side: message.side }))
+      case 'PressedDockSplitter':
+        return step({
+          ...model,
+          gesture: stepGesture(model.gesture, {
+            type: 'pressSplitter',
+            path: dockPath[message.side],
+            index: 0,
+            x: message.x,
+            y: message.y,
+            sizes: [Layouts.docksOf(model.layout)[message.side].width],
+          }),
+        })
+      case 'NudgedDock':
+        return commit(model, Layouts.resizeDock(model.layout, { side: message.side, width: Layouts.docksOf(model.layout)[message.side].width + message.delta }))
+      case 'FocusedGroup':
+        return model.layout.active === message.group ? step(model) : commit(model, Layouts.focusGroup(model.layout, { group: message.group }))
+      case 'PressedSplitter': {
+        const sizes = branchSizes(model.layout, message.path)
+        return step({
+          ...model,
+          gesture: stepGesture(model.gesture, { type: 'pressSplitter', path: message.path, index: message.index, x: message.x, y: message.y, sizes }),
+        })
+      }
+      case 'NudgedSplitter':
+        return commit(model, Layouts.resize(model.layout, { path: message.path, index: message.index, delta: message.delta }))
+      case 'EqualizedSplitter':
+        return commit(model, Layouts.setSizes(model.layout, { path: message.path, sizes: branchSizes(model.layout, message.path).map(() => 1) }))
+      case 'PressedFloating': {
+        const entry = model.layout.floating.find(floating => floating.group === message.group)
+        if (entry === undefined) return step(model)
+        const focused = Layouts.focusGroup(model.layout, { group: message.group })
+        return step({
+          ...model,
+          layout: focused,
+          gesture: stepGesture(model.gesture, { type: 'pressFloat', group: message.group, rect: entry.rect, x: message.x, y: message.y }),
+        })
+      }
+      case 'PointerMoved':
+        return pointerMoved(model, message)
+      case 'PointerReleased':
+        return released(model)
+      case 'GestureCancelled':
+        return cancelled(model)
+      case 'Pressed': {
+        if (message.command === 'zen') return toggleZen({ ...model, menu: null })
+        // A layout command waits until zen is left, so leaving restores the same layout.
+        if (model.zen !== null) return step(model)
+        const layout = keyCommand(model.layout, message.command)
+        return commit({ ...model, menu: null }, layout, layout === model.layout ? [] : focusActiveTab(layout))
+      }
+      case 'ChoseGroupAction': {
+        const action = message.action
+        if (action === 'zen') return toggleZen({ ...model, menu: null }, message.group)
+        const layout = groupAction(model.layout, message.group, action)
+        return commit({ ...model, menu: null }, layout, focusActiveTab(layout))
+      }
+      case 'ToggledMenu': {
+        const next = model.menu === message.menu ? null : message.menu
+        if (next?.startsWith('menu:') === true) return step({ ...model, menu: next, presetName: '' }, [LoadPresets.make()])
+        // A slot's `⋯` menu closing (Escape) gives the focus back to its button.
+        const closedSlot = next === null && model.menu?.startsWith('slot:') === true ? model.menu : undefined
+        return step({ ...model, menu: next, presetName: '' }, closedSlot === undefined ? [] : [FocusSelector.make({ selector: `[id="${closedSlot}"]` })])
+      }
+      case 'LoadedPresets':
+        return step({ ...model, presets: message.presets })
+      case 'TypedPresetName':
+        return step({ ...model, presetName: message.value })
+      case 'SavedPreset': {
+        const name = model.presetName.trim()
+        if (name === '') return step(model)
+        return step({ ...model, menu: null, presetName: '' }, [SavePreset.make({ name, document: documentOf(model) })])
+      }
+      case 'ChosePreset':
+        return step({ ...model, menu: null }, [ApplyPreset.make({ name: message.name })])
+      case 'PresetDone':
+        return step({ ...model, notice: message.notice })
+      case 'MovedFloating':
+        return commit(model, Layouts.moveFloating(model.layout, { group: message.group, rect: message.rect }))
+      case 'ChangedViewport':
+        return step(model.phone === message.phone ? model : { ...model, phone: message.phone, menu: null, gesture: idleGesture })
+      // A plugin reload unregisters and re-registers bodies, which drops their code from the registry. Forget the
+      // keys it dropped: otherwise the placeholder sees `loaded`, asks for nothing, and the panel stays on Loading….
+      case 'ChangedKinds':
+        return step({ ...model, kinds: message.version, loaded: model.loaded.filter(key => registry.loaded(key) !== undefined) })
+      case 'ShownBody':
+        return model.loaded.includes(message.key) || registry.loaded(message.key) !== undefined
+          ? step(model.loaded.includes(message.key) ? model : { ...model, loaded: [...model.loaded, message.key] })
+          : step(model, [LoadBody.make({ key: message.key })])
+      case 'LoadedBody': {
+        const { [message.key]: _cleared, ...failed } = model.failed
+        return step({ ...model, loaded: model.loaded.includes(message.key) ? model.loaded : [...model.loaded, message.key], failed })
+      }
+      case 'FailedBody':
+        return step({ ...model, failed: { ...model.failed, [message.key]: message.message } })
+      case 'BodyEmitted': {
+        const body = registry.loaded(message.body)
+        // A body's event may ask for layout navigation (an island opening a thread); every other event is its own.
+        const request = body === undefined ? undefined : panelRequestOf(body, message.event)
+        return request === undefined ? step(model) : open(model, LayoutMessage.OpenedPanel({ kind: request.kind, params: request.params }))
+      }
+      case 'ResetLayout':
+        return step({ ...model, layout: defaultDocument().layout, menu: null, zen: null, revision: model.revision + 1 })
+      case 'AppliedDocument':
+        return step(applied(model, message.document))
+      case 'FocusedElement':
+        return step(model)
+    }
+  }
+
+  /** What the shell asks of the layout from its own update: each helper is the layout's own Message, applied. */
+  const helpers = {
+    open: (model: LayoutModel, input: Omit<Opened, '_tag'>) => layoutUpdate(model, LayoutMessage.OpenedPanel(input)),
+    reset: (model: LayoutModel) => layoutUpdate(model, LayoutMessage.ResetLayout()),
+    apply: (model: LayoutModel, document: LayoutDocument) => layoutUpdate(model, LayoutMessage.AppliedDocument({ document })),
+  }
+
+  const layoutSubscriptions = <M>(model: LayoutModel, wrap: (message: LayoutMessage) => M): ReadonlyArray<Subscription.Subscription<M>> => [
+    Subscription.make('docklayout-viewport', mediaChanges(phoneQuery).pipe(Stream.map(phone => wrap(LayoutMessage.ChangedViewport({ phone }))))),
+    Subscription.make(
+      'docklayout-kinds',
+      callbackStream<number>(emit => registry.subscribe(() => emit(registry.version()))).pipe(
+        Stream.map(version => wrap(LayoutMessage.ChangedKinds({ version }))),
+      ),
+    ),
+    Subscription.make('docklayout-keys', [model.menu !== null, model.zen !== null], ([menuOpen, zen]) => keyCommands({ menuOpen, zen }).pipe(Stream.map(wrap))),
+    Subscription.make('docklayout-gesture', [model.gesture.value, model.gesture.context.path.join('.')], ([value, path]) =>
+      pointerMessages({ value, path }).pipe(Stream.map(wrap)),
+    ),
+    Subscription.make('docklayout-save', [model.revision, model.restored && model.revision > model.saved], ([revision, due]) =>
+      due ? Stream.fromEffect(Effect.as(Effect.sleep(saveDelay), wrap(LayoutMessage.SaveDue({ revision })))) : Stream.empty,
+    ),
+  ]
+
+  return { layoutInit, layoutUpdate, layoutSubscriptions, helpers, registry }
+}
