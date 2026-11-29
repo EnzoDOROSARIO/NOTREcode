@@ -1,0 +1,24 @@
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/ search              ││                                                      │
+│ no threads yet       ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│ ┌─ Skills · installed · 2 ─────────────────────────────────────────────────┐ │
+│ │   ● draft    installed · Draft a changelog entry from the merged change… │ │
+│ │ › ● release  installed · Cut a release with a changelog.                 │ │
+│ │                                                                          │ │
+│ │                                                                          │ │
+│ │ [⏎] Show  [i] Import twice  [x] Remove twice  [esc] close                │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ new thread · enter sends ───────────────────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>             esc close · ↑↓ move · ⏎ Show
