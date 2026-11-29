@@ -1335,6 +1335,9 @@ importers:
 
   packages/docklayout:
     dependencies:
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.5)
       '@maocode/design':
         specifier: workspace:*
         version: link:../design
@@ -1381,6 +1384,9 @@ importers:
       '@playwright/test':
         specifier: 'catalog:'
         version: 1.65.1
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
       vite:
         specifier: 'catalog:'
         version: 8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)

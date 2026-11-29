@@ -17,6 +17,7 @@
     "./markdown": "./src/markdown.ts"
   },
   "dependencies": {
+    "@effect/ui": "catalog:",
     "@maocode/design": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
@@ -34,6 +35,7 @@
     "@foldkit/vite-plugin": "catalog:",
     "@maocode/kernel-test": "workspace:*",
     "@playwright/test": "catalog:",
+    "happy-dom": "catalog:",
     "vite": "catalog:",
     "yumcss": "catalog:"
   }

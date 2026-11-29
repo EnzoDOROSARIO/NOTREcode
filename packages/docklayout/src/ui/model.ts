@@ -1,0 +1,125 @@
+import { UiSchema } from '@effect/ui'
+import { Schema } from 'effect'
+import { Gesture } from '../gesture-schema.ts'
+import { DockSide, DropTarget, LayoutDocumentShape, LayoutShape, Rect } from '../layout/schema.ts'
+
+/** The keyboard commands (`keys.ts` reads the same literals); defined here so the part pulls no Foldkit module in. */
+export const KeyCommand = Schema.Literals([
+  'focusNext',
+  'focusPrevious',
+  'nextTab',
+  'previousTab',
+  'splitRight',
+  'splitDown',
+  'moveLeft',
+  'moveRight',
+  'moveUp',
+  'moveDown',
+  'closeTab',
+  'maximize',
+  'float',
+  'toggleLeft',
+  'toggleRight',
+  'zen',
+])
+export type KeyCommand = typeof KeyCommand.Type
+
+/** `toLeft` / `toRight` move the group's active tab into a side dock, `toMain` moves a dock's tab into the split tree. */
+export const GroupAction = Schema.Literals(['splitRight', 'splitDown', 'float', 'dock', 'maximize', 'close', 'toLeft', 'toRight', 'toMain', 'zen'])
+export type GroupAction = typeof GroupAction.Type
+
+/**
+ * The layout part's Model on Effect UI (`plans/work/effect-ui-phase4.md` §6): the Foldkit Model without `states` and
+ * `stored`, because a v2 body is a child component that keeps its own state.
+ */
+export const LayoutModel = Schema.Struct({
+  layout: LayoutShape,
+  /** Body keys (kind ids, `slot:` keys) whose code has loaded: a change redraws what was waiting for it. */
+  loaded: Schema.Array(Schema.String),
+  /** Body keys whose load failed, with the reason, so the panel says what to do instead of spinning. */
+  failed: Schema.Record(Schema.String, Schema.String),
+  gesture: Gesture,
+  phone: Schema.Boolean,
+  /** `menu:<group>` (group actions) or `tabs:<group>` (every tab of a crowded strip). */
+  menu: Schema.NullOr(Schema.String),
+  /** `false` until the saved layout was read (or there was none): nothing is saved before that. */
+  restored: Schema.Boolean,
+  /** Bumped by every change worth saving; the save subscription debounces on it. */
+  revision: Schema.Int,
+  saved: Schema.Int,
+  notice: Schema.String,
+  kinds: Schema.Int,
+  /** The saved layouts listed in the group menu (read when it opens) and the name typed to save the current one. */
+  presets: Schema.Array(Schema.Struct({ name: Schema.String, panels: Schema.Int })),
+  presetName: Schema.String,
+  /** The split-tree group focused last: a panel opened while a dock has focus lands there, not in the dock. */
+  mainGroup: Schema.NullOr(Schema.String),
+  /** Panels shown most recently first (not saved): on a phone, closing the shown panel goes back to the one before it. */
+  recent: Schema.Array(Schema.String),
+  /** The panel zen mode shows alone (not saved: the layout is untouched while it shows, so leaving restores it). */
+  zen: Schema.NullOr(Schema.String),
+})
+export type LayoutModel = typeof LayoutModel.Type
+
+const point = { x: Schema.Number, y: Schema.Number }
+
+export const LayoutMessage = UiSchema.TaggedEnum({
+  Restored: { document: Schema.NullOr(LayoutDocumentShape), notice: Schema.String },
+  SaveDue: { revision: Schema.Int },
+  Saved: { revision: Schema.Int },
+  SaveFailed: { message: Schema.String },
+  OpenedPanel: {
+    kind: Schema.String,
+    params: Schema.Record(Schema.String, Schema.Json),
+    title: Schema.optionalKey(Schema.String),
+    to: Schema.optionalKey(DropTarget),
+    /** Show the instance in the focused panel when that panel is of the same kind, instead of opening a tab. */
+    replace: Schema.optionalKey(Schema.Boolean),
+    /** Show the instance in this panel when it is of the same kind (a panel retargeting itself), instead of the focused one. */
+    panel: Schema.optionalKey(Schema.String),
+  },
+  PressedTab: { panel: Schema.String, ...point, button: Schema.Number },
+  ClosedTab: { panel: Schema.String },
+  /** Showing a tab focuses it: the click, the keyboard and the palette all land the caret on the tab. */
+  ActivatedTab: { panel: Schema.String },
+  FocusedGroup: { group: Schema.String },
+  /** A rail item clicked: shows its panel, or collapses the dock when it is the one already shown. */
+  ClickedRail: { panel: Schema.String },
+  ToggledDock: { side: DockSide },
+  PressedDockSplitter: { side: DockSide, ...point },
+  NudgedDock: { side: DockSide, delta: Schema.Number },
+  PressedSplitter: { path: Schema.Array(Schema.Int), index: Schema.Int, ...point },
+  NudgedSplitter: { path: Schema.Array(Schema.Int), index: Schema.Int, delta: Schema.Number },
+  EqualizedSplitter: { path: Schema.Array(Schema.Int) },
+  PressedFloating: { group: Schema.String, ...point },
+  PointerMoved: {
+    ...point,
+    target: Schema.NullOr(DropTarget),
+    /** The resized branch's extent along its orientation, in pixels. */
+    extent: Schema.Number,
+    width: Schema.Number,
+    height: Schema.Number,
+  },
+  PointerReleased: {},
+  GestureCancelled: {},
+  Pressed: { command: KeyCommand },
+  ChoseGroupAction: { group: Schema.String, action: GroupAction },
+  ToggledMenu: { menu: Schema.NullOr(Schema.String) },
+  MovedFloating: { group: Schema.String, rect: Rect },
+  ChangedViewport: { phone: Schema.Boolean },
+  ChangedKinds: { version: Schema.Int },
+  ShownBody: { key: Schema.String },
+  LoadedBody: { key: Schema.String },
+  FailedBody: { key: Schema.String, message: Schema.String },
+  /** A hosted body's event, encoded by its own events Schema; `panelRequest` may turn it into navigation. */
+  BodyEmitted: { instance: Schema.String, body: Schema.String, event: Schema.Json },
+  ResetLayout: {},
+  AppliedDocument: { document: LayoutDocumentShape },
+  LoadedPresets: { presets: Schema.Array(Schema.Struct({ name: Schema.String, panels: Schema.Int })) },
+  TypedPresetName: { value: Schema.String },
+  SavedPreset: {},
+  ChosePreset: { name: Schema.String },
+  PresetDone: { notice: Schema.String },
+  FocusedElement: {},
+})
+export type LayoutMessage = typeof LayoutMessage.Type

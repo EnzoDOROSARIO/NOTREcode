@@ -1,0 +1,148 @@
+import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
+import { Option, Schema } from 'effect'
+import { type Params, slotItemKey } from '../registry.ts'
+
+/**
+ * The page's registry of panel kinds and slot items for the Effect UI layout (`registry.ts` on Foldkit): a kind or an
+ * item is data plus a lazy loader for its body, and a v2 body is an Effect UI component the layout draws as a child.
+ */
+
+/** Layout navigation a body's event asks for (an island opening a thread). */
+export interface PanelRequest {
+  readonly kind: string
+  readonly params: Params
+}
+
+/**
+ * A v2 body: the `IslandModule` a plugin's Effect UI view already is, plus an optional way to turn one of its encoded
+ * events into navigation. Without `panelRequest`, an `IslandEvents.OpenPanel` event opens its panel.
+ */
+export interface Body<R> extends IslandModule<unknown, R> {
+  readonly panelRequest?: (event: Schema.Json) => PanelRequest | undefined
+}
+
+export { slotItemKey }
+
+const decodeIslandEvent = Schema.decodeUnknownOption(IslandEvents)
+
+export const panelRequestOf = <R>(body: Body<R>, event: Schema.Json): PanelRequest | undefined => {
+  if (body.panelRequest !== undefined) return body.panelRequest(event)
+  return Option.match(decodeIslandEvent(event), {
+    onNone: () => undefined,
+    onSome: decoded => ({ kind: decoded.kind, params: decoded.params }),
+  })
+}
+
+interface PanelKind<R = never> {
+  readonly id: string
+  readonly title: string
+  /** A mask class drawing the kind's icon before its title (the shell's `iconMasks`). */
+  readonly icon?: string
+  /** `false`: at most one instance; opening it again focuses the open one. Default true. */
+  readonly multiple?: boolean
+  /**
+   * Instances with the same key are the same panel (a thread by its id): opening it again focuses the open one.
+   * `undefined`: this instance has no key, so opening it always makes a new panel.
+   */
+  readonly instanceKey?: (params: Params) => string | undefined
+  /** The plugin that contributed the kind; first-party kinds may omit it. */
+  readonly plugin?: string
+  /** Opt-in: the layout draws the body as a child component; without it the shell's `panelView` draws it. */
+  readonly body?: () => Promise<Body<R>>
+}
+
+interface SlotItem<R = never> {
+  readonly slot: string
+  readonly id: string
+  readonly title?: string
+  readonly icon?: string
+  readonly plugin?: string
+  readonly before?: ReadonlyArray<string>
+  readonly after?: ReadonlyArray<string>
+  readonly rank?: number
+  readonly body: () => Promise<Body<R>>
+}
+
+export interface Registry<R = never> {
+  readonly registerKind: (kind: PanelKind<R>) => () => void
+  readonly registerSlotItem: (item: SlotItem<R>) => () => void
+  readonly kinds: () => ReadonlyArray<PanelKind<R>>
+  readonly kind: (id: string) => PanelKind<R> | undefined
+  /** A slot's items, unordered: `orderContributions` (with the view) applies their `before`/`after`. */
+  readonly slotItems: (slot: string) => ReadonlyArray<SlotItem<R>>
+  /** Loads a kind's or a slot item's body once; concurrent calls share one load, a failed load is retried next time. */
+  readonly load: (key: string) => Promise<Body<R> | undefined>
+  readonly loaded: (key: string) => Body<R> | undefined
+  /** Increments on every registration change; `subscribe` calls back after each. */
+  readonly version: () => number
+  readonly subscribe: (listener: () => void) => () => void
+}
+
+export const createRegistry = <R = never>(): Registry<R> => {
+  const kinds = new Map<string, PanelKind<R>>()
+  const items = new Map<string, SlotItem<R>>()
+  const bodies = new Map<string, Body<R>>()
+  const pending = new Map<string, Promise<Body<R> | undefined>>()
+  const listeners = new Set<() => void>()
+  let version = 0
+  const changed = () => {
+    version++
+    for (const listener of listeners) listener()
+  }
+  const loaderOf = (key: string) => (key.startsWith('slot:') ? items.get(key)?.body : kinds.get(key)?.body)
+  return {
+    registerKind: kind => {
+      kinds.set(kind.id, kind)
+      bodies.delete(kind.id)
+      changed()
+      return () => {
+        if (kinds.get(kind.id) !== kind) return
+        kinds.delete(kind.id)
+        bodies.delete(kind.id)
+        changed()
+      }
+    },
+    registerSlotItem: item => {
+      const key = slotItemKey(item)
+      items.set(key, item)
+      bodies.delete(key)
+      changed()
+      return () => {
+        if (items.get(key) !== item) return
+        items.delete(key)
+        bodies.delete(key)
+        changed()
+      }
+    },
+    kinds: () => [...kinds.values()],
+    kind: id => kinds.get(id),
+    slotItems: slot => [...items.values()].filter(item => item.slot === slot),
+    load: key => {
+      const ready = bodies.get(key)
+      if (ready !== undefined) return Promise.resolve(ready)
+      const running = pending.get(key)
+      if (running !== undefined) return running
+      const loader = loaderOf(key)
+      if (loader === undefined) return Promise.resolve(undefined)
+      const loading = loader().then(
+        body => {
+          pending.delete(key)
+          if (loaderOf(key) === loader) bodies.set(key, body)
+          return body
+        },
+        (error: unknown) => {
+          pending.delete(key)
+          throw error
+        },
+      )
+      pending.set(key, loading)
+      return loading
+    },
+    loaded: key => bodies.get(key),
+    version: () => version,
+    subscribe: listener => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+  }
+}
