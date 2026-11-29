@@ -1,0 +1,63 @@
+import { assert, describe, it } from '@effect/vitest'
+import { Effect } from 'effect'
+import type { Page } from '@playwright/test'
+import { openSession, platform, pressKey, seeAttached, type Viewport } from './dev-session.ts'
+
+const viewports: ReadonlyArray<Viewport> = [
+  { name: 'desktop', width: 1280, height: 800 },
+  { name: 'phone', width: 390, height: 844, touch: true },
+]
+
+const focusedId = (page: Page) => Effect.promise(() => page.evaluate(() => document.activeElement?.id ?? ''))
+const waitFocused = (page: Page, id: string) =>
+  Effect.promise(() => page.waitForFunction(expected => document.activeElement?.id === expected, id, { timeout: 5_000 }))
+const activeRow = (page: Page) => Effect.promise(() => page.locator('#palette-list [aria-selected="true"]').getAttribute('data-value'))
+
+describe('web: the command palette is an Effect UI body the shell opens', () => {
+  it.layer(platform, { excludeTestServices: true })(it => {
+    it.effect(
+      '⌘K focuses its field, the arrows move the highlight, Enter runs the row, Escape closes it and gives the focus back',
+      () =>
+        Effect.gen(function* () {
+          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]))
+          for (const viewport of viewports) {
+            const page = yield* open(viewport)
+            const shoot = (name: string) => paths.shoot(page, `palette-${viewport.name}-${name}.png`)
+            yield* seeAttached(page, '#message-draft')
+            yield* Effect.promise(() => page.locator('#message-draft').first().focus())
+
+            yield* pressKey(page, 'ControlOrMeta+k')
+            yield* seeAttached(page, '#palette-list [data-value="action:settings.open"]')
+            yield* waitFocused(page, 'palette-input')
+            const first = yield* activeRow(page)
+            yield* pressKey(page, 'ArrowDown')
+            const second = yield* activeRow(page)
+            assert.notStrictEqual(second, first, 'ArrowDown moves the highlight')
+            yield* pressKey(page, 'ArrowUp')
+            assert.strictEqual(yield* activeRow(page), first, 'ArrowUp moves it back')
+            yield* shoot('01-open')
+
+            // Escape closes it and the composer it was opened from has the focus again.
+            yield* pressKey(page, 'Escape')
+            yield* Effect.promise(() => page.locator('#palette-layer').waitFor({ state: 'detached', timeout: 5_000 }))
+            yield* waitFocused(page, 'message-draft')
+            assert.strictEqual(yield* focusedId(page), 'message-draft')
+
+            // A query narrows the rows; Enter runs the highlighted one: Settings opens, in the URL as a person would share it.
+            yield* pressKey(page, 'ControlOrMeta+k')
+            yield* waitFocused(page, 'palette-input')
+            yield* Effect.promise(() => page.keyboard.type('settings'))
+            yield* seeAttached(page, '#palette-list [aria-selected="true"][data-value="action:settings.open"]')
+            yield* shoot('02-query')
+            yield* pressKey(page, 'Enter')
+            yield* Effect.promise(() => page.locator('#palette-layer').waitFor({ state: 'detached', timeout: 5_000 }))
+            yield* Effect.promise(() => page.waitForURL(url => url.searchParams.has('settings'), { timeout: 5_000 }))
+            yield* Effect.promise(() => page.close())
+          }
+          assert.deepStrictEqual(pageErrors, [])
+        }).pipe(Effect.scoped),
+      // Boots the dev server (Vite + runtime) and Chromium, then two viewports of two palette opens.
+      60_000,
+    )
+  })
+})

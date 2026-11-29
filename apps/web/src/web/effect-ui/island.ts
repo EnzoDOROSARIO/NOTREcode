@@ -103,12 +103,15 @@ const islandLayer = (client: Context.Service.Shape<typeof KernelClient>) => Laye
  * What an island's Mount runs: the page's connection and the component module load, the component mounts with the args
  * as its props, and each event it emits becomes the page's message.
  */
-const islandStream = <Fields extends Schema.Struct.Fields, Messages extends readonly [Schema.Top, ...ReadonlyArray<Schema.Top>], Events>(
-  options: IslandMountOptions<Fields, Messages, Events>,
-  props: Schema.Schema.Type<Schema.Struct<Fields>>,
+const islandStream = <Props, Message, Events>(
+  options: {
+    readonly load: () => Promise<IslandModule<Events, KernelClient, Props>>
+    readonly toMessage: (event: Events) => Message
+  },
+  props: Props,
   element: Element,
 ) =>
-  Stream.callback<Schema.Schema.Type<Messages[number]>>(queue =>
+  Stream.callback<Message>(queue =>
     Effect.gen(function* () {
       const client = yield* Deferred.await(pageClient)
       const { component, events } = yield* Effect.promise(options.load)
@@ -123,6 +126,11 @@ const islandStream = <Fields extends Schema.Struct.Fields, Messages extends read
       return yield* Effect.never
     }),
   )
+
+/** For a shell Mount that names its own messages (the palette's, in `main.ts`): it loads this module lazily and runs the stream. */
+export class IslandBridge {
+  static readonly run = islandStream
+}
 
 /**
  * A Foldkit Mount that hosts an Effect UI island: the component module (Effect UI, lazily) and the page's connection

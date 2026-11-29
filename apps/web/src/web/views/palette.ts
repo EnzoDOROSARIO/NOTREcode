@@ -1,12 +1,10 @@
-import { ThreadSearchHit } from '@maocode/threads/contracts'
-import { Effect, Option, Schema } from 'effect'
+import type { ThreadSearchHit } from '@maocode/threads/contracts'
+import { Effect, Schema } from 'effect'
 import type { Html, HtmlBuilder } from 'foldkit/html'
-import { classes, inlineError, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { fuzzyRank } from '../fuzzy.ts'
-import { icon } from '../icons.ts'
 import { overlayStyles } from './overlay-styles.ts'
-import { loadedPaletteTools, PaletteTool, ToolForm, ToolResult } from './palette-tools.ts'
+import type { PaletteTool } from './palette-tools.ts'
 import type { PaletteQuery, ShellAction } from '../shell-actions.ts'
 
 let loadedActions: ReadonlyArray<ShellAction> | undefined
@@ -48,54 +46,42 @@ export const PaletteAction = Schema.Union([
 ])
 export type PaletteAction = typeof PaletteAction.Type
 
+/**
+ * The shell's side of the palette: whether it is open, and what a command seeded the next open with. Its query, rows,
+ * hits and forms belong to the Effect UI body (`palette-component.ts`); `revision` remounts that body when a command
+ * reseeds an open palette (a typed query, a tool's form, a refusal to show).
+ */
 export const PaletteState = Schema.Struct({
   open: Schema.Boolean,
   query: Schema.String,
-  /** The row the keys highlight; empty means the first one. */
-  active: Schema.String,
-  hits: Schema.Array(ThreadSearchHit),
-  loading: Schema.Boolean,
-  answering: Schema.Boolean,
+  tool: Schema.String,
   error: Schema.String,
-  /** What `tools.list` offered when the palette opened: one generated action per exposed operation. */
-  tools: Schema.Array(PaletteTool),
-  /** The generated action being filled in; `null` lists the rows. */
-  form: Schema.NullOr(ToolForm),
-  result: Schema.NullOr(ToolResult),
+  revision: Schema.Int,
 })
 export type PaletteState = typeof PaletteState.Type
 
-export const paletteInitial: PaletteState = {
-  open: false,
-  query: '',
-  active: '',
-  hits: [],
-  loading: false,
-  answering: false,
-  error: '',
-  tools: [],
-  form: null,
-  result: null,
-}
+export const paletteInitial: PaletteState = { open: false, query: '', tool: '', error: '', revision: 0 }
 
-export interface PaletteContext {
-  readonly threadId: string
-  readonly runId: string
-  readonly busy: boolean
-  readonly pendingApproval: { readonly runId: string; readonly approval: string } | null
+/** What the shell reads for the palette's rows: the thread it acts on and what that thread can do now. */
+export const PaletteContext = Schema.Struct({
+  threadId: Schema.String,
+  runId: Schema.String,
+  busy: Schema.Boolean,
+  pendingApproval: Schema.NullOr(Schema.Struct({ runId: Schema.String, approval: Schema.String })),
   /** The thread's review waiting for a decision. */
-  readonly pendingReview: { readonly reviewId: string } | null
+  pendingReview: Schema.NullOr(Schema.Struct({ reviewId: Schema.String })),
   /** Budgets holding runs (paused or refused), with how many. */
-  readonly heldBudgets: ReadonlyArray<{ readonly budgetId: string; readonly runs: number }>
+  heldBudgets: Schema.Array(Schema.Struct({ budgetId: Schema.String, runs: Schema.Number })),
   /** A thread tab (or the new-thread page) with its message box is focused. */
-  readonly composerOpen: boolean
+  composerOpen: Schema.Boolean,
   /** Its message box holds text or files to send. */
-  readonly canSend: boolean
+  canSend: Schema.Boolean,
   /** It takes another file now (no turn running, under the file limit). */
-  readonly canAttach: boolean
+  canAttach: Schema.Boolean,
   /** Panel kinds currently contributed by plugins. */
-  readonly pluginPanels: ReadonlyArray<string>
-}
+  pluginPanels: Schema.Array(Schema.String),
+})
+export type PaletteContext = typeof PaletteContext.Type
 
 export interface PaletteRow {
   readonly key: string
@@ -205,6 +191,11 @@ export class Palette {
     return [...actions, ...tools, ...threadRows(input.hits)]
   }
 
+  /** Opens the palette, or reseeds the open one: a new revision is a fresh body with this seed. */
+  static seeded(state: PaletteState, seed: { readonly query?: string; readonly tool?: string; readonly error?: string }): PaletteState {
+    return { open: true, query: seed.query ?? '', tool: seed.tool ?? '', error: seed.error ?? '', revision: state.revision + 1 }
+  }
+
   /** The key the next arrow press lands on, wrapping; empty when nothing is listed. */
   static nextKey(rows: ReadonlyArray<PaletteRow>, active: string, delta: number): string {
     if (rows.length === 0) return ''
@@ -216,17 +207,9 @@ export class Palette {
 
 export interface PaletteViewOptions<Message> {
   readonly model: PaletteState
-  readonly context: PaletteContext
-  /** The shell actions (`shell-actions.ts`), once their chunk is here; the page passes them from its own load. */
-  readonly actions?: ReadonlyArray<ShellAction>
-  readonly onQuery: (query: string) => Message
-  readonly onMove: (key: string) => Message
-  readonly onRun: (action: PaletteAction) => Message
+  /** The Effect UI body's host (`palette-component.ts`), keyed by the model's revision so a reseed mounts afresh. */
+  readonly body: Html
   readonly onClose: Message
-  readonly onToolEdit: (key: string, value: string) => Message
-  readonly onToolConfirm: Message
-  readonly onToolSubmit: Message
-  readonly onToolBack: Message
   /** Plugin controls (`palette.actions`), drawn under the rows by the shell; omitted when nothing is contributed. */
   readonly pluginActions?: Html
 }
@@ -250,161 +233,16 @@ const styles = {
     transform: 'translateX(-50%)',
     phone: { top: '8px', right: '8px', left: '8px', width: 'auto', maxHeight: '82dvh', transform: 'none' },
   }),
-  searchRow: css.class({
-    display: 'flex',
-    flex: 'none',
-    alignItems: 'center',
-    gap: 1.25,
-    paddingBlock: 0,
-    paddingInline: 1.75,
-    borderBottomWidth: '1px',
-    borderBottomStyle: 'solid',
-    borderBottomColor: 'border',
-    '& > svg': { color: 'fg-subtle' },
-  }),
-  input: css.class({
-    flex: 1,
-    height: '48px',
-    padding: 0,
-    border: 0,
-    backgroundColor: 'transparent',
-    color: 'fg',
-    font: 'inherit',
-    fontSize: 'base',
-    outline: 'none',
-    _placeholder: { color: 'fg-subtle' },
-    phone: { height: '52px' },
-  }),
-  list: css.class({ minHeight: 0, padding: 0.75, overflowY: 'auto' }),
-  row: css.class({
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'flex-start',
-    gap: 'px',
-    width: '100%',
-    minHeight: '36px',
-    $raw: { padding: '7px 10px' },
-    border: 0,
-    borderRadius: 'md',
-    backgroundColor: 'transparent',
-    color: 'fg',
-    font: 'inherit',
-    fontSize: 'md',
-    textAlign: 'left',
-    cursor: 'pointer',
-    '&[data-active="true"]': { backgroundColor: 'bg-active' },
-    phone: { minHeight: '44px' },
-  }),
-  description: css.class({ maxWidth: '100%', color: 'fg-subtle', fontSize: 'xs' }),
 }
 
-const rowView = <Message>(row: PaletteRow, active: string, onRun: (action: PaletteAction) => Message, h: HtmlBuilder<Message>): Html =>
-  h.button(
-    [
-      h.Class(styles.row),
-      h.Role('option'),
-      h.DataAttribute('value', row.key),
-      h.DataAttribute('active', row.key === active ? 'true' : 'false'),
-      h.AriaSelected(row.key === active),
-      h.OnClick(onRun(row.action)),
-    ],
-    [h.span([], [row.label]), ...(row.description === '' ? [] : [h.span([h.Class(classes(styles.description, truncate))], [row.description])])],
-  )
-
-/** The command palette panel, drawn by the shell that owns its state; every row is one action. */
+/** The palette's frame, drawn by the shell: the backdrop, the dialog, the body's host and the plugin slot under it. */
 export const paletteView = <Message>(options: PaletteViewOptions<Message>, h: HtmlBuilder<Message>): Html => {
-  const model = options.model
-  if (!model.open) return h.div([h.Hidden(true)], [])
-  const rows = Palette.rows({ query: model.query, hits: model.hits, context: options.context, tools: model.tools, actions: options.actions ?? [] })
-  const active = rows.some(row => row.key === model.active) ? model.active : (rows[0]?.key ?? '')
-  const move = (delta: number) => {
-    const key = Palette.nextKey(rows, active, delta)
-    return key === '' ? Option.none() : Option.some(options.onMove(key))
-  }
-  const run = (key: string) => rows.find(row => row.key === key)?.action
-  const actions = rows.filter(row => row.key.startsWith('action:'))
-  const tools = rows.filter(row => row.key.startsWith('tool:'))
-  const threads = rows.filter(row => row.key.startsWith('thread:'))
-  const chosen = model.form === null ? undefined : model.tools.find(tool => tool.operation === model.form?.operation)
-  const toolsBody = loadedPaletteTools()
-  const section = (heading: string, listed: ReadonlyArray<PaletteRow>) =>
-    listed.length === 0
-      ? []
-      : [
-          h.p([h.Class(overlayStyles.heading)], [heading]),
-          h.div(
-            [h.Class(overlayStyles.group)],
-            listed.map(row => rowView(row, active, options.onRun, h)),
-          ),
-        ]
+  if (!options.model.open) return h.div([h.Hidden(true)], [])
   return h.div(
     [h.Id('palette-layer'), h.Class(overlayStyles.layer)],
     [
       h.div([h.Class(overlayStyles.dimmedBackdrop), h.AriaHidden(true), h.OnClick(options.onClose)], []),
-      h.div(
-        [
-          h.Id('palette'),
-          h.Class(styles.panel),
-          h.Role('dialog'),
-          h.AriaLabel('Commands'),
-          h.OnKeyDownPreventDefault(key => (key === 'Escape' ? Option.some(options.onClose) : Option.none())),
-        ],
-        [
-          h.div(
-            [h.Class(styles.searchRow)],
-            [
-              icon('search', h, 'sm'),
-              h.input([
-                h.Id('palette-input'),
-                h.Class(styles.input),
-                h.Type('text'),
-                // Every path that opens the list (the chip, ⌘K and  in the composer) starts in this field.
-                h.Autofocus(true),
-                h.AriaLabel('Search commands and threads'),
-                h.Placeholder('Search commands or threads'),
-                h.Value(model.query),
-                h.OnInput(value => options.onQuery(value)),
-                h.OnKeyDownPreventDefault(key => {
-                  if (key === 'ArrowDown') return move(1)
-                  if (key === 'ArrowUp') return move(-1)
-                  if (key === 'Enter') {
-                    const action = run(active)
-                    return action === undefined ? Option.none() : Option.some(options.onRun(action))
-                  }
-                  return Option.none()
-                }),
-              ]),
-            ],
-          ),
-          chosen !== undefined && model.form !== null && toolsBody !== undefined
-            ? toolsBody.formView(
-                {
-                  tool: chosen,
-                  form: model.form,
-                  result: model.result,
-                  running: model.answering,
-                  onEdit: options.onToolEdit,
-                  onToggleConfirm: options.onToolConfirm,
-                  onRun: options.onToolSubmit,
-                  onBack: options.onToolBack,
-                },
-                h,
-              )
-            : h.div(
-                [h.Id('palette-list'), h.Class(styles.list), h.Role('listbox'), h.AriaLabel('Commands')],
-                [
-                  ...section('Actions', actions),
-                  ...section('Operations', tools),
-                  ...section('Threads', threads),
-                  rows.length === 0
-                    ? h.p([h.Id('palette-empty'), h.Class(overlayStyles.empty)], [model.loading ? 'Searching…' : 'No commands or threads match.'])
-                    : h.span([], []),
-                ],
-              ),
-          model.form === null ? (options.pluginActions ?? null) : null,
-          model.error === '' ? h.p([h.Id('palette-error')], []) : h.p([h.Id('palette-error'), h.Class(inlineError), h.Role('alert')], [model.error]),
-        ],
-      ),
+      h.div([h.Id('palette'), h.Class(styles.panel), h.Role('dialog'), h.AriaLabel('Commands')], [options.body, options.pluginActions ?? null]),
     ],
   )
 }

@@ -1,44 +1,15 @@
-// @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
 import { OperationDenied, ResolutionError } from '@maocode/kernel'
 import { Effect } from 'effect'
-import type { HtmlBuilder } from 'foldkit/html'
-import { Scene } from 'foldkit/test'
-import { App, threadsApplication, type ShellMessage, type ShellModel } from '../src/web/main.ts'
-import { paletteInitial, type PaletteContext, paletteView } from '../src/web/views/palette.ts'
-import { loadPaletteTools, type PaletteTool, toolFormFor } from '../src/web/views/palette-tools.ts'
-import { pageUrl } from './fixtures/url.ts'
+import { loadPaletteTools } from '../src/web/views/palette-tools.ts'
 
 /**
  * A palette row for an operation the stock web credential may not run: `tools.list` offers every exposed operation, the
  * server serves fewer, and the transport refuses the rest (`packages/transport/src/exposure.ts`). That refusal used to
  * reach the form as the raw wire error, ending in "add it to server.expose with `mao config set …`" — a config edit the
  * person reading a web page cannot make and did not ask for. It now names the operation, says this browser session may
- * not run it, and gives the one command that can.
+ * not run it, and gives the one command that can; `palette.effect.test.ts` shows it on the form.
  */
-
-const context: PaletteContext = {
-  threadId: 't1',
-  runId: '',
-  busy: false,
-  pendingApproval: null,
-  pendingReview: null,
-  heldBudgets: [],
-  composerOpen: false,
-  canSend: false,
-  canAttach: false,
-  pluginPanels: [],
-}
-
-const tool: PaletteTool = {
-  operation: 'accounts.list',
-  kind: 'query',
-  description: 'Every account.',
-  readOnly: true,
-  destructive: false,
-  inputSchema: { type: 'object', properties: {} },
-  outputSchema: {},
-}
 
 /** The refusal the transport sends for an operation outside this credential's grant, as `ensureExposed` builds it. */
 const refused = new OperationDenied({
@@ -68,45 +39,6 @@ describe('a palette action this browser session may not run', () => {
         'ResolutionError: nobody serves it',
       )
       assert.strictEqual(failureOf(new Error('boom')), 'Request failed; retry, or reload the page.')
-    }),
-  )
-
-  it.effect('renders on the form the person submitted, instead of the raw wire error', () =>
-    Effect.gen(function* () {
-      // The form's own code is a lazy chunk, fetched with the palette's first `tools.list`.
-      const { failureOf } = yield* loadPaletteTools
-      const opened: ShellModel = {
-        ...threadsApplication.init(pageUrl()).model,
-        palette: { ...paletteInitial, open: true, tools: [tool], form: toolFormFor(tool.operation) },
-      }
-      const update = (model: ShellModel, shellMessage: ShellMessage) => {
-        const next = threadsApplication.update(model, shellMessage)
-        return next.commands === undefined ? { model: next.model } : { model: next.model, commands: next.commands }
-      }
-      const view = (model: ShellModel, h: HtmlBuilder<ShellMessage>) =>
-        paletteView(
-          {
-            model: model.palette,
-            context,
-            onQuery: value => App.Message.PaletteTyped({ value }),
-            onMove: key => App.Message.PaletteMoved({ key }),
-            onRun: action => App.Message.PaletteRan({ action }),
-            onClose: App.Message.ClosedPalette(),
-            onToolEdit: (key, value) => App.Message.PaletteToolEdited({ key, value }),
-            onToolConfirm: App.Message.PaletteToolConfirmed(),
-            onToolSubmit: App.Message.PaletteToolSubmitted(),
-            onToolBack: App.Message.PaletteToolBack(),
-          },
-          h,
-        )
-      Scene.scene(
-        { update, view },
-        Scene.given(opened),
-        // The Message the palette's RunTool path sends when the transport refuses the call.
-        Scene.Subscription.emit(App.Message.PaletteFailed({ message: failureOf(refused) })),
-        Scene.expect(Scene.selector('#tool-form [role="alert"]')).toHaveText(message),
-        Scene.expect(Scene.selector('#palette-error')).not.toContainText('server.expose'),
-      )
     }),
   )
 })

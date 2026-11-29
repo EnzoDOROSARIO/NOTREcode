@@ -33,9 +33,11 @@ card). Phase 1's list in §2 is complete. Phase 2 (plugin UI API v2) landed 2026
 Effect UI component, and the v1 `hosted` body still loads for every module that has not moved. Phase 3 opened 2026-11-28
 with its lowest-risk view, the sidebar's thread list (`views/thread-list-component.ts`), landed as 3a: `44148b63` (the
 shell channel that carries the shell's own facts to any island), `97aeb93d` (the island itself) and `95bc3164` (its URL
-state); 3c (Settings › Triggers) landed 2026-11-29. 3b, the thread panel, timeline, composer and palette, is next, and
-phase 4 (the shell root) follows. Chunk E is done: the TUI decision is recorded in `apps/tui/README.md` §Framework and
-was verified there on 2026-11-29.
+state); 3c (Settings › Triggers) landed 2026-11-29. Phase 3b's first view, the command palette, moved 2026-11-29
+(`views/palette-component.ts`: query, rows, keys, search hits and generated forms are the body's own; the shell keeps
+whether it is open and the seed a command gives it, and a reseed remounts the body by revision); the composer,
+timeline and thread panel are still to come, and phase 4 (the shell root) follows them. Chunk E is done: the TUI
+decision is recorded in `apps/tui/README.md` §Framework and was verified there on 2026-11-29.
 
 ## 1. Decision and evidence
 

@@ -6,9 +6,6 @@ import { RenderFormatterOutput, renderedFromFormatter, renderOutput } from '@mao
 import { type FieldSpec, fieldsOf } from '@maocode/mcp/schema-fields'
 import type { TransportClient } from '@maocode/transport/client'
 import { Effect, Option, Schema } from 'effect'
-import type { Html, HtmlBuilder } from 'foldkit/html'
-import { classes, inlineError } from '../design/common.ts'
-import { css } from '../design/css.ts'
 import { runsApprove, runsReject } from '@maocode/runs/contracts'
 import type { PaletteAction } from './palette.ts'
 import { describeError } from '../errors.ts'
@@ -151,158 +148,6 @@ const refusalOf = (error: unknown): string | undefined =>
 /** The one line a failed call shows: a refusal for lack of grant names the command, every other failure describes itself. */
 const failureOf = (error: unknown): string => refusalOf(error) ?? describeError(error)
 
-const styles = {
-  form: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5, minHeight: 0, padding: 1.75, overflowY: 'auto' }),
-  title: css.class({ margin: 0, fontSize: 'base', fontWeight: 'semibold' }),
-  description: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm' }),
-  field: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, fontSize: 'sm' }),
-  control: css.class({
-    minHeight: '36px',
-    paddingInline: 1,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'md',
-    backgroundColor: 'bg',
-    color: 'fg',
-    font: 'inherit',
-    phone: { minHeight: '44px' },
-  }),
-  confirm: css.class({ display: 'flex', alignItems: 'center', gap: 1, color: 'danger-ink', fontSize: 'sm', phone: { minHeight: '44px' } }),
-  actions: css.class({ display: 'flex', gap: 1 }),
-  button: css.class({
-    minHeight: '36px',
-    paddingInline: 1.5,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border-strong',
-    borderRadius: 'md',
-    backgroundColor: 'bg-raised',
-    color: 'fg',
-    font: 'inherit',
-    cursor: 'pointer',
-    phone: { minHeight: '44px', minWidth: '44px' },
-  }),
-  output: css.class({ margin: 0, maxHeight: '220px', overflow: 'auto', fontFamily: 'mono', fontSize: 'xs', whiteSpace: 'pre-wrap' }),
-  status: css.class({ color: 'fg-muted' }),
-  table: css.class({ width: '100%', borderCollapse: 'collapse', fontSize: 'xs', '& th, & td': { paddingInline: 0.75, paddingBlock: 0.5, textAlign: 'left' } }),
-}
-
-export interface ToolFormViewOptions<Message> {
-  readonly tool: PaletteTool
-  readonly form: ToolForm
-  readonly result: ToolResult | null
-  readonly running: boolean
-  readonly onEdit: (key: string, value: string) => Message
-  readonly onToggleConfirm: Message
-  readonly onRun: Message
-  readonly onBack: Message
-}
-
-const controlOf = <Message>(options: ToolFormViewOptions<Message>, field: FieldSpec, h: HtmlBuilder<Message>): Html => {
-  const id = `tool-field-${field.flag.replace(/[^A-Za-z0-9_-]/gu, '-')}`
-  const value = options.form.values[field.flag] ?? ''
-  const edit = (next: string) => options.onEdit(field.flag, next)
-  if (field.type === 'boolean')
-    return h.input([h.Type('checkbox'), h.Id(id), h.AriaLabel(field.flag), h.Checked(value === 'true'), h.OnClick(edit(value === 'true' ? '' : 'true'))])
-  if (field.type === 'choice')
-    return h.select(
-      [h.Id(id), h.AriaLabel(field.flag), h.Class(styles.control), h.OnChange(edit)],
-      [
-        h.option([h.Value(''), h.Selected(value === '')], ['']),
-        ...field.choices.map(choice => h.option([h.Value(choice), h.Selected(choice === value)], [choice])),
-      ],
-    )
-  if (field.type === 'json' || field.repeated)
-    return h.textarea([h.Id(id), h.AriaLabel(field.flag), h.Class(styles.control), h.Rows(2), h.Value(value), h.OnInput(edit)])
-  return h.input([
-    h.Type(field.type === 'string' ? 'text' : 'number'),
-    h.Id(id),
-    h.AriaLabel(field.flag),
-    h.Class(styles.control),
-    h.Value(value),
-    h.OnInput(edit),
-  ])
-}
-
-const resultView = <Message>(result: ToolResult, h: HtmlBuilder<Message>): Html =>
-  h.div(
-    [h.Id('tool-result'), h.Role('status')],
-    [
-      ...(result.columns.length === 0
-        ? []
-        : [
-            h.table(
-              [h.Class(styles.table)],
-              [
-                h.thead(
-                  [],
-                  [
-                    h.tr(
-                      [],
-                      result.columns.map(column => h.th([], [column])),
-                    ),
-                  ],
-                ),
-                h.tbody(
-                  [],
-                  result.rows.map(row =>
-                    h.tr(
-                      [],
-                      row.map(cell => h.td([], [cell])),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ]),
-      ...(result.lines.length === 0
-        ? []
-        : [
-            h.pre(
-              [h.Class(styles.output)],
-              result.lines.map(line => h.span(line.status ? [h.Class(styles.status)] : [], [`${line.text}\n`])),
-            ),
-          ]),
-    ],
-  )
-
-/** The palette body while a tool is chosen: its form, then its last result. */
-const formView = <Message>(options: ToolFormViewOptions<Message>, h: HtmlBuilder<Message>): Html => {
-  const tool = options.tool
-  return h.form(
-    [h.Id('tool-form'), h.Class(styles.form), h.OnSubmit(options.onRun), h.DataAttribute('operation', tool.operation)],
-    [
-      h.p([h.Class(styles.title)], [tool.title ?? tool.operation]),
-      h.p([h.Class(styles.description)], [tool.description]),
-      ...formFields(tool).map(field =>
-        h.label([h.Class(styles.field)], [h.span([], [`${field.flag}${field.required ? ' *' : ''}`]), controlOf(options, field, h)]),
-      ),
-      ...(isDestructive(tool)
-        ? [
-            h.label(
-              [h.Class(styles.confirm)],
-              [
-                h.input([h.Type('checkbox'), h.Id('tool-confirm'), h.Checked(options.form.confirmed), h.OnClick(options.onToggleConfirm)]),
-                h.span([], ['Confirm']),
-              ],
-            ),
-          ]
-        : []),
-      ...(options.form.error === '' ? [] : [h.p([h.Class(inlineError), h.Role('alert')], [options.form.error])]),
-      h.div(
-        [h.Class(styles.actions)],
-        [
-          h.button([h.Id('tool-run'), h.Class(styles.button), h.Type('submit'), h.Disabled(options.running)], [options.running ? 'Running…' : 'Run']),
-          h.button([h.Id('tool-back'), h.Class(classes(styles.button)), h.Type('button'), h.OnClick(options.onBack)], ['Back']),
-        ],
-      ),
-      ...(options.result === null || options.result.operation !== tool.operation ? [] : [resultView(options.result, h)]),
-    ],
-  )
-}
-
-/** The generated actions: their rows, the input a form stands for, the call, and the form view. */
 /** The WebMCP call a palette action came from, for its kernel call; none for the user's own click. */
 const correlated = (request: { readonly correlationId?: string }) =>
   request.correlationId === undefined ? undefined : { correlationId: request.correlationId }
@@ -357,4 +202,5 @@ const answer = (client: TransportClient, request: PaletteAction) =>
     }
   })
 
-export const PaletteTools = { list, inputOf, run, formView, isDestructive, answer, failureOf }
+/** The generated actions: their fields, the input a form stands for, the call and its answer. */
+export const PaletteTools = { list, inputOf, run, formFields, isDestructive, answer, failureOf }

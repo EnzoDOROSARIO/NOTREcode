@@ -1,8 +1,8 @@
 import { AgentInfo, agentsList } from '@maocode/agent-loop/contracts'
 import { ModelInfo, modelsList } from '@maocode/models/contracts'
-import { ThreadSearchHit, threadsList, threadsSearch, threadsWatch } from '@maocode/threads/contracts'
+import { threadsList, threadsWatch } from '@maocode/threads/contracts'
 import * as UiDialog from '@foldkit/ui/dialog'
-import { Duration, Effect, Match, Option, Schema, Stream } from 'effect'
+import { Effect, Match, Option, Schema, Stream } from 'effect'
 import { Command, Mount, Subscription } from 'foldkit'
 import * as Dom from 'foldkit/dom'
 import type { Document, Html, HtmlBuilder } from 'foldkit/html'
@@ -17,8 +17,8 @@ import { icon } from './icons.ts'
 import { KernelClient } from './kernel-client.ts'
 import { IslandHost } from './views/island-host.ts'
 import { loadSettingsSectionsAtBoot, Message as SettingsSectionsMessage, SettingsSections } from './views/settings-sections.ts'
-import { loadShellActions, loadedShellActions, PaletteAction, paletteInitial, PaletteState, paletteView } from './views/palette.ts'
-import { loadedPaletteTools, loadPaletteTools, PaletteTool, toolFormFor, ToolResult } from './views/palette-tools.ts'
+import { loadShellActions, Palette, PaletteAction, PaletteContext, paletteInitial, PaletteState, paletteView } from './views/palette.ts'
+import { loadPaletteTools } from './views/palette-tools.ts'
 import { Picker, pickerInitial, PickerState, pickerView } from './views/picker.ts'
 import { ConfigView, Message as ConfigMessage } from './views/config.ts'
 import { Onboarding } from './views/onboarding.ts'
@@ -130,17 +130,9 @@ const ShellBase = Bundle.compose({
       PressedShortcut: {},
       DismissedOverlays: {},
       PaletteTyped: { value: Schema.String },
-      PaletteMoved: { key: Schema.String },
       PaletteRan: { action: PaletteAction },
-      PaletteFoundHits: { hits: Schema.Array(ThreadSearchHit) },
       PaletteAnswered: { state: Schema.String },
       PaletteFailed: { message: Schema.String },
-      PaletteToolsLoaded: { tools: Schema.Array(PaletteTool) },
-      PaletteToolEdited: { key: Schema.String, value: Schema.String },
-      PaletteToolConfirmed: {},
-      PaletteToolSubmitted: {},
-      PaletteToolBack: {},
-      PaletteToolAnswered: { result: ToolResult },
       LoadedShellActions: {},
       FinishedPageRun: { error: Schema.String },
       MovedFocus: {},
@@ -169,7 +161,7 @@ const ShellBase = Bundle.compose({
         // `/` in the composer: the command list the Commands chip and ⌘K open. Its own field takes the focus when it
         // mounts, so this asks for the open state alone (a command naming a Shell message here made the Shell's type
         // reference itself, TS7022).
-        if (out._tag === 'PaletteAsked') return { model: { ...model, picker: pickerInitial, palette: { ...paletteInitial, open: true } } }
+        if (out._tag === 'PaletteAsked') return { model: { ...model, picker: pickerInitial, palette: Palette.seeded(model.palette, {}) } }
         if (out._tag === 'Open')
           return {
             model: {
@@ -293,17 +285,9 @@ const ShellSurface = App.surface('Shell', {
     Shell.Message.PressedShortcut,
     Shell.Message.DismissedOverlays,
     Shell.Message.PaletteTyped,
-    Shell.Message.PaletteMoved,
     Shell.Message.PaletteRan,
-    Shell.Message.PaletteFoundHits,
     Shell.Message.PaletteAnswered,
     Shell.Message.PaletteFailed,
-    Shell.Message.PaletteToolsLoaded,
-    Shell.Message.PaletteToolEdited,
-    Shell.Message.PaletteToolConfirmed,
-    Shell.Message.PaletteToolSubmitted,
-    Shell.Message.PaletteToolBack,
-    Shell.Message.PaletteToolAnswered,
     Shell.Message.LoadedShellActions,
     Shell.Message.FinishedPageRun,
     Shell.Message.MovedFocus,
@@ -803,10 +787,7 @@ const ownSubscriptions = Subscription.make<Model, Message, KernelClient>()(entry
                 const client = yield* KernelClient
                 const toolsBody = yield* loadPaletteTools
                 const answer = yield* toolsBody.answer(client, request)
-                if (answer._tag === 'Tool') return Shell.Message.PaletteToolAnswered({ result: answer.result })
-                return answer._tag === 'State'
-                  ? Shell.Message.PaletteAnswered({ state: answer.state })
-                  : Shell.Message.PaletteFailed({ message: answer.message })
+                return answer._tag === 'Failed' ? Shell.Message.PaletteFailed({ message: answer.message }) : Shell.Message.PaletteAnswered({ state: '' })
               }).pipe(Effect.catch(error => Effect.succeed(Shell.Message.PaletteFailed({ message: describeError(error) })))),
             ),
     },
@@ -836,24 +817,6 @@ const ownSubscriptions = Subscription.make<Model, Message, KernelClient>()(entry
             ).pipe(Stream.flatMap(Stream.fromIterable)),
     },
   ),
-  // Every open reads tools.list again, so an operation a plugin just exposed is an action without a page reload; the
-  // first open fetches the form, call and render code (with `tools.list`'s contract), before any tool row is listed.
-  paletteTools: entry(
-    { open: Schema.Boolean },
-    {
-      modelToDependencies: model => ({ open: model.palette.open }),
-      dependenciesToStream: ({ open }) =>
-        open
-          ? Stream.fromEffect(
-              loadPaletteTools.pipe(
-                Effect.flatMap(toolsBody => KernelClient.use(client => toolsBody.list(client))),
-                Effect.map(tools => Shell.Message.PaletteToolsLoaded({ tools })),
-                Effect.catch(error => Effect.succeed(Shell.Message.PaletteFailed({ message: describeError(error) }))),
-              ),
-            )
-          : Stream.empty,
-    },
-  ),
   // Every open reads the catalog again: a plugin reload can add an agent or a model without a page reload.
   pickerCatalog: entry(
     { open: Schema.Boolean },
@@ -873,7 +836,6 @@ const ownSubscriptions = Subscription.make<Model, Message, KernelClient>()(entry
           : Stream.empty,
     },
   ),
-  // Typing restarts the entry, so the delay debounces: only the query that rests for 150 ms reaches the kernel.
   // The active profile's theme and layout preset: the theme repaints (the person's own pick still wins), the preset is
   // applied once per profile and preset on this browser, so a later change to the arrangement is not undone at reload.
   profileLook: entry(
@@ -887,23 +849,6 @@ const ownSubscriptions = Subscription.make<Model, Message, KernelClient>()(entry
             ? [Shell.Message.GotPanelsMessage({ message: LayoutMessage.ChosePreset({ name: look.layout }) })]
             : []),
         ]),
-    },
-  ),
-  paletteThreads: entry(
-    { open: Schema.Boolean, query: Schema.String },
-    {
-      modelToDependencies: model => ({ open: model.palette.open, query: model.palette.query }),
-      dependenciesToStream: ({ open, query }) => {
-        const trimmed = query.trim()
-        if (!open || trimmed === '') return Stream.empty
-        return Stream.fromEffect(
-          Effect.sleep(Duration.millis(150)).pipe(
-            Effect.andThen(KernelClient.use(client => client.invoke(threadsSearch, { query: trimmed, limit: 6 }))),
-            Effect.map(result => Shell.Message.PaletteFoundHits({ hits: result.hits })),
-            Effect.catch(error => Effect.succeed(Shell.Message.PaletteFailed({ message: describeError(error) }))),
-          ),
-        )
-      },
     },
   ),
   // WebMCP (plugins/webmcp): while that plugin is on and the browser can take tools, agents get every exposed
@@ -1703,21 +1648,20 @@ const view = (model: Model, h: HtmlBuilder<Message>): Document => {
           h,
         ),
         h.div(
-          [h.Key(`palette:open:${String(model.palette.open)}`), ...(model.palette.open ? [h.OnMount(PaletteFocus())] : [])],
+          [h.Key(`palette:${String(model.palette.open)}:${model.palette.revision}`)],
           [
             paletteView(
               {
                 model: model.palette,
-                context: paletteContext,
-                actions: loadedShellActions() ?? [],
-                onQuery: value => Shell.Message.PaletteTyped({ value }),
-                onMove: key => Shell.Message.PaletteMoved({ key }),
-                onRun: action => Shell.Message.PaletteRan({ action }),
+                body: h.div(
+                  [
+                    h.Id('palette-island'),
+                    h.Class(paletteHost),
+                    h.OnMount(PaletteIsland({ query: model.palette.query, tool: model.palette.tool, error: model.palette.error, context: paletteContext })),
+                  ],
+                  [],
+                ),
                 onClose: Shell.Message.ClosedPalette(),
-                onToolEdit: (key, value) => Shell.Message.PaletteToolEdited({ key, value }),
-                onToolConfirm: Shell.Message.PaletteToolConfirmed(),
-                onToolSubmit: Shell.Message.PaletteToolSubmitted(),
-                onToolBack: Shell.Message.PaletteToolBack(),
                 ...(filled(shellSlots.palette) ? { pluginActions: paletteSlot(model, h, { slot: { name: shellSlots.palette, input: paletteContext } }) } : {}),
               },
               h,
@@ -1730,14 +1674,32 @@ const view = (model: Model, h: HtmlBuilder<Message>): Document => {
   }
 }
 
+/** The palette body's host passes the panel's column on, so the rows scroll inside the dialog. */
+const paletteHost = css.class({ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 })
+
 /**
- * The command list's field takes the focus when the list opens, from whichever control asked for it: the Commands chip,
- * ⌘K, or `/` in the composer. The wrapper around the list carries a Key that changes with the open flag, so the mount
- * runs again on every open (an attribute focus would depend on the browser honouring autofocus).
+ * The palette's body, an Effect UI island (`views/palette-component.ts`): it focuses its own field as it mounts, from
+ * whichever control asked (the Commands chip, ⌘K, `/` in the composer). The bridge and the component load lazily on the
+ * first open, so the entry chunk carries neither; its two events are the shell's own palette messages.
  */
-const PaletteFocus = Mount.defineStream('PaletteFocus', {
-  messages: [Shell.Message.MovedFocus],
-  execute: ({ element }) => Stream.fromEffect(Effect.sync(() => element.querySelector('input')?.focus())).pipe(Stream.drain),
+const PaletteIsland = Mount.defineStream('PaletteIsland', {
+  args: { query: Schema.String, tool: Schema.String, error: Schema.String, context: PaletteContext },
+  messages: [Shell.Message.ClosedPalette, Shell.Message.PaletteRan],
+  execute: input =>
+    Stream.unwrap(
+      Effect.promise(() => import('./effect-ui/island.ts')).pipe(
+        Effect.map(bridge =>
+          bridge.IslandBridge.run(
+            {
+              load: () => import('./views/palette-component.ts').then(chunk => ({ component: chunk.PaletteBody, events: chunk.PaletteEvents })),
+              toMessage: event => (event._tag === 'Closed' ? Shell.Message.ClosedPalette() : Shell.Message.PaletteRan({ action: event.action })),
+            },
+            { query: input.query, tool: input.tool, error: input.error, context: input.context },
+            input.element,
+          ),
+        ),
+      ),
+    ),
 })
 
 /** Shows a thread in the focused thread tab (`''` is the new-thread page); an unused new-thread model choice is dropped. */
@@ -1876,95 +1838,36 @@ export const threadsApplication = placements.runtime({
           commands: [MoveFocus({ selector: inCurrent(model, '#model-chip') })],
         }
       },
-      OpenedPalette: () =>
-        model.palette.open
-          ? { model }
-          : {
-              model: { ...model, picker: pickerInitial, palette: { ...paletteInitial, open: true } },
-              commands: [MoveFocus({ selector: '#palette-input' })],
-            },
+      OpenedPalette: () => (model.palette.open ? { model } : { model: { ...model, picker: pickerInitial, palette: Palette.seeded(model.palette, {}) } }),
       ClosedPalette: () => closePalette(model),
       PressedShortcut: () =>
-        model.palette.open
-          ? closePalette(model)
-          : {
-              model: { ...model, picker: pickerInitial, palette: { ...paletteInitial, open: true } },
-              commands: [MoveFocus({ selector: '#palette-input' })],
-            },
+        model.palette.open ? closePalette(model) : { model: { ...model, picker: pickerInitial, palette: Palette.seeded(model.palette, {}) } },
       DismissedOverlays: () =>
         model.palette.open
           ? closePalette(model)
           : model.picker.open
             ? { model: { ...model, picker: pickerInitial }, commands: [MoveFocus({ selector: inCurrent(model, '#model-chip') })] }
             : { model },
-      PaletteTyped: ({ value }) => ({
-        model: { ...model, palette: { ...model.palette, query: value, active: '', hits: [], loading: value.trim() !== '', error: '' } },
-      }),
-      PaletteMoved: ({ key }) => ({ model: { ...model, palette: { ...model.palette, active: key } } }),
-      PaletteFoundHits: ({ hits }) => ({ model: { ...model, palette: { ...model.palette, hits, loading: false, error: '' } } }),
+      // A command typed into the palette (`page.palette.open`): the body mounts again with the query as its seed.
+      PaletteTyped: ({ value }) => ({ model: { ...model, palette: Palette.seeded(model.palette, { query: value }) } }),
       PaletteAnswered: () => ({
         model: { ...model, palette: paletteInitial, paletteRequest: null },
         commands: [MoveFocus({ selector: inCurrent(model, '#message-draft') })],
       }),
-      // A failure while a form is open is that form's own: it stays beside the fields the person filled in.
-      PaletteFailed: ({ message }) => ({
-        model: {
-          ...model,
-          palette: {
-            ...model.palette,
-            answering: false,
-            loading: false,
-            ...(model.palette.form === null ? { error: message } : { form: { ...model.palette.form, error: message } }),
-          },
-          paletteRequest: null,
-        },
-      }),
-      PaletteToolsLoaded: ({ tools }) => ({ model: { ...model, palette: { ...model.palette, tools } } }),
-      PaletteToolEdited: ({ key, value }) =>
-        model.palette.form === null
-          ? { model }
-          : {
-              model: {
-                ...model,
-                palette: { ...model.palette, form: { ...model.palette.form, values: { ...model.palette.form.values, [key]: value }, error: '' } },
-              },
-            },
-      PaletteToolConfirmed: () =>
-        model.palette.form === null
-          ? { model }
-          : { model: { ...model, palette: { ...model.palette, form: { ...model.palette.form, confirmed: !model.palette.form.confirmed, error: '' } } } },
-      PaletteToolSubmitted: () => {
-        const form = model.palette.form
-        const tool = form === null ? undefined : model.palette.tools.find(each => each.operation === form.operation)
-        const toolsBody = loadedPaletteTools()
-        if (form === null || tool === undefined || toolsBody === undefined) return { model }
-        const built = toolsBody.inputOf(tool, form)
-        if ('error' in built) return { model: { ...model, palette: { ...model.palette, form: { ...form, error: built.error } } } }
-        const action = { _tag: 'RunTool' as const, operation: tool.operation, input: built.input }
-        // The previous refusal is about the values just changed: the run clears it before asking again.
-        return { model: { ...model, paletteRequest: action, palette: { ...model.palette, answering: true, error: '', form: { ...form, error: '' } } } }
-      },
-      PaletteToolBack: () => ({
-        model: { ...model, palette: { ...model.palette, form: null, result: null, error: '' } },
-        commands: [MoveFocus({ selector: '#palette-input' })],
-      }),
-      // The form stays open with its result: the same action can run again with other values.
-      PaletteToolAnswered: ({ result }) => ({ model: { ...model, paletteRequest: null, palette: { ...model.palette, answering: false, result, error: '' } } }),
+      // A refused approval, rejection, interrupt or resume reopens the palette with the reason.
+      PaletteFailed: ({ message }) => ({ model: { ...model, palette: Palette.seeded(model.palette, { error: message }), paletteRequest: null } }),
       // A palette open before the chunk arrived lists the actions now.
       LoadedShellActions: () => ({ model: { ...model, palette: { ...model.palette } } }),
       // A refused action reopens the palette with the reason.
       FinishedPageRun: ({ error }) => ({
-        model: { ...model, pageRun: null, ...(error === '' ? {} : { palette: { ...paletteInitial, open: true, error } }) },
+        model: { ...model, pageRun: null, ...(error === '' ? {} : { palette: Palette.seeded(model.palette, { error }) }) },
       }),
       PaletteRan: ({ action }) => {
         switch (action._tag) {
+          // A command opening a tool's form (`page.palette.tool`): the body mounts on it and runs it itself.
           case 'OpenTool':
-            return {
-              model: { ...model, palette: { ...model.palette, form: toolFormFor(action.operation), result: null, error: '' } },
-              commands: [MoveFocus({ selector: '#tool-form input, #tool-form select, #tool-form textarea, #tool-run' })],
-            }
           case 'RunTool':
-            return { model: { ...model, paletteRequest: action, palette: { ...model.palette, answering: true, error: '' } } }
+            return { model: { ...model, picker: pickerInitial, palette: Palette.seeded(model.palette, { tool: action.operation }) } }
           case 'Page':
             return {
               model: { ...model, palette: paletteInitial, pageRun: { name: action.name, input: action.input } },
@@ -1974,9 +1877,7 @@ export const threadsApplication = placements.runtime({
           case 'Reject':
           case 'Interrupt':
           case 'ResumeBudget':
-            return {
-              model: { ...model, paletteRequest: action, palette: { ...model.palette, answering: true, error: '' } },
-            }
+            return { model: { ...model, paletteRequest: action, palette: paletteInitial } }
           case 'NewThread':
             // The drawer's own row opens it: the page it opens is behind the drawer, so the drawer closes here too.
             return {
